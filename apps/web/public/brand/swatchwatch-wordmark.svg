@@ -1,0 +1,18 @@
+<svg width="520" height="110" viewBox="0 0 520 110" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="paintW" x1="230" y1="24" x2="252" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff8fd5"/>
+      <stop offset="36%" stop-color="#ff4fb8"/>
+      <stop offset="72%" stop-color="#c51d93"/>
+      <stop offset="100%" stop-color="#7b2eff"/>
+    </linearGradient>
+  </defs>
+
+  <text x="10" y="72" font-family="Brush Script MT, Segoe Script, Snell Roundhand, cursive" font-size="84" font-weight="700" letter-spacing="-0.6" fill="#ff2f9f">Swatch</text>
+
+  <text x="224" y="74" font-family="Brush Script MT, Segoe Script, Snell Roundhand, cursive" font-size="90" font-weight="800" letter-spacing="-1.1" fill="url(#paintW)" stroke="#8b1274" stroke-width="1.4">W</text>
+  <path d="M268 63L286 42" stroke="#ff77cb" stroke-width="3.6" stroke-linecap="round" stroke-opacity="0.72"/>
+  <path d="M270 67L292 41" stroke="#ff4fb8" stroke-width="2.9" stroke-linecap="round" stroke-opacity="0.95"/>
+
+  <text x="288" y="72" font-family="Brush Script MT, Segoe Script, Snell Roundhand, cursive" font-size="84" font-weight="700" letter-spacing="-0.6" fill="#5a2ca8">atch</text>
+</svg>

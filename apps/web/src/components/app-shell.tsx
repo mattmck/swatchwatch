@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { SwatchWatchWordmark } from "@/components/brand/swatchwatch-brand";
 
 const navItems = [
   { href: "/", label: "Dashboard", icon: "📊" },
@@ -21,8 +22,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden w-56 shrink-0 border-r border-border bg-sidebar md:block">
         <div className="flex h-14 items-center border-b border-border px-4">
           <Link href="/" className="flex items-center gap-2 font-semibold">
-            <span className="text-lg">💅</span>
-            <span>SwatchWatch</span>
+            <SwatchWatchWordmark iconSize={26} />
           </Link>
         </div>
         <nav className="flex flex-col gap-1 p-3">
@@ -49,8 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex flex-1 flex-col">
         <header className="flex h-14 items-center gap-4 border-b border-border bg-background px-4 md:px-6">
           <div className="flex items-center gap-2 md:hidden">
-            <span className="text-lg">💅</span>
-            <span className="font-semibold">SwatchWatch</span>
+            <SwatchWatchWordmark iconSize={22} textClassName="text-sm" />
           </div>
           <nav className="flex items-center gap-1 md:hidden">
             {navItems.map((item) => (

@@ -70,23 +70,13 @@ npm run dev                                # Functions (7071) + Web (3000)
 | `npm run dev` | Start functions + web concurrently |
 | `npm run dev:web` | Next.js dev server (port 3000) |
 | `npm run dev:mobile` | Expo start |
-| `npm run dev:functions` | Build functions (`tsc`) then start Azure Functions Core Tools with local dev CORS (`func start --cors "*"`). |
+| `npm run dev:functions` | Azure Functions Core Tools (`func start`) |
 | `npm run dev:db` | Start local Postgres via Docker Compose |
 | `npm run dev:db:down` | Stop local Postgres |
 | `npm run build:web` | Next.js production build |
 | `npm run build:functions` | TypeScript compile for functions |
 | `npm run lint` | ESLint across all workspaces |
 | `npm run typecheck` | `tsc --noEmit` across all workspaces |
-
-## Agent Worktrees
-
-Use a separate worktree per branch when running parallel agent work:
-
-```bash
-scripts/agent-worktree.sh feat/42-new-feature
-```
-
-The script always creates `../swatchwatch-worktrees/<branch-name>` relative to the primary checkout, copies local `.env` and `packages/functions/local.settings.json` when present, then runs `npm ci` and builds shared types.
 
 ## Project Structure — Web App
 
@@ -98,12 +88,14 @@ The web app is the most developed part of the project. Key pages:
 | `/polishes` | `apps/web/src/app/polishes/page.tsx` | Collection table — search, filter by brand/finish, sortable columns |
 | `/polishes/new` | `apps/web/src/app/polishes/new/page.tsx` | Add polish form — color picker, star rating, plus Rapid Add capture scaffold controls |
 | `/polishes/[id]` | `apps/web/src/app/polishes/[id]/page.tsx` | Polish detail — all fields, photo placeholders, edit/delete |
-| `/polishes/search` | `apps/web/src/app/polishes/search/page.tsx` | 3-column color workflow: wheel/source controls, filtered match table, desired-color bar, and ranked harmony recommendations |
+| `/polishes/search` | `apps/web/src/app/polishes/search/page.tsx` | Color wheel search — hover to preview, click to lock, similar/complementary modes |
 
 
 **UI stack:** [shadcn/ui](https://ui.shadcn.com/) components in `src/components/ui/`, custom components in `src/components/`, Tailwind v4 styling.
 
 **Data:** All pages now use the live API. The old `mock-data.ts` is no longer used.
+
+**Brand kit:** Reusable pink/purple SwatchWatch graphics (app icon, `SW` monogram, brush, swatch, text-only wordmark, and icon+wordmark lockup) are available in `apps/web/src/components/brand/swatchwatch-brand.tsx`, static SVG exports in `apps/web/public/brand/`, and cross-platform geometry exports in `packages/shared/src/branding/swatchwatch-brand.ts`.
 
 ## Environment Variables
 
@@ -153,3 +145,5 @@ This project is in early development. The web UI is now fully API-driven. See [K
 | [packages/functions/README.md](packages/functions/README.md) | Backend developers | API routes, handler patterns, local dev |
 | [packages/shared/README.md](packages/shared/README.md) | All developers | Shared types, how to add new types |
 | [infrastructure/README.md](infrastructure/README.md) | DevOps / infra | Terraform resources, provisioning, variables |
+| [docs/squarespace-preview-page.md](docs/squarespace-preview-page.md) | Marketing / product | Squarespace preview page publishing steps + feature messaging map |
+| [docs/squarespace-preview-implementation-comparison.md](docs/squarespace-preview-implementation-comparison.md) | Marketing / product | Living implementation log + variant comparison for Squarespace preview page |

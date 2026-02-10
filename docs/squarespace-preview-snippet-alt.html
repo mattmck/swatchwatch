@@ -1,0 +1,1108 @@
+<!--
+SwatchWatch Squarespace Preview Snippet (Alt Vibe)
+Paste into a Squarespace Code Block on a blank page.
+--> 
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap');
+
+  #swatchwatch-preview,
+  #swatchwatch-preview * {
+    box-sizing: border-box;
+  }
+
+  #swatchwatch-preview {
+    --bg: #140f20;
+    --surface: rgba(255, 255, 255, 0.09);
+    --surface-strong: rgba(255, 255, 255, 0.14);
+    --text: #fff8ff;
+    --muted: #d2c8dd;
+    --line: rgba(255, 241, 255, 0.28);
+    --teal: #8ff6e4;
+    --blue: #9dd0ff;
+    --sun: #ffe2ac;
+    --pink: #ffb7dd;
+
+    position: relative;
+    isolation: isolate;
+    width: min(1240px, 100%);
+    margin: 20px auto;
+    border-radius: 32px;
+    overflow: hidden;
+    color: var(--text);
+    border: 1px solid rgba(255, 236, 255, 0.34);
+    background:
+      radial-gradient(900px 560px at 16% -8%, rgba(255, 190, 230, 0.38), transparent 60%),
+      radial-gradient(880px 620px at 88% 8%, rgba(146, 214, 255, 0.3), transparent 66%),
+      radial-gradient(900px 620px at 50% 108%, rgba(255, 228, 168, 0.24), transparent 72%),
+      var(--bg);
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    box-shadow: 0 44px 90px rgba(31, 10, 48, 0.45);
+  }
+
+  #swatchwatch-preview .sw-bg-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.24;
+    background-image:
+      linear-gradient(90deg, rgba(255, 236, 255, 0.22) 1px, transparent 1px),
+      linear-gradient(rgba(176, 224, 255, 0.18) 1px, transparent 1px);
+    background-size: 54px 54px;
+    mask-image: radial-gradient(circle at center, black 18%, transparent 92%);
+  }
+
+  #swatchwatch-preview .sw-noise {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.22;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.55) 0.5px, transparent 0.5px);
+    background-size: 3px 3px;
+    mix-blend-mode: soft-light;
+  }
+
+  #swatchwatch-preview .sw-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 14%, transparent 0%, rgba(22, 8, 31, 0.25) 55%, rgba(15, 6, 23, 0.62) 100%);
+  }
+
+  #swatchwatch-preview .sw-orb {
+    position: absolute;
+    border-radius: 999px;
+    filter: blur(3px);
+    z-index: -1;
+  }
+
+  #swatchwatch-preview .sw-orb-a {
+    width: 360px;
+    height: 360px;
+    top: -130px;
+    right: -70px;
+    background: radial-gradient(circle at 34% 34%, rgba(255, 177, 222, 0.66), rgba(79, 31, 113, 0.04));
+    animation: sw-float-a 11s ease-in-out infinite;
+  }
+
+  #swatchwatch-preview .sw-orb-b {
+    width: 300px;
+    height: 300px;
+    bottom: -130px;
+    left: -80px;
+    background: radial-gradient(circle at 60% 40%, rgba(142, 232, 255, 0.42), rgba(38, 93, 141, 0));
+    animation: sw-float-b 13s ease-in-out infinite;
+  }
+
+  #swatchwatch-preview .sw-shell {
+    position: relative;
+    z-index: 2;
+    padding: clamp(28px, 4vw, 58px);
+    display: grid;
+    gap: clamp(36px, 5vw, 66px);
+  }
+
+  #swatchwatch-preview .sw-shell > * {
+    animation: sw-rise-in 700ms cubic-bezier(.2,.72,.21,1) both;
+  }
+
+  #swatchwatch-preview .sw-shell > *:nth-child(1) { animation-delay: 20ms; }
+  #swatchwatch-preview .sw-shell > *:nth-child(2) { animation-delay: 80ms; }
+  #swatchwatch-preview .sw-shell > *:nth-child(3) { animation-delay: 130ms; }
+  #swatchwatch-preview .sw-shell > *:nth-child(4) { animation-delay: 170ms; }
+  #swatchwatch-preview .sw-shell > *:nth-child(5) { animation-delay: 210ms; }
+  #swatchwatch-preview .sw-shell > *:nth-child(6) { animation-delay: 250ms; }
+  #swatchwatch-preview .sw-shell > *:nth-child(7) { animation-delay: 290ms; }
+
+  #swatchwatch-preview .sw-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 236, 255, 0.34);
+    border-radius: 999px;
+    background: linear-gradient(110deg, rgba(255, 190, 230, 0.12), rgba(142, 232, 255, 0.09));
+    backdrop-filter: blur(8px);
+  }
+
+  #swatchwatch-preview .sw-brand {
+    font: 400 1.4rem/1 'Instrument Serif', Georgia, serif;
+    letter-spacing: 0.01em;
+    color: #fff7fd;
+    text-shadow: 0 0 28px rgba(255, 198, 232, 0.4);
+  }
+
+  #swatchwatch-preview .sw-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  #swatchwatch-preview .sw-nav-links a {
+    text-decoration: none;
+    color: #f1deef;
+    font-size: 0.9rem;
+    transition: 180ms color ease;
+  }
+
+  #swatchwatch-preview .sw-nav-links a:hover {
+    color: #fff9ff;
+  }
+
+  #swatchwatch-preview .sw-nav-cta {
+    text-decoration: none;
+    border: 1px solid rgba(255, 241, 255, 0.45);
+    color: #fff8ff;
+    border-radius: 999px;
+    padding: 9px 14px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    background: linear-gradient(140deg, rgba(255, 171, 221, 0.28), rgba(149, 226, 255, 0.2));
+    transition: 180ms transform ease, 180ms background ease, 180ms border-color ease;
+  }
+
+  #swatchwatch-preview .sw-nav-cta:hover {
+    transform: translateY(-1px);
+    background: linear-gradient(140deg, rgba(255, 171, 221, 0.4), rgba(149, 226, 255, 0.34));
+    border-color: rgba(255, 241, 255, 0.7);
+  }
+
+  #swatchwatch-preview .sw-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 241, 255, 0.45);
+    color: #fdefff;
+    font-size: 0.78rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: linear-gradient(130deg, rgba(255, 181, 225, 0.2), rgba(162, 225, 255, 0.14));
+  }
+
+  #swatchwatch-preview .sw-hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: clamp(18px, 3vw, 28px);
+    align-items: center;
+    justify-items: center;
+    text-align: center;
+    padding-top: clamp(8px, 1.4vw, 20px);
+  }
+
+  #swatchwatch-preview h1,
+  #swatchwatch-preview h2,
+  #swatchwatch-preview h3 {
+    margin: 0;
+    line-height: 1;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  #swatchwatch-preview h1 {
+    font-size: clamp(2.6rem, 8vw, 6.7rem);
+    margin-top: 10px;
+    max-width: 13ch;
+    text-wrap: balance;
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-weight: 400;
+    line-height: 0.94;
+    text-shadow: 0 0 32px rgba(255, 205, 235, 0.24);
+  }
+
+  #swatchwatch-preview h2 {
+    font-size: clamp(1.3rem, 2.5vw, 2.4rem);
+    letter-spacing: -0.02em;
+  }
+
+  #swatchwatch-preview p {
+    margin: 0;
+    color: #e1d6ea;
+    line-height: 1.58;
+    font-size: clamp(1rem, 1.2vw, 1.2rem);
+  }
+
+  #swatchwatch-preview .sw-gradient-word {
+    background: linear-gradient(95deg, #fff6ff, var(--pink) 36%, var(--blue) 64%, #fff6ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  #swatchwatch-preview .sw-hero-copy {
+    display: grid;
+    gap: 16px;
+    justify-items: center;
+  }
+
+  #swatchwatch-preview .sw-hero-copy p {
+    max-width: 66ch;
+  }
+
+  #swatchwatch-preview .sw-actions {
+    margin-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+  }
+
+  #swatchwatch-preview .sw-hero-note {
+    font-size: 0.9rem;
+    color: #cebdd9;
+    margin-top: 2px;
+  }
+
+  #swatchwatch-preview .sw-hero-note a {
+    color: #fff0fb;
+    text-decoration: none;
+    border-bottom: 1px solid rgba(255, 236, 255, 0.48);
+    padding-bottom: 1px;
+    transition: 180ms border-color ease, 180ms color ease;
+  }
+
+  #swatchwatch-preview .sw-hero-note a:hover {
+    color: #ffffff;
+    border-color: rgba(255, 236, 255, 0.82);
+  }
+
+  #swatchwatch-preview .sw-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    padding: 12px 20px;
+    font: 700 0.93rem/1 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    cursor: pointer;
+    transition: 220ms transform ease, 220ms background ease, 220ms border-color ease;
+  }
+
+  #swatchwatch-preview .sw-btn:hover {
+    transform: translateY(-2px);
+  }
+
+  #swatchwatch-preview .sw-btn-primary {
+    color: #321826;
+    background: linear-gradient(130deg, #ffe6f7, #ffd8e2 44%, #d1f1ff);
+    box-shadow: 0 14px 28px rgba(65, 20, 90, 0.35);
+    transition: 220ms transform ease, 220ms box-shadow ease, 220ms background ease;
+  }
+
+  #swatchwatch-preview .sw-btn-primary:hover {
+    transform: translateY(-2px) scale(1.01);
+    box-shadow: 0 18px 38px rgba(70, 18, 91, 0.42);
+    background: linear-gradient(130deg, #fff2fc, #ffe6ef 44%, #e0f6ff);
+  }
+
+  #swatchwatch-preview .sw-btn-secondary {
+    color: #fff0fb;
+    border-color: rgba(255, 241, 255, 0.4);
+    background: rgba(255, 186, 230, 0.12);
+  }
+
+  #swatchwatch-preview .sw-hero-art {
+    position: relative;
+    min-height: 270px;
+    width: min(860px, 100%);
+    border-radius: 26px;
+    border: 1px solid rgba(255, 241, 255, 0.4);
+    background:
+      radial-gradient(circle at 18% 22%, rgba(255, 174, 223, 0.32), transparent 44%),
+      radial-gradient(circle at 80% 68%, rgba(138, 230, 255, 0.28), transparent 38%),
+      rgba(31, 20, 41, 0.94);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    box-shadow: inset 0 0 0 1px rgba(255, 236, 255, 0.2), 0 24px 44px rgba(43, 10, 58, 0.48);
+  }
+
+  #swatchwatch-preview .sw-hero-art svg {
+    width: 92%;
+    height: auto;
+  }
+
+  #swatchwatch-preview .sw-pulse-dot {
+    animation: sw-pulse 2.1s ease-in-out infinite;
+    transform-origin: center;
+  }
+
+  #swatchwatch-preview .sw-path {
+    stroke-dasharray: 7 11;
+    animation: sw-dash 7s linear infinite;
+  }
+
+  #swatchwatch-preview .sw-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  #swatchwatch-preview .sw-showcase {
+    display: grid;
+    gap: 16px;
+    padding-top: 4px;
+  }
+
+  #swatchwatch-preview .sw-showcase-head {
+    display: grid;
+    gap: 8px;
+  }
+
+  #swatchwatch-preview .sw-showcase-head p {
+    max-width: 72ch;
+    color: #d8cae3;
+    text-wrap: pretty;
+  }
+
+  #swatchwatch-preview .sw-shot-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  #swatchwatch-preview .sw-shot-card {
+    border-radius: 18px;
+    border: 1px solid rgba(255, 240, 255, 0.36);
+    background: linear-gradient(160deg, rgba(45, 27, 57, 0.86), rgba(33, 20, 43, 0.9));
+    padding: 12px;
+    display: grid;
+    gap: 10px;
+    box-shadow: 0 14px 32px rgba(46, 12, 63, 0.4);
+    transition: 260ms transform ease, 260ms border-color ease, 260ms box-shadow ease;
+    transform-origin: center;
+  }
+
+  #swatchwatch-preview .sw-shot-card:hover {
+    transform: translateY(-4px) rotateX(2deg);
+    border-color: rgba(255, 241, 255, 0.62);
+    box-shadow: 0 20px 42px rgba(52, 8, 72, 0.5);
+  }
+
+  #swatchwatch-preview .sw-shot-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #swatchwatch-preview .sw-shot-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #fff6fd;
+  }
+
+  #swatchwatch-preview .sw-shot-tag {
+    font-size: 0.67rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #ffe8f7;
+    border: 1px solid rgba(255, 241, 255, 0.46);
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(255, 183, 221, 0.2);
+  }
+
+  #swatchwatch-preview .sw-shot-frame {
+    border-radius: 14px;
+    border: 1px solid rgba(255, 241, 255, 0.34);
+    overflow: hidden;
+    background: rgba(25, 15, 34, 0.9);
+  }
+
+  #swatchwatch-preview .sw-shot-frame svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  #swatchwatch-preview .sw-shot-copy {
+    font-size: 0.84rem;
+    color: #dfcde9;
+    line-height: 1.45;
+  }
+
+  #swatchwatch-preview .sw-card {
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: linear-gradient(160deg, rgba(42, 25, 56, 0.9), rgba(27, 17, 38, 0.92));
+    padding: 20px;
+    display: grid;
+    gap: 10px;
+    min-height: 192px;
+    box-shadow: 0 12px 24px rgba(54, 12, 76, 0.36);
+    transition: 220ms transform ease, 220ms border-color ease;
+  }
+
+  #swatchwatch-preview .sw-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255, 240, 255, 0.56);
+  }
+
+  #swatchwatch-preview .sw-card h3 {
+    font-size: 1.08rem;
+  }
+
+  #swatchwatch-preview .sw-chip {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border: 1px solid rgba(255, 236, 255, 0.46);
+    color: #ffebf8;
+    background: linear-gradient(130deg, rgba(255, 180, 223, 0.2), rgba(162, 223, 255, 0.16));
+  }
+
+  #swatchwatch-preview .sw-flow {
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: linear-gradient(155deg, rgba(40, 24, 54, 0.9), rgba(28, 18, 38, 0.92));
+    padding: clamp(20px, 3vw, 30px);
+    display: grid;
+    gap: 16px;
+  }
+
+  #swatchwatch-preview .sw-flow-lead {
+    max-width: 72ch;
+    color: #dccbe7;
+    font-size: 0.96rem;
+  }
+
+  #swatchwatch-preview .sw-flow-diagram {
+    border-radius: 18px;
+    border: 1px solid rgba(255, 241, 255, 0.42);
+    background: linear-gradient(180deg, rgba(255, 185, 225, 0.14), rgba(150, 222, 255, 0.12));
+    padding: 10px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  #swatchwatch-preview .sw-flow-diagram svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  #swatchwatch-preview .sw-flow-trace {
+    stroke-dasharray: 12 16;
+    animation: sw-trace-run 12s linear infinite;
+  }
+
+  #swatchwatch-preview .sw-flow-core {
+    animation: sw-pulse 2.4s ease-in-out infinite;
+  }
+
+  #swatchwatch-preview .sw-flow-signal {
+    filter: drop-shadow(0 0 12px rgba(255, 232, 246, 0.9));
+  }
+
+  #swatchwatch-preview .sw-flow-points {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #swatchwatch-preview .sw-flow-point {
+    border-radius: 12px;
+    border: 1px solid rgba(255, 241, 255, 0.36);
+    background: rgba(255, 194, 228, 0.1);
+    padding: 12px;
+    display: grid;
+    gap: 6px;
+    transition: 220ms transform ease, 220ms border-color ease;
+  }
+
+  #swatchwatch-preview .sw-flow-point:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 241, 255, 0.64);
+  }
+
+  #swatchwatch-preview .sw-flow-point-id {
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f0d8e7;
+  }
+
+  #swatchwatch-preview .sw-flow-point-title {
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: #fff6fd;
+  }
+
+  #swatchwatch-preview .sw-flow-point-copy {
+    font-size: 0.82rem;
+    color: #ddc8e7;
+    line-height: 1.4;
+  }
+
+  #swatchwatch-preview .sw-milestones {
+    display: grid;
+    gap: 12px;
+  }
+
+  #swatchwatch-preview .sw-milestone {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    gap: 14px;
+    align-items: start;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 241, 255, 0.36);
+    background: rgba(255, 186, 224, 0.1);
+    padding: 13px 14px;
+  }
+
+  #swatchwatch-preview .sw-m-code {
+    font: 700 1rem/1 'Plus Jakarta Sans', sans-serif;
+    color: #fff5fd;
+  }
+
+  #swatchwatch-preview .sw-m-copy {
+    font-size: 0.92rem;
+    color: #dcc8e7;
+    line-height: 1.45;
+  }
+
+  #swatchwatch-preview .sw-cta {
+    display: grid;
+    gap: 14px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 241, 255, 0.44);
+    padding: 22px;
+    background:
+      linear-gradient(145deg, rgba(255, 182, 224, 0.22), rgba(158, 223, 255, 0.18));
+  }
+
+  #swatchwatch-preview .sw-cta-form {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+  }
+
+  #swatchwatch-preview input[type="email"] {
+    width: 100%;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 241, 255, 0.48);
+    background: rgba(255, 190, 227, 0.14);
+    color: #fff8ff;
+    padding: 12px 15px;
+    font: 500 0.92rem/1.2 'Plus Jakarta Sans', sans-serif;
+  }
+
+  #swatchwatch-preview .sw-foot {
+    font-size: 0.84rem;
+    color: #d1bddf;
+  }
+
+  @media (max-width: 1060px) {
+    #swatchwatch-preview .sw-nav-links {
+      display: none;
+    }
+
+    #swatchwatch-preview .sw-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #swatchwatch-preview .sw-shot-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #swatchwatch-preview .sw-flow-points {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 720px) {
+    #swatchwatch-preview {
+      margin: 16px auto;
+      border-radius: 18px;
+    }
+
+    #swatchwatch-preview .sw-nav {
+      padding: 9px 10px;
+    }
+
+    #swatchwatch-preview .sw-nav-cta {
+      padding: 8px 11px;
+      font-size: 0.76rem;
+    }
+
+    #swatchwatch-preview .sw-shell {
+      padding: 20px;
+      gap: 28px;
+    }
+
+    #swatchwatch-preview h1 {
+      max-width: 9ch;
+    }
+
+    #swatchwatch-preview .sw-grid {
+      grid-template-columns: 1fr;
+    }
+
+    #swatchwatch-preview .sw-shot-grid {
+      grid-template-columns: 1fr;
+    }
+
+    #swatchwatch-preview .sw-flow-points {
+      grid-template-columns: 1fr;
+    }
+
+    #swatchwatch-preview .sw-milestone {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    #swatchwatch-preview .sw-cta-form {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #swatchwatch-preview .sw-shell > *,
+    #swatchwatch-preview .sw-shot-card,
+    #swatchwatch-preview .sw-card,
+    #swatchwatch-preview .sw-flow-point,
+    #swatchwatch-preview .sw-btn-primary,
+    #swatchwatch-preview .sw-nav-cta,
+    #swatchwatch-preview .sw-flow-trace,
+    #swatchwatch-preview .sw-pulse-dot,
+    #swatchwatch-preview .sw-flow-core {
+      animation: none !important;
+      transition: none !important;
+      transform: none !important;
+    }
+  }
+
+  @keyframes sw-float-a {
+    0%, 100% { transform: translate(0, 0); }
+    50% { transform: translate(-16px, 12px); }
+  }
+
+  @keyframes sw-float-b {
+    0%, 100% { transform: translate(0, 0); }
+    50% { transform: translate(20px, -10px); }
+  }
+
+  @keyframes sw-dash {
+    to { stroke-dashoffset: -140; }
+  }
+
+  @keyframes sw-trace-run {
+    to { stroke-dashoffset: -360; }
+  }
+
+  @keyframes sw-pulse {
+    0%, 100% { opacity: 0.46; transform: scale(0.86); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+
+  @keyframes sw-rise-in {
+    0% { opacity: 0; transform: translateY(14px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+</style>
+
+<section id="swatchwatch-preview" aria-label="SwatchWatch Coming Soon Preview">
+  <div class="sw-bg-grid"></div>
+  <div class="sw-noise"></div>
+  <div class="sw-vignette"></div>
+  <div class="sw-orb sw-orb-a"></div>
+  <div class="sw-orb sw-orb-b"></div>
+
+  <div class="sw-shell">
+    <div class="sw-nav">
+      <div class="sw-brand">SwatchWatch</div>
+      <div class="sw-nav-links">
+        <a href="#swatchwatch-features">Features</a>
+        <a href="#swatchwatch-snippets-title">Previews</a>
+        <a href="#swatchwatch-flow-title">How It Works</a>
+        <a href="#swatchwatch-roadmap">Roadmap</a>
+      </div>
+      <a class="sw-nav-cta" href="#swatchwatch-roadmap">Early Access</a>
+    </div>
+
+    <div class="sw-hero">
+      <div class="sw-hero-copy">
+        <span class="sw-eyebrow">SwatchWatch | Preview Build</span>
+        <h1>
+          Build your polish collection
+          <span class="sw-gradient-word">faster.</span>
+        </h1>
+        <p>
+          Add your whole stash fast in two ways: talk to the app's AI, or stream live video / photos to the polish AI.
+          Then move straight into color matching and harmony picks that make your collection easier to use and style.
+        </p>
+        <div class="sw-actions">
+          <a class="sw-btn sw-btn-primary" href="#swatchwatch-roadmap">Get Early Access</a>
+        </div>
+        <p class="sw-hero-note">Want details first? <a href="#swatchwatch-features">Explore features and previews</a>.</p>
+      </div>
+
+      <div class="sw-hero-art" role="img" aria-label="Abstract SwatchWatch product flow graphic">
+        <svg viewBox="0 0 620 430" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="swLine" x1="70" y1="100" x2="545" y2="345" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FFB7DD"/>
+              <stop offset="0.52" stop-color="#9DD0FF"/>
+              <stop offset="1" stop-color="#FFE2AC"/>
+            </linearGradient>
+            <linearGradient id="swNode" x1="0" y1="0" x2="1" y2="1">
+              <stop stop-color="#FFF6FF"/>
+              <stop offset="1" stop-color="#FFD5EC"/>
+            </linearGradient>
+          </defs>
+
+          <path class="sw-path" d="M75 110C149 67 217 90 274 140C334 191 398 229 538 212" stroke="url(#swLine)" stroke-width="3" stroke-linecap="round"/>
+          <path class="sw-path" d="M84 330C181 286 273 312 352 345C437 381 498 361 548 313" stroke="url(#swLine)" stroke-width="3" stroke-linecap="round"/>
+
+          <circle cx="85" cy="109" r="20" fill="#2B1F38" stroke="#FFE0F4" stroke-opacity="0.68"/>
+          <circle cx="85" cy="109" r="8" fill="url(#swNode)" class="sw-pulse-dot"/>
+
+          <circle cx="271" cy="140" r="30" fill="#2E213C" stroke="#FFE0F4" stroke-opacity="0.58"/>
+          <circle cx="271" cy="140" r="10" fill="#FFB7DD" class="sw-pulse-dot"/>
+
+          <circle cx="539" cy="213" r="24" fill="#312145" stroke="#FFE0F4" stroke-opacity="0.56"/>
+          <circle cx="539" cy="213" r="8" fill="#FFE2AC" class="sw-pulse-dot"/>
+
+          <circle cx="84" cy="330" r="20" fill="#2B1F38" stroke="#FFE0F4" stroke-opacity="0.68"/>
+          <circle cx="84" cy="330" r="8" fill="#FF8EA4" class="sw-pulse-dot"/>
+
+          <circle cx="352" cy="345" r="26" fill="#2F2240" stroke="#FFE0F4" stroke-opacity="0.6"/>
+          <circle cx="352" cy="345" r="9" fill="#9DD0FF" class="sw-pulse-dot"/>
+
+          <circle cx="548" cy="313" r="20" fill="#2B1F38" stroke="#FFE0F4" stroke-opacity="0.65"/>
+          <circle cx="548" cy="313" r="8" fill="#AEEBFF" class="sw-pulse-dot"/>
+
+          <rect x="180" y="214" width="238" height="84" rx="16" fill="#39284D" stroke="#FFD6EE" stroke-opacity="0.52"/>
+          <text x="201" y="246" fill="#FFF3FB" font-size="15" font-family="Plus Jakarta Sans, sans-serif">talk or stream -> AI maps color -> harmony picks</text>
+          <text x="201" y="270" fill="#E8CCE0" font-size="12" font-family="Plus Jakarta Sans, sans-serif">rapid onboarding powered by background AI services</text>
+        </svg>
+      </div>
+    </div>
+
+    <section class="sw-showcase" aria-labelledby="swatchwatch-snippets-title">
+      <div class="sw-showcase-head">
+        <h2 id="swatchwatch-snippets-title">Preview UI Snippets</h2>
+        <p>Early look at the core experiences: color wheel matching, collection table management, and harmony creation.</p>
+      </div>
+
+      <div class="sw-shot-grid">
+        <article class="sw-shot-card">
+          <div class="sw-shot-top">
+            <div class="sw-shot-title">Color Wheel Matcher</div>
+            <div class="sw-shot-tag">Snippet</div>
+          </div>
+          <div class="sw-shot-frame">
+            <svg viewBox="0 0 520 330" xmlns="http://www.w3.org/2000/svg" fill="none" role="img" aria-label="Color wheel component screenshot snippet">
+              <rect width="520" height="330" fill="#0E1B2A"/>
+              <rect x="18" y="18" width="484" height="294" rx="16" fill="#122436" stroke="#2D4D69"/>
+              <text x="38" y="48" fill="#DDF5FF" font-size="16" font-family="Plus Jakarta Sans, sans-serif">Color Wheel Search</text>
+              <circle cx="175" cy="172" r="92" fill="#142B41" stroke="#40658A"/>
+              <circle cx="175" cy="172" r="74" stroke="#7EE4D6" stroke-width="22"/>
+              <circle cx="175" cy="172" r="74" stroke="#6CB3FF" stroke-width="22" stroke-dasharray="120 410" transform="rotate(56 175 172)"/>
+              <circle cx="175" cy="172" r="74" stroke="#FFC16B" stroke-width="22" stroke-dasharray="110 420" transform="rotate(171 175 172)"/>
+              <circle cx="175" cy="172" r="74" stroke="#FF8EA4" stroke-width="22" stroke-dasharray="112 418" transform="rotate(274 175 172)"/>
+              <circle cx="175" cy="172" r="45" fill="#0D1F31" stroke="#2B4D6D"/>
+              <circle cx="238" cy="124" r="8" fill="#9BE7FF"/>
+              <line x1="175" y1="172" x2="238" y2="124" stroke="#D4F3FF" stroke-width="2"/>
+              <rect x="286" y="84" width="192" height="160" rx="12" fill="#0F2030" stroke="#2D4F70"/>
+              <text x="300" y="112" fill="#9EC8E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Closest Matches</text>
+              <rect x="300" y="124" width="164" height="30" rx="8" fill="#16314A"/>
+              <circle cx="316" cy="139" r="8" fill="#7998C5"/>
+              <text x="332" y="143" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Lincoln Park After Dark</text>
+              <rect x="300" y="161" width="164" height="30" rx="8" fill="#16314A"/>
+              <circle cx="316" cy="176" r="8" fill="#83B5E6"/>
+              <text x="332" y="180" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Dreamscape Blue</text>
+              <rect x="300" y="198" width="164" height="30" rx="8" fill="#16314A"/>
+              <circle cx="316" cy="213" r="8" fill="#8FD8C7"/>
+              <text x="332" y="217" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Minted Mirage</text>
+              <text x="38" y="281" fill="#8FB1CC" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Tap wheel -> see nearest shades instantly</text>
+            </svg>
+          </div>
+          <p class="sw-shot-copy">Drag across the wheel and get instant nearest-shade matches from your inventory.</p>
+        </article>
+
+        <article class="sw-shot-card">
+          <div class="sw-shot-top">
+            <div class="sw-shot-title">Polish Inventory Table</div>
+            <div class="sw-shot-tag">Snippet</div>
+          </div>
+          <div class="sw-shot-frame">
+            <svg viewBox="0 0 520 330" xmlns="http://www.w3.org/2000/svg" fill="none" role="img" aria-label="Polish table component screenshot snippet">
+              <rect width="520" height="330" fill="#0E1B2A"/>
+              <rect x="18" y="18" width="484" height="294" rx="16" fill="#122436" stroke="#2D4D69"/>
+              <text x="38" y="48" fill="#DDF5FF" font-size="16" font-family="Plus Jakarta Sans, sans-serif">My Polishes</text>
+              <rect x="354" y="32" width="130" height="24" rx="6" fill="#1A3147"/>
+              <text x="365" y="48" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Search shades...</text>
+              <rect x="34" y="72" width="452" height="30" rx="8" fill="#152C42"/>
+              <text x="50" y="92" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Brand</text>
+              <text x="125" y="92" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Shade</text>
+              <text x="290" y="92" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Finish</text>
+              <text x="355" y="92" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Collection</text>
+              <text x="448" y="92" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Qty</text>
+              <rect x="34" y="108" width="452" height="38" rx="8" fill="#112338"/>
+              <text x="50" y="131" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">OPI</text>
+              <text x="125" y="131" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Lincoln Park After Dark</text>
+              <text x="290" y="131" fill="#A9C8E0" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Creme</text>
+              <text x="355" y="131" fill="#A9C8E0" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Fall 2022</text>
+              <rect x="438" y="116" width="34" height="22" rx="10" fill="#1C3955"/><text x="452" y="130" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">2</text>
+              <rect x="34" y="151" width="452" height="38" rx="8" fill="#112338"/>
+              <text x="50" y="174" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Essie</text>
+              <text x="125" y="174" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Ballet Slippers</text>
+              <text x="290" y="174" fill="#A9C8E0" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Sheer</text>
+              <text x="355" y="174" fill="#A9C8E0" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Core</text>
+              <rect x="438" y="159" width="34" height="22" rx="10" fill="#1C3955"/><text x="452" y="173" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">1</text>
+              <rect x="34" y="194" width="452" height="38" rx="8" fill="#112338"/>
+              <text x="50" y="217" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Zoya</text>
+              <text x="125" y="217" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Dream</text>
+              <text x="290" y="217" fill="#A9C8E0" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Holo</text>
+              <text x="355" y="217" fill="#A9C8E0" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Winter</text>
+              <rect x="438" y="202" width="34" height="22" rx="10" fill="#1C3955"/><text x="452" y="216" fill="#D9F2FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">3</text>
+              <rect x="34" y="249" width="452" height="42" rx="10" fill="#112338"/>
+              <text x="50" y="273" fill="#8FB1CC" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Sort, filter, and update quantities as you catalog your stash.</text>
+            </svg>
+          </div>
+          <p class="sw-shot-copy">Search, sort, and update your collection while everything stays structured and easy to browse.</p>
+        </article>
+
+        <article class="sw-shot-card">
+          <div class="sw-shot-top">
+            <div class="sw-shot-title">Harmony Creator</div>
+            <div class="sw-shot-tag">Snippet</div>
+          </div>
+          <div class="sw-shot-frame">
+            <svg viewBox="0 0 520 330" xmlns="http://www.w3.org/2000/svg" fill="none" role="img" aria-label="Harmony creator component screenshot snippet">
+              <rect width="520" height="330" fill="#0E1B2A"/>
+              <rect x="18" y="18" width="484" height="294" rx="16" fill="#122436" stroke="#2D4D69"/>
+              <text x="38" y="48" fill="#DDF5FF" font-size="16" font-family="Plus Jakarta Sans, sans-serif">Harmony Creator</text>
+              <rect x="34" y="68" width="452" height="62" rx="12" fill="#112338"/>
+              <text x="50" y="93" fill="#9EC8E7" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Base Shade</text>
+              <circle cx="98" cy="107" r="12" fill="#5C7799"/>
+              <text x="118" y="111" fill="#DDF5FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Midnight Plum</text>
+              <rect x="280" y="82" width="190" height="34" rx="8" fill="#17314A"/>
+              <text x="294" y="103" fill="#CFEAFF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Mode: Complementary</text>
+              <circle cx="138" cy="204" r="56" fill="#102132" stroke="#2A4C6C"/>
+              <circle cx="138" cy="204" r="42" stroke="#7EE4D6" stroke-width="10"/>
+              <circle cx="138" cy="204" r="42" stroke="#6CB3FF" stroke-width="10" stroke-dasharray="64 264" transform="rotate(82 138 204)"/>
+              <circle cx="138" cy="204" r="42" stroke="#FF8EA4" stroke-width="10" stroke-dasharray="62 266" transform="rotate(210 138 204)"/>
+              <line x1="138" y1="204" x2="176" y2="177" stroke="#D8F4FF" stroke-width="2"/>
+              <line x1="138" y1="204" x2="101" y2="230" stroke="#D8F4FF" stroke-width="2"/>
+              <circle cx="176" cy="177" r="5" fill="#6CB3FF"/>
+              <circle cx="101" cy="230" r="5" fill="#FF8EA4"/>
+              <rect x="224" y="150" width="262" height="126" rx="12" fill="#102132" stroke="#2A4C6C"/>
+              <text x="240" y="176" fill="#9EC8E7" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Suggested Pairings</text>
+              <rect x="240" y="186" width="232" height="24" rx="8" fill="#17314A"/>
+              <circle cx="256" cy="198" r="7" fill="#C3C0DE"/>
+              <text x="270" y="202" fill="#DCF3FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Cool Lilac + Midnight Plum</text>
+              <rect x="240" y="215" width="232" height="24" rx="8" fill="#17314A"/>
+              <circle cx="256" cy="227" r="7" fill="#A2D8D1"/>
+              <text x="270" y="231" fill="#DCF3FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Seafoam Accent + Midnight Plum</text>
+              <rect x="240" y="244" width="232" height="24" rx="8" fill="#17314A"/>
+              <circle cx="256" cy="256" r="7" fill="#EAB1BC"/>
+              <text x="270" y="260" fill="#DCF3FF" font-size="11" font-family="Plus Jakarta Sans, sans-serif">Rose Dust + Midnight Plum</text>
+            </svg>
+          </div>
+          <p class="sw-shot-copy">Pick a base shade and generate balanced polish combinations for your next manicure lineup.</p>
+        </article>
+      </div>
+    </section>
+
+    <div id="swatchwatch-features" class="sw-grid">
+      <article class="sw-card">
+        <span class="sw-chip">Fast Onboarding</span>
+        <h3>Build your inventory at speed</h3>
+        <p>Move bottle to bottle while guided capture keeps your add session flowing.</p>
+      </article>
+
+      <article class="sw-card">
+        <span class="sw-chip">Talk to Add</span>
+        <h3>Speak naturally to the app's AI</h3>
+        <p>Say brand, shade, and finish out loud when your hands are full and skip manual entry.</p>
+      </article>
+
+      <article class="sw-card">
+        <span class="sw-chip">Live Camera AI</span>
+        <h3>Stream video or snap photos</h3>
+        <p>Use live video guidance or still photos, then let polish AI handle recognition in the background.</p>
+      </article>
+
+      <article class="sw-card">
+        <span class="sw-chip">Color Match</span>
+        <h3>Find your closest shades fast</h3>
+        <p>Compare new colors against your collection to see nearest matches with less guesswork.</p>
+      </article>
+
+      <article class="sw-card">
+        <span class="sw-chip">Harmony Picker</span>
+        <h3>Build polished color pairings</h3>
+        <p>Planned harmony picks help you discover complementary, analogous, and balanced polish combos.</p>
+      </article>
+
+      <article class="sw-card">
+        <span class="sw-chip">Confidence Layer</span>
+        <h3>Confirm quickly, keep momentum</h3>
+        <p>When confidence is low, the app asks short follow-ups so your session stays fast and accurate.</p>
+      </article>
+    </div>
+
+    <section class="sw-flow" aria-labelledby="swatchwatch-flow-title">
+      <h2 id="swatchwatch-flow-title">How Rapid Onboarding Works</h2>
+      <p class="sw-flow-lead">A single connected flow from first input to saved polish and harmony-ready color data.</p>
+      <div class="sw-flow-diagram" role="img" aria-label="Rapid onboarding flow diagram from input to inventory and harmony">
+        <svg viewBox="0 0 1180 320" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none">
+          <defs>
+            <linearGradient id="swFlowLine" x1="70" y1="152" x2="1110" y2="152" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FFD7EE"/>
+              <stop offset="0.5" stop-color="#B8E8FF"/>
+              <stop offset="1" stop-color="#FFE5B8"/>
+            </linearGradient>
+          </defs>
+          <path id="swFlowTrack" class="sw-flow-trace" d="M70 152C150 120 206 120 286 152C366 184 422 184 502 152C582 120 638 120 718 152C798 184 854 184 934 152C994 128 1048 122 1110 132" stroke="url(#swFlowLine)" stroke-width="3" stroke-linecap="round"/>
+          <circle class="sw-flow-signal" r="7" fill="#FFF4FC">
+            <animateMotion dur="8s" repeatCount="indefinite" rotate="auto">
+              <mpath href="#swFlowTrack" xlink:href="#swFlowTrack"/>
+            </animateMotion>
+          </circle>
+          <g>
+            <circle cx="70" cy="152" r="22" fill="#2B1F39" stroke="#FFE1F5" stroke-opacity="0.72"/>
+            <circle class="sw-flow-core" cx="70" cy="152" r="7" fill="#FFE6F7"/>
+          </g>
+          <g>
+            <circle cx="286" cy="152" r="22" fill="#2B1F39" stroke="#FFE1F5" stroke-opacity="0.72"/>
+            <circle class="sw-flow-core" cx="286" cy="152" r="7" fill="#CFEAFF"/>
+          </g>
+          <g>
+            <circle cx="502" cy="152" r="22" fill="#2B1F39" stroke="#FFE1F5" stroke-opacity="0.72"/>
+            <circle class="sw-flow-core" cx="502" cy="152" r="7" fill="#FFE6F7"/>
+          </g>
+          <g>
+            <circle cx="718" cy="152" r="22" fill="#2B1F39" stroke="#FFE1F5" stroke-opacity="0.72"/>
+            <circle class="sw-flow-core" cx="718" cy="152" r="7" fill="#CFEAFF"/>
+          </g>
+          <g>
+            <circle cx="934" cy="152" r="22" fill="#2B1F39" stroke="#FFE1F5" stroke-opacity="0.72"/>
+            <circle class="sw-flow-core" cx="934" cy="152" r="7" fill="#FFE6F7"/>
+          </g>
+          <g>
+            <circle cx="1110" cy="132" r="22" fill="#2B1F39" stroke="#FFE1F5" stroke-opacity="0.72"/>
+            <circle class="sw-flow-core" cx="1110" cy="132" r="7" fill="#CFEAFF"/>
+          </g>
+          <text x="28" y="212" fill="#F2D6E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Voice / Camera</text>
+          <text x="235" y="212" fill="#F2D6E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Live Stream</text>
+          <text x="444" y="212" fill="#F2D6E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Polish AI Match</text>
+          <text x="663" y="212" fill="#F2D6E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Color Match</text>
+          <text x="882" y="212" fill="#F2D6E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Harmony Pick</text>
+          <text x="1054" y="192" fill="#F2D6E7" font-size="12" font-family="Plus Jakarta Sans, sans-serif">Saved</text>
+        </svg>
+      </div>
+      <div class="sw-flow-points">
+        <article class="sw-flow-point">
+          <div class="sw-flow-point-id">Step 01</div>
+          <div class="sw-flow-point-title">Start with voice or camera</div>
+          <div class="sw-flow-point-copy">Say brand and shade out loud, or point to bottle labels.</div>
+        </article>
+        <article class="sw-flow-point">
+          <div class="sw-flow-point-id">Step 02</div>
+          <div class="sw-flow-point-title">Stream or snap</div>
+          <div class="sw-flow-point-copy">Send live frames or photos while quality guidance runs in real time.</div>
+        </article>
+        <article class="sw-flow-point">
+          <div class="sw-flow-point-id">Step 03</div>
+          <div class="sw-flow-point-title">Polish AI matching</div>
+          <div class="sw-flow-point-copy">Brand, shade, and finish candidates are resolved with quick confirmation.</div>
+        </article>
+        <article class="sw-flow-point">
+          <div class="sw-flow-point-id">Step 04</div>
+          <div class="sw-flow-point-title">Color + harmony intelligence</div>
+          <div class="sw-flow-point-copy">Closest shade matches and pairing directions appear instantly.</div>
+        </article>
+        <article class="sw-flow-point">
+          <div class="sw-flow-point-id">Step 05</div>
+          <div class="sw-flow-point-title">Saved and style-ready</div>
+          <div class="sw-flow-point-copy">Inventory updates immediately and supports dupes and looks later.</div>
+        </article>
+      </div>
+    </section>
+
+    <section id="swatchwatch-roadmap" class="sw-grid" aria-labelledby="swatchwatch-roadmap-title">
+      <article class="sw-flow">
+        <h2 id="swatchwatch-roadmap-title">Roadmap Snapshot</h2>
+        <div class="sw-milestones">
+          <div class="sw-milestone">
+            <div class="sw-m-code">M0</div>
+            <div class="sw-m-copy">Secure accounts and a clean collection foundation on web and mobile.</div>
+          </div>
+          <div class="sw-milestone">
+            <div class="sw-m-code">M1</div>
+            <div class="sw-m-copy">Rapid onboarding via voice AI and live camera capture with fast confirmations.</div>
+          </div>
+          <div class="sw-milestone">
+            <div class="sw-m-code">M2</div>
+            <div class="sw-m-copy">Stronger polish AI matching and richer behind-the-scenes color intelligence.</div>
+          </div>
+          <div class="sw-milestone">
+            <div class="sw-m-code">M3</div>
+            <div class="sw-m-copy">Color-match-driven duplicate checks and in-store confidence tools.</div>
+          </div>
+          <div class="sw-milestone">
+            <div class="sw-m-code">M4</div>
+            <div class="sw-m-copy">Expanded harmony picking and smarter collection styling suggestions.</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="sw-cta">
+        <h2>See it early at swatchwatch.com</h2>
+        <p>
+          Built for collectors who want to get organized fast: talk to AI, stream or snap, match color, pick harmony.
+          The tech stack powers it quietly so the user experience stays effortless.
+        </p>
+        <form class="sw-cta-form" action="#" onsubmit="return false;">
+          <input type="email" placeholder="you@domain.com" aria-label="Email for early access" />
+          <button class="sw-btn sw-btn-primary" type="submit">Notify Me</button>
+        </form>
+        <p class="sw-foot">Replace the form action with your email platform (Squarespace Email Campaigns, Mailchimp, ConvertKit, etc.).</p>
+      </article>
+    </section>
+  </div>
+</section>
+
+<script>
+  (function () {
+    var root = document.getElementById('swatchwatch-preview');
+    if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+
+    var orbA = root.querySelector('.sw-orb-a');
+    var orbB = root.querySelector('.sw-orb-b');
+
+    root.addEventListener('pointermove', function (event) {
+      var rect = root.getBoundingClientRect();
+      var x = (event.clientX - rect.left) / rect.width - 0.5;
+      var y = (event.clientY - rect.top) / rect.height - 0.5;
+
+      if (orbA) {
+        orbA.style.transform = 'translate(' + (x * -20) + 'px, ' + (y * -16) + 'px)';
+      }
+      if (orbB) {
+        orbB.style.transform = 'translate(' + (x * 22) + 'px, ' + (y * 18) + 'px)';
+      }
+    });
+
+    root.addEventListener('pointerleave', function () {
+      if (orbA) {
+        orbA.style.transform = 'translate(0px, 0px)';
+      }
+      if (orbB) {
+        orbB.style.transform = 'translate(0px, 0px)';
+      }
+    });
+  })();
+</script>
