@@ -359,9 +359,9 @@ variable "alert_browser_exception_threshold" {
 }
 
 variable "availability_test_frequency_seconds" {
-  description = "How often each availability test runs from each location (300, 600 or 900). Standard tests are billed per execution."
+  description = "How often each availability test runs from each location (300, 600 or 900). Standard tests are billed per execution: two tests from three locations every 300s cost about $29/month; from one location every 900s, about $3."
   type        = number
-  default     = 300
+  default     = 900
 
   validation {
     condition     = contains([300, 600, 900], var.availability_test_frequency_seconds)
@@ -370,13 +370,13 @@ variable "availability_test_frequency_seconds" {
 }
 
 variable "availability_test_locations" {
-  description = "Availability test geo locations (Azure location ids). Default: East US, South Central US, West US. The availability alert fires when 2 or more fail."
+  description = "Availability test geo locations (Azure location ids). Default: East US only, to keep the per-execution bill small. With one location the availability alert fires on a single failed probe; with two or more (e.g. add us-tx-sn1-azr, us-ca-sjc-azr) it waits for 2 to fail."
   type        = list(string)
-  default     = ["us-va-ash-azr", "us-tx-sn1-azr", "us-ca-sjc-azr"]
+  default     = ["us-va-ash-azr"]
 
   validation {
-    condition     = length(var.availability_test_locations) >= 2
-    error_message = "availability_test_locations needs at least 2 locations (the alert fires on 2 failed locations)."
+    condition     = length(var.availability_test_locations) >= 1
+    error_message = "availability_test_locations needs at least 1 location."
   }
 }
 
@@ -423,7 +423,7 @@ variable "tfstate_version_retention_days" {
 }
 
 variable "backup_vault_enabled" {
-  description = "Create the Azure Backup vault with weekly Postgres and daily nail-photo backups. null = true for prod, false otherwise. The first apply that enables it needs User Access Administrator (role assignments), so run it locally."
+  description = "Create the Azure Backup vault with weekly Postgres backups. The daily nail-photo backup also needs nail_photo_vault_backup_enabled. null = true for prod, false otherwise. The first apply that enables it needs User Access Administrator (role assignments), so run it locally."
   type        = bool
   default     = null
 }
@@ -438,6 +438,12 @@ variable "pg_vault_backup_retention" {
   description = "ISO 8601 retention for weekly Postgres vault backups (e.g. P3M). Changing it replaces the backup policy; see the Backups section in main.tf."
   type        = string
   default     = "P3M"
+}
+
+variable "nail_photo_vault_backup_enabled" {
+  description = "Daily vaulted backup of the nail-photos container (needs backup_vault_enabled). Off by default: its object replication polls the blob change feed continuously and the storage account pays for every call, about $70/month in prod. Soft delete and versioning still cover the container."
+  type        = bool
+  default     = false
 }
 
 variable "nail_photo_vault_backup_retention" {

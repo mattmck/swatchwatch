@@ -146,7 +146,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Storage Container | `azurerm_storage_container.tfstate` | **Live** Terraform remote state for this environment (the azurerm backend points here). Never remove it |
 | Backup Vault *(backups)* | `azurerm_data_protection_backup_vault.main` | Azure Backup vault (locally redundant, soft delete 14 days, immutability unlocked); `backup_vault_enabled`, prod only by default |
 | Postgres vault backup *(backups)* | `azurerm_data_protection_backup_policy_postgresql_flexible_server.weekly`, `azurerm_data_protection_backup_instance_postgresql_flexible_server.main` | Weekly (Sun 07:00 UTC) full logical backup of the server, kept `pg_vault_backup_retention` (3 months); first of each month kept `vault_backup_monthly_retention` (1 year). Survives server deletion |
-| Nail-photo vault backup *(backups)* | `azurerm_data_protection_backup_policy_blob_storage.nail_photos`, `azurerm_data_protection_backup_instance_blob_storage.nail_photos` | Daily (06:00 UTC) vaulted copy of the `nail-photos` container, kept `nail_photo_vault_backup_retention` (30 days); first of each month kept 1 year. Survives storage account deletion |
+| Nail-photo vault backup *(backups)* | `azurerm_data_protection_backup_policy_blob_storage.nail_photos`, `azurerm_data_protection_backup_instance_blob_storage.nail_photos` | The backup instance is **off by default** (`nail_photo_vault_backup_enabled`; its change-feed polling cost about $70/month in prod); the policy is free and always exists with the vault. When on: daily (06:00 UTC) vaulted copy of the `nail-photos` container, kept `nail_photo_vault_backup_retention` (30 days); first of each month kept 1 year. Survives storage account deletion |
 | Storage Container *(backups)* | `azurerm_storage_container.pg_restores` | `pg-restores`: target for Postgres vault restores (restored as dump files) |
 | Role Assignments *(backups)* | `azurerm_role_assignment.backup_vault_*` | Vault identity: Reader on the resource group, PostgreSQL Flexible Server Long Term Retention Backup Role on the server, Storage Account Backup Contributor on the storage account, Storage Blob Data Contributor on `pg-restores` |
 | Delete Locks *(locks)* | `azurerm_management_lock.data["postgres"\|"storage"\|"backup_vault"]` | `CanNotDelete` locks (`delete_locks_enabled`, prod only by default) |
@@ -158,7 +158,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Ingestion failure alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.ingestion_failed` | Any `ingestion.job_failed` custom event (emitted by `markIngestionJobFailed`) in 15 min (sev 2) |
 | Daily cap alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.daily_cap` | `_LogOperation` reports `OverQuota`: the workspace daily cap stopped ingestion (sev 2) |
 | Availability tests *(alerts)* | `azurerm_application_insights_standard_web_test.availability["web"\|"api"]` | Standard tests every `availability_test_frequency_seconds` from `availability_test_locations`: web home page (custom domain) and `GET /api/reference/finishes`; expect 200 and an SSL cert valid for 7+ days. Billed per execution |
-| Availability alerts *(alerts)* | `azurerm_monitor_metric_alert.availability["web"\|"api"]` | Fires when 2+ test locations fail (sev 1) |
+| Availability alerts *(alerts)* | `azurerm_monitor_metric_alert.availability["web"\|"api"]` | Fires when the one configured test location fails, or when 2+ fail if `availability_test_locations` has 2 or more (sev 1) |
 | App Service Plan | `azurerm_service_plan.main` | Linux Consumption plan (Y1) |
 | Function App | `azurerm_linux_function_app.main` | Node 22 function host (Managed Identity enabled); platform CORS (`site_config.cors`) must stay while the app uses the host-reserved `CORS_ALLOWED_ORIGINS` name (see [Function App CORS](#function-app-cors)) |
 | Static Web App | `azurerm_static_web_app.main` | Next.js frontend (Standard tier) |
@@ -282,15 +282,16 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `alert_api_5xx_threshold` | `5` | 5xx responses (per result code) in 5 min before the API alert fires |
 | `alert_server_exception_threshold` | `10` | Functions exceptions in 15 min before the exception spike alert fires |
 | `alert_browser_exception_threshold` | `25` | Browser exceptions in 15 min before the exception spike alert fires |
-| `availability_test_frequency_seconds` | `300` | Availability test interval per location (`300`, `600` or `900`) |
-| `availability_test_locations` | East US, South Central US, West US | Availability test geo location ids (at least 2) |
+| `availability_test_frequency_seconds` | `900` | Availability test interval per location (`300`, `600` or `900`); the availability alert window is 5 minutes at `300`, 15 minutes otherwise |
+| `availability_test_locations` | East US | Availability test geo location ids. One location means the alert fires on a single failed probe; with 2 or more it waits for 2 to fail |
 | `pg_backup_retention_days` | `35` | Postgres point-in-time restore window (7–35 days) |
 | `blob_soft_delete_retention_days` | `30` | Days deleted blobs and containers stay recoverable |
 | `blob_version_retention_days` | `30` | Days previous swatch / nail-photo blob versions are kept |
 | `tfstate_version_retention_days` | `90` | Days previous Terraform state versions are kept |
-| `backup_vault_enabled` | `null` (→ `true` prod, `false` otherwise) | Create the Azure Backup vault, policies and backup instances |
+| `backup_vault_enabled` | `null` (→ `true` prod, `false` otherwise) | Create the Azure Backup vault, policies and the Postgres backup instance (the `nail-photos` instance also needs `nail_photo_vault_backup_enabled`) |
 | `delete_locks_enabled` | `null` (→ `true` prod, `false` otherwise) | `CanNotDelete` locks on the Postgres server, storage account and backup vault |
 | `pg_vault_backup_retention` | `P3M` | Retention of weekly Postgres vault backups (ISO 8601). Changing it replaces the policy, see [Backups & Restore](#backups--restore) |
+| `nail_photo_vault_backup_enabled` | `false` | Daily vaulted backup of `nail-photos` (needs `backup_vault_enabled`). Off because object replication's change-feed polling is billed to the storage account. CI reads it from the `NAIL_PHOTO_VAULT_BACKUP_ENABLED` environment variable |
 | `nail_photo_vault_backup_retention` | `P30D` | Retention of daily nail-photo vault backups (ISO 8601) |
 | `vault_backup_monthly_retention` | `P1Y` | Retention of the first vault backup of each month (both policies) |
 
@@ -317,7 +318,7 @@ What is protected, and how far back you can go:
 |------|------------|--------|
 | Postgres (all user data, catalog, admin labels) | Built-in point-in-time restore | `pg_backup_retention_days` (35 days), any second |
 | Postgres | Backup vault, weekly full logical backup *(prod)* | 3 months weekly, 1 year monthly; survives server deletion |
-| `nail-photos` (private user media, the only copy) | Soft delete + versioning, plus a daily vaulted backup *(prod)* | 30 days locally; vault 30 days daily, 1 year monthly; survives account deletion |
+| `nail-photos` (private user media, the only copy) | Soft delete + versioning; the account delete lock *(prod)* guards against account deletion. Optional daily vaulted backup (`nail_photo_vault_backup_enabled`, off by default) | 30 days locally; with the vaulted backup on, vault 30 days daily, 1 year monthly, surviving account deletion |
 | `swatches`, `connector-raw` | Soft delete + versioning | 30 days (connector-raw versions 7 days); regenerable from vendors / connectors |
 | Terraform state (`tfstate` container) | Soft delete + versioning | 90 days of prior versions |
 | Key Vault secrets | Soft delete; purge protection in prod | 7 days (the window is fixed at vault creation) |
@@ -339,11 +340,11 @@ Nothing is geo-redundant (intentional). Redis (cache), App Insights (logs), and 
 - **Postgres, from the vault** (server gone, or older than 35 days): Portal → Backup vault → Backup instances → the server → Restore → *Restore as files* → container `pg-restores`. Load the dump files into a new flexible server with `pg_restore --no-owner`. Errors about `azure_pg_admin`/`azuresu` roles are expected and safe to ignore.
 - **A deleted or overwritten blob** (nail photo, swatch): Portal → container → *Show deleted blobs* → Undelete, or the blob → *Versions* → make a previous version current. CLI: `az storage blob undelete --account-name <acct> -c nail-photos -n <blob> --auth-mode login`.
 - **A deleted container**: `az storage container restore --account-name <acct> --name nail-photos --deleted-version <version>` (find it with `az storage container list --include-deleted`).
-- **Nail photos from the vault** (account gone or past 30 days): Portal → Backup vault → Backup instances → nail photos → Restore, to the same or another storage account.
+- **Nail photos from the vault** (account gone or past 30 days; only exists when `nail_photo_vault_backup_enabled` is on): Portal → Backup vault → Backup instances → nail photos → Restore, to the same or another storage account.
 - **Terraform state**: `az storage blob list --account-name <acct> -c tfstate --prefix <env>.terraform.tfstate --include v --auth-mode login` lists versions; copy the good version over the current blob (`az storage blob copy start --source-uri '<blob-url>?versionId=<id>'`).
 - **Key Vault**: a deleted vault, `az keyvault recover --name <vault>`; a deleted secret, `az keyvault secret recover --vault-name <vault> --name <secret>`.
 
-**Restore drill (quarterly, prod).** Do a point-in-time restore to a scratch server and compare row counts for `user_inventory_item`, `manicure` and `color_training_sample`. Undelete one test blob in `nail-photos`, and check that the vault's latest Postgres and blob backup jobs succeeded. Delete the scratch server afterwards.
+**Restore drill (quarterly, prod).** Do a point-in-time restore to a scratch server and compare row counts for `user_inventory_item`, `manicure` and `color_training_sample`. Undelete one test blob in `nail-photos`, and check that the vault's latest Postgres backup job succeeded. If `nail_photo_vault_backup_enabled` is on, also check the latest blob backup job. Delete the scratch server afterwards.
 
 ## Naming Convention
 
