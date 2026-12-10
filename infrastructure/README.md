@@ -146,7 +146,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Storage Container | `azurerm_storage_container.tfstate` | **Live** Terraform remote state for this environment (the azurerm backend points here). Never remove it |
 | Backup Vault *(backups)* | `azurerm_data_protection_backup_vault.main` | Azure Backup vault (locally redundant, soft delete 14 days, immutability unlocked); `backup_vault_enabled`, prod only by default |
 | Postgres vault backup *(backups)* | `azurerm_data_protection_backup_policy_postgresql_flexible_server.weekly`, `azurerm_data_protection_backup_instance_postgresql_flexible_server.main` | Weekly (Sun 07:00 UTC) full logical backup of the server, kept `pg_vault_backup_retention` (3 months); first of each month kept `vault_backup_monthly_retention` (1 year). Survives server deletion |
-| Nail-photo vault backup *(backups)* | `azurerm_data_protection_backup_policy_blob_storage.nail_photos`, `azurerm_data_protection_backup_instance_blob_storage.nail_photos` | Daily (06:00 UTC) vaulted copy of the `nail-photos` container, kept `nail_photo_vault_backup_retention` (30 days); first of each month kept 1 year. Survives storage account deletion |
+| Nail-photo vault backup *(backups)* | `azurerm_data_protection_backup_policy_blob_storage.nail_photos`, `azurerm_data_protection_backup_instance_blob_storage.nail_photos` | **Off by default** (`nail_photo_vault_backup_enabled`; its change-feed polling cost about $70/month in prod). When on: daily (06:00 UTC) vaulted copy of the `nail-photos` container, kept `nail_photo_vault_backup_retention` (30 days); first of each month kept 1 year. Survives storage account deletion |
 | Storage Container *(backups)* | `azurerm_storage_container.pg_restores` | `pg-restores`: target for Postgres vault restores (restored as dump files) |
 | Role Assignments *(backups)* | `azurerm_role_assignment.backup_vault_*` | Vault identity: Reader on the resource group, PostgreSQL Flexible Server Long Term Retention Backup Role on the server, Storage Account Backup Contributor on the storage account, Storage Blob Data Contributor on `pg-restores` |
 | Delete Locks *(locks)* | `azurerm_management_lock.data["postgres"\|"storage"\|"backup_vault"]` | `CanNotDelete` locks (`delete_locks_enabled`, prod only by default) |
@@ -282,7 +282,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `alert_api_5xx_threshold` | `5` | 5xx responses (per result code) in 5 min before the API alert fires |
 | `alert_server_exception_threshold` | `10` | Functions exceptions in 15 min before the exception spike alert fires |
 | `alert_browser_exception_threshold` | `25` | Browser exceptions in 15 min before the exception spike alert fires |
-| `availability_test_frequency_seconds` | `300` | Availability test interval per location (`300`, `600` or `900`) |
+| `availability_test_frequency_seconds` | `900` | Availability test interval per location (`300`, `600` or `900`); the availability alert window is 5 minutes at `300`, 15 minutes otherwise |
 | `availability_test_locations` | East US, South Central US, West US | Availability test geo location ids (at least 2) |
 | `pg_backup_retention_days` | `35` | Postgres point-in-time restore window (7–35 days) |
 | `blob_soft_delete_retention_days` | `30` | Days deleted blobs and containers stay recoverable |
@@ -291,6 +291,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `backup_vault_enabled` | `null` (→ `true` prod, `false` otherwise) | Create the Azure Backup vault, policies and backup instances |
 | `delete_locks_enabled` | `null` (→ `true` prod, `false` otherwise) | `CanNotDelete` locks on the Postgres server, storage account and backup vault |
 | `pg_vault_backup_retention` | `P3M` | Retention of weekly Postgres vault backups (ISO 8601). Changing it replaces the policy, see [Backups & Restore](#backups--restore) |
+| `nail_photo_vault_backup_enabled` | `false` | Daily vaulted backup of `nail-photos` (needs `backup_vault_enabled`). Off because object replication's change-feed polling is billed to the storage account |
 | `nail_photo_vault_backup_retention` | `P30D` | Retention of daily nail-photo vault backups (ISO 8601) |
 | `vault_backup_monthly_retention` | `P1Y` | Retention of the first vault backup of each month (both policies) |
 
@@ -317,7 +318,7 @@ What is protected, and how far back you can go:
 |------|------------|--------|
 | Postgres (all user data, catalog, admin labels) | Built-in point-in-time restore | `pg_backup_retention_days` (35 days), any second |
 | Postgres | Backup vault, weekly full logical backup *(prod)* | 3 months weekly, 1 year monthly; survives server deletion |
-| `nail-photos` (private user media, the only copy) | Soft delete + versioning, plus a daily vaulted backup *(prod)* | 30 days locally; vault 30 days daily, 1 year monthly; survives account deletion |
+| `nail-photos` (private user media, the only copy) | Soft delete + versioning; the account delete lock *(prod)* guards against account deletion. Optional daily vaulted backup (`nail_photo_vault_backup_enabled`, off by default) | 30 days locally; with the vaulted backup on, vault 30 days daily, 1 year monthly, surviving account deletion |
 | `swatches`, `connector-raw` | Soft delete + versioning | 30 days (connector-raw versions 7 days); regenerable from vendors / connectors |
 | Terraform state (`tfstate` container) | Soft delete + versioning | 90 days of prior versions |
 | Key Vault secrets | Soft delete; purge protection in prod | 7 days (the window is fixed at vault creation) |
