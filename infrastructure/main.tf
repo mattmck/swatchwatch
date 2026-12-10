@@ -894,7 +894,7 @@ resource "azurerm_monitor_metric_alert" "availability" {
   name                = "${local.resource_prefix}-alert-availability-${each.key}-${local.unique_suffix}"
   resource_group_name = azurerm_resource_group.main.name
   scopes              = [each.value.id, azurerm_application_insights.main.id]
-  description         = "${local.availability_tests[each.key].description} failing from 2+ locations: ${local.availability_tests[each.key].url}"
+  description         = "${local.availability_tests[each.key].description} failing from ${min(2, length(var.availability_test_locations))}+ location(s): ${local.availability_tests[each.key].url}"
   severity            = 1
   frequency           = "PT1M"
   # The window has to span at least one run per location.
@@ -903,7 +903,7 @@ resource "azurerm_monitor_metric_alert" "availability" {
   application_insights_web_test_location_availability_criteria {
     web_test_id           = each.value.id
     component_id          = azurerm_application_insights.main.id
-    failed_location_count = 2
+    failed_location_count = min(2, length(var.availability_test_locations))
   }
 
   action {

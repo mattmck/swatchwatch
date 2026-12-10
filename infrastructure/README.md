@@ -283,7 +283,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `alert_server_exception_threshold` | `10` | Functions exceptions in 15 min before the exception spike alert fires |
 | `alert_browser_exception_threshold` | `25` | Browser exceptions in 15 min before the exception spike alert fires |
 | `availability_test_frequency_seconds` | `900` | Availability test interval per location (`300`, `600` or `900`); the availability alert window is 5 minutes at `300`, 15 minutes otherwise |
-| `availability_test_locations` | East US, South Central US, West US | Availability test geo location ids (at least 2) |
+| `availability_test_locations` | East US | Availability test geo location ids. One location means the alert fires on a single failed probe; with 2 or more it waits for 2 to fail |
 | `pg_backup_retention_days` | `35` | Postgres point-in-time restore window (7–35 days) |
 | `blob_soft_delete_retention_days` | `30` | Days deleted blobs and containers stay recoverable |
 | `blob_version_retention_days` | `30` | Days previous swatch / nail-photo blob versions are kept |
