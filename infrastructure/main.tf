@@ -74,6 +74,7 @@ locals {
   )
   alerts_enabled                       = coalesce(var.alerts_enabled, var.environment == "prod")
   backup_vault_enabled                 = coalesce(var.backup_vault_enabled, var.environment == "prod")
+  nail_photo_vault_backup_enabled      = local.backup_vault_enabled && var.nail_photo_vault_backup_enabled
   delete_locks_enabled                 = coalesce(var.delete_locks_enabled, var.environment == "prod")
   alert_email                          = trimspace(var.alert_email)
   static_web_app_custom_domain_name    = var.environment == "prod" ? var.domain_name : "dev.${var.domain_name}"
@@ -465,7 +466,8 @@ resource "azurerm_storage_container" "connector_raw" {
 
 # ── Backups (Azure Backup vault) ───────────────────────────────
 # Off-resource copies that survive the source being deleted: weekly logical
-# backups of the whole Postgres server and daily vaulted backups of the
+# backups of the whole Postgres server and, only when
+# nail_photo_vault_backup_enabled is set, daily vaulted backups of the
 # nail-photos container (private user media, the only copy). Locally redundant
 # by design. Prod only by default (backup_vault_enabled).
 #
@@ -577,7 +579,9 @@ resource "azurerm_data_protection_backup_instance_postgresql_flexible_server" "m
   ]
 }
 
-# Daily at 06:00 UTC.
+# Daily at 06:00 UTC. The policy is free and stays with the vault: Azure refuses
+# to delete one while a soft-deleted instance still references it, and the vault
+# delete lock blocks the deploy identity from removing it anyway.
 resource "azurerm_data_protection_backup_policy_blob_storage" "nail_photos" {
   count                            = local.backup_vault_enabled ? 1 : 0
   name                             = "nail-photos-daily"
@@ -600,8 +604,13 @@ resource "azurerm_data_protection_backup_policy_blob_storage" "nail_photos" {
   }
 }
 
+# Off by default (nail_photo_vault_backup_enabled): vaulted blob backup runs on
+# object replication, which polls the account's blob change feed about four
+# times a second and bills every list/read to this account, roughly $70/month
+# in prod for Nov 2026 however little data there is. The container keeps soft
+# delete, versioning and the account delete lock.
 resource "azurerm_data_protection_backup_instance_blob_storage" "nail_photos" {
-  count                           = local.backup_vault_enabled ? 1 : 0
+  count                           = local.nail_photo_vault_backup_enabled ? 1 : 0
   name                            = "${azurerm_storage_account.main.name}-nail-photos"
   location                        = azurerm_resource_group.main.location
   vault_id                        = azurerm_data_protection_backup_vault.main[0].id
@@ -886,15 +895,16 @@ resource "azurerm_monitor_metric_alert" "availability" {
   name                = "${local.resource_prefix}-alert-availability-${each.key}-${local.unique_suffix}"
   resource_group_name = azurerm_resource_group.main.name
   scopes              = [each.value.id, azurerm_application_insights.main.id]
-  description         = "${local.availability_tests[each.key].description} failing from 2+ locations: ${local.availability_tests[each.key].url}"
+  description         = "${local.availability_tests[each.key].description} failing from ${min(2, length(var.availability_test_locations))}+ location(s): ${local.availability_tests[each.key].url}"
   severity            = 1
   frequency           = "PT1M"
-  window_size         = "PT5M"
+  # The window has to span at least one run per location.
+  window_size = var.availability_test_frequency_seconds <= 300 ? "PT5M" : "PT15M"
 
   application_insights_web_test_location_availability_criteria {
     web_test_id           = each.value.id
     component_id          = azurerm_application_insights.main.id
-    failed_location_count = 2
+    failed_location_count = min(2, length(var.availability_test_locations))
   }
 
   action {
