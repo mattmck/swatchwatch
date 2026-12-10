@@ -359,9 +359,9 @@ variable "alert_browser_exception_threshold" {
 }
 
 variable "availability_test_frequency_seconds" {
-  description = "How often each availability test runs from each location (300, 600 or 900). Standard tests are billed per execution."
+  description = "How often each availability test runs from each location (300, 600 or 900). Standard tests are billed per execution: two tests from three locations every 300s cost about $29/month, every 900s about $10."
   type        = number
-  default     = 300
+  default     = 900
 
   validation {
     condition     = contains([300, 600, 900], var.availability_test_frequency_seconds)
@@ -438,6 +438,12 @@ variable "pg_vault_backup_retention" {
   description = "ISO 8601 retention for weekly Postgres vault backups (e.g. P3M). Changing it replaces the backup policy; see the Backups section in main.tf."
   type        = string
   default     = "P3M"
+}
+
+variable "nail_photo_vault_backup_enabled" {
+  description = "Daily vaulted backup of the nail-photos container (needs backup_vault_enabled). Off by default: its object replication polls the blob change feed continuously and the storage account pays for every call, about $70/month in prod. Soft delete and versioning still cover the container."
+  type        = bool
+  default     = false
 }
 
 variable "nail_photo_vault_backup_retention" {
