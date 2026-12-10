@@ -578,13 +578,11 @@ resource "azurerm_data_protection_backup_instance_postgresql_flexible_server" "m
   ]
 }
 
-# Daily at 06:00 UTC. Off by default (nail_photo_vault_backup_enabled): vaulted
-# blob backup runs on object replication, which polls the account's blob change
-# feed about four times a second and bills every list/read to this account,
-# roughly $70/month in prod for Nov 2026 however little data there is. The
-# container keeps soft delete, versioning and the account delete lock.
+# Daily at 06:00 UTC. The policy is free and stays with the vault: Azure refuses
+# to delete one while a soft-deleted instance still references it, and the vault
+# delete lock blocks the deploy identity from removing it anyway.
 resource "azurerm_data_protection_backup_policy_blob_storage" "nail_photos" {
-  count                            = local.nail_photo_vault_backup_enabled ? 1 : 0
+  count                            = local.backup_vault_enabled ? 1 : 0
   name                             = "nail-photos-daily"
   vault_id                         = azurerm_data_protection_backup_vault.main[0].id
   backup_repeating_time_intervals  = ["R/2026-10-18T06:00:00+00:00/P1D"]
@@ -605,6 +603,11 @@ resource "azurerm_data_protection_backup_policy_blob_storage" "nail_photos" {
   }
 }
 
+# Off by default (nail_photo_vault_backup_enabled): vaulted blob backup runs on
+# object replication, which polls the account's blob change feed about four
+# times a second and bills every list/read to this account, roughly $70/month
+# in prod for Nov 2026 however little data there is. The container keeps soft
+# delete, versioning and the account delete lock.
 resource "azurerm_data_protection_backup_instance_blob_storage" "nail_photos" {
   count                           = local.nail_photo_vault_backup_enabled ? 1 : 0
   name                            = "${azurerm_storage_account.main.name}-nail-photos"
