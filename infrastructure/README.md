@@ -291,7 +291,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `backup_vault_enabled` | `null` (→ `true` prod, `false` otherwise) | Create the Azure Backup vault, policies and the Postgres backup instance (the `nail-photos` instance also needs `nail_photo_vault_backup_enabled`) |
 | `delete_locks_enabled` | `null` (→ `true` prod, `false` otherwise) | `CanNotDelete` locks on the Postgres server, storage account and backup vault |
 | `pg_vault_backup_retention` | `P3M` | Retention of weekly Postgres vault backups (ISO 8601). Changing it replaces the policy, see [Backups & Restore](#backups--restore) |
-| `nail_photo_vault_backup_enabled` | `false` | Daily vaulted backup of `nail-photos` (needs `backup_vault_enabled`). Off because object replication's change-feed polling is billed to the storage account. |
+| `nail_photo_vault_backup_enabled` | `false` | Daily vaulted backup of `nail-photos` (needs `backup_vault_enabled`). Off because object replication's change-feed polling is billed to the storage account. CI reads it from the `NAIL_PHOTO_VAULT_BACKUP_ENABLED` environment variable |
 | `nail_photo_vault_backup_retention` | `P30D` | Retention of daily nail-photo vault backups (ISO 8601) |
 | `vault_backup_monthly_retention` | `P1Y` | Retention of the first vault backup of each month (both policies) |
 
