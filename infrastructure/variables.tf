@@ -423,7 +423,7 @@ variable "tfstate_version_retention_days" {
 }
 
 variable "backup_vault_enabled" {
-  description = "Create the Azure Backup vault with weekly Postgres and daily nail-photo backups. null = true for prod, false otherwise. The first apply that enables it needs User Access Administrator (role assignments), so run it locally."
+  description = "Create the Azure Backup vault with weekly Postgres backups. The daily nail-photo backup also needs nail_photo_vault_backup_enabled. null = true for prod, false otherwise. The first apply that enables it needs User Access Administrator (role assignments), so run it locally."
   type        = bool
   default     = null
 }

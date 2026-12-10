@@ -147,6 +147,6 @@ output "redis_primary_access_key" {
 }
 
 output "backup_vault_name" {
-  description = "Azure Backup vault holding the Postgres and nail-photo backups (empty when backup_vault_enabled resolves to false)"
+  description = "Azure Backup vault holding the Postgres backups, and the nail-photo backups when nail_photo_vault_backup_enabled is on (empty when backup_vault_enabled resolves to false)"
   value       = try(azurerm_data_protection_backup_vault.main[0].name, "")
 }
