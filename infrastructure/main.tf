@@ -466,7 +466,8 @@ resource "azurerm_storage_container" "connector_raw" {
 
 # ── Backups (Azure Backup vault) ───────────────────────────────
 # Off-resource copies that survive the source being deleted: weekly logical
-# backups of the whole Postgres server and daily vaulted backups of the
+# backups of the whole Postgres server and, only when
+# nail_photo_vault_backup_enabled is set, daily vaulted backups of the
 # nail-photos container (private user media, the only copy). Locally redundant
 # by design. Prod only by default (backup_vault_enabled).
 #
