@@ -840,17 +840,6 @@ export async function deleteBlobFromStorageUrl(
   throw new Error(`Blob delete failed: ${response.status} ${response.statusText} ${details}`.trim());
 }
 
-const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-function decodeXmlText(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, entity: string) => {
-    const lower = entity.toLowerCase();
-    if (lower.startsWith("#x")) return String.fromCodePoint(Number.parseInt(lower.slice(2), 16));
-    if (lower.startsWith("#")) return String.fromCodePoint(Number.parseInt(lower.slice(1), 10));
-    return XML_ENTITIES[lower] ?? match;
-  });
-}
-
 /**
  * A storage error without the response body that the helpers in this file append to their
  * messages. Storage echoes the request in the body of some errors (the string to sign of a 403
@@ -863,67 +852,6 @@ export function withoutStorageResponseBody(error: unknown): Error {
   const safe = new Error((bodyStart >= 0 ? message.slice(0, bodyStart) : message).trim() || "Storage request failed");
   if (error instanceof Error) safe.name = error.name;
   return safe;
-}
-
-/** Blob names and `NextMarker` of one List Blobs response page. */
-export function parseBlobListPage(xml: string): { names: string[]; nextMarker: string | null } {
-  const names = [...xml.matchAll(/<Blob>[\s\S]*?<Name>([\s\S]*?)<\/Name>/g)].map((match) => decodeXmlText(match[1]));
-  const marker = xml.match(/<NextMarker>([\s\S]*?)<\/NextMarker>/)?.[1] ?? "";
-  return { names, nextMarker: marker.length > 0 ? decodeXmlText(marker) : null };
-}
-
-/**
- * Every blob in the private user-media container whose name starts with `prefix` (List Blobs,
- * all pages), as `{ name, url }` where `url` is what `deleteBlobFromStorageUrl` accepts. Used by
- * account deletion (#539) to remove what is left under a user's `{userId}/` folder. The container
- * is fixed to `userMediaContainer()` and the prefix must end in `/`, so a caller can never list
- * catalog imagery or a prefix that also matches another owner (`12` vs `123/`). A missing
- * container is an empty list; any other failure throws.
- */
-export async function listUserMediaBlobs(prefix: string): Promise<Array<{ name: string; url: string }>> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9/_-]*\/$/.test(prefix)) {
-    throw new Error("Blob list prefix must be a folder path ending in '/'");
-  }
-  const connectionString = asNonEmpty(process.env.AZURE_STORAGE_CONNECTION);
-  if (!connectionString) {
-    throw new Error("AZURE_STORAGE_CONNECTION is required for blob listing");
-  }
-  const config = parseStorageConnectionString(connectionString);
-  const container = userMediaContainer();
-
-  const blobs: Array<{ name: string; url: string }> = [];
-  let marker: string | null = null;
-  let pages = 0;
-  do {
-    // 5,000 names a page: far more than one user's folder can hold. Stops a repeating marker.
-    if (++pages > 100) throw new Error(`Blob list for a '${container}' folder did not finish in 100 pages`);
-    const listUrl = new URL(`${config.blobEndpoint}/${container}`);
-    listUrl.searchParams.set("restype", "container");
-    listUrl.searchParams.set("comp", "list");
-    listUrl.searchParams.set("prefix", prefix);
-    if (marker) listUrl.searchParams.set("marker", marker);
-
-    const response = await sendStorageRequest(config, "GET", listUrl, {}, undefined, { retry: true });
-    if (response.status === 404) {
-      await response.arrayBuffer().catch(() => undefined);
-      return blobs;
-    }
-    if (!response.ok) {
-      await response.arrayBuffer().catch(() => undefined);
-      // The folder names a user id, and Storage echoes the request (prefix included) in the body of
-      // some errors, so neither goes into the message: it can reach telemetry.
-      const code = response.headers.get("x-ms-error-code") ?? "";
-      throw new Error(`Blob list failed for a '${container}' folder: ${response.status} ${code}`.trim());
-    }
-    const page = parseBlobListPage(await response.text());
-    for (const name of page.names) {
-      // Belt and braces: never hand back a name outside the requested folder.
-      if (!name.startsWith(prefix)) continue;
-      blobs.push({ name, url: `${config.blobEndpoint}/${container}/${encodeBlobPath(name)}` });
-    }
-    marker = page.nextMarker;
-  } while (marker);
-  return blobs;
 }
 
 /** True when the blob exists (Get Blob Metadata, not HEAD, so the pooled socket is kept). */

@@ -24,7 +24,6 @@ const EVAL_OWNER = 4; // a regular user that still owns admin bottle-eval sample
 const FRAME_OWNER = 5; // a regular user whose frames sit in another admin's bottle-eval sample
 
 const lib = require("../dist/lib/account-deletion");
-const sweepLib = require("../dist/lib/orphan-media-sweep");
 
 // ---------------------------------------------------------------------------
 // Fake DB
@@ -34,13 +33,15 @@ let db;
 let failAccountDelete = false;
 let failMediaRowDelete = false;
 let failLiveOwnerCheck = false;
-let failFolderRowQuery = false;
+let failAfterCommit = false;
+let failExistsCheck = false;
 
 function resetDb() {
   failAccountDelete = false;
   failMediaRowDelete = false;
   failLiveOwnerCheck = false;
-  failFolderRowQuery = false;
+  failAfterCommit = false;
+  failExistsCheck = false;
   db = {
     statements: [],
     transactions: 0,
@@ -114,7 +115,7 @@ async function fakeQuery(sql, params = []) {
     return { rows };
   }
   if (text === lib.SELECT_LIVE_OWNERS_SQL) {
-    if (failLiveOwnerCheck) throw new Error("simulated owner check failure");
+    if (failLiveOwnerCheck || failExistsCheck) throw new Error("simulated owner check failure");
     return { rows: params[0].map(Number).filter((id) => db.users.has(id)).map((id) => ({ userId: String(id) })) };
   }
   if (text === lib.SELECT_PRIVATE_SHADES_SQL) {
@@ -172,16 +173,6 @@ async function fakeQuery(sql, params = []) {
     }
     return { rows: [] };
   }
-  if (text === sweepLib.SELECT_FOLDER_ASSET_URLS_SQL) {
-    if (failFolderRowQuery) throw new Error("simulated folder row query failure");
-    // `%/nail-photos/<ownerId>/%`
-    const needle = String(params[0]).replace(/^%|%$/g, "").toLowerCase();
-    const inFolder = (url) => typeof url === "string" && url.toLowerCase().includes(needle);
-    const rows = [...db.assets.values()]
-      .filter((asset) => inFolder(asset.storageUrl) || inFolder(asset.thumbUrl))
-      .map((asset) => ({ storageUrl: asset.storageUrl, thumbUrl: asset.thumbUrl }));
-    return { rows };
-  }
   throw new Error(`unexpected SQL in account-deletion test: ${text}`);
 }
 
@@ -195,12 +186,16 @@ async function fakeTransaction(callback) {
     shades: db.shades,
     shadeAliases: db.shadeAliases,
   });
+  let result;
   try {
-    return await callback({ query: fakeQuery });
+    result = await callback({ query: fakeQuery });
   } catch (error) {
     Object.assign(db, snapshot);
     throw error;
   }
+  // The commit was applied, but its acknowledgement never arrived.
+  if (failAfterCommit) throw new Error("Connection terminated unexpectedly");
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +230,7 @@ registerMock("../lib/db", dbMock);
 
 let storage;
 function resetStorage() {
-  storage = { deletes: [], listed: [], uploads: [], blobs: new Set(), failDelete: new Set(), failList: false, failUpload: false };
+  storage = { deletes: [], blobs: new Set(), failDelete: new Set() };
   for (const asset of db.assets.values()) {
     if (!asset.storageUrl.startsWith("inline://")) storage.blobs.add(asset.storageUrl);
     if (asset.thumbUrl) storage.blobs.add(asset.thumbUrl);
@@ -249,23 +244,6 @@ registerMock("../lib/blob-storage", {
     if (storage.failDelete.has(url)) throw new Error("storage down");
     storage.deletes.push(url);
     return storage.blobs.delete(url);
-  },
-  uploadBytesToBlob: async (params) => {
-    // The marker is stored while the account still exists: before the last delete of the transaction.
-    storage.uploads.push({ ...params, bytes: params.bytes.toString(), accountExisted: db.users.has(USER) });
-    if (storage.failUpload) {
-      throw new Error(`Blob upload failed for '${params.containerName}/${params.blobName}': 503 <?xml version="1.0"?><Error>busy</Error>`);
-    }
-    const url = mediaUrl(params.blobName);
-    storage.blobs.add(url);
-    return url;
-  },
-  listUserMediaBlobs: async (prefix) => {
-    storage.listed.push(prefix);
-    if (storage.failList) throw new Error("list failed");
-    return [...storage.blobs]
-      .filter((url) => new URL(url).pathname.startsWith(`/nail-photos/${prefix}`))
-      .map((url) => ({ name: new URL(url).pathname.replace("/nail-photos/", ""), url }));
   },
 });
 
@@ -325,7 +303,6 @@ function call(options, contextOverrides) {
 const CONFIRM = { confirm: ACCOUNT_DELETE_CONFIRMATION };
 const OTHER_BLOB = mediaUrl("2/nail/z.jpg");
 const FRAME_BLOB = mediaUrl("5/bottle-eval/9/f.jpg");
-const MARKER = mediaUrl(`deleted-accounts/${USER}`);
 
 function rowsOf(userId) {
   return Object.fromEntries(USER_TABLES.map((table) => [table, db.rows[table].filter((row) => row.userId === userId).length]));
@@ -434,7 +411,10 @@ describe("functions/account — registration and guards", () => {
 describe("functions/account — deleting", () => {
   it("deletes every row, photo and private shade of the caller and nothing of anyone else", async () => {
     const otherRowsBefore = rowsOf(OTHER);
-    storage.blobs.add(mediaUrl("1/nail/upload-without-row.jpg")); // a blob no image_asset row points at
+    // A blob in the caller's folder that no image_asset row names. In a database that is not the
+    // one this storage account belongs to, this is another, living person's photo.
+    const NO_ROW = mediaUrl("1/nail/no-row-in-this-database.jpg");
+    storage.blobs.add(NO_ROW);
 
     const res = await call({ body: CONFIRM });
 
@@ -450,14 +430,16 @@ describe("functions/account — deleting", () => {
     // The other user is untouched: rows, media rows, blobs.
     assert.ok(db.users.has(OTHER));
     assert.deepEqual(rowsOf(OTHER), otherRowsBefore);
-    assert.deepEqual([...storage.blobs].sort(), [OTHER_BLOB, FRAME_BLOB].sort(), "only other users' blobs remain");
-    for (const url of storage.deletes) {
-      assert.ok(
-        url === MARKER || new URL(url).pathname.startsWith("/nail-photos/1/"),
-        `deleted outside the caller's folder: ${url}`
-      );
-    }
-    assert.deepEqual(storage.listed, ["1/"], "only the caller's folder was listed");
+    assert.deepEqual(
+      storage.deletes.sort(),
+      [mediaUrl("1/capture/c1/b.jpg"), mediaUrl("1/capture/c1/b.thumb.jpg"), mediaUrl("1/nail/a.jpg")].sort(),
+      "exactly the blobs the caller's image_asset rows name"
+    );
+    assert.deepEqual(
+      [...storage.blobs].sort(),
+      [OTHER_BLOB, FRAME_BLOB, NO_ROW].sort(),
+      "a blob without a row is never deleted, even in the caller's own folder"
+    );
 
     // Shades: only the caller's private shade nothing else uses.
     assert.deepEqual([...db.shades.keys()].sort(), [502, 503, 504, 505]);
@@ -479,8 +461,11 @@ describe("functions/account — deleting", () => {
     assert.equal(res.status, 200);
     assert.equal(res.jsonBody.mediaPending, 0);
     assert.deepEqual([...db.assets.keys()].sort(), [201, 202, 303, 601]);
-    assert.deepEqual([...storage.blobs].sort(), [OTHER_BLOB, FRAME_BLOB, mediaUrl("88/nail/o.jpg")].sort());
-    assert.deepEqual([...storage.listed].sort(), ["1/", "77/"], "only the caller's and the merged account's folders");
+    assert.deepEqual(
+      [...storage.blobs].sort(),
+      [OTHER_BLOB, FRAME_BLOB, mediaUrl("88/nail/o.jpg"), mediaUrl("77/nail/no-row.jpg")].sort(),
+      "the merged photo the caller's rows point at is gone; nothing without a row is touched"
+    );
   });
 
   it("invalidates the caller's caches and sends one telemetry event with counts only", async () => {
@@ -503,9 +488,7 @@ describe("functions/account — deleting", () => {
       mediaDeleted: 2,
       mediaFailed: 0,
       mediaLeftInPlace: 0,
-      strayBlobsDeleted: 0,
       blobsRemaining: 0,
-      blobListFailed: false,
     });
     for (const [key, value] of Object.entries(event.properties)) {
       assert.ok(typeof value === "number" || typeof value === "boolean", `${key} must be a count or flag`);
@@ -521,65 +504,32 @@ describe("functions/account — deleting", () => {
     assert.equal(res.jsonBody.error, "Failed to delete account");
     assert.equal(res.jsonBody.code, "delete_failed", "tells a client that nothing was deleted");
     assertNothingDeleted(); // rolled back, and no blob was touched
-    assert.deepEqual(storage.listed, []);
     assert.deepEqual(cache.polishInvalidations, []);
   });
 
-  it("stores a deletion marker before the account row goes, and removes it once the folder is clean", async () => {
-    const res = await call({ body: CONFIRM });
-
-    assert.equal(res.status, 200);
-    assert.equal(storage.uploads.length, 1);
-    const [upload] = storage.uploads;
-    assert.equal(upload.containerName, "nail-photos");
-    assert.equal(upload.blobName, `deleted-accounts/${USER}`);
-    assert.equal(upload.accountExisted, true, "stored inside the transaction, before the account row is deleted");
-    assert.ok(!storage.blobs.has(MARKER), "removed: nothing is left for the sweep to finish");
-    assert.equal(storage.deletes[storage.deletes.length - 1], MARKER, "and it is the last thing to go");
-  });
-
-  it("deletes nothing when the marker cannot be stored, and keeps the user id out of the error", async () => {
-    storage.failUpload = true;
+  it("does not claim that nothing was deleted when the failure came after the commit", async () => {
+    failAfterCommit = true;
 
     const res = await call({ body: CONFIRM });
 
     assert.equal(res.status, 500);
-    assert.equal(res.jsonBody.code, "delete_failed");
-    assertNothingDeleted();
-    assert.deepEqual(storage.deletes, []);
-    const text = JSON.stringify([res.jsonBody, telemetry.exceptions.map((e) => e.error.message)]);
-    assert.equal(text.includes("deleted-accounts"), false, text);
-    assert.equal(text.includes("<Error>"), false, text);
+    assert.equal(res.jsonBody.code, undefined, "no delete_failed: the account is gone");
+    assert.ok(!db.users.has(USER));
+    assert.deepEqual(storage.deletes, [], "the photos' rows are still there for the orphan-media sweep");
+    assert.deepEqual([...db.assets.keys()].sort(), [101, 102, 201, 202, 601]);
+    assert.deepEqual(cache.polishInvalidations, [{ userId: USER, shadeIds: [] }], "the deleted user's caches are dropped");
+    assert.deepEqual(telemetry.events.map((e) => e.name), ["account.deleted_unconfirmed"]);
   });
 
-  it("leaves the marker when the transaction fails after it was stored: the account still exists, so the sweep ignores it", async () => {
+  it("does not claim that nothing was deleted when the account cannot be read after a failure", async () => {
     failAccountDelete = true;
-    assert.equal((await call({ body: CONFIRM })).status, 500);
-    assertNothingDeleted();
-    assert.ok(storage.blobs.has(MARKER));
-    assert.ok(db.users.has(USER));
-  });
+    failExistsCheck = true;
 
-  it("stores no marker for a refused account or without a storage account", async () => {
-    assert.equal((await call({ userId: ADMIN, body: CONFIRM })).status, 403);
-    delete process.env.AZURE_STORAGE_CONNECTION;
-    assert.equal((await call({ body: CONFIRM })).status, 200);
-    assert.deepEqual(storage.uploads, []);
-  });
-
-  it("keeps the marker while a blob with no row could not be deleted, or the folder could not be read", async () => {
-    storage.blobs.add(mediaUrl("1/nail/no-row.jpg"));
-    storage.failDelete.add(mediaUrl("1/nail/no-row.jpg"));
     const res = await call({ body: CONFIRM });
-    assert.equal(res.status, 200);
-    assert.equal(res.jsonBody.mediaPending, 1);
-    assert.ok(storage.blobs.has(MARKER), "the sweep's marker pass retries the folder");
 
-    resetDb();
-    resetStorage();
-    storage.failList = true;
-    assert.equal((await call({ body: CONFIRM })).status, 200);
-    assert.ok(storage.blobs.has(MARKER));
+    assert.equal(res.status, 500);
+    assert.equal(res.jsonBody.code, undefined);
+    assert.deepEqual(telemetry.events, []);
   });
 
   it("strips the storage response body, which can name the folder, from what it logs and tracks", async () => {
@@ -620,8 +570,7 @@ describe("functions/account — deleting", () => {
     assert.equal(event.properties.blobsRemaining, 1);
   });
 
-  it("still answers 200 when the folder cannot be listed or the media rows cannot be removed", async () => {
-    storage.failList = true;
+  it("still answers 200 when the media rows cannot be removed", async () => {
     failMediaRowDelete = true;
 
     const res = await call({ body: CONFIRM });
@@ -629,14 +578,12 @@ describe("functions/account — deleting", () => {
     assert.equal(res.status, 200);
     assert.equal(res.jsonBody.mediaPending, 0, "every known blob was deleted");
     assert.ok(!db.users.has(USER));
-    // Blobs gone, rows left: the sweep deletes a row whose blob is already missing. The marker
-    // stays, because the folder could not be read: a blob with no row may still be in it.
-    assert.deepEqual([...storage.blobs].sort(), [OTHER_BLOB, FRAME_BLOB, MARKER].sort());
+    // Blobs gone, rows left: the sweep deletes a row whose blob is already missing.
+    assert.deepEqual([...storage.blobs].sort(), [OTHER_BLOB, FRAME_BLOB].sort());
     assert.deepEqual([...db.assets.keys()].sort(), [101, 102, 201, 202, 601]);
-    assert.equal(telemetry.events.find((e) => e.name === "account.deleted").properties.blobListFailed, true);
   });
 
-  it("keeps a blob whose row is kept, in the caller's folder and in a merged account's", async () => {
+  it("keeps a photo whose row is kept, row and blob, in the caller's folder and in a merged account's", async () => {
     const MERGED = 77;
     // The merged account's photo that the caller's rows point at goes; its bottle-eval frame in
     // another admin's sample and a photo a swatch points at stay, rows and blobs.
@@ -644,9 +591,7 @@ describe("functions/account — deleting", () => {
     db.assets.set(310, { ownerId: MERGED, storageUrl: mediaUrl("77/bottle-eval/5/g.jpg"), thumbUrl: null });
     db.evalFrameImages.add(310);
     db.assets.set(311, { ownerId: USER, storageUrl: mediaUrl("1/nail/swatched.jpg"), thumbUrl: null, keptByOthers: true });
-    for (const name of ["77/nail/m.jpg", "77/bottle-eval/5/g.jpg", "77/nail/no-row.jpg", "1/nail/swatched.jpg", "1/nail/no-row.jpg"]) {
-      storage.blobs.add(mediaUrl(name));
-    }
+    for (const name of ["77/nail/m.jpg", "77/bottle-eval/5/g.jpg", "1/nail/swatched.jpg"]) storage.blobs.add(mediaUrl(name));
 
     const res = await call({ body: CONFIRM });
 
@@ -656,27 +601,8 @@ describe("functions/account — deleting", () => {
     assert.deepEqual(
       [...storage.blobs].sort(),
       [OTHER_BLOB, FRAME_BLOB, mediaUrl("77/bottle-eval/5/g.jpg"), mediaUrl("1/nail/swatched.jpg")].sort(),
-      "a blob is only ever deleted through its row, or when it has no row"
+      "a blob is only ever deleted through its row"
     );
-    assert.equal(telemetry.events.find((e) => e.name === "account.deleted").properties.strayBlobsDeleted, 2);
-  });
-
-  it("deletes nothing from a folder whose rows cannot be read", async () => {
-    storage.blobs.add(mediaUrl("1/nail/no-row.jpg"));
-    failFolderRowQuery = true;
-
-    const res = await call({ body: CONFIRM });
-
-    assert.equal(res.status, 200);
-    assert.ok(storage.blobs.has(mediaUrl("1/nail/no-row.jpg")), "without the rows, no blob can be called rowless");
-    assert.equal(telemetry.events.find((e) => e.name === "account.deleted").properties.blobListFailed, true);
-  });
-
-  it("does not look for blobs when no storage account is configured", async () => {
-    delete process.env.AZURE_STORAGE_CONNECTION;
-    const res = await call({ body: CONFIRM });
-    assert.equal(res.status, 200);
-    assert.deepEqual(storage.listed, []);
   });
 
   it("the deleted id no longer signs in (dev bypass), and a second delete cannot touch another user", async () => {
@@ -738,45 +664,6 @@ describe("lib/account-deletion", () => {
     ]);
   });
 
-  it("runs beforeAccountDelete after the user's rows are deleted and before the account row, and rolls back when it throws", async () => {
-    const seen = [];
-    const inventoryOf = () => db.rows.user_inventory_item.filter((r) => r.userId === USER).length;
-    const inventoryBefore = inventoryOf();
-    assert.ok(inventoryBefore > 0);
-    await fakeTransaction((client) =>
-      lib.deleteAccountRows(client, USER, {
-        beforeAccountDelete: async () => {
-          seen.push({ account: db.users.has(USER), inventory: inventoryOf() });
-        },
-      })
-    );
-    assert.deepEqual(seen, [{ account: true, inventory: 0 }]);
-    assert.ok(!db.users.has(USER));
-
-    resetDb();
-    await assert.rejects(
-      () =>
-        fakeTransaction((client) =>
-          lib.deleteAccountRows(client, USER, {
-            beforeAccountDelete: async () => {
-              throw new Error("marker refused");
-            },
-          })
-        ),
-      /marker refused/
-    );
-    assert.ok(db.users.has(USER));
-    assert.equal(inventoryOf(), inventoryBefore, "rolled back");
-
-    resetDb();
-    let called = false;
-    const refused = await fakeTransaction((client) =>
-      lib.deleteAccountRows(client, ADMIN, { beforeAccountDelete: async () => void (called = true) })
-    );
-    assert.equal(refused.status, "refused");
-    assert.equal(called, false, "never for a refused account");
-  });
-
   it("reports not_found when the account row is already gone", async () => {
     const outcome = await lib.deleteAccountRows({ query: fakeQuery }, 999);
     assert.deepEqual(outcome, { status: "not_found" });
@@ -792,7 +679,7 @@ describe("lib/account-deletion", () => {
     assert.equal(outcome.mediaLeftInPlace, 2);
   });
 
-  it("deleteUserMedia never deletes a blob outside the user's own folder", async () => {
+  it("deleteUserMedia deletes only what its rows name, and never outside the folder of the row's owner", async () => {
     db.users.delete(USER); // phase 2 runs after the account row is gone
     const deleted = [];
     const result = await lib.deleteUserMedia(
@@ -802,11 +689,6 @@ describe("lib/account-deletion", () => {
           deleted.push(url);
           return true;
         },
-        listBlobs: async () => [
-          { name: "2/nail/z.jpg", url: mediaUrl("2/nail/z.jpg") },
-          { name: "1/x.jpg", url: `${ACCOUNT}/source-images/1/x.jpg` },
-          { name: "1/stray.jpg", url: mediaUrl("1/stray.jpg") },
-        ],
       },
       USER,
       [
@@ -815,10 +697,16 @@ describe("lib/account-deletion", () => {
         { imageId: "900", storageUrl: `${ACCOUNT}/source-images/1/catalog.jpg`, thumbUrl: null, ownerId: USER },
       ]
     );
-    assert.deepEqual(deleted, [mediaUrl("1/nail/a.jpg"), mediaUrl("1/stray.jpg")]);
-    assert.deepEqual(result, { assetsDeleted: 1, assetsFailed: 0, strayBlobsDeleted: 1, blobsRemaining: 0, listFailed: false });
+    assert.deepEqual(deleted, [mediaUrl("1/nail/a.jpg")]);
+    assert.deepEqual(result, { assetsDeleted: 1, assetsFailed: 0, blobsRemaining: 0 });
     assert.ok(db.assets.has(201), "another user's media row is never deleted");
     assert.ok(!db.assets.has(101));
+  });
+
+  it("deleteUserMedia has no way to list or empty a folder", () => {
+    // Row-driven on purpose: see the header of lib/account-deletion.ts.
+    assert.equal(realBlobStorage.listUserMediaBlobs, undefined);
+    assert.equal(lib.deleteUserMedia.length, 3);
   });
 
   it("deleteUserMedia counts blobs that are still there after a failed delete", async () => {
@@ -828,19 +716,17 @@ describe("lib/account-deletion", () => {
         deleteBlob: async () => {
           throw new Error("storage down");
         },
-        listBlobs: async () => [{ name: "1/nail/a.jpg", url: mediaUrl("1/nail/a.jpg") }],
       },
       USER,
       [{ imageId: "101", storageUrl: mediaUrl("1/nail/a.jpg"), thumbUrl: null, ownerId: USER }]
     );
-    assert.deepEqual(result, { assetsDeleted: 0, assetsFailed: 1, strayBlobsDeleted: 0, blobsRemaining: 1, listFailed: false });
+    assert.deepEqual(result, { assetsDeleted: 0, assetsFailed: 1, blobsRemaining: 1 });
     assert.ok(db.assets.has(101), "the row stays for the orphan-media sweep");
   });
 
-  it("deleteUserMedia leaves a folder alone when its owner still has an account", async () => {
+  it("deleteUserMedia leaves a photo alone when its owner still has an account", async () => {
     db.users.delete(USER);
     const deleted = [];
-    const listed = [];
     const result = await lib.deleteUserMedia(
       {
         query: fakeQuery,
@@ -848,17 +734,12 @@ describe("lib/account-deletion", () => {
           deleted.push(url);
           return true;
         },
-        listBlobs: async (prefix) => {
-          listed.push(prefix);
-          return [];
-        },
       },
       USER,
       // A row that claims to belong to OTHER, who still exists: must never be touched.
       [{ imageId: "201", storageUrl: mediaUrl("2/nail/z.jpg"), thumbUrl: null, ownerId: OTHER }]
     );
     assert.deepEqual(deleted, []);
-    assert.deepEqual(listed, ["1/"]);
     assert.equal(result.assetsFailed, 1);
     assert.ok(db.assets.has(201));
   });
@@ -868,7 +749,7 @@ describe("lib/account-deletion", () => {
     failLiveOwnerCheck = true;
     const deleted = [];
     const result = await lib.deleteUserMedia(
-      { query: fakeQuery, deleteBlob: async (url) => (deleted.push(url), true), listBlobs: async () => [] },
+      { query: fakeQuery, deleteBlob: async (url) => (deleted.push(url), true) },
       USER,
       [{ imageId: "301", storageUrl: mediaUrl("77/nail/m.jpg"), thumbUrl: null, ownerId: 77 }]
     );
@@ -878,36 +759,6 @@ describe("lib/account-deletion", () => {
 });
 
 describe("lib/account-deletion — blobsRemaining counts each blob still in storage once", () => {
-  const failing = (...urls) => {
-    const set = new Set(urls);
-    return async (url) => {
-      if (set.has(url)) throw new Error("storage down");
-      return true;
-    };
-  };
-
-  it("keeps a failure in one folder when another folder cannot be listed", async () => {
-    db.users.delete(USER);
-    db.assets.set(301, { ownerId: 77, storageUrl: mediaUrl("77/nail/m.jpg"), thumbUrl: null, referencedBy: USER });
-    const stray = mediaUrl("77/nail/no-row.jpg");
-    const result = await lib.deleteUserMedia(
-      {
-        query: fakeQuery,
-        deleteBlob: failing(stray),
-        listBlobs: async (prefix) => {
-          if (prefix === "1/") throw new Error("list failed");
-          return [{ name: "77/nail/no-row.jpg", url: stray }];
-        },
-      },
-      USER,
-      [
-        { imageId: "101", storageUrl: mediaUrl("1/nail/a.jpg"), thumbUrl: null, ownerId: USER },
-        { imageId: "301", storageUrl: mediaUrl("77/nail/m.jpg"), thumbUrl: null, ownerId: 77 },
-      ]
-    );
-    assert.deepEqual(result, { assetsDeleted: 2, assetsFailed: 0, strayBlobsDeleted: 0, blobsRemaining: 1, listFailed: true });
-  });
-
   it("counts the photos it had to skip, and a thumbnail that failed on its own", async () => {
     db.users.delete(USER);
     failLiveOwnerCheck = true; // the merged account cannot be confirmed gone: its photos are skipped
@@ -921,7 +772,6 @@ describe("lib/account-deletion — blobsRemaining counts each blob still in stor
           deleted.push(url);
           return true;
         },
-        listBlobs: async () => [{ name: "1/capture/c1/b.thumb.jpg", url: thumb }],
       },
       USER,
       [
@@ -931,65 +781,31 @@ describe("lib/account-deletion — blobsRemaining counts each blob still in stor
     );
     // Still in storage: the thumbnail (its main blob went), and both blobs of the skipped photo.
     assert.deepEqual(deleted, [mediaUrl("1/capture/c1/b.jpg")]);
-    assert.deepEqual(result, { assetsDeleted: 0, assetsFailed: 2, strayBlobsDeleted: 0, blobsRemaining: 3, listFailed: false });
+    assert.deepEqual(result, { assetsDeleted: 0, assetsFailed: 2, blobsRemaining: 3 });
     assert.ok(db.assets.has(102), "a photo with a blob left keeps its row for the sweep");
   });
 
-  it("counts a blob that fails as a photo and is seen again in the folder once", async () => {
+  it("counts a blob that two rows share once", async () => {
+    const shared = mediaUrl("1/nail/a.jpg");
     const result = await lib.deleteUserMedia(
       {
         query: fakeQuery,
-        deleteBlob: failing(mediaUrl("1/nail/a.jpg"), mediaUrl("1/nail/no-row.jpg")),
-        listBlobs: async () => [
-          { name: "1/nail/a.jpg", url: mediaUrl("1/nail/a.jpg") },
-          { name: "1/nail/no-row.jpg", url: mediaUrl("1/nail/no-row.jpg") },
-        ],
+        deleteBlob: async () => {
+          throw new Error("storage down");
+        },
       },
       USER,
-      [{ imageId: "101", storageUrl: mediaUrl("1/nail/a.jpg"), thumbUrl: null, ownerId: USER }]
+      [
+        { imageId: "101", storageUrl: shared, thumbUrl: null, ownerId: USER },
+        { imageId: "102", storageUrl: mediaUrl("1/capture/c1/b.jpg"), thumbUrl: shared, ownerId: USER },
+      ]
     );
-    assert.deepEqual(result, { assetsDeleted: 0, assetsFailed: 1, strayBlobsDeleted: 0, blobsRemaining: 2, listFailed: false });
+    assert.deepEqual(result, { assetsDeleted: 0, assetsFailed: 2, blobsRemaining: 2 });
   });
 });
 
-describe("lib/blob-storage — listUserMediaBlobs", () => {
-  const { parseBlobListPage, listUserMediaBlobs, withoutStorageResponseBody } = realBlobStorage;
-  const transport = require("../dist/lib/storage-http").blobStorageTransport;
-  let originalFetch;
-  beforeEach(() => {
-    originalFetch = transport.fetch;
-  });
-  afterEach(() => {
-    transport.fetch = originalFetch;
-  });
-
-  const page = (names, nextMarker = "") =>
-    `<?xml version="1.0" encoding="utf-8"?><EnumerationResults><Blobs>${names
-      .map((name) => `<Blob><Name>${name}</Name><Properties><Content-Length>1</Content-Length></Properties></Blob>`)
-      .join("")}</Blobs><NextMarker>${nextMarker}</NextMarker></EnumerationResults>`;
-
-  it("parses names (XML-unescaped) and the next marker", () => {
-    assert.deepEqual(parseBlobListPage(page(["1/a.jpg", "1/b &amp; c.jpg"], "next-1")), {
-      names: ["1/a.jpg", "1/b & c.jpg"],
-      nextMarker: "next-1",
-    });
-    assert.deepEqual(parseBlobListPage(page([])), { names: [], nextMarker: null });
-  });
-
-  it("keeps the storage response body, which echoes the folder, out of a list error", async () => {
-    transport.fetch = async () =>
-      new Response("<Error><Code>AuthenticationFailed</Code><AuthenticationErrorDetail>prefix:7/</AuthenticationErrorDetail></Error>", {
-        status: 403,
-        headers: { "x-ms-error-code": "AuthenticationFailed" },
-      });
-    await assert.rejects(
-      () => listUserMediaBlobs("7/"),
-      (error) => {
-        assert.equal(error.message, "Blob list failed for a 'nail-photos' folder: 403 AuthenticationFailed");
-        return true;
-      }
-    );
-  });
+describe("lib/blob-storage — withoutStorageResponseBody", () => {
+  const { withoutStorageResponseBody } = realBlobStorage;
 
   it("withoutStorageResponseBody cuts a message at the response body and keeps the rest", () => {
     const cut = (message) => withoutStorageResponseBody(new Error(message)).message;
@@ -999,39 +815,5 @@ describe("lib/blob-storage — listUserMediaBlobs", () => {
     assert.equal(cut("AZURE_STORAGE_CONNECTION is required for blob deletes"), "AZURE_STORAGE_CONNECTION is required for blob deletes");
     assert.equal(cut("<Error/>"), "Storage request failed");
     assert.equal(withoutStorageResponseBody("plain string").message, "plain string");
-  });
-
-  it("lists every page of the user-media container under the prefix", async () => {
-    const requests = [];
-    transport.fetch = async (url) => {
-      const parsed = new URL(url);
-      requests.push(parsed);
-      return parsed.searchParams.get("marker")
-        ? new Response(page(["7/capture/c/two.jpg", "70/not-this-folder.jpg"]), { status: 200 })
-        : new Response(page(["7/nail/one.jpg"], "m2"), { status: 200 });
-    };
-
-    const blobs = await listUserMediaBlobs("7/");
-
-    assert.deepEqual(blobs, [
-      { name: "7/nail/one.jpg", url: mediaUrl("7/nail/one.jpg") },
-      { name: "7/capture/c/two.jpg", url: mediaUrl("7/capture/c/two.jpg") },
-    ]);
-    assert.equal(requests.length, 2);
-    for (const request of requests) {
-      assert.equal(request.pathname, "/nail-photos");
-      assert.equal(request.searchParams.get("restype"), "container");
-      assert.equal(request.searchParams.get("comp"), "list");
-      assert.equal(request.searchParams.get("prefix"), "7/");
-    }
-    assert.equal(requests[1].searchParams.get("marker"), "m2");
-  });
-
-  it("treats a missing container as empty and refuses a prefix that is not a folder", async () => {
-    transport.fetch = async () => new Response("<Error/>", { status: 404 });
-    assert.deepEqual(await listUserMediaBlobs("7/"), []);
-    for (const prefix of ["", "7", "/", "../", "7/../8/", "7/a b/"]) {
-      await assert.rejects(() => listUserMediaBlobs(prefix), /folder path/, JSON.stringify(prefix));
-    }
   });
 });
