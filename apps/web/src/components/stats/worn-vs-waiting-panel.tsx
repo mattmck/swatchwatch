@@ -1,4 +1,5 @@
 import type { CollectionStatsResponse } from "swatchwatch-shared";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { ringArc, sharePercent } from "@/lib/collection-stats";
 import { StatsEmpty, StatsPanel } from "./stats-panel";
 
@@ -27,8 +28,8 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
       {stats && owned === 0 && (
         <StatsEmpty
           message="Add polishes you own to see how much of your collection gets worn."
-          actionLabel="+ Add Polish"
-          actionHref="/polishes/new"
+          actionLabel={PRIMARY_ADD_POLISH_OPTION.title}
+          actionHref={PRIMARY_ADD_POLISH_OPTION.href}
         />
       )}
       {stats && owned > 0 && (
