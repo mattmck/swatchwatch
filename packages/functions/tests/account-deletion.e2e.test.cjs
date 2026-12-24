@@ -1,0 +1,483 @@
+/**
+ * End-to-end test for self-serve account deletion (#539): `DELETE /api/account`.
+ *
+ * Two brand-new users (so the seeded users 1 and 2 that the other suites share are never
+ * deleted) each get data in every user-owned table; one deletes their account. The test then
+ * proves, by reading Postgres directly, that every row of the deleted user is gone, that every row
+ * of the other user is byte-for-byte unchanged, and that shared catalog rows are untouched.
+ *
+ * Runs against a live local Functions host started with AUTH_DEV_BYPASS=true (default
+ * http://localhost:7071/api) and needs the host's Postgres (PG* / DATABASE_URL, missing values
+ * filled from local.settings.json) to create the users and to check the rows. The users are
+ * inserted directly, which is what a first sign-in does; their tokens are `dev:<user_id>`.
+ *
+ * Blobs: when the host has blob storage (AZURE_STORAGE_CONNECTION, e.g. local Azurite) both users
+ * upload a real nail photo through the API, and after the deletion the other user's photo is
+ * still served. CI's "API E2E" host runs without blob storage, so there the photos are
+ * `image_asset` rows only: the deleted user's blob delete fails, which must leave that row in
+ * place for the orphan-media sweep (`mediaPending`), and the other user's rows stay as they were.
+ *
+ * Every case skips (not fails) when the host or database is missing, unless
+ * E2E_REQUIRE_HOST=true (CI's "API E2E" job), where a missing requirement fails instead.
+ *
+ * Run: node --test tests/account-deletion.e2e.test.cjs (also part of npm run test:e2e).
+ */
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
+const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
+const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+// Distinct from the other suites' test brands so cleanups never collide.
+const TEST_BRAND = "__TEST__ACCT__";
+const EXTERNAL_ID_PREFIX = `e2e-account-deletion-${RUN_ID}`;
+// Seed catalog shade (migration 003) both users add: shared catalog data that must survive.
+const SEED_BRAND = "Butter London";
+const SEED_SHADE = "Teddy Girl";
+// Same account/container shape the host writes; only used for the row-only (no storage) case.
+const FAKE_MEDIA_BASE = "http://127.0.0.1:10000/devstoreaccount1/nail-photos";
+
+/** Tables with a `user_id` column that belong to one user. */
+const USER_TABLES = [
+  "user_inventory_item",
+  "inventory_event",
+  "manicure",
+  "user_look",
+  "look_share",
+  "wishlist_share",
+  "capture_session",
+  "capture_answer",
+  "user_shade_barcode",
+  "polish_import_session",
+  "user_submission",
+  "user_external_identities",
+  "click_event",
+];
+
+async function api(route, { method = "GET", headers = {}, body, timeoutMs = 60000 } = {}) {
+  const res = await fetch(`${BASE}${route}`, {
+    method,
+    headers: { ...headers, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, json, text };
+}
+
+function skipOrFail(t, reason) {
+  if (REQUIRE_HOST) assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
+  t.skip(reason);
+}
+
+/** Postgres settings: PG* / DATABASE_URL, missing PG* values from local.settings.json. */
+function pgConfig() {
+  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL };
+  let values = {};
+  try {
+    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
+  } catch {
+    values = {};
+  }
+  const pick = (key) => process.env[key] || values[key] || undefined;
+  return {
+    host: pick("PGHOST"),
+    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
+    database: pick("PGDATABASE"),
+    user: pick("PGUSER"),
+    password: pick("PGPASSWORD"),
+    connectionTimeoutMillis: 5000,
+  };
+}
+
+const sha256Hex = (value) => crypto.createHash("sha256").update(value).digest("hex");
+
+async function createUser(db, label) {
+  const externalId = `${EXTERNAL_ID_PREFIX}-${label}`;
+  const created = await db.query(
+    `INSERT INTO app_user (external_id, handle, role) VALUES ($1, $1, 'user') RETURNING user_id::text AS id`,
+    [externalId]
+  );
+  const id = Number(created.rows[0].id);
+  await db.query(`INSERT INTO user_external_identities (user_id, external_id) VALUES ($1, $2)`, [id, externalId]);
+  return { id, externalId, label, headers: { Authorization: `Bearer dev:${id}` } };
+}
+
+/** Give `user` at least one row in every user-owned table. Returns ids the checks need. */
+async function seedUserData(db, user, seedShadeId, st) {
+  // Through the API (the real write paths): a private polish, a catalog polish, a mani, a capture session.
+  const privateName = `Account Deletion ${user.label} ${RUN_ID}`;
+  const created = await api("/polishes", {
+    method: "POST",
+    headers: user.headers,
+    body: { brand: TEST_BRAND, name: privateName, finish: "creme", quantity: 1, notes: `notes-${user.label}-${RUN_ID}` },
+  });
+  assert.equal(created.status, 201, `${user.label} create private polish → ${created.status} ${created.text}`);
+  const privateShadeId = Number(created.json.id);
+  const inventoryItemId = Number(created.json.inventoryItemId);
+  assert.ok(privateShadeId > 0 && inventoryItemId > 0, `unexpected create response: ${created.text}`);
+
+  const adopted = await api("/polishes", {
+    method: "POST",
+    headers: user.headers,
+    body: { shadeId: String(seedShadeId), quantity: 1 }, // adopting needs a string id
+  });
+  assert.equal(adopted.status, 201, `${user.label} add catalog polish → ${adopted.status} ${adopted.text}`);
+
+  const mani = await api("/manicures", {
+    method: "POST",
+    headers: user.headers,
+    body: { wornOn: "2026-12-01", notes: `mani-${user.label}`, polishes: [{ shadeId: privateShadeId }, { shadeId: seedShadeId, role: "topper" }] },
+  });
+  assert.equal(mani.status, 201, `${user.label} log mani → ${mani.status} ${mani.text}`);
+
+  const capture = await api("/capture/start", {
+    method: "POST",
+    headers: user.headers,
+    body: { metadata: { source: `account-deletion-e2e-${RUN_ID}` } },
+  });
+  assert.equal(capture.status, 201, `${user.label} capture start → ${capture.status} ${capture.text}`);
+  const session = await db.query(
+    `SELECT capture_session_id::text AS id FROM capture_session WHERE capture_uuid = $1 AND user_id = $2`,
+    [capture.json.captureId, user.id]
+  );
+  const captureSessionId = Number(session.rows[0].id);
+
+  // A real nail photo when the host has blob storage; otherwise an image_asset row only.
+  const sharp = require("sharp");
+  const jpeg = await sharp({ create: { width: 16, height: 8, channels: 3, background: "#c81e5a" } }).jpeg().toBuffer();
+  const upload = await api(`/inventory/${inventoryItemId}/nail-photo`, {
+    method: "PUT",
+    headers: user.headers,
+    body: { image: `data:image/jpeg;base64,${jpeg.toString("base64")}` },
+  });
+  let photoUrl = null;
+  if (upload.status === 503) {
+    st.diagnostic(`Blob storage is not configured on the host; ${user.label}'s nail photo is a row without a blob.`);
+    const image = await db.query(
+      `INSERT INTO image_asset (owner_type, owner_id, storage_url, checksum_sha256, copyright_status, captured_at)
+       VALUES ('user', $1, $2, $3, 'user_uploaded', now())
+       RETURNING image_id`,
+      [user.id, `${FAKE_MEDIA_BASE}/${user.id}/nail/${RUN_ID}.jpg`, sha256Hex(`nail-${user.id}`)]
+    );
+    await db.query(
+      `INSERT INTO inventory_nail_photo (inventory_item_id, image_id, content_type) VALUES ($1, $2, 'image/jpeg')`,
+      [inventoryItemId, image.rows[0].image_id]
+    );
+  } else {
+    assert.ok([200, 201].includes(upload.status), `${user.label} nail photo upload → ${upload.status} ${upload.text}`);
+    photoUrl = upload.json.photo.imageUrl;
+  }
+
+  // Straight into the tables that have no simple API path (flags off, multi-step flows).
+  const frameImage = await db.query(
+    `INSERT INTO image_asset (owner_type, owner_id, storage_url, checksum_sha256, captured_at)
+     VALUES ('user', $1, $2, $3, now())
+     RETURNING image_id`,
+    [user.id, `inline://capture/${capture.json.captureId}/${sha256Hex(`frame-${user.id}`)}.jpg`, sha256Hex(`frame-${user.id}`)]
+  );
+  await db.query(`INSERT INTO capture_frame (capture_session_id, image_id, frame_type) VALUES ($1, $2, 'label')`, [
+    captureSessionId,
+    frameImage.rows[0].image_id,
+  ]);
+  const question = await db.query(
+    `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type)
+     VALUES ($1, 'finish', 'Which finish?', 'single_select')
+     RETURNING capture_question_id`,
+    [captureSessionId]
+  );
+  await db.query(`INSERT INTO capture_answer (capture_question_id, user_id, answer_json) VALUES ($1, $2, '{"value":"creme"}')`, [
+    question.rows[0].capture_question_id,
+    user.id,
+  ]);
+  await db.query(
+    `INSERT INTO user_shade_barcode (user_id, gtin, shade_id, capture_session_id) VALUES ($1, $2, $3, $4)`,
+    [user.id, `20000009${String(user.id).padStart(5, "0")}`.slice(0, 13), privateShadeId, captureSessionId]
+  );
+  const look = await db.query(
+    `INSERT INTO user_look (user_id, look_key, template_id, name, vibe, steps)
+     VALUES ($1, $2, 'e2e-template', 'E2E look', '{}'::jsonb, $3::jsonb)
+     RETURNING user_look_id`,
+    [user.id, `e2e-template:${privateShadeId}`, JSON.stringify([{ role: "color", hex: "#C81E5A", shadeId: String(privateShadeId) }])]
+  );
+  await db.query(`INSERT INTO look_share (user_look_id, user_id, token_hash, token_salt) VALUES ($1, $2, $3, $4)`, [
+    look.rows[0].user_look_id,
+    user.id,
+    sha256Hex(`look-${user.id}-${RUN_ID}`),
+    crypto.randomBytes(16).toString("hex"),
+  ]);
+  await db.query(`INSERT INTO wishlist_share (user_id, token_hash, token_salt) VALUES ($1, $2, $3)`, [
+    user.id,
+    sha256Hex(`wishlist-${user.id}-${RUN_ID}`),
+    crypto.randomBytes(16).toString("hex"),
+  ]);
+  await db.query(
+    `INSERT INTO polish_import_session (import_session_id, user_id, file_name, payload) VALUES ($1, $2, 'e2e.csv', '{"rows":[]}'::jsonb)`,
+    [crypto.randomUUID(), user.id]
+  );
+  await db.query(`INSERT INTO user_submission (user_id, submission_type) VALUES ($1, 'add_polish')`, [user.id]);
+  // click_event needs a retailer offer; the dev seed may not have one, so it is optional.
+  await db.query(
+    `INSERT INTO click_event (offer_id, user_id, platform)
+     SELECT offer_id, $1, 'web' FROM retailer_offer ORDER BY offer_id LIMIT 1`,
+    [user.id]
+  );
+
+  return { privateShadeId, inventoryItemId, photoUrl, lookTokenHash: sha256Hex(`look-${user.id}-${RUN_ID}`), wishlistTokenHash: sha256Hex(`wishlist-${user.id}-${RUN_ID}`) };
+}
+
+/** Everything the database holds for one user, as stable text, to compare before and after. */
+async function userSnapshot(db, userId) {
+  const snapshot = {};
+  for (const table of USER_TABLES) {
+    const rows = await db.query(`SELECT to_jsonb(t.*)::text AS data FROM ${table} t WHERE t.user_id = $1 ORDER BY 1`, [userId]);
+    snapshot[table] = rows.rows.map((r) => r.data);
+  }
+  const more = {
+    app_user: `SELECT to_jsonb(t.*)::text AS data FROM app_user t WHERE t.user_id = $1`,
+    image_asset: `SELECT to_jsonb(t.*)::text AS data FROM image_asset t WHERE t.owner_type = 'user' AND t.owner_id = $1 ORDER BY 1`,
+    inventory_nail_photo: `SELECT to_jsonb(t.*)::text AS data FROM inventory_nail_photo t
+                           JOIN user_inventory_item ui ON ui.inventory_item_id = t.inventory_item_id WHERE ui.user_id = $1 ORDER BY 1`,
+    manicure_polish: `SELECT to_jsonb(t.*)::text AS data FROM manicure_polish t
+                      JOIN manicure m ON m.manicure_id = t.manicure_id WHERE m.user_id = $1 ORDER BY 1`,
+    capture_frame: `SELECT to_jsonb(t.*)::text AS data FROM capture_frame t
+                    JOIN capture_session cs ON cs.capture_session_id = t.capture_session_id WHERE cs.user_id = $1 ORDER BY 1`,
+    capture_question: `SELECT to_jsonb(t.*)::text AS data FROM capture_question t
+                       JOIN capture_session cs ON cs.capture_session_id = t.capture_session_id WHERE cs.user_id = $1 ORDER BY 1`,
+    private_shades: `SELECT to_jsonb(t.*)::text AS data FROM shade t WHERE t.created_by_user_id = $1 ORDER BY 1`,
+  };
+  for (const [name, sql] of Object.entries(more)) {
+    snapshot[name] = (await db.query(sql, [userId])).rows.map((r) => r.data);
+  }
+  return snapshot;
+}
+
+const counts = (snapshot) => Object.fromEntries(Object.entries(snapshot).map(([table, rows]) => [table, rows.length]));
+
+test("account deletion e2e: one user's delete removes their data and nobody else's", async (t) => {
+  // ── Requirements ─────────────────────────────────────────────────────────
+  try {
+    const probe = await api("/reference/finishes", { timeoutMs: 3000 });
+    if (probe.status !== 200) {
+      skipOrFail(t, `host at ${BASE} is not healthy (GET /reference/finishes → ${probe.status})`);
+      return;
+    }
+  } catch (error) {
+    skipOrFail(t, `Functions host not reachable at ${BASE} (${error.cause?.code || error.name})`);
+    return;
+  }
+  let Client;
+  try {
+    ({ Client } = require("pg"));
+  } catch (error) {
+    skipOrFail(t, `the pg module is not available (${error.message})`);
+    return;
+  }
+  const db = new Client(pgConfig());
+  try {
+    await db.connect();
+  } catch (error) {
+    skipOrFail(t, `cannot reach the host's Postgres (${error.message}); set PG* or DATABASE_URL`);
+    return;
+  }
+
+  const createdUserIds = [];
+  t.after(async () => {
+    // Whatever is left of this run: the surviving users (cascade), their media rows and private shades.
+    try {
+      if (createdUserIds.length > 0) {
+        await db.query(`DELETE FROM user_inventory_item WHERE user_id = ANY($1::bigint[])`, [createdUserIds]);
+        await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [createdUserIds]);
+        await db.query(`DELETE FROM image_asset WHERE owner_type = 'user' AND owner_id = ANY($1::bigint[])`, [createdUserIds]);
+      }
+      await db.query(
+        `DELETE FROM shade s USING brand b
+         WHERE b.brand_id = s.brand_id AND b.name_canonical = $1 AND s.status = 'user_submitted'
+           AND s.shade_name_canonical LIKE $2
+           AND NOT EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id)`,
+        [TEST_BRAND, `%${RUN_ID}`]
+      );
+    } catch (error) {
+      t.diagnostic(`cleanup failed: ${error.message}`);
+    } finally {
+      await db.end().catch(() => {});
+    }
+  });
+
+  const leaver = await createUser(db, "leaver");
+  const stayer = await createUser(db, "stayer");
+  createdUserIds.push(leaver.id, stayer.id);
+
+  const devProbe = await api("/polishes?pageSize=1", { headers: leaver.headers });
+  if (devProbe.status !== 200) {
+    skipOrFail(t, `host rejected a dev token (GET /polishes → ${devProbe.status}); start it with AUTH_DEV_BYPASS=true on the same database`);
+    return;
+  }
+
+  const search = await api(`/catalog/search?q=${encodeURIComponent(SEED_SHADE)}`, { headers: leaver.headers });
+  assert.equal(search.status, 200, search.text);
+  const seed = search.json.results.find((r) => r.brand === SEED_BRAND && r.name === SEED_SHADE);
+  assert.ok(seed, `dev seed shade ${SEED_BRAND} — ${SEED_SHADE} (migration 003) not found`);
+  const seedShadeId = Number(seed.shadeId);
+
+  let leaverData;
+  let stayerData;
+  let stayerBefore;
+  let catalogBefore;
+
+  const catalogSnapshot = async () =>
+    (
+      await db.query(
+        // Identity columns only: other suites run at the same time and may touch timestamps.
+        `SELECT (SELECT jsonb_build_object('id', s.shade_id, 'brand', s.brand_id, 'name', s.shade_name_canonical,
+                                           'status', s.status, 'finishes', s.finishes, 'vendorHex', s.vendor_hex,
+                                           'createdBy', s.created_by_user_id)::text
+                 FROM shade s WHERE s.shade_id = $1) AS shade,
+                (SELECT to_jsonb(b.*)::text FROM brand b WHERE b.name_canonical = $2) AS test_brand`,
+        [seedShadeId, TEST_BRAND]
+      )
+    ).rows[0];
+
+  await t.test("setup: both users have data in every user-owned table", async (st) => {
+    leaverData = await seedUserData(db, leaver, seedShadeId, st);
+    stayerData = await seedUserData(db, stayer, seedShadeId, st);
+
+    for (const user of [leaver, stayer]) {
+      const have = counts(await userSnapshot(db, user.id));
+      for (const [table, count] of Object.entries(have)) {
+        if (table === "click_event") continue; // optional: needs a seeded retailer offer
+        assert.ok(count > 0, `${user.label} has no ${table} rows; the test would prove nothing for that table`);
+      }
+      assert.equal(have.private_shades, 1);
+      assert.equal(have.image_asset, 2, "a nail photo and a capture frame");
+    }
+    stayerBefore = await userSnapshot(db, stayer.id);
+    catalogBefore = await catalogSnapshot();
+  });
+
+  await t.test("refuses without a token, and without the confirmation value", async () => {
+    const anonymous = await api("/account", { method: "DELETE", body: { confirm: "DELETE" } });
+    assert.equal(anonymous.status, 401);
+
+    const before = await userSnapshot(db, leaver.id);
+    for (const body of [undefined, {}, { confirm: "delete" }, { confirm: true }, { confirmation: "DELETE" }]) {
+      const res = await api("/account", { method: "DELETE", headers: leaver.headers, body });
+      assert.equal(res.status, 400, `${JSON.stringify(body)} → ${res.status} ${res.text}`);
+      assert.equal(res.json.code, "confirmation_required");
+    }
+    assert.deepEqual(await userSnapshot(db, leaver.id), before, "a refused request deleted something");
+
+    const preflight = await api("/account", { method: "OPTIONS" });
+    assert.equal(preflight.status, 204, `OPTIONS /account → ${preflight.status}`);
+  });
+
+  let deleteResponse;
+  await t.test("the leaver deletes their account; a spoofed user id in the request is ignored", async () => {
+    // The id only ever comes from the token: naming the other user must not redirect the delete.
+    deleteResponse = await api(`/account?userId=${stayer.id}&user_id=${stayer.id}`, {
+      method: "DELETE",
+      headers: leaver.headers,
+      body: { confirm: "DELETE", userId: stayer.id, user_id: stayer.id },
+    });
+    assert.equal(deleteResponse.status, 200, `DELETE /account → ${deleteResponse.status} ${deleteResponse.text}`);
+    assert.equal(deleteResponse.json.deleted, true);
+    assert.match(deleteResponse.json.message, /sign-in/i, "the response says the sign-in identity is not deleted");
+    assert.equal(typeof deleteResponse.json.mediaPending, "number");
+  });
+
+  await t.test("every row of the deleted user is gone", async () => {
+    const after = counts(await userSnapshot(db, leaver.id));
+    const imageRowsLeft = after.image_asset;
+    delete after.image_asset;
+    for (const [table, count] of Object.entries(after)) {
+      assert.equal(count, 0, `${table} still has ${count} row(s) of the deleted user`);
+    }
+    const shade = await db.query(`SELECT 1 FROM shade WHERE shade_id = $1`, [leaverData.privateShadeId]);
+    assert.equal(shade.rowCount, 0, "the deleted user's private shade is gone");
+
+    // Share links: the token hashes no longer resolve to anything.
+    const shares = await db.query(
+      `SELECT (SELECT count(*) FROM look_share WHERE token_hash = $1)::int AS looks,
+              (SELECT count(*) FROM wishlist_share WHERE token_hash = $2)::int AS wishlists`,
+      [leaverData.lookTokenHash, leaverData.wishlistTokenHash]
+    );
+    assert.deepEqual(shares.rows[0], { looks: 0, wishlists: 0 });
+
+    // Media rows: gone once their blob is gone; a blob the host could not delete keeps its row for
+    // the orphan-media sweep and is reported as pending. Never more rows than pending blobs.
+    assert.equal(
+      imageRowsLeft,
+      deleteResponse.json.mediaPending,
+      `image_asset rows left (${imageRowsLeft}) must equal mediaPending (${deleteResponse.json.mediaPending})`
+    );
+    assert.ok(imageRowsLeft <= 1, "the blob-less capture frame row is always deleted");
+    if (leaverData.photoUrl) {
+      assert.equal(deleteResponse.json.mediaPending, 0, "with blob storage configured the photo blob is deleted");
+    }
+  });
+
+  await t.test("the other user's rows and photo are untouched", async () => {
+    assert.deepEqual(await userSnapshot(db, stayer.id), stayerBefore);
+
+    const list = await api(`/polishes?scope=collection&search=${encodeURIComponent(TEST_BRAND)}`, { headers: stayer.headers });
+    assert.equal(list.status, 200, list.text);
+    assert.ok(
+      list.json.polishes.some((p) => Number(p.id) === stayerData.privateShadeId),
+      "the other user still sees their private polish"
+    );
+    const manis = await api("/manicures", { headers: stayer.headers });
+    assert.equal(manis.status, 200, manis.text);
+    assert.equal(manis.json.manicures.length, 1);
+
+    if (stayerData.photoUrl) {
+      const id = decodeURIComponent(new URL(stayerData.photoUrl).pathname.split("/").pop());
+      const photo = await fetch(`${BASE}/images/${encodeURIComponent(id)}`, {
+        headers: stayer.headers,
+        signal: AbortSignal.timeout(30000),
+      });
+      assert.equal(photo.status, 200, "the other user's photo blob is still served");
+      assert.ok((await photo.arrayBuffer()).byteLength > 0);
+    }
+  });
+
+  await t.test("shared catalog rows are not deleted or changed", async () => {
+    assert.deepEqual(await catalogSnapshot(), catalogBefore);
+  });
+
+  await t.test("the old id no longer signs in, and signing in again starts an empty account", async () => {
+    const stale = await api("/polishes?pageSize=1", { headers: leaver.headers });
+    assert.equal(stale.status, 401, "dev bypass: the deleted user id is unknown");
+    const again = await api("/account", { method: "DELETE", headers: leaver.headers, body: { confirm: "DELETE" } });
+    assert.equal(again.status, 401);
+
+    // What the next real sign-in does: a new app_user row for the same external identity.
+    const reborn = await db.query(
+      `INSERT INTO app_user (external_id, handle, role) VALUES ($1, $1, 'user') RETURNING user_id::text AS id`,
+      [leaver.externalId]
+    );
+    const rebornId = Number(reborn.rows[0].id);
+    createdUserIds.push(rebornId);
+    assert.notEqual(rebornId, leaver.id, "user ids are never reused");
+    const headers = { Authorization: `Bearer dev:${rebornId}` };
+
+    const collection = await api("/polishes?scope=collection", { headers });
+    assert.equal(collection.status, 200, collection.text);
+    assert.equal(collection.json.polishes.length, 0, "the new account starts with an empty collection");
+    const manis = await api("/manicures", { headers });
+    assert.equal(manis.json.manicures.length, 0);
+    const looks = await api("/looks", { headers });
+    assert.equal(looks.status, 200, looks.text);
+    assert.equal(looks.json.looks.length, 0);
+    const oldShade = await api(`/polishes/${leaverData.privateShadeId}`, { headers });
+    assert.equal(oldShade.status, 404, "the old private shade does not exist for the new account");
+  });
+});

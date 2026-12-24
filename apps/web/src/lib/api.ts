@@ -111,6 +111,7 @@ import type {
   CollectionStatsResponse,
 } from "swatchwatch-shared";
 import { WISHLIST_SHARE_FEATURE_DISABLED_CODE, type FeatureFlagsResponse } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
@@ -176,6 +177,21 @@ export async function getCurrentUserId(options?: { admin?: boolean }): Promise<n
   if (!response.ok) return null;
   const body = (await response.json().catch(() => null)) as { valid?: boolean; userId?: unknown } | null;
   return body?.valid && typeof body.userId === "number" ? body.userId : null;
+}
+
+/**
+ * `DELETE /api/account` (#539): permanently deletes the caller's SwatchWatch data and account row.
+ * The sign-in identity is not deleted (the response `message` says so). Call only after the user
+ * has confirmed twice; the body's confirmation value is what the API requires.
+ */
+export async function deleteAccount(): Promise<DeleteAccountResponse> {
+  const body: DeleteAccountRequest = { confirm: ACCOUNT_DELETE_CONFIRMATION };
+  const response = await fetch(`${API_BASE_URL}/account`, {
+    method: "DELETE",
+    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<DeleteAccountResponse>(response);
 }
 
 /**
