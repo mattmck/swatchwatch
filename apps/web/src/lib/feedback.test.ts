@@ -76,6 +76,13 @@ describe("feedbackMailto", () => {
     assert.deepEqual([...url.searchParams.keys()], ["subject", "body"]);
   });
 
+  it("puts the address in as is and encodes an address-like string in the body", () => {
+    assert.equal(
+      feedbackMailto("beta+web@example.com", "/a@b.example/c@d.example"),
+      "mailto:beta+web@example.com?subject=SwatchWatch%20beta%20feedback&body=%0D%0A%0D%0APage%3A%20%2Fa%40b.example%2Fc%40d.example"
+    );
+  });
+
   it("holds nothing beyond the subject and the page path (no query string, no user)", () => {
     const url = new URL(feedbackMailto("hello@example.com", "/polishes/detail/?id=42&token=secret"));
     assert.equal(url.searchParams.get("body")?.trim(), "Page: /polishes/detail/");

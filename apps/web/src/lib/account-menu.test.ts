@@ -62,4 +62,9 @@ describe("accountInitials", () => {
     assert.equal(accountInitials("Ada King Lovelace"), "AK");
     assert.equal(accountInitials(""), "");
   });
+
+  it("keeps characters outside the basic plane whole", () => {
+    assert.equal(accountInitials("𠮷田 太郎"), "𠮷太");
+    assert.equal(accountInitials("𠮷 𠮷 𠮷"), "𠮷𠮷");
+  });
 });

@@ -42,10 +42,12 @@ export function pagePathOnly(path: string): string {
  * The prefilled message: two blank lines to write in, then the page it was opened from. Nothing
  * about the user goes in; their mail app adds the sender. The web app exposes no version or build
  * id today; when it does, add it as a line after the page.
+ *
+ * `email` must come from `parseFeedbackEmail`: it goes in as is, which is safe because that accepts
+ * only characters that need no encoding in a `mailto:` address.
  */
 export function feedbackMailto(email: string, pagePath: string): string {
   // RFC 6068: line breaks in a body are %0D%0A, and spaces are %20 (never "+").
   const body = ["", "", `Page: ${pagePathOnly(pagePath)}`].join("\r\n");
-  const address = encodeURIComponent(email).replace("%40", "@");
-  return `mailto:${address}?subject=${encodeURIComponent(FEEDBACK_SUBJECT)}&body=${encodeURIComponent(body)}`;
+  return `mailto:${email}?subject=${encodeURIComponent(FEEDBACK_SUBJECT)}&body=${encodeURIComponent(body)}`;
 }

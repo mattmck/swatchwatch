@@ -51,13 +51,16 @@ export function availableItems(items: readonly AccountMenuItem[]): AccountMenuIt
   return items.filter((item) => item.available);
 }
 
-/** Up to two initials for the account badge ("Ada Lovelace" → "AL"). */
+/**
+ * Up to two initials for the account badge ("Ada Lovelace" → "AL"). Takes whole code points, so a
+ * character outside the basic plane ("𠮷") is never cut in half.
+ */
 export function accountInitials(name: string): string {
-  return name
+  const initials = name
     .trim()
     .split(/\s+/)
-    .map((word) => word[0] ?? "")
+    .map((word) => Array.from(word)[0] ?? "")
     .join("")
-    .toUpperCase()
-    .slice(0, 2);
+    .toUpperCase();
+  return Array.from(initials).slice(0, 2).join("");
 }
