@@ -16,6 +16,15 @@ export interface CaptureFrameEvidenceRow {
   createdAt?: string;
 }
 
+/** One shade name a frame carried (never a front frame's), kept for the create card's prefill. */
+export interface CaptureNameRead {
+  text: string;
+  /** The surface of the frame; null for a frame outside the bottle flow. */
+  surface: BottleSurface | null;
+  /** False when the pipeline read the name only in part. */
+  complete: boolean;
+}
+
 export interface CaptureEvidence {
   gtin?: string;
   /** Decoder format of `gtin` (`ean_13`, `upc_e`, …) when the client reported one. */
@@ -37,6 +46,14 @@ export interface CaptureEvidence {
   shadeNamePick?: string;
   /** True when the frame that supplied `shadeName` read it only in part (cut off or covered). */
   shadeNameIncomplete?: boolean;
+  /** True when `shadeName` is the user's own text (an answer or the session's metadata), not a frame's. */
+  shadeNameTyped?: boolean;
+  /**
+   * Every shade name a non-front frame carried, in the order the frames were given (the capture
+   * handler passes them newest first); absent when none did. Matching uses `shadeName` only; the
+   * create card's prefill picks among these (`suggestShadeName`, #569).
+   */
+  nameReads?: CaptureNameRead[];
   /** The shade name the pipeline read off a front frame: never `shadeName`, a candidate or a contradiction only. */
   frontShadeName?: string;
   /** Glass color read from a frame the pipeline marked `extracted.source === "glass"`; never client-supplied. */
@@ -267,6 +284,7 @@ export function collectCaptureEvidence(
     surfaces: {},
     skippedSurfaces,
   };
+  if (evidence.shadeName) evidence.shadeNameTyped = true;
 
   for (const frame of frames) {
     const quality = frame.quality;
@@ -294,6 +312,13 @@ export function collectCaptureEvidence(
       evidence.brandRead = { text: extracted.brand, confidence: extracted.brandConfidence ?? 0, source: extracted.source };
     }
     if (surfaceReadsShadeName(surface)) {
+      if (extracted.shadeName) {
+        (evidence.nameReads ??= []).push({
+          text: extracted.shadeName,
+          surface,
+          complete: extracted.shadeNameComplete !== false,
+        });
+      }
       if (!evidence.shadeName && extracted.shadeName) {
         evidence.shadeName = extracted.shadeName;
         if (extracted.shadeNameComplete === false) evidence.shadeNameIncomplete = true;

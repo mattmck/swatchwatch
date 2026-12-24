@@ -847,6 +847,34 @@ describe("functions/capture — the create card reaches the client", () => {
     assert.equal(res.jsonBody.suggestedShade.shadeName, "Moonlit");
     assert.equal(res.jsonBody.suggestedShade.brandSource, "hint");
   });
+
+  it("a finish word read off the bottle is not the card's shade name; the sticker's name is (#569)", async () => {
+    // I Scream Nails "Pink Diamond", 2026-12-23: the card behind "None of these" came up as "Holographic".
+    const pool = [poolRow(11, "Holographic Dream", { nameScore: 0.6 }), poolRow(12, "Holo Sundae", { nameScore: 0.55 })];
+    useHintedSession([
+      labelFrame({ shadeName: "Holographic" }, { surface: "bottom" }),
+      labelFrame({ shadeName: "Holographic", finish: "holographic" }, { surface: "front" }),
+    ]);
+    state.bottleCandidates = pool;
+    const finishOnly = await check();
+    assert.equal(finishOnly.status, 200, JSON.stringify(finishOnly.jsonBody));
+    assert.equal(finishOnly.jsonBody.outcome, "needs_question", "the pick list is still offered");
+    assert.equal(finishOnly.jsonBody.candidates.length, 2);
+    assert.equal(finishOnly.jsonBody.suggestedShade.brandName, "Loud Lacquer");
+    assert.equal(finishOnly.jsonBody.suggestedShade.shadeName, null, "an empty field, never the finish");
+    assert.equal(finishOnly.jsonBody.suggestedShade.finish, "holographic");
+
+    // Frames arrive newest first: a retried bottom photo read the sticker's name.
+    useHintedSession([
+      labelFrame({ shadeName: "Pink Diamond" }, { surface: "bottom" }),
+      labelFrame({ shadeName: "Holographic" }, { surface: "bottom" }),
+      labelFrame({ shadeName: "Holographic", finish: "holographic" }, { surface: "front" }),
+    ]);
+    state.bottleCandidates = pool;
+    const named = await check();
+    assert.equal(named.jsonBody.outcome, "needs_question");
+    assert.equal(named.jsonBody.suggestedShade.shadeName, "Pink Diamond");
+  });
 });
 
 describe("functions/capture — skipping a surface", () => {
