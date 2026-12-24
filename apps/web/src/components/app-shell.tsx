@@ -9,29 +9,22 @@ import { SwatchWatchWordmark } from "@/components/brand/swatchwatch-brand";
 import { ThemeToggle } from "@/components/marketing-theme-toggle";
 import { UserCard } from "@/components/user-card";
 import { useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
+import { activeNavHref, appNavItems, splitPhoneNav, type AppNavId, type AppNavItem } from "@/lib/app-nav";
 import { buildMsalConfig } from "@/lib/msal-config";
 import type { LucideIcon } from "lucide-react";
 
-interface NavItem {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-}
-
-const baseNavItems: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/polishes", label: "Polishes", icon: Sparkles },
-  { href: "/polishes/looks", label: "Looks", icon: WandSparkles },
-  { href: "/polishes/search", label: "Search", icon: Search },
-  { href: "/polishes/match", label: "Photo Match", icon: ImageUp },
-  { href: "/polishes/gaps", label: "Gap Map", icon: Grid2x2 },
-  { href: "/manis", label: "Mani Log", icon: CalendarHeart },
-  { href: "/polishes/new", label: "Add Polish", icon: PlusCircle },
-  { href: "/rapid-add", label: "Rapid Add", icon: ScanBarcode },
-];
-const adminNavItems: NavItem[] = [
-  { href: "/admin", label: "Admin", icon: ShieldCheck },
-];
+const NAV_ICONS: Record<AppNavId, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  polishes: Sparkles,
+  "rapid-add": ScanBarcode,
+  looks: WandSparkles,
+  search: Search,
+  match: ImageUp,
+  gaps: Grid2x2,
+  manis: CalendarHeart,
+  new: PlusCircle,
+  admin: ShieldCheck,
+};
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 const HAS_B2C_CONFIG = buildMsalConfig() !== null;
 
@@ -70,12 +63,9 @@ function AppShellLayout({
   isAdmin: boolean;
 }) {
   const pathname = usePathname();
-  const navItems = isAdmin ? [...baseNavItems, ...adminNavItems] : baseNavItems;
-
-  const activeHref =
-    navItems
-      .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-      .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+  const navItems = appNavItems(isAdmin);
+  const phoneNav = splitPhoneNav(navItems);
+  const activeHref = activeNavHref(navItems, pathname);
 
   function isActive(href: string) {
     return activeHref === href;
@@ -116,7 +106,7 @@ function AppShellLayout({
               asChild
             >
               <Link href={item.href}>
-                <item.icon className="size-4" />
+                <NavIcon id={item.id} className="size-4" />
                 {item.label}
               </Link>
             </Button>
@@ -136,27 +126,15 @@ function AppShellLayout({
               <SwatchWatchWordmark iconSize={22} textClassName="text-sm" />
             </Link>
           </div>
-          <nav
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto md:hidden"
-            aria-label="Mobile navigation"
-          >
-            {navItems.map((item) => (
-              <Button
-                key={item.href}
-                variant={isActive(item.href) ? "secondary" : "ghost"}
-                size="sm"
-                className="shrink-0"
-                asChild
-              >
-                <Link
-                  href={item.href}
-                  aria-label={item.label}
-                  aria-current={isActive(item.href) ? "page" : undefined}
-                >
-                  <item.icon className="size-4" aria-hidden="true" />
-                  <span className="sr-only">{item.label}</span>
-                </Link>
-              </Button>
+          <nav className="flex min-w-0 flex-1 items-center gap-1 md:hidden" aria-label="Mobile navigation">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {phoneNav.scrolling.map((item) => (
+                <PhoneNavLink key={item.href} item={item} active={isActive(item.href)} />
+              ))}
+            </div>
+            {/* Outside the scroller: always one tap away, whatever the row is scrolled to. */}
+            {phoneNav.pinned.map((item) => (
+              <PhoneNavLink key={item.href} item={item} active={isActive(item.href)} pinned />
             ))}
           </nav>
           <ThemeToggle
@@ -169,5 +147,35 @@ function AppShellLayout({
         </main>
       </div>
     </div>
+  );
+}
+
+function NavIcon({ id, className }: { id: AppNavId; className?: string }) {
+  const Icon = NAV_ICONS[id];
+  return <Icon className={className} aria-hidden="true" />;
+}
+
+/**
+ * One icon link in the phone header. A pinned link is filled and a full 44 px tap target, so it
+ * reads as the main action; on its own page it gets a ring, since the fill cannot show "you are
+ * here".
+ */
+function PhoneNavLink({ item, active, pinned = false }: { item: AppNavItem; active: boolean; pinned?: boolean }) {
+  return (
+    <Button
+      variant={pinned ? "default" : active ? "secondary" : "ghost"}
+      size="sm"
+      className={cn(
+        "shrink-0",
+        pinned && "h-11 w-11 px-0",
+        pinned && active && "ring-2 ring-ring ring-offset-2 ring-offset-background"
+      )}
+      asChild
+    >
+      <Link href={item.href} aria-label={item.label} aria-current={active ? "page" : undefined}>
+        <NavIcon id={item.id} className={pinned ? "size-5" : "size-4"} />
+        <span className="sr-only">{item.label}</span>
+      </Link>
+    </Button>
   );
 }

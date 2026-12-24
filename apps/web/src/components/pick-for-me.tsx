@@ -16,7 +16,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ColorDot } from "@/components/color-dot";
-import { EmptyState } from "@/components/empty-state";
+import { AddPolishMenu } from "@/components/add-polish-menu";
+import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
 import { LogManiButton } from "@/components/log-mani-button";
 import { useReferenceData } from "@/hooks/use-reference-data";
@@ -107,8 +108,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
       <EmptyState
         title="Nothing to pick from yet"
         description="Add polishes you own to your collection and we'll pick one for you to wear."
-        actionLabel="+ Add Polish"
-        actionHref="/polishes/new"
+        action={<AddPolishMenu align="center" triggerClassName={EMPTY_STATE_PRIMARY_CLASS} />}
         className="min-h-[220px] py-4"
       />
     );

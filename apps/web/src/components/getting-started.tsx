@@ -9,6 +9,7 @@ import { Check, ChevronRight, FileSpreadsheet, ScanBarcode, Search, X } from "lu
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import {
   GETTING_STARTED_STEPS,
@@ -35,8 +36,8 @@ export const GETTING_STARTED_STEP_COPY: Record<
     icon: FileSpreadsheet,
   },
   scan: {
-    title: "Scan a bottle",
-    description: "Point your camera at the barcode or label.",
+    title: PRIMARY_ADD_POLISH_OPTION.title,
+    description: PRIMARY_ADD_POLISH_OPTION.description,
     icon: ScanBarcode,
   },
   search: {
@@ -86,7 +87,7 @@ interface GettingStartedProps {
 }
 
 /**
- * First-run checklist on the dashboard: three ways to add polishes (fastest first) and a
+ * First-run checklist on the dashboard: three ways to add polishes (scanning first) and a
  * 20-swatch strip that fills with the user's own colors. Logic and visibility rules live in
  * `lib/onboarding.ts`.
  */

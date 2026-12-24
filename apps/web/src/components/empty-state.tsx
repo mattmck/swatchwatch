@@ -1,8 +1,12 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { cn } from "@/lib/utils";
+
+/** The primary action's look, for a ready-made `action` control that should match it. */
+export const EMPTY_STATE_PRIMARY_CLASS = "bg-gradient-brand text-white shadow-glow-brand hover:opacity-90";
 
 type EmptyStateAction = {
   label: string;
@@ -20,8 +24,10 @@ type EmptyStateProps = {
   actionHref?: string;
   /** Called when the primary action is used (telemetry), or the action itself when there is no href. */
   onAction?: () => void;
-  /** A quieter second action, e.g. "Import" next to "Browse the catalog". */
-  secondaryAction?: EmptyStateAction;
+  /** A ready-made primary control (e.g. `<AddPolishMenu />`), used when there is no `actionLabel`. */
+  action?: ReactNode;
+  /** Quieter actions after the primary one, e.g. "Browse the catalog" and "Import" next to "Scan a bottle". */
+  secondaryAction?: EmptyStateAction | EmptyStateAction[];
   className?: string;
 };
 
@@ -36,10 +42,12 @@ export function EmptyState({
   actionLabel,
   actionHref,
   onAction,
+  action,
   secondaryAction,
   className,
 }: EmptyStateProps) {
   const hasPrimary = Boolean(actionLabel && (actionHref || onAction));
+  const secondaryActions = secondaryAction ? [secondaryAction].flat() : [];
   return (
     <div className={cn("flex min-h-[300px] items-center justify-center px-4 py-8", className)}>
       <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-brand-purple/20 bg-card/90 p-6 text-center shadow-[0_20px_48px_rgba(66,16,126,0.12)]">
@@ -58,11 +66,11 @@ export function EmptyState({
           <p className="font-semibold text-foreground">{title}</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
         </div>
-        {(hasPrimary || secondaryAction) && (
+        {(hasPrimary || action || secondaryActions.length > 0) && (
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             {hasPrimary &&
               (actionHref ? (
-                <Button asChild className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90">
+                <Button asChild className={EMPTY_STATE_PRIMARY_CLASS}>
                   <Link href={actionHref} onClick={onAction}>
                     {actionLabel}
                   </Link>
@@ -71,23 +79,25 @@ export function EmptyState({
                 <Button
                   type="button"
                   onClick={onAction}
-                  className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90"
+                  className={EMPTY_STATE_PRIMARY_CLASS}
                 >
                   {actionLabel}
                 </Button>
               ))}
-            {secondaryAction &&
-              (secondaryAction.href ? (
-                <Button asChild variant="outline">
-                  <Link href={secondaryAction.href} onClick={secondaryAction.onClick}>
-                    {secondaryAction.label}
+            {!hasPrimary && action}
+            {secondaryActions.map((secondary) =>
+              secondary.href ? (
+                <Button key={secondary.label} asChild variant="outline">
+                  <Link href={secondary.href} onClick={secondary.onClick}>
+                    {secondary.label}
                   </Link>
                 </Button>
               ) : (
-                <Button type="button" variant="outline" onClick={secondaryAction.onClick}>
-                  {secondaryAction.label}
+                <Button key={secondary.label} type="button" variant="outline" onClick={secondary.onClick}>
+                  {secondary.label}
                 </Button>
-              ))}
+              )
+            )}
           </div>
         )}
       </div>

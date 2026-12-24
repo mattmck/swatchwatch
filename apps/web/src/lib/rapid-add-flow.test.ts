@@ -13,6 +13,7 @@ import {
   canCheckBarcodeFromMetadata,
   canFinalize,
   canUseBarcodeStill,
+  dispatchWhileCurrent,
   FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
   frameUploadFailureMessage,
@@ -32,6 +33,7 @@ import {
   withTimeout,
   type CaptureFrameEntry,
   type RapidAddSessionState,
+  type SessionAction,
 } from "./rapid-add-flow";
 
 const barcode: ScannedBarcode = { gtin: "4006381333931", format: "ean_13", engine: "native" };
@@ -159,6 +161,87 @@ describe("sessionReducer / rapidAddPhase", () => {
     const state = sessionReducer({ ...INITIAL_SESSION_STATE, busy: "undoing" }, { type: "quantity_restored" });
     assert.equal(state.quantityRestored, true);
     assert.equal(state.busy, null);
+  });
+});
+
+describe("dispatchWhileCurrent", () => {
+  /** The page's session state and scan counter: "Scan next" bumps the counter and resets. */
+  function page() {
+    const page = {
+      state: INITIAL_SESSION_STATE,
+      scan: 0,
+      dispatch(action: SessionAction) {
+        page.state = sessionReducer(page.state, action);
+      },
+      /** The dispatch a request started now keeps for its results. */
+      request() {
+        const scan = page.scan;
+        return dispatchWhileCurrent<SessionAction>(() => page.scan === scan, page.dispatch);
+      },
+      scanNext() {
+        page.scan += 1;
+        page.dispatch({ type: "reset" });
+      },
+    };
+    return page;
+  }
+  const bottleA = { kind: "added", display: "Bottle A", priorOwnership: "none" } as const;
+  const bottleB = { kind: "added", display: "Bottle B", priorOwnership: "unknown" } as const;
+
+  it("shows a finalize result while the user is still on that scan", () => {
+    const p = page();
+    p.dispatch({ type: "session_started", captureId: "a", status: "processing" });
+    const finalize = p.request();
+    p.dispatch({ type: "busy", busy: "finalizing" });
+    finalize({ type: "status_received", status: "matched" });
+    assert.equal(p.state.busy, "resolving");
+    finalize({ type: "verdict_resolved", verdict: bottleA });
+    assert.equal(p.state.verdict, bottleA);
+    assert.equal(rapidAddPhase(p.state), "verdict");
+  });
+
+  it("keeps a late finalize result off the next bottle's card", () => {
+    const p = page();
+    p.dispatch({ type: "session_started", captureId: "a", status: "processing" });
+    // Add runs finalize for bottle A; the user taps Scan next and bottle B gets its verdict.
+    const finalize = p.request();
+    p.dispatch({ type: "busy", busy: "finalizing" });
+    p.scanNext();
+    p.dispatch({ type: "session_started", captureId: "b", status: "processing" });
+    p.dispatch({ type: "verdict_resolved", verdict: bottleB });
+    const onScreen = p.state;
+
+    // Bottle A's finalize answers now: status, outcome and verdict of the old scan.
+    finalize({ type: "busy", busy: "finalizing" });
+    finalize({ type: "status_received", status: "matched" });
+    finalize({ type: "outcome_received", outcome: { status: "matched" } });
+    finalize({ type: "verdict_resolved", verdict: bottleA });
+    assert.equal(p.state, onScreen);
+    assert.equal(p.state.verdict, bottleB);
+    assert.equal(p.state.captureId, "b");
+  });
+
+  it("keeps a late finalize error and a late question off the next scan", () => {
+    const p = page();
+    const finalize = p.request();
+    p.dispatch({ type: "busy", busy: "finalizing" });
+    p.scanNext();
+    const onScreen = p.state;
+    finalize({ type: "failed", error: "Matching failed. Try again." });
+    finalize({ type: "status_received", status: "needs_question", question: question({}) });
+    assert.equal(p.state, onScreen);
+    assert.equal(p.state.error, null);
+    assert.equal(rapidAddPhase(p.state), "collecting");
+  });
+
+  it("lets the next scan's own requests through", () => {
+    const p = page();
+    const old = p.request();
+    p.scanNext();
+    const next = p.request();
+    old({ type: "failed", error: "old" });
+    next({ type: "failed", error: "new" });
+    assert.equal(p.state.error, "new");
   });
 });
 

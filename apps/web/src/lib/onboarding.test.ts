@@ -9,12 +9,12 @@ import {
 } from "./onboarding";
 
 describe("web step routes", () => {
-  it("maps the three ways in to web routes", () => {
+  it("maps the three ways in to web routes, scanning first", () => {
     assert.deepEqual(
       GETTING_STARTED_STEPS.map((step) => [step.id, step.href]),
       [
-        ["import", "/polishes/import"],
         ["scan", "/rapid-add"],
+        ["import", "/polishes/import"],
         ["search", CATALOG_SEARCH_HREF],
       ]
     );
