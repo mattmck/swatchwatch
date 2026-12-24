@@ -56,6 +56,7 @@ export function CollectionStatsSection({ className }: { className?: string }) {
   const nothingBought =
     stats !== null &&
     stats.totals.byStatus.owned + stats.totals.byStatus.destash + stats.totals.byStatus.archived === 0;
+  const scanStep = GETTING_STARTED_STEPS.find((step) => step.id === "scan");
   const importStep = GETTING_STARTED_STEPS.find((step) => step.id === "import");
 
   const currencies = useMemo(() => (stats ? currencyOptions(stats) : []), [stats]);
@@ -111,11 +112,17 @@ export function CollectionStatsSection({ className }: { className?: string }) {
           icon={BarChart3}
           title="Stats fill in as you go"
           description="Spend by brand and month, what you wear most and cost per wear appear here once you add polishes you own."
-          actionLabel="Import a spreadsheet"
-          actionHref={importStep?.href}
+          actionLabel="Scan a bottle"
+          actionHref={scanStep?.href}
           onAction={() =>
-            trackOnboardingStepClicked({ step: "import", surface: "dashboard_stats_empty", ownedCount: 0 })
+            trackOnboardingStepClicked({ step: "scan", surface: "dashboard_stats_empty", ownedCount: 0 })
           }
+          secondaryAction={{
+            label: "Import a spreadsheet",
+            href: importStep?.href,
+            onClick: () =>
+              trackOnboardingStepClicked({ step: "import", surface: "dashboard_stats_empty", ownedCount: 0 }),
+          }}
           className="min-h-[240px] px-0 py-2"
         />
       ) : (

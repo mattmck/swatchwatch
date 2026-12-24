@@ -618,6 +618,89 @@ describe("lib/bottle-resolver — resolveBottle", () => {
     });
   });
 
+  it("a finish word read off the bottle is never the create card's name; the verdict is unchanged (#569)", async () => {
+    // I Scream Nails Pink Diamond, 2026-12-23: the bottom read came back as "Holographic", the
+    // brand's shades were offered to pick from, and "None of these" opened the card with that name.
+    const rows = [row(11, "Holographic Dream", { nameScore: 0.6 }), row(12, "Holo Sundae", { nameScore: 0.55 })];
+    const evidence = baseEvidence({
+      shadeName: "Holographic",
+      nameReads: [{ text: "Holographic", surface: "bottom", complete: true }],
+      frontShadeName: "Holographic",
+      glassHex: "#E7B7D9",
+      finish: "holographic",
+    });
+    const { deps } = recorder({ rows });
+    const decision = await resolveBottle(evidence, ctx({ hintBrand: hint("41", "I Scream Nails") }), deps);
+    assert.equal(decision.status, "needs_question", "the pick list is still offered");
+    assert.deepEqual(decision.candidates.map((candidate) => candidate.shadeId), [11, 12]);
+    assert.deepEqual(decision.bottle.suggestedShade, {
+      brandId: "41", brandName: "I Scream Nails", brandSource: "hint", shadeName: null, hex: "#E7B7D9", finish: "holographic", gtin: null,
+    });
+    assert.deepEqual(decision.metadataPatch.resolver.suggestedShade, decision.bottle.suggestedShade);
+    assert.deepEqual(decision.metadataPatch.resolver.audit.suggestedName, {
+      name: null,
+      source: null,
+      reads: [{ text: "Holographic", surface: "bottom", complete: true, usable: false }],
+    });
+    assert.equal(decision.metadataPatch.resolver.audit.evidence.shadeName, "Holographic", "the audit keeps what was read");
+
+    // The same bottle with the sticker's name read: same question, the name prefilled.
+    const named = await resolveBottle(
+      { ...evidence, shadeName: "Pink Diamond", nameReads: [{ text: "Pink Diamond", surface: "bottom", complete: true }] },
+      ctx({ hintBrand: hint("41", "I Scream Nails") }),
+      recorder({ rows }).deps
+    );
+    assert.equal(named.status, "needs_question");
+    assert.equal(named.bottle.suggestedShade.shadeName, "Pink Diamond");
+  });
+
+  it("a real name that contains a finish word stays the create card's name (#569)", async () => {
+    for (const name of ["Holo Taco", "Glitter Bomb", "Chrome Hearts"]) {
+      const { deps } = recorder({ rows: [row(11, "Totally Different", { nameScore: 0.2 })] });
+      const decision = await resolveBottle(baseEvidence({ shadeName: name }), ctx({ hintBrand: hint() }), deps);
+      assert.equal(decision.status, "unmatched");
+      assert.equal(decision.bottle.suggestedShade.shadeName, name);
+    }
+  });
+
+  it("the create card's name is checked against the finish catalog's words, the built-in ones when it fails (#569)", async () => {
+    const run = async (shadeName, finishWords) => {
+      const { deps } = recorder({ rows: [] });
+      let loads = 0;
+      if (finishWords) {
+        deps.finishWords = async () => {
+          loads += 1;
+          return finishWords();
+        };
+      }
+      const decision = await resolveBottle(baseEvidence({ shadeName, frontShadeName: "Loud Lacquer" }), ctx({ hintBrand: hint() }), deps);
+      return { name: decision.bottle.suggestedShade.shadeName, loads };
+    };
+    assert.deepEqual(await run("Aurora Shift", () => ["aurora shift"]), { name: null, loads: 1 }, "one catalog load serves the front rule and the card");
+    assert.deepEqual(await run("Aurora Shift", () => ["holographic"]), { name: "Aurora Shift", loads: 1 });
+    assert.deepEqual(await run("Holographic"), { name: null, loads: 0 }, "no catalog dep: the built-in finishes");
+    assert.deepEqual(
+      await run("Holographic", () => {
+        throw new Error("db down");
+      }),
+      { name: null, loads: 1 },
+      "a failed catalog load: the built-in finishes"
+    );
+  });
+
+  it("a matched bottle loads no finish words for a card (#569)", async () => {
+    const { deps } = recorder({ rows: [row(11, "Unicorn Skin", { nameScore: 0.95 })] });
+    let loads = 0;
+    deps.finishWords = async () => {
+      loads += 1;
+      return [];
+    };
+    const decision = await resolveBottle(baseEvidence({ shadeName: "Unicorn Skin" }), ctx({ hintBrand: hint() }), deps);
+    assert.equal(decision.status, "matched");
+    assert.equal(loads, 0);
+    assert.equal(decision.metadataPatch.resolver.audit.suggestedName, undefined);
+  });
+
   it("a name that was typed as a brand_shade answer counts as a hint, not a model read", async () => {
     const { calls, deps } = recorder({ rows: [], brands: { loud: loud } });
     const decision = await resolveBottle(baseEvidence({ brand: "loud", brandSource: "hint", shadeName: "Zzz" }), ctx(), deps);

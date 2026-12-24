@@ -35,6 +35,29 @@ describe("collectCaptureEvidence", () => {
     assert.equal(collectCaptureEvidence({}, [noSurface]).shadeName, "Unicorn Skin", "frames outside the bottle flow are unchanged");
   });
 
+  it("keeps every non-front name read for the create card and marks a typed name (#569)", () => {
+    const front = { frameType: "label", quality: { surface: "front", extracted: { brand: "Holo Taco", shadeName: "Holographic" } } };
+    const bottom = { frameType: "label", quality: { surface: "bottom", extracted: { shadeName: "Unicorn Skin" } } };
+    const partBox = { frameType: "label", quality: { surface: "box", extracted: { shadeName: "Unicorn Sk", shadeNameComplete: false } } };
+    const plain = { frameType: "label", quality: { extracted: { shadeName: "Holographic" } } };
+    const evidence = collectCaptureEvidence({}, [plain, partBox, bottom, front]);
+    assert.equal(evidence.shadeName, "Holographic", "matching keeps the first name-bearing frame's read");
+    assert.equal(evidence.shadeNameTyped, undefined);
+    assert.deepEqual(evidence.nameReads, [
+      { text: "Holographic", surface: null, complete: true },
+      { text: "Unicorn Sk", surface: "box", complete: false },
+      { text: "Unicorn Skin", surface: "bottom", complete: true },
+    ]);
+
+    assert.equal(collectCaptureEvidence({}, [front]).nameReads, undefined, "the front's name is never a name read");
+    const typed = collectCaptureEvidence({ shadeName: "Typed Name" }, [bottom]);
+    assert.equal(typed.shadeName, "Typed Name");
+    assert.equal(typed.shadeNameTyped, true);
+    assert.deepEqual(typed.nameReads, [{ text: "Unicorn Skin", surface: "bottom", complete: true }]);
+    const answered = collectCaptureEvidence({ answers: { brand_shade: { brand: "Holo Taco", shadeName: "Answered" } } }, []);
+    assert.equal(answered.shadeNameTyped, true);
+  });
+
   it("takes a metadata brand as a hint and reports empty surface state", () => {
     const evidence = collectCaptureEvidence({ brand: "OPI" }, []);
     assert.equal(evidence.brand, "OPI");

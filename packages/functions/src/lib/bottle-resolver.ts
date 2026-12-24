@@ -26,6 +26,7 @@ import { surfaceReadsShadeName, toRecord } from "./capture-evidence";
 import { buildBrandShadeQuestion, buildCandidateQuestion } from "./capture-questions";
 import type { query } from "./db";
 import { buildMeasuredHexDistanceSql } from "./near-hex";
+import { defaultFinishWords, suggestShadeName } from "./suggested-shade-name";
 
 /**
  * Brand-first bottle resolver (Bottle Flow slice A, spec 5.3). The brand narrows the pool, the
@@ -422,13 +423,31 @@ function decideBands(scored: readonly ScoredBottleCandidate[], ctx: BottleDecisi
   return ctx.brandKnown ? { kind: "create_card", confidence: 0 } : { kind: "unmatched", confidence: top.score };
 }
 
-/** Prefill for the create card: what the session knows about a bottle the catalog could not match. */
-export function buildSuggestedShade(evidence: CaptureEvidence, brand: CaptureBrandRef | null): CaptureSuggestedShade {
+/**
+ * Prefill for the create card: what the session knows about a bottle the catalog could not match.
+ * The shade name is the user's typed one, else a name read off the bottle that is more than a
+ * finish, product or size word (`suggestShadeName`, the bottom sticker first), else null: the
+ * field is left empty rather than prefilled with label text (#569). `finishWords` are the finish
+ * catalog's names and aliases (the built-in ones when not given).
+ */
+export function buildSuggestedShade(
+  evidence: CaptureEvidence,
+  brand: CaptureBrandRef | null,
+  finishWords?: Iterable<string>
+): CaptureSuggestedShade {
+  return suggestedShadeWithName(evidence, brand, suggestShadeName(evidence, finishWords).name);
+}
+
+function suggestedShadeWithName(
+  evidence: CaptureEvidence,
+  brand: CaptureBrandRef | null,
+  shadeName: string | null
+): CaptureSuggestedShade {
   return {
     brandId: brand?.brandId ?? null,
     brandName: brand?.name ?? null,
     brandSource: brand?.source ?? null,
-    shadeName: evidence.shadeName ?? null,
+    shadeName,
     hex: evidence.glassHex ?? null,
     finish: evidence.finish ?? null,
     gtin: evidence.gtin ?? null,
@@ -803,6 +822,7 @@ export interface ResolveBottleDeps {
   /**
    * Finish names and aliases (the cached finish catalog, `loadFinishCatalog`): a front read that
    * equals one is not a shade name. Optional; without it only the pool's collections are checked.
+   * The create card's name prefill also uses them (the built-in finishes without it, or when it throws).
    */
   finishWords?: () => Promise<Iterable<string>>;
 }
@@ -979,6 +999,15 @@ export async function resolveBottle(
   const brandKnown = plan.brand !== null;
   const glassHex = evidence.glassHex && HEX_PATTERN.test(evidence.glassHex) ? evidence.glassHex : null;
 
+  // The finish catalog's words, loaded at most once: null when the dep is missing or throws.
+  let finishWordsOnce: Promise<string[] | null> | null = null;
+  const loadFinishWords = (): Promise<string[] | null> => {
+    finishWordsOnce ??= deps.finishWords
+      ? deps.finishWords().then((words) => [...words], () => null)
+      : Promise.resolve(null);
+    return finishWordsOnce;
+  };
+
   const T = BOTTLE_RESOLVER_THRESHOLDS;
   let scored: ScoredBottleCandidate[];
   let nameRead: boolean;
@@ -987,14 +1016,7 @@ export async function resolveBottle(
   let nameRules: Record<string, unknown> = {};
   if (plan.poolIds.length > 0) {
     const names = await deps.query<BottlePoolNameRow>(BOTTLE_POOL_NAMES_SQL, [plan.poolIds, ctx.userId]);
-    let finishWords: Iterable<string> = [];
-    if (evidence.frontShadeName && deps.finishWords) {
-      try {
-        finishWords = await deps.finishWords();
-      } catch {
-        finishWords = [];
-      }
-    }
+    const finishWords: Iterable<string> = evidence.frontShadeName ? ((await loadFinishWords()) ?? []) : [];
     const namePlan = planPoolNameLifts(evidence, toMatchListEntries(names.rows), frontNonNameWords(names.rows, finishWords));
     codeShadeId = namePlan.codeShadeId;
     const forcedIds = [
@@ -1095,7 +1117,11 @@ export async function resolveBottle(
       : {}),
     codeShadeId,
   });
-  const suggestedShade = brandKnown && decision.kind !== "matched" ? buildSuggestedShade(evidence, plan.brand) : undefined;
+  // The create card's prefill: a finish or product word read off the bottle is never its shade name (#569).
+  const suggestedName = brandKnown && decision.kind !== "matched"
+    ? suggestShadeName(evidence, (await loadFinishWords()) ?? defaultFinishWords())
+    : null;
+  const suggestedShade = suggestedName ? suggestedShadeWithName(evidence, plan.brand, suggestedName.name) : undefined;
   const audit = {
     version: BOTTLE_RESOLVER_VERSION,
     frameCount: ctx.frameCount,
@@ -1117,6 +1143,7 @@ export async function resolveBottle(
     },
     thresholds: BOTTLE_RESOLVER_THRESHOLDS,
     nameRules,
+    ...(suggestedName ? { suggestedName } : {}),
   };
   const resolverBase = {
     version: BOTTLE_RESOLVER_VERSION,
