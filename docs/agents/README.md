@@ -12,7 +12,7 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 | [`ingestion-sources.md`](ingestion-sources.md) | Data sources, connectors, retailer / feed write rules, listing freshness, buy links, MakeupAPI, brand-store correction. |
 | [`private-media-and-sharing.md`](private-media-and-sharing.md) | Private user media, capture frames, shareable wishlist and looks. |
 | [`mobile-app.md`](mobile-app.md) | The Expo app in `apps/mobile`. |
-| [`auth-telemetry-backups.md`](auth-telemetry-backups.md) | Auth and admin user management, telemetry and alerts, backups. |
+| [`auth-telemetry-backups.md`](auth-telemetry-backups.md) | Auth and admin user management, invited-only sign-up (owner runbook for the Entra tenant, failed sign-in notices), telemetry and alerts, backups. |
 | [`web-routes.md`](web-routes.md) | Full web route table with behaviour notes, route groups. |
 | [`completed-work.md`](completed-work.md) | What has shipped (the completed list). |
 | [`environment-variables.md`](environment-variables.md) | Every environment variable, by group. |

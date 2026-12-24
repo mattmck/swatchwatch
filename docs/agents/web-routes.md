@@ -28,3 +28,5 @@ The web app uses Next.js route groups to separate public marketing pages from th
 - `(marketing)` — Public pages with glass header + footer (no sidebar)
 - `(app)` — Authenticated app pages wrapped in `AppShell` (sidebar navigation)
 - `(admin)` — Admin-only pages with `RequireAuth` + `AppShell` at the page level
+
+**Sign-in failures (any route, #578):** a sign-in redirect that comes back with an error is handled by `AuthProvider` before the route renders. A cancel shows nothing. An account Entra refused shows a full-page "SwatchWatch is in an invited beta" notice (contact line from the optional `NEXT_PUBLIC_CONTACT_EMAIL`, "Back to sign-in" reveals the page and its Sign In button). Any other failure shows "We couldn't sign you in" with "Try again" and "Not now". No error code is shown; one `auth.sign_in_failed` event goes to telemetry. Details and the invited-only tenant runbook: `docs/agents/auth-telemetry-backups.md`.
