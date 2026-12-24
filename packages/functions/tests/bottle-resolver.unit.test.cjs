@@ -51,6 +51,7 @@ describe("lib/bottle-resolver — constants", () => {
       frontConflictMinChars: 6,
       frontConflictMaxSimilarity: 0.5,
       brandTextNameMinChars: 4,
+      ocrReadMinChars: 4,
     });
     assert.deepEqual(COLOR_SCORE_BREAKPOINTS.map((p) => [...p]), [[0, 1], [0.05, 0.75], [0.1, 0.25], [0.3, 0]]);
   });
@@ -1192,6 +1193,202 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.equal(decision.status, "needs_question");
     assert.deepEqual(decision.candidates.map((c) => c.shadeId).sort(), [1, 2]);
     assert.equal(resolver(decision).audit.nameRules.front.contradictedBy, 2);
+  });
+
+  // OCR lines of the bottom and box photos (#584).
+  const ocr = (lines, over = {}) => ({ surface: "bottom", lines, offBottle: false, ...over });
+  const PARTY = [{ id: 1, name: "Party Fowl", trigram: 0.55 }, { id: 2, name: "Morgana", trigram: 0.02 }];
+  const ocrAudit = (decision) => resolver(decision).audit.nameRules.ocr;
+
+  it("ocr: a partial sticker read matches on the OCR line that spells the whole name", async () => {
+    for (const over of [{}, { shadeNameIncomplete: true }]) {
+      const before = await resolveIn(PARTY, { shadeName: "PARTY", ...over });
+      assert.equal(before.decision.status, "needs_question");
+      const { decision } = await resolveIn(PARTY, { shadeName: "PARTY", ...over, ocrReads: [ocr(["Party Fowl", "13.2ml"])] });
+      assert.equal(decision.status, "matched");
+      assert.equal(decision.entityId, 1);
+      assert.equal(resolver(decision).matchBasis, "ocr_exact");
+      assert.deepEqual(ocrAudit(decision), { verdict: "match", shadeIds: [1], names: ["Party Fowl"] });
+    }
+  });
+
+  it("ocr: a name on two adjacent lines, on the box, and an alias count too", async () => {
+    const twoLines = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [ocr(["PARTY", "FOWL", "12M"])] });
+    assert.equal(resolver(twoLines.decision).matchBasis, "ocr_exact");
+    const box = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [ocr(["Party Fowl"], { surface: "box" })] });
+    assert.equal(box.decision.status, "matched");
+    const alias = await resolveIn([{ id: 1, name: "PF Shimmer", aliases: ["Party Fowl"], trigram: 0.1 }], {
+      shadeName: "PARTY", ocrReads: [ocr(["Party Fowl"])],
+    });
+    assert.equal(alias.decision.status, "matched");
+    assert.equal(resolver(alias.decision).matchBasis, "ocr_exact");
+    const apart = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [ocr(["PARTY", "12M", "FOWL"])] });
+    assert.equal(apart.decision.status, "needs_question", "lines that are not adjacent are not joined");
+    const blanked = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [ocr(["PARTY", "", "FOWL"])] });
+    assert.equal(blanked.decision.status, "needs_question", "nor across a line outside the outline");
+  });
+
+  it("ocr: an exact sticker read keeps its own rule when the OCR agrees, a neighbour's name in view or not", async () => {
+    for (const lines of [["Party Fowl"], ["Party Fowl", "morgana"]]) {
+      const { decision } = await resolveIn(PARTY, { shadeName: "Party Fowl", ocrReads: [ocr(lines)] });
+      assert.equal(decision.status, "matched");
+      assert.equal(resolver(decision).matchBasis, "exact");
+      assert.equal(ocrAudit(decision).verdict, "agrees");
+    }
+  });
+
+  it("ocr: a verified pick below the match band is completed by the OCR line", async () => {
+    const rec = pool(PARTY);
+    const evidence = baseEvidence({ shadeName: "PARTY FOW", shadeNameListed: "Party Fowl", shadeNameIncomplete: true, ocrReads: [ocr(["Party Fowl"])] });
+    const decision = await resolveBottle(evidence, ctx({ hintBrand: hint(), visionConfidence: 0.85 }), rec.deps);
+    assert.equal(decision.status, "matched");
+    assert.equal(resolver(decision).matchBasis, "ocr_exact");
+  });
+
+  it("ocr: a verified pick and the OCR line outweigh a read nearer another shade (MOONFLOW, Moon Glow)", async () => {
+    const shades = [{ id: 1, name: "Moonflower", trigram: 0.6 }, { id: 2, name: "Moon Glow", trigram: 0.3 }];
+    const { decision } = await resolveIn(shades, { shadeName: "MOONFLOW", shadeNameListed: "Moonflower", ocrReads: [ocr(["MOONFLOWER"])] });
+    assert.equal(decision.status, "matched");
+    assert.equal(decision.entityId, 1);
+    const other = await resolveIn(shades, { shadeName: "MOON GLOX", shadeNameListed: "Moonflower", ocrReads: [ocr(["MOONFLOWER"])] });
+    assert.equal(other.decision.status, "needs_question", "a read close to the other shade only still asks");
+  });
+
+  it("ocr guard: two pool shades spelled (a neighbour's sticker in view) only ask, with both listed", async () => {
+    for (const reads of [[ocr(["Party Fowl", "13.2ml", "morgana"])], [ocr(["Party Fowl"]), ocr(["morgana"], { surface: "box" })]]) {
+      const shades = PARTY.map((s) => ({ ...s, colorDistance: s.id === 1 ? 0.01 : 0.3 }));
+      const { decision } = await resolveIn(shades, { shadeName: "PARTY", glassHex: "#B4004E", ocrReads: reads });
+      assert.equal(decision.status, "needs_question", "a confirming color does not pick one either");
+      assert.deepEqual(decision.candidates.map((c) => c.shadeId).sort(), [1, 2]);
+      assert.equal(ocrAudit(decision).verdict, "several");
+    }
+  });
+
+  it("ocr guard: two neighbours' names do not undo a match on other evidence (sample 288)", async () => {
+    const shades = [
+      { id: 1, name: "Guinevere", trigram: 0, frontScore: 1, colorDistance: 0.02 },
+      { id: 2, name: "Camelot", trigram: 0, colorDistance: 0.3 },
+      { id: 3, name: "Morgana", trigram: 0, colorDistance: 0.3 },
+    ];
+    const { decision } = await resolveIn(shades, {
+      shadeName: "storm the castle", frontShadeName: "guinevere", glassHex: "#B4004E", ocrReads: [ocr(["camelot", "morgana"])],
+    });
+    assert.equal(decision.status, "matched");
+    assert.equal(decision.entityId, 1);
+  });
+
+  it("ocr guard: a name two shades share only asks", async () => {
+    const { decision } = await resolveIn([{ id: 1, name: "Curtain Call" }, { id: 2, name: "Curtain-Call" }], {
+      shadeName: "CURRANT", ocrReads: [ocr(["CURTAIN CALL"])],
+    });
+    assert.equal(decision.status, "needs_question");
+    assert.deepEqual(decision.candidates.map((c) => c.shadeId).sort(), [1, 2]);
+  });
+
+  it("ocr guard: a sticker read that names another shade asks, exact, near or picked, whatever the color says", async () => {
+    const shades = (trigram) => [
+      { id: 1, name: "Party Fowl", trigram: 0, colorDistance: 0.3 },
+      { id: 2, name: "Morgana", trigram, colorDistance: 0.01 },
+    ];
+    for (const [trigram, read] of [
+      [1, { shadeName: "Morgana" }],
+      [0.6, { shadeName: "Morgena" }],
+      [0.3, { shadeName: "MORG", shadeNameListed: "Morgana" }],
+    ]) {
+      const { decision } = await resolveIn(shades(trigram), { ...read, glassHex: "#B4004E", ocrReads: [ocr(["Party Fowl"])] });
+      assert.equal(decision.status, "needs_question", read.shadeName);
+      assert.deepEqual(decision.candidates.map((c) => c.shadeId).sort(), [1, 2]);
+      assert.equal(ocrAudit(decision).verdict, "other_shade");
+    }
+  });
+
+  it("ocr guard: a sticker read of a name the catalog lacks asks (Toucan Tango is not Tango, sample 278)", async () => {
+    const tango = [{ id: 1, name: "Tango", trigram: 0.45, colorDistance: 0.01 }];
+    for (const shadeName of ["TOUCAN TANGO", "TOUCAN-TANGO", "TOUCANTANGO", "eventide"]) {
+      const { decision } = await resolveIn(tango, { shadeName, glassHex: "#B4004E", ocrReads: [ocr(["TOUCAN", "TANGO", "13.2ml"])] });
+      assert.equal(decision.status, "needs_question", shadeName);
+      assert.equal(ocrAudit(decision).verdict, "other_name");
+    }
+    const olderPick = await resolveIn(tango, { shadeName: "TOUCAN TANGO", shadeNameListed: "Tango", ocrReads: [ocr(["TOUCAN", "TANGO"])] });
+    assert.equal(olderPick.decision.status, "needs_question", "a pick kept from an older photo does not vouch for this read");
+    const partial = await resolveIn(tango, { shadeName: "TOUCAN", shadeNameIncomplete: true, ocrReads: [ocr(["TANGO"])] });
+    assert.equal(partial.decision.status, "needs_question", "a partial read of another name counts");
+    const size = await resolveIn(tango, { shadeName: "Tango 13.2ml", ocrReads: [ocr(["TANGO", "13.2ml"])] });
+    assert.equal(size.decision.status, "matched", "a size beside the name is no longer name");
+  });
+
+  it("ocr guard: comparing a very long client-sent name stays fast", () => {
+    const { readExtendsName } = require("../dist/lib/ocr-name");
+    const started = Date.now();
+    assert.equal(readExtendsName("ab ".repeat(20000), "Party Fowl", []), false);
+    assert.ok(Date.now() - started < 1000);
+  });
+
+  it("ocr guard: without a sticker read a lone word asks, a distinctive name matches", async () => {
+    const lone = await resolveIn([{ id: 1, name: "Morgana" }], { ocrReads: [ocr(["morgana"])] });
+    assert.equal(lone.decision.status, "needs_question");
+    assert.equal(ocrAudit(lone.decision).verdict, "unconfirmed");
+    const full = await resolveIn(PARTY, { ocrReads: [ocr(["Party Fowl"])] });
+    assert.equal(full.decision.status, "matched");
+  });
+
+  it("ocr guard: text of a photo whose own name was off the held bottle only asks; another photo of it can match", async () => {
+    const off = ocr(["Party Fowl"], { offBottle: true });
+    const { decision } = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [off] });
+    assert.equal(decision.status, "needs_question");
+    assert.equal(ocrAudit(decision).verdict, "off_bottle");
+    const both = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [off, ocr(["Party Fowl"])] });
+    assert.equal(both.decision.status, "matched");
+  });
+
+  it("ocr guard: another shade's own name score outvotes the lift: asked, with both listed", async () => {
+    const { decision } = await resolveIn(
+      [{ id: 1, name: "Party Fowl", trigram: 0.4 }, { id: 2, name: "Party Fool Me", trigram: 0.8, colorDistance: 0.01 }],
+      { shadeName: "PARTY FO", glassHex: "#B4004E", ocrReads: [ocr(["Party Fowl"])] }
+    );
+    assert.equal(decision.status, "needs_question");
+    assert.deepEqual(decision.candidates.map((c) => c.shadeId).sort(), [1, 2]);
+    assert.equal(ocrAudit(decision).verdict, "outvoted");
+  });
+
+  it("ocr guard: label text, finish words, collections, the brand and short names are never names", async () => {
+    const shades = [
+      { id: 1, name: "Top Coat" },
+      { id: 2, name: "Holographic" },
+      { id: 3, name: "One Dark Window", collection: "One Dark Window" },
+      { id: 4, name: "Loud Lacquer" },
+      { id: 5, name: "Hera" },
+    ];
+    const lines = ["TOP COAT", "12M", "Holographic", "ON OFF", "One Dark Window", "5", "LOUD LACQUER", "x", "HERA"];
+    const { decision } = await resolveIn(shades, { shadeName: "Degeneration", ocrReads: [ocr(lines)] }, { finishWords: ["holographic"] });
+    assert.equal(ocrAudit(decision), undefined);
+    assert.notEqual(decision.status, "matched");
+  });
+
+  it("ocr: the front's name check still turns the match into a question (#582)", async () => {
+    const { decision } = await resolveIn(PARTY, { shadeName: "PARTY", frontShadeName: "eventide", ocrReads: [ocr(["Party Fowl"])] });
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.candidates[0].shadeId, 1);
+    assert.equal(resolver(decision).audit.nameRules.frontCheck.verdict, "disagrees");
+  });
+
+  it("ocr: a vendor code on a line asks with its shade first, and matches only with a confirming color", async () => {
+    const shades = (colorDistance) => [{ id: 1, name: "Hey Bestie", aliases: ["2000344"], colorDistance }, { id: 2, name: "Just Breathe" }];
+    const read = { shadeName: "EMIS", ocrReads: [ocr(["2000344", "096200 022997"])] };
+    const alone = await resolveIn(shades(null), read);
+    assert.equal(alone.decision.status, "needs_question");
+    assert.equal(alone.decision.candidates[0].shadeId, 1);
+    assert.deepEqual(resolver(alone.decision).audit.nameRules.codes, { tokens: ["2000344"], shadeIds: [1] });
+    const confirmed = await resolveIn(shades(0.02), { ...read, glassHex: "#B4004E" });
+    assert.equal(resolver(confirmed.decision).matchBasis, "signal_and_color");
+  });
+
+  it("ocr: a name the user typed is never compared with the OCR", async () => {
+    const { decision } = await resolveIn([{ id: 1, name: "Party Fowl", trigram: 0 }, { id: 2, name: "Morgana", trigram: 1 }], {
+      shadeName: "Morgana", shadeNameTyped: true, ocrReads: [ocr(["Party Fowl"])],
+    });
+    assert.equal(decision.status, "matched");
+    assert.equal(decision.entityId, 2);
   });
 
   // Two different weak signals.

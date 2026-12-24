@@ -9,6 +9,7 @@ import {
   CaptureSuggestedShade,
   parseBottleSurface,
 } from "swatchwatch-shared";
+import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
 
 export interface CaptureFrameEvidenceRow {
   frameType: CaptureFrameType;
@@ -23,6 +24,15 @@ export interface CaptureNameRead {
   surface: BottleSurface | null;
   /** False when the pipeline read the name only in part. */
   complete: boolean;
+}
+
+/** The OCR text lines of one bottom or box photo (`quality.ai.ocrLines`), a second source of the shade name (#584). */
+export interface CaptureOcrRead {
+  surface: BottleSurface;
+  /** In reading order; a line outside the client's outline is "", so its neighbours are not adjacent. */
+  lines: string[];
+  /** The sticker read of the same photo found its name off the held bottle, so the text may be another bottle's. */
+  offBottle: boolean;
 }
 
 export interface CaptureEvidence {
@@ -54,6 +64,8 @@ export interface CaptureEvidence {
    * create card's prefill picks among these (`suggestShadeName`, #569).
    */
   nameReads?: CaptureNameRead[];
+  /** OCR text of the bottom and box photos, in the order the frames were given; absent when there is none. */
+  ocrReads?: CaptureOcrRead[];
   /** The shade name the pipeline read off a front frame: never `shadeName`, a candidate or a contradiction only. */
   frontShadeName?: string;
   /** True when the pipeline marked `frontShadeName` as read only in part. */
@@ -251,6 +263,26 @@ export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
   return surface !== "front";
 }
 
+/**
+ * The OCR lines a bottom or box frame offers as name evidence (`quality.ai.ocrLines`, written by
+ * the server only), or null. `ocrRawText` is no substitute: its line breaks separate paragraphs,
+ * so a name comes with the text printed under it. A line whose box lies outside the outline the
+ * client sent is blanked, by the rule the sticker read's name follows (`nameLocation`).
+ */
+export function ocrReadFromFrame(quality: Record<string, unknown>, surface: BottleSurface | null): CaptureOcrRead | null {
+  if (surface !== "bottom" && surface !== "box") return null;
+  const ai = toRecord(quality.ai);
+  if (!Array.isArray(ai.ocrLines)) return null;
+  const guideRegion = parseGuideRegion(quality.guideRegion);
+  const lines = ai.ocrLines.map(toRecord).map((line) => {
+    const location = nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion });
+    return location === "off_guide" ? "" : (getStringField(line, "text") ?? "");
+  });
+  if (lines.every((text) => text === "")) return null;
+  const location = toRecord(ai.sticker).nameLocation;
+  return { surface, lines, offBottle: location === "off_bottle" || location === "off_guide" };
+}
+
 export function collectCaptureEvidence(
   metadata: Record<string, unknown> | null,
   frames: CaptureFrameEvidenceRow[]
@@ -296,6 +328,9 @@ export function collectCaptureEvidence(
     if (surface) {
       evidence.surfaces[surface] = (evidence.surfaces[surface] ?? 0) + 1;
     }
+
+    const ocrRead = ocrReadFromFrame(quality, surface);
+    if (ocrRead) (evidence.ocrReads ??= []).push(ocrRead);
 
     const extracted = extractFrameEvidence(quality);
     if (!extracted) {

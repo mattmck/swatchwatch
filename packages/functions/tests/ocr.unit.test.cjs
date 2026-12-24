@@ -105,6 +105,30 @@ describe("lib/ocr — extractTextFromImage", () => {
     assert.equal(result, null);
   });
 
+  it("gives each line its box as fractions of the page, and none without a polygon or a page size", async () => {
+    process.env.AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT = "https://docint.example.com/";
+    process.env.AZURE_DOCUMENT_INTELLIGENCE_KEY = "test-key";
+    const lines = [
+      { content: "PARTY FOWL", polygon: [400, 210, 800, 200, 802, 300, 402, 310] },
+      { content: "13.2ml" },
+    ];
+    const read = async (page) => {
+      let calls = 0;
+      global.fetch = async () => {
+        calls += 1;
+        return calls === 1
+          ? makeResponse(202, "", { "operation-location": "https://docint.example.com/operations/abc123" })
+          : makeResponse(200, { status: "succeeded", analyzeResult: { content: "", pages: [page] } });
+      };
+      return runOnFakeClock(extractTextFromImage("https://blob.example/frame.png"));
+    };
+    const sized = await read({ width: 1600, height: 1000, lines });
+    assert.deepEqual(sized.lines[0].box, [0.25, 0.2, 802 / 1600, 0.31]);
+    assert.equal("box" in sized.lines[1], false);
+    const unsized = await read({ lines });
+    assert.equal("box" in unsized.lines[0], false);
+  });
+
   // ---------------------------------------------------------------------------
   // HTTPS URL — request body uses urlSource
   // ---------------------------------------------------------------------------

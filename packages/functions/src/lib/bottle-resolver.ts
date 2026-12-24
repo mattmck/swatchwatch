@@ -29,6 +29,8 @@ import type { query } from "./db";
 import { checkFrontName } from "./front-name-check";
 import type { FrontNameCheck } from "./front-name-check";
 import { buildMeasuredHexDistanceSql } from "./near-hex";
+import { findOcrSpelledShades, readExtendsName } from "./ocr-name";
+import type { OcrSpelledShades } from "./ocr-name";
 import { defaultFinishWords, isLabelTextOnly, suggestShadeName } from "./suggested-shade-name";
 
 /**
@@ -131,17 +133,44 @@ export const BOTTLE_RESOLVER_THRESHOLDS = {
    * many normalised characters that spells a catalog shade ("HERA") is used as the name.
    */
   brandTextNameMinChars: 4,
+  /** Shortest sticker read (normalised characters) that can contradict a name the OCR lines spell. */
+  ocrReadMinChars: 4,
 } as const;
 
 /**
  * Which evidence put a candidate's name score in the match band (`nameRule` in the audit):
  * `trigram` / `listed` as in v1, `exact` / `alias` a printed name equal to one shade's name or
- * non-code alias. Weak signals never reach the match band (see `weakSignal`).
+ * non-code alias, `ocr_exact` the same equality for an OCR line of the bottom or box (#584).
+ * Weak signals never reach the match band (see `weakSignal`).
  */
-export type BottleNameRule = "trigram" | "listed" | "exact" | "alias";
+export type BottleNameRule = "trigram" | "listed" | "exact" | "alias" | "ocr_exact";
 
-/** Evidence that names one shade but is not enough on its own (see `weakSignal`). */
-export type BottleWeakSignal = "edit_lead" | "front_exact" | "code" | "brandless_edit";
+/**
+ * Evidence that names one shade but is not enough on its own (see `weakSignal`). `ocr_exact` is a
+ * signal, not the rule, when a guard says the OCR name may only ask (`OcrNameVerdict`).
+ */
+export type BottleWeakSignal = "edit_lead" | "front_exact" | "code" | "brandless_edit" | "ocr_exact";
+
+/**
+ * What the OCR lines' exact names came to. `match`: one shade, nothing against it. `agrees`: the
+ * sticker read names one of the spelled shades itself, so its own rule decides. No other verdict
+ * lets the OCR match:
+ * - `several` shades spelled (a neighbour's sticker in view) or text that may be `off_bottle`: the
+ *   spelled shades become candidates (`candidateOnly`) and other evidence decides as without OCR.
+ * - The sticker read names another shade (`other_shade`), or its text, complete or not, is another
+ *   or a longer name than the spelled one (`other_name`: the catalog may lack it), or there is no
+ *   sticker read and one word is all the OCR has (`unconfirmed`), or another shade's own name
+ *   score `outvoted` the lift: the user is asked.
+ */
+export type OcrNameVerdict =
+  | "match"
+  | "agrees"
+  | "several"
+  | "off_bottle"
+  | "other_shade"
+  | "other_name"
+  | "unconfirmed"
+  | "outvoted";
 
 /** A name rule's lift of one shade's name score. */
 export interface BottleNameLift {
@@ -262,6 +291,8 @@ export function scoreBottleCandidates(
     hintBrandId: number | null;
     /** Name-rule lifts by shade id; a lift to `match` or above sets `nameRule`. */
     lifts?: ReadonlyMap<number, BottleNameLift>;
+    /** The sticker read's name is partial, so its trigram is no reason to match: an `ocr_exact` lift is. */
+    nameIncomplete?: boolean;
     /** Shades named exactly by the front read (R2): marked `frontNamed` like a trigram front hit. */
     frontNamedIds?: ReadonlySet<number>;
   }
@@ -286,7 +317,8 @@ export function scoreBottleCandidates(
     const ruleLift = input.lifts?.get(shadeId);
     if (ruleLift) {
       nameScore = lift(nameScore, ruleLift.to);
-      if (nameRule === null && nameScore >= T.match && ruleLift.rule !== null) nameRule = ruleLift.rule;
+      const decides = nameRule === null || (input.nameIncomplete === true && ruleLift.rule === "ocr_exact");
+      if (decides && nameScore >= T.match && ruleLift.rule !== null) nameRule = ruleLift.rule;
     }
     const brandId = Number(row.brandId);
     return withColor({
@@ -343,6 +375,10 @@ export interface BottleDecisionContext {
   codeShadeId?: number | null;
   /** The front's name clearly disagrees with the top candidate's (`checkFrontName`): ask, never match. */
   frontDisagrees?: boolean;
+  /** The one shade an OCR line spells (`ocr_exact`): its name is complete whatever the sticker read said of its own. */
+  ocrShadeId?: number | null;
+  /** A guard on the OCR names says to ask (`OcrNameVerdict`): no match, whatever the color says. */
+  ocrAsks?: boolean;
   /** The only name evidence is unresolved brand text that spells a catalog shade: ask, never match. */
   nameFromBrandText?: boolean;
 }
@@ -356,8 +392,9 @@ export function isDistinctiveBrandlessName(name: string | null | undefined): boo
 }
 
 /**
- * Spec 5.3 bands, then the vetoes on a match: an incomplete name never matches, neither does
- * a name that is only unresolved brand text, nor a top candidate when the front's name spells
+ * Spec 5.3 bands, then the vetoes on a match: an incomplete name never matches (unless an OCR line
+ * spells the whole of it, `ocrShadeId`), nothing matches when an OCR name may only ask (`ocrAsks`),
+ * neither does a name that is only unresolved brand text, nor a top candidate when the front's name spells
  * another shade (the user is asked, with the front-named shade among the candidates) or clearly
  * disagrees with it (`frontDisagrees`, also when the catalog lacks that name), and without a brand pool neither does a name-only
  * match (method `name`, no confirming color) on a printed name that is not
@@ -384,7 +421,8 @@ export function decideBottleResolution(
   const readConflictVeto = ctx.brandlessName !== undefined && ctx.brandlessReadConflict === true && !colorConfirmed;
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
-  const nameVeto = ctx.nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText;
+  const nameIncomplete = ctx.nameIncomplete && ctx.ocrShadeId !== top.shadeId;
+  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks;
   if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
@@ -646,12 +684,21 @@ export function frontNonNameWords(
   return words;
 }
 
+/** `checkFrontName` limits, for the front's name against a match and the sticker read against an OCR name. */
+const FRONT_NAME_LIMITS = {
+  minChars: BOTTLE_RESOLVER_THRESHOLDS.frontConflictMinChars,
+  maxSimilarity: BOTTLE_RESOLVER_THRESHOLDS.frontConflictMaxSimilarity,
+  collectionSimilarity: BOTTLE_RESOLVER_THRESHOLDS.editMinSimilarity,
+} as const;
+
 export interface PoolNamePlan {
   lifts: Map<number, BottleNameLift>;
   /** Shades the front read names exactly and validly (R2), marked `frontNamed` (the front/bottom veto). */
   frontNamedIds: Set<number>;
   /** The one shade a printed vendor code names; null for none or several. */
   codeShadeId: number | null;
+  /** What the OCR lines spell (#584); null when they spell no pool shade. */
+  ocr: { verdict: OcrNameVerdict; shadeIds: number[]; names: string[] } | null;
   audit: {
     printed: (NameDecision & { shadeIds: number[] }) | null;
     front: { shadeId: number; name: string; contradictedBy: number | null; blocked: "collection_or_finish" | null } | null;
@@ -672,6 +719,10 @@ export interface PoolNamePlan {
  *   collection or finish word, unless the bottom's best name is another shade), `code` (a
  *   printed vendor code naming exactly one pool shade). Each lifts its shade to `weakSignal` (the
  *   question band) once, however many agree: only the measured color confirms a weak signal.
+ * - `ocr_exact` (#584): an OCR line of the bottom or box, or two adjacent lines joined, equal to a
+ *   name or non-code alias owned by exactly one pool shade: `match`, unless a guard makes it only
+ *   ask (`OcrNameVerdict`). A vendor code among the lines counts as a printed `code`. None of this
+ *   runs when the user typed the name.
  *
  * A read phrase that is generic label text is not ranked (`rankNames`), and a name two shades
  * carry decides nothing (`decideName`).
@@ -679,7 +730,12 @@ export interface PoolNamePlan {
 export function planPoolNameLifts(
   evidence: CaptureEvidence,
   entries: readonly MatchListEntry[],
-  nonNameFrontWords: ReadonlySet<string> = new Set()
+  nonNameFrontWords: ReadonlySet<string> = new Set(),
+  label: { brandNames: readonly string[]; collections: readonly string[]; finishWords: Iterable<string> } = {
+    brandNames: [],
+    collections: [],
+    finishWords: defaultFinishWords(),
+  }
 ): PoolNamePlan {
   const T = BOTTLE_RESOLVER_THRESHOLDS;
   const signals = new Map<number, Set<BottleWeakSignal>>();
@@ -740,16 +796,83 @@ export function planPoolNameLifts(
     }
   }
 
+  // What the OCR lines spell. The user's own text is never doubted.
+  const spelled =
+    evidence.ocrReads && !evidence.shadeNameTyped
+      ? findOcrSpelledShades(evidence.ocrReads, entries, { ...label, minChars: T.editMinChars, nonNameWords: nonNameFrontWords })
+      : null;
+
   // A printed vendor code that names one pool shade (any length: a misread code is a sibling's code).
-  const tokens = vendorCodeTokens([evidence.shadeName, evidence.frontShadeName]);
-  const codeIds = tokens.length > 0 ? findVendorCodeShades(tokens, buildVendorCodeIndex(entries)) : [];
+  const codeIndex = buildVendorCodeIndex(entries);
+  const tokens = [
+    ...new Set([
+      ...vendorCodeTokens([evidence.shadeName, evidence.frontShadeName]),
+      // Lot numbers and sizes look like codes too: only the ones the pool has are kept.
+      ...(spelled?.codeTokens ?? []).filter((token) => findVendorCodeShades([token], codeIndex).length > 0),
+    ]),
+  ];
+  const codeIds = findVendorCodeShades(tokens, codeIndex);
   audit.codes = { tokens, shadeIds: codeIds };
   const codeShadeId = codeIds.length === 1 ? codeIds[0] : null;
   if (codeShadeId !== null) addSignal(codeShadeId, "code");
 
+  /** The guards on the OCR names, against what the sticker read said. */
+  const judgeOcrName = ({ shadeIds, names, offBottle }: OcrSpelledShades): OcrNameVerdict => {
+    const listedKey = evidence.shadeNameListed ? normalizeMatchText(evidence.shadeNameListed) : null;
+    const readIds = exact
+      ? [exact.shadeId]
+      : listedKey
+        ? entries.filter((entry) => normalizeMatchText(entry.name) === listedKey).map((entry) => entry.shadeId)
+        : [];
+    if (readIds.length > 0) {
+      if (!readIds.some((id) => shadeIds.includes(id))) return "other_shade";
+      // An exact read decides on its own. A verified pick scores only its confidence, which the OCR
+      // completes; it can be an older photo's, so the current read must still not be another name.
+      if (exact || shadeIds.length > 1 || offBottle) return "agrees";
+    }
+    if (shadeIds.length > 1) return "several";
+    if (offBottle) return "off_bottle";
+    // Nothing says a lone word is the whole name ("TANGO" of "TOUCAN TANGO"): the brand-less rule for one.
+    if (!printed) return names.some(isDistinctiveBrandlessName) ? "match" : "unconfirmed";
+    const near = printedRanked[0];
+    if (!evidence.shadeNameIncomplete && near && near.similarity >= T.editMinSimilarity && !near.shadeIds.includes(shadeIds[0])) {
+      // With a verified pick of the spelled shade, a read that is close to that name too says nothing against it.
+      const own = printedRanked.find((row) => row.shadeIds.includes(shadeIds[0]))?.similarity ?? 0;
+      if (readIds.length === 0 || own < T.editMinSimilarity) return "other_shade";
+    }
+    const finishWords = [...label.finishWords];
+    if (names.some((name) => readExtendsName(printed, name, finishWords))) return "other_name";
+    // The same test as the front's name against a match (#582): a read that is part of the name
+    // agrees. A partial read counts too, because it is the only check on the OCR's name.
+    const entry = entries.find((candidate) => candidate.shadeId === shadeIds[0]);
+    const check = checkFrontName(
+      {
+        front: printed,
+        incomplete: false,
+        shadeNames: entry ? [entry.name, ...(entry.aliases ?? []).filter((alias) => !isVendorCodeAlias(alias))] : [],
+        brandNames: label.brandNames,
+        collections: label.collections,
+        finishWords,
+      },
+      { ...FRONT_NAME_LIMITS, minChars: T.ocrReadMinChars }
+    );
+    return check.verdict === "disagrees" ? "other_name" : "match";
+  };
+  let ocr: PoolNamePlan["ocr"] = null;
+  if (spelled && spelled.shadeIds.length > 0) {
+    const verdict = judgeOcrName(spelled);
+    ocr = { verdict, shadeIds: spelled.shadeIds, names: spelled.names };
+    if (verdict === "other_shade" || verdict === "other_name" || verdict === "unconfirmed") {
+      for (const id of spelled.shadeIds) addSignal(id, "ocr_exact");
+    }
+  }
+
   const lifts = new Map<number, BottleNameLift>();
   if (codeIds.length > 1) {
     for (const id of codeIds) lifts.set(id, { rule: null, to: T.candidateOnly, signals: [] });
+  }
+  if (ocr?.verdict === "several" || ocr?.verdict === "off_bottle") {
+    for (const id of ocr.shadeIds) lifts.set(id, { rule: null, to: T.candidateOnly, signals: [] });
   }
   for (const [shadeId, kinds] of signals) {
     const list = [...kinds].sort();
@@ -771,8 +894,12 @@ export function planPoolNameLifts(
       editLead: exact.lead,
     });
   }
+  if (ocr?.verdict === "match") {
+    const existing = lifts.get(ocr.shadeIds[0]);
+    lifts.set(ocr.shadeIds[0], { ...existing, rule: "ocr_exact", to: T.match, signals: existing?.signals ?? [] });
+  }
   audit.signals = [...signals].map(([shadeId, kinds]) => ({ shadeId, signals: [...kinds].sort() }));
-  return { lifts, frontNamedIds, codeShadeId, audit };
+  return { lifts, frontNamedIds, codeShadeId, ocr, audit };
 }
 
 /**
@@ -1068,15 +1195,26 @@ export async function resolveBottle(
   let brandlessShared: boolean | undefined;
   let nameRules: Record<string, unknown> = {};
   let nameFromBrandText = false;
+  let ocrShadeId: number | null = null;
+  let ocrAsks = false;
   /** Names and aliases of a shade, and the pool's collections, for the front check. */
   let namesOf: (shadeId: number) => string[];
   let collections: string[] = [];
   if (plan.poolIds.length > 0) {
     const names = await deps.query<BottlePoolNameRow>(BOTTLE_POOL_NAMES_SQL, [plan.poolIds, ctx.userId]);
-    const finishWords: Iterable<string> = evidence.frontShadeName ? ((await loadFinishWords()) ?? []) : [];
-    const namePlan = planPoolNameLifts(evidence, toMatchListEntries(names.rows), frontNonNameWords(names.rows, finishWords));
-    codeShadeId = namePlan.codeShadeId;
+    const catalogFinishWords = evidence.frontShadeName || evidence.ocrReads ? await loadFinishWords() : null;
     collections = names.rows.flatMap((row) => (row.collection ? [row.collection] : []));
+    const namePlan = planPoolNameLifts(
+      evidence,
+      toMatchListEntries(names.rows),
+      frontNonNameWords(names.rows, catalogFinishWords ?? []),
+      {
+        brandNames: [plan.brand?.name, plan.brandConflict?.read.name].filter((name): name is string => Boolean(name)),
+        collections,
+        finishWords: catalogFinishWords ?? defaultFinishWords(),
+      }
+    );
+    codeShadeId = namePlan.codeShadeId;
     namesOf = (shadeId) =>
       names.rows.filter((row) => Number(row.shadeId) === shadeId).flatMap((row) => [
         row.shadeName,
@@ -1098,6 +1236,7 @@ export async function resolveBottle(
       forcedIds.length > 0 ? forcedIds : null,
     ]);
     const scoreInput = {
+      nameIncomplete: Boolean(evidence.shadeNameIncomplete && !evidence.shadeNameListed),
       shadeNameListed: evidence.shadeNameListed ?? null,
       shadeNamePick: evidence.shadeNamePick ?? null,
       visionConfidence: ctx.visionConfidence ?? null,
@@ -1105,11 +1244,23 @@ export async function resolveBottle(
       frontNamedIds: namePlan.frontNamedIds,
     };
     const lifts = dropContradictedLifts(scoreBottleCandidates(result.rows, scoreInput), namePlan.lifts);
+    const ocr = namePlan.ocr;
+    let ocrVerdict = ocr?.verdict ?? null;
+    if (ocr && ocrVerdict !== "agrees" && ocrVerdict !== "several" && ocrVerdict !== "off_bottle") {
+      if (ocrVerdict === "match" && !lifts.has(ocr.shadeIds[0])) ocrVerdict = "outvoted";
+      if (ocrVerdict === "match") ocrShadeId = ocr.shadeIds[0];
+      else ocrAsks = true;
+      // A spelled shade whose lift was dropped is still one the user may pick.
+      for (const shadeId of ocr.shadeIds) {
+        if (!lifts.has(shadeId)) lifts.set(shadeId, { rule: null, to: T.candidateOnly, signals: ["ocr_exact"] });
+      }
+    }
     scored = scoreBottleCandidates(result.rows, { ...scoreInput, lifts });
-    nameRead = Boolean(evidence.shadeName || evidence.shadeNameListed || evidence.shadeNamePick)
+    nameRead = Boolean(evidence.shadeName || evidence.shadeNameListed || evidence.shadeNamePick || ocr)
       || scored.some((candidate) => candidate.frontNamed);
     nameRules = {
       ...namePlan.audit,
+      ...(ocr ? { ocr: { ...ocr, verdict: ocrVerdict } } : {}),
       lifted: [...lifts].map(([shadeId, lift]) => ({ shadeId, ...lift })),
       dropped: [...namePlan.lifts.keys()].filter((shadeId) => !lifts.has(shadeId)),
     };
@@ -1205,6 +1356,8 @@ export async function resolveBottle(
         }
       : {}),
     codeShadeId,
+    ocrShadeId,
+    ocrAsks,
   };
   let decision = decideBottleResolution(scored, decisionContext);
   // A match the front's own name contradicts is a question. The user's typed name is never doubted.
@@ -1221,7 +1374,7 @@ export async function resolveBottle(
         collections,
         finishWords: (await loadFinishWords()) ?? defaultFinishWords(),
       },
-      { minChars: T.frontConflictMinChars, maxSimilarity: T.frontConflictMaxSimilarity, collectionSimilarity: T.editMinSimilarity }
+      FRONT_NAME_LIMITS
     );
     nameRules = { ...nameRules, frontCheck: { shadeId: matched.shadeId, ...check } };
     if (check.verdict === "disagrees") {
