@@ -232,7 +232,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 - Set prod variables and flags (A6, B7) and approve the prod `gpt-5-mini` deployment (D3).
 - DNS for the apex redirect (A7).
 - Restrict sign-up in the prod Entra tenant (B12, decided).
-- Choose the feedback destination (B8) and approve the privacy and terms text (B9).
+- Choose the feedback destination (B8): set `NEXT_PUBLIC_CONTACT_EMAIL`, which also puts the address on the privacy and terms pages (B9, text approved 2026-12-24).
 - Only if re-staging from the Desktop folders fails: copy the staged bottle photo set off the other machine (D1).
 - Real-phone checklist (D7) and the prod dry run (L1).
 - Apple Developer account and App Store Connect (C1), and the TestFlight submission (C4).
@@ -240,9 +240,10 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 - Added 2026-12-24:
   - Whether Azure Functions Core Tools may be installed on the audit laptop from the
     `azure/functions` Homebrew tap (D14). (Terraform there is 1.17.3 since 2026-12-24, T3.)
-  - Privacy and terms (PR #579): the 18 decisions listed at the top of that PR, chiefly who "we"
-    is, governing law and liability wording, cookie notice, and the retention periods to promise
-    (prod keeps database backups up to 1 year and logs 90 days, not 35 and 30).
+  - Privacy and terms (PR #579, merged to `dev`): the text is approved as drafted. It names no
+    operator, has no governing-law or liability-limit clause, and promises the retention periods
+    the infrastructure has today (database backups up to 1 year, logs 90 days). Changing any of
+    the 18 decisions listed at the top of that PR is a new edit to the two pages.
   - Account deletion (PR #576, merged to `dev`): the same sign-in starts a new empty account afterwards (accepted
     for the beta, or add a tombstone); keep or scrub `admin_audit_event` rows; suspended users
     and admins cannot delete themselves.
@@ -280,7 +281,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | A1 duplicate shades | Merged to `dev` (#577) and deployed. Both repair jobs ran on dev as dry runs on 2026-12-24: 16 code-named shades would be renamed, and 124 of 278 same-name groups would merge (103 into brand-store shades, 0 inventory rows moved; 22 merges have a color distance above 0.06, 73 could not be checked for product line). **No `--write` until the owner has read the dry-run report** |
 | B10 account deletion | Merged to `dev` (#576) on 2026-12-24 with every review thread answered: `DELETE /api/account` and the `/account` page, row-driven only. The account menu's Delete account entry is on. Checked on dev at 375 px: `/account` loads, the menu shows Delete account and Sign out (44 px each), and the button is disabled for an admin with the reason shown. Not yet tried: deleting a real throwaway account on dev |
 | B12 invited-only sign-up | Merged to `dev` (#580) on 2026-12-24: the invited-beta notice for a refused sign-in and the tenant runbook. **Sign-up is still open in both tenants** until the owner runs the runbook (dev first) |
-| B9 privacy and terms | PR #579: level with `dev` (includes #576), turns on the account menu's Privacy and Terms entries. Waits only for the owner's approval of the text (the 18 decisions at the top of the PR) |
+| B9 privacy and terms | Merged to `dev` (#579) on 2026-12-24 after the owner approved the text as drafted (the 18 decisions at the top of the PR stand as written). Checked on dev at 375 px: `/privacy/` and `/terms/` load with "Last updated: December 24, 2026", the footer links to both, and the account menu shows Privacy and Terms (44 px each). With no contact address set, the contact sentences say to reply to the beta invitation |
 | D1 photo set | Done. 161 bottles (83 in the dev catalog, 78 not) staged twice, at 480 px and 1600 px, under `~/Pictures/swatchwatch-bottle-eval/2026-11` and `2026-11-1600`, and imported into dev |
 | D2 re-baseline | Measured (8.2). Wrong = 0 is met on the current reader in two fresh runs after D10 (8.2, second table). Still open only for the replay fixtures (D14) |
 | D10 front/bottom disagreement | Merged to `dev` (#583). Sample 285 is no longer matched; one known cost: a misread front label can turn a correct match into a question |
@@ -289,7 +290,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | D3 reader switch | Not done; recommendation in 8.2 |
 | B4 early verdict | Merged to `dev` (#590). The sequence ends once the brand is resolved, the front is photographed or skipped, and the name matched exactly; on the live run a matched bottle takes 2.1 photos instead of 3.0, with no wrong match. Not yet tried with a real camera |
 | B7 non-beta navigation, B14 hover copy | Merged to `dev` (#588), checked on dev at 375 px. One switch, `SHOW_NON_BETA_FEATURES` in `apps/web/src/lib/app-nav.ts`, brings Looks, Photo Match, Gap Map, Mani Log and the wear statistics back. The share-link flags (owner) are unchanged |
-| B6 account menu, B8 feedback link | Merged to `dev` (#593), checked on dev at 375 px: a 44 px account button opens a menu with the user's name and Sign out. Delete account is on since #576; Privacy and Terms turn on with #579. Send feedback stays hidden until the owner sets `NEXT_PUBLIC_CONTACT_EMAIL` for the build |
+| B6 account menu, B8 feedback link | Merged to `dev` (#593), checked on dev at 375 px: a 44 px account button opens a menu with the user's name and Sign out. Delete account is on since #576, Privacy and Terms since #579. Send feedback stays hidden until the owner sets `NEXT_PUBLIC_CONTACT_EMAIL` for the build |
 | B13 installed app | Merged to `dev` (#595). The manifest starts at `/dashboard/` (`id` and `scope` `/`), and the install hint also shows on the dashboard, sharing its 14-day "Not now" with `/rapid-add`. Not tried on a real iPhone; an icon added before this change probably keeps opening the landing page until it is re-added |
 
 ### 8.2 Reader comparison (D2)
