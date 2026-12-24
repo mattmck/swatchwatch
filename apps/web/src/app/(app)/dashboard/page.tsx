@@ -23,6 +23,7 @@ import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { PickForMeCard } from "@/components/pick-for-me";
+import { InstallPrompt } from "@/components/install-prompt";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
 import type { LucideIcon } from "lucide-react";
@@ -215,6 +216,8 @@ export default function DashboardPage() {
         </div>
         <AddPolishMenu />
       </div>
+
+      <InstallPrompt />
 
       <GettingStarted ownedPolishes={polishes} userId={userId} />
 

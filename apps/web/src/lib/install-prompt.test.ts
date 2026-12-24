@@ -6,6 +6,7 @@ import {
   isInAppBrowser,
   isInstallPromptSnoozed,
   isIosDevice,
+  shouldShowInstallPrompt,
   type InstallEnvironment,
 } from "./install-prompt";
 
@@ -47,6 +48,20 @@ describe("detectInstallSurface", () => {
     assert.equal(detectInstallSurface(env({ isTouchDevice: false, hasDeferredPrompt: true })), "none");
     assert.equal(detectInstallSurface(env({ userAgent: IPAD_DESKTOP_UA, maxTouchPoints: 0 })), "none");
     assert.equal(detectInstallSurface(env({ userAgent: IPHONE_INSTAGRAM })), "none");
+  });
+});
+
+describe("shouldShowInstallPrompt", () => {
+  it("shows only the native prompt and the iOS hint", () => {
+    assert.equal(shouldShowInstallPrompt("native-prompt", false), true);
+    assert.equal(shouldShowInstallPrompt("ios-hint", false), true);
+    assert.equal(shouldShowInstallPrompt("installed", false), false);
+    assert.equal(shouldShowInstallPrompt("none", false), false);
+  });
+
+  it("stays hidden while snoozed", () => {
+    assert.equal(shouldShowInstallPrompt("native-prompt", true), false);
+    assert.equal(shouldShowInstallPrompt("ios-hint", true), false);
   });
 });
 
