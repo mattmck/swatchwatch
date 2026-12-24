@@ -8,6 +8,7 @@ import {
 import { clearApiCache } from "@/lib/api-cache";
 import { clearAllShelves, safeShelfStorage } from "@/lib/rapid-add-shelf";
 import { clearStickyHints, safeLocalStorage } from "@/lib/sticky-hints-store";
+import { signOutOrLeave } from "@/lib/sign-out";
 
 export interface AuthUser {
   name: string;
@@ -90,10 +91,18 @@ export function useAuth(): UseAuthReturn {
         activeAccount?.idTokenClaims as { login_hint?: string } | undefined
       )?.login_hint ?? activeAccount?.username;
 
-    instance.logoutRedirect({
-      ...(activeAccount ? { account: activeAccount } : {}),
-      postLogoutRedirectUri: window.location.origin + "/",
-      ...(logoutHint ? { logoutHint } : {}),
+    const home = window.location.origin + "/";
+    // A redirect that fails to start or is cancelled must not leave the caller where it was (the
+    // account page shows "Signing you out…"): forget the account here and load the landing page.
+    void signOutOrLeave({
+      redirect: () =>
+        instance.logoutRedirect({
+          ...(activeAccount ? { account: activeAccount } : {}),
+          postLogoutRedirectUri: home,
+          ...(logoutHint ? { logoutHint } : {}),
+        }),
+      forgetLocally: () => instance.clearCache(activeAccount ? { account: activeAccount } : undefined),
+      goHome: () => window.location.assign(home),
     });
   };
 

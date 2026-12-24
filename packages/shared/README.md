@@ -315,6 +315,16 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `AdminUserMergeRequest` | Admin payload for duplicate-account repair (`sourceUserId`, `targetUserId`) |
 | `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` + merge status/message) |
 
+### `types/account.ts` (self-serve account deletion, #539)
+
+| Type | Description |
+|------|-------------|
+| `ACCOUNT_DELETE_CONFIRMATION` | `"DELETE"`: the value the request body must carry and the web page asks the user to type |
+| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account." |
+| `DeleteAccountRequest` | `DELETE /api/account` body: `{ confirm: "DELETE" }` |
+| `DeleteAccountResponse` | 200 body: `deleted: true`, `message` (the identity note), `mediaPending` (private photo blobs known to be still in storage, each counted once, left to the orphan-media sweep; normally 0) |
+| `DeleteAccountErrorCode` | `"confirmation_required"` (400) \| `"admin_account"` (403) \| `"owns_admin_data"` (409) \| `"delete_failed"` (500: the transaction rolled back, nothing was deleted) |
+
 ### `types/sources-admin.ts` (admin Sources tab)
 
 | Type | Description |

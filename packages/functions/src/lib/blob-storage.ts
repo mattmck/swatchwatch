@@ -840,6 +840,20 @@ export async function deleteBlobFromStorageUrl(
   throw new Error(`Blob delete failed: ${response.status} ${response.statusText} ${details}`.trim());
 }
 
+/**
+ * A storage error without the response body that the helpers in this file append to their
+ * messages. Storage echoes the request in the body of some errors (the string to sign of a 403
+ * holds the blob path), and for private media that path starts with a user id. Use it before a
+ * storage error from a private-media call goes to logs or telemetry.
+ */
+export function withoutStorageResponseBody(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const bodyStart = message.search(/[<{\uFEFF]/);
+  const safe = new Error((bodyStart >= 0 ? message.slice(0, bodyStart) : message).trim() || "Storage request failed");
+  if (error instanceof Error) safe.name = error.name;
+  return safe;
+}
+
 /** True when the blob exists (Get Blob Metadata, not HEAD, so the pooled socket is kept). */
 export async function blobExists(
   connectionString: string,
