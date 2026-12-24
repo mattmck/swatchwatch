@@ -12,9 +12,10 @@
  *
  * Where the codes come from (Microsoft Learn, read 2026-12-24):
  *
- * - The OAuth `error` value `access_denied` is documented for the authorize endpoint as "Resource
- *   owner denied consent", with the example description "the user canceled the authentication"
- *   (identity-platform/v2-oauth2-auth-code-flow, "Error codes for authorization endpoint errors").
+ * - The OAuth `error` value `access_denied` is documented for the authorize endpoint as the
+ *   resource owner denying consent, and the example response for it is a cancelled sign-in whose
+ *   description carries no AADSTS number (identity-platform/v2-oauth2-auth-code-flow, "Error
+ *   codes for authorization endpoint errors").
  * - The AADSTS numbers are from identity-platform/reference-error-codes. Entra sends the number at
  *   the start of `error_description` ("AADSTS50020: …") and, when its error lookup knows the code,
  *   in `error_uri` (`…/error?code=50020`), which MSAL exposes as `errorNo`. That shape was checked
@@ -50,15 +51,14 @@ export const MSAL_USER_CANCELLED = "user_cancelled";
 /**
  * AADSTS numbers that mean "this account may not come in", from the Microsoft reference:
  *
- * - 50020 UserUnauthorized: "User account '{email}' from identity provider '{idp}' does not exist
- *   in tenant '{tenant}' and cannot access the application". Microsoft Q&A reports this one for a
- *   Google or other federated sign-in with no account once sign-up is turned off in the user flow.
- * - 16000 InteractionRequired: the same sentence, under a second number.
- * - 50034 UserAccountNotFound: "To sign into this application, the account must be added to the
- *   directory."
- * - 51004 UserAccountNotInDirectory: "The user account doesn't exist in the directory."
- * - 50105 EntitlementGrantsNotFound: "The signed in user isn't assigned to a role for the signed in
- *   app" (the enterprise app has "Assignment required" on).
+ * - 50020 UserUnauthorized: the account from that identity provider does not exist in the tenant
+ *   and cannot use the application. Microsoft Q&A reports this one for a Google or other
+ *   federated sign-in with no account once sign-up is turned off in the user flow.
+ * - 16000 InteractionRequired: the same situation, under a second number.
+ * - 50034 UserAccountNotFound: the account has to be added to the directory first.
+ * - 51004 UserAccountNotInDirectory: the account is not in the directory.
+ * - 50105 EntitlementGrantsNotFound: the user is not assigned to the app (the enterprise app has
+ *   "Assignment required" on).
  */
 export const NOT_INVITED_AADSTS: ReadonlySet<string> = new Set([
   "50020",
@@ -68,7 +68,7 @@ export const NOT_INVITED_AADSTS: ReadonlySet<string> = new Set([
   "50105",
 ]);
 
-/** 65004 UserDeclinedConsent: "User declined to consent to access the app." */
+/** 65004 UserDeclinedConsent: the person declined the consent prompt. */
 export const CANCELLED_AADSTS: ReadonlySet<string> = new Set(["65004"]);
 
 const AADSTS_IN_TEXT = /AADSTS(\d{3,10})/;
@@ -103,7 +103,7 @@ export function aadstsNumberOf(error: unknown): string | null {
  *
  * 1. A cancel (MSAL `user_cancelled`, or AADSTS65004) shows nothing.
  * 2. A "may not come in" AADSTS number is the invited-beta case, whatever the OAuth `error` is.
- * 3. `access_denied` with no AADSTS number is the documented "the user canceled" response.
+ * 3. `access_denied` with no AADSTS number is the documented cancelled-sign-in response.
  * 4. `access_denied` with any other AADSTS number is Entra refusing the account for a reason not
  *    listed above: still the invited-beta message, which asks invited people to get in touch.
  * 5. Everything else (network, state mismatch, server errors, non-MSAL throws) is generic.
