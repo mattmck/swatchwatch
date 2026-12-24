@@ -804,6 +804,29 @@ describe("functions/capture — nextFrame after a frame", () => {
     assert.equal(stored.extracted.shadeName, "Big Appl", "the client's own evidence stays");
   });
 
+  it("keeps a bottom or box frame's OCR lines and boxes for the resolver, not the front's (#584)", async () => {
+    const lines = [
+      { text: "PARTY", confidence: 0, boundingBox: [1, 2, 3, 4, 5, 6], box: [0.12345, 0.2, 0.5, 0.25] },
+      { text: " ", confidence: 0 },
+      { text: "FOWL", confidence: 0 },
+      { text: "x".repeat(201), confidence: 0 },
+    ];
+    ocrImpl = async () => ({ rawText: "PARTY FOWL", lines, barcodes: [], confidence: 0, provider: "test" });
+    for (const surface of ["bottom", "box", "front"]) {
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      const res = await frame({ frameType: "label", quality: { surface } });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      assert.equal(stored.ai.ocrRawText, "PARTY FOWL");
+      assert.deepEqual(
+        stored.ai.ocrLines,
+        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "FOWL" }],
+        surface
+      );
+    }
+  });
+
   it("client evidence under quality.extracted is stored as request_quality, never as a pipeline read", async () => {
     useHintedSession([]);
     const res = await frame({ frameType: "other", quality: { surface: "front", extracted: { brand: "OPI" } } });

@@ -61,7 +61,7 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
-import { extractTextFromImage, OcrResult } from "../lib/ocr";
+import { extractTextFromImage, OcrLine, OcrResult } from "../lib/ocr";
 import { parseLabelText, ParsedLabelFields } from "../lib/ocr-parser";
 import { loadInventoryOwnership } from "../lib/inventory-relationship";
 import { gtinLookupKeys, gtinSpellings, normalizeGtin, rememberUserShadeBarcode } from "../lib/barcodes";
@@ -112,6 +112,9 @@ const GUIDANCE_CONFIG = {
 
 // Maximum chars stored in quality_json.ai.ocrRawText to keep jsonb rows bounded
 const MAX_CAPTURE_AI_RAW_TEXT_CHARS = 2000;
+// Most OCR lines, and characters of one line, kept in quality_json.ai.ocrLines for the same reason
+const MAX_CAPTURE_OCR_LINES = 60;
+const MAX_CAPTURE_OCR_LINE_CHARS = 200;
 
 interface CaptureSessionRow {
   id: number;
@@ -210,6 +213,8 @@ function buildImageIngestionPatch(details: {
 interface FrameAiExtractionResult {
   extracted: Record<string, unknown>;
   ocrRawText?: string;
+  /** Bottle-capture bottom and box frames only: the lines the resolver reads as name evidence (#584). */
+  ocrLines?: Array<Pick<OcrLine, "text" | "box">>;
   ocrConfidence?: number;
   ocrBarcodeCount?: number;
   llmConfidence?: number;
@@ -507,11 +512,26 @@ async function runFrameAiExtraction(
   return {
     extracted,
     ocrRawText: ocrResult?.rawText,
+    ...(ocrResult && (sticker?.surface === "bottom" || sticker?.surface === "box")
+      ? { ocrLines: toStoredOcrLines(ocrResult.lines) }
+      : {}),
     ocrConfidence: ocrResult?.confidence,
     ocrBarcodeCount: ocrResult?.barcodes.length,
     llmConfidence: llmResult?.confidence,
     ...(stickerAudit ? { sticker: stickerAudit } : {}),
   };
+}
+
+/** The OCR lines worth storing: text, and the box rounded to three decimals. */
+function toStoredOcrLines(lines: readonly OcrLine[]): Array<Pick<OcrLine, "text" | "box">> {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return lines
+    .filter((line) => line.text.trim().length > 0 && line.text.length <= MAX_CAPTURE_OCR_LINE_CHARS)
+    .slice(0, MAX_CAPTURE_OCR_LINES)
+    .map(({ text, box }) => ({
+      text,
+      ...(box ? { box: [round(box[0]), round(box[1]), round(box[2]), round(box[3])] as const } : {}),
+    }));
 }
 
 async function normalizeCaptureImageInput(
@@ -1900,6 +1920,7 @@ async function addCaptureFrame(
           ...(hasAiExtracted ? { extracted: aiExtraction.extracted } : {}),
           ai: {
             ocrRawText,
+            ocrLines: aiExtraction.ocrLines,
             ocrConfidence: aiExtraction.ocrConfidence,
             ocrBarcodeCount: aiExtraction.ocrBarcodeCount,
             llmConfidence: aiExtraction.llmConfidence,
