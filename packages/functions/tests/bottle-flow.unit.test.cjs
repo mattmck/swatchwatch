@@ -177,6 +177,14 @@ describe("lib/bottle-flow — planNextFrame", () => {
       assert.equal(planNextFrame(input({ ...bottomOnly, state: asked })).surface, "glass", "asked twice: the walk goes on");
     });
 
+    it("a name only the OCR lines spell counts as read: the front, not the bottom again", () => {
+      const ocrOnly = { ...exact, nameRead: false, frameCount: 1, surfaces: { bottom: 1 } };
+      assert.equal(planNextFrame(input(ocrOnly)).surface, "front");
+      const poor = withState({ lastRejected: { surface: "bottom", warning: "blurry" } });
+      assert.equal(planNextFrame(input({ ...ocrOnly, state: poor })).surface, "front", "nor a retry of a poor bottom photo");
+      assert.equal(planNextFrame(input({ ...ocrOnly, decision: "matched" })).surface, "bottom");
+    });
+
     it("the glass already taken or skipped without a front: the usual box, never a longer walk", () => {
       assert.equal(planNextFrame(input({ ...exact, surfaces: { bottom: 1, glass: 1 }, glassHex: true })).surface, "box");
       assert.equal(

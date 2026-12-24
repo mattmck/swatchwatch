@@ -179,8 +179,11 @@ const SEQUENCE: ReadonlyArray<{ surface: BottleSurface; reason: CaptureFrameRequ
  * (`checkFrontName`). Every other session sees each photo of `SEQUENCE` taken or skipped before
  * it is compared.
  */
-export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpec | null {
-  const { state } = input;
+export function planNextFrame(known: PlanNextFrameInput): CaptureFrameRequestSpec | null {
+  const { state } = known;
+  const exactName = known.decision === "exact_matched" && known.brandKnown;
+  // An exact name that only the OCR lines spell (`ocr_exact`) is a name read too: the bottom is done.
+  const input = exactName ? { ...known, nameRead: true } : known;
   if (input.frameCount >= input.maxFrames) return null;
 
   const usable = (candidate: CaptureFrameRequestSpec): boolean =>
@@ -191,7 +194,6 @@ export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpe
   if (input.decision === "barcode_matched") return null;
 
   // 2. The exact printed name of a known brand, and the front had its say: the flow is over too.
-  const exactName = input.decision === "exact_matched" && input.brandKnown;
   const frontDone = (input.surfaces.front ?? 0) > 0 || state.skipped.includes("front");
   if (exactName && frontDone) return null;
 
