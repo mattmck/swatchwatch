@@ -3,10 +3,15 @@
  * name (#552): ingestion compares the generated column `shade.name_key` with keys computed on
  * either side.
  *
+ * The second test runs the identity lookups that compare the key (the record lookup's exact
+ * identity step, the materialized-shade join and the AI batch target) against seeded rows: the
+ * private-shade rule, the order of the rows and the skip on a key collision inside one source.
+ *
  * Needs a migrated Postgres, read from DATABASE_URL, else PG* from the environment, else
- * local.settings.json (the database of the local Functions host). Read-only: one SELECT over
- * unnest(), no rows written. Skips when the database cannot be reached, unless
- * E2E_REQUIRE_HOST=true (CI's "API E2E" job), where that fails instead.
+ * local.settings.json (the database of the local Functions host). The first test is one SELECT
+ * over unnest(); the second seeds a throwaway brand inside a transaction it rolls back. No row is
+ * left behind. Skips when the database cannot be reached, unless E2E_REQUIRE_HOST=true (CI's
+ * "API E2E" job), where that fails instead.
  *
  * Run: node --test tests/shade-name-key.e2e.test.cjs (also part of npm run test:e2e).
  */
@@ -14,7 +19,12 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { SHADE_NAME_KEY_EXAMPLES, shadeNameKey } = require("swatchwatch-shared");
+const { SHADE_NAME_KEY_EXAMPLES, SHADE_NAME_KEY_PAIRS, shadeNameKey } = require("swatchwatch-shared");
+const {
+  aiBatchIdentityTargetSql,
+  findExistingShadeForRecord,
+  joinMaterializedShadeSql,
+} = require("../dist/lib/ingestion-repo");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 
@@ -68,8 +78,9 @@ function sweepNames() {
   for (const [from, to] of SWEEP_RANGES) {
     for (let cp = from; cp <= to; cp += 1) {
       const ch = String.fromCodePoint(cp);
-      // Alone (the no-letter fallback), inside a name, and doubled around a space.
-      names.push(ch, `A${ch}b 1`, `${ch} ${ch}`);
+      // Alone (the keep-everything form), inside a name, doubled around a space, and between two
+      // digits (a number separator), alone and in a name.
+      names.push(ch, `A${ch}b 1`, `${ch} ${ch}`, `1${ch}5`, `No 1${ch}5${ch}`);
     }
   }
   return names;
@@ -91,7 +102,11 @@ test("Postgres shade_name_key() equals shadeNameKey() for the examples and a cod
     return;
   }
   try {
-    const names = [...SHADE_NAME_KEY_EXAMPLES.map(([name]) => name), ...sweepNames()];
+    const names = [
+      ...SHADE_NAME_KEY_EXAMPLES.map(([name]) => name),
+      ...SHADE_NAME_KEY_PAIRS.flatMap(([a, b]) => [a, b]),
+      ...sweepNames(),
+    ];
     const { rows } = await db.query(
       "SELECT n.ord::int AS ord, shade_name_key(n.name) AS key FROM unnest($1::text[]) WITH ORDINALITY AS n(name, ord) ORDER BY n.ord",
       [names]
@@ -124,6 +139,145 @@ test("Postgres shade_name_key() equals shadeNameKey() for the examples and a cod
     );
     assert.equal(stored.rows[0].n, 0);
   } finally {
+    await db.end().catch(() => {});
+  }
+});
+
+test("the identity lookups by name key: private shades, row order and key collisions (Postgres)", async (t) => {
+  let Client;
+  try {
+    ({ Client } = require("pg"));
+  } catch (error) {
+    skipOrFail(t, `the pg module is not available (${error.message})`);
+    return;
+  }
+  const db = new Client(pgConfig());
+  try {
+    await db.connect();
+  } catch (error) {
+    skipOrFail(t, `cannot reach Postgres (${error.message}); set DATABASE_URL or PG*`);
+    return;
+  }
+  try {
+    await db.query("BEGIN");
+    const tag = `a1-552-key-${process.pid}-${Date.now()}`;
+    const id = async (sql, params) => Number((await db.query(sql, params)).rows[0].id);
+    const brandName = `Qzzv ${tag}`;
+    const brandId = await id(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id AS id`, [brandName]);
+    const source = (name, metadata) =>
+      id(`INSERT INTO data_source (name, source_type, enabled, metadata) VALUES ($1, 'api', false, $2::jsonb) RETURNING data_source_id AS id`, [
+        `${name} ${tag}`,
+        JSON.stringify(metadata),
+      ]);
+    const store = await source("Store", {});
+    const otherStore = await source("Other", { kind: "retailer" });
+    const shade = (name, status = "active") =>
+      id(
+        `INSERT INTO shade (brand_id, shade_name_canonical, status, catalog_authority) VALUES ($1, $2, $3, 'brand_store') RETURNING shade_id AS id`,
+        [brandId, name, status]
+      );
+    const product = (dataSourceId, externalId, normalized = {}, missing = false) =>
+      id(
+        `INSERT INTO external_product (data_source_id, external_id, raw_json, normalized_json, missing_since)
+         VALUES ($1, $2, '{}'::jsonb, $3::jsonb, ${missing ? "now()" : "NULL"})
+         RETURNING external_product_id AS id`,
+        [dataSourceId, `${tag}-${externalId}`, JSON.stringify(normalized)]
+      );
+    const link = (shadeId, externalProductId) =>
+      db.query(`INSERT INTO shade_source_product (shade_id, external_product_id) VALUES ($1, $2)`, [shadeId, externalProductId]);
+    const lookup = (name, externalId) =>
+      findExistingShadeForRecord(db, {
+        kind: "brand",
+        dataSourceId: store,
+        externalId: `${tag}-${externalId}`,
+        brandId,
+        name,
+        finish: null,
+        collection: null,
+        finishes: [],
+      });
+
+    // --- A key collision inside one source ------------------------------------------------------
+    // "Daydream" is listed by the store; its "Day Dream" is another product whose name has the key.
+    const daydream = await shade("Daydream");
+    await link(daydream, await product(store, "daydream"));
+    assert.deepEqual(await lookup("Day Dream", "day-dream"), {
+      outcome: "ambiguous",
+      candidateShadeIds: [daydream],
+      reason: "name_key_collision",
+    });
+    // The store's own spelling, and the listed product itself, are found as before.
+    assert.deepEqual(await lookup("DAYDREAM", "daydream-relisted"), { outcome: "found", shadeId: daydream, via: "identity" });
+    assert.deepEqual(await lookup("Day Dream", "daydream"), { outcome: "found", shadeId: daydream, via: "listing" });
+    // Another spelling is adopted when the shade's listing of this source is gone, or is another source's.
+    const afterglow = await shade("After Glow!");
+    await link(afterglow, await product(store, "afterglow-old", {}, true));
+    await link(afterglow, await product(otherStore, "afterglow-retailer"));
+    assert.deepEqual(await lookup("After Glow", "afterglow-new"), { outcome: "found", shadeId: afterglow, via: "identity" });
+
+    // --- A user's private shade is matched by its own spelling only -----------------------------
+    const secret = await shade("Secret Garden", "user_submitted");
+    assert.deepEqual(await lookup("secret garden", "secret-1"), { outcome: "found", shadeId: secret, via: "identity" });
+    assert.deepEqual(await lookup("Secret-Garden!", "secret-2"), { outcome: "create", candidateShadeIds: [] });
+    // A catalog row comes before a private one, though the private one has the record's spelling
+    // and the higher id.
+    const gemCatalog = await shade("Hidden Gem!");
+    const gemPrivate = await shade("Hidden Gem", "user_submitted");
+    assert.ok(gemPrivate > gemCatalog);
+    assert.deepEqual(await lookup("Hidden Gem", "gem-1"), { outcome: "found", shadeId: gemCatalog, via: "identity" });
+
+    // --- The same rule and order in the materialized-shade join ----------------------------------
+    const joined = async (names) => {
+      const result = await db.query(
+        `WITH input AS (
+           SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[])
+             AS t(external_id, brand_name, shade_name, finish, collection)
+         )
+         SELECT input.shade_name AS name, sh.shade_id::text AS "shadeId"
+         FROM input
+         ${joinMaterializedShadeSql("$6")}
+         ORDER BY input.external_id`,
+        [
+          names.map((_, index) => `${tag}-join-${index}`),
+          names.map(() => brandName),
+          names,
+          names.map(() => null),
+          names.map(() => null),
+          store,
+        ]
+      );
+      return Object.fromEntries(result.rows.map((row) => [row.name, Number(row.shadeId)]));
+    };
+    assert.deepEqual(await joined(["SECRET GARDEN", "Secret-Garden!", "Hidden Gem", "hidden  gem", "Daydream"]), {
+      "SECRET GARDEN": secret,
+      // "Secret-Garden!" resolves nothing: the private shade is not reached by the key.
+      "Hidden Gem": gemCatalog,
+      "hidden  gem": gemCatalog,
+      Daydream: daydream,
+    });
+
+    // --- And in the AI batch's identity target ---------------------------------------------------
+    const target = async (externalId, name) => {
+      await product(store, externalId, { brand: brandName, name });
+      const result = await db.query(`WITH ${aiBatchIdentityTargetSql(false)} SELECT shade_id::text AS "shadeId" FROM target`, [
+        store,
+        `${tag}-${externalId}`,
+      ]);
+      return result.rows.map((row) => Number(row.shadeId));
+    };
+    assert.deepEqual(await target("ai-secret-own", "Secret garden"), [secret]);
+    assert.deepEqual(await target("ai-secret-key", "Secret-Garden!"), []);
+    assert.deepEqual(await target("ai-gem", "Hidden Gem"), [gemCatalog], "the catalog row, not the newer private one");
+    // Among a product's own listings only (several listings).
+    const gemListed = await product(store, "ai-gem-listed", { brand: brandName, name: "Hidden Gem" });
+    await link(afterglow, gemListed);
+    const restricted = await db.query(`WITH ${aiBatchIdentityTargetSql(true)} SELECT shade_id FROM target`, [
+      store,
+      `${tag}-ai-gem-listed`,
+    ]);
+    assert.equal(restricted.rowCount, 0);
+  } finally {
+    await db.query("ROLLBACK").catch(() => {});
     await db.end().catch(() => {});
   }
 });

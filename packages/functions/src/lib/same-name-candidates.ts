@@ -14,7 +14,7 @@
  *   exactly one fit is adopted, none creates a new shade, several are ambiguous (the record is
  *   skipped; nothing is picked by guesswork).
  */
-import { isVendorCodeAlias, normalizeMatchText } from "swatchwatch-shared";
+import { normalizeMatchText, shadeNameKey } from "swatchwatch-shared";
 
 export interface SameNameCandidate {
   shadeId: number;
@@ -38,21 +38,44 @@ export interface SameNameDecision {
   keptApartShadeIds: number[];
 }
 
-/** A record's vendor code as a comparison key, or null when it has none that reads as a code. */
+/**
+ * A vendor code as a comparison key, or null when the text does not read as a code: no spaces
+ * and at least one digit. Shorter codes count here (`401`, `S86`, `12`), unlike the shared
+ * `isVendorCodeAlias` (4+ characters), which the bottle text matcher needs to stay strict: a
+ * listing with code `402` must not land on the shade whose code is `401`.
+ */
 export function vendorCodeKey(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const code = value.trim();
-  if (!code || !isVendorCodeAlias(code)) return null;
+  if (!code || /\s/.test(code) || !/\d/.test(code)) return null;
   const key = normalizeMatchText(code);
   return key === "" ? null : key;
 }
 
-/** The vendor codes among a shade's aliases, as comparison keys. */
-export function vendorCodeKeys(aliases: readonly string[]): Set<string> {
+/**
+ * A record's own vendor code (`normalized.vendorCode`) as a comparison key. The title parser only
+ * emits it for a `#CODE` it read as a code, so it always counts, whatever its shape; null when
+ * the record has none.
+ */
+export function recordVendorCodeKey(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const key = normalizeMatchText(value.trim());
+  return key === "" ? null : key;
+}
+
+/**
+ * The vendor codes among a shade's aliases, as comparison keys. An alias that is only another
+ * spelling of the shade's own name (`ownNameKey`, its `shade.name_key`) is not a code: after
+ * `E=mc^2` is merged into `E = mc²` the survivor has the alias `E=mc^2`, and reading it as a
+ * code would keep the next listing with a real code off the shade.
+ */
+export function vendorCodeKeys(aliases: readonly string[], ownNameKey?: string | null): Set<string> {
   const keys = new Set<string>();
   for (const alias of aliases) {
     const key = vendorCodeKey(alias);
-    if (key !== null) keys.add(key);
+    if (key === null) continue;
+    if (ownNameKey && shadeNameKey(alias) === ownNameKey) continue;
+    keys.add(key);
   }
   return keys;
 }
@@ -66,10 +89,12 @@ export function vendorCodesDiffer(a: ReadonlySet<string>, b: ReadonlySet<string>
 
 export function pickSameNameCandidate(
   candidates: readonly SameNameCandidate[],
-  recordVendorCode: string | null
+  recordVendorCode: string | null,
+  /** The name key the record and every candidate share (see `vendorCodeKeys`). */
+  nameKey?: string | null
 ): SameNameDecision {
   const recordCodes = new Set<string>(recordVendorCode ? [recordVendorCode] : []);
-  const coded = candidates.map((candidate) => ({ candidate, codes: vendorCodeKeys(candidate.aliases) }));
+  const coded = candidates.map((candidate) => ({ candidate, codes: vendorCodeKeys(candidate.aliases, nameKey) }));
   const keptApartShadeIds = coded
     .filter(({ codes }) => vendorCodesDiffer(recordCodes, codes))
     .map(({ candidate }) => candidate.shadeId);

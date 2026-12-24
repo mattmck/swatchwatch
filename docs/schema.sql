@@ -214,12 +214,13 @@ BEGIN
 END;
 $$;
 
--- Shade name key (#552, migration 20261224020636906_shade-name-key): two shade names of a brand are the
--- same name when their keys are equal ("You're A Doll" / "You’re A Doll", a trailing "!", "&" / "and",
--- "E=mc^2" / "E = mc²"). Mirrors shadeNameKey() in packages/shared/src/matching/shade-name-key.ts step
--- for step (® ™ © ℠ dropped, NFKD, A-Z lower-cased, & -> " and ", (r)/(tm)/(c) dropped, everything but
--- a-z0-9 removed; a name with no letter or digit keys as "=" + the name without spaces). Stored in
--- shade.name_key; changing the function needs a migration that also rewrites that column.
+-- Normalized shade name key (migration 20261224053903000_shade-name-key, #552). Mirrors shadeNameKey() in
+-- packages/shared/src/matching/shade-name-key.ts: ® ™ © ℠ dropped, NFKD, A-Z lower-cased; a plain name
+-- (ASCII letters and digits, spaces, ignorable punctuation, at least one letter, accents aside) keeps
+-- a-z0-9 with & -> "and" and a . / , : - between two digits; any other name (a letter outside ASCII, a
+-- symbol such as # + % ♥ or an emoji, or no letter at all) keys as "=" + all of its characters without
+-- spaces; a blank name keys as ''. Stored in shade.name_key; changing the function needs a migration that
+-- also rewrites that column.
 CREATE OR REPLACE FUNCTION shade_name_key(p_name text)
 RETURNS text
 LANGUAGE sql
@@ -228,36 +229,38 @@ STRICT
 PARALLEL SAFE
 AS $$
   SELECT CASE
-           WHEN k.alnum <> '' THEN k.alnum
-           WHEN k.bare <> '' THEN '=' || k.bare
-           ELSE ''
+           WHEN k.bare = '' THEN ''
+           WHEN k.plain ~ '[^a-z0-9 \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF!"''(),./:;?`_=&{}|~\[\]\\\^\-\u00A1\u00AB\u00B7\u00BB\u00BF\u2010-\u2015\u2018-\u201F\u2022\u2032\u2033\u2039\u203A]'
+             OR k.plain !~ '[a-z]'
+             THEN '=' || k.bare
+           ELSE regexp_replace(
+                  regexp_replace(
+                    replace(k.plain, '&', ' and '),
+                    '([0-9])([./,:-])(?=[0-9])',
+                    '\1' || chr(1) || '\2',
+                    'g'
+                  ),
+                  '\u0001([./,:-])|[^a-z0-9\u0001]+',
+                  '\1',
+                  'g'
+                )
          END
   FROM (
     SELECT
       regexp_replace(
-        regexp_replace(
-          replace(
-            translate(
-              normalize(translate(p_name, '®™©℠', ''), NFKD),
-              'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-              'abcdefghijklmnopqrstuvwxyz'
-            ),
-            '&',
-            ' and '
-          ),
-          '\((r|tm|c)\)',
-          '',
-          'g'
-        ),
-        '[^a-z0-9]+',
+        n.norm,
+        '[ \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]+',
         '',
         'g'
-      ) AS alnum,
-      translate(
-        regexp_replace(p_name, '[ \t\n\r]+', '', 'g'),
-        'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-        'abcdefghijklmnopqrstuvwxyz'
-      ) AS bare
+      ) AS bare,
+      regexp_replace(n.norm, '[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]+', '', 'g') AS plain
+    FROM (
+      SELECT translate(
+               normalize(translate(p_name, '®™©℠' || chr(1), ''), NFKD),
+               'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+               'abcdefghijklmnopqrstuvwxyz'
+             ) AS norm
+    ) n
   ) k
 $$;
 

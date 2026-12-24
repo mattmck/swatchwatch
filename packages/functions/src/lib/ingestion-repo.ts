@@ -50,7 +50,7 @@ import { recordShadeSourceProduct } from "./buy-link";
 import { MAKEUPAPI_CODE_SUFFIX_PATTERN, makeupApiNameKey, makeupApiNameKeySql } from "./makeupapi-dedupe";
 import { materializeProductBarcodes, type BarcodeConflict } from "./barcodes";
 import { correctBrandStoreShade, type BrandStoreCorrection } from "./brand-store-correction";
-import { pickSameNameCandidate, vendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
+import { pickSameNameCandidate, recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { invalidatePolishCachesForUser } from "./polish-cache";
 import {
   fingerprintColumnsSql,
@@ -449,26 +449,47 @@ export async function findShadeForIngestedName(
     /** The record's vendor code, when its title carries one. */
     vendorCode?: string | null;
   }
-): Promise<{ shadeId: number; matchedRaw: boolean } | null> {
+): Promise<{ shadeId: number; matchedRaw: boolean; spellingDiffers: boolean } | null> {
   const byName = await client.query<{ shadeId: number; name?: string | null; aliases?: string[] | null }>(
     SHADE_BY_NAME_SQL,
     [args.brandId, args.name, args.finish, args.collection]
   );
   // The name key reaches other spellings of the name (#552). Such a match is not taken across
   // differing vendor codes (two products of one name); the record's own spelling matches as before.
-  const recordCode = vendorCodeKey(args.vendorCode);
+  const recordCode = recordVendorCodeKey(args.vendorCode);
   const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
   const recordSpelling = args.name.toLowerCase();
+  const recordNameKey = shadeNameKey(args.name);
   const match = byName.rows.find(
     (row) =>
       typeof row.name !== "string" ||
       row.name.toLowerCase() === recordSpelling ||
-      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? []))
+      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? [], recordNameKey))
   );
-  if (match) return { shadeId: match.shadeId, matchedRaw: false };
+  if (match) {
+    // `spellingDiffers`: found by the name key under another spelling than the record's.
+    const spellingDiffers = typeof match.name === "string" && match.name.toLowerCase() !== recordSpelling;
+    return { shadeId: match.shadeId, matchedRaw: false, spellingDiffers };
+  }
   const rawShadeId = await findShadeByRawTitle(client, args);
-  return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true } : null;
+  return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true, spellingDiffers: false } : null;
 }
+
+/**
+ * The private-shade rule of every identity lookup: a user's `user_submitted` shade is matched only
+ * by its own spelling (case aside), never by the wider name key. `alias` is the shade's table
+ * alias with its dot (`"sh."`, or `""`), `nameSql` the SQL expression of the record's name.
+ */
+export function privateShadeSpellingSql(alias: string, nameSql: string): string {
+  return `(${alias}status <> 'user_submitted' OR lower(${alias}shade_name_canonical) = lower(${nameSql}))`;
+}
+
+/** Best first: a catalog row before a private one, the record's own spelling before another, lowest id. */
+export function identityShadeOrderSql(alias: string, nameSql: string): string {
+  return `(${alias}status = 'user_submitted'), (${alias}shade_name_canonical = ${nameSql}) DESC, ${alias}shade_id`;
+}
+
+const PRIVATE_SHADE_SPELLING_SQL = privateShadeSpellingSql("", "$2::text");
 
 /**
  * The exact identity: brand + name + legacy `finish` + `collection`. Names are compared by the
@@ -490,10 +511,10 @@ export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId",
        AND merged_into_shade_id IS NULL
        AND name_key = shade_name_key($2::text)
        AND name_key <> ''
-       AND (status <> 'user_submitted' OR lower(shade_name_canonical) = lower($2::text))
+       AND ${PRIVATE_SHADE_SPELLING_SQL}
        AND coalesce(finish, '') = coalesce($3, '')
        AND coalesce(collection, '') = coalesce($4, '')
-     ORDER BY (status = 'user_submitted'), (shade_name_canonical = $2::text) DESC, shade_id
+     ORDER BY ${identityShadeOrderSql("", "$2::text")}
      LIMIT 20`;
 
 /**
@@ -502,7 +523,7 @@ export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId",
  * shade (and, like every name lookup, never a merged-away one).
  */
 export const SHADE_BY_RAW_TITLE_SQL = SHADE_BY_NAME_SQL.replace(
-  "AND (status <> 'user_submitted' OR lower(shade_name_canonical) = lower($2::text))",
+  `AND ${PRIVATE_SHADE_SPELLING_SQL}`,
   "AND status <> 'user_submitted'"
 );
 
@@ -869,7 +890,7 @@ export interface UnchangedImageCandidate {
  * identity (restricted to the product's linked shades when it has several listings). A retailer or feed record without exactly one listing resolves nothing here (the
  * materializer skips an ambiguous one, and its shade lookup never uses that identity).
  */
-function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = true): string {
+export function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = true): string {
   return `JOIN LATERAL (
          SELECT COALESCE(
            (
@@ -890,6 +911,7 @@ function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = tr
                AND ish.merged_into_shade_id IS NULL
                AND ish.name_key = shade_name_key(input.shade_name)
                AND ish.name_key <> ''
+               AND ${privateShadeSpellingSql("ish.", "input.shade_name")}
                AND coalesce(ish.finish, '') = coalesce(input.finish, '')
                AND coalesce(ish.collection, '') = coalesce(input.collection, '')
                -- A product with listings resolves only to one of its linked shades.
@@ -910,12 +932,59 @@ function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = tr
                      AND fssp.shade_id = ish.shade_id
                  )
                )
-             ORDER BY (ish.shade_name_canonical = input.shade_name) DESC, ish.shade_id
+             ORDER BY ${identityShadeOrderSql("ish.", "input.shade_name")}
              LIMIT 1
            )` : ""}
          ) AS shade_id
        ) resolved ON resolved.shade_id IS NOT NULL
        JOIN shade sh ON sh.shade_id = resolved.shade_id`;
+}
+
+/**
+ * The `ext` and `target` CTEs of the AI batch apply for a brand source's product without exactly
+ * one listing: the newest stored record of external id `$2` of data source `$1`, and the shade
+ * its brand + name + legacy finish + collection identity names (the same private-shade rule and
+ * order as `SHADE_BY_NAME_SQL`), among the product's linked shades when `restrictToListings`.
+ */
+export function aiBatchIdentityTargetSql(restrictToListings: boolean): string {
+  return `ext AS (
+         SELECT
+           COALESCE(NULLIF(trim(normalized_json ->> 'brand'), ''), 'Holo Taco') AS brand_name,
+           NULLIF(trim(normalized_json ->> 'name'), '') AS shade_name,
+           NULLIF(trim((normalized_json -> 'finishes' ->> 0)), '') AS finish_name,
+           NULLIF(trim((normalized_json -> 'collections' ->> 0)), '') AS collection_name
+         FROM external_product
+         WHERE data_source_id = $1
+           AND external_id = $2
+         ORDER BY fetched_at DESC
+         LIMIT 1
+       ),
+       target AS (
+         SELECT sh.shade_id
+         FROM ext
+         JOIN LATERAL (SELECT ${INGESTED_BRAND_ID_SQL("ext.brand_name")} AS brand_id) b ON b.brand_id IS NOT NULL
+         JOIN shade sh
+           ON sh.brand_id = b.brand_id
+          AND sh.merged_into_shade_id IS NULL
+          AND sh.name_key = shade_name_key(ext.shade_name)
+          AND sh.name_key <> ''
+          AND ${privateShadeSpellingSql("sh.", "ext.shade_name")}
+          AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
+          AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
+         ${
+           restrictToListings
+             ? `WHERE sh.shade_id IN (
+           SELECT ssp.shade_id
+           FROM shade_source_product ssp
+           JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+           WHERE ep.data_source_id = $1
+             AND ep.external_id = $2
+         )`
+             : ""
+         }
+         ORDER BY ${identityShadeOrderSql("sh.", "ext.shade_name")}
+         LIMIT 1
+       )`;
 }
 
 /**
@@ -2817,45 +2886,7 @@ export async function applyAiBatchShadeDetections(
            AND ssp.shade_id = $10::bigint
          LIMIT 1
        )`
-        : `ext AS (
-         SELECT
-           COALESCE(NULLIF(trim(normalized_json ->> 'brand'), ''), 'Holo Taco') AS brand_name,
-           NULLIF(trim(normalized_json ->> 'name'), '') AS shade_name,
-           NULLIF(trim((normalized_json -> 'finishes' ->> 0)), '') AS finish_name,
-           NULLIF(trim((normalized_json -> 'collections' ->> 0)), '') AS collection_name
-         FROM external_product
-         WHERE data_source_id = $1
-           AND external_id = $2
-         ORDER BY fetched_at DESC
-         LIMIT 1
-       ),
-       target AS (
-         SELECT sh.shade_id
-         FROM ext
-         JOIN LATERAL (SELECT ${INGESTED_BRAND_ID_SQL("ext.brand_name")} AS brand_id) b ON b.brand_id IS NOT NULL
-         JOIN shade sh
-           ON sh.brand_id = b.brand_id
-          AND sh.merged_into_shade_id IS NULL
-          AND sh.name_key = shade_name_key(ext.shade_name)
-          AND sh.name_key <> ''
-          AND (sh.status <> 'user_submitted' OR lower(sh.shade_name_canonical) = lower(ext.shade_name))
-          AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
-          AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
-         ${
-           listing.rows.length > 1
-             ? `WHERE sh.shade_id IN (
-           SELECT ssp.shade_id
-           FROM shade_source_product ssp
-           JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
-           WHERE ep.data_source_id = $1
-             AND ep.external_id = $2
-         )`
-             : ""
-         }
-         ORDER BY sh.shade_id DESC
-         LIMIT 1
-       )`;
-
+        : aiBatchIdentityTargetSql(listing.rows.length > 1);
     const result = await query<{ shadeId: number }>(
       `WITH ${targetSql},
        src AS (
@@ -3292,8 +3323,12 @@ type ExistingShadeLookup =
    * (several, none with fitting finishes, or `keptApartShadeIds`: another vendor code).
    */
   | { outcome: "create"; candidateShadeIds: number[]; keptApartShadeIds?: number[] }
-  /** Several listings or candidates fit: skip the record, never pick one. */
-  | { outcome: "ambiguous"; candidateShadeIds: number[] };
+  /**
+   * Several listings or candidates fit: skip the record, never pick one. `reason`
+   * `name_key_collision`: a brand record found, by the name key only, a shade that already has
+   * another listing of the same source (two products of one store whose names share a key).
+   */
+  | { outcome: "ambiguous"; candidateShadeIds: number[]; reason?: "name_key_collision" };
 
 /**
  * The existing shade a connector record materializes onto, or none (create a new shade).
@@ -3321,10 +3356,11 @@ type ExistingShadeLookup =
  *    so the caller can warn.
  *
  * "Same name" is the catalog name key everywhere (`shade.name_key` = `shade_name_key()`, mirrored
- * by `shadeNameKey` in packages/shared): case, spacing, punctuation, apostrophes, accents and
- * `&` / `and` never make a second shade.
+ * by `shadeNameKey` in packages/shared): case, spacing, plain punctuation, apostrophes, accents
+ * and `&` / `and` never make a second shade. A name with a letter outside ASCII, a symbol such
+ * as `#` `+` `%`, or no letter keeps every character, and a separator between two digits counts.
  */
-async function findExistingShadeForRecord(
+export async function findExistingShadeForRecord(
   client: Pick<PoolClient, "query">,
   params: {
     kind: ShadeLookupKind;
@@ -3383,6 +3419,26 @@ async function findExistingShadeForRecord(
         : { outcome: "ambiguous", candidateShadeIds: listedShadeIds };
     }
     if (exact) {
+      if (exact.spellingDiffers) {
+        // Found by the name key under another spelling. A store lists one product once: when the
+        // shade already has another live listing of this source, the two are different products
+        // whose names share a key ("Day Dream" and "Daydream"), so the record is skipped with a
+        // warning and never attached by guesswork.
+        const otherListing = await client.query(
+          `SELECT 1
+           FROM shade_source_product ssp
+           JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+           WHERE ssp.shade_id = $1
+             AND ep.data_source_id = $2
+             AND ep.external_id IS DISTINCT FROM $3
+             AND ep.missing_since IS NULL
+           LIMIT 1`,
+          [exact.shadeId, dataSourceId, externalId]
+        );
+        if (otherListing.rows.length > 0) {
+          return { outcome: "ambiguous", candidateShadeIds: [Number(exact.shadeId)], reason: "name_key_collision" };
+        }
+      }
       return { outcome: "found", shadeId: Number(exact.shadeId), via: "identity" };
     }
   }
@@ -3426,7 +3482,8 @@ async function findExistingShadeForRecord(
       finishesFit: finishesFitRecord(finishes, candidate.finishes ?? [], finishCatalog),
       aliases: Array.isArray(candidate.aliases) ? candidate.aliases : [],
     })),
-    vendorCodeKey(params.vendorCode)
+    recordVendorCodeKey(params.vendorCode),
+    shadeNameKey(name)
   );
   if (pick.outcome === "adopt") {
     return { outcome: "found", shadeId: pick.shadeId, via: "candidate" };
@@ -3698,8 +3755,16 @@ async function materializePreparedHoloTacoRecord(
     // Several shades fit (listings or same-name candidates): never pick one by guesswork.
     delta.skipped += 1;
     delta.ambiguousShadesSkipped += 1;
-    delta.skipReason = `several ${brandName} shades named "${holo.name}" fit it`;
-    delta.skipDetails = { brand: brandName, name: holo.name, candidateShadeIds: existingShade.candidateShadeIds };
+    const keyCollision = existingShade.reason === "name_key_collision";
+    delta.skipReason = keyCollision
+      ? `a ${brandName} shade under another spelling of "${holo.name}" already has another listing of this source`
+      : `several ${brandName} shades named "${holo.name}" fit it`;
+    delta.skipDetails = {
+      brand: brandName,
+      name: holo.name,
+      candidateShadeIds: existingShade.candidateShadeIds,
+      ...(keyCollision ? { reason: "name_key_collision" } : {}),
+    };
     return delta;
   }
 

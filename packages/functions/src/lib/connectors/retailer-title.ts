@@ -86,6 +86,44 @@ export function isVendorCodeSegment(value: string): boolean {
 }
 
 /**
+ * Words that never make a shade name by themselves: product-line words, collection / season words
+ * and size words. Product-line phrases (`RETAILER_LINE_WORDS`), set words (`RETAILER_SET_REGEX`),
+ * sizes (`INLINE_SIZE_REGEX`) and bare numbers count too.
+ */
+export const GENERIC_NAME_WORDS: readonly string[] = [
+  // Product line.
+  "nail", "lacquer", "polish", "gel", "enamel", "color", "colour", "shine", "infinite", "long", "wear", "longwear",
+  // Collection / season.
+  "spring", "summer", "fall", "autumn", "winter", "holiday", "collection", "limited", "edition", "new",
+  // Size.
+  "mini", "full", "size", "oz", "ml", "travel",
+];
+const GENERIC_NAME_WORD_SET: ReadonlySet<string> = new Set(GENERIC_NAME_WORDS);
+const LINE_PHRASE_REGEX = new RegExp(String.raw`\b(?:${RETAILER_LINE_WORDS})\b`, "gi");
+
+/** Lower-cased letters and digits only, so names compare whatever their case, punctuation and spacing. */
+function lettersAndDigits(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * Whether a parsed name is only product-line, collection, set or size words ("Nail Lacquer",
+ * "Fall 2024", "Mini 0.25 oz") or the brand itself: such a name is not a shade name. Every word
+ * must be generic or a number, so "Mini Skirt" and "Fall In Love" are shade names.
+ */
+export function isGenericRetailerName(name: string, brand?: string | null): boolean {
+  const compact = lettersAndDigits(name);
+  if (brand && compact !== "" && compact === lettersAndDigits(brand)) return true;
+  const words = name
+    .replace(INLINE_SIZE_REGEX, " ")
+    .replace(LINE_PHRASE_REGEX, " ")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== "");
+  return words.every((word) => /^\d+$/.test(word) || GENERIC_NAME_WORD_SET.has(word) || RETAILER_SET_REGEX.test(word));
+}
+
+/**
  * The vendor code of a title that may carry several `#` segments. A `#` segment that only repeats
  * the shade name (Beyond Polish's "Zoya - Merritt 5 Oz. - #Zp1300 .5 oz. - #MERRITT") is a
  * hashtag, not a code. Of the rest a code with a digit wins over one without; then, as before,
@@ -129,24 +167,18 @@ function stripBrand(segments: string[], brands: readonly string[]): string[] {
 }
 
 /**
- * Parses one listing title. `brand` is the resolved brand; `extraPrefixes` are other spellings a
- * title may start with (the raw vendor when an alias renamed it: vendor "Lippmann", brand
- * "Deborah Lippmann", title "Lippmann Celeste"), stripped like the brand.
+ * Reads the segments left after the brand. `sizedCodes` turns the sized-code rule on;
+ * `usedSizedCode` tells whether it took a segment.
  */
-export function parseRetailerTitle(
-  title: string,
-  brand: string,
-  extraPrefixes: readonly string[] = []
-): RetailerTitle | null {
-  const cleaned = title.replace(PRE_ORDER_REGEX, "").trim();
-  if (!cleaned) return null;
-
-  let segments = cleaned.split(" - ").map((s) => s.trim());
-  segments = stripBrand(segments, [brand, ...extraPrefixes]);
-
+function readSegments(
+  segments: readonly string[],
+  cleaned: string,
+  sizedCodes: boolean
+): { title: RetailerTitle | null; usedSizedCode: boolean } {
   const segmentCodes: string[] = [];
   const inlineCodes: string[] = [];
   const names: string[] = [];
+  let usedSizedCode = false;
   for (const segment of segments) {
     const code = VENDOR_CODE_REGEX.exec(segment);
     if (code) {
@@ -160,10 +192,11 @@ export function parseRetailerTitle(
       segment.replace(TRAILING_CODE_REGEX, "").replace(TRAILING_MULTIPACK_REGEX, "").trim()
     );
     // A code followed by a size ("#Zp1300 .5 oz.") is a code segment once the size is off, never
-    // the shade name (#552).
-    const sizedCode = VENDOR_CODE_REGEX.exec(stripped);
-    if (sizedCode) {
+    // the shade name (#552). Only a code with a digit: "#Selfie .6 oz" is a hashtag-style name.
+    const sizedCode = sizedCodes ? VENDOR_CODE_REGEX.exec(stripped) : null;
+    if (sizedCode && /\d/.test(sizedCode[1])) {
       segmentCodes.push(trimCode(sizedCode[1]));
+      usedSizedCode = true;
       continue;
     }
     if (stripped) names.push(stripped);
@@ -182,10 +215,40 @@ export function parseRetailerTitle(
   if (lastLine !== undefined) shades.push(lastLine);
 
   const shadeName = shades[shades.length - 1]?.replace(TRAILING_FINISH_REGEX, "").trim();
-  if (!shadeName) return null;
+  if (!shadeName) return { title: null, usedSizedCode };
 
   const vendorCode = pickVendorCode(segmentCodes, inlineCodes, shadeName);
-  return { shadeName, productLine: lines.length ? lines.join(" ") : null, vendorCode, isSet };
+  return { title: { shadeName, productLine: lines.length ? lines.join(" ") : null, vendorCode, isSet }, usedSizedCode };
+}
+
+/**
+ * Parses one listing title. `brand` is the resolved brand; `extraPrefixes` are other spellings a
+ * title may start with (the raw vendor when an alias renamed it: vendor "Lippmann", brand
+ * "Deborah Lippmann", title "Lippmann Celeste"), stripped like the brand.
+ */
+export function parseRetailerTitle(
+  title: string,
+  brand: string,
+  extraPrefixes: readonly string[] = []
+): RetailerTitle | null {
+  const cleaned = title.replace(PRE_ORDER_REGEX, "").trim();
+  if (!cleaned) return null;
+
+  let segments = cleaned.split(" - ").map((s) => s.trim());
+  segments = stripBrand(segments, [brand, ...extraPrefixes]);
+
+  // The sized-code rule must not leave a line, collection or size segment (or the brand) as the
+  // shade ("DND - Nail Lacquer - #12 .5 oz"), nor a title with no shade at all
+  // ("Zoya - #Zp1300 .5 oz."): such a title is read without the rule, so the code stays the name
+  // and the listing is kept.
+  const { title: parsed, usedSizedCode } = readSegments(segments, cleaned, true);
+  if (
+    usedSizedCode &&
+    (!parsed || [brand, ...extraPrefixes].some((name) => isGenericRetailerName(parsed.shadeName, name)))
+  ) {
+    return readSegments(segments, cleaned, false).title;
+  }
+  return parsed;
 }
 
 /** " – " and " — " separate title segments like " - ". */

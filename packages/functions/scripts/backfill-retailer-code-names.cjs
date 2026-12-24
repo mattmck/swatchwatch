@@ -80,6 +80,16 @@ async function main() {
     afterShadeId = batch.nextAfterShadeId;
   }
 
+  // The job skips a name two code-named shades of a brand would share, so this list should be
+  // empty; a name on it means two different codes were given one name: look before --write.
+  const byName = new Map();
+  for (const rename of collected.renames) {
+    const key = `${rename.brand} "${rename.toName.toLowerCase()}"`;
+    byName.set(key, [...(byName.get(key) ?? []), rename.shadeId]);
+  }
+  const repeated = [...byName.entries()].filter(([, shadeIds]) => shadeIds.length > 1);
+  for (const [name, shadeIds] of repeated) console.warn(`  repeated new name ${name}: shades ${shadeIds.join(", ")}`);
+  console.log(`Repeated new names: ${repeated.length}.`);
   if (outPath) {
     fs.writeFileSync(outPath, JSON.stringify({ dryRun: !write, ...totals, ...collected }, null, 2));
     console.log(`Report written to ${outPath}`);

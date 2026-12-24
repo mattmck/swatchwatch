@@ -6,10 +6,15 @@
 --
 --   psql "$DATABASE_URL" -f docs/queries/retailer-duplicates.sql
 --
--- Needs pg_trgm (similarity()) and migration 20261224020636906_shade-name-key (shade.name_key).
+-- Needs pg_trgm (similarity()) and migration 20261224053903000_shade-name-key (shade.name_key).
 -- A retailer record adopts the brand's shade when the name keys match (findExistingShadeForRecord,
 -- #552); these queries find what slipped through or was made before that: sizes or codes left in a
--- name, near-miss spellings, a brand spelled two ways. Fix a same_name_key pair with the
+-- name, near-miss spellings, a brand spelled two ways. The key folds case, spacing, plain
+-- punctuation, apostrophes, accents and & / and; a name in another script, with a symbol such as
+-- # + % or an emoji, or without a letter keeps every character, so "C++" and "C#" never pair up
+-- here. The job also keeps a pair apart when the names break into other words (Day Dream /
+-- Daydream), the detected hexes are far apart, the listing product lines differ or the vendor
+-- codes differ. Fix a same_name_key pair with the
 -- name-duplicates job (POST /api/shades-admin/name-duplicates/backfill, dry run first) when
 -- neither shade is in a product line (in_product_line = false; the job leaves product-line shades
 -- alone and does not list them); any other pair by merging the shades by hand (mergeShadeInto)

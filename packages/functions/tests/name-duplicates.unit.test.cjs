@@ -6,7 +6,12 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { shadeNameKey } = require("swatchwatch-shared");
 
-const { parseNameDuplicateBody, planNameDuplicateMerges, runNameDuplicateBatch } = require("../dist/lib/name-duplicates");
+const {
+  MERGE_MAX_HEX_DISTANCE,
+  parseNameDuplicateBody,
+  planNameDuplicateMerges,
+  runNameDuplicateBatch,
+} = require("../dist/lib/name-duplicates");
 
 const ILNP = 7;
 const OPI = 8;
@@ -34,8 +39,13 @@ const kept = (plan) => plan.kept.map((entry) => [entry.shadeId, entry.targetShad
 describe("planNameDuplicateMerges", () => {
   it("merges the retailer copy of ILNP Curtain Call into the brand-store shade (#552)", () => {
     const plan = planNameDuplicateMerges([
-      row(13716, ILNP, "Curtain Call", { authority: "brand_store" }),
-      row(14476, ILNP, "Curtain Call", { holders: 3 }),
+      row(13716, ILNP, "Curtain Call", {
+        authority: "brand_store",
+        detectedHex: "#7A1F2B",
+        finishes: ["holographic"],
+        productLines: ["Nail Polish"],
+      }),
+      row(14476, ILNP, "Curtain Call", { holders: 3, owners: 2, detectedHex: "#7C2230", finishes: ["shimmer"], productLines: [] }),
     ]);
     assert.equal(plan.groups, 1);
     assert.deepEqual(plan.merges, [
@@ -47,6 +57,11 @@ describe("planNameDuplicateMerges", () => {
         targetShadeId: 13716,
         targetName: "Curtain Call",
         reason: "brand_store_shade",
+        // Both sides of the merge, so the dry run can be vetted without a second query.
+        source: { detectedHex: "#7C2230", finishes: ["shimmer"], holders: 3, owners: 2, productLines: [] },
+        target: { detectedHex: "#7A1F2B", finishes: ["holographic"], holders: 0, owners: 0, productLines: ["Nail Polish"] },
+        hexDistance: 0.009,
+        review: ["product_line_unchecked", "owned"],
       },
     ]);
     assert.deepEqual(plan.kept, []);
@@ -69,8 +84,8 @@ describe("planNameDuplicateMerges", () => {
     const plan = planNameDuplicateMerges([
       row(1, ILNP, "Sip Back & Relax", { authority: "brand_store" }),
       row(2, ILNP, "Sip Back And Relax"),
-      row(3, ILNP, "E=mc^2", { authority: "brand_store" }),
-      row(4, ILNP, "E = mc\u00b2"),
+      row(3, ILNP, "After Midnight!", { authority: "brand_store" }),
+      row(4, ILNP, "after midnight"),
       row(5, ILNP, "You're A Doll", { authority: "brand_store" }),
       row(6, ILNP, "You\u2019re a doll"),
       // Another brand's shade of the same name is another group, and a single shade is no group.
@@ -83,6 +98,153 @@ describe("planNameDuplicateMerges", () => {
       [4, 3, "brand_store_shade"],
       [6, 5, "brand_store_shade"],
     ]);
+  });
+
+  it("keeps a copy whose name differs by more than case, punctuation, accents and & / and", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, ILNP, "Day Dream", { authority: "brand_store" }),
+      row(2, ILNP, "Daydream"),
+      row(3, ILNP, "DAY-DREAM"),
+      row(4, ILNP, "E=mc^2", { authority: "brand_store" }),
+      row(5, ILNP, "E = mc\u00b2"),
+      row(6, ILNP, "Yes", { authority: "brand_store" }),
+      row(7, ILNP, "Yes!"),
+      row(8, ILNP, "Cr\u00e8me Br\u00fbl\u00e9e", { authority: "brand_store" }),
+      row(9, ILNP, "creme brulee"),
+    ]);
+    assert.deepEqual(pairs(plan), [
+      [3, 1, "brand_store_shade"],
+      [7, 6, "brand_store_shade"],
+      [9, 8, "brand_store_shade"],
+    ]);
+    assert.deepEqual(kept(plan), [
+      [2, 1, "name_differs"],
+      [5, 4, "name_differs"],
+    ]);
+  });
+
+  it("never groups names the key keeps apart: other scripts, symbols, numbers", () => {
+    const names = [
+      "\u685c 01", "\u6885 01", "\u0427\u0451\u0440\u043d\u044b\u0439 Holo", "\u0411\u0435\u043b\u044b\u0439 Holo", "Holo",
+      "<3", "</3", "3", "C++", "C#", "C", "Mega (C)", "Mega (R)", "Mega", "I \u2665 You", "I You", "20/20", "2020", "1.5", "15",
+    ];
+    const plan = planNameDuplicateMerges(names.map((name, index) => row(index + 1, ILNP, name)));
+    assert.deepEqual(plan, { groups: 0, merges: [], kept: [], skipped: [] });
+  });
+
+  it("keeps a copy whose detected hex is far from the survivor's", () => {
+    assert.equal(MERGE_MAX_HEX_DISTANCE, 0.1);
+    const plan = planNameDuplicateMerges([
+      row(1, ILNP, "Mega", { authority: "brand_store", detectedHex: "#B01030" }),
+      row(2, ILNP, "Mega", { detectedHex: "#1040B0" }),
+      row(3, ILNP, "Mega", { detectedHex: "#B81436" }),
+      // No hex on one side: nothing to compare, the other checks decide.
+      row(4, ILNP, "Mega", { detectedHex: null }),
+      row(5, ILNP, "Mega", { detectedHex: "not a hex" }),
+    ]);
+    assert.deepEqual(pairs(plan), [
+      [3, 1, "brand_store_shade"],
+      [4, 1, "brand_store_shade"],
+      [5, 1, "brand_store_shade"],
+    ]);
+    assert.deepEqual(kept(plan), [[2, 1, "color_differs"]]);
+    const [near, noHex] = plan.merges;
+    assert.ok(near.hexDistance > 0 && near.hexDistance <= 0.05, String(near.hexDistance));
+    assert.equal(noHex.hexDistance, null);
+  });
+
+  it("keeps a copy whose listings are all of another product line", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Big Apple Red", { authority: "brand_store", productLines: ["Nail Lacquer"] }),
+      row(2, OPI, "Big Apple Red", { productLines: ["Infinite Shine"] }),
+      row(3, OPI, "Big Apple Red", { productLines: ["nail  lacquer", "GelColor"] }),
+      row(4, OPI, "Big Apple Red", { productLines: [] }),
+    ]);
+    assert.deepEqual(pairs(plan), [
+      [3, 1, "brand_store_shade"],
+      [4, 1, "brand_store_shade"],
+    ]);
+    assert.deepEqual(kept(plan), [[2, 1, "product_line_differs"]]);
+  });
+
+  it("keeps copies that disagree with each other when the survivor has no line or hex to decide", () => {
+    const lines = planNameDuplicateMerges([
+      row(1, OPI, "Big Apple Red", { authority: "brand_store" }),
+      row(2, OPI, "Big Apple Red", { productLines: ["Nail Lacquer"] }),
+      row(3, OPI, "Big Apple Red", { productLines: ["Infinite Shine"], adminEdit: true }),
+      row(4, OPI, "Big Apple Red"),
+    ]);
+    assert.deepEqual(pairs(lines), [[4, 1, "brand_store_shade"]]);
+    assert.deepEqual(kept(lines), [
+      [2, 1, "product_line_differs"],
+      [3, 1, "admin_edit"],
+    ]);
+    const colors = planNameDuplicateMerges([
+      row(1, ILNP, "Mega", { authority: "brand_store" }),
+      row(2, ILNP, "Mega", { detectedHex: "#B01030" }),
+      row(3, ILNP, "Mega", { detectedHex: "#1040B0" }),
+      row(4, ILNP, "Mega", { detectedHex: null }),
+    ]);
+    assert.deepEqual(pairs(colors), [[4, 1, "brand_store_shade"]]);
+    assert.deepEqual(kept(colors), [
+      [2, 1, "color_differs"],
+      [3, 1, "color_differs"],
+    ]);
+    // Copies that agree with each other fold into a survivor that says nothing.
+    const agree = planNameDuplicateMerges([
+      row(1, ILNP, "Mega", { authority: "brand_store" }),
+      row(2, ILNP, "Mega", { detectedHex: "#B01030", productLines: ["Nail Polish"] }),
+      row(3, ILNP, "Mega", { detectedHex: "#B41234", productLines: ["nail polish"] }),
+    ]);
+    assert.deepEqual(pairs(agree), [
+      [2, 1, "brand_store_shade"],
+      [3, 1, "brand_store_shade"],
+    ]);
+  });
+
+  it("reads short vendor codes, and never a spelling of the shade's own name as a code", () => {
+    const short = planNameDuplicateMerges([
+      row(1, OPI, "Cherry", { authority: "brand_store", aliases: ["401"] }),
+      row(2, OPI, "Cherry", { aliases: ["402"] }),
+      row(3, OPI, "Cherry", { aliases: ["S86"] }),
+      row(4, OPI, "Cherry", { aliases: ["#401"] }),
+    ]);
+    assert.deepEqual(pairs(short), [[4, 1, "brand_store_shade"]]);
+    assert.deepEqual(kept(short), [
+      [2, 1, "vendor_code_differs"],
+      [3, 1, "vendor_code_differs"],
+    ]);
+    // "H2O" is the other spelling of the name, kept as an alias by an earlier merge: not a code.
+    const ownName = planNameDuplicateMerges([
+      row(1, OPI, "H\u2082O", { authority: "brand_store", aliases: ["H2O"] }),
+      row(2, OPI, "h2o", { aliases: ["NL77"] }),
+    ]);
+    assert.deepEqual(pairs(ownName), [[2, 1, "brand_store_shade"]]);
+    // Read as a code, "H2O" would differ from "NL77" and keep the copy.
+    const realCode = planNameDuplicateMerges([
+      row(1, OPI, "H\u2082O", { authority: "brand_store", aliases: ["NL78"] }),
+      row(2, OPI, "h2o", { aliases: ["NL77"] }),
+    ]);
+    assert.deepEqual(kept(realCode), [[2, 1, "vendor_code_differs"]]);
+  });
+
+  it("flags what a person should look at before a real run", () => {
+    const review = (a, b) => planNameDuplicateMerges([a, b]).merges[0].review;
+    const store = (name, extra = {}) =>
+      row(1, ILNP, name, { authority: "brand_store", detectedHex: "#B01030", productLines: ["Nail Polish"], ...extra });
+    const copy = (name, extra = {}) => row(2, ILNP, name, { detectedHex: "#B01030", productLines: ["Nail Polish"], ...extra });
+    assert.deepEqual(review(store("Curtain Call"), copy("CURTAIN  CALL")), []);
+    assert.deepEqual(review(store("After Midnight!"), copy("After Midnight")), ["names_differ"]);
+    assert.deepEqual(review(store("Sip Back & Relax"), copy("Sip Back And Relax")), ["names_differ"]);
+    assert.deepEqual(review(store("Yes"), copy("yes")), ["short_key"]);
+    assert.deepEqual(review(store("Cr\u00e8me"), copy("Creme")), ["names_differ", "non_ascii_name"]);
+    assert.deepEqual(review(store("\u685c 01"), copy("\u685c  01")), ["short_key", "non_ascii_name"]);
+    assert.deepEqual(review(store("Curtain Call"), copy("Curtain Call", { detectedHex: "#C83050" })), ["hex_distance"]);
+    assert.deepEqual(review(store("Curtain Call"), copy("Curtain Call", { detectedHex: null })), ["color_unchecked"]);
+    assert.deepEqual(review(store("Curtain Call"), copy("Curtain Call", { productLines: [] })), ["product_line_unchecked"]);
+    assert.deepEqual(review(store("Curtain Call"), copy("Curtain Call", { holders: 2, owners: 1 })), ["owned"]);
+    assert.deepEqual(review(store("Curtain Call"), copy("Curtain Call", { holders: 2, owners: 0 })), []);
+    assert.deepEqual(review(store("Curtain Call", { authority: "retailer" }), copy("Curtain Call")), ["no_brand_store_shade"]);
   });
 
   it("folds retailer copies into the most held one when the brand store has none", () => {
@@ -208,6 +370,7 @@ describe("runNameDuplicateBatch", () => {
           return { rows: brandIds.map((brandId) => ({ brandId })), rowCount: brandIds.length };
         }
         if (nailPhotosOnBoth && /JOIN inventory_nail_photo tp/.test(sql)) return { rows: [{}], rowCount: 1 };
+        if (/UPDATE shade SET merged_into_shade_id/.test(sql)) return { rows: [], rowCount: 3 };
         return { rows: [], rowCount: /UPDATE bottle_eval_sample/.test(sql) ? 2 : 0 };
       },
     };
@@ -261,11 +424,21 @@ describe("runNameDuplicateBatch", () => {
       { merge: async (_client, options) => (merged.push(options), { ...outcome, ...options }) }
     );
     assert.deepEqual(merged, [
-      { sourceShadeId: 14476, targetShadeId: 13716, adminUserId: 1, sourceKind: "catalog", note: "Name-key dedupe (#552): brand_store_shade" },
+      {
+        sourceShadeId: 14476,
+        targetShadeId: 13716,
+        adminUserId: 1,
+        sourceKind: "catalog",
+        inventoryQuantity: "same_status",
+        note: "Name-key dedupe (#552): brand_store_shade",
+      },
     ]);
     assert.equal(report.merged, 1);
     assert.equal(report.mergedIntoBrandStoreShades, 1);
-    assert.equal(report.inventoryRowsMoved, 3);
+    assert.equal(report.inventoryRowsMoved, 2);
+    assert.equal(report.inventoryRowsCombined, 1);
+    assert.equal(report.mergeChainsRepointed, 3);
+    assert.deepEqual(report.merges[0].source, { detectedHex: null, finishes: [], holders: 1, owners: 0, productLines: [] });
     assert.equal(report.listingsMoved, 1);
     assert.equal(report.evalSamplesMoved, 2);
     assert.equal(report.nextAfterBrandId, null);
@@ -274,8 +447,14 @@ describe("runNameDuplicateBatch", () => {
     const audit = db.statements.find((statement) => /INSERT INTO admin_audit_event/.test(statement.sql));
     assert.match(audit.sql, /'shade\.catalog_merge'/);
     assert.equal(JSON.parse(audit.params[1]).sourceShadeId, 14476);
-    // Nothing is ever deleted, and no shade's catalog data is written.
-    assert.equal(db.statements.some((statement) => /DELETE FROM shade\b|UPDATE shade\b/.test(statement.sql)), false);
+    // Nothing is ever deleted, and no shade's catalog data is written: the one shade update
+    // re-points shades merged into the copy earlier.
+    assert.equal(db.statements.some((statement) => /DELETE FROM shade\b/.test(statement.sql)), false);
+    const shadeUpdates = db.statements.filter((statement) => /UPDATE shade\b/.test(statement.sql));
+    assert.equal(shadeUpdates.length, 1);
+    assert.match(shadeUpdates[0].sql, /SET merged_into_shade_id = \$2 WHERE merged_into_shade_id = \$1/);
+    assert.deepEqual(shadeUpdates[0].params, [14476, 13716]);
+    assert.equal(JSON.parse(audit.params[1]).mergeChainsRepointed, 3);
   });
 
   it("keeps a copy when a user has a nail photo on both shades (one photo per inventory row)", async () => {

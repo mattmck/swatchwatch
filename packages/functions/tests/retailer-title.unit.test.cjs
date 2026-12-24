@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  GENERIC_NAME_WORDS,
+  isGenericRetailerName,
   parseBrandStoreTitle,
   parseConnectorTitle,
   parseRetailerTitle,
@@ -58,8 +60,63 @@ test("a #code followed by a size is the vendor code, never the shade name (#552)
   partial(p("Zoya - Nail Polish - Merritt - #ZP1300 (15ml)", "Zoya"), {
     shadeName: "Merritt", productLine: "Nail Polish", vendorCode: "ZP1300",
   });
-  // Only codes: still no shade.
-  assert.equal(p("Zoya - #Zp1300 .5 oz.", "Zoya"), null);
+  // Only a sized code: read as before #552, the code is the name, so the listing is not dropped.
+  partial(p("Zoya - #Zp1300 .5 oz.", "Zoya"), { shadeName: "#Zp1300", vendorCode: null });
+});
+
+test("a sized # segment without a digit is a hashtag-style shade name, as before #552", () => {
+  assert.deepEqual(p("Orly Nail Lacquer - #Selfie .6 oz - #2000123", "Orly"), {
+    shadeName: "#Selfie", productLine: "Nail Lacquer", vendorCode: "2000123", isSet: false,
+  });
+  assert.deepEqual(p("Orly - #Selfie 0.6 oz", "Orly"), {
+    shadeName: "#Selfie", productLine: null, vendorCode: null, isSet: false,
+  });
+});
+
+test("the sized-code rule never leaves a line, collection or size segment as the shade (#552)", () => {
+  // Read as before the rule: the code stays the name, so two DND numbers never share "Nail Lacquer".
+  assert.deepEqual(p("DND - Nail Lacquer - #12 .5 oz", "DND"), {
+    shadeName: "#12", productLine: "Nail Lacquer", vendorCode: null, isSet: false,
+  });
+  assert.deepEqual(p("DND - Nail Lacquer - #15 .5 oz", "DND"), {
+    shadeName: "#15", productLine: "Nail Lacquer", vendorCode: null, isSet: false,
+  });
+  assert.deepEqual(p("Zoya - Fall 2024 - #ZP1300 .5 oz.", "Zoya"), {
+    shadeName: "#ZP1300", productLine: null, vendorCode: null, isSet: false,
+  });
+  // The brand repeated is not a shade name either.
+  partial(p("Zoya - Zoya - #ZP1300 .5 oz.", "Zoya"), { shadeName: "#ZP1300", vendorCode: null });
+  partial(p("Lippmann - Lippmann - #20408 .5 oz.", "Deborah Lippmann", ["Lippmann"]), { shadeName: "#20408" });
+  // No sized code here, so the title reads as it always did; the code-name repair skips "Mini".
+  assert.deepEqual(p("Zoya - Mini 0.25 oz - #ZP100", "Zoya"), {
+    shadeName: "Mini", productLine: null, vendorCode: "ZP100", isSet: false,
+  });
+  // A real name made partly of generic words keeps the rule.
+  partial(p("Zoya - Mini Skirt .5 oz. - #ZP1300 .5 oz.", "Zoya"), { shadeName: "Mini Skirt", vendorCode: "ZP1300" });
+  partial(p("Zoya - Fall In Love - #ZP1300 .5 oz.", "Zoya"), { shadeName: "Fall In Love", vendorCode: "ZP1300" });
+});
+
+test("isGenericRetailerName: only line, collection, set or size words, numbers, or the brand", () => {
+  for (const name of [
+    "Nail Lacquer", "Fall 2024", "Mini", "Mini 0.25 oz", "Infinite Shine", "Gel Couture", "Long-Wear Gel Polish",
+    "Holiday Collection", "Summer 2025 Limited Edition", "Full Size 15ml", "Travel Size", "New Colour", "2024", "",
+  ]) {
+    assert.equal(isGenericRetailerName(name), true, name);
+  }
+  for (const name of [
+    "Merritt", "Mini Skirt", "Fall In Love", "Winter Wonderland", "Polish Me Crazy", "Lacquer Up", "Cooper Mini",
+    "Set Sail", "Spring Fling", "New Year", "No. 38", "Lucky #7", "Vinylux Candlelight", "#Selfie", "Top Coat",
+  ]) {
+    assert.equal(isGenericRetailerName(name), false, name);
+  }
+  // The brand, whatever its case, punctuation and spacing.
+  assert.equal(isGenericRetailerName("Zoya", "Zoya"), true);
+  assert.equal(isGenericRetailerName("butter  london", "butter LONDON"), true);
+  assert.equal(isGenericRetailerName("Bees Knees", "Bee's Knees"), true);
+  assert.equal(isGenericRetailerName("Zoya"), false);
+  assert.equal(isGenericRetailerName("Zoya", null), false);
+  assert.equal(isGenericRetailerName("Merritt", "Zoya"), false);
+  assert.ok(GENERIC_NAME_WORDS.includes("lacquer") && GENERIC_NAME_WORDS.includes("mini"));
 });
 
 test("picks the vendor code among several # segments", () => {

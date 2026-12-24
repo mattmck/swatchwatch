@@ -9,7 +9,12 @@
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
  *   npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- [--write] [--after <brandId>] [--limit <1-100>] [--out report.json]
  *
- * A dry run executes each batch's statements and rolls them back, so its report is exact.
+ * A dry run executes each batch's statements and rolls them back, so its report is exact. Every
+ * planned merge is printed with both shades' detected hex, finishes, holders and listing product
+ * lines, the distance between the hexes and the flags a person should look at (names_differ,
+ * short_key, non_ascii_name, hex_distance, color_unchecked, product_line_unchecked, owned,
+ * no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
+ * polish they do not.
  * Idempotent: a re-run finds nothing new. On an error it prints the --after value to resume from.
  */
 const fs = require("node:fs");
@@ -50,6 +55,8 @@ async function main() {
     merged: 0,
     mergedIntoBrandStoreShades: 0,
     inventoryRowsMoved: 0,
+    inventoryRowsCombined: 0,
+    mergeChainsRepointed: 0,
     listingsMoved: 0,
     evalSamplesMoved: 0,
   };
@@ -71,7 +78,15 @@ async function main() {
     for (const key of Object.keys(collected)) collected[key].push(...(batch[key] ?? []));
 
     for (const merge of batch.merges) {
+      const facts = (side) =>
+        `hex ${side.detectedHex ?? "none"}, finishes ${side.finishes.join("/") || "none"}, ` +
+        `${side.holders} holders (${side.owners} own), lines ${side.productLines.join("/") || "none"}`;
       console.log(`  merge ${merge.brand} "${merge.sourceName}" ${merge.sourceShadeId} → ${merge.targetShadeId} "${merge.targetName}" (${merge.reason})`);
+      console.log(`    copy:     ${facts(merge.source)}`);
+      console.log(`    survivor: ${facts(merge.target)}`);
+      console.log(
+        `    hex distance ${merge.hexDistance ?? "not compared"}; look at: ${merge.review.length > 0 ? merge.review.join(", ") : "nothing flagged"}`
+      );
     }
     for (const kept of batch.keptShades) {
       console.log(`  kept ${kept.shadeId} ${kept.brand} "${kept.name}" beside ${kept.targetShadeId} (${kept.reason})`);
@@ -86,6 +101,12 @@ async function main() {
     afterBrandId = batch.nextAfterBrandId;
   }
 
+  const flagged = {};
+  for (const merge of collected.merges) for (const flag of merge.review) flagged[flag] = (flagged[flag] ?? 0) + 1;
+  console.log(
+    `Merges to look at: ${Object.entries(flagged).map(([flag, count]) => `${flag} ${count}`).join(", ") || "none flagged"} ` +
+      `(${collected.merges.filter((merge) => merge.review.length === 0).length} of ${collected.merges.length} with no flag).`
+  );
   if (outPath) {
     fs.writeFileSync(outPath, JSON.stringify({ dryRun: !write, ...totals, ...collected }, null, 2));
     console.log(`Report written to ${outPath}`);
@@ -93,7 +114,9 @@ async function main() {
   console.log(
     `Done${write ? "" : " (dry run)"}: ${totals.scannedBrands} brands, ${totals.duplicateGroups} duplicate groups, ` +
       `${totals.merged} ${write ? "merged" : "to merge"} (${totals.mergedIntoBrandStoreShades} into brand-store shades), ` +
-      `${totals.inventoryRowsMoved} inventory rows, ${totals.listingsMoved} listings and ${totals.evalSamplesMoved} eval samples moved, ` +
+      `${totals.inventoryRowsMoved} inventory rows moved and ${totals.inventoryRowsCombined} combined with the user's own row, ` +
+      `${totals.listingsMoved} listings and ${totals.evalSamplesMoved} eval samples moved, ` +
+      `${totals.mergeChainsRepointed} earlier merges re-pointed, ` +
       `${collected.keptShades.length} shades kept apart, ${collected.skippedGroups.length} groups skipped.`
   );
 }

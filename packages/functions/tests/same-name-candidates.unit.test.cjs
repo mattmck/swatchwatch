@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 
 const {
   pickSameNameCandidate,
+  recordVendorCodeKey,
   vendorCodeKey,
   vendorCodeKeys,
   vendorCodesDiffer,
@@ -21,6 +22,30 @@ describe("vendor code keys", () => {
     assert.equal(vendorCodeKey("Lucky 7"), null, "has a space");
     assert.equal(vendorCodeKey(null), null);
     assert.deepEqual([...vendorCodeKeys(["ZP1300", "Zoya - Merritt - #ZP1300", "zp1300", "Merritt"])], ["zp1300"]);
+  });
+
+  it("reads short codes: any alias without spaces that has a digit", () => {
+    for (const [alias, key] of [["401", "401"], ["402", "402"], ["S86", "s86"], ["12", "12"], ["#12", "12"]]) {
+      assert.equal(vendorCodeKey(alias), key, alias);
+    }
+    assert.deepEqual([...vendorCodeKeys(["401", "Cherry Red", "S86"])], ["401", "s86"]);
+    assert.equal(vendorCodesDiffer(vendorCodeKeys(["401"]), vendorCodeKeys(["402"])), true);
+  });
+
+  it("the record's own code always counts, whatever its shape", () => {
+    assert.equal(recordVendorCodeKey("12"), "12");
+    assert.equal(recordVendorCodeKey(" Zp1300 "), "zp1300");
+    assert.equal(recordVendorCodeKey("ROUGE"), "rouge");
+    assert.equal(recordVendorCodeKey(""), null);
+    assert.equal(recordVendorCodeKey(null), null);
+  });
+
+  it("never reads another spelling of the shade's own name as a code", () => {
+    // "E=mc^2" was merged into "E = mc²" and kept as an alias; "H2O" beside "H₂O" likewise.
+    assert.deepEqual([...vendorCodeKeys(["E=mc^2", "NL77"], "emc2")], ["nl77"]);
+    assert.deepEqual([...vendorCodeKeys(["H2O"], "h2o")], []);
+    assert.deepEqual([...vendorCodeKeys(["H2O"])], ["h2o"], "without the name key it reads as a code");
+    assert.deepEqual([...vendorCodeKeys(["H2O"], "water")], ["h2o"]);
   });
 
   it("differs only when both sides have codes and share none", () => {
@@ -47,6 +72,20 @@ describe("pickSameNameCandidate", () => {
     // A candidate without codes, or a record without one, is never kept apart.
     assert.equal(pickSameNameCandidate([candidate(1, true, ["Big Apple"])], "isln25").pick.outcome, "adopt");
     assert.equal(pickSameNameCandidate([candidate(1, true, ["NLN25"])], null).pick.outcome, "adopt");
+  });
+
+  it("keeps short codes apart, and adopts past an alias that only respells the name", () => {
+    assert.deepEqual(pickSameNameCandidate([candidate(1, true, ["401"])], "402"), {
+      pick: { outcome: "none" },
+      keptApartShadeIds: [1],
+    });
+    assert.equal(pickSameNameCandidate([candidate(1, true, ["401"])], "401").pick.outcome, "adopt");
+    assert.deepEqual(pickSameNameCandidate([candidate(1, false, ["E=mc^2"])], "nl77", "emc2"), {
+      pick: { outcome: "adopt", shadeId: 1, by: "single" },
+      keptApartShadeIds: [],
+    });
+    // Without the name key the alias reads as a code and the record is kept off the shade.
+    assert.equal(pickSameNameCandidate([candidate(1, false, ["E=mc^2"])], "nl77").pick.outcome, "none");
   });
 
   it("tells several candidates apart by the record's vendor code first", () => {

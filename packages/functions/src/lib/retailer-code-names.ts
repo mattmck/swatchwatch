@@ -16,9 +16,21 @@
  *   Shopify records) is parsed again with today's parser. The shade is renamed when at least one
  *   title parses to a name that is not a code and every parsed title agrees on it (same
  *   `shadeNameKey`); otherwise it is skipped and listed with the reason.
+ * - A parsed name that is only product-line, collection or size words, or the brand
+ *   (`isGenericRetailerName`: "Nail Lacquer", "Fall 2024", "Mini"), is not a shade name: such a
+ *   title is ignored, and a shade with no other name is skipped as `generic_name`.
+ * - Code-named shades of one brand whose titles parse to the same name key are all skipped as
+ *   `name_shared_by_code_shades` (every code-named shade of the brand is read, not only the
+ *   batch's): different codes are different polishes, so the name they share is not a shade name
+ *   and renaming them would hand them to the name-duplicates job. The same reason skips a shade
+ *   whose new name is already held by a shade of the brand with another vendor code among its
+ *   aliases (the brand's own shade, or one this job renamed earlier: it keeps its code as an
+ *   alias).
  * - A rename changes `shade_name_canonical` only (the `name_key` column follows). The old code
  *   name and the code the title now parses to are kept as aliases, so vendor-code matching still
  *   finds the shade. Finishes, hexes, category, listings and inventory are never touched.
+ * - Skip reasons: `user_or_approved_shade`, `brand_store_listing`, `no_listing_title`,
+ *   `title_not_parsed`, `titles_disagree`, `generic_name`, `name_shared_by_code_shades`.
  * - The job never merges. A renamed shade that now shares its name key with another shade of the
  *   brand is reported in `sameNameShadeIds`; the name-duplicates job
  *   (`lib/name-duplicates.ts`) merges those under its own rules, so run it afterwards.
@@ -27,8 +39,9 @@
  * Keyset-paginated over `shade_id`; idempotent (a renamed shade is no longer a candidate).
  */
 import { shadeNameKey } from "swatchwatch-shared";
-import { isVendorCodeSegment, parseRetailerTitle } from "./connectors/retailer-title";
+import { isGenericRetailerName, isVendorCodeSegment, parseRetailerTitle } from "./connectors/retailer-title";
 import { stripRetailerExclusiveSuffix } from "./connectors/shopify-title";
+import { recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
 
 const DEFAULT_BATCH_SIZE = 200;
@@ -68,7 +81,9 @@ export type CodeNameSkipReason =
   | "brand_store_listing"
   | "no_listing_title"
   | "title_not_parsed"
-  | "titles_disagree";
+  | "titles_disagree"
+  | "generic_name"
+  | "name_shared_by_code_shades";
 
 export type CodeNameRepairPlan =
   | {
@@ -81,11 +96,14 @@ export type CodeNameRepairPlan =
     }
   | { action: "skip"; reason: CodeNameSkipReason; titles: string[] };
 
+/** The stored listing titles of a shade, trimmed, without the empty ones. */
+function listingTitles(row: CodeNamedShadeRow): string[] {
+  return row.listings.map((listing) => listing.listingTitle?.trim() ?? "").filter((title) => title !== "");
+}
+
 /** What to do with one code-named shade. Pure. */
 export function planCodeNameRepair(row: CodeNamedShadeRow): CodeNameRepairPlan {
-  const titles = row.listings
-    .map((listing) => listing.listingTitle?.trim() ?? "")
-    .filter((title) => title !== "");
+  const titles = listingTitles(row);
   const skip = (reason: CodeNameSkipReason): CodeNameRepairPlan => ({ action: "skip", reason, titles });
 
   if (row.userShade) return skip("user_or_approved_shade");
@@ -93,6 +111,7 @@ export function planCodeNameRepair(row: CodeNamedShadeRow): CodeNameRepairPlan {
   if (titles.length === 0) return skip("no_listing_title");
 
   const parsed: Array<{ name: string; vendorCode: string | null; listingTitle: string; externalProductId: number }> = [];
+  let genericName = false;
   for (const listing of [...row.listings].sort((a, b) => a.externalProductId - b.externalProductId)) {
     const listingTitle = listing.listingTitle?.trim();
     if (!listingTitle) continue;
@@ -103,9 +122,14 @@ export function planCodeNameRepair(row: CodeNamedShadeRow): CodeNameRepairPlan {
     if (!title || title.isSet) continue;
     const name = stripRetailerExclusiveSuffix(title.shadeName).trim();
     if (!name || isVendorCodeSegment(name) || shadeNameKey(name) === shadeNameKey(row.name)) continue;
+    // "Nail Lacquer", "Fall 2024", "Mini" or the brand: a line, collection or size, not a shade name.
+    if ([listing.brand, ...prefixes].some((brand) => isGenericRetailerName(name, brand))) {
+      genericName = true;
+      continue;
+    }
     parsed.push({ name, vendorCode: title.vendorCode, listingTitle, externalProductId: listing.externalProductId });
   }
-  if (parsed.length === 0) return skip("title_not_parsed");
+  if (parsed.length === 0) return skip(genericName ? "generic_name" : "title_not_parsed");
   if (new Set(parsed.map((entry) => shadeNameKey(entry.name))).size > 1) return skip("titles_disagree");
 
   const first = parsed[0];
@@ -207,22 +231,7 @@ interface CandidateRow {
   }> | null;
 }
 
-export async function runCodeNameRepairBatch(
-  db: CodeNameRepairDb,
-  options: CodeNameRepairOptions
-): Promise<CodeNameRepairReport & { changedShadeIds: number[]; affectedUserIds: number[] }> {
-  const report: CodeNameRepairReport = {
-    dryRun: options.dryRun,
-    scanned: 0,
-    renamed: 0,
-    renamedWithSameNameShade: 0,
-    renames: [],
-    skipped: [],
-    nextAfterShadeId: null,
-  };
-
-  const candidates = await db.query<CandidateRow>(
-    `SELECT s.shade_id::text AS "shadeId",
+const CANDIDATE_SELECT_SQL = `SELECT s.shade_id::text AS "shadeId",
             s.brand_id::text AS "brandId",
             b.name_canonical AS brand,
             s.shade_name_canonical AS name,
@@ -246,53 +255,100 @@ export async function runCodeNameRepairBatch(
               WHERE ssp.shade_id = s.shade_id
             ), '[]'::jsonb) AS listings
      FROM shade s
-     JOIN brand b ON b.brand_id = s.brand_id
-     WHERE s.shade_id > $1
-       AND s.merged_into_shade_id IS NULL
+     JOIN brand b ON b.brand_id = s.brand_id`;
+
+/** A code-named shade the job reads; `$3` is `CODE_NAME_SQL_PATTERN`. */
+const CODE_NAMED_SQL = `s.merged_into_shade_id IS NULL
        AND s.status IN ('active', 'excluded')
        AND s.product_line_id IS NULL
-       AND s.shade_name_canonical ~ $3
+       AND s.shade_name_canonical ~ $3`;
+
+function toCodeNamedRow(row: CandidateRow): CodeNamedShadeRow {
+  return {
+    shadeId: Number(row.shadeId),
+    brandId: Number(row.brandId),
+    brand: row.brand,
+    name: row.name,
+    userShade: row.userShade === true,
+    holders: Number(row.holders),
+    listings: (row.listings ?? []).map((listing) => ({
+      externalProductId: Number(listing.externalProductId),
+      dataSource: listing.dataSource,
+      listingTitle: listing.listingTitle,
+      brand: listing.brand,
+      rawVendor: listing.rawVendor,
+      brandSource: listing.brandSource === true,
+    })),
+  };
+}
+
+export async function runCodeNameRepairBatch(
+  db: CodeNameRepairDb,
+  options: CodeNameRepairOptions
+): Promise<CodeNameRepairReport & { changedShadeIds: number[]; affectedUserIds: number[] }> {
+  const report: CodeNameRepairReport = {
+    dryRun: options.dryRun,
+    scanned: 0,
+    renamed: 0,
+    renamedWithSameNameShade: 0,
+    renames: [],
+    skipped: [],
+    nextAfterShadeId: null,
+  };
+
+  const candidates = await db.query<CandidateRow>(
+    `${CANDIDATE_SELECT_SQL}
+     WHERE s.shade_id > $1
+       AND ${CODE_NAMED_SQL}
      ORDER BY s.shade_id
      LIMIT $2`,
     [options.afterShadeId, options.limit, CODE_NAME_SQL_PATTERN]
   );
-  const rows: CodeNamedShadeRow[] = candidates.rows
-    .map((row) => ({
-      shadeId: Number(row.shadeId),
-      brandId: Number(row.brandId),
-      brand: row.brand,
-      name: row.name,
-      userShade: row.userShade === true,
-      holders: Number(row.holders),
-      listings: (row.listings ?? []).map((listing) => ({
-        externalProductId: Number(listing.externalProductId),
-        dataSource: listing.dataSource,
-        listingTitle: listing.listingTitle,
-        brand: listing.brand,
-        rawVendor: listing.rawVendor,
-        brandSource: listing.brandSource === true,
-      })),
-    }))
-    .filter((row) => isVendorCodeSegment(row.name));
+  const rows = candidates.rows.map(toCodeNamedRow).filter((row) => isVendorCodeSegment(row.name));
   report.scanned = candidates.rows.length;
   report.nextAfterShadeId =
     candidates.rows.length === options.limit ? Number(candidates.rows[candidates.rows.length - 1].shadeId) : null;
   if (rows.length === 0) return { ...report, changedShadeIds: [], affectedUserIds: [] };
 
   const planned = rows.map((row) => ({ row, plan: planCodeNameRepair(row) }));
-  report.skipped = planned.flatMap(({ row, plan }) =>
-    plan.action === "skip"
-      ? [{ shadeId: row.shadeId, brand: row.brand, name: row.name, reason: plan.reason, titles: plan.titles }]
-      : []
+  // Code-named shades of one brand that would take the same name key: none of them is renamed.
+  // The brand's code-named shades outside this batch count too, so the answer does not depend on
+  // where a batch ends and a dry run says what a real run does.
+  const siblings = await db.query<CandidateRow>(
+    `${CANDIDATE_SELECT_SQL}
+     WHERE s.brand_id = ANY($1::bigint[])
+       AND s.shade_id <> ALL($2::bigint[])
+       AND ${CODE_NAMED_SQL}
+     ORDER BY s.shade_id`,
+    [[...new Set(rows.map((row) => row.brandId))], rows.map((row) => row.shadeId), CODE_NAME_SQL_PATTERN]
   );
-  const renames = planned.flatMap(({ row, plan }) => (plan.action === "rename" ? [{ row, plan }] : []));
+  const siblingPlans = siblings.rows
+    .map(toCodeNamedRow)
+    .filter((row) => isVendorCodeSegment(row.name))
+    .map((row) => ({ row, plan: planCodeNameRepair(row) }));
+  const sharedKey = (row: CodeNamedShadeRow, toName: string) => `${row.brandId}:${shadeNameKey(toName)}`;
+  const keyCounts = new Map<string, number>();
+  for (const { row, plan } of [...planned, ...siblingPlans]) {
+    if (plan.action !== "rename" || shadeNameKey(plan.toName) === "") continue;
+    const key = sharedKey(row, plan.toName);
+    keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+  }
+  const renames: Array<{ row: CodeNamedShadeRow; plan: Extract<CodeNameRepairPlan, { action: "rename" }> }> = [];
+  for (const { row, plan } of planned) {
+    const skipped = (reason: CodeNameSkipReason, titles: string[]) =>
+      report.skipped.push({ shadeId: row.shadeId, brand: row.brand, name: row.name, reason, titles });
+    if (plan.action === "skip") skipped(plan.reason, plan.titles);
+    else if ((keyCounts.get(sharedKey(row, plan.toName)) ?? 0) > 1) skipped("name_shared_by_code_shades", listingTitles(row));
+    else renames.push({ row, plan });
+  }
   if (renames.length === 0) return { ...report, changedShadeIds: [], affectedUserIds: [] };
 
   const apply = async (client: QueryClient) => {
     const changed: number[] = [];
     for (const { row, plan } of renames) {
-      const sameName = await client.query<{ shadeId: string }>(
-        `SELECT shade_id::text AS "shadeId"
+      const sameName = await client.query<{ shadeId: string; aliases: string[] | null }>(
+        `SELECT shade_id::text AS "shadeId",
+                ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id) AS aliases
          FROM shade
          WHERE brand_id = $1
            AND shade_id <> $2
@@ -305,6 +361,22 @@ export async function runCodeNameRepairBatch(
         [row.brandId, row.shadeId, plan.toName]
       );
       const sameNameShadeIds = sameName.rows.map((same) => Number(same.shadeId));
+      // Another shade of the brand already has this name under another vendor code (renamed in an
+      // earlier batch, or the brand's own): two codes are two polishes, so this one keeps its code.
+      const ownCodes = new Set(
+        [recordVendorCodeKey(row.name), recordVendorCodeKey(plan.vendorCode)].filter((code): code is string => code !== null)
+      );
+      const newKey = shadeNameKey(plan.toName);
+      if (sameName.rows.some((same) => vendorCodesDiffer(ownCodes, vendorCodeKeys(same.aliases ?? [], newKey)))) {
+        report.skipped.push({
+          shadeId: row.shadeId,
+          brand: row.brand,
+          name: row.name,
+          reason: "name_shared_by_code_shades",
+          titles: listingTitles(row),
+        });
+        continue;
+      }
 
       // The row is re-checked under the update: a concurrent ingest may have renamed or merged it.
       const updated = await client.query(

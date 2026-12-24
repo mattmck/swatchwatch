@@ -38,7 +38,8 @@
  * nothing.
  */
 import type { PoolClient } from "pg";
-import { vendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
+import { shadeNameKey } from "swatchwatch-shared";
+import { recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
 import { mergeShadeInto, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 
@@ -314,7 +315,7 @@ async function loadCorrectionCandidates(
   args: { brandId: number; name: string; shadeId: number; dataSourceId: number; vendorCode: string | null },
   finishesFit: (candidateFinishes: readonly string[]) => boolean
 ): Promise<CorrectionCandidate[]> {
-  const recordCode = vendorCodeKey(args.vendorCode);
+  const recordCode = recordVendorCodeKey(args.vendorCode);
   const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
   const result = await client.query(
     `SELECT t.shade_id AS "shadeId",
@@ -350,7 +351,10 @@ async function loadCorrectionCandidates(
     brandListed: row.brandListed === true,
     otherBrandListing: row.otherBrandListing === true,
     finishesFit: finishesFit(Array.isArray(row.finishes) ? (row.finishes as string[]) : []),
-    vendorCodeDiffers: vendorCodesDiffer(recordCodes, vendorCodeKeys(Array.isArray(row.aliases) ? (row.aliases as string[]) : [])),
+    vendorCodeDiffers: vendorCodesDiffer(
+      recordCodes,
+      vendorCodeKeys(Array.isArray(row.aliases) ? (row.aliases as string[]) : [], shadeNameKey(args.name))
+    ),
   }));
 }
 
