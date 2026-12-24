@@ -1,5 +1,5 @@
 import type { QueryResult, QueryResultRow } from "pg";
-import { isSweepableUserMediaUrl } from "./orphan-media-sweep";
+import { clearDeletedAccountMarker, deleteRowlessBlobsInFolder, isSweepableUserMediaUrl } from "./orphan-media-sweep";
 
 /**
  * Self-serve account deletion (#539, `DELETE /api/account`).
@@ -8,14 +8,18 @@ import { isSweepableUserMediaUrl } from "./orphan-media-sweep";
  *
  * 1. `deleteAccountRows`, inside ONE transaction: lock the `app_user` row, refuse admin accounts,
  *    read the user's private media rows, delete every row the user owns (listed below), their
- *    private `user_submitted` shades nothing else uses, and last the `app_user` row. Any error
- *    rolls the whole thing back: nothing is deleted.
+ *    private `user_submitted` shades nothing else uses, and last the `app_user` row. Right before
+ *    that last delete the route stores a marker blob for the account (`beforeAccountDelete`). Any
+ *    error, the marker's included, rolls the whole thing back: nothing is deleted.
  * 2. `deleteUserMedia`, after the commit: delete each photo's blob, then its `image_asset` row,
- *    then whatever is still listed under the user's `{userId}/` folder in the private media
- *    container. An `image_asset` row is deleted only once its blob is gone, so a blob that could
- *    not be deleted keeps its row (unreferenced, `owner_type = 'user'`), which is exactly what the
- *    daily orphan-media sweep (`lib/orphan-media-sweep.ts`) retries. Failures are counted and
- *    logged, never thrown: the account is already gone.
+ *    then every blob under the user's `{userId}/` folder in the private media container that no
+ *    `image_asset` row names. An `image_asset` row is deleted only once its blob is gone, so a
+ *    blob that could not be deleted keeps its row (unreferenced, `owner_type = 'user'`), which is
+ *    what the daily orphan-media sweep (`lib/orphan-media-sweep.ts`) retries. A blob with no row
+ *    that is still there (the host stopped after the commit, the folder could not be listed, a
+ *    delete failed) is retried by the same sweep's marker pass, which cleans the folder of every
+ *    marked account that no longer exists; the marker is removed when the folder holds no rowless
+ *    blob. Failures are counted and logged, never thrown: the account is already gone.
  *
  * Shared catalog rows (brands, active shades, catalog images) are never deleted or changed.
  * Every statement is scoped to the authenticated user id.
@@ -64,17 +68,27 @@ export const LOCK_ACCOUNT_SQL = `
   WHERE user_id = $1
   FOR UPDATE`;
 
-/** `$1` user id. Bottle-eval samples are shared admin data that would cascade away with the account. */
+/**
+ * `$1` user id. Bottle-eval samples are shared admin data that would cascade away with the
+ * account, and so would a frame this account uploaded into another admin's sample: the frame's
+ * image is stored under the uploader's id, and deleting that image row cascades to the frame.
+ */
 export const OWNS_BOTTLE_EVAL_SQL = `
-  SELECT EXISTS (
-    SELECT 1 FROM bottle_eval_sample WHERE created_by_user_id = $1
+  SELECT (
+    EXISTS (SELECT 1 FROM bottle_eval_sample WHERE created_by_user_id = $1)
+    OR EXISTS (
+      SELECT 1 FROM bottle_eval_frame f
+      JOIN image_asset ia ON ia.image_id = f.image_id
+      WHERE ia.owner_type = 'user' AND ia.owner_id = $1
+    )
   ) AS "ownsEvalSamples"`;
 
 /**
  * `$1` user id → every private media row that is the user's: the rows they own, plus rows left by
  * an account an admin merged into them. Such a row still carries the merged account's id, so it is
  * taken only when that account no longer exists, one of the user's own nail photos, manis or
- * capture frames points at it, and no other user's row does.
+ * capture frames points at it, and no other user's row does. A row that a catalog swatch, a
+ * bottle-eval frame or another user's submission points at is never taken: it and its blob stay.
  */
 export const SELECT_USER_MEDIA_SQL = `
   SELECT ia.image_id::text AS "imageId", ia.storage_url AS "storageUrl", ia.thumb_url AS "thumbUrl",
@@ -111,12 +125,23 @@ export const SELECT_USER_MEDIA_SQL = `
         )
       )
     )
+    AND NOT EXISTS (
+      SELECT 1 FROM swatch sw WHERE sw.image_id_original = ia.image_id OR sw.image_id_normalized = ia.image_id
+    )
+    AND NOT EXISTS (SELECT 1 FROM bottle_eval_frame f WHERE f.image_id = ia.image_id)
+    AND NOT EXISTS (
+      SELECT 1 FROM submission_media sm
+      JOIN user_submission us ON us.submission_id = sm.submission_id
+      WHERE sm.image_id = ia.image_id AND us.user_id <> $1
+    )
   ORDER BY ia.image_id`;
 
 /**
  * `$1` user id → the user's private shades that nothing else uses, locked. A shade is only ever
  * deleted when it is still `user_submitted` (an approved shade is catalog data and stays), this
- * user created it, no other user holds or has worn it, and no catalog or admin row points at it.
+ * user created it, no other user holds or has worn it or accepted it in a Rapid Add session
+ * (`capture_session.accepted_entity_id`, which has no foreign key), and no catalog or admin row
+ * points at it.
  */
 export const SELECT_PRIVATE_SHADES_SQL = `
   SELECT s.shade_id::text AS "shadeId"
@@ -131,6 +156,10 @@ export const SELECT_PRIVATE_SHADES_SQL = `
     )
     AND NOT EXISTS (SELECT 1 FROM inventory_event ie WHERE ie.shade_id = s.shade_id AND ie.user_id <> $1)
     AND NOT EXISTS (SELECT 1 FROM user_shade_barcode b WHERE b.shade_id = s.shade_id AND b.user_id <> $1)
+    AND NOT EXISTS (
+      SELECT 1 FROM capture_session cs
+      WHERE cs.accepted_entity_type = 'shade' AND cs.accepted_entity_id = s.shade_id AND cs.user_id <> $1
+    )
     AND NOT EXISTS (SELECT 1 FROM shade other WHERE other.merged_into_shade_id = s.shade_id)
     AND NOT EXISTS (SELECT 1 FROM sku k WHERE k.shade_id = s.shade_id)
     AND NOT EXISTS (SELECT 1 FROM swatch sw WHERE sw.shade_id = s.shade_id)
@@ -201,14 +230,20 @@ export const DELETE_ACCOUNT_SQL = `
 /**
  * `$1` image ids whose blobs are gone, `$2` the owner ids they were selected under (the deleted
  * user and any account merged into them). Runs after the account is gone, so no owner may still
- * exist: a live user's photo row can never be deleted here.
+ * exist: a live user's photo row can never be deleted here. A row that a swatch, a submission or a
+ * bottle-eval frame points at is skipped, so one such reference cannot fail the whole statement.
  */
 export const DELETE_MEDIA_ROWS_SQL = `
   DELETE FROM image_asset ia
   WHERE ia.image_id = ANY($1::bigint[])
     AND ia.owner_type = 'user'
     AND ia.owner_id = ANY($2::bigint[])
-    AND NOT EXISTS (SELECT 1 FROM app_user u WHERE u.user_id = ia.owner_id)`;
+    AND NOT EXISTS (SELECT 1 FROM app_user u WHERE u.user_id = ia.owner_id)
+    AND NOT EXISTS (
+      SELECT 1 FROM swatch sw WHERE sw.image_id_original = ia.image_id OR sw.image_id_normalized = ia.image_id
+    )
+    AND NOT EXISTS (SELECT 1 FROM submission_media sm WHERE sm.image_id = ia.image_id)
+    AND NOT EXISTS (SELECT 1 FROM bottle_eval_frame f WHERE f.image_id = ia.image_id)`;
 
 /** `$1` owner ids → the ones that still have an account. Their folders are never touched. */
 export const SELECT_LIVE_OWNERS_SQL = `
@@ -232,7 +267,18 @@ function emptyCounts(): AccountDeletionCounts {
  * Phase 1: delete everything `userId` owns in the database. Call inside `transaction()`; any
  * thrown error must roll the transaction back.
  */
-export async function deleteAccountRows(client: Queryable, userId: number): Promise<AccountRowsOutcome> {
+export async function deleteAccountRows(
+  client: Queryable,
+  userId: number,
+  options: {
+    /**
+     * Runs once every row but the account's own is deleted, right before the account row goes.
+     * If it throws, the transaction rolls back. The route uses it to store the deletion marker
+     * (`deletedAccountMarkerName`), so no deletion can commit without one.
+     */
+    beforeAccountDelete?: () => Promise<void>;
+  } = {}
+): Promise<AccountRowsOutcome> {
   const locked = await client.query<{ role: string }>(LOCK_ACCOUNT_SQL, [userId]);
   const account = locked.rows[0];
   if (!account) return { status: "not_found" };
@@ -270,6 +316,7 @@ export async function deleteAccountRows(client: Queryable, userId: number): Prom
       [...new Set(blobless.map((row) => row.ownerId))],
     ]);
   }
+  await options.beforeAccountDelete?.();
   await client.query(DELETE_ACCOUNT_SQL, [userId]);
 
   return {
@@ -291,28 +338,39 @@ export interface UserMediaDeleteDeps {
 }
 
 export interface UserMediaDeleteResult {
-  /** Photos whose blob is gone (deleted now, or already missing). */
+  /** Photos whose blobs are gone (deleted now, or already missing). */
   assetsDeleted: number;
-  /** Photos whose blob delete failed; their `image_asset` row is kept for the orphan-media sweep. */
+  /** Photos with a blob that could not be deleted; their `image_asset` row is kept for the orphan-media sweep. */
   assetsFailed: number;
-  /** Blobs under the user's folder with no `image_asset` row that were deleted. */
+  /** Blobs with no `image_asset` row that were deleted from the folders. */
   strayBlobsDeleted: number;
-  /** Blobs still under the user's folder after this run. */
+  /** Distinct blobs known to be still in storage after this run (each counted once). */
   blobsRemaining: number;
-  /** True when the folder could not be listed, so `blobsRemaining` only counts the failed photos. */
+  /** True when a folder could not be read, so `blobsRemaining` may miss blobs that have no row. */
   listFailed: boolean;
 }
 
 /**
  * Phase 2: delete the user's private media. Never throws. `media` is what `deleteAccountRows`
  * returned; `userId` no longer has an `app_user` row, but its `{userId}/` folder and the
- * `image_asset.owner_id` values still name it (ids are never reused). The folders cleaned are the
- * user's own and those of the accounts merged into them that `media` names.
+ * `image_asset.owner_id` values still name it (ids are never reused). The folders looked at are
+ * the user's own and those of the accounts merged into them that `media` names.
+ *
+ * In a folder, only a blob that no `image_asset` row names is deleted directly. A blob with a row
+ * is deleted only through that row (the rows in `media`), so a photo whose row is deliberately
+ * kept, such as a merged account's photo that another user's data points at, keeps its blob.
+ *
+ * What is left behind is retried by the daily orphan-media sweep: a blob with a row by the row
+ * sweep, a blob with no row in the user's own folder by its marker pass
+ * (`sweepDeletedAccountFolders`), for as long as the account's deletion marker exists.
+ * `markerUrl` is that marker: it is removed here once the user's own folder was read and holds no
+ * rowless blob, and kept otherwise.
  */
 export async function deleteUserMedia(
   deps: UserMediaDeleteDeps,
   userId: number,
-  media: readonly UserMediaAsset[]
+  media: readonly UserMediaAsset[],
+  markerUrl: string | null = null
 ): Promise<UserMediaDeleteResult> {
   const result: UserMediaDeleteResult = {
     assetsDeleted: 0,
@@ -321,6 +379,12 @@ export async function deleteUserMedia(
     blobsRemaining: 0,
     listFailed: false,
   };
+  // Every blob known to be still in storage, by URL, so one that fails twice counts once.
+  const pending = new Set<string>();
+  const blobUrls = (asset: UserMediaAsset): string[] =>
+    [asset.storageUrl, asset.thumbUrl].filter(
+      (url): url is string => typeof url === "string" && isSweepableUserMediaUrl(url, asset.ownerId)
+    );
 
   // Folders this run may touch: the deleted user's, and those of merged accounts `media` names,
   // once it is confirmed that no such account exists any more (checked again here, not trusted).
@@ -339,22 +403,25 @@ export async function deleteUserMedia(
 
   const gone: string[] = [];
   for (const asset of media) {
+    // Re-checked here so this function can never delete outside the folder of the row's owner.
+    if (!isSweepableUserMediaUrl(asset.storageUrl, asset.ownerId)) continue;
     if (!ownerIds.includes(asset.ownerId)) {
       result.assetsFailed += 1;
+      for (const url of blobUrls(asset)) pending.add(url);
       continue;
     }
-    try {
-      // Re-checked here so this function can never delete outside the folder of the row's owner.
-      if (!isSweepableUserMediaUrl(asset.storageUrl, asset.ownerId)) continue;
-      await deps.deleteBlob(asset.storageUrl);
-      if (asset.thumbUrl && isSweepableUserMediaUrl(asset.thumbUrl, asset.ownerId)) {
-        await deps.deleteBlob(asset.thumbUrl);
+    let failed = false;
+    for (const url of blobUrls(asset)) {
+      try {
+        await deps.deleteBlob(url);
+      } catch (error) {
+        failed = true;
+        pending.add(url);
+        deps.warn?.(`[account-deletion] Blob delete failed for image ${asset.imageId} (left to the orphan-media sweep)`, error);
       }
-      gone.push(asset.imageId);
-    } catch (error) {
-      result.assetsFailed += 1;
-      deps.warn?.(`[account-deletion] Blob delete failed for image ${asset.imageId} (left to the orphan-media sweep)`, error);
     }
+    if (failed) result.assetsFailed += 1;
+    else gone.push(asset.imageId);
   }
   result.assetsDeleted = gone.length;
 
@@ -367,31 +434,20 @@ export async function deleteUserMedia(
     }
   }
 
-  // Whatever is still in each folder: a blob written without a row, or one that failed above.
-  let listedAll = true;
+  // Whatever in each folder has no row: a blob an upload wrote before its row insert failed.
   for (const ownerId of ownerIds) {
-    let listed: Array<{ name: string; url: string }> | null = null;
-    try {
-      listed = await deps.listBlobs(`${ownerId}/`);
-    } catch (error) {
-      result.listFailed = true;
-      deps.warn?.("[account-deletion] Could not list a media folder", error);
-    }
-    if (listed === null) {
-      listedAll = false;
-      continue;
-    }
-    for (const blob of listed) {
-      try {
-        if (!isSweepableUserMediaUrl(blob.url, ownerId)) continue;
-        if (await deps.deleteBlob(blob.url)) result.strayBlobsDeleted += 1;
-      } catch (error) {
-        result.blobsRemaining += 1;
-        deps.warn?.("[account-deletion] Blob delete failed in a media folder", error);
-      }
+    const folder = await deleteRowlessBlobsInFolder(
+      { query: deps.query, deleteBlob: deps.deleteBlob, listBlobs: deps.listBlobs, warn: deps.warn },
+      ownerId
+    );
+    if (!folder.checked) result.listFailed = true;
+    result.strayBlobsDeleted += folder.deleted;
+    for (const url of folder.failedUrls) pending.add(url);
+    if (ownerId === userId && markerUrl && folder.checked && folder.failedUrls.length === 0) {
+      await clearDeletedAccountMarker({ deleteBlob: deps.deleteBlob, warn: deps.warn }, markerUrl);
     }
   }
-  // Without a full listing the only blobs known to remain are the photos that failed above.
-  if (!listedAll) result.blobsRemaining = result.assetsFailed;
+
+  result.blobsRemaining = pending.size;
   return result;
 }

@@ -851,6 +851,20 @@ function decodeXmlText(value: string): string {
   });
 }
 
+/**
+ * A storage error without the response body that the helpers in this file append to their
+ * messages. Storage echoes the request in the body of some errors (the string to sign of a 403
+ * holds the blob path), and for private media that path starts with a user id. Use it before a
+ * storage error from a private-media call goes to logs or telemetry.
+ */
+export function withoutStorageResponseBody(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const bodyStart = message.search(/[<{\uFEFF]/);
+  const safe = new Error((bodyStart >= 0 ? message.slice(0, bodyStart) : message).trim() || "Storage request failed");
+  if (error instanceof Error) safe.name = error.name;
+  return safe;
+}
+
 /** Blob names and `NextMarker` of one List Blobs response page. */
 export function parseBlobListPage(xml: string): { names: string[]; nextMarker: string | null } {
   const names = [...xml.matchAll(/<Blob>[\s\S]*?<Name>([\s\S]*?)<\/Name>/g)].map((match) => decodeXmlText(match[1]));
@@ -895,9 +909,11 @@ export async function listUserMediaBlobs(prefix: string): Promise<Array<{ name: 
       return blobs;
     }
     if (!response.ok) {
-      const details = await response.text().catch(() => "");
-      // The folder names a user id, so it stays out of the message (it can reach telemetry).
-      throw new Error(`Blob list failed for a '${container}' folder: ${response.status} ${details}`.trim());
+      await response.arrayBuffer().catch(() => undefined);
+      // The folder names a user id, and Storage echoes the request (prefix included) in the body of
+      // some errors, so neither goes into the message: it can reach telemetry.
+      const code = response.headers.get("x-ms-error-code") ?? "";
+      throw new Error(`Blob list failed for a '${container}' folder: ${response.status} ${code}`.trim());
     }
     const page = parseBlobListPage(await response.text());
     for (const name of page.names) {

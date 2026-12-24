@@ -56,6 +56,7 @@ for (const [id, exports] of Object.entries(mockModules)) {
 const blobStorage = require("../dist/lib/blob-storage");
 const sweep = require("../dist/lib/orphan-media-sweep");
 const realDeleteBlob = blobStorage.deleteBlobFromStorageUrl;
+const realListBlobs = blobStorage.listUserMediaBlobs;
 require("../dist/functions/orphan-media-sweep");
 
 // ---------------------------------------------------------------------------
@@ -184,6 +185,7 @@ afterEach(() => {
     else process.env[key] = value;
   }
   blobStorage.deleteBlobFromStorageUrl = realDeleteBlob;
+  blobStorage.listUserMediaBlobs = realListBlobs;
   queryMock = async () => ({ rows: [] });
   transactionMock = async (cb) => cb({ query: (...args) => queryMock(...args) });
 });
@@ -461,10 +463,26 @@ describe("orphan-media-sweep timer", () => {
       blobDeletes.push({ url, allowedContainers: options.allowedContainers });
       return url !== mediaUrl("1/6/b.jpg");
     };
+    const listedPrefixes = [];
+    blobStorage.listUserMediaBlobs = async (prefix) => {
+      listedPrefixes.push(prefix);
+      return [];
+    };
 
     await registeredTimers["orphan-media-sweep"].handler({}, context());
 
     assert.deepEqual(blobDeletes.map((d) => d.allowedContainers), [["nail-photos"], ["nail-photos"]]);
+    assert.deepEqual(listedPrefixes, ["deleted-accounts/"], "only the marker folder is listed when there are no markers");
+    assert.deepEqual(telemetry.events.find((e) => e.name === "orphan_media_sweep.deleted_accounts").properties, {
+      markers: 0,
+      accountExists: 0,
+      foldersChecked: 0,
+      blobsDeleted: 0,
+      blobsFailed: 0,
+      blobsKeptWithRow: 0,
+      markersCleared: 0,
+      truncated: false,
+    });
     const completed = telemetry.events.find((e) => e.name === "orphan_media_sweep.completed");
     assert.ok(completed, "completed event emitted");
     assert.equal(completed.properties.scanned, 2);
@@ -506,5 +524,344 @@ describe("orphan-media-sweep timer", () => {
     await registeredTimers["orphan-media-sweep"].handler({}, context());
     assert.equal(queried, false);
     assert.deepEqual(telemetry.events.map((e) => e.name), ["orphan_media_sweep.failed"]);
+  });
+
+  it("then cleans the folder of a marked account that no longer exists, in the user-media container only", async () => {
+    process.env.AZURE_STORAGE_CONNECTION =
+      "DefaultEndpointsProtocol=https;AccountName=swatchwatchacct;AccountKey=dGVzdA==;EndpointSuffix=core.windows.net";
+    const rowSweep = createFakeDb({});
+    const folders = createFolderDb({ users: [1], assets: [] });
+    queryMock = (text, values) => (folders.handles(text) ? folders.query(text, values) : rowSweep.query(text, values));
+    transactionMock = rowSweep.transaction;
+    const blobDeletes = [];
+    blobStorage.deleteBlobFromStorageUrl = async (url, options) => {
+      blobDeletes.push({ url, allowedContainers: options.allowedContainers });
+      return true;
+    };
+    blobStorage.listUserMediaBlobs = async (prefix) => {
+      if (prefix === "deleted-accounts/") return [{ name: "deleted-accounts/4", url: mediaUrl("deleted-accounts/4") }];
+      if (prefix === "4/") return [{ name: "4/nail/no-row.jpg", url: mediaUrl("4/nail/no-row.jpg") }];
+      return assert.fail(`listed ${prefix}`);
+    };
+
+    await registeredTimers["orphan-media-sweep"].handler({}, context());
+
+    assert.deepEqual(blobDeletes, [
+      { url: mediaUrl("4/nail/no-row.jpg"), allowedContainers: ["nail-photos"] },
+      { url: mediaUrl("deleted-accounts/4"), allowedContainers: ["nail-photos"] },
+    ]);
+    const event = telemetry.events.find((e) => e.name === "orphan_media_sweep.deleted_accounts");
+    assert.equal(event.properties.blobsDeleted, 1);
+    assert.equal(event.properties.markersCleared, 1);
+    assert.equal(JSON.stringify(event.properties).includes("nail"), false, "counts only: no folder or blob names");
+  });
+
+  it("reports a failed deleted-account pass on its own, after the row sweep's result, without the storage response body", async () => {
+    process.env.AZURE_STORAGE_CONNECTION =
+      "DefaultEndpointsProtocol=https;AccountName=swatchwatchacct;AccountKey=dGVzdA==;EndpointSuffix=core.windows.net";
+    const db = createFakeDb({});
+    queryMock = db.query;
+    transactionMock = db.transaction;
+    blobStorage.listUserMediaBlobs = async () => {
+      throw new Error("Blob list failed: 403 <?xml version=\"1.0\"?><Error><AuthenticationErrorDetail>prefix:7/</AuthenticationErrorDetail></Error>");
+    };
+
+    await registeredTimers["orphan-media-sweep"].handler({}, context());
+
+    assert.deepEqual(telemetry.events.map((e) => e.name), [
+      "orphan_media_sweep.completed",
+      "orphan_media_sweep.deleted_accounts_failed",
+    ]);
+    assert.equal(telemetry.exceptions.length, 1);
+    assert.equal(telemetry.exceptions[0].error.message, "Blob list failed: 403");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Blobs without a row (#539)
+// ---------------------------------------------------------------------------
+
+/** app_user ids and image_asset rows as `{ storageUrl, thumbUrl }`. */
+function createFolderDb({ users = [], assets = [], failRows = false }) {
+  const statements = [];
+  const known = [sweep.SELECT_FOLDER_ASSET_URLS_SQL, sweep.SELECT_EXISTING_USER_IDS_SQL];
+  return {
+    statements,
+    handles: (text) => known.includes(text),
+    query: async (text, values = []) => {
+      statements.push({ text, values });
+      if (text === sweep.SELECT_EXISTING_USER_IDS_SQL) {
+        return { rows: values[0].filter((id) => users.includes(Number(id))).map((id) => ({ userId: String(id) })) };
+      }
+      if (text === sweep.SELECT_FOLDER_ASSET_URLS_SQL) {
+        if (failRows) throw new Error("db down");
+        assert.match(values[0], /^%\/nail-photos\/\d+\/%$/);
+        const needle = values[0].slice(1, -1);
+        const inFolder = (url) => typeof url === "string" && url.includes(needle);
+        return { rows: assets.filter((a) => inFolder(a.storageUrl) || inFolder(a.thumbUrl)).map((a) => ({ thumbUrl: null, ...a })) };
+      }
+      throw new Error(`unexpected SQL: ${text}`);
+    },
+  };
+}
+
+function folderDeps(db, blobNames, options = {}) {
+  const deleted = [];
+  const listed = [];
+  return {
+    deleted,
+    listed,
+    deps: {
+      query: db.query,
+      deleteBlob: async (url) => {
+        if (options.failDelete?.includes(url)) throw new Error("storage down");
+        deleted.push(url);
+        return true;
+      },
+      listBlobs: async (prefix) => {
+        listed.push(prefix);
+        if (options.failList) throw new Error("list failed");
+        if (options.noStorage) return null;
+        return blobNames.filter((name) => name.startsWith(prefix)).map((name) => ({ name, url: options.urlOf?.(name) ?? mediaUrl(name) }));
+      },
+      warn: () => {},
+    },
+  };
+}
+
+describe("deleteRowlessBlobsInFolder", () => {
+  it("deletes the blobs no image_asset row names and keeps the rest", async () => {
+    const db = createFolderDb({
+      assets: [
+        { storageUrl: mediaUrl("4/nail/kept.jpg") },
+        { storageUrl: mediaUrl("4/capture/c/main.jpg"), thumbUrl: mediaUrl("4/capture/c/thumb.jpg") },
+        { storageUrl: mediaUrl("40/nail/other-folder.jpg") },
+      ],
+    });
+    const { deps, deleted, listed } = folderDeps(db, [
+      "4/nail/kept.jpg",
+      "4/capture/c/main.jpg",
+      "4/capture/c/thumb.jpg",
+      "4/nail/no-row.jpg",
+      "4/bottle-eval/2/no-row.jpg",
+      "40/nail/other-folder.jpg",
+    ]);
+
+    const result = await sweep.deleteRowlessBlobsInFolder(deps, 4);
+
+    assert.deepEqual(listed, ["4/"]);
+    assert.deepEqual(deleted.sort(), [mediaUrl("4/bottle-eval/2/no-row.jpg"), mediaUrl("4/nail/no-row.jpg")]);
+    assert.deepEqual(result, { checked: true, deleted: 2, keptWithRow: 3, failedUrls: [] });
+    assert.deepEqual(db.statements.map((s) => s.values), [["%/nail-photos/4/%"]]);
+  });
+
+  it("matches a row to its blob by name, whatever form the stored URL takes", async () => {
+    // Azurite path-style URL in the row, and a percent-encoded name in the listing.
+    const db = createFolderDb({ assets: [{ storageUrl: "http://127.0.0.1:10000/devstoreaccount1/nail-photos/4/nail/a b.jpg" }] });
+    const { deps, deleted } = folderDeps(db, ["4/nail/a b.jpg"], { urlOf: (name) => mediaUrl(encodeURI(name)) });
+    const result = await sweep.deleteRowlessBlobsInFolder(deps, 4);
+    assert.deepEqual(deleted, []);
+    assert.equal(result.keptWithRow, 1);
+  });
+
+  it("deletes nothing when the folder cannot be listed, the rows cannot be read or there is no storage", async () => {
+    const blobs = ["4/nail/no-row.jpg"];
+    for (const [db, options] of [
+      [createFolderDb({}), { failList: true }],
+      [createFolderDb({ failRows: true }), {}],
+      [createFolderDb({}), { noStorage: true }],
+    ]) {
+      const { deps, deleted } = folderDeps(db, blobs, options);
+      assert.deepEqual(await sweep.deleteRowlessBlobsInFolder(deps, 4), { checked: false, deleted: 0, keptWithRow: 0, failedUrls: [] });
+      assert.deepEqual(deleted, []);
+    }
+  });
+
+  it("reports a failed delete by URL and carries on", async () => {
+    const db = createFolderDb({});
+    const { deps, deleted } = folderDeps(db, ["4/a.jpg", "4/b.jpg"], { failDelete: [mediaUrl("4/a.jpg")] });
+    const result = await sweep.deleteRowlessBlobsInFolder(deps, 4);
+    assert.deepEqual(deleted, [mediaUrl("4/b.jpg")]);
+    assert.deepEqual(result, { checked: true, deleted: 1, keptWithRow: 0, failedUrls: [mediaUrl("4/a.jpg")] });
+  });
+
+  it("never deletes outside the folder it was given, and refuses an id that is not a user id", async () => {
+    const db = createFolderDb({});
+    const { deps, deleted } = folderDeps(db, [], {});
+    deps.listBlobs = async () => [
+      { name: "5/nail/x.jpg", url: mediaUrl("5/nail/x.jpg") },
+      { name: "4/x.jpg", url: catalogUrl("4/x.jpg") },
+      { name: "4/ok.jpg", url: mediaUrl("4/ok.jpg") },
+    ];
+    await sweep.deleteRowlessBlobsInFolder(deps, 4);
+    assert.deepEqual(deleted, [mediaUrl("4/ok.jpg")]);
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2]) {
+      assert.equal((await sweep.deleteRowlessBlobsInFolder(deps, bad)).checked, false, String(bad));
+    }
+    assert.deepEqual(deleted, [mediaUrl("4/ok.jpg")]);
+  });
+});
+
+const marker = (id) => `deleted-accounts/${id}`;
+
+describe("deletion markers", () => {
+  it("names and parses one marker per account, and nothing else", () => {
+    assert.equal(sweep.deletedAccountMarkerName(42), "deleted-accounts/42");
+    assert.equal(sweep.parseDeletedAccountMarkerName("deleted-accounts/42"), 42);
+    for (const name of [
+      "deleted-accounts/",
+      "deleted-accounts/0",
+      "deleted-accounts/04",
+      "deleted-accounts/4x",
+      "deleted-accounts/-4",
+      "deleted-accounts/4/5",
+      "deleted-accounts/1e3",
+      "deleted-accounts/٤",
+      "deleted-accounts/12345678901234567",
+      "deleted-accounts-other/4",
+      "4/deleted-accounts/4",
+      "4",
+    ]) {
+      assert.equal(sweep.parseDeletedAccountMarkerName(name), null, name);
+    }
+  });
+
+  it("clearDeletedAccountMarker deletes only a marker blob and never throws", async () => {
+    const deleted = [];
+    const deps = { deleteBlob: async (url) => deleted.push(url), warn: () => {} };
+    assert.equal(await sweep.clearDeletedAccountMarker(deps, mediaUrl(marker(4))), true);
+    assert.equal(await sweep.clearDeletedAccountMarker(deps, mediaUrl("4/nail/a.jpg")), false);
+    assert.equal(await sweep.clearDeletedAccountMarker(deps, `${ACCOUNT}/swatches/deleted-accounts/4`), false);
+    assert.equal(await sweep.clearDeletedAccountMarker(deps, "not a url"), false);
+    assert.deepEqual(deleted, [mediaUrl(marker(4))]);
+
+    const failing = {
+      deleteBlob: async () => {
+        throw new Error("storage down");
+      },
+    };
+    assert.equal(await sweep.clearDeletedAccountMarker(failing, mediaUrl(marker(4))), false);
+  });
+});
+
+describe("sweepDeletedAccountFolders", () => {
+  it("cleans only marked folders whose account is gone, and only blobs with no row there", async () => {
+    const db = createFolderDb({
+      users: [1, 2],
+      // 4 was deleted; one of its photos is kept because another user's data points at its row.
+      assets: [{ storageUrl: mediaUrl("1/nail/live.jpg") }, { storageUrl: mediaUrl("4/nail/kept.jpg") }],
+    });
+    const { deps, deleted, listed } = folderDeps(db, [
+      marker(4),
+      "1/nail/live.jpg",
+      "1/nail/live-user-upload-in-progress.jpg",
+      "4/nail/kept.jpg",
+      "4/nail/no-row.jpg",
+      "4/capture/c/no-row.jpg",
+      // 7 has no account and no marker (merged away, or this is not the database that owns the storage).
+      "7/nail/no-row.jpg",
+    ]);
+
+    const result = await sweep.sweepDeletedAccountFolders(deps);
+
+    assert.deepEqual(listed, ["deleted-accounts/", "4/"], "a folder without a marker is never even listed");
+    assert.deepEqual(
+      deleted,
+      [mediaUrl("4/nail/no-row.jpg"), mediaUrl("4/capture/c/no-row.jpg"), mediaUrl(marker(4))],
+      "the marker goes last"
+    );
+    assert.deepEqual(result, {
+      markers: 1,
+      accountExists: 0,
+      foldersChecked: 1,
+      blobsDeleted: 2,
+      blobsFailed: 0,
+      blobsKeptWithRow: 1,
+      markersCleared: 1,
+      truncated: false,
+    });
+  });
+
+  it("does nothing at all when there are no markers: a database with no row for a folder's id proves nothing", async () => {
+    // An empty or foreign database next to a storage account full of live users' photos.
+    const db = createFolderDb({ users: [] });
+    const { deps, deleted, listed } = folderDeps(db, ["1/nail/a.jpg", "2/nail/b.jpg", "300/capture/c.jpg"]);
+    const result = await sweep.sweepDeletedAccountFolders(deps);
+    assert.deepEqual(listed, ["deleted-accounts/"]);
+    assert.deepEqual(deleted, []);
+    assert.deepEqual(db.statements, [], "no query either");
+    assert.equal(result.markers, 0);
+  });
+
+  it("leaves a marker whose account exists, and that account's folder, alone", async () => {
+    // The deletion rolled back after the marker was stored.
+    const db = createFolderDb({ users: [4] });
+    const { deps, deleted, listed } = folderDeps(db, [marker(4), "4/nail/no-row-yet.jpg"]);
+    const result = await sweep.sweepDeletedAccountFolders(deps);
+    assert.deepEqual(listed, ["deleted-accounts/"]);
+    assert.deepEqual(deleted, []);
+    assert.equal(result.accountExists, 1);
+    assert.equal(result.foldersChecked, 0);
+  });
+
+  it("ignores blobs in the marker folder that are not a marker", async () => {
+    const db = createFolderDb({ users: [] });
+    const { deps, deleted, listed } = folderDeps(db, ["deleted-accounts/abc", "deleted-accounts/04", "deleted-accounts/4/5", "4/nail/a.jpg"]);
+    const result = await sweep.sweepDeletedAccountFolders(deps);
+    assert.deepEqual(listed, ["deleted-accounts/"]);
+    assert.deepEqual(deleted, []);
+    assert.equal(result.markers, 0);
+  });
+
+  it("keeps the marker while a rowless blob could not be deleted or the folder could not be read", async () => {
+    const db = createFolderDb({ users: [] });
+    const failing = folderDeps(db, [marker(4), "4/a.jpg", "4/b.jpg"], { failDelete: [mediaUrl("4/a.jpg")] });
+    const first = await sweep.sweepDeletedAccountFolders(failing.deps);
+    assert.deepEqual(failing.deleted, [mediaUrl("4/b.jpg")]);
+    assert.equal(first.blobsFailed, 1);
+    assert.equal(first.markersCleared, 0);
+
+    const unreadable = folderDeps(createFolderDb({ users: [], failRows: true }), [marker(4), "4/a.jpg"]);
+    const second = await sweep.sweepDeletedAccountFolders(unreadable.deps);
+    assert.deepEqual(unreadable.deleted, []);
+    assert.equal(second.foldersChecked, 0);
+    assert.equal(second.markersCleared, 0);
+  });
+
+  it("clears the marker of a folder that is already empty, so it takes no place in the next run", async () => {
+    const db = createFolderDb({ users: [] });
+    const { deps, deleted } = folderDeps(db, [marker(4)]);
+    const result = await sweep.sweepDeletedAccountFolders(deps);
+    assert.deepEqual(deleted, [mediaUrl(marker(4))]);
+    assert.equal(result.markersCleared, 1);
+  });
+
+  it("cleans at most DELETED_ACCOUNT_SWEEP_MAX_FOLDERS folders a run and says so", async () => {
+    const count = sweep.DELETED_ACCOUNT_SWEEP_MAX_FOLDERS + 3;
+    const names = Array.from({ length: count }, (_, i) => [marker(i + 1), `${i + 1}/a.jpg`]).flat();
+    const db = createFolderDb({ users: [] });
+    const { deps, deleted, listed } = folderDeps(db, names);
+    const result = await sweep.sweepDeletedAccountFolders(deps);
+    assert.equal(listed.length, 1 + sweep.DELETED_ACCOUNT_SWEEP_MAX_FOLDERS);
+    assert.equal(deleted.length, 2 * sweep.DELETED_ACCOUNT_SWEEP_MAX_FOLDERS, "each folder's blob and its marker");
+    assert.equal(result.markers, count);
+    assert.equal(result.truncated, true);
+  });
+
+  it("does nothing without a storage account, and throws without deleting when markers or accounts cannot be read", async () => {
+    const db = createFolderDb({ users: [] });
+    const none = folderDeps(db, [marker(4), "4/a.jpg"], { noStorage: true });
+    assert.equal((await sweep.sweepDeletedAccountFolders(none.deps)).markers, 0);
+
+    const first = folderDeps(db, [marker(4), "4/a.jpg"], { failList: true });
+    await assert.rejects(() => sweep.sweepDeletedAccountFolders(first.deps), /list failed/);
+
+    const second = folderDeps(db, [marker(4), "4/a.jpg"]);
+    second.deps.query = async (text, values) => {
+      if (text === sweep.SELECT_EXISTING_USER_IDS_SQL) throw new Error("db down");
+      return db.query(text, values);
+    };
+    await assert.rejects(() => sweep.sweepDeletedAccountFolders(second.deps), /db down/);
+    assert.deepEqual([...none.deleted, ...first.deleted, ...second.deleted], []);
   });
 });

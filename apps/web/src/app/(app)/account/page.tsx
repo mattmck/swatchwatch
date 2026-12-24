@@ -110,7 +110,7 @@ function AccountView({
           setConfirming(false);
           setDeleted(true);
           // Nothing of the deleted account stays in this browser (a look waiting to upload would
-          // otherwise land in the new, empty account on the next sign-in).
+          // otherwise land in the new, empty account the next time the app is used).
           clearLocalAccountData(safeLocalStorage());
           onSignOut();
         }}

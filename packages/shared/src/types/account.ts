@@ -5,28 +5,34 @@
 /** The value `DeleteAccountRequest.confirm` must carry, exactly. The web page asks the user to type it. */
 export const ACCOUNT_DELETE_CONFIRMATION = "DELETE";
 
-/** One plain sentence, shown by the API response and the UI: the sign-in identity is not deleted. */
+/**
+ * Shown by the API response and the UI: the sign-in identity is not deleted. "Using SwatchWatch
+ * again", not "signing in again": a browser tab, the installed app or the phone app that is still
+ * signed in gets the new account on its next request, without a sign-in.
+ */
 export const ACCOUNT_DELETE_IDENTITY_NOTE =
-  "Your sign-in itself is not deleted, so signing in again starts a new, empty account.";
+  "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account.";
 
 /** Body of `DELETE /api/account`. A missing or different `confirm` is a 400 and deletes nothing. */
 export interface DeleteAccountRequest {
   confirm: typeof ACCOUNT_DELETE_CONFIRMATION;
 }
 
-/** `code` values of the 4xx bodies `DELETE /api/account` answers with. */
+/** `code` values of the error bodies `DELETE /api/account` answers with. */
 export type DeleteAccountErrorCode =
   /** 400: `confirm` is missing or is not `ACCOUNT_DELETE_CONFIRMATION`. */
   | "confirmation_required"
   /** 403: admin accounts are not deleted through this route. */
   | "admin_account"
-  /** 409: the account still owns admin bottle-eval samples. */
-  | "owns_admin_data";
+  /** 409: the account still owns admin bottle-eval samples, or frames in another admin's sample. */
+  | "owns_admin_data"
+  /** 500: the database transaction was rolled back, so nothing was deleted. */
+  | "delete_failed";
 
 /**
  * 200 body of `DELETE /api/account`. The database rows are gone when this is returned.
- * `mediaPending` counts private photos whose blob could not be deleted during the request; the
- * daily orphan-media sweep retries those, so it is normally 0.
+ * `mediaPending` counts the private photo blobs known to be still in storage after the request
+ * (each once); the daily orphan-media sweep retries those, so it is normally 0.
  */
 export interface DeleteAccountResponse {
   deleted: true;

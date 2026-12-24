@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { gettingStartedStorageKey, stickyHintsStorageKey } from "swatchwatch-shared";
 import {
+  ACCOUNT_DELETE_UNCONFIRMED_MESSAGE,
+  ACCOUNT_NOT_DELETED_MESSAGE,
   accountDeleteErrorMessage,
   clearLocalAccountData,
   isAccountDataKey,
@@ -51,12 +53,28 @@ describe("accountDeleteErrorMessage", () => {
     assert.equal(accountDeleteErrorMessage(refused), refused.message);
   });
 
-  it("says nothing was removed for server and network failures", () => {
-    const generic = "We couldn't delete your account. Nothing was removed. Please try again.";
-    assert.equal(accountDeleteErrorMessage(new ApiError(500, "Failed to delete account")), generic);
-    assert.equal(accountDeleteErrorMessage(new TypeError("Failed to fetch")), generic);
-    assert.equal(accountDeleteErrorMessage(new ApiError(409, "  ")), generic);
-    assert.equal(accountDeleteErrorMessage(null), generic);
+  it("says nothing was removed only when the API reports its own rollback", () => {
+    const rolledBack = new ApiError(500, "Failed to delete account", {
+      error: "Failed to delete account",
+      requestId: "abc",
+      code: "delete_failed",
+    });
+    assert.equal(accountDeleteErrorMessage(rolledBack), ACCOUNT_NOT_DELETED_MESSAGE);
+    assert.match(ACCOUNT_NOT_DELETED_MESSAGE, /Nothing was removed/);
+  });
+
+  it("does not claim a result it cannot know", () => {
+    assert.doesNotMatch(ACCOUNT_DELETE_UNCONFIRMED_MESSAGE, /nothing was removed/i);
+    // The connection dropped: the delete may have gone through.
+    assert.equal(accountDeleteErrorMessage(new TypeError("Failed to fetch")), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
+    // A 5xx that is not the API's JSON (`handleResponse` falls back to "Unknown error").
+    assert.equal(
+      accountDeleteErrorMessage(new ApiError(502, "Unknown error", { error: "Unknown error" })),
+      ACCOUNT_DELETE_UNCONFIRMED_MESSAGE
+    );
+    assert.equal(accountDeleteErrorMessage(new ApiError(500, "Failed to delete account")), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
+    assert.equal(accountDeleteErrorMessage(new ApiError(409, "  ")), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
+    assert.equal(accountDeleteErrorMessage(null), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
   });
 });
 
