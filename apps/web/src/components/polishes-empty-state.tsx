@@ -2,7 +2,8 @@
 
 import { Archive, Droplets, Heart, SearchX } from "lucide-react";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
-import { EmptyState } from "@/components/empty-state";
+import { AddPolishMenu } from "@/components/add-polish-menu";
+import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { GETTING_STARTED_STEPS, type PolishesEmptyStateKind } from "@/lib/onboarding";
 
@@ -84,8 +85,7 @@ export function PolishesEmptyState({
         <EmptyState
           title="No polishes yet"
           description="The catalog is empty right now. Add the first polish yourself."
-          actionLabel="+ Add Polish"
-          actionHref="/polishes/new"
+          action={<AddPolishMenu align="center" triggerClassName={EMPTY_STATE_PRIMARY_CLASS} />}
         />
       );
   }

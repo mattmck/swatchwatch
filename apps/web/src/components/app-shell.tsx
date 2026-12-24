@@ -156,19 +156,24 @@ function NavIcon({ id, className }: { id: AppNavId; className?: string }) {
 }
 
 /**
- * One icon link in the phone header. A pinned link is filled, so it reads as the main action; on
- * its own page it gets a ring, since the fill cannot show "you are here".
+ * One icon link in the phone header. A pinned link is filled and a full 44 px tap target, so it
+ * reads as the main action; on its own page it gets a ring, since the fill cannot show "you are
+ * here".
  */
 function PhoneNavLink({ item, active, pinned = false }: { item: AppNavItem; active: boolean; pinned?: boolean }) {
   return (
     <Button
       variant={pinned ? "default" : active ? "secondary" : "ghost"}
       size="sm"
-      className={cn("shrink-0", pinned && active && "ring-2 ring-ring ring-offset-2 ring-offset-background")}
+      className={cn(
+        "shrink-0",
+        pinned && "h-11 w-11 px-0",
+        pinned && active && "ring-2 ring-ring ring-offset-2 ring-offset-background"
+      )}
       asChild
     >
       <Link href={item.href} aria-label={item.label} aria-current={active ? "page" : undefined}>
-        <NavIcon id={item.id} className="size-4" />
+        <NavIcon id={item.id} className={pinned ? "size-5" : "size-4"} />
         <span className="sr-only">{item.label}</span>
       </Link>
     </Button>

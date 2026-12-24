@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { FileSpreadsheet, PencilLine, ScanBarcode } from "lucide-react";
@@ -23,7 +24,8 @@ const ADD_POLISH_OPTION_ICONS: Record<AddPolishOptionId, LucideIcon> = {
 /**
  * "+ Add Polish" as a choice of three (scan a bottle, import a spreadsheet, add manually) instead
  * of a link straight to the manual form. Used by the dashboard and `/polishes` headers; the
- * options and their order live in `lib/add-polish-options.ts`.
+ * options and their order live in `lib/add-polish-options.ts`. `disabled` (offline) also closes
+ * an open menu, so its links cannot be used after the button is.
  */
 export function AddPolishMenu({
   disabled = false,
@@ -36,14 +38,19 @@ export function AddPolishMenu({
   /** Which edge of the button the menu lines up with. */
   align?: "start" | "center" | "end";
 }) {
+  const [open, setOpen] = useState(false);
+  // Going offline with the menu open: close it now, and keep it closed when `disabled` clears.
+  if (disabled && open) setOpen(false);
+
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open && !disabled} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button disabled={disabled} className={triggerClassName}>
           + Add Polish
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-72 max-w-[calc(100vw-2rem)]">
+      {/* collisionPadding keeps a margin from the screen edge when the button wraps to the left on a phone. */}
+      <DropdownMenuContent align={align} collisionPadding={16} className="w-72 max-w-[calc(100vw-2rem)]">
         <DropdownMenuLabel>Add a polish</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {ADD_POLISH_OPTIONS.map((option) => {

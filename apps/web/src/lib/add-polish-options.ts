@@ -19,7 +19,7 @@ export const ADD_POLISH_OPTIONS: readonly AddPolishOption[] = [
     id: "scan",
     href: RAPID_ADD_HREF,
     title: "Scan a bottle",
-    description: "Take a photo of the bottle and we find the shade.",
+    description: "Take photos of the bottle and we find the shade.",
   },
   {
     id: "import",

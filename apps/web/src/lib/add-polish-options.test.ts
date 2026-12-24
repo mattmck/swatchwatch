@@ -15,6 +15,13 @@ describe("ADD_POLISH_OPTIONS", () => {
     );
   });
 
+  it("describes scanning as photos of the bottle, with no barcode promise", () => {
+    assert.match(PRIMARY_ADD_POLISH_OPTION.description, /photos of the bottle/);
+    for (const option of ADD_POLISH_OPTIONS) {
+      assert.doesNotMatch(`${option.title} ${option.description}`, /barcode/i, option.id);
+    }
+  });
+
   it("leads with scanning", () => {
     assert.equal(PRIMARY_ADD_POLISH_OPTION.id, "scan");
     assert.equal(PRIMARY_ADD_POLISH_OPTION.href, "/rapid-add");

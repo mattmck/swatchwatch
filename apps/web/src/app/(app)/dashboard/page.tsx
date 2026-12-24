@@ -22,7 +22,6 @@ import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { AddPolishMenu } from "@/components/add-polish-menu";
-import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { PickForMeCard } from "@/components/pick-for-me";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
@@ -293,38 +292,27 @@ export default function DashboardPage() {
             <CardDescription>Last 5 polishes added</CardDescription>
           </CardHeader>
           <CardContent>
-            {recentPolishes.length === 0 ? (
-              <EmptyState
-                title="No polishes yet"
-                description="Start your collection with your first shade and track it here."
-                action={<AddPolishMenu align="center" triggerClassName={EMPTY_STATE_PRIMARY_CLASS} />}
-                className="min-h-[240px] py-4"
-              />
-            ) : (
-              <>
-                <div className="space-y-3">
-                  {recentPolishes.map((polish) => (
-                    <Link
-                      key={polish.id}
-                      href={detailHref(polish.id)}
-                      className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-muted"
-                    >
-                      <ColorDot hex={resolveDisplayHex(polish)} size="md" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{polish.name}</p>
-                        <p className="text-sm text-muted-foreground">{polish.brand}</p>
-                      </div>
-                      <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="shrink-0 justify-end" />
-                    </Link>
-                  ))}
-                </div>
-                <div className="mt-4 text-center">
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href="/polishes">View All →</Link>
-                  </Button>
-                </div>
-              </>
-            )}
+            <div className="space-y-3">
+              {recentPolishes.map((polish) => (
+                <Link
+                  key={polish.id}
+                  href={detailHref(polish.id)}
+                  className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-muted"
+                >
+                  <ColorDot hex={resolveDisplayHex(polish)} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{polish.name}</p>
+                    <p className="text-sm text-muted-foreground">{polish.brand}</p>
+                  </div>
+                  <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="shrink-0 justify-end" />
+                </Link>
+              ))}
+            </div>
+            <div className="mt-4 text-center">
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/polishes">View All →</Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
