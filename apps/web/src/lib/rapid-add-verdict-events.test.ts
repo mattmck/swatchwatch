@@ -152,8 +152,9 @@ describe("createVerdictFunnel", () => {
     // Add another bottle → finalize → the "counted another bottle" verdict.
     funnel.shown(countedAnother, { barcodeEngine: "native", frames: 1 });
     funnel.outcome(countedAnother, "skipped");
-    assert.deepEqual(outcomes(), ["checked:shown", "owned:shown", "checked:added"]);
-    assert.equal(events[2].properties.relationship, "owned");
+    // The result card is not a second verdict: one shown, one outcome.
+    assert.deepEqual(outcomes(), ["checked:shown", "checked:added"]);
+    assert.equal(events[1].properties.relationship, "owned");
   });
 });
 

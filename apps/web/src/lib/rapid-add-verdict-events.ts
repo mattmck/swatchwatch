@@ -77,8 +77,9 @@ export function isSavingVerdict(busy: RapidAddBusy | null): boolean {
 
 export interface VerdictFunnel {
   /**
-   * A verdict is shown as the answer to a scan. Result cards that follow an action on the same
-   * verdict ("Added to your collection" after Add) are not reported here.
+   * A verdict is shown as the answer to a scan. The result card that follows an action on a
+   * verdict ("Added to your collection" after Add) is not a new verdict: when it comes from
+   * finalize it is passed here and reported as the `added` outcome of the card that was tapped.
    */
   shown(verdict: CaptureVerdict, context?: VerdictEventContext): void;
   /**
@@ -99,16 +100,22 @@ export function createVerdictFunnel(
   };
   return {
     shown(verdict, context = {}) {
-      send(verdict, "shown", context);
       if (!savedByFinalize(verdict)) {
+        send(verdict, "shown", context);
         waiting = { verdict, context };
         return;
       }
-      // Add on a card that goes through finalize (a barcode SKU, the legacy path): the add is the
-      // outcome of the card the user tapped. With no card before it, finalize added it directly.
-      const acted = waiting ?? { verdict, context };
-      waiting = null;
-      send(acted.verdict, "added", acted.context);
+      if (waiting) {
+        // Add on a card that goes through finalize (a barcode SKU, the legacy path): this is that
+        // card's result, so the add is its outcome and no second verdict is counted.
+        const acted = waiting;
+        waiting = null;
+        send(acted.verdict, "added", acted.context);
+        return;
+      }
+      // Finalize answered the scan and saved the match in one step.
+      send(verdict, "shown", context);
+      send(verdict, "added", context);
     },
     outcome(verdict, outcome) {
       if (!verdict || waiting?.verdict !== verdict) return;

@@ -756,7 +756,7 @@ export default function RapidAddPage() {
     const verdict = await resolveCaptureVerdict(status, snapshot, { displayHint });
     dispatch({ type: "verdict_resolved", verdict });
     if (verdict) {
-      // Finalize saved a match, so this also reports `added` (for the card whose Add ran it, if any).
+      // Finalize saved a match: reported as `added`, for the card whose Add ran it when there is one.
       verdictFunnel.shown(verdict, {
         barcodeEngine: sessionRef.current.barcode?.engine ?? null,
         frames: framesRef.current.length,
@@ -781,6 +781,8 @@ export default function RapidAddPage() {
   }
 
   async function handleFinalize() {
+    const scan = scanRef.current;
+    const verdict = session.verdict;
     dispatch({ type: "busy", busy: "finalizing" });
     try {
       const captureId = await ensureSession(session.barcode);
@@ -791,6 +793,8 @@ export default function RapidAddPage() {
         await resolveVerdict(captureId);
       }
     } catch (error) {
+      // Add on a card, the user moved on meanwhile, and it failed: nothing was saved.
+      if (scanRef.current !== scan) verdictFunnel.outcome(verdict, "skipped");
       dispatch({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
     }
   }
@@ -856,7 +860,11 @@ export default function RapidAddPage() {
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: verdictAfterBottleAdd(verdict, updated.inventoryItemId) });
     } catch (error) {
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        // The user had moved on while the add was on its way, and it failed: nothing was saved.
+        verdictFunnel.outcome(verdict, "skipped");
+        return;
+      }
       failAction("add", error, () => void handleBottleAdd(verdict));
     }
   }
@@ -871,7 +879,10 @@ export default function RapidAddPage() {
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: verdictAfterCreate(created, verdict.card, edits, status) });
     } catch (error) {
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        verdictFunnel.outcome(verdict, "skipped");
+        return;
+      }
       failAction(status === "owned" ? "create_owned" : "create_wishlist", error, () =>
         void handleCreate(verdict, edits, status),
       );
@@ -981,7 +992,10 @@ export default function RapidAddPage() {
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
     } catch (error) {
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        verdictFunnel.outcome(verdict, "skipped");
+        return;
+      }
       failAction("wishlist", error, () => void handleAddToWishlist(verdict));
     }
   }
