@@ -24,6 +24,7 @@ describe("ADD_POLISH_OPTIONS", () => {
     for (const option of ADD_POLISH_OPTIONS) {
       assert.ok(option.description.length > 0, option.id);
       assert.ok(option.description.endsWith("."), option.id);
+      assert.equal(option.description.split(".").length - 1, 1, option.id);
       assert.equal(option.description.includes("!"), false, option.id);
     }
   });
