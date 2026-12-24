@@ -16,7 +16,7 @@ const features = [
     icon: Camera,
     title: "Rapid Add by photo",
     description:
-      "Photograph a bottle's label. SwatchWatch reads the brand and shade name, looks it up in the catalog, and tells you if you already own it before you add it.",
+      "Photograph a bottle's label. SwatchWatch reads the brand and shade name, looks it up in the catalog, and tells you if you already own it.",
   },
   {
     icon: LayoutGrid,
