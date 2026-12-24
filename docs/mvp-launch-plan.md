@@ -215,7 +215,8 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 |---|---|---|---|---|
 | T1 | Upgrade Next.js past 16.4.3 (P1) | `next build` no longer stops on the "known security vulnerability" notice (today it fails about one push in two and passes on retry) | — | agent |
 | T2 | Stop every PR conflicting in `docs/agents/completed-work.md` (P2) | Two PRs that each add a line merge without a hand-made merge commit (for example `merge=union` in `.gitattributes`, if GitHub honours it, or one file per entry) | — | agent |
-| T3 | Terraform 1.7 or newer on every machine that pushes (P1) | The pre-push `terraform validate` passes on the audit laptop (it has 1.5.7; `infrastructure/main.tf` requires 1.7.0), and `CONTRIBUTING.md` says how (`tfenv`) | — | **owner** |
+| T3 | Terraform 1.7 or newer on every machine that pushes (P1) | The pre-push `terraform validate` passes on the audit laptop (**done 2026-12-24:** it has 1.17.3 and validates with the locked providers; `infrastructure/main.tf` requires 1.7.0), and `CONTRIBUTING.md` says how. `terraform init -upgrade` would move the lock file from azurerm 4.61.0 to 4.81.0 and random 3.8.1 to 3.9.1; that change is not made, it is its own PR if wanted | — | **owner** |
+| T4 | Dev deploy's migration step survives a slow database connection (P1) | `Run database migrations` in `deploy.yml` retries a connection time-out (or waits for the runner's firewall rule to take effect) instead of failing the deploy. On 2026-12-23 and 24 it failed with `connect ETIMEDOUT` to the dev Postgres on 4 deploys (#575, #591, #596, #576); each passed when re-run, and the two docs-only ones were simply followed by the next deploy | — | agent |
 
 ### Order
 
@@ -237,15 +238,15 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 - Apple Developer account and App Store Connect (C1), and the TestFlight submission (C4).
 - Talk to Angela (L3), send the invites (L2), run the weekly review (L4).
 - Added 2026-12-24:
-  - Terraform 1.7 or newer on the audit laptop (T3), and whether Azure Functions Core Tools may be
-    installed there from the `azure/functions` Homebrew tap (D14).
+  - Whether Azure Functions Core Tools may be installed on the audit laptop from the
+    `azure/functions` Homebrew tap (D14). (Terraform there is 1.17.3 since 2026-12-24, T3.)
   - Privacy and terms (PR #579): the 18 decisions listed at the top of that PR, chiefly who "we"
     is, governing law and liability wording, cookie notice, and the retention periods to promise
     (prod keeps database backups up to 1 year and logs 90 days, not 35 and 30).
-  - Account deletion (PR #576): the same sign-in starts a new empty account afterwards (accepted
+  - Account deletion (PR #576, merged to `dev`): the same sign-in starts a new empty account afterwards (accepted
     for the beta, or add a tombstone); keep or scrub `admin_audit_event` rows; suspended users
     and admins cannot delete themselves.
-  - Invited-only sign-up (PR #580): follow the runbook in `docs/agents/auth-telemetry-backups.md`;
+  - Invited-only sign-up (PR #580, merged to `dev`; the tenant change is still to do): follow the runbook in `docs/agents/auth-telemetry-backups.md`;
     look at the existing tenant users first (dev 4, prod 2); invited people sign in with email
     and password, not Google or Facebook.
   - GitHub variables: `NEXT_PUBLIC_CONTACT_EMAIL` and, if 300 frames per hour is wrong,
@@ -277,9 +278,9 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | B5 create-card name | Merged to `dev` (#572). Not yet run against the live label reader |
 | B11 capture frame cap | Merged to `dev` (#575), migration applied; 300 frames per user per hour, admins exempt |
 | A1 duplicate shades | Merged to `dev` (#577) and deployed. Both repair jobs ran on dev as dry runs on 2026-12-24: 16 code-named shades would be renamed, and 124 of 278 same-name groups would merge (103 into brand-store shades, 0 inventory rows moved; 22 merges have a color distance above 0.06, 73 could not be checked for product line). **No `--write` until the owner has read the dry-run report** |
-| B10 account deletion | PR #576: review fixes done locally, not pushed (T3) |
-| B12 invited-only sign-up | PR #580: web notice and tenant runbook; review fixes pushed; cannot merge `dev` in until T3 |
-| B9 privacy and terms | PR #579: waits for the owner's approval of the text and for #576 |
+| B10 account deletion | Merged to `dev` (#576) on 2026-12-24 with every review thread answered: `DELETE /api/account` and the `/account` page, row-driven only. The account menu's Delete account entry is on. Checked on dev at 375 px: `/account` loads, the menu shows Delete account and Sign out (44 px each), and the button is disabled for an admin with the reason shown. Not yet tried: deleting a real throwaway account on dev |
+| B12 invited-only sign-up | Merged to `dev` (#580) on 2026-12-24: the invited-beta notice for a refused sign-in and the tenant runbook. **Sign-up is still open in both tenants** until the owner runs the runbook (dev first) |
+| B9 privacy and terms | PR #579: level with `dev` (includes #576), turns on the account menu's Privacy and Terms entries. Waits only for the owner's approval of the text (the 18 decisions at the top of the PR) |
 | D1 photo set | Done. 161 bottles (83 in the dev catalog, 78 not) staged twice, at 480 px and 1600 px, under `~/Pictures/swatchwatch-bottle-eval/2026-11` and `2026-11-1600`, and imported into dev |
 | D2 re-baseline | Measured (8.2). Wrong = 0 is met on the current reader in two fresh runs after D10 (8.2, second table). Still open only for the replay fixtures (D14) |
 | D10 front/bottom disagreement | Merged to `dev` (#583). Sample 285 is no longer matched; one known cost: a misread front label can turn a correct match into a question |
@@ -288,7 +289,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | D3 reader switch | Not done; recommendation in 8.2 |
 | B4 early verdict | Merged to `dev` (#590). The sequence ends once the brand is resolved, the front is photographed or skipped, and the name matched exactly; on the live run a matched bottle takes 2.1 photos instead of 3.0, with no wrong match. Not yet tried with a real camera |
 | B7 non-beta navigation, B14 hover copy | Merged to `dev` (#588), checked on dev at 375 px. One switch, `SHOW_NON_BETA_FEATURES` in `apps/web/src/lib/app-nav.ts`, brings Looks, Photo Match, Gap Map, Mani Log and the wear statistics back. The share-link flags (owner) are unchanged |
-| B6 account menu, B8 feedback link | Merged to `dev` (#593), checked on dev at 375 px: a 44 px account button opens a menu with the user's name and Sign out. Still to do: turn on the Privacy, Terms and Delete account entries when #579 and #576 merge (one constant each in `apps/web/src/lib/account-menu.ts`); Send feedback stays hidden until `NEXT_PUBLIC_CONTACT_EMAIL` reaches the build (#579 or #580) and the owner sets it |
+| B6 account menu, B8 feedback link | Merged to `dev` (#593), checked on dev at 375 px: a 44 px account button opens a menu with the user's name and Sign out. Delete account is on since #576; Privacy and Terms turn on with #579. Send feedback stays hidden until the owner sets `NEXT_PUBLIC_CONTACT_EMAIL` for the build |
 | B13 installed app | Merged to `dev` (#595). The manifest starts at `/dashboard/` (`id` and `scope` `/`), and the install hint also shows on the dashboard, sharing its 14-day "Not now" with `/rapid-add`. Not tried on a real iPhone; an icon added before this change probably keeps opening the landing page until it is re-added |
 
 ### 8.2 Reader comparison (D2)
