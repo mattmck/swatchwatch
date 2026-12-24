@@ -385,6 +385,7 @@ All web settings are build-time `NEXT_PUBLIC_*` variables, inlined into the stat
 | `NEXT_PUBLIC_SITE_URL` | Absolute site origin for `metadataBase` in `src/app/layout.tsx` (Open Graph / canonical URLs); default `https://swatchwatch.app` |
 | `NEXT_PUBLIC_APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables browser telemetry (`src/lib/telemetry.ts`). Unset = no-op (local dev default). Set at build time by `deploy.yml` from the Terraform output `application_insights_connection_string` |
 | `NEXT_PUBLIC_APPINSIGHTS_SAMPLING` | Browser telemetry sampling percentage, `(0, 100]`; default `100` |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on `/privacy` and `/terms` (`src/lib/legal.ts`). Optional: unset, blank or not a single plain email address → the pages say "reply to your beta invitation or ask the person who invited you" instead of showing an address. `deploy.yml` reads the GitHub environment variable of the same name |
 | `NEXT_PUBLIC_AUTH_DEV_BYPASS` | Dev-only bypass toggle. When `true`, the UI sends `Authorization: Bearer dev:1` on authenticated API calls. Set to `false` for production or to test B2C auth locally |
 | `NEXT_PUBLIC_AUTH_DEV_ADMIN_USER_ID` | Optional dev bypass user id used for admin-only API calls (the `/admin` console; defaults to `2`). Ignored when `NEXT_PUBLIC_AUTH_DEV_BYPASS=false` |
 | `NEXT_PUBLIC_B2C_TENANT` | Entra tenant short name (e.g., `myorgdev`). Empty or missing → auth skipped, unconfigured fallback mode. When set with `NEXT_PUBLIC_B2C_CLIENT_ID` → MSAL initialized |

@@ -80,6 +80,7 @@ Every flag below is read through `isFeatureEnabled()` in `src/lib/feature-flags.
 - `NEXT_PUBLIC_B2C_TENANT`, `NEXT_PUBLIC_B2C_TENANT_ID` (required for External ID tenants), `NEXT_PUBLIC_B2C_CLIENT_ID`, `NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY` (`B2C_1…` = legacy B2C, else sent as `p=`), `NEXT_PUBLIC_B2C_API_SCOPE` (default `api://<client-id>/access_as_user`). Tenant + client id empty → unconfigured-auth mode.
 - `NEXT_PUBLIC_APPLICATIONINSIGHTS_CONNECTION_STRING` — enables browser telemetry (`apps/web/src/lib/telemetry.ts`); unset = off (local default). The deploy workflow reads it from the Terraform output `application_insights_connection_string`; a missing output leaves telemetry off without failing the deploy.
 - `NEXT_PUBLIC_APPINSIGHTS_SAMPLING` — browser sampling percentage, `(0, 100]` (default `100`); deploy reads the GitHub environment variable of the same name.
+- `NEXT_PUBLIC_CONTACT_EMAIL` — contact address shown on `/privacy` and `/terms` (`apps/web/src/lib/legal.ts`). Optional: unset, blank or not one plain email address → the pages use a sentence with no address ("reply to your beta invitation…"). Deploy reads the GitHub environment variable of the same name (set it in `dev` and `prod` once the owner has chosen the address).
 
 ## Mobile (`apps/mobile/.env.local`; `EXPO_PUBLIC_*` are inlined at bundle time, never secrets; see `apps/mobile/README.md`)
 
