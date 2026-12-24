@@ -28,6 +28,7 @@ import { CollectionStatsSection } from "@/components/stats/collection-stats-sect
 import type { LucideIcon } from "lucide-react";
 import { Building2, Droplets, FlaskConical, Heart, Sparkles, Star } from "lucide-react";
 import { detailHref } from "@/lib/detail-href";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 
 type StatCard = {
   key: string;
@@ -42,6 +43,8 @@ type StatCard = {
   href?: string;
   /** Accessible name for the link (defaults to the label). */
   linkLabel?: string;
+  /** `false`: a wear stat outside the beta, shown only while `SHOW_NON_BETA_FEATURES` is on. */
+  beta?: false;
 };
 
 export default function DashboardPage() {
@@ -183,6 +186,7 @@ export default function DashboardPage() {
     },
     {
       key: "untried",
+      beta: false,
       label: "Untried",
       value: summary.untriedPercent === null ? "—" : String(summary.untriedPercent),
       suffix: summary.untriedPercent === null ? undefined : "%",
@@ -217,7 +221,7 @@ export default function DashboardPage() {
       {/* Stats row */}
       {!hasNothing && (
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
-        {statCards.map((card) => {
+        {statCards.filter((card) => SHOW_NON_BETA_FEATURES || card.beta !== false).map((card) => {
           const tile = (
           <Card
             key={card.key}
@@ -354,8 +358,8 @@ export default function DashboardPage() {
         </>
       )}
 
-      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. */}
-      <CollectionStatsSection />
+      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. Hidden for the beta. */}
+      {SHOW_NON_BETA_FEATURES && <CollectionStatsSection />}
     </div>
   );
 }
