@@ -89,6 +89,20 @@ export default function MarketingLayout({
         <div className="flex flex-col items-center gap-2">
           <SwatchWatchWordmark iconSize={20} className="justify-center" />
           <p>Your smart nail polish collection manager</p>
+          <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+            <Link
+              href="/privacy"
+              className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Privacy
+            </Link>
+            <Link
+              href="/terms"
+              className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Terms
+            </Link>
+          </nav>
         </div>
       </footer>
     </div>

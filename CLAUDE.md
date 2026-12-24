@@ -103,7 +103,7 @@ npm run build:shared
 - **Web app** uses `@/*` path alias pointing to `apps/web/src/*`. Styling uses Tailwind v4 via `@tailwindcss/postcss`.
 - **UI components:** shadcn/ui primitives in `apps/web/src/components/ui/`. Custom components in `apps/web/src/components/`. Add new shadcn components with `cd apps/web && npx shadcn@latest add <name>`.
 - **Color utilities:** use OKLAB for any color matching/sorting logic. Pure color rules shared by web and mobile (harmonies, gaps, dupes, Looks) live in `packages/shared/src/color/` and `packages/shared/src/looks/`; the web files are re-export shims. Full rules: `docs/agents/color.md`.
-- **Mock data:** All pages now use the live API. The old `mock-data.ts` is no longer used. Dev DB is seeded with realistic data via migration 003.
+- **Mock data:** all pages use the live API (`mock-data.ts` is unused). Dev DB is seeded via migration 003.
 - **Infrastructure as Code:** All Azure resources defined in `infrastructure/main.tf`. Resource naming follows `${base_name}-${environment}-{resource}-${random_suffix}` convention.
 
 ## Web App Routes
@@ -113,6 +113,7 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 | Route | File |
 |-------|------|
 | `/` | `src/app/(marketing)/page.tsx` |
+| `/privacy`, `/terms` | `src/app/(marketing)/<route>/page.tsx` |
 | `/dashboard` | `src/app/(app)/dashboard/page.tsx` |
 | `/admin` | `src/app/(admin)/admin/page.tsx` (tabs via `?tab=`) |
 | `/admin/reference-data`, `/admin/jobs` | legacy redirects to `/admin?tab=…` |
@@ -131,7 +132,7 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 
 ## Known State & TODOs
 
-This project is in early development. The web UI is now fully API-driven. Backend handlers have placeholder/stub implementations marked with `TODO` comments:
+Early development. The web UI is fully API-driven. Backend stubs are marked with `TODO` comments:
 - Voice processing in `voice.ts` stubs Speech-to-text and OpenAI parsing (returns empty transcription + zero-confidence parsed details)
 
 Everything already shipped is listed in `docs/agents/completed-work.md`.

@@ -21,10 +21,10 @@ interface AccountRoute {
   available: boolean;
 }
 
-/** Set `available: true` once PR #579 (privacy and terms pages) is on this branch; until then it 404s. */
-export const PRIVACY_ROUTE: AccountRoute = { href: "/privacy", available: false };
-/** Set `available: true` once PR #579 (privacy and terms pages) is on this branch; until then it 404s. */
-export const TERMS_ROUTE: AccountRoute = { href: "/terms", available: false };
+/** The public privacy policy (#539). */
+export const PRIVACY_ROUTE: AccountRoute = { href: "/privacy", available: true };
+/** The public terms of use (#539). */
+export const TERMS_ROUTE: AccountRoute = { href: "/terms", available: true };
 /** The account page, where a user deletes their account (#539). */
 export const DELETE_ACCOUNT_ROUTE: AccountRoute = { href: "/account", available: true };
 

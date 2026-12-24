@@ -30,33 +30,39 @@ describe("account menu items", () => {
     }
   });
 
-  it("leaves out the pages that do not exist yet", () => {
+  it("lists every page, now that each one exists", () => {
     assert.deepEqual([PRIVACY_ROUTE, TERMS_ROUTE, DELETE_ACCOUNT_ROUTE], [
-      { href: "/privacy", available: false },
-      { href: "/terms", available: false },
+      { href: "/privacy", available: true },
+      { href: "/terms", available: true },
       { href: "/account", available: true },
     ]);
     assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: true, canSignOut: true }))), [
       "feedback",
+      "privacy",
+      "terms",
       "delete-account",
       "sign-out",
     ]);
   });
 
-  it("shows a page in its place once it is marked available", () => {
+  it("leaves out a page that is marked unavailable", () => {
     const items = allAccountMenuItems({ canSendFeedback: true, canSignOut: true }).map((item) =>
-      item.id === "terms" ? { ...item, available: true } : item
+      item.id === "terms" ? { ...item, available: false } : item
     );
-    assert.deepEqual(ids(availableItems(items)), ["feedback", "terms", "delete-account", "sign-out"]);
+    assert.deepEqual(ids(availableItems(items)), ["feedback", "privacy", "delete-account", "sign-out"]);
   });
 
   it("leaves out feedback with no contact address, and sign out with no session to end", () => {
     assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: false, canSignOut: true }))), [
+      "privacy",
+      "terms",
       "delete-account",
       "sign-out",
     ]);
     assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: true, canSignOut: false }))), [
       "feedback",
+      "privacy",
+      "terms",
       "delete-account",
     ]);
   });
