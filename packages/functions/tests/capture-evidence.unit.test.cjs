@@ -322,7 +322,7 @@ describe("collectCaptureEvidence: OCR lines as name evidence (#584)", () => {
       labelFrame({ ai: { ocrLines: [line("no surface")] } }),
     ]);
     assert.deepEqual(evidence.ocrReads, [
-      { surface: "bottom", lines: ["PARTY", "FOWL"], offBottle: false },
+      { surface: "bottom", lines: ["PARTY", "FOWL", ""], offBottle: false },
       { surface: "box", lines: ["Party Fowl"], offBottle: false },
     ]);
   });
@@ -332,11 +332,11 @@ describe("collectCaptureEvidence: OCR lines as name evidence (#584)", () => {
     assert.equal(evidence.ocrReads, undefined);
   });
 
-  it("drops lines outside the client's outline; without an outline or a box nothing is dropped", () => {
+  it("blanks lines outside the client's outline (never joining their neighbours); without an outline or a box nothing is dropped", () => {
     const ocrLines = [line("Party Fowl", [0.4, 0.45, 0.6, 0.55]), line("morgana", [0.02, 0.02, 0.15, 0.08]), line("12M")];
     const guideRegion = { x: 0.3, y: 0.3, w: 0.4, h: 0.4 };
     const inside = collectCaptureEvidence({}, [frame("bottom", { ocrLines }, { guideRegion })]);
-    assert.deepEqual(inside.ocrReads[0].lines, ["Party Fowl", "12M"]);
+    assert.deepEqual(inside.ocrReads[0].lines, ["Party Fowl", "", "12M"]);
     const all = collectCaptureEvidence({}, [frame("bottom", { ocrLines })]);
     assert.deepEqual(all.ocrReads[0].lines, ["Party Fowl", "morgana", "12M"]);
   });

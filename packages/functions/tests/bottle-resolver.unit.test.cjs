@@ -1224,6 +1224,8 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.equal(resolver(alias.decision).matchBasis, "ocr_exact");
     const apart = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [ocr(["PARTY", "12M", "FOWL"])] });
     assert.equal(apart.decision.status, "needs_question", "lines that are not adjacent are not joined");
+    const blanked = await resolveIn(PARTY, { shadeName: "PARTY", ocrReads: [ocr(["PARTY", "", "FOWL"])] });
+    assert.equal(blanked.decision.status, "needs_question", "nor across a line outside the outline");
   });
 
   it("ocr: an exact sticker read keeps its own rule when the OCR agrees, a neighbour's name in view or not", async () => {
@@ -1248,6 +1250,8 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     const { decision } = await resolveIn(shades, { shadeName: "MOONFLOW", shadeNameListed: "Moonflower", ocrReads: [ocr(["MOONFLOWER"])] });
     assert.equal(decision.status, "matched");
     assert.equal(decision.entityId, 1);
+    const other = await resolveIn(shades, { shadeName: "MOON GLOX", shadeNameListed: "Moonflower", ocrReads: [ocr(["MOONFLOWER"])] });
+    assert.equal(other.decision.status, "needs_question", "a read close to the other shade only still asks");
   });
 
   it("ocr guard: two pool shades spelled (a neighbour's sticker in view) only ask, with both listed", async () => {

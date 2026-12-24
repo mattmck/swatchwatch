@@ -528,10 +528,11 @@ async function runFrameAiExtraction(
 /** The OCR lines worth storing: text, and the box rounded to three decimals. */
 function toStoredOcrLines(lines: readonly OcrLine[]): Array<Pick<OcrLine, "text" | "box">> {
   const round = (n: number) => Math.round(n * 1000) / 1000;
-  const kept = lines.filter((line) => line.text.trim().length > 0 && line.text.length <= MAX_CAPTURE_OCR_LINE_CHARS);
+  const kept = lines.filter((line) => line.text.trim().length > 0);
   if (kept.length > MAX_CAPTURE_OCR_LINES) return [];
   return kept.map(({ text, box }) => ({
-    text,
+    // Cut, never left out: its neighbours would become adjacent lines and could be joined into a name.
+    text: text.slice(0, MAX_CAPTURE_OCR_LINE_CHARS),
     ...(box ? { box: [round(box[0]), round(box[1]), round(box[2]), round(box[3])] as const } : {}),
   }));
 }

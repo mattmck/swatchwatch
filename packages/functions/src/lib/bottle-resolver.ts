@@ -835,8 +835,10 @@ export function planPoolNameLifts(
     // Nothing says a lone word is the whole name ("TANGO" of "TOUCAN TANGO"): the brand-less rule for one.
     if (!printed) return names.some(isDistinctiveBrandlessName) ? "match" : "unconfirmed";
     const near = printedRanked[0];
-    if (readIds.length === 0 && !evidence.shadeNameIncomplete && near && near.similarity >= T.editMinSimilarity && !near.shadeIds.includes(shadeIds[0])) {
-      return "other_shade";
+    if (!evidence.shadeNameIncomplete && near && near.similarity >= T.editMinSimilarity && !near.shadeIds.includes(shadeIds[0])) {
+      // With a verified pick of the spelled shade, a read that is close to that name too says nothing against it.
+      const own = printedRanked.find((row) => row.shadeIds.includes(shadeIds[0]))?.similarity ?? 0;
+      if (readIds.length === 0 || own < T.editMinSimilarity) return "other_shade";
     }
     const finishWords = [...label.finishWords];
     if (names.some((name) => readExtendsName(printed, name, finishWords))) return "other_name";

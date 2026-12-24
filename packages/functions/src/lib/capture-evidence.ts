@@ -29,7 +29,7 @@ export interface CaptureNameRead {
 /** The OCR text lines of one bottom or box photo (`quality.ai.ocrLines`), a second source of the shade name (#584). */
 export interface CaptureOcrRead {
   surface: BottleSurface;
-  /** In reading order, without lines outside the client's outline. */
+  /** In reading order; a line outside the client's outline is "", so its neighbours are not adjacent. */
   lines: string[];
   /** The sticker read of the same photo found its name off the held bottle, so the text may be another bottle's. */
   offBottle: boolean;
@@ -267,19 +267,18 @@ export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
  * The OCR lines a bottom or box frame offers as name evidence (`quality.ai.ocrLines`, written by
  * the server only), or null. `ocrRawText` is no substitute: its line breaks separate paragraphs,
  * so a name comes with the text printed under it. A line whose box lies outside the outline the
- * client sent is dropped, by the rule the sticker read's name follows (`nameLocation`).
+ * client sent is blanked, by the rule the sticker read's name follows (`nameLocation`).
  */
 export function ocrReadFromFrame(quality: Record<string, unknown>, surface: BottleSurface | null): CaptureOcrRead | null {
   if (surface !== "bottom" && surface !== "box") return null;
   const ai = toRecord(quality.ai);
   if (!Array.isArray(ai.ocrLines)) return null;
   const guideRegion = parseGuideRegion(quality.guideRegion);
-  const lines = ai.ocrLines
-    .map(toRecord)
-    .filter((line) => nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion }) !== "off_guide")
-    .map((line) => getStringField(line, "text"))
-    .filter((text): text is string => text !== undefined);
-  if (lines.length === 0) return null;
+  const lines = ai.ocrLines.map(toRecord).map((line) => {
+    const location = nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion });
+    return location === "off_guide" ? "" : (getStringField(line, "text") ?? "");
+  });
+  if (lines.every((text) => text === "")) return null;
   const location = toRecord(ai.sticker).nameLocation;
   return { surface, lines, offBottle: location === "off_bottle" || location === "off_guide" };
 }

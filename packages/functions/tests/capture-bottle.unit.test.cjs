@@ -821,7 +821,7 @@ describe("functions/capture — nextFrame after a frame", () => {
       assert.equal(stored.ai.ocrRawText, "PARTY FOWL");
       assert.deepEqual(
         stored.ai.ocrLines,
-        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "FOWL" }],
+        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "FOWL" }, { text: "x".repeat(200) }],
         surface
       );
     }
