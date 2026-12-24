@@ -1243,6 +1243,13 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.equal(resolver(decision).matchBasis, "ocr_exact");
   });
 
+  it("ocr: a verified pick and the OCR line outweigh a read nearer another shade (MOONFLOW, Moon Glow)", async () => {
+    const shades = [{ id: 1, name: "Moonflower", trigram: 0.6 }, { id: 2, name: "Moon Glow", trigram: 0.3 }];
+    const { decision } = await resolveIn(shades, { shadeName: "MOONFLOW", shadeNameListed: "Moonflower", ocrReads: [ocr(["MOONFLOWER"])] });
+    assert.equal(decision.status, "matched");
+    assert.equal(decision.entityId, 1);
+  });
+
   it("ocr guard: two pool shades spelled (a neighbour's sticker in view) only ask, with both listed", async () => {
     for (const reads of [[ocr(["Party Fowl", "13.2ml", "morgana"])], [ocr(["Party Fowl"]), ocr(["morgana"], { surface: "box" })]]) {
       const shades = PARTY.map((s) => ({ ...s, colorDistance: s.id === 1 ? 0.01 : 0.3 }));
@@ -1293,15 +1300,24 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
 
   it("ocr guard: a sticker read of a name the catalog lacks asks (Toucan Tango is not Tango, sample 278)", async () => {
     const tango = [{ id: 1, name: "Tango", trigram: 0.45, colorDistance: 0.01 }];
-    for (const shadeName of ["TOUCAN TANGO", "eventide"]) {
+    for (const shadeName of ["TOUCAN TANGO", "TOUCAN-TANGO", "TOUCANTANGO", "eventide"]) {
       const { decision } = await resolveIn(tango, { shadeName, glassHex: "#B4004E", ocrReads: [ocr(["TOUCAN", "TANGO", "13.2ml"])] });
       assert.equal(decision.status, "needs_question", shadeName);
       assert.equal(ocrAudit(decision).verdict, "other_name");
     }
+    const olderPick = await resolveIn(tango, { shadeName: "TOUCAN TANGO", shadeNameListed: "Tango", ocrReads: [ocr(["TOUCAN", "TANGO"])] });
+    assert.equal(olderPick.decision.status, "needs_question", "a pick kept from an older photo does not vouch for this read");
     const partial = await resolveIn(tango, { shadeName: "TOUCAN", shadeNameIncomplete: true, ocrReads: [ocr(["TANGO"])] });
     assert.equal(partial.decision.status, "needs_question", "a partial read of another name counts");
     const size = await resolveIn(tango, { shadeName: "Tango 13.2ml", ocrReads: [ocr(["TANGO", "13.2ml"])] });
     assert.equal(size.decision.status, "matched", "a size beside the name is no longer name");
+  });
+
+  it("ocr guard: comparing a very long client-sent name stays fast", () => {
+    const { readExtendsName } = require("../dist/lib/ocr-name");
+    const started = Date.now();
+    assert.equal(readExtendsName("ab ".repeat(20000), "Party Fowl", []), false);
+    assert.ok(Date.now() - started < 1000);
   });
 
   it("ocr guard: without a sticker read a lone word asks, a distinctive name matches", async () => {

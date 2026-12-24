@@ -827,6 +827,32 @@ describe("functions/capture — nextFrame after a frame", () => {
     }
   });
 
+  it("keeps no OCR lines when a photo has too many: a dropped one could name a second shade", async () => {
+    const lines = Array.from({ length: 201 }, (_, i) => ({ text: `line ${i}`, confidence: 0 }));
+    ocrImpl = async () => ({ rawText: "many", lines, barcodes: [], confidence: 0, provider: "test" });
+    useHintedSession([]);
+    await frame({ frameType: "label", quality: { surface: "box" } });
+    const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+    assert.deepEqual(stored.ai.ocrLines, []);
+  });
+
+  it("keeps the OCR lines of a remote-URL frame, which has no sticker read", async () => {
+    const refuse = blobStorageMock.checkStorageImageUrl;
+    blobStorageMock.checkStorageImageUrl = () => null; // an allowed storage URL
+    try {
+      ocrImpl = async () => ({ rawText: "PARTY FOWL", lines: [{ text: "PARTY FOWL", confidence: 0 }], barcodes: [], confidence: 0, provider: "test" });
+      parseLabelImpl = async () => ({ brand: null, shadeName: "PARTY", finish: null, collection: null, gtin: null, sizeMl: null, confidence: 0.5, rawFields: {} });
+      useHintedSession([]);
+      const res = await frame({ frameType: "label", imageBlobUrl: "https://swatchtest.blob.core.windows.net/c/a.jpg", quality: { surface: "bottom" } });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      assert.equal(stored.ai.sticker, undefined);
+      assert.deepEqual(stored.ai.ocrLines, [{ text: "PARTY FOWL" }]);
+    } finally {
+      blobStorageMock.checkStorageImageUrl = refuse;
+    }
+  });
+
   it("client evidence under quality.extracted is stored as request_quality, never as a pipeline read", async () => {
     useHintedSession([]);
     const res = await frame({ frameType: "other", quality: { surface: "front", extracted: { brand: "OPI" } } });

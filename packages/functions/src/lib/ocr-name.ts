@@ -62,17 +62,26 @@ export function findOcrSpelledShades(
 
 /**
  * True when the sticker read says more than the name the OCR spelled: "TOUCAN TANGO" printed on two
- * lines, for a shade the catalog lacks, spells another shade's "Tango" (bottle eval sample
- * 278). Extra words that are only label text ("Party Fowl 13.2ml") do not count.
+ * lines, for a shade the catalog lacks, spells another shade's "Tango" (bottle eval sample 278).
+ * Extra words that are only label text ("Party Fowl 13.2ml") do not count; a read with no word
+ * breaks ("TOUCANTANGO") counts when it is more than twice as long as the name.
  */
 export function readExtendsName(read: string, name: string, finishWords: Iterable<string>): boolean {
   const nameKey = normalizeMatchText(name);
-  const words = read.split(/\s+/).filter((word) => normalizeMatchText(word).length > 0);
+  if (nameKey.length === 0) return false;
+  const words = read
+    .split(/[\s\-\u2010-\u2015/|]+/)
+    .map((text) => ({ text, key: normalizeMatchText(text) }))
+    .filter((word) => word.key.length > 0);
   for (let start = 0; start < words.length; start += 1) {
-    for (let end = start + 1; end <= words.length; end += 1) {
-      if (end - start === words.length || normalizeMatchText(words.slice(start, end).join(" ")) !== nameKey) continue;
-      return !isLabelTextOnly([...words.slice(0, start), ...words.slice(end)].join(" "), finishWords);
+    let run = "";
+    for (let end = start; end < words.length && run.length < nameKey.length; end += 1) {
+      run += words[end].key;
+      if (run !== nameKey) continue;
+      const rest = [...words.slice(0, start), ...words.slice(end + 1)].map((word) => word.text);
+      return rest.length > 0 && !isLabelTextOnly(rest.join(" "), finishWords);
     }
   }
-  return false;
+  const readKey = words.map((word) => word.key).join("");
+  return readKey.includes(nameKey) && readKey.length > 2 * nameKey.length;
 }

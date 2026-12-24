@@ -112,8 +112,9 @@ const GUIDANCE_CONFIG = {
 
 // Maximum chars stored in quality_json.ai.ocrRawText to keep jsonb rows bounded
 const MAX_CAPTURE_AI_RAW_TEXT_CHARS = 2000;
-// Most OCR lines, and characters of one line, kept in quality_json.ai.ocrLines for the same reason
-const MAX_CAPTURE_OCR_LINES = 60;
+// Most OCR lines, and characters of one line, kept in quality_json.ai.ocrLines for the same reason.
+// A photo with more lines keeps none: the dropped ones could name a second shade, which must ask.
+const MAX_CAPTURE_OCR_LINES = 200;
 const MAX_CAPTURE_OCR_LINE_CHARS = 200;
 
 interface CaptureSessionRow {
@@ -509,10 +510,12 @@ async function runFrameAiExtraction(
     return null;
   }
 
+  // Not the sticker context's surface: a remote-URL frame has OCR but no sticker read.
+  const surface = parseBottleSurface(quality?.surface);
   return {
     extracted,
     ocrRawText: ocrResult?.rawText,
-    ...(ocrResult && (sticker?.surface === "bottom" || sticker?.surface === "box")
+    ...(ocrResult && frameType === "label" && (surface === "bottom" || surface === "box") && isFeatureEnabled("bottleCapture")
       ? { ocrLines: toStoredOcrLines(ocrResult.lines) }
       : {}),
     ocrConfidence: ocrResult?.confidence,
@@ -525,13 +528,12 @@ async function runFrameAiExtraction(
 /** The OCR lines worth storing: text, and the box rounded to three decimals. */
 function toStoredOcrLines(lines: readonly OcrLine[]): Array<Pick<OcrLine, "text" | "box">> {
   const round = (n: number) => Math.round(n * 1000) / 1000;
-  return lines
-    .filter((line) => line.text.trim().length > 0 && line.text.length <= MAX_CAPTURE_OCR_LINE_CHARS)
-    .slice(0, MAX_CAPTURE_OCR_LINES)
-    .map(({ text, box }) => ({
-      text,
-      ...(box ? { box: [round(box[0]), round(box[1]), round(box[2]), round(box[3])] as const } : {}),
-    }));
+  const kept = lines.filter((line) => line.text.trim().length > 0 && line.text.length <= MAX_CAPTURE_OCR_LINE_CHARS);
+  if (kept.length > MAX_CAPTURE_OCR_LINES) return [];
+  return kept.map(({ text, box }) => ({
+    text,
+    ...(box ? { box: [round(box[0]), round(box[1]), round(box[2]), round(box[3])] as const } : {}),
+  }));
 }
 
 async function normalizeCaptureImageInput(

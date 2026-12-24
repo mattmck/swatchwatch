@@ -826,15 +826,16 @@ export function planPoolNameLifts(
         : [];
     if (readIds.length > 0) {
       if (!readIds.some((id) => shadeIds.includes(id))) return "other_shade";
-      // An exact read decides on its own; a verified pick scores only its confidence, which the OCR completes.
-      return exact || shadeIds.length > 1 || offBottle ? "agrees" : "match";
+      // An exact read decides on its own. A verified pick scores only its confidence, which the OCR
+      // completes; it can be an older photo's, so the current read must still not be another name.
+      if (exact || shadeIds.length > 1 || offBottle) return "agrees";
     }
     if (shadeIds.length > 1) return "several";
     if (offBottle) return "off_bottle";
     // Nothing says a lone word is the whole name ("TANGO" of "TOUCAN TANGO"): the brand-less rule for one.
     if (!printed) return names.some(isDistinctiveBrandlessName) ? "match" : "unconfirmed";
     const near = printedRanked[0];
-    if (!evidence.shadeNameIncomplete && near && near.similarity >= T.editMinSimilarity && !near.shadeIds.includes(shadeIds[0])) {
+    if (readIds.length === 0 && !evidence.shadeNameIncomplete && near && near.similarity >= T.editMinSimilarity && !near.shadeIds.includes(shadeIds[0])) {
       return "other_shade";
     }
     const finishWords = [...label.finishWords];
