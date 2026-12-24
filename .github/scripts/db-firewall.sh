@@ -31,7 +31,12 @@ set -euo pipefail
 MODE="${1:-}"
 PROBE_TIMEOUT_MS=5000
 PROBE_TRIES=3
-WAIT_SECONDS=180
+WAIT_SECONDS=300
+# The firewall rule is managed with the generic `az resource` commands and its
+# resource id. The `az postgres flexible-server firewall-rule` arguments were
+# renamed in Azure CLI 2.87 (--name became the rule, --server-name the server),
+# so a command written for one CLI version fails on the other.
+FIREWALL_API_VERSION=2024-08-01
 
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "DATABASE_URL not set; nothing to do."
@@ -69,6 +74,14 @@ server_name() {
   esac
 }
 
+# Resource id of the firewall rule named $DB_FIREWALL_RULE_NAME.
+rule_id() {
+  local server subscription
+  server="$(server_name)"
+  subscription="$(az account show --query id --output tsv)"
+  echo "/subscriptions/$subscription/resourceGroups/$DB_RESOURCE_GROUP/providers/Microsoft.DBforPostgreSQL/flexibleServers/$server/firewallRules/$DB_FIREWALL_RULE_NAME"
+}
+
 runner_address() {
   local url address
   for url in https://api.ipify.org https://checkip.amazonaws.com https://ifconfig.me/ip; do
@@ -99,8 +112,8 @@ open_firewall() {
 
   : "${DB_FIREWALL_RULE_NAME:?DB_FIREWALL_RULE_NAME is required to add a firewall rule}"
   : "${DB_RESOURCE_GROUP:?DB_RESOURCE_GROUP is required to add a firewall rule}"
-  local server address
-  server="$(server_name)"
+  local id address
+  id="$(rule_id)"
   address="$(runner_address)"
 
   # Recorded first: if the create below is interrupted, the close step still runs.
@@ -108,23 +121,22 @@ open_firewall() {
     echo "rule=$DB_FIREWALL_RULE_NAME" >> "$GITHUB_OUTPUT"
   fi
 
-  echo "Adding firewall rule $DB_FIREWALL_RULE_NAME on $server for $address."
-  az postgres flexible-server firewall-rule create \
-    --resource-group "$DB_RESOURCE_GROUP" \
-    --name "$server" \
-    --rule-name "$DB_FIREWALL_RULE_NAME" \
-    --start-ip-address "$address" \
-    --end-ip-address "$address" \
+  echo "Adding firewall rule $DB_FIREWALL_RULE_NAME on $DB_HOST for $address."
+  az resource create \
+    --id "$id" \
+    --api-version "$FIREWALL_API_VERSION" \
+    --properties "{\"startIpAddress\":\"$address\",\"endIpAddress\":\"$address\"}" \
     --output none
 
-  local waited=0
+  # A new rule can take a few minutes to take effect. SECONDS is bash's own
+  # clock, so the limit is real elapsed time however fast a probe fails.
+  local deadline=$((SECONDS + WAIT_SECONDS))
   until probe; do
-    if [ "$waited" -ge "$WAIT_SECONDS" ]; then
+    if [ "$SECONDS" -ge "$deadline" ]; then
       echo "::error::The database still does not answer ${WAIT_SECONDS}s after firewall rule $DB_FIREWALL_RULE_NAME was added for $address."
       return 1
     fi
     sleep 5
-    waited=$((waited + 5 + PROBE_TIMEOUT_MS / 1000))
   done
   echo "Database answers on $DB_HOST:$DB_PORT through rule $DB_FIREWALL_RULE_NAME."
 }
@@ -132,33 +144,27 @@ open_firewall() {
 close_firewall() {
   : "${DB_FIREWALL_RULE_NAME:?DB_FIREWALL_RULE_NAME is required to delete a firewall rule}"
   : "${DB_RESOURCE_GROUP:?DB_RESOURCE_GROUP is required to delete a firewall rule}"
-  local server try
-  server="$(server_name)"
+  local id try shown
+  id="$(rule_id)"
 
   for try in 1 2 3; do
-    if az postgres flexible-server firewall-rule delete \
-      --resource-group "$DB_RESOURCE_GROUP" \
-      --name "$server" \
-      --rule-name "$DB_FIREWALL_RULE_NAME" \
-      --yes \
-      --output none; then
-      echo "Deleted firewall rule $DB_FIREWALL_RULE_NAME on $server."
+    # `open` can stop before the rule exists, and a delete of a rule that is
+    # not there is not a failure: look first.
+    if shown="$(az resource show --ids "$id" --api-version "$FIREWALL_API_VERSION" --output none 2>&1)"; then
+      if az resource delete --ids "$id" --api-version "$FIREWALL_API_VERSION" --output none; then
+        echo "Deleted firewall rule $DB_FIREWALL_RULE_NAME on $DB_HOST."
+        return 0
+      fi
+    elif [[ "$shown" == *NotFound* ]]; then
+      echo "Firewall rule $DB_FIREWALL_RULE_NAME is not on $DB_HOST; nothing to delete."
       return 0
-    fi
-    # A delete of a rule that is not there fails too (`open` can stop before the
-    # rule exists), so ask the server before calling it a failure.
-    if [ "$(az postgres flexible-server firewall-rule list \
-      --resource-group "$DB_RESOURCE_GROUP" \
-      --name "$server" \
-      --query "length([?name=='$DB_FIREWALL_RULE_NAME'])" \
-      --output tsv 2>/dev/null || echo unknown)" = "0" ]; then
-      echo "Firewall rule $DB_FIREWALL_RULE_NAME is not on $server; nothing to delete."
-      return 0
+    else
+      echo "$shown"
     fi
     echo "Could not delete firewall rule $DB_FIREWALL_RULE_NAME (try $try of 3)."
     sleep 10
   done
-  echo "::error::Firewall rule $DB_FIREWALL_RULE_NAME is still on $server. Delete it by hand: az postgres flexible-server firewall-rule delete -g $DB_RESOURCE_GROUP -n $server -r $DB_FIREWALL_RULE_NAME --yes"
+  echo "::error::Firewall rule $DB_FIREWALL_RULE_NAME is still on $DB_HOST. Delete it by hand: az resource delete --ids $id --api-version $FIREWALL_API_VERSION"
   return 1
 }
 
