@@ -1,0 +1,340 @@
+# MVP launch plan: invited beta (written 2026-12-23)
+
+This supersedes `docs/ship-plan-2026-11-25.md` as the list of what is being worked on. Open issues
+from that plan are carried over here by number. History for Rapid Add and the catalog stays in
+`docs/plan-2026-11-10-rapid-add-and-catalog.md`.
+
+## 1. What we are launching
+
+| Question | Answer (owner, 2026-12-23) |
+|---|---|
+| Who | Invited collectors: Angela plus a handful of people invited personally |
+| Platform | Web app on the phone (`www.swatchwatch.app`). iOS TestFlight only as a parallel track that delays nothing |
+| Date | Mon 2027-01-18, soft. The point is to get it in front of beta users and collect defects and suggestions |
+| Price | Free, no revenue |
+| Success | (1) a whole collection gets in, (2) no wrong matches, (3) people come back weekly |
+| Must-haves beyond add and browse | Dupe check before buying; color search and harmonies |
+
+## 2. Would collectors use this? (research, 2026-12-23)
+
+Short answer: the problem is real and well evidenced, but the space is no longer empty, and one of
+the three success criteria is weakly supported.
+
+- **What they use today.** Spreadsheets are the baseline (Google Sheets, Notion, Airtable).
+  Lacquergram is the incumbent app (iOS 4.7 from 233 ratings; recent Android reviews average 3.3).
+  LacquerStash launched around March 2026 (iOS 4.7 from 68 ratings, free up to 50 polishes).
+  NailPal is a free browser app with barcode and AI label reading. Polish Index does color-based
+  dupes against a catalog and is criticised for its price.
+- **Best-evidenced pains.** Accidentally buying dupes; paywalls on collection size; time to enter a
+  large stash; missing indie and limited-edition shades.
+- **Where SwatchWatch fits.** Free with no cap, camera add, an ingested indie catalog, and a
+  color-based near-dupe check against your own collection. No competitor found combines camera add
+  with a color near-dupe check on your own stash.
+- **Where it does not.** Color harmonies, the color wheel and the gap map were not asked for in
+  anything read. Competitors keep people coming back with untrieds, mani logging, destash lists and
+  community; a dupe check is only used when buying. "Comes back weekly" is the criterion least
+  supported by evidence.
+- **Not verified.** Reddit could not be read, so there is no count of how often collectors ask for
+  an app or answer "spreadsheet". User numbers for LacquerStash and NailPal are unknown.
+
+Verdict: worth putting in front of invited collectors now, because only real use will answer the
+weekly-return question. Expect them to compare it with LacquerStash and Lacquergram.
+
+## 3. Audit (2026-12-23, `dev` at `1f2d4ea`)
+
+How it was checked: unit tests, typecheck and lint run locally; the deployed dev site walked at
+phone width as a signed-in user; real labelled bottle photos uploaded through Rapid Add on dev;
+dev and prod app settings, AI deployments and telemetry read from Azure; the dev database queried
+directly. Prod was looked at only (public endpoints, settings, telemetry). Not run: a local stack
+(no `func` on the audit laptop), the API end-to-end suite, the native app on a device, the camera
+path on a real phone, and the full 176-take bottle eval (its staged photo set is on another machine).
+
+### 3.1 Numbers
+
+| Check | Result |
+|---|---|
+| Unit tests | functions 3,997 pass / 2 skipped, web 917, mobile 243, shared 297. Typecheck clean. Lint 0 errors, 12 warnings |
+| Dev catalog | 14,487 active shades, 129 brands, 88% with a measured color; 431 color shades have no image |
+| Dev ingestion | 50 of 57 enabled sources have run; last run 2026-11-25; nightly refresh off; job 46 stuck in `running` since February |
+| Dev barcodes | 572, all OPI. Every other brand has none |
+| Prod catalog | Nearly empty for indie brands: KBShimmer 0, Bee's Knees 0, Picture Polish 0, ILNP 3, essie 3, OPI 4 search results |
+| Prod use, 45 days | 1 signed-in user, 0 capture requests, 0 polishes created; last signed-in session 2026-11-29 |
+| Dev use, 45 days | All real Rapid Add use was 27–29 Nov by at most 2 users: 48 scan checks → 11 matched, 23 asked a question, 14 unmatched. 83 capture sessions, 2 finished |
+| Largest collection anywhere | 24 owned bottles |
+| Sticker-read model | `gpt-4o-mini` in dev and prod. `gpt-5-mini` is deployed on dev but `AZURE_OPENAI_DEPLOYMENT_LABEL` is empty; prod has no `gpt-5-mini` deployment |
+| Release state | `dev` is 39 commits ahead of `main`, including the 27–28 Nov Rapid Add fixes (#557, #559) |
+
+### 3.2 Scan test on dev (uploaded photos, 2026-12-23)
+
+| Bottle | In catalog | Result |
+|---|---|---|
+| ILNP High Dive (front, bottom, glass) | yes | Matched correctly; added to collection |
+| ILNP High Dive again | yes | "You own this", after tapping Find match (it asked for an optional third photo first) |
+| KBShimmer Sleet Deal | yes | Matched correctly |
+| I Scream Nails Pink Diamond | no | Pick list of five wrong shades with "None of these"; then a create card with the right brand but the shade name prefilled as "Holographic" (the finish word) |
+
+No wrong shade was added without asking. Each photo took about 4 s in November telemetry (up to 9 s).
+
+### 3.3 Feature status
+
+Working = ran end to end on dev. Code only = implemented and unit-tested, not exercised in this audit.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Sign-in / sign-up (web) | Working | Open to anyone: "Create one", Google and Facebook on the sign-in page. No invite gate |
+| Dashboard, collection list, filters, detail | Working | |
+| Manual add | Working | |
+| Rapid Add: guided bottle photos → verdict → add | Working | Not in the phone navigation; reached only from the manual add page. Verdict card's highlighted button is "Scan next", not "Add to collection" |
+| Rapid Add: already-owned check | Working | |
+| Rapid Add: not-in-catalog create card | Partial | Shade name prefilled with the finish word |
+| Rapid Add: camera and auto-capture on a real phone | Not verified | #325 owner checklist still open; #556 and #558 fixes are on `dev` only |
+| Rapid Add: barcode | Partial | Works only where a barcode row exists (OPI) |
+| Rapid Add: inventory mode | Missing | #533 |
+| Dupe check ("Similar", add guard, near-dupe verdict) | Code only | Depends on hex coverage; fine on dev, not on prod's thin catalog |
+| Color search and harmonies | Working | Copy says "Hover to preview" on a phone |
+| Gap map | Working | |
+| CSV import | Code only | Page loads; 1,000 rows, 1 MB, CSV only |
+| Export (CSV / JSON) | Code only | |
+| Looks, Photo Match, mani log, nail photos | Code only | Pages load |
+| Shared wishlist / look links | Code only | Flags on in both environments |
+| PWA install | Partial | Install hint only on `/rapid-add`; `start_url` is the marketing page |
+| Sign-out on a phone | Missing | User card exists only in the desktop sidebar |
+| Feedback or help link | Missing | |
+| Privacy policy, terms | Missing | No routes |
+| Account deletion | Missing | No endpoint, no UI |
+| Voice | Stubbed | `voice.ts` returns empty; no client uses it |
+| Landing page | Partial | Shows invented testimonials, "Trusted by collectors and creators" and "500+ shades cataloged" |
+| Nightly catalog refresh | Off | `CATALOG_REFRESH_ENABLED=false` in both environments |
+| Rate limit on capture routes | Missing | Open sign-up plus paid AI calls per photo |
+| Browser or device end-to-end tests | Missing | #534 |
+| Native iOS app | Code only | Screens exist. No `eas.json`, EAS project, build number or prod env wiring; no build has been made |
+
+## 4. Smallest MVP worth launching
+
+One path that works end to end on prod, on a phone:
+
+1. Invited person signs up.
+2. Gets their collection in: CSV import if they have a spreadsheet, Rapid Add by photo otherwise,
+   manual add as the fallback.
+3. Checks a bottle before buying: "you own this" or "you own something close".
+4. Searches their collection by color and sees harmonies.
+5. Can tell us what broke, sign out, and delete their account.
+
+### Cut or hide for launch
+
+| Item | Action |
+|---|---|
+| Looks, Photo Match, Gap Map | Hide from navigation; routes stay reachable |
+| Mani log, nail photos, wear and spend stats | Hide from navigation and trim from the dashboard |
+| Shared wishlist and look links | Turn both flags off |
+| Voice | Leave unadvertised; remove the claim from any copy |
+| Barcode promise | Remove "scan a barcode" from Rapid Add copy until barcodes exist beyond OPI |
+| Inventory mode (#533), private-shade merge (#536), new brand sources (#535) | After launch |
+| Hex model tuning (#322), multi-color shades, bins, launch radar | Stay parked |
+| Native iOS app | Parallel track C below; never blocks launch |
+
+## 5. Tasks
+
+One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should land before the
+18th, P2 can follow launch. "Deps" lists task ids.
+
+### Track A — prod is real (P0)
+
+| Id | Task | Acceptance criteria | Deps | Who |
+|---|---|---|---|---|
+| A1 | Fix duplicate shades from retailer plus brand-store listings (#552) | Re-running Harlow & Co and a brand store on dev creates 0 new duplicate shade rows; `docs/queries/retailer-duplicates.sql` returns no new pairs | — | agent |
+| A2 | Confirm a full ingestion run no longer exhausts Postgres connections (#548) | Bulk run of every enabled source on dev finishes with 0 `53300` errors in telemetry | — | agent |
+| A3 | Clear stale dev state before copying the process to prod | Job 46 no longer `running`; the 6,601 wishlist rows left on admin user 3 by the old ingestion bug are removed; a query for the same leftovers is ready to run on prod | — | agent |
+| A4 | Release `dev → main` | Prod runs `dev`'s head; all migrations applied; smoke: sign in, list, Rapid Add upload, add | A1, A2 | **owner merges** |
+| A5 | Fill the prod catalog (#529) | Prod search returns >100 results each for ILNP, KBShimmer, Holo Taco, Mooncat, OPI, essie; >80% of active color shades have a measured hex | A4 | **owner starts runs**, agent fixes breaks |
+| A6 | Turn on nightly catalog refresh in prod (#532) | `CATALOG_REFRESH_ENABLED=true`; two consecutive nights queue and finish jobs with no alert | A5 | **owner sets variable** |
+| A7 | Fix `swatchwatch.app` redirect dropping the path (#531) | `https://swatchwatch.app/rapid-add` lands on `https://www.swatchwatch.app/rapid-add` over https | — | **owner (DNS)** |
+
+### Track B — first-run path on a phone (P0 unless marked)
+
+| Id | Task | Acceptance criteria | Deps | Who |
+|---|---|---|---|---|
+| B1 | Remove invented testimonials and stats from the landing page | No named quotes, no "Trusted by", no shade count that is not read from the API; a visible "invited beta" line | — | agent |
+| B2 | Put Rapid Add in the phone navigation and make it the main add action | Rapid Add reachable in one tap from every app page at 375 px; dashboard and list "+ Add Polish" open a choice of Scan / Import / Manual | — | agent |
+| B3 | Verdict card: make adding the default | On a `matched` not-owned verdict the highlighted button is "Add to collection"; "Scan next" without adding asks nothing but is visually secondary; telemetry `rapid_add.verdict` carries `kind` and `outcome` | — | agent |
+| B4 | Give the verdict as soon as brand and exact printed name are read | Front plus bottom with an exact name returns the verdict without tapping Find match or a third photo; unit test for the flow rule; no change to the color rule for weak signals | — | agent |
+| B5 | Create card: never prefill the shade name with a finish or product word | For the I Scream Nails Pink Diamond photos the name field is "Pink Diamond" or empty, never "Holographic"; unit test with that sticker text | — | agent |
+| B6 | Sign-out and account menu at phone width | Menu with user name, Sign out, Send feedback, Privacy, Terms, Delete account reachable at 375 px | B8, B9, B10 for the links | agent |
+| B7 | Hide non-MVP navigation and turn share flags off | Phone nav shows Dashboard, Polishes, Rapid Add, Color Search, account menu only; hidden routes still load by URL | B2 | agent; **owner sets flags** |
+| B8 | Feedback link | "Send feedback" opens a prefilled email or form with app version and page; one telemetry event per open | — | agent; **owner chooses the address or form** |
+| B9 | Privacy policy and terms pages (#539) | `/privacy` and `/terms` routes with owner-approved text, linked from the landing footer and account menu | — | agent drafts; **owner approves text** |
+| B10 | Account deletion (#539) | `DELETE /api/account` removes the user's inventory, captures, photos and blobs, then the user row; UI confirms twice; e2e test proves another user's data is untouched | — | agent |
+| B11 | Rate-limit capture routes per user | More than N frames per user per hour returns 429 with a clear message; N is a setting; unit test | — | agent |
+| B12 | Enforce "invited only" in Entra (decided 2026-12-23: restrict sign-up in the tenant, no API allowlist) | In the prod tenant, self-service sign-up is off or limited to invited addresses, for email and for Google / Facebook; a stranger who taps "Create one" cannot reach the dashboard and sees a message that says the beta is invite-only; the steps are written in `docs/agents/auth-telemetry-backups.md` | — | **owner changes the tenant**; agent documents the steps and fixes the web message for a refused sign-up |
+| B13 | PWA: start in the app and offer install from the dashboard (P1) | `start_url` is `/dashboard`; the iOS add-to-home-screen hint shows once on the dashboard | — | agent |
+| B14 | Fix phone copy that assumes a mouse (P2) | No "hover" wording at touch widths on Color Search | — | agent |
+
+### Track D — match quality: "no wrong matches" (P0 for D1–D3)
+
+| Id | Task | Acceptance criteria | Deps | Who |
+|---|---|---|---|---|
+| D1 | Bring the labelled photo set to where the eval can run | `eval:bottle:import` has loaded the 176 takes into the dev database (today it holds 3 samples); the set is stored somewhere both machines reach | — | agent, by re-staging from the iCloud Desktop folders (`261108 Capture` and `November 9, 2026`, each with its `_classification.csv`), which are on every machine. Fallback: **owner** copies `~/Pictures/swatchwatch-bottle-eval` off the other laptop. To check when re-staging: the November label corrections (`&` / "and", shade ids) may exist only in the other laptop's copy |
+| D2 | Re-baseline the bottle eval on the dev catalog with both readers | Table in this doc: matched / asked-with-right-shade / unmatched / wrong for `gpt-4o-mini` and `gpt-5-mini`; wrong = 0 for the one chosen; replay fixtures re-recorded (#543) | D1 | agent |
+| D3 | Switch the sticker reader to the chosen model in dev, then prod | `AZURE_OPENAI_DEPLOYMENT_LABEL` set in both; prod has the deployment; D2's numbers reproduced on dev after the switch | D2 | agent for dev; **owner approves prod deployment and cost** |
+| D10 | A front name that disagrees with the bottom name asks, even when the front name is not a catalog shade (P0, from D2) | Sample 285 (Picture Polish Eventide, whose bottom photo shows a neighbouring bottle's "morgana" sticker) ends as a question or a create card, not a match, on every reader; no in-catalog sample that matched in the 2026-12-24 runs becomes unmatched; unit test | D2 | agent |
+| D11 | Use the OCR text lines as a name source (P0, from D2) | `matchBottleText` (shared, no production caller today) or the same rule feeds the resolver; on the 1600 px set matched-outright is at least 62 of 83 on the current reader with wrong = 0 (OCR alone, brand given, found 69 of 83 exactly) | D2 | agent |
+| D12 | Brand fallback when the read brand is not a catalog brand (P0, from D2) | A brand read as its name minus a generic word ("Cracked" → Cracked Polish), a logo short form ("kbs"), or a shade name printed large ("Liberty", "Hera") still scopes to the right brand or asks with the right shade listed; `brand_not_in_catalog` outcomes on the 1600 px set fall by half; no new wrong match | D2 | agent |
+| D13 | Decide the color rule for strong names (P1, overlaps B4) | A name scoring 0.75–0.90 whose glass color is outside the confirm band asks today (7–10 bottles per run); a rule is chosen from the eval, with its effect on wrong matches shown | D11 | agent |
+| D14 | Measure resolver changes without model noise (P1, #543) | Replay fixtures re-recorded for the 1600 px set; `eval:bottle` in replay mode gives the same table twice in a row; needs a local Functions host | D2 | agent; **owner decides how the Functions host gets installed on the audit laptop** |
+| D15 | Let an eval choose the reader per request (P2) | An admin-only eval option picks the label deployment for one capture session, so comparing models needs no app-setting change (a hand-changed setting fails the deploy's "Verify Function App Settings" step) | — | agent |
+| D4 | Report failure stages from real scans (#537) (P1) | `capture.stage_failed` with stage and brand; a saved query shows match / ask / unmatched per day and "not in catalog" by brand | — | agent |
+| D5 | Mark capture sessions finished or abandoned (P1) | A session ends as added, wishlisted, dismissed or abandoned; the 81 `processing` rows on dev are backfilled | — | agent |
+| D6 | Playwright smoke for Rapid Add with a fake camera (#534) (P1) | CI job uploads two fixture photos, gets a verdict, adds, and sees the polish in the list | — | agent |
+| D7 | Real-phone Rapid Add checklist (#325) | The 10-minute checklist passes on one iPhone and one Android phone against prod, including #556 and #558 behaviours | A4 | **owner** |
+| D8 | Clean junk catalog names (P2) | The 74 active shades named like phone numbers, mystery bags or stickers are recategorised or hidden; filter rule added to the source that produced them | — | agent |
+| D9 | Barcode backfill beyond OPI (P2) | `backfill:barcodes` run on dev and prod; coverage by brand recorded; Rapid Add copy mentions barcodes again only if coverage justifies it | A5 | agent |
+
+### Track C — iOS TestFlight (parallel, never blocks launch)
+
+| Id | Task | Acceptance criteria | Deps | Who |
+|---|---|---|---|---|
+| C1 | Apple Developer account, App Store Connect app record, `swatchwatch://auth` redirect in the prod tenant | All three exist | — | **owner** |
+| C2 | EAS build config | `eas.json` with preview and production profiles; EAS project id; `ios.buildNumber`; encryption declaration; prod `EXPO_PUBLIC_*` values supplied by the profile | C1 | agent |
+| C3 | Remove debug rows from the Profile screen; add Delete account, Privacy, Feedback | Matches the web account menu | B8, B9, B10 | agent |
+| C4 | First TestFlight build (#538) | Build installs from TestFlight; sign-in, list and Rapid Add work against prod | C2, C3, A5 | **owner submits** |
+
+### Launch and after
+
+| Id | Task | Acceptance criteria | Deps | Who |
+|---|---|---|---|---|
+| L1 | Owner dry run on prod with a throwaway account (#530) | Sign up on an iPhone, import a 20-row CSV, scan 10 bottles, check a dupe, search by color, send feedback, delete the account | A5, B1–B12, D3, D7 | **owner** |
+| L2 | Invite note and one-page "what to try" | Short text with the link, how to add to the home screen, what works, what does not, where to send feedback | L1 | agent drafts; **owner sends** |
+| L3 | Ask Angela what stopped her | Her answers recorded as issues before L2 goes to anyone else | — | **owner** |
+| L4 | Weekly beta review | Each week: sign-ups, bottles added per user, match / ask / unmatched, feedback items, returning users | D4 | **owner**, agent prepares the query |
+| P1 | Inventory mode (#533) | After launch, once D2 holds wrong = 0 | D2 | agent |
+| P2 | Weekly-return experiment | Pick one from beta feedback (untrieds nudge, destash list, storage location) | L4 | **owner decides** |
+
+### Tooling (found while working, 2026-12-24)
+
+| Id | Task | Acceptance criteria | Deps | Who |
+|---|---|---|---|---|
+| T1 | Upgrade Next.js past 16.4.3 (P1) | `next build` no longer stops on the "known security vulnerability" notice (today it fails about one push in two and passes on retry) | — | agent |
+| T2 | Stop every PR conflicting in `docs/agents/completed-work.md` (P2) | Two PRs that each add a line merge without a hand-made merge commit (for example `merge=union` in `.gitattributes`, if GitHub honours it, or one file per entry) | — | agent |
+| T3 | Terraform 1.7 or newer on every machine that pushes (P1) | The pre-push `terraform validate` passes on the audit laptop (it has 1.5.7; `infrastructure/main.tf` requires 1.7.0), and `CONTRIBUTING.md` says how (`tfenv`) | — | **owner** |
+
+### Order
+
+1. Done or in review (see section 8): A1 · B1, B2, B3, B5, B9, B10, B11, B12 · D1, D2.
+2. Now: D10, D12, then D11 · A2, A3 · B4, B6, B7, B8 · D4, D5, D6.
+3. Then: A4 release → A5 prod catalog → A6 · D3 · D7.
+4. Then: L1 dry run → L2 invites.
+5. Track C whenever C1 is done; it waits on B8–B10 only for C3.
+
+## 6. Only the owner can do
+
+- Merge the release to `main` (A4) and start prod ingestion runs (A5).
+- Set prod variables and flags (A6, B7) and approve the prod `gpt-5-mini` deployment (D3).
+- DNS for the apex redirect (A7).
+- Restrict sign-up in the prod Entra tenant (B12, decided).
+- Choose the feedback destination (B8) and approve the privacy and terms text (B9).
+- Only if re-staging from the Desktop folders fails: copy the staged bottle photo set off the other machine (D1).
+- Real-phone checklist (D7) and the prod dry run (L1).
+- Apple Developer account and App Store Connect (C1), and the TestFlight submission (C4).
+- Talk to Angela (L3), send the invites (L2), run the weekly review (L4).
+- Added 2026-12-24:
+  - Terraform 1.7 or newer on the audit laptop (T3), and whether Azure Functions Core Tools may be
+    installed there from the `azure/functions` Homebrew tap (D14).
+  - Privacy and terms (PR #579): the 18 decisions listed at the top of that PR, chiefly who "we"
+    is, governing law and liability wording, cookie notice, and the retention periods to promise
+    (prod keeps database backups up to 1 year and logs 90 days, not 35 and 30).
+  - Account deletion (PR #576): the same sign-in starts a new empty account afterwards (accepted
+    for the beta, or add a tombstone); keep or scrub `admin_audit_event` rows; suspended users
+    and admins cannot delete themselves.
+  - Invited-only sign-up (PR #580): follow the runbook in `docs/agents/auth-telemetry-backups.md`;
+    look at the existing tenant users first (dev 4, prod 2); invited people sign in with email
+    and password, not Google or Facebook.
+  - GitHub variables: `NEXT_PUBLIC_CONTACT_EMAIL` and, if 300 frames per hour is wrong,
+    `CAPTURE_FRAMES_PER_HOUR`, in `dev` and `prod`.
+  - Duplicate-shade jobs (PR #577): read the dry-run output before either job is run with `--write`.
+- Still open from November: the permission emails to Picture Polish, Painted Polish, Potion Polish,
+  Harlow & Co and Beyond Polish for the record.
+
+## 7. Risks
+
+| Risk | Why it matters | What reduces it |
+|---|---|---|
+| Nobody has put a real collection in yet | The largest collection is 24 bottles; "whole collection in" is untested | L1, L3, CSV import as the fast path, P1 after launch |
+| Real scans in November matched 23% outright | Clean desk photos match well; handheld phone use was much worse | D2, D3, D4, D7 |
+| Weekly return has no evidence | A dupe check is used only when buying | L4, P2 |
+| A retired limited edition is never in the catalog | The create card is a main path, and it prefills the wrong name | B5 |
+| Open sign-up plus paid AI per photo | Cost and abuse | B11, B12 |
+| Catalog sources enabled without a store's recorded OK | Decisions D27 and D28 are on record; a free invited beta lowers exposure but does not remove it | Owner's permission emails |
+
+## 8. Progress (2026-12-24)
+
+### 8.1 Task status
+
+| Task | State |
+|---|---|
+| B1 landing page | Merged to `dev` (#571), checked on dev at 375 px |
+| B2 phone navigation | Merged to `dev` (#573), checked on dev at 375 px. Correction to 3.3: Rapid Add was already in the phone header, as the ninth icon in a scrolling row, off-screen at 375 px |
+| B3 verdict card | Merged to `dev` (#574). Not yet run end to end on the real `/rapid-add` page |
+| B5 create-card name | Merged to `dev` (#572). Not yet run against the live label reader |
+| B11 capture frame cap | Merged to `dev` (#575), migration applied; 300 frames per user per hour, admins exempt |
+| A1 duplicate shades | Merged to `dev` (#577). Both repair jobs are dry-run by default; **no `--write` until the owner has read the dry-run reports** |
+| B10 account deletion | PR #576: review fixes done locally, not pushed (T3) |
+| B12 invited-only sign-up | PR #580: web notice and tenant runbook; review fixes pushed; cannot merge `dev` in until T3 |
+| B9 privacy and terms | PR #579: waits for the owner's approval of the text and for #576 |
+| D1 photo set | Done. 161 bottles (83 in the dev catalog, 78 not) staged twice, at 480 px and 1600 px, under `~/Pictures/swatchwatch-bottle-eval/2026-11` and `2026-11-1600`, and imported into dev |
+| D2 re-baseline | Done except the replay fixtures (D14). Table in 8.2. The "wrong = 0" criterion is not met by any reader: see D10 |
+| D3 reader switch | Not done; recommendation in 8.2 |
+
+### 8.2 Reader comparison (D2)
+
+Live dev API, 1600 px photos, four bottles at a time, 83 bottles in the catalog and 78 not.
+"Asked" means the app shows a short pick list instead of matching.
+
+| | gpt-4o-mini (current) | same, second run | gpt-4.1-mini | gpt-5-mini | gpt-5.4-mini | gpt-5.4-nano |
+|---|---|---|---|---|---|---|
+| Matched outright | 51 | 49 | 56 | 51 | 58 | 36 |
+| Asked, right shade listed | 27 | 29 | 24 | 30 | 21 | 39 |
+| Asked, right shade not listed | 1 | 2 | 1 | 0 | 1 | 3 |
+| Unmatched | 4 | 3 | 2 | 2 | 3 | 5 |
+| Wrong match, bottle in catalog | 0 | 0 | 0 | 0 | 0 | 0 |
+| Wrong match, bottle not in catalog | 1 | 1 | 1 | 1 | 1 | 1 |
+| Median seconds per bottle | 14.9 | 15.6 | 13.2 | 13.5 | 16.6 | 17.0 |
+
+- **Photo size matters more than the model.** At 480 px the current reader matched 41 of 86, left
+  10 unmatched and made 3 wrong matches.
+- **Run-to-run noise is about 2 bottles.** Two runs of the current reader differed on 3 of 83
+  bottles. `gpt-4.1-mini` (+5) and `gpt-5.4-mini` (+7) are a little better than noise;
+  `gpt-5-mini` is not; `gpt-5.4-nano` is clearly worse.
+- **The models disagree bottle by bottle.** 23 bottles matched in all five models, 68 in at least
+  one, 15 in none. Summed over the five model runs, the reasons a catalog bottle did not match
+  outright were: name read only partly (43), brand text not resolved to a catalog brand (42),
+  name good but glass color not confirmed (35), name fits two shades (22).
+- **The one wrong match is the same bottle every time** (sample 285): a neighbouring bottle's
+  sticker is in the bottom photo. No model fixes it; D10 does.
+- **OCR alone reads the name well.** Document Intelligence text matched with `matchBottleText`,
+  with the brand given, found 69 of 83 exactly at 1600 px (64 of 86 at 480 px) with the same one
+  false match. It cannot find the brand on about half the bottles.
+
+Recommendation: keep `gpt-4o-mini` until D10–D12 land, then re-measure and consider
+`gpt-4.1-mini` (more matches and slightly faster; needs a Terraform-managed deployment in dev and
+prod). The deterministic rules are worth more than a model change.
+
+### 8.3 Found along the way, not yet tasks
+
+- Mobile getting-started still says "barcode or label" and leads with import.
+- Photo Match links "+ Add Polish" to the manual form; `/polishes` shows the Import button twice.
+- Admin merge of two users does not re-point `image_asset.owner_id` or
+  `shade.created_by_user_id`; sign-out does not clear pending saved looks; adopting a shade
+  ignores product category and line.
+- Document Intelligence v4 returns no line confidence, so the OCR step never saves a vision call.
+- `docs/agents/capture-barcodes-bottle.md` contradicts itself in places about the front name.
+- The repeat eval run had 34 request timeouts in one stretch (all passed on retry); cause not
+  looked into.
+
+### 8.4 Left on dev by this work, to clean up
+
+- Postgres firewall rule `claude-mvp-audit-temp`.
+- Three hand-made Azure OpenAI deployments outside Terraform: `gpt-4.1-mini`, `gpt-5.4-mini`,
+  `gpt-5.4-nano`.
+- 322 bottle-eval samples, their frames in blob storage, and several hundred eval capture
+  sessions (wanted for D10–D14).
+- ILNP High Dive in the admin user's collection.
