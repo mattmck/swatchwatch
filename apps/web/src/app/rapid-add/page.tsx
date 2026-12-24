@@ -101,6 +101,7 @@ import {
   stillFrameTarget,
   canCheck,
   canFinalize,
+  dispatchWhileCurrent,
   frameCapMessage,
   framesReducer,
   INITIAL_SESSION_STATE,
@@ -113,6 +114,7 @@ import {
   type CaptureFrameEntry,
   type QuestionAction,
   type RapidAddAction,
+  type SessionAction,
 } from "@/lib/rapid-add-flow";
 import { guideRegionForFrame } from "@/lib/guide-region";
 import { assessFrameQuality, FRAME_QUALITY_WARNING_COPY } from "@/lib/camera";
@@ -739,10 +741,25 @@ export default function RapidAddPage() {
     sendFrame(frame, session.barcode);
   }
 
-  /** `acted`: the verdict card whose Add ran finalize, when there is one (its outcome is reported). */
-  async function resolveVerdict(captureId: string, displayHint?: string, acted?: CaptureVerdict | null) {
+  /** What a request of scan `scan` brings back is shown only while the user is still on that scan. */
+  function scanDispatch(scan: number) {
+    return dispatchWhileCurrent<SessionAction>(() => scanRef.current === scan, dispatch);
+  }
+
+  /**
+   * `scan`: the scan the request belongs to; a result that comes back after the user left it
+   * changes nothing on screen. `acted`: the verdict card whose Add ran finalize, when there is
+   * one (its outcome is reported).
+   */
+  async function resolveVerdict(
+    captureId: string,
+    scan: number,
+    displayHint?: string,
+    acted?: CaptureVerdict | null,
+  ) {
+    const apply = scanDispatch(scan);
     const status = await getCaptureStatus(captureId);
-    dispatch({
+    apply({
       type: "outcome_received",
       outcome: {
         status: status.status,
@@ -752,18 +769,23 @@ export default function RapidAddPage() {
       },
     });
     if (status.status === "needs_question") {
-      dispatch({ type: "status_received", status: status.status, question: status.question });
+      apply({ type: "status_received", status: status.status, question: status.question });
       return;
     }
     const snapshot = await (snapshotRef.current ?? loadSnapshot());
     const verdict = await resolveCaptureVerdict(status, snapshot, { displayHint });
-    dispatch({ type: "verdict_resolved", verdict });
+    apply({ type: "verdict_resolved", verdict });
     if (verdict) {
-      verdictFunnel.finalized(
-        verdict,
-        { barcodeEngine: sessionRef.current.barcode?.engine ?? null, frames: framesRef.current.length },
-        acted,
-      );
+      // A result of a scan the user left is not shown, so it is no verdict of its own (the add of
+      // the card that ran finalize was reported when finalize answered).
+      if (scanRef.current === scan) {
+        verdictFunnel.finalized(
+          verdict,
+          { barcodeEngine: sessionRef.current.barcode?.engine ?? null, frames: framesRef.current.length },
+          acted,
+        );
+      }
+      // The collection changed either way.
       const entry = ownedEntryAfterVerdict(verdict);
       if (entry && snapshot) {
         snapshotRef.current = Promise.resolve(withOwnedEntry(snapshot, entry));
@@ -775,48 +797,54 @@ export default function RapidAddPage() {
   async function handleRetryResolve() {
     const captureId = session.captureId;
     if (!captureId) return;
+    const scan = scanRef.current;
     dispatch({ type: "busy", busy: "resolving" });
     try {
-      await resolveVerdict(captureId, undefined, session.verdict);
+      await resolveVerdict(captureId, scan, undefined, session.verdict);
     } catch (error) {
-      dispatch({ type: "failed", error: errorMessage(error, "Couldn't load the result. Try again.") });
+      scanDispatch(scan)({ type: "failed", error: errorMessage(error, "Couldn't load the result. Try again.") });
     }
   }
 
   async function handleFinalize() {
     const scan = scanRef.current;
+    // "Scan next" while this is on its way: the add is still saved and reported, but its result
+    // (or its error) belongs to a bottle the user left and must not land on the next one.
+    const apply = scanDispatch(scan);
     const verdict = session.verdict;
     dispatch({ type: "busy", busy: "finalizing" });
     try {
       const captureId = await ensureSession(session.barcode);
-      dispatch({ type: "busy", busy: "finalizing" });
+      apply({ type: "busy", busy: "finalizing" });
       const res = await finalizeCapture(captureId);
       // A match is saved by finalize itself: the card's add counts even if loading its result fails.
       if (res.status === "matched") verdictFunnel.outcome(verdict, "added");
-      dispatch({ type: "status_received", status: res.status, question: res.question });
+      apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
-        await resolveVerdict(captureId, undefined, verdict);
+        await resolveVerdict(captureId, scan, undefined, verdict);
       }
     } catch (error) {
       // Add on a card, the user moved on or left by a link meanwhile, and it failed before
       // anything was saved (a verdict already counted as added keeps that outcome).
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
-      dispatch({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
+      apply({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
     }
   }
 
   async function handleAnswer(answer: string, displayHint?: string) {
     const captureId = session.captureId;
     if (!captureId || !session.question) return;
+    const scan = scanRef.current;
+    const apply = scanDispatch(scan);
     dispatch({ type: "busy", busy: "answering" });
     try {
       const res = await answerCaptureQuestion(captureId, { questionId: session.question.id, answer });
-      dispatch({ type: "status_received", status: res.status, question: res.question });
+      apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
-        await resolveVerdict(captureId, displayHint);
+        await resolveVerdict(captureId, scan, displayHint);
       }
     } catch (error) {
-      dispatch({ type: "failed", error: errorMessage(error, "Couldn't send that answer. Try again.") });
+      apply({ type: "failed", error: errorMessage(error, "Couldn't send that answer. Try again.") });
     }
   }
 

@@ -274,6 +274,17 @@ export function sessionReducer(state: RapidAddSessionState, action: SessionActio
   }
 }
 
+/**
+ * The dispatch of one request of a scan: once the user has left that scan (`isCurrent` answers
+ * false: "Scan next", a new bottle), what the request brings back late changes nothing on
+ * screen. The request itself still runs to its end (an add that was on its way is still saved).
+ */
+export function dispatchWhileCurrent<A>(isCurrent: () => boolean, dispatch: (action: A) => void): (action: A) => void {
+  return (action) => {
+    if (isCurrent()) dispatch(action);
+  };
+}
+
 export type RapidAddPhase = "collecting" | "question" | "resolving" | "verdict";
 
 export function rapidAddPhase(

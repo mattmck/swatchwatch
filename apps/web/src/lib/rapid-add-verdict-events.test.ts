@@ -320,6 +320,39 @@ describe("createVerdictFunnel", () => {
     assert.deepEqual(sent(), ["1:near_dupe:shown", "1:near_dupe:skipped"]);
   });
 
+  // The three saves a near-dupe card can start, each failing after a dupe link was followed.
+  for (const [path, landed] of [
+    ["guided Add anyway", "added"],
+    ["Add to wishlist", "wishlisted"],
+    ["Add anyway through finalize", "added"],
+  ] as const) {
+    it(`${path}: a failure after the link is a skip, a save that lands keeps its outcome`, () => {
+      const failing = recorder();
+      const failed = { ...nearDupe };
+      failing.funnel.shown(failed);
+      failing.funnel.left(failed, true);
+      failing.funnel.saveFailed(failed, false);
+      assert.deepEqual(failing.sent(), ["1:near_dupe:shown", "1:near_dupe:skipped"]);
+
+      const landing = recorder();
+      const saved = { ...nearDupe };
+      landing.funnel.shown(saved);
+      landing.funnel.left(saved, true);
+      landing.funnel.outcome(saved, landed);
+      assert.deepEqual(landing.sent(), ["1:near_dupe:shown", `1:near_dupe:${landed}`]);
+    });
+  }
+
+  it("keeps the add of a finalize that saved the match when loading its result fails after the link", () => {
+    const { funnel, sent } = recorder();
+    funnel.shown(nearDupe);
+    funnel.left(nearDupe, true);
+    // Finalize answered matched (saved), then loading the result card failed.
+    funnel.outcome(nearDupe, "added");
+    funnel.saveFailed(nearDupe, false);
+    assert.deepEqual(sent(), ["1:near_dupe:shown", "1:near_dupe:added"]);
+  });
+
   it("sends nothing for a save that fails while the user is still on the card", () => {
     const { funnel, sent } = recorder();
     funnel.shown(notOwned);
