@@ -45,6 +45,7 @@ import {
 import { buildFinishOptions } from "@/lib/finish-options";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { trackEvent } from "@/lib/telemetry";
+import { createVerdictFunnel, isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import {
   NEAR_DUPE_CARD_MAX,
   NEAR_DUPE_OUTCOMES,
@@ -100,6 +101,7 @@ import {
   stillFrameTarget,
   canCheck,
   canFinalize,
+  dispatchWhileCurrent,
   frameCapMessage,
   framesReducer,
   INITIAL_SESSION_STATE,
@@ -112,6 +114,7 @@ import {
   type CaptureFrameEntry,
   type QuestionAction,
   type RapidAddAction,
+  type SessionAction,
 } from "@/lib/rapid-add-flow";
 import { guideRegionForFrame } from "@/lib/guide-region";
 import { assessFrameQuality, FRAME_QUALITY_WARNING_COPY } from "@/lib/camera";
@@ -240,6 +243,10 @@ export default function RapidAddPage() {
   const [shelfPendingKey, setShelfPendingKey] = useState<string | null>(null);
   const [shelfError, setShelfError] = useState<string | null>(null);
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
+  /** The pick list the user has already answered (a candidate, or "None of these"). */
+  const answeredPickRef = useRef<PickVerdict | null>(null);
+  // `rapid_add.verdict`: one event per verdict shown and one for what the user did with it.
+  const [verdictFunnel] = useState(() => createVerdictFunnel(trackEvent));
   const shelfRef = useRef(shelf);
   useEffect(() => {
     shelfRef.current = shelf;
@@ -445,14 +452,9 @@ export default function RapidAddPage() {
     }
     dispatch({ type: "verdict_resolved", verdict });
     if (verdict) {
-      trackEvent("rapid_add.verdict", {
-        kind: verdict.kind,
-        relationship: verdict.kind === "checked" ? verdict.relationship : null,
-        barcodeEngine: barcode?.engine ?? null,
-        frames: framesRef.current.length,
-      });
+      verdictFunnel.shown(verdict, { barcodeEngine: barcode?.engine ?? null, frames: framesRef.current.length });
     }
-  }, []);
+  }, [verdictFunnel]);
 
   /** Check the bottle sequence's photos (read-only) and show the verdict: match, pick, create card or not found. */
   const runBottleCheck = useCallback(async () => {
@@ -739,9 +741,25 @@ export default function RapidAddPage() {
     sendFrame(frame, session.barcode);
   }
 
-  async function resolveVerdict(captureId: string, displayHint?: string) {
+  /** What a request of scan `scan` brings back is shown only while the user is still on that scan. */
+  function scanDispatch(scan: number) {
+    return dispatchWhileCurrent<SessionAction>(() => scanRef.current === scan, dispatch);
+  }
+
+  /**
+   * `scan`: the scan the request belongs to; a result that comes back after the user left it
+   * changes nothing on screen. `acted`: the verdict card whose Add ran finalize, when there is
+   * one (its outcome is reported).
+   */
+  async function resolveVerdict(
+    captureId: string,
+    scan: number,
+    displayHint?: string,
+    acted?: CaptureVerdict | null,
+  ) {
+    const apply = scanDispatch(scan);
     const status = await getCaptureStatus(captureId);
-    dispatch({
+    apply({
       type: "outcome_received",
       outcome: {
         status: status.status,
@@ -751,18 +769,23 @@ export default function RapidAddPage() {
       },
     });
     if (status.status === "needs_question") {
-      dispatch({ type: "status_received", status: status.status, question: status.question });
+      apply({ type: "status_received", status: status.status, question: status.question });
       return;
     }
     const snapshot = await (snapshotRef.current ?? loadSnapshot());
     const verdict = await resolveCaptureVerdict(status, snapshot, { displayHint });
-    dispatch({ type: "verdict_resolved", verdict });
+    apply({ type: "verdict_resolved", verdict });
     if (verdict) {
-      trackEvent("rapid_add.verdict", {
-        kind: verdict.kind,
-        barcodeEngine: sessionRef.current.barcode?.engine ?? null,
-        frames: framesRef.current.length,
-      });
+      // A result of a scan the user left is not shown, so it is no verdict of its own (the add of
+      // the card that ran finalize was reported when finalize answered).
+      if (scanRef.current === scan) {
+        verdictFunnel.finalized(
+          verdict,
+          { barcodeEngine: sessionRef.current.barcode?.engine ?? null, frames: framesRef.current.length },
+          acted,
+        );
+      }
+      // The collection changed either way.
       const entry = ownedEntryAfterVerdict(verdict);
       if (entry && snapshot) {
         snapshotRef.current = Promise.resolve(withOwnedEntry(snapshot, entry));
@@ -774,46 +797,60 @@ export default function RapidAddPage() {
   async function handleRetryResolve() {
     const captureId = session.captureId;
     if (!captureId) return;
+    const scan = scanRef.current;
     dispatch({ type: "busy", busy: "resolving" });
     try {
-      await resolveVerdict(captureId);
+      await resolveVerdict(captureId, scan, undefined, session.verdict);
     } catch (error) {
-      dispatch({ type: "failed", error: errorMessage(error, "Couldn't load the result. Try again.") });
+      scanDispatch(scan)({ type: "failed", error: errorMessage(error, "Couldn't load the result. Try again.") });
     }
   }
 
   async function handleFinalize() {
+    const scan = scanRef.current;
+    // "Scan next" while this is on its way: the add is still saved and reported, but its result
+    // (or its error) belongs to a bottle the user left and must not land on the next one.
+    const apply = scanDispatch(scan);
+    const verdict = session.verdict;
     dispatch({ type: "busy", busy: "finalizing" });
     try {
       const captureId = await ensureSession(session.barcode);
-      dispatch({ type: "busy", busy: "finalizing" });
+      apply({ type: "busy", busy: "finalizing" });
       const res = await finalizeCapture(captureId);
-      dispatch({ type: "status_received", status: res.status, question: res.question });
+      // A match is saved by finalize itself: the card's add counts even if loading its result fails.
+      if (res.status === "matched") verdictFunnel.outcome(verdict, "added");
+      apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
-        await resolveVerdict(captureId);
+        await resolveVerdict(captureId, scan, undefined, verdict);
       }
     } catch (error) {
-      dispatch({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
+      // Add on a card, the user moved on or left by a link meanwhile, and it failed before
+      // anything was saved (a verdict already counted as added keeps that outcome).
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
+      apply({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
     }
   }
 
   async function handleAnswer(answer: string, displayHint?: string) {
     const captureId = session.captureId;
     if (!captureId || !session.question) return;
+    const scan = scanRef.current;
+    const apply = scanDispatch(scan);
     dispatch({ type: "busy", busy: "answering" });
     try {
       const res = await answerCaptureQuestion(captureId, { questionId: session.question.id, answer });
-      dispatch({ type: "status_received", status: res.status, question: res.question });
+      apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
-        await resolveVerdict(captureId, displayHint);
+        await resolveVerdict(captureId, scan, displayHint);
       }
     } catch (error) {
-      dispatch({ type: "failed", error: errorMessage(error, "Couldn't send that answer. Try again.") });
+      apply({ type: "failed", error: errorMessage(error, "Couldn't send that answer. Try again.") });
     }
   }
 
   /** Unknown barcode → label photo, in the same session so the barcode is learned on the match. */
   function handlePhotographLabel() {
+    verdictFunnel.outcome(session.verdict, "label_photo");
     dispatch({ type: "label_requested" });
     setFrameType("label");
     cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -853,9 +890,16 @@ export default function RapidAddPage() {
         quantity: bottleAddQuantity(verdict),
       });
       void loadSnapshot();
+      verdictFunnel.outcome(verdict, "added");
       if (scanRef.current !== scan) return;
-      dispatch({ type: "verdict_resolved", verdict: verdictAfterBottleAdd(verdict, updated.inventoryItemId) });
+      const result = verdictAfterBottleAdd(verdict, updated.inventoryItemId);
+      // "I didn't buy another" on the result card takes back this verdict's add.
+      verdictFunnel.follows(result, verdict);
+      dispatch({ type: "verdict_resolved", verdict: result });
     } catch (error) {
+      // The user had moved on, or left by a link, while the add was on its way, and it failed:
+      // nothing was saved.
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
       failAction("add", error, () => void handleBottleAdd(verdict));
     }
@@ -867,9 +911,11 @@ export default function RapidAddPage() {
     try {
       const created = await createPolish(createPolishRequestFromCard(verdict.card, edits, status));
       void loadSnapshot();
+      verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: verdictAfterCreate(created, verdict.card, edits, status) });
     } catch (error) {
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
       failAction(status === "owned" ? "create_owned" : "create_wishlist", error, () =>
         void handleCreate(verdict, edits, status),
@@ -877,11 +923,27 @@ export default function RapidAddPage() {
     }
   }
 
+  /**
+   * A pick list is answered once. The verdict that follows waits on the near-dupe lookup (up to
+   * 2 s), and a second tap meanwhile must not show a second verdict.
+   */
+  function answerPick(verdict: PickVerdict): boolean {
+    if (answeredPickRef.current === verdict) return false;
+    answeredPickRef.current = verdict;
+    // The card disables its rows while this is on.
+    dispatch({ type: "busy", busy: "checking" });
+    return true;
+  }
+
   function handlePick(verdict: PickVerdict, candidate: CaptureCheckCandidate) {
+    if (!answerPick(verdict)) return;
+    verdictFunnel.outcome(verdict, "picked");
     void presentVerdict(verdictFromPickedCandidate(verdict.check, candidate), session.barcode);
   }
 
   function handleNoneOfThese(verdict: PickVerdict) {
+    if (!answerPick(verdict)) return;
+    verdictFunnel.outcome(verdict, "none_of_these");
     const evidence = bottleEvidence(verdict.check, session.barcode?.gtin);
     void presentVerdict(
       verdictFromBottleCheck(verdict.check, { afterNoneOfThese: true, evidence }),
@@ -974,9 +1036,11 @@ export default function RapidAddPage() {
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
       await updatePolish(verdict.shadeId, { status: "wishlist" });
+      verdictFunnel.outcome(verdict, "wishlisted");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
     } catch (error) {
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
       failAction("wishlist", error, () => void handleAddToWishlist(verdict));
     }
@@ -994,6 +1058,7 @@ export default function RapidAddPage() {
     dispatch({ type: "busy", busy: "undoing" });
     try {
       await updatePolish(verdict.shadeId, { quantity: verdict.previousQuantity });
+      verdictFunnel.undone(verdict);
       if (scanRef.current !== scan) return;
       dispatch({ type: "quantity_restored" });
       const snapshot = await snapshotRef.current;
@@ -1056,6 +1121,8 @@ export default function RapidAddPage() {
     // Cancel on a near-dupe verdict: nothing is added.
     const verdict = sessionRef.current.verdict;
     if (verdict?.kind === "near_dupe") reportNearDupeOutcome(verdict, "cancel", "scan_next");
+    // Moving on from a verdict with nothing saved. A save still on its way reports its own outcome.
+    if (!isSavingVerdict(sessionRef.current.busy)) verdictFunnel.outcome(verdict, "skipped");
     dispatchShelf({ type: "scan_ended" });
     resetScan();
   }
@@ -1161,7 +1228,7 @@ export default function RapidAddPage() {
         <div>
           <h1 className="heading-page">Rapid Add</h1>
           <p className="text-muted-foreground">
-            Scan a bottle to see if you already own it — or add it in one tap.
+            Take photos of a bottle to see if you already own it — or add it in one tap.
           </p>
         </div>
         <Button asChild variant="outline">
@@ -1180,7 +1247,12 @@ export default function RapidAddPage() {
           busy={session.busy}
           onUndoQuantity={() => void handleUndoQuantity()}
           onAddToCollection={handleAddToCollection}
-          onNearDupeLink={(verdict) => reportNearDupeOutcome(verdict, "cancel", "dupe_link")}
+          onNearDupeLink={(verdict) => {
+            reportNearDupeOutcome(verdict, "cancel", "dupe_link");
+            // Followed while Add anyway / Wishlist is still on its way: that save reports its own
+            // outcome, and a save that fails is then the skip.
+            verdictFunnel.left(verdict, isSavingVerdict(session.busy));
+          }}
           onAddToWishlist={(verdict) => void handleAddToWishlist(verdict)}
           onPhotographLabel={handlePhotographLabel}
           onPick={handlePick}
@@ -1357,7 +1429,7 @@ export default function RapidAddPage() {
             <p className="text-xs text-muted-foreground">
               {hintsLocked
                 ? "Hints are sent when a scan starts; they'll apply to your next scan."
-                : "Brand and shade help when there's no barcode. With hints alone, Find match works without a photo."}
+                : "Brand and shade help when the label is hard to read. With hints alone, Find match works without a photo."}
             </p>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Input
