@@ -56,6 +56,8 @@ export interface CaptureEvidence {
   nameReads?: CaptureNameRead[];
   /** The shade name the pipeline read off a front frame: never `shadeName`, a candidate or a contradiction only. */
   frontShadeName?: string;
+  /** True when the pipeline marked `frontShadeName` as read only in part. */
+  frontShadeNameIncomplete?: boolean;
   /** Glass color read from a frame the pipeline marked `extracted.source === "glass"`; never client-supplied. */
   glassHex?: string;
   glassHexConfidence?: number;
@@ -331,6 +333,7 @@ export function collectCaptureEvidence(
       }
     } else if (!evidence.frontShadeName && extracted.shadeName && extracted.source === "pipeline") {
       evidence.frontShadeName = extracted.shadeName;
+      if (extracted.shadeNameComplete === false) evidence.frontShadeNameIncomplete = true;
     }
     if (!evidence.finish) {
       evidence.finish = extracted.finish;
