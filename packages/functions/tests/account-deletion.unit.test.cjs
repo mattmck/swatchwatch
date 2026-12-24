@@ -90,6 +90,7 @@ async function fakeQuery(sql, params = []) {
   }
 
   if (text === lib.LOCK_ACCOUNT_SQL) {
+    if (failExistsCheck && !db.inTransaction) throw new Error("simulated account check failure");
     const user = db.users.get(Number(params[0]));
     return { rows: user ? [{ role: user.role }] : [] };
   }
@@ -101,10 +102,12 @@ async function fakeQuery(sql, params = []) {
   if (text === lib.SELECT_USER_MEDIA_SQL) {
     // The user's own rows, plus rows of an account that no longer exists which only the user's
     // rows point at (`referencedBy`: what an admin merge leaves behind). Never a row that a
-    // swatch, a bottle-eval frame or another user's submission points at (`keptByOthers`).
+    // swatch, a bottle-eval frame or another user's submission points at (`keptByOthers`), nor
+    // one that another user's nail photo, mani or capture frame points at (`referencedBy`).
     const caller = Number(params[0]);
     const rows = [...db.assets]
       .filter(([, asset]) => asset.ownerId === caller || (!db.users.has(asset.ownerId) && asset.referencedBy === caller))
+      .filter(([, asset]) => asset.referencedBy === undefined || asset.referencedBy === caller)
       .filter(([imageId, asset]) => !asset.keptByOthers && !db.evalFrameImages.has(imageId))
       .map(([imageId, asset]) => ({
         imageId: String(imageId),
@@ -115,7 +118,7 @@ async function fakeQuery(sql, params = []) {
     return { rows };
   }
   if (text === lib.SELECT_LIVE_OWNERS_SQL) {
-    if (failLiveOwnerCheck || failExistsCheck) throw new Error("simulated owner check failure");
+    if (failLiveOwnerCheck) throw new Error("simulated owner check failure");
     return { rows: params[0].map(Number).filter((id) => db.users.has(id)).map((id) => ({ userId: String(id) })) };
   }
   if (text === lib.SELECT_PRIVATE_SHADES_SQL) {
@@ -187,11 +190,14 @@ async function fakeTransaction(callback) {
     shadeAliases: db.shadeAliases,
   });
   let result;
+  db.inTransaction = true;
   try {
     result = await callback({ query: fakeQuery });
   } catch (error) {
     Object.assign(db, snapshot);
     throw error;
+  } finally {
+    db.inTransaction = false;
   }
   // The commit was applied, but its acknowledgement never arrived.
   if (failAfterCommit) throw new Error("Connection terminated unexpectedly");
@@ -570,6 +576,19 @@ describe("functions/account — deleting", () => {
     assert.equal(event.properties.blobsRemaining, 1);
   });
 
+  it("keeps the caller's own photo that another user's row points at, row and blob", async () => {
+    // Not reachable through the API; an admin merge or a manual repair can leave it.
+    db.assets.set(320, { ownerId: USER, storageUrl: mediaUrl("1/nail/lent.jpg"), thumbUrl: null, referencedBy: OTHER });
+    storage.blobs.add(mediaUrl("1/nail/lent.jpg"));
+
+    const res = await call({ body: CONFIRM });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.jsonBody.mediaPending, 0);
+    assert.ok(db.assets.has(320));
+    assert.ok(storage.blobs.has(mediaUrl("1/nail/lent.jpg")));
+  });
+
   it("still answers 200 when the media rows cannot be removed", async () => {
     failMediaRowDelete = true;
 
@@ -625,6 +644,12 @@ describe("lib/account-deletion", () => {
     assert.match(lib.SELECT_USER_MEDIA_SQL, /ia\.owner_type = 'user'\s+AND \(\s+ia\.owner_id = \$1\s+OR \(\s+NOT EXISTS \(SELECT 1 FROM app_user u WHERE u\.user_id = ia\.owner_id\)/);
     assert.equal((lib.SELECT_USER_MEDIA_SQL.match(/user_id = \$1/g) || []).length, 3, "nail photo, mani and capture frame of the caller");
     assert.equal((lib.SELECT_USER_MEDIA_SQL.match(/user_id <> \$1/g) || []).length, 4, "and of nobody else, nor another user's submission");
+    // The "nobody else's row points at it" guards apply to the caller's own rows too: they sit
+    // outside the `owner_id = $1 OR (...)` group, at the statement's top level.
+    assert.match(
+      lib.SELECT_USER_MEDIA_SQL,
+      /\n {4}\)\n {4}AND NOT EXISTS \(\n {6}SELECT 1 FROM inventory_nail_photo np[\s\S]*?ui\.user_id <> \$1\n {4}\)\n {4}AND NOT EXISTS \(SELECT 1 FROM manicure m WHERE m\.photo_image_id = ia\.image_id AND m\.user_id <> \$1\)\n {4}AND NOT EXISTS \(\n {6}SELECT 1 FROM capture_frame cf/
+    );
     // A row that shared or admin data points at is never taken, and never fails the row delete.
     for (const sql of [lib.SELECT_USER_MEDIA_SQL, lib.DELETE_MEDIA_ROWS_SQL]) {
       assert.match(sql, /NOT EXISTS \(\s*SELECT 1 FROM swatch sw WHERE sw\.image_id_original = ia\.image_id OR sw\.image_id_normalized = ia\.image_id\s*\)/);

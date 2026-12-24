@@ -84,7 +84,8 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   in-memory fake of the exported statements (confirmation, admin, eval-sample-owner and
   eval-frame-owner refusals, a full delete that leaves another user's rows, photos, shades and blobs
   alone, the photos of an admin-merged account, a kept row keeping its blob in the caller's and a
-  merged account's folder, a blob with no row never being deleted, rollback with 500
+  merged account's folder, a blob with no row never being deleted, the caller's own photo that another user's row points at
+  staying, rollback with 500
   `delete_failed` when the last delete fails and no code when the failure came after the commit,
   a failed blob delete keeping its row, counts-only telemetry, cache invalidation),
   `deleteUserMedia` deleting only what its rows name, never outside the folder of the row's owner,

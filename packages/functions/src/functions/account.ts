@@ -31,7 +31,7 @@ import {
 import {
   deleteAccountRows,
   deleteUserMedia,
-  SELECT_LIVE_OWNERS_SQL,
+  LOCK_ACCOUNT_SQL,
   type UserMediaDeleteResult,
 } from "../lib/account-deletion";
 import { withAuth } from "../lib/auth";
@@ -60,6 +60,29 @@ const NO_MEDIA: UserMediaDeleteResult = {
   assetsFailed: 0,
   blobsRemaining: 0,
 };
+
+const ACCOUNT_CHECK_TIMEOUT_MS = 5_000;
+
+/**
+ * After a failed transaction call: is the account row still there? Reads it with the same
+ * `FOR UPDATE` as the deletion, so the read waits for a commit that is still being applied
+ * instead of seeing the row just before it goes. `null` when it cannot tell in time.
+ */
+async function accountRowStillThere(userId: number): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const check = query(LOCK_ACCOUNT_SQL, [userId]).then(
+      (result): boolean | null => result.rows.length > 0,
+      (): boolean | null => null
+    );
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), ACCOUNT_CHECK_TIMEOUT_MS);
+    });
+    return await Promise.race([check, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** Best effort: the deleted user's cached responses must not outlive the account. */
 async function dropUserCaches(context: InvocationContext, userId: number): Promise<void> {
@@ -96,12 +119,7 @@ async function deleteAccount(
     const failure = internalServerError(context, error, "Failed to delete account", "account.delete");
     // A failure can also arrive after the commit was applied (the connection dropped before the
     // acknowledgement). Only an account row that is still there proves that nothing was deleted.
-    let accountStillThere: boolean | null = null;
-    try {
-      accountStillThere = (await query(SELECT_LIVE_OWNERS_SQL, [[userId]])).rows.length > 0;
-    } catch {
-      accountStillThere = null;
-    }
+    const accountStillThere = await accountRowStillThere(userId);
     if (accountStillThere === true) {
       const code: DeleteAccountErrorCode = "delete_failed";
       return { ...failure, jsonBody: { ...(failure.jsonBody as Record<string, unknown>), code } };

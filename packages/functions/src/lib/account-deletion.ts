@@ -89,9 +89,11 @@ export const OWNS_BOTTLE_EVAL_SQL = `
 /**
  * `$1` user id → every private media row that is the user's: the rows they own, plus rows left by
  * an account an admin merged into them. Such a row still carries the merged account's id, so it is
- * taken only when that account no longer exists, one of the user's own nail photos, manis or
- * capture frames points at it, and no other user's row does. A row that a catalog swatch, a
- * bottle-eval frame or another user's submission points at is never taken: it and its blob stay.
+ * taken only when that account no longer exists and one of the user's own nail photos, manis or
+ * capture frames points at it. No row is taken, the user's own included, that another user's nail
+ * photo, mani, capture frame or submission, a catalog swatch or a bottle-eval frame points at: it
+ * and its blob stay. (No API path lets another user point at a user's photo; this covers merged
+ * and hand-repaired data.)
  */
 export const SELECT_USER_MEDIA_SQL = `
   SELECT ia.image_id::text AS "imageId", ia.storage_url AS "storageUrl", ia.thumb_url AS "thumbUrl",
@@ -115,18 +117,18 @@ export const SELECT_USER_MEDIA_SQL = `
             WHERE cf.image_id = ia.image_id AND cs.user_id = $1
           )
         )
-        AND NOT EXISTS (
-          SELECT 1 FROM inventory_nail_photo np
-          JOIN user_inventory_item ui ON ui.inventory_item_id = np.inventory_item_id
-          WHERE np.image_id = ia.image_id AND ui.user_id <> $1
-        )
-        AND NOT EXISTS (SELECT 1 FROM manicure m WHERE m.photo_image_id = ia.image_id AND m.user_id <> $1)
-        AND NOT EXISTS (
-          SELECT 1 FROM capture_frame cf
-          JOIN capture_session cs ON cs.capture_session_id = cf.capture_session_id
-          WHERE cf.image_id = ia.image_id AND cs.user_id <> $1
-        )
       )
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM inventory_nail_photo np
+      JOIN user_inventory_item ui ON ui.inventory_item_id = np.inventory_item_id
+      WHERE np.image_id = ia.image_id AND ui.user_id <> $1
+    )
+    AND NOT EXISTS (SELECT 1 FROM manicure m WHERE m.photo_image_id = ia.image_id AND m.user_id <> $1)
+    AND NOT EXISTS (
+      SELECT 1 FROM capture_frame cf
+      JOIN capture_session cs ON cs.capture_session_id = cf.capture_session_id
+      WHERE cf.image_id = ia.image_id AND cs.user_id <> $1
     )
     AND NOT EXISTS (
       SELECT 1 FROM swatch sw WHERE sw.image_id_original = ia.image_id OR sw.image_id_normalized = ia.image_id
