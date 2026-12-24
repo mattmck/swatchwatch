@@ -81,7 +81,8 @@ const BRAND_PREFIX_MIN_CHARS = 3;
 /**
  * Read-mode fallback. $1 the read, lowercased, letters and digits only. Every brand name or
  * alias that, compared the same way, starts with it (`starts_with`, so no wildcards), with the
- * text that matched; the caller accepts only a single brand. A few rows are enough to see that.
+ * text that matched; the caller accepts only a single brand. No limit:
+ * rows are names and aliases, so one could hide a second brand behind the first one's aliases.
  */
 export const RESOLVE_BRAND_PREFIX_SQL = `SELECT b.brand_id::text AS "brandId", b.name_canonical AS name, m.matched
 FROM brand b
@@ -91,8 +92,7 @@ CROSS JOIN LATERAL (
   SELECT ba.alias FROM brand_alias ba WHERE ba.brand_id = b.brand_id
 ) m
 WHERE starts_with(regexp_replace(lower(m.matched), '[^a-z0-9]', '', 'g'), $1::text)
-ORDER BY b.brand_id
-LIMIT 10`;
+ORDER BY b.brand_id`;
 
 function compactKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");

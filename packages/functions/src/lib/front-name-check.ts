@@ -1,4 +1,4 @@
-import { GENERIC_LABEL_NAMES, editSimilarity, isBrandText, isVendorCodeAlias, normalizeMatchText } from "swatchwatch-shared";
+import { GENERIC_LABEL_NAMES, editSimilarity, isBrandText, normalizeMatchText } from "swatchwatch-shared";
 import { GENERIC_BRAND_WORDS, brandCoreName } from "./brand-resolve";
 import { isLabelTextOnly } from "./suggested-shade-name";
 
@@ -44,7 +44,7 @@ export interface FrontNameCheck {
 export interface FrontNameCheckInput {
   front: string;
   incomplete: boolean;
-  /** The matched shade's name and aliases (vendor codes are ignored). */
+  /** The matched shade's name and its aliases that are names (no vendor codes). */
   shadeNames: readonly string[];
   /** Every brand the bottle may be of: the pool's, and brand text read off it. */
   brandNames: readonly string[];
@@ -104,7 +104,7 @@ export function checkFrontName(input: FrontNameCheckInput, limits: FrontNameLimi
     return skip("collection_or_finish");
   }
 
-  const nameKeys = input.shadeNames.filter((name) => !isVendorCodeAlias(name)).map(normalizeMatchText).filter((name) => name.length > 0);
+  const nameKeys = input.shadeNames.map(normalizeMatchText).filter((name) => name.length > 0);
   const similarity = nameKeys.reduce((best, name) => Math.max(best, editSimilarity(key, name)), 0);
   // A read that is part of the name ("Dark Music" of "Dark Music - Shimmer") is that name.
   const agrees = nameKeys.length === 0 || similarity >= limits.maxSimilarity || nameKeys.some((name) => contains(key, name));

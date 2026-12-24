@@ -180,6 +180,15 @@ describe("lib/brand-resolve — read mode: generic words and reader notes (#582)
     assert.equal(await nameOf("Loud", catalogDb("Loud Lacquer", "LOUD Limited")), null);
   });
 
+  it("ambiguity is judged over every brand, however many aliases the first one has", async () => {
+    assert.doesNotMatch(RESOLVE_BRAND_PREFIX_SQL, /LIMIT/);
+    const aliases = Array.from({ length: 12 }, (_, i) => ({ brandId: "1", name: "Cracked Polish", matched: `Cracked Polish ${i}` }));
+    const rows = [{ brandId: "1", name: "Cracked Polish", matched: "Cracked Polish" }, ...aliases];
+    const db = (all) => fakeDb((sql) => (sql === RESOLVE_BRAND_PREFIX_SQL ? all : []));
+    assert.equal(await nameOf("CRACKED", db(rows)), "Cracked Polish");
+    assert.equal(await nameOf("CRACKED", db([...rows, { brandId: "2", name: "Cracked Lacquer", matched: "Cracked Lacquer" }])), null);
+  });
+
   it("generic and finish words never resolve", async () => {
     assert.equal(await nameOf("Polish"), null);
     assert.equal(await nameOf("Holo"), null);

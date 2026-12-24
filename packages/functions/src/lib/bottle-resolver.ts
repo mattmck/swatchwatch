@@ -548,12 +548,15 @@ export interface BottlePoolNameRow {
  * Global candidates for the brand-less path: $1 printed shade name, $2 user_id, $3 a typed brand
  * text that did not resolve to a catalog brand, or null. A brand the pipeline read but could not
  * resolve is not a filter (bottle eval 2026-11-11: a read of "(logo)" or of the collection name
- * "The Foxglove King" hid exact names of the right shade). Same visibility as the pool.
+ * "The Foxglove King" hid exact names of the right shade). Same visibility as the pool. A name
+ * with the same letters and digits ("Moon Flower" for "MOONFLOWER") comes before the trigram
+ * order, so the limit never cuts it.
  */
 export const BOTTLE_GLOBAL_CANDIDATES_SQL = `SELECT s.shade_id::text AS "shadeId",
        s.brand_id::text AS "brandId",
        b.name_canonical AS brand,
        s.shade_name_canonical AS "shadeName",
+       s.collection AS collection,
        similarity(s.shade_name_canonical, $1::text) AS score
 FROM shade s
 JOIN brand b ON b.brand_id = s.brand_id
@@ -562,11 +565,12 @@ WHERE s.merged_into_shade_id IS NULL
   AND (s.status = 'active' OR (s.status = 'user_submitted' AND s.created_by_user_id = $2))
   AND ($3::text IS NULL OR b.name_canonical ILIKE $3::text)
   AND (s.shade_name_canonical % $1::text OR similarity(s.shade_name_canonical, $1::text) >= 0.2)
-ORDER BY score DESC, s.shade_id ASC
+ORDER BY regexp_replace(lower(s.shade_name_canonical), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1::text), '[^a-z0-9]', '', 'g') DESC,
+         score DESC, s.shade_id ASC
 LIMIT ${BOTTLE_RESOLVER_THRESHOLDS.globalLimit}`;
 
-/** A global candidate with the shade name the brand-less edit rule compares. */
-export type BottleGlobalCandidate = CaptureMatchCandidate & { shadeName?: string };
+/** A global candidate with the shade name the brand-less edit rule compares and its collection (the front check). */
+export type BottleGlobalCandidate = CaptureMatchCandidate & { shadeName?: string; collection?: string };
 
 /** The brand-less candidates (`BOTTLE_GLOBAL_CANDIDATES_SQL`); none without a printed name. */
 export async function loadBottleGlobalCandidates(
@@ -586,6 +590,7 @@ export async function loadBottleGlobalCandidates(
       display: `${String(row.brand ?? "")} — ${shadeName}`,
       confidence: Math.max(0, Math.min(1, finiteOrNull(row.score) ?? 0)),
       shadeName,
+      ...(typeof row.collection === "string" && row.collection ? { collection: row.collection } : {}),
     };
   });
 }
@@ -1061,7 +1066,10 @@ export async function resolveBottle(
     codeShadeId = namePlan.codeShadeId;
     collections = names.rows.flatMap((row) => (row.collection ? [row.collection] : []));
     namesOf = (shadeId) =>
-      names.rows.filter((row) => Number(row.shadeId) === shadeId).flatMap((row) => [row.shadeName, ...(row.aliases ?? [])]);
+      names.rows.filter((row) => Number(row.shadeId) === shadeId).flatMap((row) => [
+        row.shadeName,
+        ...(row.aliases ?? []).filter((alias) => !isVendorCodeAlias(alias)),
+      ]);
     const forcedIds = [
       ...new Set([...namePlan.lifts.keys(), ...namePlan.frontNamedIds, ...(codeShadeId !== null ? [codeShadeId] : [])]),
     ];
@@ -1115,6 +1123,9 @@ export async function resolveBottle(
     nameFromBrandText = spelledIds.size > 0;
     const global = brandText && !nameFromBrandText ? [] : found;
     namesOf = (shadeId) => global.filter((candidate) => candidate.shadeId === shadeId).map(globalShadeName);
+    collections = global.flatMap((candidate) => (candidate.collection ? [candidate.collection] : []));
+    // A shade the brand text spells ranks first, however its spacing lowers the trigram score (it can only ask).
+    const spelledScore = Math.max(T.candidateOnly, ...global.map((candidate) => candidate.confidence));
     const distances = glassHex && global.length > 0
       ? await deps.colorDistances(global.map((candidate) => candidate.shadeId), glassHex)
       : new Map<number, number | null>();
@@ -1126,9 +1137,7 @@ export async function resolveBottle(
       .map((candidate) => {
         const trigram = candidate.confidence;
         const lift = brandless && brandless.shadeId === candidate.shadeId ? brandless.lift : null;
-        // A shade the brand text spells is always listed, however its spacing lowers the trigram score.
-        const floor = lift?.to ?? (spelledIds.has(candidate.shadeId) ? T.candidateOnly : 0);
-        const nameScore = Math.max(trigram, floor);
+        const nameScore = Math.max(trigram, lift?.to ?? 0, spelledIds.has(candidate.shadeId) ? spelledScore : 0);
         const nameRule: BottleNameRule | null = trigram >= T.match ? "trigram" : null;
         return withColor({
           shadeId: candidate.shadeId,
@@ -1143,7 +1152,7 @@ export async function resolveBottle(
           editLead: lift?.editLead ?? null,
         });
       })
-      .sort(compareScored);
+      .sort((a, b) => Number(spelledIds.has(b.shadeId)) - Number(spelledIds.has(a.shadeId)) || compareScored(a, b));
     nameRead = Boolean(evidence.shadeName) || nameFromBrandText;
     const top = scored[0];
     if (top) {

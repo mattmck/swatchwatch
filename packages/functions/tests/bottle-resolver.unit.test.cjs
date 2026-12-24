@@ -1442,6 +1442,8 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.match(sql, /s\.product_category IN \('color', 'topper', 'top_coat', 'base_coat', 'treatment'\)/);
     assert.match(sql, /\$3::text IS NULL OR b\.name_canonical ILIKE \$3::text/);
     assert.match(sql, /LIMIT 10/);
+    // Same letters and digits first, so a spacing variant is never cut by the limit (#582).
+    assert.match(sql, /ORDER BY regexp_replace\(lower\(s\.shade_name_canonical\), .+ = regexp_replace\(lower\(\$1::text\), .+ DESC, score DESC/);
     const calls = [];
     const db = { query: async (text, params) => (calls.push({ text, params }), { rows: [{ shadeId: "4", brand: "Zoya", shadeName: "Austin", score: 0.5 }] }) };
     const got = await loadBottleGlobalCandidates(baseEvidence({ shadeName: "Austin" }), USER, db);
@@ -1533,6 +1535,29 @@ describe("lib/bottle-resolver — the front's name against the match (#582)", ()
     assert.equal(decision.status, "matched");
   });
 
+  it("a shade name that looks like a code is still compared (vendor-code aliases are not)", async () => {
+    const { deps } = recorder({
+      brands: picture,
+      names: [{ shadeId: "1", shadeName: "Summer2024", collection: null, aliases: ["EVE2024"] }],
+      rows: [row(1, "Summer2024", { brandId: "153", brand: "Picture Polish", nameScore: 1 })],
+    });
+    const evidence = baseEvidence({
+      brand: "Picture Polish", brandSource: "read", brandRead: { text: "Picture Polish", confidence: 0, source: "pipeline" },
+      shadeName: "Summer2024", frontShadeName: "eventide",
+    });
+    assert.equal((await resolveBottle(evidence, ctx(), deps)).status, "needs_question");
+  });
+
+  it("without a brand pool: the candidate's collection on the front is no conflict, another name is", async () => {
+    const shade = {
+      entityType: "shade", entityId: 1, shadeId: 1, display: "Zoya — Just Breathe", confidence: 1, shadeName: "Just Breathe", collection: "Camelot Nights",
+    };
+    const at = (frontShadeName) =>
+      resolveBottle(baseEvidence({ shadeName: "Just Breathe", frontShadeName }), ctx(), recorder({ global: [shade] }).deps);
+    assert.equal((await at("Camelot Nights")).status, "matched");
+    assert.equal((await at("Eventide")).status, "needs_question");
+  });
+
   it("a name the user typed is not doubted", async () => {
     assert.equal((await resolveMorgana({ shadeNameTyped: true })).status, "matched");
   });
@@ -1570,6 +1595,13 @@ describe("lib/bottle-resolver — unresolved brand text as the name (#582)", () 
     }
   });
 
+  it("the spelled shade stays first when more than five others score higher", async () => {
+    const others = [2, 3, 4, 5, 6, 7].map((id) => g(id, "Zoya", `Moon Flowers ${id}`, 0.8));
+    const { decision } = await resolveText("MOONFLOWER", [...others, g(1, "Starrily", "Moon Flower", 0.45)]);
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.candidates[0].shadeId, 1);
+  });
+
   it("the same text read as brand and name asks through the existing rules", async () => {
     const { decision } = await resolveText("LIBERTY", [g(1, "ILNP", "Liberty", 1)], { shadeName: "LIBERTY" });
     assert.equal(decision.status, "needs_question");
@@ -1594,6 +1626,17 @@ describe("lib/bottle-resolver — unresolved brand text as the name (#582)", () 
       assert.equal(decision.question.key, "brand_shade", text);
       assert.deepEqual(decision.candidates, [], text);
       assert.equal(decision.bottle.brand, null, text);
+    }
+  });
+
+  it("a misread brand beside a name that was read never costs the candidates", async () => {
+    const global = [g(1, "KBShimmer", "Sleet Deal", 1), g(2, "Zoya", "Sleek", 0.3)];
+    for (const over of [{ shadeName: "Sleet Deal" }, { shadeName: "Sleet Deal", shadeNameIncomplete: true }]) {
+      const { decision, calls } = await resolveText("HipShimmer", global, over);
+      assert.equal(decision.status, "needs_question");
+      assert.deepEqual(decision.candidates.map((c) => c.shadeId), [1, 2]);
+      assert.equal(calls.global[0].shadeName, "Sleet Deal");
+      assert.equal(brandTextName(decision), undefined);
     }
   });
 
