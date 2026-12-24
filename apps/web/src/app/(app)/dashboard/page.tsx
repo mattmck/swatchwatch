@@ -21,7 +21,8 @@ import { useReferenceData } from "@/hooks/use-reference-data";
 import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
-import { EmptyState } from "@/components/empty-state";
+import { AddPolishMenu } from "@/components/add-polish-menu";
+import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { PickForMeCard } from "@/components/pick-for-me";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
@@ -209,9 +210,7 @@ export default function DashboardPage() {
             Your SwatchWatch collection at a glance.
           </p>
         </div>
-        <Button asChild>
-          <Link href="/polishes/new">+ Add Polish</Link>
-        </Button>
+        <AddPolishMenu />
       </div>
 
       <GettingStarted ownedPolishes={polishes} userId={userId} />
@@ -298,8 +297,7 @@ export default function DashboardPage() {
               <EmptyState
                 title="No polishes yet"
                 description="Start your collection with your first shade and track it here."
-                actionLabel="+ Add Polish"
-                actionHref="/polishes/new"
+                action={<AddPolishMenu align="center" triggerClassName={EMPTY_STATE_PRIMARY_CLASS} />}
                 className="min-h-[240px] py-4"
               />
             ) : (

@@ -33,6 +33,7 @@ import { CollectionQuickActions, type QuickActionSource } from "@/components/col
 import { StatusChip, UntriedBadge } from "@/components/status-chip";
 import { StatusFilter } from "@/components/status-filter";
 import { CollectionExportMenu } from "@/components/collection-export-menu";
+import { AddPolishMenu } from "@/components/add-polish-menu";
 import { PickForMeButton } from "@/components/pick-for-me";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
@@ -687,7 +688,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 <Upload aria-hidden="true" />
                 Import
               </Button>
-              <Button disabled>+ Add Polish</Button>
+              <AddPolishMenu disabled />
             </>
           ) : (
             <>
@@ -697,9 +698,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   Import
                 </Link>
               </Button>
-              <Button asChild>
-                <Link href="/polishes/new">+ Add Polish</Link>
-              </Button>
+              <AddPolishMenu />
             </>
           )}
         </div>

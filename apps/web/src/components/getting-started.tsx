@@ -86,7 +86,7 @@ interface GettingStartedProps {
 }
 
 /**
- * First-run checklist on the dashboard: three ways to add polishes (fastest first) and a
+ * First-run checklist on the dashboard: three ways to add polishes (scanning first) and a
  * 20-swatch strip that fills with the user's own colors. Logic and visibility rules live in
  * `lib/onboarding.ts`.
  */
