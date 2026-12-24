@@ -28,5 +28,5 @@ The web app uses Next.js route groups to separate public marketing pages from th
 
 **Route groups:**
 - `(marketing)` — Public pages with glass header + footer (no sidebar)
-- `(app)` — Authenticated app pages wrapped in `AppShell` (sidebar navigation; on phones an icon row in the header with Rapid Add pinned beside it, so scanning is one tap from every page, #567)
+- `(app)` — Authenticated app pages wrapped in `AppShell` (sidebar navigation; on phones an icon row in the header with Rapid Add pinned beside it, so scanning is one tap from every page, #567; an account button at the right of the header at every width opens a menu with the user's name, Send feedback (a prefilled email, only when `NEXT_PUBLIC_CONTACT_EMAIL` holds a valid address) and Sign out, #592; Privacy, Terms and Delete account are in `lib/account-menu.ts` but not rendered until their pages ship with #579 and #576)
 - `(admin)` — Admin-only pages with `RequireAuth` + `AppShell` at the page level
