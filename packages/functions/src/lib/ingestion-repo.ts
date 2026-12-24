@@ -515,9 +515,13 @@ export function identityShadeOrderSql(alias: string, nameSql: string): string {
   return `(${alias}status = 'user_submitted'), (lower(${alias}shade_name_canonical) = lower(${nameSql})) DESC, (${alias}shade_name_canonical = ${nameSql}) DESC, ${alias}shade_id`;
 }
 
-/** A vendor code as a comparison key in SQL: `recordVendorCodeKey`, "" for a missing code. */
-function vendorCodeKeySql(codeSql: string): string {
-  return `regexp_replace(lower(normalize(coalesce(${codeSql}, ''), NFKD)), '[^a-z0-9]+', '', 'g')`;
+/**
+ * A vendor code as a comparison key in SQL: `recordVendorCodeKey` (`normalizeMatchText`), "" for a
+ * missing code. The parity is tested in tests/shade-name-key.e2e.test.cjs.
+ */
+export function vendorCodeKeySql(codeSql: string): string {
+  const folded = `replace(lower(normalize(translate(coalesce(${codeSql}, ''), '®™©℠', ''), NFKD)), '&', ' and ')`;
+  return `regexp_replace(regexp_replace(${folded}, '\\((r|tm|c)\\)', '', 'g'), '[^a-z0-9]+', '', 'g')`;
 }
 
 /**

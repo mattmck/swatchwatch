@@ -48,7 +48,7 @@ async function main() {
   const limit = intOption("limit", 200);
   const totals = { scanned: 0, renamed: 0, renamedWithSameNameShade: 0 };
   const collected = { renames: [], skipped: [] };
-  const report = openReport({ outPath, dryRun: !write, resuming: afterShadeId > 0, totals, collected });
+  const report = openReport({ outPath, dryRun: !write, after: afterShadeId, totals, collected });
   console.log(write ? "Renaming code-named retailer shades." : "Dry run (pass --write to apply).");
 
   for (;;) {

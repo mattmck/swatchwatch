@@ -24,7 +24,9 @@ const {
   aiBatchIdentityTargetSql,
   findExistingShadeForRecord,
   joinMaterializedShadeSql,
+  vendorCodeKeySql,
 } = require("../dist/lib/ingestion-repo");
+const { recordVendorCodeKey } = require("../dist/lib/same-name-candidates");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 
@@ -284,6 +286,11 @@ test("the identity lookups by name key: private shades, row order and key collis
     assert.deepEqual(await target("ai-secret-key", "Secret-Garden!"), []);
     assert.deepEqual(await target("ai-gem", "Hidden Gem"), [gemCatalog], "the catalog row, not the newer private one");
     // The record lookup's vendor-code rule: another spelling is not taken across differing codes.
+    const codes = [
+      "A&B1", "AB1", "#Zp1300", " NL-N25 ", "S86\u2122", "S86(TM)", "12(r)", "X(c)9", "D\u00e9j\u00e02", "MC\u00b2", "O'7", "\uff21\uff11", "&", "",
+    ];
+    const sqlCodes = await db.query(`SELECT code, ${vendorCodeKeySql("code")} AS key FROM unnest($1::text[]) AS t(code)`, [codes]);
+    for (const { code, key } of sqlCodes.rows) assert.equal(key, recordVendorCodeKey(code) ?? "", JSON.stringify(code));
     const apple = await shade("Big Apple Red");
     await alias(apple, "NLN25");
     await alias(apple, "Apple");

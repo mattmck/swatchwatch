@@ -8,13 +8,19 @@ const fs = require("node:fs");
 /**
  * `totals` (numbers) and `collected` (arrays) are the script's own running objects; on a resume
  * they are filled from the file first. Throws when the file holds the other kind of run: a dry
- * run and a real run are never mixed in one report.
+ * run and a real run are never mixed in one report. Throws too when `after` (the `--after` cursor)
+ * is not the one the file stopped at: batches would be counted twice or left out.
  */
-function openReport({ outPath, dryRun, resuming, totals, collected }) {
-  if (outPath && resuming && fs.existsSync(outPath)) {
+function openReport({ outPath, dryRun, after, totals, collected }) {
+  if (outPath && after > 0 && fs.existsSync(outPath)) {
     const earlier = JSON.parse(fs.readFileSync(outPath, "utf8"));
     if (earlier.dryRun !== dryRun) {
       throw new Error(`${outPath} holds a ${earlier.dryRun ? "dry-run" : "--write"} report: use another --out file`);
+    }
+    if (earlier.resumeAfter !== after) {
+      throw new Error(
+        `${outPath} ${earlier.resumeAfter === null ? "holds a finished scan" : `resumes with --after ${earlier.resumeAfter}`}, not --after ${after}: use another --out file for a different slice`
+      );
     }
     for (const key of Object.keys(totals)) totals[key] += earlier[key] ?? 0;
     for (const key of Object.keys(collected)) collected[key].unshift(...(earlier[key] ?? []));

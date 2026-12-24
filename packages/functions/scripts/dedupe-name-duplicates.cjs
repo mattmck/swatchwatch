@@ -61,7 +61,7 @@ async function main() {
     evalSamplesMoved: 0,
   };
   const collected = { merges: [], keptShades: [], skippedGroups: [] };
-  const report = openReport({ outPath, dryRun: !write, resuming: afterBrandId > 0, totals, collected });
+  const report = openReport({ outPath, dryRun: !write, after: afterBrandId, totals, collected });
   console.log(write ? "Merging same-name duplicate shades." : "Dry run (pass --write to apply).");
 
   for (;;) {

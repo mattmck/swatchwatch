@@ -755,7 +755,7 @@ then job 1, then job 2.
    collection, size or no name at all as the shade; such titles are read as before #552 (`#Selfie .6 oz`
    stays a hashtag-style name). It never merges: `sameNameShadeIds` lists the shades job 2 will merge it with. Audit:
    `shade.catalog_correct`. `npm run backfill:retailer-code-names` loops it (`--write`, `--after`, `--limit`, `--out`;
-   the report is written after every batch, and a resumed run with the same `--out` file adds to it).
+   the report is written after every batch, and a run resumed from its `resumeAfter` cursor with the same `--out` file adds to it).
 2. `POST /api/shades-admin/name-duplicates/backfill` (rules in `src/lib/name-duplicates.ts`): body
    `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true }`, response
    `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
