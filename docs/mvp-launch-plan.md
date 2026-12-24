@@ -276,12 +276,15 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | B3 verdict card | Merged to `dev` (#574). Not yet run end to end on the real `/rapid-add` page |
 | B5 create-card name | Merged to `dev` (#572). Not yet run against the live label reader |
 | B11 capture frame cap | Merged to `dev` (#575), migration applied; 300 frames per user per hour, admins exempt |
-| A1 duplicate shades | Merged to `dev` (#577). Both repair jobs are dry-run by default; **no `--write` until the owner has read the dry-run reports** |
+| A1 duplicate shades | Merged to `dev` (#577) and deployed. Both repair jobs ran on dev as dry runs on 2026-12-24: 16 code-named shades would be renamed, and 124 of 278 same-name groups would merge (103 into brand-store shades, 0 inventory rows moved; 22 merges have a color distance above 0.06, 73 could not be checked for product line). **No `--write` until the owner has read the dry-run report** |
 | B10 account deletion | PR #576: review fixes done locally, not pushed (T3) |
 | B12 invited-only sign-up | PR #580: web notice and tenant runbook; review fixes pushed; cannot merge `dev` in until T3 |
 | B9 privacy and terms | PR #579: waits for the owner's approval of the text and for #576 |
 | D1 photo set | Done. 161 bottles (83 in the dev catalog, 78 not) staged twice, at 480 px and 1600 px, under `~/Pictures/swatchwatch-bottle-eval/2026-11` and `2026-11-1600`, and imported into dev |
-| D2 re-baseline | Measured, still open. Table in 8.2. Two criteria are unmet: every reader makes one wrong match (D10 fixes it; D2 closes when a fresh run shows wrong = 0), and the replay fixtures are not re-recorded (D14) |
+| D2 re-baseline | Measured (8.2). Wrong = 0 is met on the current reader in two fresh runs after D10 (8.2, second table). Still open only for the replay fixtures (D14) |
+| D10 front/bottom disagreement | Merged to `dev` (#583). Sample 285 is no longer matched; one known cost: a misread front label can turn a correct match into a question |
+| D12 brand fallback | Merged to `dev` (#583) in part: "Cracked" → Cracked Polish, bracketed reader notes stripped, brand text that spells a shade is listed as a question. Not covered: brand reads below the confidence gate ("kbs"), misreads ("HipShimmer"), two-word reads |
+| D11 OCR name source | Merged to `dev` (#585). 55 of 83 matched outright on the live run, up from 50; the target of 62 is not met |
 | D3 reader switch | Not done; recommendation in 8.2 |
 
 ### 8.2 Reader comparison (D2)
@@ -317,6 +320,24 @@ Live dev API, 1600 px photos, four bottles at a time, 83 bottles in the catalog 
 Recommendation: keep `gpt-4o-mini` until D10–D12 land, then re-measure and consider
 `gpt-4.1-mini` (more matches and slightly faster; needs a Terraform-managed deployment in dev and
 prod). The deterministic rules are worth more than a model change.
+
+After the resolver changes, same photos, current reader (`gpt-4o-mini`), live dev API:
+
+| | Before (two runs) | After D10 + D12 (#583) | After D11 (#585) |
+|---|---|---|---|
+| Matched outright | 51, 49 | 50 | 55 |
+| Asked, right shade listed | 27, 29 | 27 | 25 |
+| Asked, right shade not listed | 1, 2 | 1 | 2 |
+| Unmatched | 4, 3 | 5 | 1 |
+| Wrong match, bottle in catalog | 0, 0 | 0 | 0 |
+| Wrong match, bottle not in catalog | 1, 1 | 0 | 0 |
+
+- The OCR rule turned eight asks into matches (for example "Party Fowl", "Sip Back & Relax",
+  "Sickeningly Sweet", whose sticker reads had been partial) and made no wrong match.
+- What still stops a match, by count in the last run: brand text not resolved (8), name read
+  only partly (6), name good but glass color not confirmed (5, D13), name fits two shades (4).
+- Two requests in the last run timed out twice and passed on a third try; the cause is not known.
+
 
 ### 8.3 Found along the way, not yet tasks
 
