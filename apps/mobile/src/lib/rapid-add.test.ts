@@ -10,7 +10,11 @@ import {
   deriveBottleVerdict,
   deriveVerdict,
   framesReducer,
+  CAPTURE_RATE_LIMITED_CODE,
+  isFrameCapError,
   isRetryableStatus,
+  shouldRetryUpload,
+  uploadFailureMessage,
   MAX_CAPTURE_FRAMES,
   nativeShotTarget,
   normalizeNativeBarcode,
@@ -106,6 +110,57 @@ describe("canCheck", () => {
 describe("isRetryableStatus", () => {
   it("retries network, timeout, throttling and server errors only", () => {
     assert.deepEqual([0, 408, 429, 500, 503, 400, 401, 413].map(isRetryableStatus), [true, true, true, true, true, false, false, false]);
+  });
+});
+
+describe("the capture API's per-user frame cap (429 capture_rate_limited)", () => {
+  /** What `request` in `api/client.ts` throws: an `ApiError` with the status, the server's sentence and the parsed body. */
+  const apiError = (status: number, message: string, body?: unknown) => Object.assign(new Error(message), { status, body });
+  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+  const capped = apiError(429, sentence, { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 });
+
+  it("is recognised by status and body code together", () => {
+    assert.equal(CAPTURE_RATE_LIMITED_CODE, "capture_rate_limited");
+    assert.equal(isFrameCapError(capped), true);
+    assert.equal(isFrameCapError(apiError(429, "Too Many Requests", { error: "Too Many Requests" })), false);
+    assert.equal(isFrameCapError(apiError(429, "Request failed (429)", null)), false);
+    assert.equal(isFrameCapError(apiError(429, "Request failed (429)")), false);
+    assert.equal(isFrameCapError(apiError(500, sentence, { code: "capture_rate_limited" })), false);
+    assert.equal(isFrameCapError(new Error("offline")), false);
+    assert.equal(isFrameCapError(null), false);
+    assert.equal(isFrameCapError("boom"), false);
+  });
+
+  it("is not retried, while every other 429 still is", () => {
+    assert.equal(shouldRetryUpload(capped), false);
+    assert.equal(shouldRetryUpload(apiError(429, "Too Many Requests", { error: "Too Many Requests" })), true);
+    assert.equal(shouldRetryUpload(apiError(429, "Request failed (429)", null)), true);
+  });
+
+  it("leaves the other retry rules as they were", () => {
+    assert.deepEqual(
+      [0, 408, 500, 503, 400, 401, 413].map((status) => shouldRetryUpload(apiError(status, "x", null))),
+      [true, true, true, true, false, false, false],
+    );
+    // No status at all (the request never reached the API): retried like a network failure.
+    assert.equal(shouldRetryUpload({}), true);
+    assert.equal(shouldRetryUpload(null), true);
+  });
+
+  it("shows the server's sentence as it is, without the Retry hint", () => {
+    assert.equal(uploadFailureMessage(capped, sentence), sentence);
+  });
+
+  it("keeps the upload wording and the Retry hint for every other failure", () => {
+    assert.equal(
+      uploadFailureMessage(apiError(429, "Too Many Requests", { error: "Too Many Requests" }), "Too Many Requests"),
+      "Couldn't upload a photo: Too Many Requests Tap Retry on it.",
+    );
+    assert.equal(
+      uploadFailureMessage(apiError(500, "Failed to save capture frame", { error: "Failed to save capture frame" }), "Failed to save capture frame"),
+      "Couldn't upload a photo: Failed to save capture frame Tap Retry on it.",
+    );
+    assert.equal(uploadFailureMessage(new Error("offline"), "Upload failed"), "Couldn't upload a photo: Upload failed Tap Retry on it.");
   });
 });
 

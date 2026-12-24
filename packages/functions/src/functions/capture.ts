@@ -28,7 +28,7 @@ import {
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
-import { withAuth } from "../lib/auth";
+import { withAuth, type AuthResult } from "../lib/auth";
 import {
   checkStorageImageUrl,
   deleteBlobFromStorageUrl,
@@ -37,6 +37,7 @@ import {
   validateImageUpload,
 } from "../lib/blob-storage";
 import { isValidUuid } from "../lib/capture-session";
+import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import {
@@ -60,7 +61,7 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
-import { extractTextFromImage, OcrResult } from "../lib/ocr";
+import { extractTextFromImage, OcrLine, OcrResult } from "../lib/ocr";
 import { parseLabelText, ParsedLabelFields } from "../lib/ocr-parser";
 import { loadInventoryOwnership } from "../lib/inventory-relationship";
 import { gtinLookupKeys, gtinSpellings, normalizeGtin, rememberUserShadeBarcode } from "../lib/barcodes";
@@ -111,6 +112,10 @@ const GUIDANCE_CONFIG = {
 
 // Maximum chars stored in quality_json.ai.ocrRawText to keep jsonb rows bounded
 const MAX_CAPTURE_AI_RAW_TEXT_CHARS = 2000;
+// Most OCR lines, and characters of one line, kept in quality_json.ai.ocrLines for the same reason.
+// A photo with more lines keeps none: the dropped ones could name a second shade, which must ask.
+const MAX_CAPTURE_OCR_LINES = 200;
+const MAX_CAPTURE_OCR_LINE_CHARS = 200;
 
 interface CaptureSessionRow {
   id: number;
@@ -209,6 +214,8 @@ function buildImageIngestionPatch(details: {
 interface FrameAiExtractionResult {
   extracted: Record<string, unknown>;
   ocrRawText?: string;
+  /** Bottle-capture bottom and box frames only: the lines the resolver reads as name evidence (#584). */
+  ocrLines?: Array<Pick<OcrLine, "text" | "box">>;
   ocrConfidence?: number;
   ocrBarcodeCount?: number;
   llmConfidence?: number;
@@ -503,14 +510,31 @@ async function runFrameAiExtraction(
     return null;
   }
 
+  // Not the sticker context's surface: a remote-URL frame has OCR but no sticker read.
+  const surface = parseBottleSurface(quality?.surface);
   return {
     extracted,
     ocrRawText: ocrResult?.rawText,
+    ...(ocrResult && frameType === "label" && (surface === "bottom" || surface === "box") && isFeatureEnabled("bottleCapture")
+      ? { ocrLines: toStoredOcrLines(ocrResult.lines) }
+      : {}),
     ocrConfidence: ocrResult?.confidence,
     ocrBarcodeCount: ocrResult?.barcodes.length,
     llmConfidence: llmResult?.confidence,
     ...(stickerAudit ? { sticker: stickerAudit } : {}),
   };
+}
+
+/** The OCR lines worth storing: text, and the box rounded to three decimals. */
+function toStoredOcrLines(lines: readonly OcrLine[]): Array<Pick<OcrLine, "text" | "box">> {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  if (lines.length > MAX_CAPTURE_OCR_LINES) return [];
+  return lines.map(({ text, box }) => ({
+    // A long line is cut and a blank one kept as "", never left out: the lines around it would
+    // become adjacent and could be joined into a name.
+    text: text.trim().slice(0, MAX_CAPTURE_OCR_LINE_CHARS),
+    ...(box ? { box: [round(box[0]), round(box[1]), round(box[2]), round(box[3])] as const } : {}),
+  }));
 }
 
 async function normalizeCaptureImageInput(
@@ -1690,7 +1714,8 @@ async function releaseSessionFrames(
 async function addCaptureFrame(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/frame");
 
@@ -1753,6 +1778,36 @@ async function addCaptureFrame(
         return { status: 404, jsonBody: { error: "Image not found" } };
       }
       body.imageId = requestedImageId;
+    }
+
+    // Per-user cap (#568): once the request is known to be the caller's own and well formed,
+    // take one of their frame slots for this hour, before any image work or paid vision call, so
+    // the attempt counts whatever happens to the frame after this. Admins are exempt (the bottle
+    // eval). The cap fails open: if the reservation cannot be made (a missing table, a saturated
+    // pool, a lock timeout) the fault is reported and this instance's in-process limiter decides,
+    // so a fault in the cap never stops Rapid Add for everyone.
+    const frameLimit = await reserveCaptureFrameFailOpen(
+      { userId, role: auth?.role },
+      {
+        transaction,
+        onError: (error) => {
+          context.warn(
+            `capture frame cap could not be checked, using the in-process limiter: ${error instanceof Error ? error.message : String(error)}`
+          );
+          trackException(error, { area: "capture", stage: "rate-limit" });
+        },
+      }
+    );
+    if (!frameLimit.allowed) {
+      context.warn(`capture frame limit reached for user ${userId}: retry after ${frameLimit.retryAfterSeconds}s`);
+      trackEvent("capture.rate_limited", {
+        userId,
+        limit: frameLimit.limit,
+        windowSeconds: frameLimit.windowSeconds,
+        retryAfterSeconds: frameLimit.retryAfterSeconds,
+        source: frameLimit.source ?? "ledger",
+      });
+      return captureFrameLimitResponse(frameLimit);
     }
 
     // A barcode the client already decoded on-device (BarcodeDetector / zxing) is trusted
@@ -1868,6 +1923,7 @@ async function addCaptureFrame(
           ...(hasAiExtracted ? { extracted: aiExtraction.extracted } : {}),
           ai: {
             ocrRawText,
+            ocrLines: aiExtraction.ocrLines,
             ocrConfidence: aiExtraction.ocrConfidence,
             ocrBarcodeCount: aiExtraction.ocrBarcodeCount,
             llmConfidence: aiExtraction.llmConfidence,

@@ -51,13 +51,19 @@ const INVENTORY_KEY_COLUMNS = new Set(["inventory_item_id", "user_id", "shade_id
  */
 export const INVENTORY_STATUS_MERGE_PRIORITY: readonly PolishStatus[] = ["owned", "destash", "wishlist", "archived"];
 
+export interface InventoryCombineOptions {
+  /** See `MergeShadeOptions.inventoryQuantity`. */
+  quantity?: "sum" | "same_status";
+}
+
 /**
  * SQL expression that combines one column of a user's existing target row (`t`) with the same
  * column of their source row (`s`), or null when the column must not be assigned.
  *
  * `idx_user_inventory_unique_shade` / `uq_user_inventory_shade` allow ONE row per
  * (user_id, shade_id), so "keep both" is impossible; rows are combined:
- * - `quantity`: summed
+ * - `quantity`: summed (`options.quantity = "same_status"`: only when both rows have one status,
+ *   else the count of the row whose status is kept)
  * - `purchase_date`, `created_at`: earliest (LEAST ignores NULLs)
  * - `notes`: concatenated with a blank line (deduplicated when equal; empty sides dropped)
  * - `updated_at`: now()
@@ -66,7 +72,10 @@ export const INVENTORY_STATUS_MERGE_PRIORITY: readonly PolishStatus[] = ["owned"
  * - every other column, including columns added after this code was written: the target row's
  *   value wins, NULLs are filled from the source
  */
-export function inventoryCombineExpression(column: InventoryColumnMeta): string | null {
+export function inventoryCombineExpression(
+  column: InventoryColumnMeta,
+  options: InventoryCombineOptions = {}
+): string | null {
   if (column.isGenerated || column.isIdentity || INVENTORY_KEY_COLUMNS.has(column.name)) {
     return null;
   }
@@ -74,8 +83,19 @@ export function inventoryCombineExpression(column: InventoryColumnMeta): string 
   const t = `t.${col}`;
   const s = `s.${col}`;
   switch (column.name) {
-    case "quantity":
-      return `COALESCE(${t}, 0) + COALESCE(${s}, 0)`;
+    case "quantity": {
+      const sum = `COALESCE(${t}, 0) + COALESCE(${s}, 0)`;
+      if (options.quantity !== "same_status") return sum;
+      // Bottles are added only when both rows say the same thing about them; otherwise the row
+      // whose status is kept (the higher one) keeps its own count.
+      const sourceWins =
+        "CASE " +
+        INVENTORY_STATUS_MERGE_PRIORITY.map(
+          (status) => `WHEN t.status = '${status}' THEN false WHEN s.status = '${status}' THEN true `
+        ).join("") +
+        "ELSE false END";
+      return `CASE WHEN t.status IS NOT DISTINCT FROM s.status THEN ${sum} WHEN ${sourceWins} THEN ${s} ELSE ${t} END`;
+    }
     case "purchase_date":
     case "created_at":
       return `LEAST(${t}, ${s})`;
@@ -111,10 +131,10 @@ export function inventoryCombineExpression(column: InventoryColumnMeta): string 
  * row (`$2`). Returns one row per combined pair so the caller can re-point references and
  * delete the source rows.
  */
-export function buildInventoryCombineSql(columns: InventoryColumnMeta[]): string {
+export function buildInventoryCombineSql(columns: InventoryColumnMeta[], options: InventoryCombineOptions = {}): string {
   const assignments = columns
     .map((column) => {
-      const expression = inventoryCombineExpression(column);
+      const expression = inventoryCombineExpression(column, options);
       return expression ? `${quoteIdent(column.name)} = ${expression}` : null;
     })
     .filter((assignment): assignment is string => assignment !== null);
@@ -256,6 +276,13 @@ export interface MergeShadeOptions {
    * active or excluded, unmerged shade and is retired as `excluded` so no catalog surface shows it.
    */
   sourceKind?: "user_submitted" | "catalog";
+  /**
+   * How two inventory rows of one user are combined. `sum` (default, the review queue and the
+   * other merges): quantities are added. `same_status` (the name-duplicates job): added only when
+   * both rows have one status; otherwise the row whose status is kept decides, so a wishlist row
+   * never adds a bottle to an owned one.
+   */
+  inventoryQuantity?: "sum" | "same_status";
 }
 
 export interface MergeShadeOutcome {
@@ -332,7 +359,7 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
   // 2. Duplicates: the user already holds the target.
   const columns = await loadInventoryColumns(client);
   const combined = await client.query<{ targetItemId: string; sourceItemId: string; userId: string }>(
-    buildInventoryCombineSql(columns),
+    buildInventoryCombineSql(columns, { quantity: options.inventoryQuantity }),
     [sourceShadeId, targetShadeId]
   );
   const pairs = combined.rows;

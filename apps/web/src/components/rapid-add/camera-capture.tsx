@@ -585,9 +585,7 @@ export function CameraCapture({
             : GUIDE_AUTO_HINT[guide]
     : guide === "barcode" && scannerFailed
       ? "Frame the label or bottle, then tap the picture"
-      : scanBarcodes && !scannerFailed && guide !== "barcode"
-        ? `${GUIDE_MANUAL_HINT[guide]} (barcodes scan on their own)`
-        : GUIDE_MANUAL_HINT[guide];
+      : GUIDE_MANUAL_HINT[guide];
 
   return (
     <div className="space-y-3">
@@ -686,7 +684,7 @@ export function CameraCapture({
               <>
                 <Camera className="size-8 opacity-80" aria-hidden />
                 <p className="text-sm text-white/80">
-                  Scan a barcode or snap the label to check your collection.
+                  Take photos of the bottle to check your collection.
                 </p>
                 <Button
                   type="button"
@@ -778,10 +776,10 @@ export function CameraCapture({
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <ScanBarcode className="size-3.5" aria-hidden />
         {scannerFailed
-          ? "Barcode scanning isn't available in this browser — capture the label instead."
+          ? "This browser can't read barcodes. Photos of the bottle are all we need."
           : engine
-            ? `Barcodes are read on this device (${ENGINE_LABEL[engine]}).`
-            : "Barcodes are read on this device."}
+            ? `A barcode in the picture is read too, as an extra clue (${ENGINE_LABEL[engine]}).`
+            : "A barcode in the picture is read too, as an extra clue."}
       </p>
 
       {localError && <p className="text-xs text-destructive">{localError}</p>}

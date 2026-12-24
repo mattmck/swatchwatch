@@ -5,7 +5,9 @@
  * line, shade, size and vendor code in one string. Pure, no I/O.
  */
 
+import { GENERIC_LABEL_NAMES, shadeNameKey } from "swatchwatch-shared";
 import type { SourceKind } from "../source-settings.js";
+import { isLabelTextOnly } from "../suggested-shade-name";
 
 export interface RetailerTitle {
   shadeName: string;
@@ -79,6 +81,73 @@ function trimCode(code: string): string {
   return code.replace(/\.+$/, "");
 }
 
+/** Whether a whole name reads as a `#CODE` segment ("#Zp1300", "#NLB83"), which is never a shade name a retailer title parses to. */
+export function isVendorCodeSegment(value: string): boolean {
+  return VENDOR_CODE_REGEX.test(value.trim());
+}
+
+/**
+ * Retailer words that never make a shade name by themselves: product-line, collection / season and
+ * size words. Only what the label-text rule (`isLabelTextOnly`, #569) does not know, or knows only
+ * inside a phrase ("nail" of "nail polish"): finish, product and size text is that rule's.
+ */
+export const GENERIC_NAME_WORDS: readonly string[] = [
+  // Product line.
+  "nail", "enamel", "color", "colour", "shine", "infinite", "long", "wear", "longwear",
+  // Collection / season.
+  "spring", "summer", "fall", "autumn", "winter", "holiday", "collection", "limited", "edition", "new",
+  // Size.
+  "full", "size", "oz", "ml", "travel",
+];
+/**
+ * Care products are catalog items named by what they are ("Top Coat", "Nail Hardener"), so for
+ * them the label-text rule, written for the shade name of a bottle photo, does not apply.
+ */
+const CARE_PRODUCT_NAME_REGEX = /\b(?:(?:top|base)\s*coats?|strengthener|hardener|treatment)\b/i;
+const GENERIC_NAME_WORD_SET: ReadonlySet<string> = new Set(GENERIC_NAME_WORDS);
+const LINE_PHRASE_REGEX = new RegExp(String.raw`\b(?:${RETAILER_LINE_WORDS})\b`, "gi");
+
+/** Lower-cased letters and digits only, so names compare whatever their case, punctuation and spacing. */
+function lettersAndDigits(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * Whether a parsed name is only product-line, collection, set or size words ("Nail Lacquer",
+ * "Fall 2024", "Mini 0.25 oz"), only label text ("Holographic", "Vernis à ongles"; two finish words
+ * such as "Sheer Glow" are a name, as on a bottom sticker) or the brand itself: such a name is not
+ * a shade name. Every word must be generic or a number, so "Mini Skirt" and "Fall In Love" are.
+ */
+export function isGenericRetailerName(name: string, brand?: string | null): boolean {
+  const compact = lettersAndDigits(name);
+  if (brand && compact !== "" && compact === lettersAndDigits(brand)) return true;
+  if (!CARE_PRODUCT_NAME_REGEX.test(name) && isLabelTextOnly(name, undefined, { bottomSticker: true })) return true;
+  const words = name
+    .replace(INLINE_SIZE_REGEX, " ")
+    .replace(LINE_PHRASE_REGEX, " ")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== "");
+  return words.every((word) => /^\d+$/.test(word) || GENERIC_NAME_WORD_SET.has(word) || GENERIC_LABEL_NAMES.has(word) || RETAILER_SET_REGEX.test(word));
+}
+
+/**
+ * The vendor code of a title that may carry several `#` segments. A `#` segment that only repeats
+ * the shade name (Beyond Polish's "Zoya - Merritt 5 Oz. - #Zp1300 .5 oz. - #MERRITT") is a
+ * hashtag, not a code. Of the rest a code with a digit wins over one without; then, as before,
+ * the last whole-segment code, else the first code glued to the end of a name segment.
+ */
+function pickVendorCode(segmentCodes: readonly string[], inlineCodes: readonly string[], shadeName: string): string | null {
+  const nameKey = shadeNameKey(shadeName);
+  const isCode = (code: string) => code !== "" && shadeNameKey(code) !== nameKey;
+  const segment = segmentCodes.filter(isCode);
+  const inline = inlineCodes.filter(isCode);
+  const withDigit = (codes: readonly string[]) => codes.filter((code) => /\d/.test(code));
+  const pick = (segments: readonly string[], inlines: readonly string[]) =>
+    segments[segments.length - 1] ?? inlines[0] ?? null;
+  return pick(withDigit(segment), withDigit(inline)) ?? pick(segment, inline);
+}
+
 /** Collapses whitespace and lower-cases a string so brand and segment comparisons ignore spacing and case. */
 function normalizeSpace(value: string): string {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
@@ -106,35 +175,38 @@ function stripBrand(segments: string[], brands: readonly string[]): string[] {
 }
 
 /**
- * Parses one listing title. `brand` is the resolved brand; `extraPrefixes` are other spellings a
- * title may start with (the raw vendor when an alias renamed it: vendor "Lippmann", brand
- * "Deborah Lippmann", title "Lippmann Celeste"), stripped like the brand.
+ * Reads the segments left after the brand. `sizedCodes` turns the sized-code rule on;
+ * `usedSizedCode` tells whether it took a segment.
  */
-export function parseRetailerTitle(
-  title: string,
-  brand: string,
-  extraPrefixes: readonly string[] = []
-): RetailerTitle | null {
-  const cleaned = title.replace(PRE_ORDER_REGEX, "").trim();
-  if (!cleaned) return null;
-
-  let segments = cleaned.split(" - ").map((s) => s.trim());
-  segments = stripBrand(segments, [brand, ...extraPrefixes]);
-
-  let vendorCode: string | null = null;
+function readSegments(
+  segments: readonly string[],
+  cleaned: string,
+  sizedCodes: boolean
+): { title: RetailerTitle | null; usedSizedCode: boolean } {
+  const segmentCodes: string[] = [];
+  const inlineCodes: string[] = [];
   const names: string[] = [];
+  let usedSizedCode = false;
   for (const segment of segments) {
     const code = VENDOR_CODE_REGEX.exec(segment);
     if (code) {
-      vendorCode = trimCode(code[1]);
+      segmentCodes.push(trimCode(code[1]));
       continue;
     }
     // A code glued to the end of a segment ("Skinny Dip 0.5 oz #1122").
     const inlineCode = TRAILING_CODE_REGEX.exec(segment);
-    if (inlineCode) vendorCode ??= trimCode(inlineCode[1]);
+    if (inlineCode) inlineCodes.push(trimCode(inlineCode[1]));
     const stripped = stripSegmentNoise(
       segment.replace(TRAILING_CODE_REGEX, "").replace(TRAILING_MULTIPACK_REGEX, "").trim()
     );
+    // A code followed by a size ("#Zp1300 .5 oz.") is a code segment once the size is off, never
+    // the shade name (#552). Only a code with a digit: "#Selfie .6 oz" is a hashtag-style name.
+    const sizedCode = sizedCodes ? VENDOR_CODE_REGEX.exec(stripped) : null;
+    if (sizedCode && /\d/.test(sizedCode[1])) {
+      segmentCodes.push(trimCode(sizedCode[1]));
+      usedSizedCode = true;
+      continue;
+    }
     if (stripped) names.push(stripped);
   }
 
@@ -151,9 +223,40 @@ export function parseRetailerTitle(
   if (lastLine !== undefined) shades.push(lastLine);
 
   const shadeName = shades[shades.length - 1]?.replace(TRAILING_FINISH_REGEX, "").trim();
-  if (!shadeName) return null;
+  if (!shadeName) return { title: null, usedSizedCode };
 
-  return { shadeName, productLine: lines.length ? lines.join(" ") : null, vendorCode, isSet };
+  const vendorCode = pickVendorCode(segmentCodes, inlineCodes, shadeName);
+  return { title: { shadeName, productLine: lines.length ? lines.join(" ") : null, vendorCode, isSet }, usedSizedCode };
+}
+
+/**
+ * Parses one listing title. `brand` is the resolved brand; `extraPrefixes` are other spellings a
+ * title may start with (the raw vendor when an alias renamed it: vendor "Lippmann", brand
+ * "Deborah Lippmann", title "Lippmann Celeste"), stripped like the brand.
+ */
+export function parseRetailerTitle(
+  title: string,
+  brand: string,
+  extraPrefixes: readonly string[] = []
+): RetailerTitle | null {
+  const cleaned = title.replace(PRE_ORDER_REGEX, "").trim();
+  if (!cleaned) return null;
+
+  let segments = cleaned.split(" - ").map((s) => s.trim());
+  segments = stripBrand(segments, [brand, ...extraPrefixes]);
+
+  // The sized-code rule must not leave a line, collection or size segment (or the brand) as the
+  // shade ("DND - Nail Lacquer - #12 .5 oz"), nor a title with no shade at all
+  // ("Zoya - #Zp1300 .5 oz."): such a title is read without the rule, so the code stays the name
+  // and the listing is kept.
+  const { title: parsed, usedSizedCode } = readSegments(segments, cleaned, true);
+  if (
+    usedSizedCode &&
+    (!parsed || [brand, ...extraPrefixes].some((name) => isGenericRetailerName(parsed.shadeName, name)))
+  ) {
+    return readSegments(segments, cleaned, false).title;
+  }
+  return parsed;
 }
 
 /** " – " and " — " separate title segments like " - ". */

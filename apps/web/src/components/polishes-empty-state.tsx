@@ -1,15 +1,18 @@
 "use client";
 
 import { Archive, Droplets, Heart, SearchX } from "lucide-react";
-import { EmptyState } from "@/components/empty-state";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
+import { AddPolishMenu } from "@/components/add-polish-menu";
+import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { GETTING_STARTED_STEPS, type PolishesEmptyStateKind } from "@/lib/onboarding";
 
 const IMPORT_HREF = GETTING_STARTED_STEPS.find((step) => step.id === "import")?.href ?? "/polishes/import";
 
 /**
- * Empty `/polishes` table: says what the current view will hold and offers the one action that
- * fills it. "Browse the catalog" stays on the page (switches to All and focuses the search box).
+ * Empty `/polishes` table: says what the current view will hold and offers the action that fills
+ * it. The empty collection leads with scanning a bottle; "Browse the catalog" stays on the page
+ * (switches to All and focuses the search box).
  */
 export function PolishesEmptyState({
   kind,
@@ -33,14 +36,18 @@ export function PolishesEmptyState({
         <EmptyState
           icon={Droplets}
           title="Your collection starts here"
-          description="Polishes you own show up here, ready to sort, filter and log when you wear them."
-          actionLabel="Browse the catalog"
-          onAction={browse}
-          secondaryAction={{
-            label: "Import",
-            href: IMPORT_HREF,
-            onClick: () => trackOnboardingStepClicked({ step: "import", surface: "polishes_empty", ownedCount: 0 }),
-          }}
+          description="Polishes you own show up here, ready to sort and filter."
+          actionLabel={PRIMARY_ADD_POLISH_OPTION.title}
+          actionHref={PRIMARY_ADD_POLISH_OPTION.href}
+          onAction={() => trackOnboardingStepClicked({ step: "scan", surface: "polishes_empty", ownedCount: 0 })}
+          secondaryAction={[
+            { label: "Browse the catalog", onClick: browse },
+            {
+              label: "Import",
+              href: IMPORT_HREF,
+              onClick: () => trackOnboardingStepClicked({ step: "import", surface: "polishes_empty", ownedCount: 0 }),
+            },
+          ]}
         />
       );
     case "wishlist":
@@ -78,8 +85,7 @@ export function PolishesEmptyState({
         <EmptyState
           title="No polishes yet"
           description="The catalog is empty right now. Add the first polish yourself."
-          actionLabel="+ Add Polish"
-          actionHref="/polishes/new"
+          action={<AddPolishMenu align="center" triggerClassName={EMPTY_STATE_PRIMARY_CLASS} />}
         />
       );
   }

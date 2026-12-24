@@ -489,6 +489,8 @@ test("access control e2e: users cannot access or modify each other's data", asyn
       ["POST", `/shades-admin/review/${shadeId}/approve`],
       ["POST", `/shades-admin/review/${shadeId}/merge`],
       ["POST", `/shades-admin/review/${shadeId}/reject`],
+      ["POST", "/shades-admin/retailer-code-names/backfill"],
+      ["POST", "/shades-admin/name-duplicates/backfill"],
     ]) {
       const res = await api(path, { method, headers: OWNER, body: method === "POST" ? {} : undefined });
       assert.equal(res.status, 403, `${method} ${path} as regular user → ${res.status}`);
