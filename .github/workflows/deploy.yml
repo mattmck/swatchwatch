@@ -201,6 +201,8 @@ jobs:
           NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY: ${{ vars.NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY }}
           NEXT_PUBLIC_APPLICATIONINSIGHTS_CONNECTION_STRING: ${{ needs.resolve-infra-outputs.outputs.application_insights_connection_string }}
           NEXT_PUBLIC_APPINSIGHTS_SAMPLING: ${{ vars.NEXT_PUBLIC_APPINSIGHTS_SAMPLING }}
+          # Optional. Unset = /privacy and /terms show a contact sentence with no address.
+          NEXT_PUBLIC_CONTACT_EMAIL: ${{ vars.NEXT_PUBLIC_CONTACT_EMAIL }}
 
       - name: Azure login (OIDC)
         uses: azure/login@v3
