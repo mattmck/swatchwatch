@@ -151,7 +151,7 @@ jobs:
       - name: Shared unit tests
         run: npm run test --workspace=swatchwatch-shared
 
-  # The API end-to-end suites (npm run test:e2e: api, access-control, capture-replay) against a
+  # The API end-to-end suites (npm run test:e2e: api, access-control, account-deletion, capture-replay) against a
   # real Functions host: Postgres with the migrated dev seed, Azurite for the host's own storage
   # (timer/queue triggers need AzureWebJobsStorage), dev-bypass auth, the bottle flow on, and every
   # AI call answered from the committed eval/ai-replay fixtures (placeholder Azure settings on the

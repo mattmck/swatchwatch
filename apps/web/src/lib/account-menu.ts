@@ -25,8 +25,8 @@ interface AccountRoute {
 export const PRIVACY_ROUTE: AccountRoute = { href: "/privacy", available: false };
 /** Set `available: true` once PR #579 (privacy and terms pages) is on this branch; until then it 404s. */
 export const TERMS_ROUTE: AccountRoute = { href: "/terms", available: false };
-/** Set `available: true` once PR #576 (delete account page) is on this branch; until then it 404s. */
-export const DELETE_ACCOUNT_ROUTE: AccountRoute = { href: "/account", available: false };
+/** The account page, where a user deletes their account (#539). */
+export const DELETE_ACCOUNT_ROUTE: AccountRoute = { href: "/account", available: true };
 
 export interface AccountMenuContext {
   /** A valid contact address was configured at build time. */

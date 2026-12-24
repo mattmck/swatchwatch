@@ -34,10 +34,11 @@ describe("account menu items", () => {
     assert.deepEqual([PRIVACY_ROUTE, TERMS_ROUTE, DELETE_ACCOUNT_ROUTE], [
       { href: "/privacy", available: false },
       { href: "/terms", available: false },
-      { href: "/account", available: false },
+      { href: "/account", available: true },
     ]);
     assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: true, canSignOut: true }))), [
       "feedback",
+      "delete-account",
       "sign-out",
     ]);
   });
@@ -46,12 +47,18 @@ describe("account menu items", () => {
     const items = allAccountMenuItems({ canSendFeedback: true, canSignOut: true }).map((item) =>
       item.id === "terms" ? { ...item, available: true } : item
     );
-    assert.deepEqual(ids(availableItems(items)), ["feedback", "terms", "sign-out"]);
+    assert.deepEqual(ids(availableItems(items)), ["feedback", "terms", "delete-account", "sign-out"]);
   });
 
   it("leaves out feedback with no contact address, and sign out with no session to end", () => {
-    assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: false, canSignOut: true }))), ["sign-out"]);
-    assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: true, canSignOut: false }))), ["feedback"]);
+    assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: false, canSignOut: true }))), [
+      "delete-account",
+      "sign-out",
+    ]);
+    assert.deepEqual(ids(availableItems(allAccountMenuItems({ canSendFeedback: true, canSignOut: false }))), [
+      "feedback",
+      "delete-account",
+    ]);
   });
 });
 
