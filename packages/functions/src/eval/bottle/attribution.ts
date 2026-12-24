@@ -34,6 +34,8 @@ export interface ResolverTrace {
   shadeNamePick: string | null;
   /** The printed name was read only in part: it can rank, never match. */
   nameIncomplete: boolean;
+  /** Set when a match became a question because the front's name disagrees (`nameRules.frontCheck`). */
+  frontDisagrees?: boolean;
   glassHex: string | null;
   thresholds: { match: number; question: number; colorHigh: number; colorMedium: number };
 }
@@ -90,6 +92,7 @@ export function resolverTraceFromStatus(status: Pick<CaptureStatusResponse, "met
     shadeNameListed: text(evidence.shadeNameListed),
     shadeNamePick: text(evidence.shadeNamePick),
     nameIncomplete: evidence.shadeNameIncomplete === true,
+    ...(record(record(audit.nameRules).frontCheck).verdict === "disagrees" ? { frontDisagrees: true } : {}),
     glassHex: text(evidence.glassHex),
     thresholds: {
       match: num(thresholds.match) ?? BOTTLE_RESOLVER_THRESHOLDS.match,
@@ -209,6 +212,9 @@ export function attributeFailure(
     const ns = label.nameScore;
     const d = label.colorDistance;
     const scores = `name ${fmt(ns)} color ${fmt(d)}`;
+    if (trace.frontDisagrees) {
+      return { stage: "name_ambiguous", detail: `${readText}; ${scores}: the front's name disagrees with the match` };
+    }
     if (ns !== null && ns >= T.match) {
       if (trace.nameIncomplete) {
         return { stage: "name_weak", detail: `${readText}; ${scores}: printed name read only in part, so it cannot match` };

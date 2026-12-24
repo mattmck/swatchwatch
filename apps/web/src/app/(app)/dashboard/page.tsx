@@ -21,13 +21,15 @@ import { useReferenceData } from "@/hooks/use-reference-data";
 import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
-import { EmptyState } from "@/components/empty-state";
+import { AddPolishMenu } from "@/components/add-polish-menu";
 import { PickForMeCard } from "@/components/pick-for-me";
+import { InstallPrompt } from "@/components/install-prompt";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
 import type { LucideIcon } from "lucide-react";
 import { Building2, Droplets, FlaskConical, Heart, Sparkles, Star } from "lucide-react";
 import { detailHref } from "@/lib/detail-href";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 
 type StatCard = {
   key: string;
@@ -42,6 +44,8 @@ type StatCard = {
   href?: string;
   /** Accessible name for the link (defaults to the label). */
   linkLabel?: string;
+  /** `false`: a wear stat outside the beta, shown only while `SHOW_NON_BETA_FEATURES` is on. */
+  beta?: false;
 };
 
 export default function DashboardPage() {
@@ -183,6 +187,7 @@ export default function DashboardPage() {
     },
     {
       key: "untried",
+      beta: false,
       label: "Untried",
       value: summary.untriedPercent === null ? "—" : String(summary.untriedPercent),
       suffix: summary.untriedPercent === null ? undefined : "%",
@@ -209,17 +214,17 @@ export default function DashboardPage() {
             Your SwatchWatch collection at a glance.
           </p>
         </div>
-        <Button asChild>
-          <Link href="/polishes/new">+ Add Polish</Link>
-        </Button>
+        <AddPolishMenu />
       </div>
+
+      <InstallPrompt />
 
       <GettingStarted ownedPolishes={polishes} userId={userId} />
 
       {/* Stats row */}
       {!hasNothing && (
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
-        {statCards.map((card) => {
+        {statCards.filter((card) => SHOW_NON_BETA_FEATURES || card.beta !== false).map((card) => {
           const tile = (
           <Card
             key={card.key}
@@ -294,39 +299,27 @@ export default function DashboardPage() {
             <CardDescription>Last 5 polishes added</CardDescription>
           </CardHeader>
           <CardContent>
-            {recentPolishes.length === 0 ? (
-              <EmptyState
-                title="No polishes yet"
-                description="Start your collection with your first shade and track it here."
-                actionLabel="+ Add Polish"
-                actionHref="/polishes/new"
-                className="min-h-[240px] py-4"
-              />
-            ) : (
-              <>
-                <div className="space-y-3">
-                  {recentPolishes.map((polish) => (
-                    <Link
-                      key={polish.id}
-                      href={detailHref(polish.id)}
-                      className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-muted"
-                    >
-                      <ColorDot hex={resolveDisplayHex(polish)} size="md" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{polish.name}</p>
-                        <p className="text-sm text-muted-foreground">{polish.brand}</p>
-                      </div>
-                      <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="shrink-0 justify-end" />
-                    </Link>
-                  ))}
-                </div>
-                <div className="mt-4 text-center">
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href="/polishes">View All →</Link>
-                  </Button>
-                </div>
-              </>
-            )}
+            <div className="space-y-3">
+              {recentPolishes.map((polish) => (
+                <Link
+                  key={polish.id}
+                  href={detailHref(polish.id)}
+                  className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-muted"
+                >
+                  <ColorDot hex={resolveDisplayHex(polish)} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{polish.name}</p>
+                    <p className="text-sm text-muted-foreground">{polish.brand}</p>
+                  </div>
+                  <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="shrink-0 justify-end" />
+                </Link>
+              ))}
+            </div>
+            <div className="mt-4 text-center">
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/polishes">View All →</Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
@@ -368,8 +361,8 @@ export default function DashboardPage() {
         </>
       )}
 
-      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. */}
-      <CollectionStatsSection />
+      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. Hidden for the beta. */}
+      {SHOW_NON_BETA_FEATURES && <CollectionStatsSection />}
     </div>
   );
 }

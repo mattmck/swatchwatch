@@ -8,7 +8,9 @@ import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight, FileSpreadsheet, ScanBarcode, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { cn } from "@/lib/utils";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import {
   GETTING_STARTED_STEPS,
@@ -35,8 +37,8 @@ export const GETTING_STARTED_STEP_COPY: Record<
     icon: FileSpreadsheet,
   },
   scan: {
-    title: "Scan a bottle",
-    description: "Point your camera at the barcode or label.",
+    title: PRIMARY_ADD_POLISH_OPTION.title,
+    description: PRIMARY_ADD_POLISH_OPTION.description,
     icon: ScanBarcode,
   },
   search: {
@@ -86,7 +88,7 @@ interface GettingStartedProps {
 }
 
 /**
- * First-run checklist on the dashboard: three ways to add polishes (fastest first) and a
+ * First-run checklist on the dashboard: three ways to add polishes (scanning first) and a
  * 20-swatch strip that fills with the user's own colors. Logic and visibility rules live in
  * `lib/onboarding.ts`.
  */
@@ -141,7 +143,9 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {complete
-                ? "Stats, the gap map and Pick for me now have enough to work with."
+                ? SHOW_NON_BETA_FEATURES
+                  ? "Stats, the gap map and Pick for me now have enough to work with."
+                  : "Color search and Pick for me now have enough to work with."
                 : `Add your first ${ONBOARDING_GOAL} polishes and the rest of SwatchWatch comes alive. Pick whichever way is fastest for you.`}
             </p>
           </div>

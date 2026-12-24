@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
-/** Pages that must open offline. `/` is the installed PWA's start_url. */
+/** Pages that must open offline. `/dashboard/` is the installed PWA's start_url;
+ *  `/` was, and installs that never re-read the manifest (iOS) still open it. */
 export const PRECACHE_ROUTES = ["/", "/dashboard/", "/polishes/", "/polishes/detail/", "/rapid-add/", "/manis/"];
 
 /** Standalone files that must open offline. */

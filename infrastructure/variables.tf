@@ -493,6 +493,17 @@ variable "capture_frame_sweep_max_per_run" {
   default     = 2000
 }
 
+variable "capture_frames_per_hour" {
+  description = "Most Rapid Add frames one user may send to the capture API in a rolling hour before it answers 429, 0-100000; 0 turns the cap off (CAPTURE_FRAMES_PER_HOUR)"
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.capture_frames_per_hour >= 0 && var.capture_frames_per_hour <= 100000 && floor(var.capture_frames_per_hour) == var.capture_frames_per_hour
+    error_message = "capture_frames_per_hour must be a whole number between 0 and 100000."
+  }
+}
+
 variable "catalog_refresh_schedule" {
   description = "NCRONTAB schedule (UTC) of the catalog-refresh timer (CATALOG_REFRESH_SCHEDULE); default 07:30 UTC, quiet hours in the US"
   type        = string

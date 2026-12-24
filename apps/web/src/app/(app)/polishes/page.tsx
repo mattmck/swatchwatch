@@ -27,12 +27,14 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Sparkles, Upload } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { LogManiButton } from "@/components/log-mani-button";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { WishlistShareCard } from "@/components/wishlist-share-card";
 import { WishlistValue } from "@/components/wishlist-value";
 import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
 import { StatusChip, UntriedBadge } from "@/components/status-chip";
 import { StatusFilter } from "@/components/status-filter";
 import { CollectionExportMenu } from "@/components/collection-export-menu";
+import { AddPolishMenu } from "@/components/add-polish-menu";
 import { PickForMeButton } from "@/components/pick-for-me";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
@@ -658,7 +660,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // handlers (add guard, optimistic updates, mani logging).
   const renderRowActions = (polish: Polish) => (
     <>
-      {isOwnedPolish(polish) && <LogManiButton polish={polish} variant="icon" disabled={offline} />}
+      {SHOW_NON_BETA_FEATURES && isOwnedPolish(polish) && (
+        <LogManiButton polish={polish} variant="icon" disabled={offline} />
+      )}
       <CollectionQuickActions
         polish={polish}
         pending={offline || showingWarmCopy || actionPendingById[polish.id] === true || isGuardChecking(shadeGuardKey(polish.id))}
@@ -687,7 +691,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 <Upload aria-hidden="true" />
                 Import
               </Button>
-              <Button disabled>+ Add Polish</Button>
+              <AddPolishMenu disabled />
             </>
           ) : (
             <>
@@ -697,9 +701,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   Import
                 </Link>
               </Button>
-              <Button asChild>
-                <Link href="/polishes/new">+ Add Polish</Link>
-              </Button>
+              <AddPolishMenu />
             </>
           )}
         </div>

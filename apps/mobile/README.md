@@ -176,7 +176,10 @@ src/
   `barcode` frame as evidence and immediately asks `POST /api/capture/{id}/check`.
 - The shutter adds `label` / `color` / `barcode` frames (≤ 6 per scan, JPEG ≤ 1600 px, EXIF
   dropped by re-encoding) to `POST /api/capture/{id}/frame`. Network errors, 408, 429 and 5xx
-  retry automatically (1 s, 3 s); then the frame shows Retry / Remove.
+  retry automatically (1 s, 3 s); then the frame shows Retry / Remove. The API's per-user frame
+  cap (#568: a 429 whose body `code` is `capture_rate_limited`) is the exception: it is not
+  retried, and its own sentence ("… Try again in about 12 minutes.") is shown without
+  "Tap Retry on it" (`shouldRetryUpload` / `uploadFailureMessage` in `src/lib/rapid-add.ts`).
   With the server's `BOTTLE_CAPTURE_ENABLED` flag on, the API keeps frames as private blobs for up
   to 24 hours (released once the scan is resolved); they are never sent back to the app.
 - **Check, don't add:** unlike the web (which finalizes and offers an undo), mobile uses the

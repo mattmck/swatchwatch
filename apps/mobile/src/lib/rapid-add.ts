@@ -174,12 +174,43 @@ export function summarizeFrames(frames: readonly CaptureFrameEntry[]): FrameSumm
 
 /**
  * Automatic retries for one upload: network failures (status 0), 408, 429 and 5xx are
- * retried after these delays; anything else (e.g. 400 "image too large") fails at once.
+ * retried after these delays; anything else (e.g. 400 "image too large") fails at once. The
+ * capture API's per-user frame cap is a 429 that is never retried: see `shouldRetryUpload`.
  */
 export const UPLOAD_RETRY_DELAYS_MS = [1000, 3000] as const;
 
 export function isRetryableStatus(status: number): boolean {
   return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+/** `code` of the capture API's 429 body when the per-user frame cap refuses a photo (#568). */
+export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
+
+/**
+ * True for the frame cap's refusal: HTTP 429 whose body carries `code: "capture_rate_limited"`.
+ * It lasts until the oldest photos of the last hour age out (up to an hour), so trying again in
+ * a few seconds cannot work. Takes an `ApiError` (`api/client.ts`) or anything shaped like one.
+ */
+export function isFrameCapError(error: unknown): boolean {
+  const failure = error as { status?: unknown; body?: unknown } | null | undefined;
+  if (failure?.status !== 429) return false;
+  return (failure.body as { code?: unknown } | null | undefined)?.code === CAPTURE_RATE_LIMITED_CODE;
+}
+
+/** Whether a failed upload is tried again automatically: a retryable status that is not the frame cap. */
+export function shouldRetryUpload(error: unknown): boolean {
+  if (isFrameCapError(error)) return false;
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return isRetryableStatus(typeof status === "number" ? status : 0);
+}
+
+/**
+ * What a failed upload shows once the automatic retries are spent. The frame cap's own sentence
+ * already says how long to wait, so it is shown as it is; "Tap Retry on it" would only fail
+ * again. `message` is the error's text (`errorMessage` in `api/client.ts`).
+ */
+export function uploadFailureMessage(error: unknown, message: string): string {
+  return isFrameCapError(error) ? message : `Couldn't upload a photo: ${message} Tap Retry on it.`;
 }
 
 export interface FrameQualityInput {

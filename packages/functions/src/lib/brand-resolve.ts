@@ -1,5 +1,6 @@
 import { PRODUCT_CATEGORIES, type CaptureBrandHintEcho, type CaptureBrandRef, type CaptureBrandSource } from "swatchwatch-shared";
 import { query } from "./db";
+import { isLabelTextOnly } from "./suggested-shade-name";
 
 /** Lowest score (trigram similarity, or word similarity for a typed hint) at which brand text counts as a catalog brand. */
 export const BRAND_MATCH_MIN_SIMILARITY = 0.6;
@@ -80,7 +81,8 @@ const BRAND_PREFIX_MIN_CHARS = 3;
 /**
  * Read-mode fallback. $1 the read, lowercased, letters and digits only. Every brand name or
  * alias that, compared the same way, starts with it (`starts_with`, so no wildcards), with the
- * text that matched; the caller accepts only a single brand. A few rows are enough to see that.
+ * text that matched; the caller accepts only a single brand. No limit:
+ * rows are names and aliases, so one could hide a second brand behind the first one's aliases.
  */
 export const RESOLVE_BRAND_PREFIX_SQL = `SELECT b.brand_id::text AS "brandId", b.name_canonical AS name, m.matched
 FROM brand b
@@ -90,50 +92,100 @@ CROSS JOIN LATERAL (
   SELECT ba.alias FROM brand_alias ba WHERE ba.brand_id = b.brand_id
 ) m
 WHERE starts_with(regexp_replace(lower(m.matched), '[^a-z0-9]', '', 'g'), $1::text)
-ORDER BY b.brand_id
-LIMIT 10`;
+ORDER BY b.brand_id`;
 
 function compactKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+/** Words that only say what a brand sells: a label often prints the name without them ("CRACKED" for Cracked Polish). */
+export const GENERIC_BRAND_WORDS: ReadonlySet<string> = new Set([
+  "polish",
+  "polishes",
+  "lacquer",
+  "lacquers",
+  "varnish",
+  "nail",
+  "nails",
+  "cosmetics",
+  "beauty",
+]);
+
 /**
- * A short read off a bottle ("kbs" for KBShimmer) that trigram similarity cannot place: it
- * resolves when it is one token of at least 3 letters/digits, starts the name (or an alias) of
- * exactly one brand, and is not a whole word of it ("Holo" is a word of Holo Taco, so it could
- * be a finish word, not an abbreviation). Scored at the minimum similarity.
+ * A brand name without its generic trailing words ("Dam Nail Polish" → "Dam"), or null when it
+ * has none or nothing else ("KBShimmer", "Nail Polish").
+ */
+export function brandCoreName(name: string): string | null {
+  const words = name.trim().split(/\s+/);
+  let end = words.length;
+  while (end > 0 && GENERIC_BRAND_WORDS.has(compactKey(words[end - 1]))) end -= 1;
+  return end === 0 || end === words.length ? null : words.slice(0, end).join(" ");
+}
+
+/**
+ * Brand text without the reader's bracketed notes: "kbs (logo)" → "kbs". A text that is only a
+ * note ("(logo)") is returned as it is.
+ */
+export function stripReaderNotes(text: string): string {
+  const stripped = text.replace(/\([^()]*\)|\[[^[\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+  return stripped.length > 0 ? stripped : text.trim();
+}
+
+/**
+ * A short read off a bottle that trigram similarity cannot place: one token of at least 3
+ * letters/digits that is not label text ("Polish" must not reach Polished for Days). It resolves
+ * when it is the whole name (or an alias) of exactly one brand but for the generic trailing words
+ * ("CRACKED" for Cracked Polish, `brandCoreName`) and no other brand's name opens with that word.
+ * Otherwise it must start the name (or an alias) of exactly one
+ * brand ("kbs" for KBShimmer) and not be a whole word of it ("Holo" is a word of Holo Taco, so it
+ * could be a finish word, not an abbreviation). Scored at the minimum similarity.
  */
 async function resolveBrandByUniquePrefix(text: string, db: QueryDb): Promise<ResolvedBrand | null> {
   if (/\s/.test(text) || !/^[a-z0-9]+$/i.test(text)) return null;
   const key = compactKey(text);
   if (key.length < BRAND_PREFIX_MIN_CHARS) return null;
+  if (GENERIC_BRAND_WORDS.has(key) || isLabelTextOnly(text)) return null;
 
   const result = await db.query<{ brandId: string; name: string; matched?: string | null }>(RESOLVE_BRAND_PREFIX_SQL, [key]);
+  const resolved = (row: { brandId: string; name: string }): ResolvedBrand | null => {
+    const brandId = Number(row.brandId);
+    return Number.isFinite(brandId) ? { brandId, name: row.name, score: BRAND_MATCH_MIN_SIMILARITY } : null;
+  };
+
+  const coreRow = result.rows.find((row) => {
+    const core = row.matched ? brandCoreName(row.matched) : null;
+    return core !== null && compactKey(core) === key;
+  });
+  // Another brand whose name opens with the same word makes it ambiguous.
+  const sharedWord = result.rows.some(
+    (row) => String(row.brandId) !== String(coreRow?.brandId) && compactKey((row.matched ?? row.name).trim().split(/\s+/)[0]) === key
+  );
+  if (coreRow && !sharedWord) return resolved(coreRow);
+
   const ids = new Set(result.rows.map((row) => String(row.brandId)));
   if (ids.size !== 1) return null;
   const isWholeWord = result.rows.some((row) =>
     (row.matched ?? row.name).toLowerCase().split(/[^a-z0-9]+/).includes(key)
   );
   if (isWholeWord) return null;
-  const row = result.rows[0];
-  const brandId = Number(row.brandId);
-  return Number.isFinite(brandId) ? { brandId, name: row.name, score: BRAND_MATCH_MIN_SIMILARITY } : null;
+  return resolved(result.rows[0]);
 }
 
 /**
  * Best catalog brand for free text, or null when nothing is similar enough. `mode: "hint"` for
  * text the user typed as a batch hint (word similarity / prefix), `"read"` (default) for brand
- * text read off a bottle (plain trigram similarity, then the unique-prefix fallback).
+ * text read off a bottle (without the reader's bracketed notes; plain trigram similarity, then
+ * the short-read fallbacks: the name without its generic words, a unique prefix).
  */
 export async function resolveBrandFromText(
   text: string,
   db: QueryDb = { query },
   opts: { mode?: ResolveBrandMode } = {}
 ): Promise<ResolvedBrand | null> {
-  const trimmed = text.trim();
+  const hint = opts.mode === "hint";
+  const trimmed = hint ? text.trim() : stripReaderNotes(text);
   if (!trimmed) return null;
 
-  const hint = opts.mode === "hint";
   const sql = hint ? RESOLVE_BRAND_HINT_SQL : RESOLVE_BRAND_SQL;
   const result = await db.query<{ brandId: string; name: string; score: number | string }>(sql, [trimmed]);
   const row = result.rows[0];
