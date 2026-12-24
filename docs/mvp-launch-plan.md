@@ -334,8 +334,10 @@ After the resolver changes, same photos, current reader (`gpt-4o-mini`), live de
 
 - The OCR rule turned eight asks into matches (for example "Party Fowl", "Sip Back & Relax",
   "Sickeningly Sweet", whose sticker reads had been partial) and made no wrong match.
-- What still stops a match, by count in the last run: brand text not resolved (8), name read
-  only partly (6), name good but glass color not confirmed (5, D13), name fits two shades (4).
+- What still stops a match, all 28 catalog bottles that did not match outright in the last
+  run: brand text not resolved (8), name read only partly (7), name good but glass color not
+  confirmed (5, D13), name fits two shades (4), and one each for a color tie broken the wrong
+  way, the wrong brand read, no name read, and a right shade ranked first but still asked.
 - Two requests in the last run timed out twice and passed on a third try; the cause is not known.
 
 
