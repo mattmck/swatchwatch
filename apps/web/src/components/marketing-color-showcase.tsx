@@ -11,12 +11,6 @@ type PalettePreset = {
   description: string;
   anchorHex: string;
   harmony: HarmonyType;
-  collectionNames: [string, string, string, string];
-};
-
-type CollectionTile = {
-  name: string;
-  hex: string;
 };
 
 const PALETTE_PRESETS: PalettePreset[] = [
@@ -26,7 +20,6 @@ const PALETTE_PRESETS: PalettePreset[] = [
     description: "Playful pinks with a bold violet edge.",
     anchorHex: "#D442B5",
     harmony: "triadic",
-    collectionNames: ["Berry Kiss", "Mermaid Veil", "Hot Fuchsia", "Studio Plum"],
   },
   {
     id: "soft-editorial",
@@ -34,7 +27,6 @@ const PALETTE_PRESETS: PalettePreset[] = [
     description: "Pastel-forward tones for clean, modern sets.",
     anchorHex: "#C6A9FF",
     harmony: "analogous",
-    collectionNames: ["Rose Quartz", "Lilac Dream", "Cloud Mauve", "Velvet Dawn"],
   },
   {
     id: "night-shift",
@@ -42,7 +34,6 @@ const PALETTE_PRESETS: PalettePreset[] = [
     description: "High-contrast shades for dramatic nail art.",
     anchorHex: "#5F24D4",
     harmony: "split-complementary",
-    collectionNames: ["Midnight Plum", "Neon Fizz", "Cyber Orchid", "Violet Noir"],
   },
   {
     id: "gloss-lab",
@@ -50,7 +41,6 @@ const PALETTE_PRESETS: PalettePreset[] = [
     description: "Balanced pairs that avoid near-duplicate buys.",
     anchorHex: "#FF4FB8",
     harmony: "complementary",
-    collectionNames: ["Hot Fuchsia", "Rose Alloy", "Peony Glaze", "Lime Spark"],
   },
 ];
 
@@ -99,13 +89,6 @@ function toDisplayPalette(sourceHex: string, harmony: HarmonyType): [string, str
   return [unique[0]!, unique[1]!, unique[2]!, unique[3]!];
 }
 
-function toCollectionTiles(
-  names: [string, string, string, string],
-  palette: [string, string, string, string],
-): CollectionTile[] {
-  return names.map((name, index) => ({ name, hex: palette[index] }));
-}
-
 export function MarketingColorShowcase() {
   const [activePresetId, setActivePresetId] = useState(PALETTE_PRESETS[0]!.id);
   const [activeDotIndex, setActiveDotIndex] = useState(0);
@@ -120,10 +103,8 @@ export function MarketingColorShowcase() {
     [activePreset.anchorHex, activePreset.harmony],
   );
 
-  const collectionTiles = useMemo(
-    () => toCollectionTiles(activePreset.collectionNames, displayPalette),
-    [activePreset.collectionNames, displayPalette],
-  );
+  // The wheel always has four dots, so a harmony with fewer colors repeats some; the set lists each once.
+  const suggestedSet = useMemo(() => [...new Set(displayPalette)], [displayPalette]);
 
   const activeHex = displayPalette[activeDotIndex] ?? displayPalette[0];
 
@@ -232,17 +213,17 @@ export function MarketingColorShowcase() {
                 Suggested set
               </p>
               <div key={activePreset.id} className="mt-3 grid grid-cols-2 gap-2">
-                {collectionTiles.map((tile, index) => (
+                {suggestedSet.map((hex, index) => (
                   <div
-                    key={`${tile.name}-${index}`}
+                    key={hex}
                     className="animate-fade-in-up rounded-lg border border-border/70 bg-card px-2.5 py-2"
                     style={{ animationDelay: `${index * 65}ms` }}
                   >
                     <div
                       className="h-1.5 w-full rounded-full"
-                      style={{ backgroundColor: tile.hex }}
+                      style={{ backgroundColor: hex }}
                     />
-                    <p className="mt-2 truncate text-xs font-medium text-foreground">{tile.name}</p>
+                    <p className="mt-2 truncate font-mono text-xs font-medium text-foreground">{hex}</p>
                   </div>
                 ))}
               </div>
@@ -257,21 +238,21 @@ export function MarketingColorShowcase() {
           Why this matters
         </p>
         <h3 className="mt-3 text-xl font-semibold tracking-tight text-foreground">
-          Color planning that prevents duplicate buys
+          Color tools that help you avoid duplicate buys
         </h3>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          SwatchWatch groups shades by perceptual distance, then suggests harmonies that actually
-          look distinct in real-world lighting.
+          SwatchWatch compares shades by perceptual (OKLAB) color distance, and works out
+          harmonies such as complementary, analogous and triadic from any color you pick.
         </p>
         <div className="mt-5 space-y-2.5 text-sm text-foreground">
           <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            Spot near-identical polishes before checkout.
+            Spot near-identical polishes before you buy.
           </div>
           <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            Build matching sets in seconds.
+            Search your own collection by color.
           </div>
           <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            Keep your collection balanced across tones.
+            See harmony matches for any shade you pick.
           </div>
         </div>
       </div>
