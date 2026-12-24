@@ -487,17 +487,26 @@ export function actionFailureMessage(action: RapidAddAction, error: unknown): st
   return `${ACTION_FAILURE_COPY[action]}: ${reason}. Try again.`;
 }
 
-/** Shown when a 429 carries no sentence of its own (a proxy's, say). */
+/** `code` of the capture API's 429 body when the per-user frame cap refuses a photo (#568). */
+export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
+
+/** Shown for a 429 that is not the frame cap's own (a proxy's, say) or carries no sentence. */
 export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
 
 /**
- * What a failed photo upload shows. The capture API's per-user frame cap (HTTP 429, #568) already
- * answers with a whole sentence that says how long to wait, so it is shown as it is; "Tap Retry"
- * would only fail again. Anything else keeps the "Couldn't upload a frame" wording.
+ * What a failed photo upload shows. The capture API's per-user frame cap (HTTP 429 with `code`
+ * `capture_rate_limited`, #568) answers with a whole sentence that says how long to wait, so it
+ * is shown as it is. Any other 429 gets the fallback sentence: its message is whatever
+ * `handleResponse` (`lib/api.ts`) could make of the body, down to "Unknown error". "Tap Retry"
+ * would only fail again for either. Anything else keeps the "Couldn't upload a frame" wording.
  */
 export function frameUploadFailureMessage(error: unknown): string {
   const reason = error instanceof Error ? error.message.trim() : "";
-  if ((error as { status?: unknown } | null)?.status === 429) return reason || FRAME_LIMIT_FALLBACK_MESSAGE;
+  const failure = error as { status?: unknown; body?: unknown } | null;
+  if (failure?.status === 429) {
+    const code = (failure.body as { code?: unknown } | null | undefined)?.code;
+    return code === CAPTURE_RATE_LIMITED_CODE && reason ? reason : FRAME_LIMIT_FALLBACK_MESSAGE;
+  }
   return `Couldn't upload a frame: ${reason || "network error"}. Tap Retry on it.`;
 }
 

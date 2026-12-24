@@ -570,22 +570,39 @@ describe("actionFailureMessage", () => {
 });
 
 describe("frameUploadFailureMessage", () => {
-  /** What `handleResponse` in `lib/api.ts` throws: an `Error` with the HTTP status. */
-  const apiError = (status: number, message: string) => Object.assign(new Error(message), { status });
+  /**
+   * What `handleResponse` in `lib/api.ts` throws for a JSON body: an `ApiError` with the HTTP
+   * status, `error` / `message` (else "Request failed") as its message, and the body.
+   */
+  const apiError = (status: number, body: Record<string, unknown>) =>
+    Object.assign(new Error(String(body.error || body.message || "Request failed")), { status, body });
+  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
 
-  it("shows the capture API's own sentence for the per-user frame cap (429)", () => {
-    const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
-    assert.equal(frameUploadFailureMessage(apiError(429, sentence)), sentence);
+  it("shows the capture API's own sentence for the per-user frame cap (429 with its code)", () => {
+    const body = { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 };
+    assert.equal(frameUploadFailureMessage(apiError(429, body)), sentence);
   });
 
-  it("has its own sentence for a 429 that carries none", () => {
-    assert.equal(frameUploadFailureMessage(apiError(429, "")), FRAME_LIMIT_FALLBACK_MESSAGE);
-    assert.equal(frameUploadFailureMessage(apiError(429, "   ")), FRAME_LIMIT_FALLBACK_MESSAGE);
+  it("has its own sentence for a 429 that is not the frame cap's", () => {
+    // An empty or non-JSON body: `handleResponse` makes it { error: "Unknown error" }.
+    assert.equal(frameUploadFailureMessage(apiError(429, { error: "Unknown error" })), FRAME_LIMIT_FALLBACK_MESSAGE);
+    // JSON with no `error` or `message`: "Request failed".
+    assert.equal(frameUploadFailureMessage(apiError(429, {})), FRAME_LIMIT_FALLBACK_MESSAGE);
+    // Someone else's 429 (a proxy's), whatever it says.
+    assert.equal(frameUploadFailureMessage(apiError(429, { error: "Too Many Requests" })), FRAME_LIMIT_FALLBACK_MESSAGE);
+    assert.equal(frameUploadFailureMessage(apiError(429, { error: sentence, code: "other" })), FRAME_LIMIT_FALLBACK_MESSAGE);
+    // A 429 with no body at all.
+    assert.equal(frameUploadFailureMessage(Object.assign(new Error("Unknown error"), { status: 429 })), FRAME_LIMIT_FALLBACK_MESSAGE);
+  });
+
+  it("falls back when the frame cap's body has no sentence", () => {
+    const blank = Object.assign(new Error("   "), { status: 429, body: { code: "capture_rate_limited" } });
+    assert.equal(frameUploadFailureMessage(blank), FRAME_LIMIT_FALLBACK_MESSAGE);
   });
 
   it("keeps the upload wording and the Retry hint for every other failure", () => {
     assert.equal(
-      frameUploadFailureMessage(apiError(500, "Failed to save capture frame")),
+      frameUploadFailureMessage(apiError(500, { error: "Failed to save capture frame" })),
       "Couldn't upload a frame: Failed to save capture frame. Tap Retry on it.",
     );
     assert.equal(frameUploadFailureMessage(new Error("it took too long")), "Couldn't upload a frame: it took too long. Tap Retry on it.");

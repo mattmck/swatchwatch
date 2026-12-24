@@ -929,6 +929,7 @@ CREATE INDEX idx_user_shade_barcode_shade ON user_shade_barcode(shade_id);
 -- accepted frame attempt of a non-admin user, reserved before the paid vision call. Counted
 -- instead of capture_frame because those rows are written after the call and cascade away with
 -- their image_asset. Each reservation prunes the user's rows older than the one-hour window.
+-- The hourly capture-frame-sweep timer removes rows older than a day (users who stopped scanning).
 CREATE TABLE capture_frame_attempt (
   capture_frame_attempt_id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,

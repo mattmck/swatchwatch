@@ -7,6 +7,9 @@
  * - `POST /api/capture/{captureId}/frame`: the handler takes a slot before any image work,
  *   refuses with 429, reports `capture.rate_limited` with the user id only, lets an admin
  *   through, and keeps counting when the frame row is never written or is deleted later.
+ * - Failing open: when the reservation cannot be made the frame is still accepted, the fault is
+ *   reported, and this instance's token bucket refuses once the caller is over the limit.
+ * - The `capture-frame-sweep` timer removes ledger rows older than a day.
  *
  * Runs without a database: the ledger (`capture_frame_attempt`) is an in-memory list and the
  * fake answers the reserving statement the way Postgres does (drop the caller's rows that left
@@ -46,8 +49,16 @@ let frameRows;
 let transactions;
 let sqlCalls;
 let events;
+let exceptions;
+let metrics;
 let imageWork;
 let failFrameInsert;
+/** When set, every transaction that reaches the cap's statements rejects with this (a missing table, a saturated pool). */
+let ledgerFault;
+/** Called when the caller's advisory lock is granted (a test moves the clock here: the wait for the lock). */
+let onLockGranted;
+/** When set, the sweep's prune statement rejects with this. */
+let pruneFault;
 
 const limiter = require("../dist/lib/capture-rate-limit");
 
@@ -75,6 +86,12 @@ async function fakeQuery(sql, params = []) {
   const text = String(sql);
   sqlCalls.push({ sql: text, params });
   const norm = text.replace(/\s+/g, " ");
+  if (text === limiter.PRUNE_CAPTURE_FRAME_ATTEMPTS_SQL) {
+    if (pruneFault) throw pruneFault;
+    const before = ledger.length;
+    ledger = ledger.filter((row) => row.at >= Date.now() - 24 * HOUR_MS);
+    return { rows: [], rowCount: before - ledger.length };
+  }
   if (/FROM app_user/i.test(norm) && /WHERE user_id = \$1/i.test(norm)) {
     const user = USERS[Number(params[0])];
     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
@@ -105,10 +122,17 @@ async function fakeTransaction(callback) {
   return callback({
     query: async (sql, params = []) => {
       const text = String(sql);
+      if (text === limiter.CAPTURE_FRAME_LOCK_TIMEOUT_SQL) {
+        tx.statements.push("timeout");
+        if (ledgerFault) throw ledgerFault;
+        return { rows: [], rowCount: 0 };
+      }
       if (text === limiter.CAPTURE_FRAME_LOCK_SQL) {
+        assert.deepEqual(tx.statements, ["timeout"], "the lock wait is bounded before the lock is asked for");
         tx.statements.push("lock");
         assert.equal(params[0], limiter.CAPTURE_FRAME_LOCK_NAMESPACE);
         tx.lockedUserId = params[1];
+        if (onLockGranted) onLockGranted();
         return { rows: [], rowCount: 1 };
       }
       if (text === limiter.RESERVE_CAPTURE_FRAME_SQL) {
@@ -122,7 +146,7 @@ async function fakeTransaction(callback) {
   });
 }
 
-const capTransactions = () => transactions.filter((tx) => tx.statements.includes("reserve"));
+const capTransactions = () => transactions.filter((tx) => tx.statements.includes("timeout"));
 const slotsOf = (userId) => ledger.filter((row) => row.userId === userId).length;
 
 // ---------------------------------------------------------------------------
@@ -161,8 +185,8 @@ registerMock("../lib/db", dbMock);
 registerMock("./db", dbMock);
 const telemetryMock = {
   trackEvent: (name, properties) => events.push({ name, properties }),
-  trackMetric: () => {},
-  trackException: () => {},
+  trackMetric: (name, value) => metrics.push({ name, value }),
+  trackException: (error, properties) => exceptions.push({ error, properties }),
 };
 registerMock("../lib/telemetry", telemetryMock);
 registerMock("./telemetry", telemetryMock);
@@ -184,6 +208,7 @@ for (const [id, exports] of Object.entries(mockModules)) {
 }
 
 require("../dist/functions/capture");
+const sweepTimer = require("../dist/functions/capture-frame-sweep");
 
 function reset() {
   ledger = [];
@@ -191,9 +216,15 @@ function reset() {
   transactions = [];
   sqlCalls = [];
   events = [];
+  exceptions = [];
+  metrics = [];
   imageWork = 0;
   failFrameInsert = false;
+  ledgerFault = null;
+  onLockGranted = null;
+  pruneFault = null;
   onImageWork = null;
+  limiter.resetCaptureFrameFallbackLimiter();
 }
 reset();
 
@@ -241,6 +272,10 @@ describe("the reserving statement", () => {
     assert.match(limiter.CAPTURE_FRAME_LOCK_SQL, /^SELECT pg_advisory_xact_lock\(\$1::int, \(\$2::bigint % 2147483647\)::int\)$/);
     assert.equal(limiter.CAPTURE_FRAME_LOCK_NAMESPACE, 568001);
   });
+
+  it("the wait for the lock is bounded, for this transaction only", () => {
+    assert.equal(limiter.CAPTURE_FRAME_LOCK_TIMEOUT_SQL, "SET LOCAL lock_timeout = '2s'");
+  });
 });
 
 describe("reserveCaptureFrame", () => {
@@ -254,11 +289,11 @@ describe("reserveCaptureFrame", () => {
   it("under the limit: allowed, and a slot is taken under the caller's lock in one transaction", async () => {
     seedSlots(USER, 3, NOW);
     const decision = await reserve({ userId: USER, role: "user" });
-    assert.deepEqual(decision, { allowed: true, limit: 5, windowSeconds: 3600, retryAfterSeconds: 0 });
+    assert.deepEqual(decision, { allowed: true, limit: 5, windowSeconds: 3600, retryAfterSeconds: 0, source: "ledger" });
     assert.equal(slotsOf(USER), 4);
     assert.ok(ledger.some((row) => row.userId === USER && row.at === NOW), "the slot is stamped with now");
     assert.equal(transactions.length, 1);
-    assert.deepEqual(transactions[0].statements, ["lock", "reserve"]);
+    assert.deepEqual(transactions[0].statements, ["timeout", "lock", "reserve"]);
     assert.equal(transactions[0].lockedUserId, USER);
   });
 
@@ -273,7 +308,7 @@ describe("reserveCaptureFrame", () => {
     // 5 slots, 1 to 5 minutes old. The 5th newest is 5 minutes old and leaves the window in 55.
     seedSlots(USER, 5, NOW);
     const decision = await reserve({ userId: USER, role: "user" });
-    assert.deepEqual(decision, { allowed: false, limit: 5, windowSeconds: 3600, retryAfterSeconds: 55 * 60 });
+    assert.deepEqual(decision, { allowed: false, limit: 5, windowSeconds: 3600, retryAfterSeconds: 55 * 60, source: "ledger" });
   });
 
   it("a refused attempt takes no slot, so retrying while limited does not extend the wait", async () => {
@@ -315,6 +350,23 @@ describe("reserveCaptureFrame", () => {
     // More than an hour after the last frame: nothing counts, and the ledger holds one row.
     assert.equal((await reserve({ userId: USER, role: "user" }, { now: () => freed + HOUR_MS + 1 })).allowed, true);
     assert.equal(slotsOf(USER), 1);
+  });
+
+  it("the clock is read once the lock is held: a request that waited is judged when it runs", async () => {
+    // Limit 1. The earlier slot is 59 min 59 s old when the request arrives, and the request
+    // then waits two seconds for the caller's lock, by which time that slot has left the window.
+    const one = { CAPTURE_FRAMES_PER_HOUR: "1" };
+    ledger.push({ userId: USER, at: NOW - HOUR_MS + 1000 });
+    let clock = NOW;
+    onLockGranted = () => { clock += 2000; };
+    const waited = await reserve({ userId: USER, role: "user" }, { env: one, now: () => clock });
+    assert.equal(waited.allowed, true);
+    assert.deepEqual(ledger, [{ userId: USER, at: NOW + 2000 }], "the old slot is dropped and the new one stamped with the later time");
+
+    // And the wait a refused request is told runs from the moment it got the lock.
+    const refused = await reserve({ userId: USER, role: "user" }, { env: one, now: () => clock });
+    assert.equal(refused.allowed, false);
+    assert.equal(refused.retryAfterSeconds, 3598, "an hour less the two seconds spent waiting for this lock");
   });
 
   it("a slot exactly an hour old is outside the window", async () => {
@@ -368,6 +420,137 @@ describe("reserveCaptureFrame", () => {
       const odd = (callback) => callback({ query: async () => ({ rows, rowCount: rows.length }) });
       await assert.rejects(reserve({ userId: USER, role: "user" }, { transaction: odd }), /unreadable answer/, JSON.stringify(rows));
     }
+  });
+});
+
+describe("reserveCaptureFrameFailOpen", () => {
+  const NOW = Date.parse("2026-12-23T12:00:00.000Z");
+  const env = { CAPTURE_FRAMES_PER_HOUR: "5" };
+  let reported;
+  const failOpen = (caller, overrides = {}) =>
+    limiter.reserveCaptureFrameFailOpen(caller, {
+      transaction: fakeTransaction,
+      now: () => NOW,
+      env,
+      onError: (error) => reported.push(error),
+      ...overrides,
+    });
+
+  beforeEach(() => {
+    reset();
+    reported = [];
+  });
+
+  it("is the ledger's answer while the ledger works", async () => {
+    seedSlots(USER, 4, NOW);
+    assert.deepEqual(await failOpen({ userId: USER, role: "user" }), { allowed: true, limit: 5, windowSeconds: 3600, retryAfterSeconds: 0, source: "ledger" });
+    const refused = await failOpen({ userId: USER, role: "user" });
+    assert.equal(refused.allowed, false);
+    assert.equal(refused.source, "ledger");
+    assert.equal(reported.length, 0);
+  });
+
+  it("a reservation that throws is reported and the frame is allowed", async () => {
+    ledgerFault = new Error('relation "capture_frame_attempt" does not exist');
+    const decision = await failOpen({ userId: USER, role: "user" });
+    assert.deepEqual(decision, { allowed: true, limit: 5, windowSeconds: 3600, retryAfterSeconds: 0, source: "fallback" });
+    assert.deepEqual(reported, [ledgerFault]);
+    assert.equal(slotsOf(USER), 0);
+  });
+
+  it("a pool that cannot give a connection, a lock timeout and an unreadable answer all fail open", async () => {
+    const faults = [
+      async () => { throw new Error("timeout exceeded when trying to connect"); },
+      (callback) => callback({ query: async (sql) => { if (/pg_advisory_xact_lock/.test(sql)) throw new Error("canceling statement due to lock timeout"); return { rows: [], rowCount: 0 }; } }),
+      (callback) => callback({ query: async () => ({ rows: [{ reserved: "x" }], rowCount: 1 }) }),
+    ];
+    for (const transaction of faults) {
+      const decision = await failOpen({ userId: USER, role: "user" }, { transaction });
+      assert.equal(decision.allowed, true);
+      assert.equal(decision.source, "fallback");
+    }
+    assert.equal(reported.length, 3);
+  });
+
+  it("while the ledger is down this instance's bucket refuses a caller over the limit", async () => {
+    ledgerFault = new Error("connection refused");
+    for (let n = 1; n <= 5; n += 1) assert.equal((await failOpen({ userId: USER, role: "user" })).allowed, true, `frame ${n}`);
+    const refused = await failOpen({ userId: USER, role: "user" });
+    assert.deepEqual(refused, { allowed: false, limit: 5, windowSeconds: 3600, retryAfterSeconds: 720, source: "fallback" });
+    // Another user has a bucket of their own.
+    assert.equal((await failOpen({ userId: OTHER, role: "user" })).allowed, true);
+    assert.equal(reported.length, 7, "every failed reservation is reported");
+  });
+
+  it("frames the ledger accepted are already in the bucket, so a fault gives no fresh allowance", async () => {
+    for (let n = 0; n < 3; n += 1) assert.equal((await failOpen({ userId: USER, role: "user" })).source, "ledger");
+    ledgerFault = new Error("connection refused");
+    assert.equal((await failOpen({ userId: USER, role: "user" })).allowed, true);
+    assert.equal((await failOpen({ userId: USER, role: "user" })).allowed, true);
+    assert.equal((await failOpen({ userId: USER, role: "user" })).allowed, false, "3 by the ledger + 2 by the bucket = the limit of 5");
+  });
+
+  it("a frame the ledger refused takes nothing from the bucket", async () => {
+    seedSlots(USER, 5, NOW);
+    for (let n = 0; n < 4; n += 1) assert.equal((await failOpen({ userId: USER, role: "user" })).allowed, false);
+    ledgerFault = new Error("connection refused");
+    for (let n = 0; n < 5; n += 1) assert.equal((await failOpen({ userId: USER, role: "user" })).allowed, true);
+  });
+
+  it("an admin and a cap that is off never reach the ledger or the bucket", async () => {
+    ledgerFault = new Error("connection refused");
+    for (let n = 0; n < 8; n += 1) {
+      assert.equal((await failOpen({ userId: ADMIN, role: "admin" })).exempt, "admin");
+      assert.equal((await failOpen({ userId: USER, role: "user" }, { env: { CAPTURE_FRAMES_PER_HOUR: "0" } })).exempt, "off");
+    }
+    assert.equal(reported.length, 0);
+  });
+
+  it("a reporter that throws does not fail the frame", async () => {
+    ledgerFault = new Error("connection refused");
+    const decision = await failOpen({ userId: USER, role: "user" }, { onError: () => { throw new Error("telemetry is down"); } });
+    assert.equal(decision.allowed, true);
+  });
+});
+
+describe("the ledger sweep", () => {
+  const context = () => ({ log: () => {}, warn: () => {}, error: () => {}, invocationId: "test" });
+  let savedStorage;
+
+  beforeEach(() => {
+    reset();
+    savedStorage = process.env.AZURE_STORAGE_CONNECTION;
+    delete process.env.AZURE_STORAGE_CONNECTION;
+  });
+  afterEach(() => {
+    if (savedStorage === undefined) delete process.env.AZURE_STORAGE_CONNECTION;
+    else process.env.AZURE_STORAGE_CONNECTION = savedStorage;
+  });
+
+  it("removes rows older than a day, whoever they belong to, in one statement", () => {
+    assert.equal(limiter.PRUNE_CAPTURE_FRAME_ATTEMPTS_SQL, "DELETE FROM capture_frame_attempt WHERE created_at < now() - interval '1 day'");
+  });
+
+  it("pruneCaptureFrameAttempts reports how many rows went", async () => {
+    assert.equal(await limiter.pruneCaptureFrameAttempts({ query: async () => ({ rows: [], rowCount: 7 }) }), 7);
+    assert.equal(await limiter.pruneCaptureFrameAttempts({ query: async () => ({ rows: [], rowCount: null }) }), 0);
+  });
+
+  it("the capture-frame-sweep timer prunes the ledger, also with no storage account configured", async () => {
+    const now = Date.now();
+    ledger.push({ userId: USER, at: now - 25 * HOUR_MS }, { userId: OTHER, at: now - 49 * HOUR_MS }, { userId: USER, at: now - 2 * HOUR_MS }, { userId: OTHER, at: now - MINUTE_MS });
+    await sweepTimer.runCaptureFrameSweep({}, context());
+    assert.deepEqual(ledger.map((row) => row.userId), [USER, OTHER], "the two rows younger than a day stay");
+    assert.deepEqual(metrics, [{ name: "capture_frame_sweep.attemptsPruned", value: 2 }]);
+    assert.ok(events.some((e) => e.name === "capture_frame_sweep.skipped"), "the blob sweep then runs its own course");
+  });
+
+  it("a failed prune is reported and does not stop the blob sweep", async () => {
+    pruneFault = new Error('relation "capture_frame_attempt" does not exist');
+    await sweepTimer.runCaptureFrameSweep({}, context());
+    assert.deepEqual(exceptions.map((e) => e.properties), [{ area: "capture-frame-sweep", stage: "attempts" }]);
+    assert.equal(metrics.length, 0);
+    assert.ok(events.some((e) => e.name === "capture_frame_sweep.skipped"));
   });
 });
 
@@ -472,7 +655,8 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
     assert.equal(res.status, 429);
     assert.equal(limitedEvents().length, 1);
     const { properties } = limitedEvents()[0];
-    assert.deepEqual(Object.keys(properties).sort(), ["limit", "retryAfterSeconds", "userId", "windowSeconds"]);
+    assert.deepEqual(Object.keys(properties).sort(), ["limit", "retryAfterSeconds", "source", "userId", "windowSeconds"]);
+    assert.equal(properties.source, "ledger");
     assert.equal(properties.userId, USER);
     assert.equal(properties.limit, 3);
     assert.equal(properties.windowSeconds, 3600);
@@ -540,6 +724,40 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
     const exposed = res.headers.get("Access-Control-Expose-Headers").split(",").map((h) => h.trim().toLowerCase());
     assert.ok(exposed.includes("retry-after"));
     assert.ok(exposed.includes("request-context"), "the header withCors exposes is kept");
+  });
+
+  it("fails open: when the reservation throws, the frame is accepted and the fault is reported", async () => {
+    ledgerFault = new Error('relation "capture_frame_attempt" does not exist');
+    const res = await sendFrame();
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(frameRows.length, 1);
+    assert.equal(exceptions.length, 1);
+    assert.equal(exceptions[0].error, ledgerFault);
+    assert.deepEqual(exceptions[0].properties, { area: "capture", stage: "rate-limit" });
+    assert.equal(limitedEvents().length, 0);
+  });
+
+  it("while the reservation keeps failing, this instance's limiter refuses a caller over the limit", async () => {
+    ledgerFault = new Error("timeout exceeded when trying to connect");
+    for (let n = 1; n <= 3; n += 1) assert.equal((await sendFrame()).status, 201, `frame ${n}`);
+    const workBefore = imageWork;
+
+    const res = await sendFrame();
+    assert.equal(res.status, 429);
+    assert.equal(res.jsonBody.code, "capture_rate_limited");
+    assert.equal(res.jsonBody.limit, 3);
+    assert.equal(res.headers["Retry-After"], "1200", "one token of a 3-an-hour bucket");
+    assert.match(res.jsonBody.error, /Try again in about 20 minutes\.$/);
+    assert.equal(imageWork, workBefore, "the photo is not decoded or read");
+    assert.equal(frameRows.length, 3);
+    assert.equal(exceptions.length, 4, "each failed reservation is reported");
+    assert.equal(limitedEvents().length, 1);
+    assert.equal(limitedEvents()[0].properties.source, "fallback");
+
+    // Another user is judged on their own bucket, and an admin is never judged at all.
+    assert.equal((await sendFrame({ userId: OTHER })).status, 201);
+    assert.equal((await sendFrame({ userId: ADMIN })).status, 201);
+    assert.equal(exceptions.length, 5, "the admin's frame never tried the reservation");
   });
 
   it("works with the variable unset (300 an hour)", async () => {
