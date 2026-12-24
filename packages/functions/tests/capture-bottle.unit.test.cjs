@@ -821,10 +821,26 @@ describe("functions/capture — nextFrame after a frame", () => {
       assert.equal(stored.ai.ocrRawText, "PARTY FOWL");
       assert.deepEqual(
         stored.ai.ocrLines,
-        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "FOWL" }, { text: "x".repeat(200) }],
+        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "" }, { text: "FOWL" }, { text: "x".repeat(200) }],
         surface
       );
     }
+  });
+
+  it("stored lines around a blank one are not adjacent: Party, blank, Fowl is no exact Party Fowl", async () => {
+    const { collectCaptureEvidence } = require("../dist/lib/capture-evidence");
+    const { planPoolNameLifts } = require("../dist/lib/bottle-resolver");
+    const ruleFor = async (texts) => {
+      ocrImpl = async () => ({ rawText: "", lines: texts.map((text) => ({ text, confidence: 0 })), barcodes: [], confidence: 0, provider: "test" });
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      await frame({ frameType: "label", quality: { surface: "bottom" } });
+      const quality = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      const evidence = { ...collectCaptureEvidence({}, [{ frameType: "label", quality }]), shadeName: "PARTY" };
+      return planPoolNameLifts(evidence, [{ shadeId: 1, name: "Party Fowl" }]).lifts.get(1)?.rule;
+    };
+    assert.equal(await ruleFor(["Party", "Fowl"]), "ocr_exact");
+    assert.notEqual(await ruleFor(["Party", "", "Fowl"]), "ocr_exact");
   });
 
   it("keeps no OCR lines when a photo has too many: a dropped one could name a second shade", async () => {
