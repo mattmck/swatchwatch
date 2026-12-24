@@ -7,9 +7,12 @@
  * identity step, the materialized-shade join and the AI batch target) against seeded rows: the
  * private-shade rule, the order of the rows and the skip on a key collision inside one source.
  *
+ * The third test runs the bottle resolver's global candidate query (#582) on seeded rows: a name
+ * with the same letters and digits is found first, whatever its trigram score.
+ *
  * Needs a migrated Postgres, read from DATABASE_URL, else PG* from the environment, else
  * local.settings.json (the database of the local Functions host). The first test is one SELECT
- * over unnest(); the second seeds a throwaway brand inside a transaction it rolls back. No row is
+ * over unnest(); the others seed a throwaway brand inside a transaction they roll back. No row is
  * left behind. Skips when the database cannot be reached, unless E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job), where that fails instead.
  *
@@ -26,6 +29,7 @@ const {
   joinMaterializedShadeSql,
   vendorCodeKeySql,
 } = require("../dist/lib/ingestion-repo");
+const { loadBottleGlobalCandidates } = require("../dist/lib/bottle-resolver");
 const { recordVendorCodeKey } = require("../dist/lib/same-name-candidates");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -313,6 +317,55 @@ test("the identity lookups by name key: private shades, row order and key collis
       `${tag}-ai-gem-listed`,
     ]);
     assert.equal(restricted.rowCount, 0);
+  } finally {
+    await db.query("ROLLBACK").catch(() => {});
+    await db.end().catch(() => {});
+  }
+});
+
+test("the bottle resolver's global candidates: same letters first, past the trigram gate and limit (Postgres)", async (t) => {
+  let Client;
+  try {
+    ({ Client } = require("pg"));
+  } catch (error) {
+    skipOrFail(t, `the pg module is not available (${error.message})`);
+    return;
+  }
+  const db = new Client(pgConfig());
+  try {
+    await db.connect();
+  } catch (error) {
+    skipOrFail(t, `cannot reach Postgres (${error.message}); set DATABASE_URL or PG*`);
+    return;
+  }
+  try {
+    await db.query("BEGIN");
+    const brand = await db.query(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id AS id`, [
+      `Qzzv 582-global-${process.pid}-${Date.now()}`,
+    ]);
+    const shade = async (name) =>
+      Number(
+        (
+          await db.query(`INSERT INTO shade (brand_id, shade_name_canonical, status) VALUES ($1, $2, 'active') RETURNING shade_id AS id`, [
+            brand.rows[0].id,
+            name,
+          ])
+        ).rows[0].id
+      );
+    const spelled = await shade("Qzzvory");
+    await db.query(`INSERT INTO shade_alias (shade_id, alias) VALUES ($1, 'Qzzv Night')`, [spelled]);
+    // Twelve names that score higher on trigrams with the spaced text than the shade it spells.
+    for (let i = 0; i < 12; i += 1) await shade(`Q Z Z V O ${i}`);
+    const kanji = await shade("\u685c");
+    const load = (shadeName) => loadBottleGlobalCandidates({ shadeName, surfaces: {}, skippedSurfaces: [] }, 0, db);
+
+    const spaced = await load("Q Z Z V O R Y");
+    assert.equal(spaced.length, 10);
+    assert.equal(spaced[0].shadeId, spelled);
+    assert.ok(spaced[0].confidence < 0.2, `trigram ${spaced[0].confidence} is under the gate`);
+    assert.deepEqual(spaced[0].aliases, ["Qzzv Night"]);
+    // A text without Latin letters or digits does not equal every name without them.
+    assert.ok(!(await load("\u6708")).some((candidate) => candidate.shadeId === kanji));
   } finally {
     await db.query("ROLLBACK").catch(() => {});
     await db.end().catch(() => {});

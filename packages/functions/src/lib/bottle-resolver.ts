@@ -1139,7 +1139,9 @@ export async function resolveBottle(
         .filter((candidate) => candidate.shadeId === shadeId)
         .flatMap((candidate) => [globalShadeName(candidate), ...(candidate.aliases ?? [])]);
     collections = global.flatMap((candidate) => (candidate.collection ? [candidate.collection] : []));
-    // A shade the brand text spells ranks first, however its spacing lowers the trigram score (it can only ask).
+    // A loaded shade the brand text spells ranks first, whatever its trigram score (it can only ask). The
+    // query always loads a name with the same letters and digits; a near spelling (>= 0.93) only
+    // when it is within the trigram top `globalLimit`.
     const spelledScore = Math.max(T.candidateOnly, ...global.map((candidate) => candidate.confidence));
     const distances = glassHex && global.length > 0
       ? await deps.colorDistances(global.map((candidate) => candidate.shadeId), glassHex)
