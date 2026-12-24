@@ -1226,7 +1226,8 @@ export default function RapidAddPage() {
           onAddToCollection={handleAddToCollection}
           onNearDupeLink={(verdict) => {
             reportNearDupeOutcome(verdict, "cancel", "dupe_link");
-            verdictFunnel.outcome(verdict, "skipped");
+            // Followed while Add anyway / Wishlist is still on its way: that save reports its own outcome.
+            if (!isSavingVerdict(session.busy)) verdictFunnel.outcome(verdict, "skipped");
           }}
           onAddToWishlist={(verdict) => void handleAddToWishlist(verdict)}
           onPhotographLabel={handlePhotographLabel}
