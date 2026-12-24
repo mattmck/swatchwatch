@@ -456,16 +456,8 @@ export async function findShadeForIngestedName(
   );
   // The name key reaches other spellings of the name (#552). Such a match is not taken across
   // differing vendor codes (two products of one name); the record's own spelling matches as before.
-  const recordCode = recordVendorCodeKey(args.vendorCode);
-  const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
   const recordSpelling = args.name.toLowerCase();
-  const recordNameKey = shadeNameKey(args.name);
-  const match = byName.rows.find(
-    (row) =>
-      typeof row.name !== "string" ||
-      row.name.toLowerCase() === recordSpelling ||
-      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? [], recordNameKey))
-  );
+  const match = firstIdentityRow(byName.rows, args.name, args.vendorCode);
   if (match) {
     // `spellingDiffers`: found by the name key under another spelling than the record's.
     const spellingDiffers = typeof match.name === "string" && match.name.toLowerCase() !== recordSpelling;
@@ -473,6 +465,35 @@ export async function findShadeForIngestedName(
   }
   const rawShadeId = await findShadeByRawTitle(client, args);
   return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true, spellingDiffers: false } : null;
+}
+
+interface IdentityShadeRow {
+  shadeId: number;
+  name?: string | null;
+  aliases?: string[] | null;
+}
+
+/**
+ * The first identity row (they come best first) that is this product: one stored under `name`'s
+ * own spelling (case aside), or one that does not differ from the record in vendor codes. The
+ * name key reaches other spellings of a name or a raw title (#552), and under another spelling a
+ * shade whose vendor-code aliases all differ from the record's code is another product.
+ */
+function firstIdentityRow<Row extends IdentityShadeRow>(
+  rows: readonly Row[],
+  name: string,
+  vendorCode: string | null | undefined
+): Row | undefined {
+  const recordCode = recordVendorCodeKey(vendorCode);
+  const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
+  const spelling = name.toLowerCase();
+  const nameKey = shadeNameKey(name);
+  return rows.find(
+    (row) =>
+      typeof row.name !== "string" ||
+      row.name.toLowerCase() === spelling ||
+      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? [], nameKey))
+  );
 }
 
 /**
@@ -527,20 +548,32 @@ export const SHADE_BY_RAW_TITLE_SQL = SHADE_BY_NAME_SQL.replace(
   "AND status <> 'user_submitted'"
 );
 
-/** The shade stored under `rawTitle` (when it differs from the clean name), else null. */
+/**
+ * The shade stored under `rawTitle` (when it differs from the clean name), else null. Titles are
+ * compared by the name key, so another spelling of the title matches too (an en dash for a
+ * hyphen); such a row is not taken across differing vendor codes (`firstIdentityRow`).
+ */
 export async function findShadeByRawTitle(
   client: IngestedShadeQuery,
-  args: { brandId: number; name: string; rawTitle: string | null; finish: string | null; collection: string | null }
+  args: {
+    brandId: number;
+    name: string;
+    rawTitle: string | null;
+    finish: string | null;
+    collection: string | null;
+    /** The record's vendor code, when its title carries one. */
+    vendorCode?: string | null;
+  }
 ): Promise<number | null> {
   // A raw title with the clean name's key is the same name: the by-name lookup covers it.
   if (!args.rawTitle || shadeNameKey(args.rawTitle) === shadeNameKey(args.name)) return null;
-  const byRaw = await client.query<{ shadeId: number }>(SHADE_BY_RAW_TITLE_SQL, [
+  const byRaw = await client.query<IdentityShadeRow>(SHADE_BY_RAW_TITLE_SQL, [
     args.brandId,
     args.rawTitle,
     args.finish,
     args.collection,
   ]);
-  return byRaw.rows.length > 0 ? byRaw.rows[0].shadeId : null;
+  return firstIdentityRow(byRaw.rows, args.rawTitle, args.vendorCode)?.shadeId ?? null;
 }
 
 /** True when a raw-title shade exists that is a different row than the clean-name match (an admin should merge them). */
@@ -3797,6 +3830,7 @@ async function materializePreparedHoloTacoRecord(
         rawTitle: holo.rawTitle,
         finish: holo.finish,
         collection: holo.collection,
+        vendorCode: asString(normalized.vendorCode),
       });
       if (rawShadeId === shadeId) {
         // Still stored under the raw store title (e.g. "Sniff Test PPU"): take the cleaned name and

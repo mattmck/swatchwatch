@@ -143,6 +143,28 @@ test("another spelling of the name is not matched across differing vendor codes 
   );
 });
 
+test("another spelling of the raw title is not matched across differing vendor codes (#552)", async () => {
+  const rows = (list) => fakeClient([(text) => (/status <> 'user_submitted'\n/.test(text) || /AND status <> 'user_submitted'/.test(text) ? list : null)]);
+  const stored = { shadeId: 5, name: "OPI Nail Lacquer \u2014 Big Apple Red \u2014 #ISLN25", aliases: ["NLN25"] };
+  const args = {
+    brandId: 1,
+    name: "Big Apple Red",
+    rawTitle: "OPI Nail Lacquer - Big Apple Red - #ISLN25",
+    finish: null,
+    collection: null,
+    vendorCode: "ISLN25",
+  };
+  // The dashes differ, the key is the same, the stored shade carries another code: another product.
+  assert.equal(await findShadeByRawTitle(rows([stored]), args), null);
+  assert.equal((await findShadeForIngestedName(rows([stored]), args)), null);
+  // The title's own spelling, a shade without a code, or a record without one: matched as before.
+  assert.equal(await findShadeByRawTitle(rows([{ ...stored, name: args.rawTitle.toUpperCase() }]), args), 5);
+  assert.equal(await findShadeByRawTitle(rows([{ ...stored, aliases: [] }]), args), 5);
+  assert.equal(await findShadeByRawTitle(rows([stored]), { ...args, vendorCode: null }), 5);
+  // The next row that is this product is taken.
+  assert.equal(await findShadeByRawTitle(rows([stored, { ...stored, shadeId: 6, aliases: ["ISLN25"] }]), args), 6);
+});
+
 test("raw-title duplicate detection compares the raw shade with the matched one", async () => {
   const client = fakeClient([shadeNamed({ "sniff test ppu": 7 })]);
   const rawId = await findShadeByRawTitle(client, {

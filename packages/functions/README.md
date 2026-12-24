@@ -814,9 +814,11 @@ record's resolved brand and clean name:
 - Otherwise the record's brand's same-name shades (compared by `shade.name_key`, #552; `active`/`excluded`,
   unmerged, no product line) decide, as a fresh run would have found the shade: none → the shade moves to
   the record's brand (SKUs too) with the clean name; one exact identity match (legacy `finish` +
-  `collection`), else the adoptable retailer shade (`catalog_authority = 'retailer'`, no legacy finish or
-  collection, no brand listing, vendor codes not all different from the record's; a single one whatever
-  its finishes, several told apart by fitting finishes) → `mergeShadeInto` (`sourceKind: "catalog"`: inventory,
+  `collection`; under another spelling of the name only when its vendor codes do not all differ from
+  the record's), else the adoptable retailer shade (`catalog_authority = 'retailer'`, no legacy finish or
+  collection, no brand listing), picked by the lookup's own `pickSameNameCandidate`: vendor codes all
+  different from the record's leave a shade out, the one carrying the record's code wins, else a single
+  one whatever its finishes, else several told apart by fitting finishes → `mergeShadeInto` (`sourceKind: "catalog"`: inventory,
   mani log, events, listings and learned barcodes follow; the survivor's name, finishes and hexes are not
   changed by the merge) and the record is then written onto the survivor, so a retailer shade is taken
   over (D26). Several matches, an excluded or other-brand-store survivor, a brand-store survivor of
