@@ -1443,13 +1443,17 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.match(sql, /\$3::text IS NULL OR b\.name_canonical ILIKE \$3::text/);
     assert.match(sql, /LIMIT 10/);
     // Same letters and digits first, so a spacing variant is never cut by the limit (#582).
-    assert.match(sql, /ORDER BY regexp_replace\(lower\(s\.shade_name_canonical\), .+ = regexp_replace\(lower\(\$1::text\), .+ DESC, score DESC/);
+    const same = "regexp_replace(lower(s.shade_name_canonical), '[^a-z0-9]', '', 'g') = NULLIF(regexp_replace(lower($1::text), '[^a-z0-9]', '', 'g'), '')";
+    assert.ok(sql.includes(`>= 0.2 OR ${same})`), "admitted whatever the trigram score, but never for a text without letters");
+    assert.ok(sql.includes(`ORDER BY COALESCE(${same}, false) DESC, score DESC`));
     const calls = [];
     const db = { query: async (text, params) => (calls.push({ text, params }), { rows: [{ shadeId: "4", brand: "Zoya", shadeName: "Austin", score: 0.5 }] }) };
     const got = await loadBottleGlobalCandidates(baseEvidence({ shadeName: "Austin" }), USER, db);
     assert.deepEqual(calls[0].params, ["Austin", USER, null]);
     assert.deepEqual(got, [{ entityType: "shade", entityId: 4, shadeId: 4, display: "Zoya — Austin", confidence: 0.5, shadeName: "Austin" }]);
     assert.deepEqual(await loadBottleGlobalCandidates(baseEvidence(), USER, db), []);
+    const aliased = { query: async () => ({ rows: [{ shadeId: "4", brand: "Zoya", shadeName: "Austin", score: 1, aliases: ["ZP412", "Austin Night"] }] }) };
+    assert.deepEqual((await loadBottleGlobalCandidates(baseEvidence({ shadeName: "Austin" }), USER, aliased))[0].aliases, ["Austin Night"]);
   });
 });
 
@@ -1556,6 +1560,9 @@ describe("lib/bottle-resolver — the front's name against the match (#582)", ()
       resolveBottle(baseEvidence({ shadeName: "Just Breathe", frontShadeName }), ctx(), recorder({ global: [shade] }).deps);
     assert.equal((await at("Camelot Nights")).status, "matched");
     assert.equal((await at("Eventide")).status, "needs_question");
+    shade.aliases = ["Eventide"];
+    assert.equal((await at("Eventide")).status, "matched", "an alias of the shade agrees with it");
+    assert.equal((await at("Guinevere")).status, "needs_question");
   });
 
   it("a name the user typed is not doubted", async () => {
@@ -1582,6 +1589,7 @@ describe("lib/bottle-resolver — unresolved brand text as the name (#582)", () 
       ["HERA", g(1, "Starrily", "Hera", 1)],
       ["Degeneration", g(1, "Bee's Knees Lacquer", "Degeneration", 1)],
       ["LIBERTY (logo)", g(1, "ILNP", "Liberty", 1)],
+      ["L I B E R T Y", g(1, "ILNP", "Liberty", 0.05)],
       ["MOONFLOWER", g(1, "Starrily", "Moon Flower", 0.45)],
     ];
     for (const [text, shade] of examples) {

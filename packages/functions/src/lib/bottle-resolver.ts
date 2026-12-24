@@ -545,18 +545,26 @@ export interface BottlePoolNameRow {
 }
 
 /**
+ * The shade's name has the same letters and digits as $1 ("Moon Flower" for "MOONFLOWER"). Null,
+ * never true, when $1 has none (a name in another script), or it would equal every such name.
+ */
+const SAME_LETTERS_SQL =
+  "regexp_replace(lower(s.shade_name_canonical), '[^a-z0-9]', '', 'g') = NULLIF(regexp_replace(lower($1::text), '[^a-z0-9]', '', 'g'), '')";
+
+/**
  * Global candidates for the brand-less path: $1 printed shade name, $2 user_id, $3 a typed brand
  * text that did not resolve to a catalog brand, or null. A brand the pipeline read but could not
  * resolve is not a filter (bottle eval 2026-11-11: a read of "(logo)" or of the collection name
  * "The Foxglove King" hid exact names of the right shade). Same visibility as the pool. A name
- * with the same letters and digits ("Moon Flower" for "MOONFLOWER") comes before the trigram
- * order, so the limit never cuts it.
+ * with the same letters and digits (`SAME_LETTERS_SQL`) is always admitted ("L I B E R T Y" shares
+ * almost no trigram with "Liberty") and comes before the trigram order, so the limit never cuts it.
  */
 export const BOTTLE_GLOBAL_CANDIDATES_SQL = `SELECT s.shade_id::text AS "shadeId",
        s.brand_id::text AS "brandId",
        b.name_canonical AS brand,
        s.shade_name_canonical AS "shadeName",
        s.collection AS collection,
+       ARRAY(SELECT a.alias FROM shade_alias a WHERE a.shade_id = s.shade_id ORDER BY a.alias) AS aliases,
        similarity(s.shade_name_canonical, $1::text) AS score
 FROM shade s
 JOIN brand b ON b.brand_id = s.brand_id
@@ -564,13 +572,13 @@ WHERE s.merged_into_shade_id IS NULL
   AND ${BOTTLE_POOL_CATEGORY_SQL}
   AND (s.status = 'active' OR (s.status = 'user_submitted' AND s.created_by_user_id = $2))
   AND ($3::text IS NULL OR b.name_canonical ILIKE $3::text)
-  AND (s.shade_name_canonical % $1::text OR similarity(s.shade_name_canonical, $1::text) >= 0.2)
-ORDER BY regexp_replace(lower(s.shade_name_canonical), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1::text), '[^a-z0-9]', '', 'g') DESC,
+  AND (s.shade_name_canonical % $1::text OR similarity(s.shade_name_canonical, $1::text) >= 0.2 OR ${SAME_LETTERS_SQL})
+ORDER BY COALESCE(${SAME_LETTERS_SQL}, false) DESC,
          score DESC, s.shade_id ASC
 LIMIT ${BOTTLE_RESOLVER_THRESHOLDS.globalLimit}`;
 
-/** A global candidate with the shade name the brand-less edit rule compares and its collection (the front check). */
-export type BottleGlobalCandidate = CaptureMatchCandidate & { shadeName?: string; collection?: string };
+/** A global candidate with the shade name the brand-less edit rule compares and, for the front check, its non-code aliases and collection. */
+export type BottleGlobalCandidate = CaptureMatchCandidate & { shadeName?: string; aliases?: string[]; collection?: string };
 
 /** The brand-less candidates (`BOTTLE_GLOBAL_CANDIDATES_SQL`); none without a printed name. */
 export async function loadBottleGlobalCandidates(
@@ -583,6 +591,9 @@ export async function loadBottleGlobalCandidates(
   return result.rows.map((row) => {
     const shadeId = Number(row.shadeId);
     const shadeName = String(row.shadeName ?? "");
+    const aliases = (Array.isArray(row.aliases) ? row.aliases : []).filter(
+      (alias): alias is string => typeof alias === "string" && !isVendorCodeAlias(alias)
+    );
     return {
       entityType: "shade" as const,
       entityId: shadeId,
@@ -590,6 +601,7 @@ export async function loadBottleGlobalCandidates(
       display: `${String(row.brand ?? "")} — ${shadeName}`,
       confidence: Math.max(0, Math.min(1, finiteOrNull(row.score) ?? 0)),
       shadeName,
+      ...(aliases.length > 0 ? { aliases } : {}),
       ...(typeof row.collection === "string" && row.collection ? { collection: row.collection } : {}),
     };
   });
@@ -1122,7 +1134,10 @@ export async function resolveBottle(
     );
     nameFromBrandText = spelledIds.size > 0;
     const global = brandText && !nameFromBrandText ? [] : found;
-    namesOf = (shadeId) => global.filter((candidate) => candidate.shadeId === shadeId).map(globalShadeName);
+    namesOf = (shadeId) =>
+      global
+        .filter((candidate) => candidate.shadeId === shadeId)
+        .flatMap((candidate) => [globalShadeName(candidate), ...(candidate.aliases ?? [])]);
     collections = global.flatMap((candidate) => (candidate.collection ? [candidate.collection] : []));
     // A shade the brand text spells ranks first, however its spacing lowers the trigram score (it can only ask).
     const spelledScore = Math.max(T.candidateOnly, ...global.map((candidate) => candidate.confidence));
