@@ -122,10 +122,29 @@ describe("planBrandStoreCorrection", () => {
       planBrandStoreCorrection(shadeState(), CHINA_GLAZE, [candidate(9, { catalogAuthority: "brand_store", productCategory: "topper" })]).reason,
       "category_mismatch"
     );
-    // A retailer shade with unfit finishes or a brand listing is no adoption candidate.
+    // A retailer shade a brand listing already points at is no adoption candidate.
     const record = { ...CHINA_GLAZE, finish: "creme" };
-    assert.equal(planBrandStoreCorrection(shadeState(), record, [candidate(9, { finishesFit: false })]).reason, "same_name_not_identity");
     assert.equal(planBrandStoreCorrection(shadeState(), record, [candidate(9, { brandListed: true })]).reason, "same_name_not_identity");
+    // Several adoptable retailer shades and none (or more than one) with fitting finishes.
+    assert.equal(
+      planBrandStoreCorrection(shadeState(), record, [candidate(9, { finishesFit: false }), candidate(10, { finishesFit: false })]).reason,
+      "same_name_not_identity"
+    );
+    assert.equal(planBrandStoreCorrection(shadeState(), record, [candidate(9), candidate(10)]).reason, "ambiguous_target");
+  });
+
+  it("adopts the single retailer shade whatever its finishes, and tells several apart by finishes (#552)", () => {
+    const record = { ...CHINA_GLAZE, finish: "creme" };
+    assert.deepEqual(planBrandStoreCorrection(shadeState(), record, [candidate(9, { finishesFit: false })]), {
+      action: "merge",
+      targetShadeId: 9,
+      targetName: "Alpenglow",
+      via: "retailer",
+    });
+    assert.deepEqual(
+      planBrandStoreCorrection(shadeState(), record, [candidate(9, { finishesFit: false }), candidate(10)]),
+      { action: "merge", targetShadeId: 10, targetName: "Alpenglow", via: "retailer" }
+    );
   });
 
   it("never touches a user, approved, admin-edited or merged shade, nor one another brand store lists", () => {

@@ -44,12 +44,13 @@ import {
 } from "./finish-text";
 import { readProductText } from "./product-text";
 import { classifyProductCategory } from "./product-category";
-import { finishFamily, resolveProductCategory, type ProductCategory } from "swatchwatch-shared";
+import { finishFamily, resolveProductCategory, shadeNameKey, type ProductCategory } from "swatchwatch-shared";
 import { PoolClient } from "pg";
 import { recordShadeSourceProduct } from "./buy-link";
 import { MAKEUPAPI_CODE_SUFFIX_PATTERN, makeupApiNameKey, makeupApiNameKeySql } from "./makeupapi-dedupe";
 import { materializeProductBarcodes, type BarcodeConflict } from "./barcodes";
 import { correctBrandStoreShade, type BrandStoreCorrection } from "./brand-store-correction";
+import { pickSameNameCandidate, vendorCodeKey } from "./same-name-candidates";
 import { invalidatePolishCachesForUser } from "./polish-cache";
 import {
   fingerprintColumnsSql,
@@ -457,24 +458,33 @@ export async function findShadeForIngestedName(
   return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true } : null;
 }
 
-const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
+/**
+ * The exact identity: brand + name + legacy `finish` + `collection`. Names are compared by the
+ * catalog name key (`shade.name_key` = `shade_name_key()`, #552), so `You're A Doll` finds
+ * `You’re A Doll`; the stored spelling equal to the record's wins over another spelling of the
+ * same key. A merged-away row is never matched: its survivor has the listings, and the
+ * name-duplicates job leaves retired rows with the same key and identity behind.
+ */
+export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
      FROM shade
      WHERE brand_id = $1
        AND product_line_id IS NULL
-       AND lower(shade_name_canonical) = lower($2)
+       AND merged_into_shade_id IS NULL
+       AND name_key = shade_name_key($2::text)
+       AND name_key <> ''
        AND coalesce(finish, '') = coalesce($3, '')
        AND coalesce(collection, '') = coalesce($4, '')
-     ORDER BY shade_id
+     ORDER BY (shade_name_canonical = $2::text) DESC, shade_id
      LIMIT 1`;
 
 /**
  * The shade an earlier brand-store ingest stored under the raw store title. It is renamed
  * afterwards, so it must be a shared catalog row: never a user's private (`user_submitted`)
- * shade and never a merged-away one.
+ * shade (and, like every name lookup, never a merged-away one).
  */
 export const SHADE_BY_RAW_TITLE_SQL = SHADE_BY_NAME_SQL.replace(
   "AND product_line_id IS NULL",
-  "AND product_line_id IS NULL\n       AND status <> 'user_submitted'\n       AND merged_into_shade_id IS NULL"
+  "AND product_line_id IS NULL\n       AND status <> 'user_submitted'"
 );
 
 /** The shade stored under `rawTitle` (when it differs from the clean name), else null. */
@@ -482,7 +492,8 @@ export async function findShadeByRawTitle(
   client: IngestedShadeQuery,
   args: { brandId: number; name: string; rawTitle: string | null; finish: string | null; collection: string | null }
 ): Promise<number | null> {
-  if (!args.rawTitle || args.rawTitle.toLowerCase() === args.name.toLowerCase()) return null;
+  // A raw title with the clean name's key is the same name: the by-name lookup covers it.
+  if (!args.rawTitle || shadeNameKey(args.rawTitle) === shadeNameKey(args.name)) return null;
   const byRaw = await client.query<{ shadeId: number }>(SHADE_BY_RAW_TITLE_SQL, [
     args.brandId,
     args.rawTitle,
@@ -857,7 +868,9 @@ function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = tr
              FROM shade ish
              WHERE ish.brand_id = ${INGESTED_BRAND_ID_SQL("input.brand_name")}
                AND ish.product_line_id IS NULL
-               AND lower(ish.shade_name_canonical) = lower(input.shade_name)
+               AND ish.merged_into_shade_id IS NULL
+               AND ish.name_key = shade_name_key(input.shade_name)
+               AND ish.name_key <> ''
                AND coalesce(ish.finish, '') = coalesce(input.finish, '')
                AND coalesce(ish.collection, '') = coalesce(input.collection, '')
                -- A product with listings resolves only to one of its linked shades.
@@ -878,7 +891,7 @@ function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = tr
                      AND fssp.shade_id = ish.shade_id
                  )
                )
-             ORDER BY ish.shade_id
+             ORDER BY (ish.shade_name_canonical = input.shade_name) DESC, ish.shade_id
              LIMIT 1
            )` : ""}
          ) AS shade_id
@@ -2803,7 +2816,9 @@ export async function applyAiBatchShadeDetections(
          JOIN LATERAL (SELECT ${INGESTED_BRAND_ID_SQL("ext.brand_name")} AS brand_id) b ON b.brand_id IS NOT NULL
          JOIN shade sh
            ON sh.brand_id = b.brand_id
-          AND lower(sh.shade_name_canonical) = lower(ext.shade_name)
+          AND sh.merged_into_shade_id IS NULL
+          AND sh.name_key = shade_name_key(ext.shade_name)
+          AND sh.name_key <> ''
           AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
           AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
          ${
@@ -3252,8 +3267,11 @@ type ExistingShadeLookup =
    * (`correctBrandStoreShade`).
    */
   | { outcome: "found"; shadeId: number; via?: "listing" | "identity" | "candidate" }
-  /** Create a new shade; `candidateShadeIds` are same-name shades whose finishes did not fit. */
-  | { outcome: "create"; candidateShadeIds: number[] }
+  /**
+   * Create a new shade; `candidateShadeIds` are same-name shades that are not this product
+   * (several, none with fitting finishes, or `keptApartShadeIds`: another vendor code).
+   */
+  | { outcome: "create"; candidateShadeIds: number[]; keptApartShadeIds?: number[] }
   /** Several listings or candidates fit: skip the record, never pick one. */
   | { outcome: "ambiguous"; candidateShadeIds: number[] };
 
@@ -3274,10 +3292,17 @@ type ExistingShadeLookup =
  *    retailer or feed created (`catalog_authority = 'retailer'`) and no brand listing points at yet
  *    (a takeover flips the authority only once the brand's detected hex is written, so the
  *    listing is what stops a second same-name brand product adopting it; a brand's same-name
- *    re-release still gets its own shade, and the brand takes an adopted one over), kept
- *    by `finishesFitRecord`. Exactly one left is adopted; none left means a new shade; several
- *    (never picked by listing count) skip the record. `candidateShadeIds` lists every same-name
- *    candidate so the caller can warn.
+ *    re-release still gets its own shade, and the brand takes an adopted one over). The candidate
+ *    rule (`pickSameNameCandidate`, #552) decides: a candidate whose vendor codes differ from the
+ *    record's is another product and is left out; a single remaining candidate is adopted
+ *    whatever the guessed finishes say; several are told apart by the record's vendor code, else
+ *    by `finishesFitRecord` (exactly one fit is adopted, none means a new shade, several skip the
+ *    record; never picked by listing count). `candidateShadeIds` lists every same-name candidate
+ *    so the caller can warn.
+ *
+ * "Same name" is the catalog name key everywhere (`shade.name_key` = `shade_name_key()`, mirrored
+ * by `shadeNameKey` in packages/shared): case, spacing, punctuation, apostrophes, accents and
+ * `&` / `and` never make a second shade.
  */
 async function findExistingShadeForRecord(
   client: Pick<PoolClient, "query">,
@@ -3292,6 +3317,8 @@ async function findExistingShadeForRecord(
     finishes: readonly string[];
     /** The product's raw store title when it differs from the cleaned name (`normalized.rawTitle`). */
     rawTitle?: string | null;
+    /** The listing's vendor code (`normalized.vendorCode`, retailer and feed records). */
+    vendorCode?: string | null;
   },
   finishCatalog?: FinishCatalog
 ): Promise<ExistingShadeLookup> {
@@ -3339,12 +3366,14 @@ async function findExistingShadeForRecord(
     }
   }
 
-  const candidates = await client.query<{ shadeId: number; finishes: string[] | null }>(
-    `SELECT shade_id AS "shadeId", finishes
+  const candidates = await client.query<{ shadeId: number; finishes: string[] | null; aliases: string[] | null }>(
+    `SELECT shade_id AS "shadeId", finishes,
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id ORDER BY sa.alias) AS aliases
      FROM shade
      WHERE brand_id = $1
        AND product_line_id IS NULL
-       AND lower(shade_name_canonical) = lower($2)
+       AND name_key = shade_name_key($2::text)
+       AND name_key <> ''
        AND status IN ('active', 'excluded')
        AND merged_into_shade_id IS NULL
        ${
@@ -3369,14 +3398,22 @@ async function findExistingShadeForRecord(
     return { outcome: "create", candidateShadeIds: [] };
   }
 
-  const compatible = candidates.rows.filter((candidate) =>
-    finishesFitRecord(finishes, candidate.finishes ?? [], finishCatalog)
-  );
   const candidateShadeIds = candidates.rows.map((candidate) => Number(candidate.shadeId));
-  if (compatible.length === 1) {
-    return { outcome: "found", shadeId: Number(compatible[0].shadeId), via: "candidate" };
+  const { pick, keptApartShadeIds } = pickSameNameCandidate(
+    candidates.rows.map((candidate) => ({
+      shadeId: Number(candidate.shadeId),
+      finishesFit: finishesFitRecord(finishes, candidate.finishes ?? [], finishCatalog),
+      aliases: Array.isArray(candidate.aliases) ? candidate.aliases : [],
+    })),
+    vendorCodeKey(params.vendorCode)
+  );
+  if (pick.outcome === "adopt") {
+    return { outcome: "found", shadeId: pick.shadeId, via: "candidate" };
   }
-  return { outcome: compatible.length === 0 ? "create" : "ambiguous", candidateShadeIds };
+  if (pick.outcome === "ambiguous") {
+    return { outcome: "ambiguous", candidateShadeIds };
+  }
+  return { outcome: "create", candidateShadeIds, ...(keptApartShadeIds.length > 0 ? { keptApartShadeIds } : {}) };
 }
 
 /**
@@ -3499,6 +3536,7 @@ async function preResolveRecordShades(
               collection: holo.collection,
               finishes: resolveIngestedShadeFinishResolution(normalized, params.finishCatalog).finishes,
               rawTitle: holo.rawTitle,
+              vendorCode: asString(normalized.vendorCode),
             },
             params.finishCatalog
           );
@@ -3629,6 +3667,7 @@ async function materializePreparedHoloTacoRecord(
         collection: holo.collection,
         finishes: ingestedFinishes,
         rawTitle: holo.rawTitle,
+        vendorCode: asString(normalized.vendorCode),
       },
       finishCatalog
     );
@@ -3664,7 +3703,7 @@ async function materializePreparedHoloTacoRecord(
       if (correction.outcome !== "unchanged") delta.correction = correction;
       if (correction.outcome === "merged") shadeId = correction.targetShadeId;
     }
-    if (holo.rawTitle && holo.rawTitle.toLowerCase() !== holo.name.toLowerCase()) {
+    if (holo.rawTitle && shadeNameKey(holo.rawTitle) !== shadeNameKey(holo.name)) {
       const rawShadeId = await findShadeByRawTitle(client, {
         brandId,
         name: holo.name,
@@ -3706,8 +3745,17 @@ async function materializePreparedHoloTacoRecord(
     }
   } else {
     if (existingShade.candidateShadeIds.length > 0) {
-      const message = `${sourceLogPrefix} ${record.externalId}: no same-name ${brandName} shade "${holo.name}" fits its finishes; creating a new shade`;
-      const data = { externalId: record.externalId, brand: brandName, name: holo.name, candidateShadeIds: existingShade.candidateShadeIds };
+      const keptApart = existingShade.keptApartShadeIds ?? [];
+      const message = `${sourceLogPrefix} ${record.externalId}: no same-name ${brandName} shade "${holo.name}" fits its ${
+        keptApart.length > 0 ? "vendor code or finishes" : "finishes"
+      }; creating a new shade`;
+      const data = {
+        externalId: record.externalId,
+        brand: brandName,
+        name: holo.name,
+        candidateShadeIds: existingShade.candidateShadeIds,
+        ...(keptApart.length > 0 ? { keptApartShadeIds: keptApart, vendorCode: asString(normalized.vendorCode) } : {}),
+      };
       console.warn(message, data);
       sourceOptions.progressLogger?.warn(message, data);
     }

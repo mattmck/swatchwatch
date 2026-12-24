@@ -49,6 +49,31 @@ test("parses line, shade and vendor code", () => {
   partial(p("Highline", "ILNP"), { shadeName: "Highline", productLine: null, vendorCode: null });
 });
 
+test("a #code followed by a size is the vendor code, never the shade name (#552)", () => {
+  // Beyond Polish, 2026-12: this title used to parse to the shade "#Zp1300" with the code "MERRITT".
+  partial(p("Zoya - Merritt 5 Oz. - #Zp1300 .5 oz. - #MERRITT", "Zoya"), {
+    shadeName: "Merritt", productLine: null, vendorCode: "Zp1300", isSet: false,
+  });
+  partial(p("Zoya - Merritt .5 oz. - #ZP1300 .5 oz.", "Zoya"), { shadeName: "Merritt", vendorCode: "ZP1300" });
+  partial(p("Zoya - Nail Polish - Merritt - #ZP1300 (15ml)", "Zoya"), {
+    shadeName: "Merritt", productLine: "Nail Polish", vendorCode: "ZP1300",
+  });
+  // Only codes: still no shade.
+  assert.equal(p("Zoya - #Zp1300 .5 oz.", "Zoya"), null);
+});
+
+test("picks the vendor code among several # segments", () => {
+  // A # segment repeating the shade name is a hashtag, not a code.
+  partial(p("Zoya - Merritt - #MERRITT", "Zoya"), { shadeName: "Merritt", vendorCode: null });
+  partial(p("Zoya - Merritt - #merritt - #ZP1300", "Zoya"), { shadeName: "Merritt", vendorCode: "ZP1300" });
+  // A code with a digit wins over one without, wherever it is written.
+  partial(p("China Glaze - Skinny Dip 0.5 oz #1122 - #LIMITED", "China Glaze"), { shadeName: "Skinny Dip", vendorCode: "1122" });
+  // Unchanged: the last whole-segment code, else the first glued one.
+  partial(p("OPI - Big Apple Red - #NLN25 - #ISLN25", "OPI"), { vendorCode: "ISLN25" });
+  partial(p("China Glaze - Skinny Dip 0.5 oz #1122.", "China Glaze"), { shadeName: "Skinny Dip", vendorCode: "1122" });
+  partial(p("Brand - Lucky #7", "Brand"), { shadeName: "Lucky #7", vendorCode: null });
+});
+
 test("flags sets", () => {
   assert.equal(p("OPI - Gel & Lacquer Combo - Metallic Rewind", "OPI").isSet, true);
   assert.equal(p("Lacquer Set - Ella+Mila Pretty In Pink", "Ella+Mila").isSet, true);

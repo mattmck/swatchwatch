@@ -5,6 +5,7 @@
  * line, shade, size and vendor code in one string. Pure, no I/O.
  */
 
+import { shadeNameKey } from "swatchwatch-shared";
 import type { SourceKind } from "../source-settings.js";
 
 export interface RetailerTitle {
@@ -79,6 +80,28 @@ function trimCode(code: string): string {
   return code.replace(/\.+$/, "");
 }
 
+/** Whether a whole name reads as a `#CODE` segment ("#Zp1300", "#NLB83"), which is never a shade name a retailer title parses to. */
+export function isVendorCodeSegment(value: string): boolean {
+  return VENDOR_CODE_REGEX.test(value.trim());
+}
+
+/**
+ * The vendor code of a title that may carry several `#` segments. A `#` segment that only repeats
+ * the shade name (Beyond Polish's "Zoya - Merritt 5 Oz. - #Zp1300 .5 oz. - #MERRITT") is a
+ * hashtag, not a code. Of the rest a code with a digit wins over one without; then, as before,
+ * the last whole-segment code, else the first code glued to the end of a name segment.
+ */
+function pickVendorCode(segmentCodes: readonly string[], inlineCodes: readonly string[], shadeName: string): string | null {
+  const nameKey = shadeNameKey(shadeName);
+  const isCode = (code: string) => code !== "" && shadeNameKey(code) !== nameKey;
+  const segment = segmentCodes.filter(isCode);
+  const inline = inlineCodes.filter(isCode);
+  const withDigit = (codes: readonly string[]) => codes.filter((code) => /\d/.test(code));
+  const pick = (segments: readonly string[], inlines: readonly string[]) =>
+    segments[segments.length - 1] ?? inlines[0] ?? null;
+  return pick(withDigit(segment), withDigit(inline)) ?? pick(segment, inline);
+}
+
 /** Collapses whitespace and lower-cases a string so brand and segment comparisons ignore spacing and case. */
 function normalizeSpace(value: string): string {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
@@ -121,20 +144,28 @@ export function parseRetailerTitle(
   let segments = cleaned.split(" - ").map((s) => s.trim());
   segments = stripBrand(segments, [brand, ...extraPrefixes]);
 
-  let vendorCode: string | null = null;
+  const segmentCodes: string[] = [];
+  const inlineCodes: string[] = [];
   const names: string[] = [];
   for (const segment of segments) {
     const code = VENDOR_CODE_REGEX.exec(segment);
     if (code) {
-      vendorCode = trimCode(code[1]);
+      segmentCodes.push(trimCode(code[1]));
       continue;
     }
     // A code glued to the end of a segment ("Skinny Dip 0.5 oz #1122").
     const inlineCode = TRAILING_CODE_REGEX.exec(segment);
-    if (inlineCode) vendorCode ??= trimCode(inlineCode[1]);
+    if (inlineCode) inlineCodes.push(trimCode(inlineCode[1]));
     const stripped = stripSegmentNoise(
       segment.replace(TRAILING_CODE_REGEX, "").replace(TRAILING_MULTIPACK_REGEX, "").trim()
     );
+    // A code followed by a size ("#Zp1300 .5 oz.") is a code segment once the size is off, never
+    // the shade name (#552).
+    const sizedCode = VENDOR_CODE_REGEX.exec(stripped);
+    if (sizedCode) {
+      segmentCodes.push(trimCode(sizedCode[1]));
+      continue;
+    }
     if (stripped) names.push(stripped);
   }
 
@@ -153,6 +184,7 @@ export function parseRetailerTitle(
   const shadeName = shades[shades.length - 1]?.replace(TRAILING_FINISH_REGEX, "").trim();
   if (!shadeName) return null;
 
+  const vendorCode = pickVendorCode(segmentCodes, inlineCodes, shadeName);
   return { shadeName, productLine: lines.length ? lines.join(" ") : null, vendorCode, isSet };
 }
 

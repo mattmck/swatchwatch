@@ -1,0 +1,96 @@
+/**
+ * The candidate rule of the ingestion shade lookup (#552): which of a brand's same-name shades
+ * (equal `shade.name_key`) a connector record is materialized onto. Pure.
+ *
+ * - Vendor codes keep shades apart: when the record carries a vendor code ("NLB83", "ZP1300") and
+ *   a candidate has vendor-code aliases none of which equals it, the candidate is another product
+ *   (OPI's lacquer `NLN25` and Infinite Shine `ISLN25` share a name) and is never adopted.
+ * - Of the rest, a candidate that has the record's vendor code is the shade when it is the only
+ *   one that does.
+ * - A single candidate is adopted whatever the guessed finishes say: two sources read different
+ *   finishes out of their own description text for one polish, and that guess used to make a
+ *   second shade.
+ * - Several candidates are told apart by their finishes (`finishesFit`, the finish-family check):
+ *   exactly one fit is adopted, none creates a new shade, several are ambiguous (the record is
+ *   skipped; nothing is picked by guesswork).
+ */
+import { isVendorCodeAlias, normalizeMatchText } from "swatchwatch-shared";
+
+export interface SameNameCandidate {
+  shadeId: number;
+  /** The candidate's finishes fit the record's (finish families). */
+  finishesFit: boolean;
+  /** Every `shade_alias` of the candidate; only vendor codes are read. */
+  aliases: readonly string[];
+}
+
+export type SameNamePick =
+  /** Materialize onto this shade. `by`: how it was told apart. */
+  | { outcome: "adopt"; shadeId: number; by: "vendor_code" | "single" | "finishes" }
+  /** No candidate is this product: create a new shade. */
+  | { outcome: "none" }
+  /** Several candidates fit: skip the record. */
+  | { outcome: "ambiguous" };
+
+export interface SameNameDecision {
+  pick: SameNamePick;
+  /** Candidates left out because their vendor codes differ from the record's. */
+  keptApartShadeIds: number[];
+}
+
+/** A record's vendor code as a comparison key, or null when it has none that reads as a code. */
+export function vendorCodeKey(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const code = value.trim();
+  if (!code || !isVendorCodeAlias(code)) return null;
+  const key = normalizeMatchText(code);
+  return key === "" ? null : key;
+}
+
+/** The vendor codes among a shade's aliases, as comparison keys. */
+export function vendorCodeKeys(aliases: readonly string[]): Set<string> {
+  const keys = new Set<string>();
+  for (const alias of aliases) {
+    const key = vendorCodeKey(alias);
+    if (key !== null) keys.add(key);
+  }
+  return keys;
+}
+
+/** True when both sides have vendor codes and share none: two products with one name. */
+export function vendorCodesDiffer(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  for (const code of a) if (b.has(code)) return false;
+  return true;
+}
+
+export function pickSameNameCandidate(
+  candidates: readonly SameNameCandidate[],
+  recordVendorCode: string | null
+): SameNameDecision {
+  const recordCodes = new Set<string>(recordVendorCode ? [recordVendorCode] : []);
+  const coded = candidates.map((candidate) => ({ candidate, codes: vendorCodeKeys(candidate.aliases) }));
+  const keptApartShadeIds = coded
+    .filter(({ codes }) => vendorCodesDiffer(recordCodes, codes))
+    .map(({ candidate }) => candidate.shadeId);
+  let pool = coded.filter(({ candidate }) => !keptApartShadeIds.includes(candidate.shadeId));
+  if (pool.length === 0) return { pick: { outcome: "none" }, keptApartShadeIds };
+
+  if (recordVendorCode) {
+    const sameCode = pool.filter(({ codes }) => codes.has(recordVendorCode));
+    if (sameCode.length === 1) {
+      return { pick: { outcome: "adopt", shadeId: sameCode[0].candidate.shadeId, by: "vendor_code" }, keptApartShadeIds };
+    }
+    // Several shades carry the code (existing duplicates): only they are in question.
+    if (sameCode.length > 1) pool = sameCode;
+  }
+  if (pool.length === 1) {
+    return { pick: { outcome: "adopt", shadeId: pool[0].candidate.shadeId, by: "single" }, keptApartShadeIds };
+  }
+
+  const fitting = pool.filter(({ candidate }) => candidate.finishesFit);
+  if (fitting.length === 1) {
+    return { pick: { outcome: "adopt", shadeId: fitting[0].candidate.shadeId, by: "finishes" }, keptApartShadeIds };
+  }
+  return { pick: { outcome: fitting.length === 0 ? "none" : "ambiguous" }, keptApartShadeIds };
+}

@@ -80,6 +80,11 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   collection), the handler against an in-memory fake of the five aggregate statements, per-user
   caching/invalidation, and isolation (every statement binds the caller as `$1`; another user's rows
   never reach the response).
+- **Database-only checks in `npm run test:e2e`** (no host; they read `DATABASE_URL`, else `PG*`, else
+  `local.settings.json`, and skip without a database unless `E2E_REQUIRE_HOST=true`):
+  `tests/shade-name-key.e2e.test.cjs` runs `SHADE_NAME_KEY_EXAMPLES` and a Unicode sweep through
+  `shadeNameKey()` and SQL `shade_name_key()` (read-only), and `tests/name-duplicates.e2e.test.cjs` seeds
+  two throwaway brands, runs the two #552 repair jobs as a dry run and for real, and rolls everything back.
 - **E2E** (`npm run test:e2e`): `tests/api.test.cjs` + `tests/access-control.e2e.test.cjs` (+ `tests/capture-replay.e2e.test.cjs`, below) against
   a live host at `http://localhost:7071/api` started with `AUTH_DEV_BYPASS=true` and migrated dev
   data (seed users `dev:1` and `dev:2`). The access-control suite has user 2 attempt to read/modify
@@ -235,6 +240,8 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `POST` | `/api/images-admin/source-images/remove` | `removeSourceImages` | `source-images-admin.ts` | ✅ Working (admin-only; one keyset batch removing a **disabled** source's catalog images: swatches unlinked, `image_asset` rows, blobs and variants deleted; body `{ sources: [name], afterImageId?: 0, limit?: 100 (≤ 500), dryRun?: true }`, response `{ dryRun, scanned, swatchesUnlinked, imagesDeleted, blobsDeleted, kept: [{ imageId, reason: labeled \| color_features \| shared_blob }], failures: [{ imageId, error }], nextAfterImageId }`; 404 unknown source, 409 `source_enabled` (also when the source is re-enabled mid-batch: the body then carries `result`, the work done so far with each failure naming its blob URL and the cursor to resume from), 409 `source_busy` with `activeJobs` while an ingestion job of the source is queued or running (an in-flight job could store a new image or reuse a URL of a deleted blob; a disabled source cannot queue new jobs, so wait for them to finish), 503 without `AZURE_STORAGE_CONNECTION`; a batch stops after about 45 s with a cursor to continue) |
 | `POST` | `/api/barcodes-admin/backfill` | `backfillBarcodes` | `barcodes-admin.ts` | ✅ Working (admin-only; one keyset batch building catalog `barcode` rows from stored connector products, dry run by default, #21) |
 | `POST` | `/api/shades-admin/makeupapi-dedupe/backfill` | `backfillMakeupApiDedupe` | `makeupapi-dedupe-admin.ts` | ✅ Working (admin-only; one keyset batch of brands: merges duplicate MakeupAPI shades and deletes unused MakeupAPI-only ones, dry run by default; see "MakeupAPI cleanup") |
+| `POST` | `/api/shades-admin/retailer-code-names/backfill` | `backfillRetailerCodeNames` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of code-named retailer shades: renames a shade stored as `#CODE` to the name its listing title parses to, dry run by default; see "Name-key repair jobs") |
+| `POST` | `/api/shades-admin/name-duplicates/backfill` | `backfillNameDuplicates` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of brands: merges a brand's active shades that share one `name_key`, dry run by default, nothing deleted; see "Name-key repair jobs") |
 | `POST` | `/api/shades-admin/brand-store-rejected/backfill` | `backfillBrandStoreRejected` | `brand-store-rejected-admin.ts` | ✅ Working (admin-only; one keyset batch of shades: excludes the active shades whose every listing is a brand-store product that store's current gate rejects, dry run by default; see "Brand-store re-runs") |
 | `POST` | `/api/products-admin/text/backfill` | `backfillProductText` | `product-data-admin.ts` | ✅ Working (admin-only; one keyset batch of the product text backfill, dry run by default, #352) |
 | `POST` | `/api/shades-admin/finishes/backfill` | `backfillShadeFinishes` | `product-data-admin.ts` | ✅ Working (admin-only; one keyset batch filling empty `shade.finishes` from the linked product, dry run by default, #352) |
@@ -717,6 +724,44 @@ deletedShades[], keptShades[], nextAfterBrandId }`. Per brand:
   the deleted row as JSON) in the same transaction. A dry run runs the same statements and rolls them
   back. Idempotent. `npm run dedupe:makeupapi-shades` loops it (`--write`, `--after`, `--limit`, `--out`), and
   the admin console's Backfills tab runs it as "MakeupAPI duplicates".
+
+**Name-key repair jobs (#552).** Ingestion compares shade names by one key (`shade.name_key` =
+`shade_name_key()` = `shadeNameKey()` in `packages/shared`; see `docs/agents/ingestion-sources.md`), and a
+retailer or feed listing adopts the brand's single same-name shade whatever finishes it guessed. Two admin
+jobs in `name-duplicates-admin.ts` repair what was made before that. Both default to a dry run that runs
+the same statements and rolls them back, are idempotent, and run from the Backfills tab. Order: migrate,
+then job 1, then job 2.
+1. `POST /api/shades-admin/retailer-code-names/backfill` (rules in `src/lib/retailer-code-names.ts`): body
+   `{ afterShadeId?: 0, limit?: 200 (≤ 1000 code-named shades), dryRun?: true }`, response `{ dryRun,
+   scanned, renamed, renamedWithSameNameShade, renames[] ({ shadeId, brand, fromName, toName, vendorCode,
+   listingTitle, holders, sameNameShadeIds }), skipped[] ({ shadeId, brand, name, reason, titles }),
+   nextAfterShadeId }`. A candidate is an unmerged `active` / `excluded` shade without a product line whose
+   name is a bare `#CODE`. Its stored retailer listing titles (`normalized_json.listingTitle`) are parsed
+   again with `parseRetailerTitle`; when at least one gives a name that is not a code and all parsed titles
+   agree, the shade is renamed (old code name and parsed vendor code kept as aliases; nothing else changes).
+   Skip reasons: `user_or_approved_shade`, `brand_store_listing`, `no_listing_title`, `title_not_parsed`,
+   `titles_disagree`. It never merges: `sameNameShadeIds` lists the shades job 2 will merge it with. Audit:
+   `shade.catalog_correct`. `npm run backfill:retailer-code-names` loops it (`--write`, `--after`, `--limit`, `--out`).
+2. `POST /api/shades-admin/name-duplicates/backfill` (rules in `src/lib/name-duplicates.ts`): body
+   `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true }`, response
+   `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
+   listingsMoved, evalSamplesMoved, merges[] ({ brand, key, sourceShadeId, sourceName, targetShadeId,
+   targetName, reason }), keptShades[] ({ brand, key, shadeId, name, targetShadeId, reason }),
+   skippedGroups[] ({ brand, key, shadeIds, reason }), nextAfterBrandId }`. A group is a brand's `active`,
+   unmerged shades without a product line that share a non-empty `name_key`. The survivor is the group's
+   one `brand_store` shade (`reason: "brand_store_shade"`); with none, one retailer copy: a protected one,
+   then the most holders, then the lowest id (`"retailer_copy"`). Several `brand_store` shades skip the group
+   (`several_brand_store_shades`). A copy stays (`keptShades`) when a user created it or an admin approved it
+   (`user_or_approved_shade`), it has an admin category, admin finishes or a promoted manual-label hex
+   (`admin_edit`), its product category differs (`category_mismatch`), or its vendor codes differ from the
+   survivor's, or from another copy's when the survivor has no code to decide (`vendor_code_differs`).
+   Merges run `mergeShadeInto` with `sourceKind: "catalog"` (inventory with the higher status kept, mani
+   log, wear events, aliases, SKUs and their barcodes, catalog images, every listing, learned barcodes),
+   then `bottle_eval_sample` and `color_training_sample` rows are re-pointed (a manual hex label only when
+   the survivor has none). The copy is retired (`excluded`, `merged`, `merged_into_shade_id`); no shade is
+   deleted and the survivor's name, finishes, hexes and category never change. Audit: `shade.catalog_merge`.
+   The polish caches of every user whose inventory moved are dropped. `npm run dedupe:name-duplicates`
+   loops it (`--write`, `--after`, `--limit`, `--out`).
 
 **Brand-store re-runs correct earlier shades** (`src/lib/brand-store-correction.ts`). When a brand
 store's vendor aliases or title parser are fixed after a first run (China Glaze's vendor "CG", Le Mini
@@ -1411,6 +1456,7 @@ npm run migrate:create -- my-migration-name   # Create a new migration file
 | `20261017232537776_inventory-event-keep-wear-history.sql` | Keep wear history across inventory deletes (D8, #317): adds `inventory_event.user_id` (NOT NULL, FK → `app_user` `ON DELETE CASCADE`) and `shade_id` (FK → `shade` `ON DELETE CASCADE`), backfilled from the inventory row; `inventory_item_id` becomes nullable with `ON DELETE SET NULL`, so deleting a polish detaches its events instead of deleting them; adds `idx_inventory_event_item` and `idx_inventory_event_user_shade`. Down re-attaches detached events where the user holds the shade again, deletes the rest, restores the NOT NULL cascading FK and drops the columns/indexes |
 | `20261026045216957_makeupapi-cleanup.sql` | MakeupAPI cleanup: disables the `MakeupAPI` data source (marked `metadata.disabledByMigration`, old notes kept in `notesBeforeDisable`) and adds the `shade.catalog_merge` / `shade.catalog_delete` actions to `admin_audit_event_action_check` for `POST /api/shades-admin/makeupapi-dedupe/backfill`. Down deletes those audit rows, restores the constraint and re-enables only a source this migration disabled |
 | `20261110150000000_brand-store-shade-correction.sql` | Brand-store re-run corrections: adds `shade.catalog_correct` to `admin_audit_event_action_check` (one row per shade a brand store's re-run moved to its brand or renamed; merges stay `shade.catalog_merge`). Down deletes those rows and restores the constraint |
+| `20261224020636906_shade-name-key.sql` | One shade name key (#552): the immutable SQL function `shade_name_key(text)` (drop `®™©℠`, NFKD, lower-case A–Z, `&` → `and`, drop `(r)` / `(tm)` / `(c)`, keep `[a-z0-9]`; a name with no letter or digit keeps its characters behind `=`), the stored generated column `shade.name_key` and `idx_shade_brand_name_key` on `(brand_id, name_key)`. Mirrors `shadeNameKey()` in `packages/shared` (fixture table in the migration's comment, parity checked by `tests/shade-name-key.e2e.test.cjs`). Adding the column rewrites `shade` once. Down drops the index, the column and the function |
 
 node-pg-migrate tracks applied migrations in a `pgmigrations` table and refuses to run an unapplied file that sorts before an applied one, so new migrations must sort after every existing file (use `npm run migrate:create`, which writes UTC-dated names). `npm run migrate` first runs `scripts/forget-renamed-migrations.cjs`, which deletes the `pgmigrations` row of any migration renamed to a later name (listed in that script, currently `025_add_color_training_sample` and the interim `20261016040629000_add-color-training-sample` → `20261017033500000_add-color-training-sample`) so it re-runs under the new name; only idempotent migrations may be listed there. `DATABASE_URL` is the preferred connection method; it also falls back to individual `PG*` env vars (`PGHOST`, `PGPORT`, etc.).
 
@@ -1693,7 +1739,7 @@ Read by `npm run eval:hex` strategies, never by the Function App.
 
 `roster:polish-pickup` (`scripts/polish-pickup-roster.cjs`, pure matching in `src/lib/polish-pickup-roster.ts`; run `npm run build:functions` first, the script reads `dist/`) makes one GET of `https://www.polishpickup.com/products.json?limit=250` with the connector's User-Agent and lists the shop's vendors by product count with the registered source each one matches in `docs/seed_data_sources.sql` (no database, no API): a vendor matches when, lower-cased with non-alphanumerics removed, it equals a source's `metadata.brand` or its name without the `Shopify` / `WooCommerce` / `BigCartel` / `Feed` / `Sitemap` suffix, else `-`. `--json` prints `{ fetchedAt, vendors: [{ vendor, products, source }] }`. Run it monthly for the maker-outreach list.
 
-`backfill:image-variants`, `backfill:barcodes`, `backfill:imported-wishlist`, `backfill:product-category`, `dedupe:gallery-images` and `dedupe:makeupapi-shades` call the Functions API at `API_BASE_URL` (local host by default, or a deployed app), not the database (`backfill:product-text` and `eval:hex:populate` connect to Postgres with the `PG*` variables instead). `eval:bottle:import` calls only the admin API (`ADMIN_BEARER_TOKEN` required unless `--dry-run`). `eval:bottle` uses both: it calls the capture API at `API_BASE_URL` with `ADMIN_BEARER_TOKEN` (required), reads the samples from Postgres (`PG*`) and the frame blobs with `AZURE_STORAGE_CONNECTION` (`USER_MEDIA_CONTAINER`), filling unset variables from `local.settings.json`:
+`backfill:image-variants`, `backfill:barcodes`, `backfill:imported-wishlist`, `backfill:product-category`, `dedupe:gallery-images`, `dedupe:makeupapi-shades`, `backfill:retailer-code-names` and `dedupe:name-duplicates` call the Functions API at `API_BASE_URL` (local host by default, or a deployed app), not the database (`backfill:product-text` and `eval:hex:populate` connect to Postgres with the `PG*` variables instead). `eval:bottle:import` calls only the admin API (`ADMIN_BEARER_TOKEN` required unless `--dry-run`). `eval:bottle` uses both: it calls the capture API at `API_BASE_URL` with `ADMIN_BEARER_TOKEN` (required), reads the samples from Postgres (`PG*`) and the frame blobs with `AZURE_STORAGE_CONNECTION` (`USER_MEDIA_CONTAINER`), filling unset variables from `local.settings.json`:
 
 | Variable | Default | Purpose |
 |----------|---------|---------|

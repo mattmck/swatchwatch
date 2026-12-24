@@ -214,6 +214,53 @@ BEGIN
 END;
 $$;
 
+-- Shade name key (#552, migration 20261224020636906_shade-name-key): two shade names of a brand are the
+-- same name when their keys are equal ("You're A Doll" / "You’re A Doll", a trailing "!", "&" / "and",
+-- "E=mc^2" / "E = mc²"). Mirrors shadeNameKey() in packages/shared/src/matching/shade-name-key.ts step
+-- for step (® ™ © ℠ dropped, NFKD, A-Z lower-cased, & -> " and ", (r)/(tm)/(c) dropped, everything but
+-- a-z0-9 removed; a name with no letter or digit keys as "=" + the name without spaces). Stored in
+-- shade.name_key; changing the function needs a migration that also rewrites that column.
+CREATE OR REPLACE FUNCTION shade_name_key(p_name text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+STRICT
+PARALLEL SAFE
+AS $$
+  SELECT CASE
+           WHEN k.alnum <> '' THEN k.alnum
+           WHEN k.bare <> '' THEN '=' || k.bare
+           ELSE ''
+         END
+  FROM (
+    SELECT
+      regexp_replace(
+        regexp_replace(
+          replace(
+            translate(
+              normalize(translate(p_name, '®™©℠', ''), NFKD),
+              'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+              'abcdefghijklmnopqrstuvwxyz'
+            ),
+            '&',
+            ' and '
+          ),
+          '\((r|tm|c)\)',
+          '',
+          'g'
+        ),
+        '[^a-z0-9]+',
+        '',
+        'g'
+      ) AS alnum,
+      translate(
+        regexp_replace(p_name, '[ \t\n\r]+', '', 'g'),
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+        'abcdefghijklmnopqrstuvwxyz'
+      ) AS bare
+  ) k
+$$;
+
 -- Provenance
 CREATE TABLE source (
   source_id BIGSERIAL PRIMARY KEY,
@@ -271,6 +318,8 @@ CREATE TABLE shade (
   brand_id BIGINT NOT NULL REFERENCES brand(brand_id),
   product_line_id BIGINT REFERENCES product_line(product_line_id),
   shade_name_canonical TEXT NOT NULL,
+  -- Normalized name key (shade_name_key above); every ingestion name lookup compares it (#552)
+  name_key TEXT GENERATED ALWAYS AS (shade_name_key(shade_name_canonical)) STORED,
   finish TEXT,                                   -- legacy single finish; part of the identity key below
   finishes TEXT[] NOT NULL DEFAULT ARRAY[]::text[], -- canonical multi-finish list, primary first (migration 023)
   detected_finishes TEXT[],                      -- AI-detected finishes (migration 016)
@@ -340,6 +389,8 @@ CREATE TABLE shade (
 );
 
 CREATE INDEX idx_shade_finishes ON shade USING GIN (finishes);
+-- Same-name lookups inside a brand (ingestion shade lookup, name-duplicates job)
+CREATE INDEX idx_shade_brand_name_key ON shade (brand_id, name_key);
 CREATE INDEX idx_shade_created_by_user ON shade (created_by_user_id) WHERE created_by_user_id IS NOT NULL;
 -- Hex review queue (admin GET /api/polishes-admin/hex-review): worst agreement / lowest confidence first
 CREATE INDEX idx_shade_hex_agreement ON shade (hex_agreement DESC NULLS LAST) WHERE detected_hex IS NOT NULL;
