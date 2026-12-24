@@ -27,6 +27,8 @@ const INITIAL_STATE: InstallPromptState = { deferred: null, installed: false, sn
 export function createInstallPromptStore(getStorage: () => DismissalStorage, now: () => number = Date.now) {
   let state = INITIAL_STATE;
   let started = false;
+  /** This page load's dismissal, for when storage is blocked. */
+  let dismissedAt: string | null = null;
   const listeners = new Set<() => void>();
 
   function update(patch: Partial<InstallPromptState>) {
@@ -34,9 +36,21 @@ export function createInstallPromptStore(getStorage: () => DismissalStorage, now
     listeners.forEach((listener) => listener());
   }
 
-  function dismiss() {
+  function refreshSnooze() {
+    let stored: string | null = null;
     try {
-      getStorage().setItem(INSTALL_PROMPT_DISMISSED_KEY, String(now()));
+      stored = getStorage().getItem(INSTALL_PROMPT_DISMISSED_KEY);
+    } catch {
+      // Blocked storage: only this page load's dismissal counts.
+    }
+    const snoozed = isInstallPromptSnoozed(stored ?? dismissedAt, now());
+    if (snoozed !== state.snoozed) update({ snoozed });
+  }
+
+  function dismiss() {
+    dismissedAt = String(now());
+    try {
+      getStorage().setItem(INSTALL_PROMPT_DISMISSED_KEY, dismissedAt);
     } catch {
       // Private mode / blocked storage: hiding it for this visit is enough.
     }
@@ -44,8 +58,9 @@ export function createInstallPromptStore(getStorage: () => DismissalStorage, now
   }
 
   return {
-    /** Starts listening; later calls do nothing. */
+    /** Called with the app and by each hint that mounts: listens once, re-checks the snooze every time. */
     start(target: EventTarget) {
+      refreshSnooze();
       if (started) return;
       started = true;
       target.addEventListener("beforeinstallprompt", (event) => {
@@ -53,13 +68,6 @@ export function createInstallPromptStore(getStorage: () => DismissalStorage, now
         update({ deferred: event as BeforeInstallPromptEvent });
       });
       target.addEventListener("appinstalled", () => update({ deferred: null, installed: true }));
-      try {
-        if (isInstallPromptSnoozed(getStorage().getItem(INSTALL_PROMPT_DISMISSED_KEY), now())) {
-          update({ snoozed: true });
-        }
-      } catch {
-        // Blocked storage: nothing remembered.
-      }
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

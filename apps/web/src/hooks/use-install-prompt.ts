@@ -25,7 +25,7 @@ export function useInstallPrompt() {
   // False during the static prerender so server and first client render agree (hidden).
   const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
 
-  // Normally started by TelemetryProvider already; a no-op then.
+  // TelemetryProvider normally started it already; this re-checks whether the snooze has ended.
   useEffect(() => installPromptStore.start(window), []);
 
   const surface: InstallSurface = !isClient

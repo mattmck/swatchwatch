@@ -77,12 +77,45 @@ describe("install prompt store", () => {
     assert.deepEqual(store.getSnapshot(), { deferred: null, installed: false, snoozed: false });
   });
 
+  it("offers again to a hint that mounts after the snooze ended, without a reload", () => {
+    for (const blocked of [false, true]) {
+      const storage = memoryStorage();
+      let now = NOW;
+      const store = createInstallPromptStore(
+        () => {
+          if (blocked) throw new Error("blocked");
+          return storage;
+        },
+        () => now,
+      );
+      const target = new EventTarget();
+      store.start(target);
+      store.dismiss();
+      now += INSTALL_PROMPT_SNOOZE_MS - 1;
+      store.start(target);
+      assert.equal(store.getSnapshot().snoozed, true);
+      now += 1;
+      store.start(target);
+      assert.equal(store.getSnapshot().snoozed, false);
+    }
+  });
+
+  it("listens once, however many hints mount", () => {
+    const { store, target } = setup();
+    store.start(target);
+    let notified = 0;
+    store.subscribe(() => notified++);
+    target.dispatchEvent(installEvent("accepted"));
+    assert.equal(notified, 1);
+  });
+
   it("still hides for this visit when storage is blocked", () => {
     const store = createInstallPromptStore(() => {
       throw new Error("blocked");
     });
     store.start(new EventTarget());
     store.dismiss();
+    store.start(new EventTarget());
     assert.equal(store.getSnapshot().snoozed, true);
   });
 });
