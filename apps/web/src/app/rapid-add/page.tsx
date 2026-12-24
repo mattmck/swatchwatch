@@ -45,6 +45,7 @@ import {
 import { buildFinishOptions } from "@/lib/finish-options";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { trackEvent } from "@/lib/telemetry";
+import { createVerdictFunnel, isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import {
   NEAR_DUPE_CARD_MAX,
   NEAR_DUPE_OUTCOMES,
@@ -240,6 +241,8 @@ export default function RapidAddPage() {
   const [shelfPendingKey, setShelfPendingKey] = useState<string | null>(null);
   const [shelfError, setShelfError] = useState<string | null>(null);
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
+  // `rapid_add.verdict`: one event per verdict shown and one for what the user did with it.
+  const [verdictFunnel] = useState(() => createVerdictFunnel(trackEvent));
   const shelfRef = useRef(shelf);
   useEffect(() => {
     shelfRef.current = shelf;
@@ -445,14 +448,9 @@ export default function RapidAddPage() {
     }
     dispatch({ type: "verdict_resolved", verdict });
     if (verdict) {
-      trackEvent("rapid_add.verdict", {
-        kind: verdict.kind,
-        relationship: verdict.kind === "checked" ? verdict.relationship : null,
-        barcodeEngine: barcode?.engine ?? null,
-        frames: framesRef.current.length,
-      });
+      verdictFunnel.shown(verdict, { barcodeEngine: barcode?.engine ?? null, frames: framesRef.current.length });
     }
-  }, []);
+  }, [verdictFunnel]);
 
   /** Check the bottle sequence's photos (read-only) and show the verdict: match, pick, create card or not found. */
   const runBottleCheck = useCallback(async () => {
@@ -758,8 +756,8 @@ export default function RapidAddPage() {
     const verdict = await resolveCaptureVerdict(status, snapshot, { displayHint });
     dispatch({ type: "verdict_resolved", verdict });
     if (verdict) {
-      trackEvent("rapid_add.verdict", {
-        kind: verdict.kind,
+      // Finalize saved a match, so this also reports `added` (for the card whose Add ran it, if any).
+      verdictFunnel.shown(verdict, {
         barcodeEngine: sessionRef.current.barcode?.engine ?? null,
         frames: framesRef.current.length,
       });
@@ -814,6 +812,7 @@ export default function RapidAddPage() {
 
   /** Unknown barcode → label photo, in the same session so the barcode is learned on the match. */
   function handlePhotographLabel() {
+    verdictFunnel.outcome(session.verdict, "label_photo");
     dispatch({ type: "label_requested" });
     setFrameType("label");
     cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -853,6 +852,7 @@ export default function RapidAddPage() {
         quantity: bottleAddQuantity(verdict),
       });
       void loadSnapshot();
+      verdictFunnel.outcome(verdict, "added");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: verdictAfterBottleAdd(verdict, updated.inventoryItemId) });
     } catch (error) {
@@ -867,6 +867,7 @@ export default function RapidAddPage() {
     try {
       const created = await createPolish(createPolishRequestFromCard(verdict.card, edits, status));
       void loadSnapshot();
+      verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: verdictAfterCreate(created, verdict.card, edits, status) });
     } catch (error) {
@@ -878,10 +879,12 @@ export default function RapidAddPage() {
   }
 
   function handlePick(verdict: PickVerdict, candidate: CaptureCheckCandidate) {
+    verdictFunnel.outcome(verdict, "picked");
     void presentVerdict(verdictFromPickedCandidate(verdict.check, candidate), session.barcode);
   }
 
   function handleNoneOfThese(verdict: PickVerdict) {
+    verdictFunnel.outcome(verdict, "none_of_these");
     const evidence = bottleEvidence(verdict.check, session.barcode?.gtin);
     void presentVerdict(
       verdictFromBottleCheck(verdict.check, { afterNoneOfThese: true, evidence }),
@@ -974,6 +977,7 @@ export default function RapidAddPage() {
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
       await updatePolish(verdict.shadeId, { status: "wishlist" });
+      verdictFunnel.outcome(verdict, "wishlisted");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
     } catch (error) {
@@ -1056,6 +1060,8 @@ export default function RapidAddPage() {
     // Cancel on a near-dupe verdict: nothing is added.
     const verdict = sessionRef.current.verdict;
     if (verdict?.kind === "near_dupe") reportNearDupeOutcome(verdict, "cancel", "scan_next");
+    // Moving on from a verdict with nothing saved. A save still on its way reports its own outcome.
+    if (!isSavingVerdict(sessionRef.current.busy)) verdictFunnel.outcome(verdict, "skipped");
     dispatchShelf({ type: "scan_ended" });
     resetScan();
   }
@@ -1161,7 +1167,7 @@ export default function RapidAddPage() {
         <div>
           <h1 className="heading-page">Rapid Add</h1>
           <p className="text-muted-foreground">
-            Scan a bottle to see if you already own it — or add it in one tap.
+            Take photos of a bottle to see if you already own it — or add it in one tap.
           </p>
         </div>
         <Button asChild variant="outline">
@@ -1180,7 +1186,10 @@ export default function RapidAddPage() {
           busy={session.busy}
           onUndoQuantity={() => void handleUndoQuantity()}
           onAddToCollection={handleAddToCollection}
-          onNearDupeLink={(verdict) => reportNearDupeOutcome(verdict, "cancel", "dupe_link")}
+          onNearDupeLink={(verdict) => {
+            reportNearDupeOutcome(verdict, "cancel", "dupe_link");
+            verdictFunnel.outcome(verdict, "skipped");
+          }}
           onAddToWishlist={(verdict) => void handleAddToWishlist(verdict)}
           onPhotographLabel={handlePhotographLabel}
           onPick={handlePick}
@@ -1357,7 +1366,7 @@ export default function RapidAddPage() {
             <p className="text-xs text-muted-foreground">
               {hintsLocked
                 ? "Hints are sent when a scan starts; they'll apply to your next scan."
-                : "Brand and shade help when there's no barcode. With hints alone, Find match works without a photo."}
+                : "Brand and shade help when the label is hard to read. With hints alone, Find match works without a photo."}
             </p>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Input

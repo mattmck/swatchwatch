@@ -69,6 +69,11 @@ interface VerdictLayout {
   eyebrow: string;
   title: string;
   body: ReactNode;
+  /**
+   * The highlighted button when the likely next step is not "Scan next": it comes first, and
+   * "Scan next" is then drawn as a secondary button. Without it "Scan next" is the highlighted one.
+   */
+  primaryAction?: ReactNode;
   actions: ReactNode;
   /** The body carries its own buttons (the create card), so the shared footer is left out. */
   hideFooter?: boolean;
@@ -216,8 +221,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
           <Link href={detailHref(verdict.shadeId)}>View polish</Link>
         </Button>
       ) : null;
-      const addButton = (label: string) => (
-        <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={adding}>
+      const addButton = (label: string, variant: "brand" | "outline" = "outline") => (
+        <Button type="button" variant={variant} onClick={props.onAddToCollection} disabled={adding}>
           {adding ? "Adding…" : label}
         </Button>
       );
@@ -265,9 +270,11 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         eyebrow: "Found it",
         title: "You don't own this yet",
         body: <p>Add it to your collection, or save it to your wishlist for later.</p>,
+        // A matched bottle the user does not own: adding is the likely next step (#570), so Add
+        // is the highlighted button and "Scan next" moves on without adding.
+        primaryAction: addButton("Add to collection", "brand"),
         actions: (
           <>
-            {addButton("Add to collection")}
             {verdict.shadeId && (
               <Button
                 type="button"
@@ -445,7 +452,8 @@ export function VerdictCard(props: VerdictCardProps) {
       <div className="text-sm text-muted-foreground">{layout.body}</div>
       {!layout.hideFooter && (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="brand" onClick={props.onScanNext}>
+          {layout.primaryAction}
+          <Button type="button" variant={layout.primaryAction ? "outline" : "brand"} onClick={props.onScanNext}>
             {layout.scanNextLabel ? <X aria-hidden /> : <ScanBarcode aria-hidden />}{" "}
             {layout.scanNextLabel ?? "Scan next"}
           </Button>
