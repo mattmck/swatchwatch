@@ -24,6 +24,7 @@ import {
   planLiveBarcode,
   rapidAddPhase,
   resolveCaptureMode,
+  runCheckOnce,
   scanBadge,
   sessionReducer,
   shouldCheckBarcodeFrame,
@@ -161,6 +162,90 @@ describe("sessionReducer / rapidAddPhase", () => {
     const state = sessionReducer({ ...INITIAL_SESSION_STATE, busy: "undoing" }, { type: "quantity_restored" });
     assert.equal(state.quantityRestored, true);
     assert.equal(state.busy, null);
+  });
+});
+
+describe("runCheckOnce (the bottle check that needs no tap)", () => {
+  const verdict = { kind: "added", display: "Bottle A", priorOwnership: "none" } as const;
+
+  /** The page around the check: its state, its scan counter and one photo already read. */
+  function page() {
+    const running: { current: number | null } = { current: null };
+    const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    const page = {
+      state: sessionReducer(INITIAL_SESSION_STATE, { type: "session_started", captureId: "a", status: "processing" }),
+      scan: 0,
+      calls,
+      /** What the page does when an answer says the server wants nothing more, and on "Find match". */
+      check: () =>
+        runCheckOnce({
+          running,
+          currentScan: () => page.scan,
+          hasVerdict: () => page.state.verdict !== null,
+          dispatch: (action) => {
+            page.state = sessionReducer(page.state, action);
+          },
+          check: async (_isCurrent, apply) => {
+            await new Promise<void>((resolve, reject) => calls.push({ resolve, reject }));
+            apply({ type: "verdict_resolved", verdict });
+          },
+          failure: (error) => `${(error as Error).message}. Tap Find match.`,
+        }),
+      scanNext() {
+        page.scan += 1;
+        page.state = INITIAL_SESSION_STATE;
+      },
+      /** Whether "Find match" can be tapped. */
+      button: () => canFinalize({ frames: [{ ...frame("f1"), status: "uploaded", attempts: 1 }], session: page.state, hasHints: false }),
+    };
+    return page;
+  }
+
+  it("fires once when two answers ask for nothing more, and not again once the verdict is up", async () => {
+    const p = page();
+    const first = p.check();
+    const second = p.check();
+    assert.equal(p.calls.length, 1);
+    assert.equal(p.state.busy, "checking");
+    p.calls[0].resolve();
+    await Promise.all([first, second]);
+    assert.equal(p.state.verdict, verdict);
+    await p.check();
+    assert.equal(p.calls.length, 1);
+  });
+
+  it("changes nothing after Scan next, whether it succeeds or fails, and the next bottle gets its own check", async () => {
+    for (const settle of ["resolve", "reject"] as const) {
+      const p = page();
+      const late = p.check();
+      p.scanNext();
+      const own = p.check();
+      assert.equal(p.calls.length, 2, "the next scan does not wait for the old one");
+      p.calls[0][settle](new Error("offline"));
+      await late;
+      assert.equal(p.state.verdict, null);
+      assert.equal(p.state.error, null);
+      await p.check();
+      assert.equal(p.calls.length, 2, "the old check ending does not let a second one of this scan in");
+      p.calls[1].resolve();
+      await own;
+      assert.equal(p.state.verdict, verdict);
+    }
+  });
+
+  it("falls back to the Find match button when it fails", async () => {
+    const p = page();
+    const auto = p.check();
+    assert.equal(p.button(), false);
+    p.calls[0].reject(new Error("offline"));
+    await auto;
+    assert.equal(p.state.verdict, null);
+    assert.equal(p.state.error, "offline. Tap Find match.");
+    assert.equal(p.button(), true);
+    const tapped = p.check();
+    p.calls[1].resolve();
+    await tapped;
+    assert.equal(p.state.verdict, verdict);
   });
 });
 

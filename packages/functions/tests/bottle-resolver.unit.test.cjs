@@ -994,6 +994,41 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.equal(resolver(decision).matchBasis, "exact");
   });
 
+  it("exactName: set for a match on the exact name, alias or OCR line, also when the trigram matched first", async () => {
+    const read = async (shades, evidence, opts) => {
+      const { decision } = await resolveIn(shades, evidence, opts);
+      assert.equal(resolver(decision).exactName ?? null, decision.bottle.exactName ?? null);
+      return [decision.status, decision.bottle.exactName ?? null];
+    };
+    const fowl = { id: 1, name: "Party Fowl", aliases: ["Big Party"], trigram: 1 };
+    const { decision } = await resolveIn([fowl], { shadeName: "Party Fowl" });
+    assert.equal(resolver(decision).nameRule, "trigram", "the audit's rule stays what it was");
+    assert.equal(decision.bottle.exactName, "exact");
+    assert.deepEqual(await read([{ ...fowl, trigram: 0.3 }], { shadeName: "Big Party" }), ["matched", "alias"]);
+    const ocrReads = [{ surface: "bottom", lines: ["Party Fowl"], offBottle: false }];
+    assert.deepEqual(await read([{ ...fowl, trigram: 0.55 }], { shadeName: "PARTY", ocrReads }), ["matched", "ocr_exact"]);
+  });
+
+  it("exactName: absent for a near name, a color-confirmed signal, a dropped lift and a question", async () => {
+    const exactOf = async (shades, evidence) => {
+      const { decision } = await resolveIn(shades, evidence);
+      return [decision.status, "exactName" in decision.bottle];
+    };
+    assert.deepEqual(await exactOf([{ id: 1, name: "Party Fowls", trigram: 0.93 }], { shadeName: "Party Fowl" }), ["matched", false]);
+    assert.deepEqual(
+      await exactOf([{ id: 1, name: "Moonflower", trigram: 0.6, colorDistance: 0.01 }], { shadeName: "MOONFLOWEP", glassHex: "#112233" }),
+      ["matched", false]
+    );
+    assert.deepEqual(
+      await exactOf([{ id: 1, name: "Cat Eyes", trigram: 1 }, { id: 2, name: "Cat Eyes II", trigram: 0.8 }], { shadeName: "Cat Eyes" }),
+      ["matched", false]
+    );
+    assert.deepEqual(
+      await exactOf([{ id: 1, name: "Morgana", trigram: 1 }], { shadeName: "Morgana", frontShadeName: "eventide" }),
+      ["needs_question", false]
+    );
+  });
+
   it("exact: spacing and case do not matter (MOON FLOWER = Moonflower)", async () => {
     const { decision } = await resolveIn([{ id: 1, name: "Moonflower", trigram: 0.5 }, { id: 2, name: "Moon Dust", trigram: 0.3 }], {
       shadeName: "MOON FLOWER",

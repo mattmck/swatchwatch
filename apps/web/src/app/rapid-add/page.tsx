@@ -109,6 +109,7 @@ import {
   planLiveBarcode,
   rapidAddPhase,
   resolveCaptureMode,
+  runCheckOnce,
   scanBadge,
   sessionReducer,
   summarizeFrames,
@@ -303,6 +304,8 @@ export default function RapidAddPage() {
   const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
   /** Bumped when a scan is abandoned, so a slow request of the old scan never lands on the next one. */
   const scanRef = useRef(0);
+  /** The scan whose bottle check is running (`runCheckOnce`). */
+  const bottleCheckRef = useRef<number | null>(null);
   const cameraSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Ownership snapshot of the collection, taken before finalize adds the match to it.
@@ -452,36 +455,39 @@ export default function RapidAddPage() {
       }
     }
     dispatch({ type: "verdict_resolved", verdict });
+    // Before the render: a photo or skip answered right now must not start another check.
+    sessionRef.current = { ...sessionRef.current, verdict };
     if (verdict) {
       verdictFunnel.shown(verdict, { barcodeEngine: barcode?.engine ?? null, frames: framesRef.current.length });
     }
   }, [verdictFunnel]);
 
   /** Check the bottle sequence's photos (read-only) and show the verdict: match, pick, create card or not found. */
-  const runBottleCheck = useCallback(async () => {
-    const scan = scanRef.current;
-    try {
-      dispatch({ type: "busy", busy: "checking" });
-      const captureId = await ensureSession(sessionRef.current.barcode);
-      if (scanRef.current !== scan) return;
-      dispatch({ type: "busy", busy: "checking" });
-      const check = await checkCapture(captureId);
-      if (scanRef.current !== scan) return;
-      applyBottle({ type: "check_received", nextFrame: check.nextFrame, brandConflict: check.brandConflict });
-      if (check.readSoFar) setReadSoFar(check.readSoFar);
-      const barcode = sessionRef.current.barcode;
-      await presentVerdict(
-        verdictFromBottleCheck(check, { afterNoneOfThese: false, evidence: bottleEvidence(check, barcode?.gtin) }),
-        barcode,
-      );
-    } catch (error) {
-      if (scanRef.current !== scan) return;
-      dispatch({
-        type: "failed",
-        error: `Couldn't check that bottle: ${errorMessage(error, "network error")}. Tap Find match.`,
-      });
-    }
-  }, [ensureSession, applyBottle, presentVerdict]);
+  const runBottleCheck = useCallback(
+    () =>
+      runCheckOnce({
+        running: bottleCheckRef,
+        currentScan: () => scanRef.current,
+        hasVerdict: () => sessionRef.current.verdict !== null,
+        dispatch,
+        check: async (isCurrent, apply) => {
+          const captureId = await ensureSession(sessionRef.current.barcode);
+          if (!isCurrent()) return;
+          apply({ type: "busy", busy: "checking" });
+          const check = await checkCapture(captureId);
+          if (!isCurrent()) return;
+          applyBottle({ type: "check_received", nextFrame: check.nextFrame, brandConflict: check.brandConflict });
+          if (check.readSoFar) setReadSoFar(check.readSoFar);
+          const barcode = sessionRef.current.barcode;
+          await presentVerdict(
+            verdictFromBottleCheck(check, { afterNoneOfThese: false, evidence: bottleEvidence(check, barcode?.gtin) }),
+            barcode,
+          );
+        },
+        failure: (error) => `Couldn't check that bottle: ${errorMessage(error, "network error")}. Tap Find match.`,
+      }),
+    [ensureSession, applyBottle, presentVerdict],
+  );
 
   const checkBarcode = useCallback(
     async (captureId: string, barcode: ScannedBarcode, check?: CaptureCheckResponse) => {
@@ -543,7 +549,7 @@ export default function RapidAddPage() {
           const done =
             shouldAutoCheck(next, uploaded) ||
             (!waiting && onlyOptionalBoxLeft(next, { brandKnown: Boolean(stickyRef.current.brandId) }));
-          if (done && !sessionRef.current.verdict) await runBottleCheck();
+          if (done) await runBottleCheck();
         }
       } catch (error) {
         // A failure of an abandoned scan's photo must not land on the next scan.
@@ -1022,7 +1028,7 @@ export default function RapidAddPage() {
       const done =
         shouldAutoCheck(next, uploaded) ||
         (uploaded > 0 && onlyOptionalBoxLeft(next, { brandKnown: Boolean(stickyRef.current.brandId) }));
-      if (done && !sessionRef.current.verdict) await runBottleCheck();
+      if (done) await runBottleCheck();
     } catch (error) {
       if (scanRef.current !== scan) return;
       failAction("skip", error, () => void handleSkipSurface());
