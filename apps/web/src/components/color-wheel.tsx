@@ -627,7 +627,7 @@ export function ColorWheel({
           width={size}
           height={size}
           role="img"
-          aria-label="Color wheel picker. Tap or click to select a color, pinch or scroll to zoom."
+          aria-label="Color wheel picker. Tap or click to select a color, pinch or scroll to zoom, or drag with a mouse to pan when zoomed."
           aria-describedby="color-wheel-instructions"
           className={zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair"}
           style={{ width: size, height: size }}
