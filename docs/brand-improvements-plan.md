@@ -92,6 +92,7 @@
 - Feature cards: staggered entrance animation
 - Stats counters: animated count-up on scroll into view
 - [x] Completed (2026-02-11): Added `ScrollFadeIn` reveal motion across landing sections, floating hero decorative circles, staggered feature card entries, and scroll-activated stat count-up animation.
+- Removed (2026-12-23, #566): the stats section and its `CountUp` component. "500+ Shades cataloged" was not read from anywhere; the landing page shows no count that does not come from the API.
 
 ### C2. Richer color showcase section
 - Replace static polish cards with an interactive mini-demo
@@ -105,6 +106,7 @@
 - Glass cards with avatar circles, quote text, name/handle
 - Carousel or 2-3 static cards
 - [x] Completed (2026-02-11): Added a dedicated social proof section with three glass testimonial cards, avatar initials, handles, and role/context labels.
+- Removed (2026-12-23, #566): the quotes were invented, so the whole section is gone before the invited beta. Do not add quotes or "Trusted by" copy unless a real person said it and agreed to be quoted.
 
 ### C4. Mobile responsiveness audit
 - Hero padding and type scale on small screens
