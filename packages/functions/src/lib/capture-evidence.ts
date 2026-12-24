@@ -127,6 +127,8 @@ export interface ResolverDecisionBottle {
   brand: CaptureBrandRef | null;
   suggestedShade?: CaptureSuggestedShade;
   brandConflict?: CaptureBrandConflict;
+  /** The strong name rule a match rests on; absent for any other match and for every non-match. */
+  exactName?: "exact" | "alias" | "ocr_exact";
   tie: boolean;
   modelCalls: number;
 }

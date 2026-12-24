@@ -285,6 +285,40 @@ export function dispatchWhileCurrent<A>(isCurrent: () => boolean, dispatch: (act
   };
 }
 
+/**
+ * The bottle sequence's read-only check, run by itself when the server wants no more photos (a
+ * barcode or exact printed name matched, or every side is in) or by "Find match". One at a time
+ * per scan: two answers can say "nothing more" at once (a photo's and a skip's), and the second
+ * one starts nothing, nor does one that arrives with a verdict up. Results go through
+ * `dispatchWhileCurrent`, so nothing lands after "Scan next". A failure leaves the session in the
+ * collecting phase with `failure(error)` shown, where "Find match" is the way on.
+ */
+export async function runCheckOnce(input: {
+  /** The scan whose check is running, kept by the caller between calls (a ref). */
+  running: { current: number | null };
+  currentScan: () => number;
+  hasVerdict: () => boolean;
+  dispatch: (action: SessionAction) => void;
+  /** Asks the server and shows the verdict; it stops at each step once `isCurrent()` is false. */
+  check: (isCurrent: () => boolean, apply: (action: SessionAction) => void) => Promise<void>;
+  failure: (error: unknown) => string;
+}): Promise<void> {
+  const scan = input.currentScan();
+  if (input.running.current === scan || input.hasVerdict()) return;
+  const isCurrent = () => input.currentScan() === scan;
+  const apply = dispatchWhileCurrent(isCurrent, input.dispatch);
+  input.running.current = scan;
+  try {
+    apply({ type: "busy", busy: "checking" });
+    await input.check(isCurrent, apply);
+  } catch (error) {
+    apply({ type: "failed", error: input.failure(error) });
+  } finally {
+    // The next scan's check may have started meanwhile: only this one's mark is cleared.
+    if (input.running.current === scan) input.running.current = null;
+  }
+}
+
 export type RapidAddPhase = "collecting" | "question" | "resolving" | "verdict";
 
 export function rapidAddPhase(

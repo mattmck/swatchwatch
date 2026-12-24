@@ -22,6 +22,7 @@ import type {
   CaptureFrameEvidenceRow,
   CaptureMatchCandidate,
   ResolverDecision,
+  ResolverDecisionBottle,
 } from "./capture-evidence";
 import { surfaceReadsShadeName, toRecord } from "./capture-evidence";
 import { buildBrandShadeQuestion, buildCandidateQuestion } from "./capture-questions";
@@ -1128,6 +1129,20 @@ async function planBrand(evidence: CaptureEvidence, ctx: ResolveBottleContext, d
   return { brand: null, poolIds: [] };
 }
 
+/**
+ * The strong name rule a match rests on, or null. `nameRule` cannot say this: a name read letter
+ * for letter also has a trigram score in the match band, which is what `nameRule` reports then. A
+ * lift dropped because another shade's name is close too (`dropContradictedLifts`) does not count.
+ */
+function exactNameOf(
+  decision: BottleDecision,
+  lifts: ReadonlyMap<number, BottleNameLift>
+): ResolverDecisionBottle["exactName"] | null {
+  if (decision.kind !== "matched" || decision.method !== "name") return null;
+  const rule = lifts.get(decision.candidate.shadeId)?.rule;
+  return rule === "exact" || rule === "alias" || rule === "ocr_exact" ? rule : null;
+}
+
 /** How a match was reached, for the audit. */
 function matchBasis(decision: Extract<BottleDecision, { kind: "matched" }>): BottleMatchBasis {
   const top = decision.candidate;
@@ -1197,6 +1212,8 @@ export async function resolveBottle(
   let nameFromBrandText = false;
   let ocrShadeId: number | null = null;
   let ocrAsks = false;
+  /** The name-rule lifts in force; empty without a brand pool. */
+  let poolLifts: ReadonlyMap<number, BottleNameLift> = new Map();
   /** Names and aliases of a shade, and the pool's collections, for the front check. */
   let namesOf: (shadeId: number) => string[];
   let collections: string[] = [];
@@ -1256,6 +1273,7 @@ export async function resolveBottle(
       }
     }
     scored = scoreBottleCandidates(result.rows, { ...scoreInput, lifts });
+    poolLifts = lifts;
     nameRead = Boolean(evidence.shadeName || evidence.shadeNameListed || evidence.shadeNamePick || ocr)
       || scored.some((candidate) => candidate.frontNamed);
     nameRules = {
@@ -1430,7 +1448,8 @@ export async function resolveBottle(
   const ranked = scored.slice(0, BOTTLE_RESOLVER_THRESHOLDS.maxCandidates);
 
   switch (decision.kind) {
-    case "matched":
+    case "matched": {
+      const exactName = exactNameOf(decision, poolLifts);
       return {
         status: "matched",
         confidence: decision.confidence,
@@ -1444,12 +1463,14 @@ export async function resolveBottle(
             method: decision.method,
             nameRule: decision.candidate.nameRule ?? null,
             matchBasis: matchBasis(decision),
+            exactName,
             signals: decision.candidate.signals ?? [],
             topCandidate: decision.candidate.display,
           },
         },
-        bottle: bottle(false),
+        bottle: { ...bottle(false), ...(exactName ? { exactName } : {}) },
       };
+    }
     case "candidates": {
       const candidates = decision.candidates.map((candidate) => toMatchCandidate(candidate));
       return {

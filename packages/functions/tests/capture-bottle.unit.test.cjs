@@ -684,6 +684,32 @@ describe("functions/capture — nextFrame after a frame", () => {
     assert.equal(res.jsonBody.nextFrame.surface, "glass");
   });
 
+  it("front, then a bottom with the exact name: nothing more to ask", async () => {
+    useHintedSession([labelFrame({ brand: "Loud Lacquer" }, { surface: "front" })]);
+    state.poolNames = [{ shadeId: String(SHADE_ID), shadeName: "Big Apple Red", collection: null, aliases: [] }];
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 1 })];
+    state.onInsertFrames = [labelFrame({ shadeName: "Big Apple Red" }, { surface: "bottom" })];
+    const res = await frame({ frameType: "label", quality: { surface: "bottom", extracted: { shadeName: "Big Apple Red" } } });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(res.jsonBody.nextFrame, null);
+    const patch = bottleUpdates()[0].params[1];
+    assert.equal(patch.bottle.lastNextFrame, null);
+    assert.equal(patch.resolver.exactName, "exact");
+    const checked = await check();
+    assert.equal(checked.jsonBody.outcome, "matched");
+    assert.equal(checked.jsonBody.nextFrame, null);
+  });
+
+  it("the exact name with the front not seen: the front, and skipping it ends the walk", async () => {
+    useHintedSession([labelFrame({ shadeName: "Big Apple Red" }, { surface: "bottom" })]);
+    state.poolNames = [{ shadeId: String(SHADE_ID), shadeName: "Big Apple Red", collection: null, aliases: [] }];
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 1 })];
+    assert.equal((await check()).jsonBody.nextFrame.surface, "front");
+    const res = await answer({ skipSurface: "front" });
+    assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
+    assert.equal(res.jsonBody.nextFrame, null);
+  });
+
   it("a name read or picked off the front is not the shade name: the bottom is still asked for", async () => {
     useHintedSession([]);
     state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 0.97 })];
