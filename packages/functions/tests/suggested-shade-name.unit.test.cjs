@@ -252,9 +252,157 @@ describe("suggestShadeName — which read wins", () => {
   });
 
   it("uses the finish words it is given", () => {
-    const evidence = collectCaptureEvidence({}, [frame("bottom", { shadeName: "Aurora Shift" })]);
-    assert.equal(suggestShadeName(evidence).name, "Aurora Shift");
-    assert.equal(suggestShadeName(evidence, ["aurora shift"]).name, null);
-    assert.equal(buildSuggestedShade(evidence, brand, ["aurora shift"]).shadeName, null);
+    const evidence = collectCaptureEvidence({}, [frame("bottom", { shadeName: "Aurora" })]);
+    assert.equal(suggestShadeName(evidence).name, "Aurora");
+    assert.equal(suggestShadeName(evidence, ["aurora"]).name, null);
+    assert.equal(buildSuggestedShade(evidence, brand, ["aurora"]).shadeName, null);
+  });
+});
+
+describe("isLabelTextOnly — names in any script (PR 572 review)", () => {
+  for (const text of ["Розовый алмаз", "ピンクダイヤモンド", "桜", "Розовый Glitter", "Holo 桜", "Glitter Ελπίδα", "Crème Brûlée", "Über Chic", "نجمة", "Matte 桜 Top Coat"]) {
+    it(`"${text}" is a shade name`, () => {
+      assert.equal(isLabelTextOnly(text), false);
+      assert.equal(isLabelTextOnly(text, undefined, { bottomSticker: true }), false);
+    });
+  }
+
+  it("punctuation alone is no shade name in any script", () => {
+    for (const text of ["...", "—", "・・・", "。", "!?", "℮"]) assert.equal(isLabelTextOnly(text), true, text);
+  });
+
+  it("the suggestion keeps them, as before #569", () => {
+    for (const name of ["Розовый алмаз", "ピンクダイヤモンド", "桜", "Розовый Glitter", "Holo 桜"]) {
+      for (const surface of ["bottom", "box", null]) {
+        const evidence = collectCaptureEvidence({}, [frame(surface, { shadeName: name })]);
+        assert.equal(suggestShadeName(evidence).name, name, `${name} (${surface})`);
+        assert.equal(buildSuggestedShade(evidence, brand).shadeName, name);
+      }
+    }
+  });
+});
+
+describe("isLabelTextOnly — label text that was still prefilled (PR 572 review)", () => {
+  const labelText = {
+    sizes: ["0.5 US FL OZ", "NET 15ML", "e 10ml", "Net Wt 0.5 oz", "½ fl oz", "1/2 fl oz", "1 1/2 FL. OZ.", "15 ml ℮", "Net Contents 15 mL", "0.5 fluid ounces", "Nail Polish Net 15ml"],
+    "plural finish and product words": ["Holographics", "Glitters", "Shimmers", "Jellies", "Flakes", "Top Coats", "Nail Polishes", "Lacquers"],
+    "product and finish words in other languages": [
+      "Vernis à ongles",
+      "VERNIS A ONGLES",
+      "Vernis",
+      "Nagellack",
+      "Nagellak",
+      "Esmalte",
+      "Esmalte de uñas",
+      "Smalto",
+      "Verniz",
+      "Holographique",
+      "Holográfico",
+      "Vernis à ongles holographique",
+      "Nagellack 15 ml",
+      "Pailleté",
+      "Glitzer",
+      "Matt",
+    ],
+    "a product phrase with marketing or finish words around it": [
+      "Vegan Nail Polish",
+      "Glossy Top Coat",
+      "Super Glossy Top Coat",
+      "High Gloss Top Coat",
+      "Quick Dry Top Coat",
+      "10 Free Nail Lacquer",
+      "Vegan Holographic Nail Polish",
+      "Long Lasting Gel Polish",
+      "Cruelty-Free Nail Polish 15ml",
+    ],
+  };
+  for (const [kind, texts] of Object.entries(labelText)) {
+    for (const text of texts) {
+      it(`${kind}: "${text}" is no shade name, on any surface`, () => {
+        assert.equal(isLabelTextOnly(text), true);
+        assert.equal(isLabelTextOnly(text, undefined, { bottomSticker: true }), true);
+      });
+    }
+  }
+
+  it("a marketing word needs a product phrase and a size word needs a size", () => {
+    for (const text of ["Vegan 15 ml", "Free 15 ml", "Nail Polish Net", "Top Coat US"]) {
+      assert.equal(isLabelTextOnly(text), false, text);
+    }
+  });
+
+  it("the words around a size or a product phrase are names without one", () => {
+    for (const text of ["Net", "E", "US", "Vegan", "Glossy", "Free Spirit", "Shine On", "Super Glossy", "New Moon", "Pro Bono", "Ultra Violet", "Extra Credit", "Volume Up", "Lack of Color", "Glass Slipper", "Moss", "Ices"]) {
+      assert.equal(isLabelTextOnly(text), false, text);
+    }
+  });
+
+  it("the catch-all finish type \"other\" is no label word", () => {
+    assert.equal(isLabelTextOnly("Other"), false);
+    assert.equal(isLabelTextOnly("Others"), false);
+    assert.equal(isLabelTextOnly("Other", ["other", "holographic"]), false);
+  });
+});
+
+describe("isLabelTextOnly — finish words printed on the bottom sticker (PR 572 review)", () => {
+  const bottom = (text, words) => isLabelTextOnly(text, words, { bottomSticker: true });
+
+  for (const text of ["Sheer Glow", "Glitter & Glow", "Glow in the Dark", "Chrome 21", "Holo 3", "Shimmer and Glitter", "Matte Chrome", "21 Chrome", "Linear Holo"]) {
+    it(`"${text}" is a name on the bottom sticker and label text elsewhere`, () => {
+      assert.equal(bottom(text), false);
+      assert.equal(isLabelTextOnly(text), true);
+      assert.equal(isLabelTextOnly(text, undefined, { bottomSticker: false }), true);
+    });
+  }
+
+  for (const text of [
+    "Holographic",
+    "Holo",
+    "Chrome",
+    "Glitters",
+    "Holo graphic",
+    "Holographic Finish",
+    "Holo Finish",
+    "Holo Effect",
+    "Effet Holographique",
+    "Top Coat",
+    "Matte Top Coat",
+    "Top Coat 2",
+    "Holographic Nail Polish",
+    "Sheer Glow Top Coat",
+    "Chrome 15 ml",
+    "Sheer Glow 0.5 fl oz",
+    "Vernis à ongles",
+    "15 ml",
+  ]) {
+    it(`"${text}" stays label text on the bottom sticker`, () => assert.equal(bottom(text), true));
+  }
+
+  it("the bottom rule reaches the suggestion; the box and other frames keep the strict rule", () => {
+    for (const name of ["Sheer Glow", "Glitter & Glow", "Glow in the Dark", "Chrome 21", "Holo 3"]) {
+      const onBottom = collectCaptureEvidence({}, [frame("bottom", { shadeName: name })]);
+      assert.equal(suggestShadeName(onBottom).name, name, `${name} (bottom)`);
+      assert.deepEqual(suggestShadeName(onBottom).reads, [{ text: name, surface: "bottom", complete: true, usable: true }]);
+      assert.equal(buildSuggestedShade(onBottom, brand).shadeName, name);
+      for (const surface of ["box", null]) {
+        const elsewhere = collectCaptureEvidence({}, [frame(surface, { shadeName: name })]);
+        assert.equal(suggestShadeName(elsewhere).name, null, `${name} (${surface})`);
+      }
+      const front = collectCaptureEvidence({}, [frame("front", { brand: "I Scream Nails", shadeName: name })]);
+      assert.equal(suggestShadeName(front).name, null, `${name} (front)`);
+      assert.equal(suggestShadeName({ surfaces: {}, skippedSurfaces: [], shadeName: name }).name, null, `${name} (no frames)`);
+    }
+    for (const name of ["Holographic", "Top Coat", "Matte Top Coat", "Glossy Top Coat", "NET 15ML"]) {
+      const onBottom = collectCaptureEvidence({}, [frame("bottom", { shadeName: name })]);
+      assert.equal(suggestShadeName(onBottom).name, null, name);
+    }
+  });
+
+  it("a multi-word finish alias from the catalog counts its own words", () => {
+    assert.equal(bottom("Aurora Shift", ["aurora shift"]), false);
+    assert.equal(bottom("Aurora", ["aurora"]), true);
+    assert.equal(bottom("Au rora", ["aurora"]), true, "one finish word read in two pieces is still one word");
+    assert.equal(bottom("Aurora Finish", ["aurora finish"]), true, "an alias written with a descriptor is a described finish");
+    assert.equal(bottom("Aurora and Shift", ["aurora and shift"]), false, "connectors in an alias are not counted, its two finish words are");
   });
 });
