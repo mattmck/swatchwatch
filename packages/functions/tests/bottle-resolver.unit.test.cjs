@@ -48,6 +48,9 @@ describe("lib/bottle-resolver — constants", () => {
       brandlessEditMinSimilarity: 0.93,
       brandlessEditMinLead: 0.2,
       globalLimit: 10,
+      frontConflictMinChars: 6,
+      frontConflictMaxSimilarity: 0.5,
+      brandTextNameMinChars: 4,
     });
     assert.deepEqual(COLOR_SCORE_BREAKPOINTS.map((p) => [...p]), [[0, 1], [0.05, 0.75], [0.1, 0.25], [0.3, 0]]);
   });
@@ -1439,11 +1442,217 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.match(sql, /s\.product_category IN \('color', 'topper', 'top_coat', 'base_coat', 'treatment'\)/);
     assert.match(sql, /\$3::text IS NULL OR b\.name_canonical ILIKE \$3::text/);
     assert.match(sql, /LIMIT 10/);
+    // Same letters and digits first, so a spacing variant is never cut by the limit (#582).
+    const same = "regexp_replace(lower(s.shade_name_canonical), '[^a-z0-9]', '', 'g') = NULLIF(regexp_replace(lower($1::text), '[^a-z0-9]', '', 'g'), '')";
+    assert.ok(sql.includes(`>= 0.2 OR ${same})`), "admitted whatever the trigram score, but never for a text without letters");
+    assert.ok(sql.includes(`ORDER BY COALESCE(${same}, false) DESC, score DESC`));
     const calls = [];
     const db = { query: async (text, params) => (calls.push({ text, params }), { rows: [{ shadeId: "4", brand: "Zoya", shadeName: "Austin", score: 0.5 }] }) };
     const got = await loadBottleGlobalCandidates(baseEvidence({ shadeName: "Austin" }), USER, db);
     assert.deepEqual(calls[0].params, ["Austin", USER, null]);
     assert.deepEqual(got, [{ entityType: "shade", entityId: 4, shadeId: 4, display: "Zoya — Austin", confidence: 0.5, shadeName: "Austin" }]);
     assert.deepEqual(await loadBottleGlobalCandidates(baseEvidence(), USER, db), []);
+    const aliased = { query: async () => ({ rows: [{ shadeId: "4", brand: "Zoya", shadeName: "Austin", score: 1, aliases: ["ZP412", "Austin Night"] }] }) };
+    assert.deepEqual((await loadBottleGlobalCandidates(baseEvidence({ shadeName: "Austin" }), USER, aliased))[0].aliases, ["Austin Night"]);
+  });
+});
+
+describe("lib/bottle-resolver — the front's name against the match (#582)", () => {
+  const picture = { "picture polish": { brandId: 153, name: "Picture Polish", score: 1 } };
+  const resolveMorgana = (over = {}, { collection = null, aliases = [], colorDistance = null, deps: extra = {} } = {}) => {
+    const { deps } = recorder({
+      brands: picture,
+      names: [
+        { shadeId: "1", shadeName: "Morgana", collection, aliases },
+        { shadeId: "2", shadeName: "Stardust", collection: null, aliases: [] },
+      ],
+      rows: [
+        row(1, "Morgana", { brandId: "153", brand: "Picture Polish", nameScore: 1, colorDistance, frontScore: 0 }),
+        row(2, "Stardust", { brandId: "153", brand: "Picture Polish", nameScore: 0, frontScore: 0 }),
+      ],
+    });
+    // Bottle eval 2026-12-24, sample 285 as stored: a neighbour's sticker in the bottom photo.
+    const evidence = baseEvidence({
+      brand: "Picture Polish", brandSource: "read", brandRead: { text: "Picture Polish", confidence: 0, source: "pipeline" },
+      shadeName: "morgana", shadeNamePick: "Morgana", frontShadeName: "eventide", finish: "glitter",
+      ...over,
+    });
+    return resolveBottle(evidence, ctx(), { ...deps, finishWords: async () => ["holographic", "holo", "glitter"], ...extra });
+  };
+  const frontCheck = (decision) => decision.metadataPatch.resolver.audit.nameRules.frontCheck;
+
+  it("sample 285: a front name no catalog shade has turns the match into a question, the would-be match first", async () => {
+    const decision = await resolveMorgana();
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.question.key, "candidate_select");
+    assert.equal(decision.candidates[0].shadeId, 1);
+    assert.deepEqual(frontCheck(decision), { shadeId: 1, verdict: "disagrees", similarity: 0 });
+  });
+
+  it("a confirming glass color does not overrule the disagreement", async () => {
+    const decision = await resolveMorgana({ glassHex: "#484778" }, { colorDistance: 0.01 });
+    assert.equal(decision.status, "needs_question");
+  });
+
+  it("still matches when the front read is not a name, is partial, or agrees", async () => {
+    const cases = [
+      ["Picture Polish", "brand"],
+      ["picture", "brand"],
+      ["Pictvre Polsh", "brand"],
+      ["MORNING PICTURE", "brand"],
+      ["Holographic", "collection_or_finish"],
+      ["Nail Lacquer", "label_text"],
+      ["LUXE FORMULA", "label_text"],
+      ["OK ON OFF", "label_text"],
+      ["Harry", "too_short"],
+      ["Morgana", "agrees"],
+      ["morgama", "agrees"],
+      ["Morgana Fay", "agrees"],
+    ];
+    for (const [frontShadeName, verdict] of cases) {
+      const decision = await resolveMorgana({ frontShadeName });
+      assert.equal(decision.status, "matched", frontShadeName);
+      assert.equal(decision.entityId, 1);
+      assert.equal(frontCheck(decision).verdict, verdict, frontShadeName);
+    }
+    const partial = await resolveMorgana({ frontShadeNameIncomplete: true });
+    assert.equal(partial.status, "matched");
+    assert.equal(frontCheck(partial).verdict, "incomplete");
+  });
+
+  it("still matches when the front read is a collection of the pool, or an alias of the matched shade", async () => {
+    for (const frontShadeName of ["Camelot Nights", "Camelot Night", "CAMELOT"]) {
+      const decision = await resolveMorgana({ frontShadeName }, { collection: "Camelot Nights" });
+      assert.equal(decision.status, "matched", frontShadeName);
+      assert.equal(frontCheck(decision).verdict, "collection_or_finish", frontShadeName);
+    }
+    const alias = await resolveMorgana({}, { aliases: ["Eventide"] });
+    assert.equal(alias.status, "matched");
+    assert.equal(frontCheck(alias).verdict, "agrees");
+  });
+
+  it("the built-in finish words are used when the finish catalog cannot be loaded", async () => {
+    const decision = await resolveMorgana(
+      { frontShadeName: "Holographic" },
+      { deps: { finishWords: async () => { throw new Error("no database"); } } }
+    );
+    assert.equal(decision.status, "matched");
+  });
+
+  it("a shade name that looks like a code is still compared (vendor-code aliases are not)", async () => {
+    const { deps } = recorder({
+      brands: picture,
+      names: [{ shadeId: "1", shadeName: "Summer2024", collection: null, aliases: ["EVE2024"] }],
+      rows: [row(1, "Summer2024", { brandId: "153", brand: "Picture Polish", nameScore: 1 })],
+    });
+    const evidence = baseEvidence({
+      brand: "Picture Polish", brandSource: "read", brandRead: { text: "Picture Polish", confidence: 0, source: "pipeline" },
+      shadeName: "Summer2024", frontShadeName: "eventide",
+    });
+    assert.equal((await resolveBottle(evidence, ctx(), deps)).status, "needs_question");
+  });
+
+  it("without a brand pool: the candidate's collection on the front is no conflict, another name is", async () => {
+    const shade = {
+      entityType: "shade", entityId: 1, shadeId: 1, display: "Zoya — Just Breathe", confidence: 1, shadeName: "Just Breathe", collection: "Camelot Nights",
+    };
+    const at = (frontShadeName) =>
+      resolveBottle(baseEvidence({ shadeName: "Just Breathe", frontShadeName }), ctx(), recorder({ global: [shade] }).deps);
+    assert.equal((await at("Camelot Nights")).status, "matched");
+    assert.equal((await at("Eventide")).status, "needs_question");
+    shade.aliases = ["Eventide"];
+    assert.equal((await at("Eventide")).status, "matched", "an alias of the shade agrees with it");
+    assert.equal((await at("Guinevere")).status, "needs_question");
+  });
+
+  it("a name the user typed is not doubted", async () => {
+    assert.equal((await resolveMorgana({ shadeNameTyped: true })).status, "matched");
+  });
+});
+
+describe("lib/bottle-resolver — unresolved brand text as the name (#582)", () => {
+  const g = (shadeId, brand, shadeName, confidence) => ({
+    entityType: "shade", entityId: shadeId, shadeId, display: `${brand} — ${shadeName}`, confidence, shadeName,
+  });
+  const resolveText = async (text, global, over = {}, opts = {}) => {
+    const rec = recorder({ global, ...opts });
+    const evidence = baseEvidence({
+      brand: text, brandSource: "read", brandRead: { text, confidence: 0.93, source: "pipeline" }, ...over,
+    });
+    return { decision: await resolveBottle(evidence, ctx(), rec.deps), calls: rec.calls };
+  };
+  const brandTextName = (decision) => decision.metadataPatch.resolver.audit.nameRules.brandTextName;
+
+  it("sample 215 (no name read): brand text that spells a catalog shade asks with that shade first", async () => {
+    const examples = [
+      ["LIBERTY", g(1, "ILNP", "Liberty", 1)],
+      ["HERA", g(1, "Starrily", "Hera", 1)],
+      ["Degeneration", g(1, "Bee's Knees Lacquer", "Degeneration", 1)],
+      ["LIBERTY (logo)", g(1, "ILNP", "Liberty", 1)],
+      ["L I B E R T Y", g(1, "ILNP", "Liberty", 0.05)],
+      ["MOONFLOWER", g(1, "Starrily", "Moon Flower", 0.45)],
+    ];
+    for (const [text, shade] of examples) {
+      const { decision, calls } = await resolveText(text, [shade, g(2, "Zoya", "Libby", 0.3)]);
+      assert.equal(decision.status, "needs_question", text);
+      assert.equal(decision.question.key, "candidate_select", text);
+      assert.equal(decision.candidates[0].shadeId, 1, text);
+      assert.deepEqual(brandTextName(decision).shadeIds, [1], text);
+      assert.equal(decision.bottle.brand, null, text);
+      assert.equal(calls.global[0].brand, undefined);
+    }
+  });
+
+  it("the spelled shade stays first when more than five others score higher", async () => {
+    const others = [2, 3, 4, 5, 6, 7].map((id) => g(id, "Zoya", `Moon Flowers ${id}`, 0.8));
+    const { decision } = await resolveText("MOONFLOWER", [...others, g(1, "Starrily", "Moon Flower", 0.45)]);
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.candidates[0].shadeId, 1);
+  });
+
+  it("the same text read as brand and name asks through the existing rules", async () => {
+    const { decision } = await resolveText("LIBERTY", [g(1, "ILNP", "Liberty", 1)], { shadeName: "LIBERTY" });
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.candidates[0].shadeId, 1);
+    assert.equal(brandTextName(decision), undefined);
+  });
+
+  it("never matches, even a distinctive name with a confirming color", async () => {
+    const { decision } = await resolveText(
+      "The Gift of Divinity",
+      [g(1, "Bee's Knees Lacquer", "The Gift of Divinity", 1)],
+      { glassHex: "#B4004E" },
+      { distances: { 1: 0.01 } }
+    );
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.candidates[0].shadeId, 1);
+  });
+
+  it("text that spells no catalog shade is no evidence: absent brands, fragments, misreads, garbage", async () => {
+    for (const text of ["Fourth Ray", "Hush Hush", "Loud Lacquer", "OCKWOR", "HipShimmer", "2boux"]) {
+      const { decision } = await resolveText(text, [g(1, "Starrily", "Clockwork Roses - Shimmer", 0.25)]);
+      assert.equal(decision.question.key, "brand_shade", text);
+      assert.deepEqual(decision.candidates, [], text);
+      assert.equal(decision.bottle.brand, null, text);
+    }
+  });
+
+  it("a misread brand beside a name that was read never costs the candidates", async () => {
+    const global = [g(1, "KBShimmer", "Sleet Deal", 1), g(2, "Zoya", "Sleek", 0.3)];
+    for (const over of [{ shadeName: "Sleet Deal" }, { shadeName: "Sleet Deal", shadeNameIncomplete: true }]) {
+      const { decision, calls } = await resolveText("HipShimmer", global, over);
+      assert.equal(decision.status, "needs_question");
+      assert.deepEqual(decision.candidates.map((c) => c.shadeId), [1, 2]);
+      assert.equal(calls.global[0].shadeName, "Sleet Deal");
+      assert.equal(brandTextName(decision), undefined);
+    }
+  });
+
+  it("label text and short text are never looked up as a name", async () => {
+    for (const text of ["Nail Polish", "Holographic", "abc", "(logo)"]) {
+      const { decision } = await resolveText(text, [g(1, "Zoya", text, 1)]);
+      assert.notEqual(decision.status, "matched", text);
+      if (text !== "(logo)") assert.equal(brandTextName(decision), undefined, text);
+    }
   });
 });

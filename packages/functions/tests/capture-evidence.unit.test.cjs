@@ -152,6 +152,9 @@ describe("collectCaptureEvidence", () => {
     const evidence = collectCaptureEvidence({}, [front]);
     assert.equal(evidence.shadeName, undefined);
     assert.equal(evidence.frontShadeName, "camelot");
+    assert.equal(evidence.frontShadeNameIncomplete, undefined);
+    const partial = labelFrame({ surface: "front", extracted: { shadeName: "camel", shadeNameComplete: false } });
+    assert.equal(collectCaptureEvidence({}, [partial]).frontShadeNameIncomplete, true);
     const typed = labelFrame({ surface: "front", extracted: { shadeName: "camelot", source: "request_quality" } });
     assert.equal(collectCaptureEvidence({}, [typed]).frontShadeName, undefined, "only a name the pipeline read off the front");
   });

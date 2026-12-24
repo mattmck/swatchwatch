@@ -6,6 +6,7 @@ import {
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
   buildVendorCodeIndex,
   decideName,
+  editSimilarity,
   findVendorCodeShades,
   hexToOklab,
   isVendorCodeAlias,
@@ -15,7 +16,7 @@ import {
 } from "swatchwatch-shared";
 import type { MatchListEntry, NameDecision } from "swatchwatch-shared";
 import type { resolveBrandFromText } from "./brand-resolve";
-import { BOTTLE_POOL_CATEGORY_SQL, toBrandRef } from "./brand-resolve";
+import { BOTTLE_POOL_CATEGORY_SQL, stripReaderNotes, toBrandRef } from "./brand-resolve";
 import type {
   CaptureEvidence,
   CaptureFrameEvidenceRow,
@@ -25,8 +26,10 @@ import type {
 import { surfaceReadsShadeName, toRecord } from "./capture-evidence";
 import { buildBrandShadeQuestion, buildCandidateQuestion } from "./capture-questions";
 import type { query } from "./db";
+import { checkFrontName } from "./front-name-check";
+import type { FrontNameCheck } from "./front-name-check";
 import { buildMeasuredHexDistanceSql } from "./near-hex";
-import { defaultFinishWords, suggestShadeName } from "./suggested-shade-name";
+import { defaultFinishWords, isLabelTextOnly, suggestShadeName } from "./suggested-shade-name";
 
 /**
  * Brand-first bottle resolver (Bottle Flow slice A, spec 5.3). The brand narrows the pool, the
@@ -112,6 +115,22 @@ export const BOTTLE_RESOLVER_THRESHOLDS = {
    * the shared-name veto only see these, so near-identical names of other brands must fit.
    */
   globalLimit: 10,
+  /**
+   * A complete front read of at least this many normalised characters that is no brand, label,
+   * collection or finish text (`checkFrontName`)...
+   */
+  frontConflictMinChars: 6,
+  /**
+   * ...and is less similar (edit similarity) than this to every name of the shade about to be
+   * matched turns the match into a question. Same value as `createCard`: below it a name is no
+   * plausible candidate.
+   */
+  frontConflictMaxSimilarity: 0.5,
+  /**
+   * Without a brand pool and without a shade name read, unresolved brand text of at least this
+   * many normalised characters that spells a catalog shade ("HERA") is used as the name.
+   */
+  brandTextNameMinChars: 4,
 } as const;
 
 /**
@@ -322,6 +341,10 @@ export interface BottleDecisionContext {
    * contradicts it: the user is asked, with both among the candidates.
    */
   codeShadeId?: number | null;
+  /** The front's name clearly disagrees with the top candidate's (`checkFrontName`): ask, never match. */
+  frontDisagrees?: boolean;
+  /** The only name evidence is unresolved brand text that spells a catalog shade: ask, never match. */
+  nameFromBrandText?: boolean;
 }
 
 /** Whether a printed name is distinctive enough to match without a brand (see `brandlessMinWords`). */
@@ -333,9 +356,10 @@ export function isDistinctiveBrandlessName(name: string | null | undefined): boo
 }
 
 /**
- * Spec 5.3 bands, then three vetoes on a match: an incomplete name never matches, neither
- * does a top candidate when the front's name spells another shade (the user is asked, with the
- * front-named shade among the candidates), and without a brand pool neither does a name-only
+ * Spec 5.3 bands, then the vetoes on a match: an incomplete name never matches, neither does
+ * a name that is only unresolved brand text, nor a top candidate when the front's name spells
+ * another shade (the user is asked, with the front-named shade among the candidates) or clearly
+ * disagrees with it (`frontDisagrees`, also when the catalog lacks that name), and without a brand pool neither does a name-only
  * match (method `name`, no confirming color) on a printed name that is not
  * `isDistinctiveBrandlessName`.
  */
@@ -360,7 +384,8 @@ export function decideBottleResolution(
   const readConflictVeto = ctx.brandlessName !== undefined && ctx.brandlessReadConflict === true && !colorConfirmed;
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
-  if (!ctx.nameIncomplete && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
+  const nameVeto = ctx.nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText;
+  if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
   const T = BOTTLE_RESOLVER_THRESHOLDS;
@@ -520,15 +545,26 @@ export interface BottlePoolNameRow {
 }
 
 /**
+ * The shade's name has the same letters and digits as $1 ("Moon Flower" for "MOONFLOWER"). Null,
+ * never true, when $1 has none (a name in another script), or it would equal every such name.
+ */
+const SAME_LETTERS_SQL =
+  "regexp_replace(lower(s.shade_name_canonical), '[^a-z0-9]', '', 'g') = NULLIF(regexp_replace(lower($1::text), '[^a-z0-9]', '', 'g'), '')";
+
+/**
  * Global candidates for the brand-less path: $1 printed shade name, $2 user_id, $3 a typed brand
  * text that did not resolve to a catalog brand, or null. A brand the pipeline read but could not
  * resolve is not a filter (bottle eval 2026-11-11: a read of "(logo)" or of the collection name
- * "The Foxglove King" hid exact names of the right shade). Same visibility as the pool.
+ * "The Foxglove King" hid exact names of the right shade). Same visibility as the pool. A name
+ * with the same letters and digits (`SAME_LETTERS_SQL`) is always admitted ("L I B E R T Y" shares
+ * almost no trigram with "Liberty") and comes before the trigram order, so the limit never cuts it.
  */
 export const BOTTLE_GLOBAL_CANDIDATES_SQL = `SELECT s.shade_id::text AS "shadeId",
        s.brand_id::text AS "brandId",
        b.name_canonical AS brand,
        s.shade_name_canonical AS "shadeName",
+       s.collection AS collection,
+       ARRAY(SELECT a.alias FROM shade_alias a WHERE a.shade_id = s.shade_id ORDER BY a.alias) AS aliases,
        similarity(s.shade_name_canonical, $1::text) AS score
 FROM shade s
 JOIN brand b ON b.brand_id = s.brand_id
@@ -536,12 +572,13 @@ WHERE s.merged_into_shade_id IS NULL
   AND ${BOTTLE_POOL_CATEGORY_SQL}
   AND (s.status = 'active' OR (s.status = 'user_submitted' AND s.created_by_user_id = $2))
   AND ($3::text IS NULL OR b.name_canonical ILIKE $3::text)
-  AND (s.shade_name_canonical % $1::text OR similarity(s.shade_name_canonical, $1::text) >= 0.2)
-ORDER BY score DESC, s.shade_id ASC
+  AND (s.shade_name_canonical % $1::text OR similarity(s.shade_name_canonical, $1::text) >= 0.2 OR ${SAME_LETTERS_SQL})
+ORDER BY COALESCE(${SAME_LETTERS_SQL}, false) DESC,
+         score DESC, s.shade_id ASC
 LIMIT ${BOTTLE_RESOLVER_THRESHOLDS.globalLimit}`;
 
-/** A global candidate with the shade name the brand-less edit rule compares. */
-export type BottleGlobalCandidate = CaptureMatchCandidate & { shadeName?: string };
+/** A global candidate with the shade name the brand-less edit rule compares and, for the front check, its non-code aliases and collection. */
+export type BottleGlobalCandidate = CaptureMatchCandidate & { shadeName?: string; aliases?: string[]; collection?: string };
 
 /** The brand-less candidates (`BOTTLE_GLOBAL_CANDIDATES_SQL`); none without a printed name. */
 export async function loadBottleGlobalCandidates(
@@ -554,6 +591,9 @@ export async function loadBottleGlobalCandidates(
   return result.rows.map((row) => {
     const shadeId = Number(row.shadeId);
     const shadeName = String(row.shadeName ?? "");
+    const aliases = (Array.isArray(row.aliases) ? row.aliases : []).filter(
+      (alias): alias is string => typeof alias === "string" && !isVendorCodeAlias(alias)
+    );
     return {
       entityType: "shade" as const,
       entityId: shadeId,
@@ -561,6 +601,8 @@ export async function loadBottleGlobalCandidates(
       display: `${String(row.brand ?? "")} — ${shadeName}`,
       confidence: Math.max(0, Math.min(1, finiteOrNull(row.score) ?? 0)),
       shadeName,
+      ...(aliases.length > 0 ? { aliases } : {}),
+      ...(typeof row.collection === "string" && row.collection ? { collection: row.collection } : {}),
     };
   });
 }
@@ -784,6 +826,17 @@ function globalShadeName(candidate: BottleGlobalCandidate): string {
   if (candidate.shadeName) return candidate.shadeName;
   const parts = candidate.display.split(" — ");
   return parts.length > 1 ? parts.slice(1).join(" — ") : candidate.display;
+}
+
+/**
+ * Brand text read off the bottle that resolved to no brand, as a possible shade name ("LIBERTY" on
+ * an ILNP bottle): only when no shade name was read, and never label text. Null otherwise.
+ */
+function brandTextAsName(evidence: CaptureEvidence, finishWords: Iterable<string>): string | null {
+  if (evidence.shadeName || evidence.brandRead?.source !== "pipeline") return null;
+  const text = stripReaderNotes(evidence.brandRead.text);
+  if (normalizeMatchText(text).length < BOTTLE_RESOLVER_THRESHOLDS.brandTextNameMinChars) return null;
+  return isLabelTextOnly(text, finishWords) ? null : text;
 }
 
 const HEX_PATTERN = /^#?[0-9a-f]{6}$/i;
@@ -1014,11 +1067,21 @@ export async function resolveBottle(
   let codeShadeId: number | null = null;
   let brandlessShared: boolean | undefined;
   let nameRules: Record<string, unknown> = {};
+  let nameFromBrandText = false;
+  /** Names and aliases of a shade, and the pool's collections, for the front check. */
+  let namesOf: (shadeId: number) => string[];
+  let collections: string[] = [];
   if (plan.poolIds.length > 0) {
     const names = await deps.query<BottlePoolNameRow>(BOTTLE_POOL_NAMES_SQL, [plan.poolIds, ctx.userId]);
     const finishWords: Iterable<string> = evidence.frontShadeName ? ((await loadFinishWords()) ?? []) : [];
     const namePlan = planPoolNameLifts(evidence, toMatchListEntries(names.rows), frontNonNameWords(names.rows, finishWords));
     codeShadeId = namePlan.codeShadeId;
+    collections = names.rows.flatMap((row) => (row.collection ? [row.collection] : []));
+    namesOf = (shadeId) =>
+      names.rows.filter((row) => Number(row.shadeId) === shadeId).flatMap((row) => [
+        row.shadeName,
+        ...(row.aliases ?? []).filter((alias) => !isVendorCodeAlias(alias)),
+      ]);
     const forcedIds = [
       ...new Set([...namePlan.lifts.keys(), ...namePlan.frontNamedIds, ...(codeShadeId !== null ? [codeShadeId] : [])]),
     ];
@@ -1053,21 +1116,45 @@ export async function resolveBottle(
   } else {
     // Only a typed brand (hint, answer) filters the global candidates; an unresolved read is no evidence.
     const typedBrand = plan.brand?.source === "hint";
-    const global = (await deps.globalCandidates(typedBrand ? evidence : { ...evidence, brand: undefined })).filter(
+    // With no name read, brand text that spells a catalog shade is the name; other text is not evidence.
+    const brandText = plan.brand === null
+      ? brandTextAsName(evidence, (await loadFinishWords()) ?? defaultFinishWords())
+      : null;
+    const nameEvidence: CaptureEvidence = brandText ? { ...evidence, shadeName: brandText } : evidence;
+    const found = (await deps.globalCandidates(typedBrand ? evidence : { ...nameEvidence, brand: undefined })).filter(
       (candidate): candidate is BottleGlobalCandidate & { shadeId: number } => candidate.shadeId !== null
     );
+    const spelledIds = new Set(
+      brandText
+        ? found
+            .filter((candidate) =>
+              editSimilarity(normalizeMatchText(brandText), normalizeMatchText(globalShadeName(candidate))) >= T.brandlessEditMinSimilarity)
+            .map((candidate) => candidate.shadeId)
+        : []
+    );
+    nameFromBrandText = spelledIds.size > 0;
+    const global = brandText && !nameFromBrandText ? [] : found;
+    namesOf = (shadeId) =>
+      global
+        .filter((candidate) => candidate.shadeId === shadeId)
+        .flatMap((candidate) => [globalShadeName(candidate), ...(candidate.aliases ?? [])]);
+    collections = global.flatMap((candidate) => (candidate.collection ? [candidate.collection] : []));
+    // A loaded shade the brand text spells ranks first, whatever its trigram score (it can only ask). The
+    // query always loads a name with the same letters and digits; a near spelling (>= 0.93) only
+    // when it is within the trigram top `globalLimit`.
+    const spelledScore = Math.max(T.candidateOnly, ...global.map((candidate) => candidate.confidence));
     const distances = glassHex && global.length > 0
       ? await deps.colorDistances(global.map((candidate) => candidate.shadeId), glassHex)
       : new Map<number, number | null>();
     const brandless = planBrandlessLift(
-      evidence,
+      nameEvidence,
       global.map((candidate) => ({ shadeId: candidate.shadeId, shadeName: globalShadeName(candidate) }))
     );
     scored = global
       .map((candidate) => {
         const trigram = candidate.confidence;
         const lift = brandless && brandless.shadeId === candidate.shadeId ? brandless.lift : null;
-        const nameScore = lift ? Math.max(trigram, lift.to) : trigram;
+        const nameScore = Math.max(trigram, lift?.to ?? 0, spelledIds.has(candidate.shadeId) ? spelledScore : 0);
         const nameRule: BottleNameRule | null = trigram >= T.match ? "trigram" : null;
         return withColor({
           shadeId: candidate.shadeId,
@@ -1082,8 +1169,8 @@ export async function resolveBottle(
           editLead: lift?.editLead ?? null,
         });
       })
-      .sort(compareScored);
-    nameRead = Boolean(evidence.shadeName);
+      .sort((a, b) => Number(spelledIds.has(b.shadeId)) - Number(spelledIds.has(a.shadeId)) || compareScored(a, b));
+    nameRead = Boolean(evidence.shadeName) || nameFromBrandText;
     const top = scored[0];
     if (top) {
       const nameOf = (shadeId: number) => {
@@ -1100,11 +1187,13 @@ export async function resolveBottle(
     nameRules = {
       brandless: brandless ? { shadeId: brandless.shadeId, ...brandless.lift } : null,
       brandlessShared: brandlessShared ?? false,
+      ...(brandText ? { brandTextName: { text: brandText, shadeIds: [...spelledIds] } } : {}),
     };
   }
 
-  const decision = decideBottleResolution(scored, {
+  const decisionContext: BottleDecisionContext = {
     nameRead,
+    nameFromBrandText,
     brandKnown,
     nameIncomplete: Boolean(evidence.shadeNameIncomplete && !evidence.shadeNameListed),
     ...(plan.poolIds.length === 0
@@ -1116,7 +1205,29 @@ export async function resolveBottle(
         }
       : {}),
     codeShadeId,
-  });
+  };
+  let decision = decideBottleResolution(scored, decisionContext);
+  // A match the front's own name contradicts is a question. The user's typed name is never doubted.
+  if (decision.kind === "matched" && evidence.frontShadeName && !evidence.shadeNameTyped) {
+    const matched = decision.candidate;
+    const check: FrontNameCheck = checkFrontName(
+      {
+        front: evidence.frontShadeName,
+        incomplete: evidence.frontShadeNameIncomplete ?? false,
+        shadeNames: namesOf(matched.shadeId),
+        brandNames: [plan.brand?.name, matched.display.split(" — ")[0], evidence.brandRead?.text, evidence.brand].filter(
+          (name): name is string => Boolean(name)
+        ),
+        collections,
+        finishWords: (await loadFinishWords()) ?? defaultFinishWords(),
+      },
+      { minChars: T.frontConflictMinChars, maxSimilarity: T.frontConflictMaxSimilarity, collectionSimilarity: T.editMinSimilarity }
+    );
+    nameRules = { ...nameRules, frontCheck: { shadeId: matched.shadeId, ...check } };
+    if (check.verdict === "disagrees") {
+      decision = decideBottleResolution(scored, { ...decisionContext, frontDisagrees: true });
+    }
+  }
   // The create card's prefill: a finish or product word read off the bottle is never its shade name (#569).
   const suggestedName = brandKnown && decision.kind !== "matched"
     ? suggestShadeName(evidence, (await loadFinishWords()) ?? defaultFinishWords())
@@ -1136,6 +1247,7 @@ export async function resolveBottle(
       shadeNamePick: evidence.shadeNamePick ?? null,
       shadeNameIncomplete: evidence.shadeNameIncomplete ?? false,
       frontShadeName: evidence.frontShadeName ?? null,
+      frontShadeNameIncomplete: evidence.frontShadeNameIncomplete ?? false,
       finish: evidence.finish ?? null,
       glassHex: evidence.glassHex ?? null,
       glassHexConfidence: evidence.glassHexConfidence ?? null,

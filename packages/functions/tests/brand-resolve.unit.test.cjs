@@ -16,6 +16,8 @@ const {
   SELECT_CATALOG_BRAND_NAMES_SQL,
   CATALOG_BRAND_NAMES_CAP,
   resolveBrandFromText,
+  brandCoreName,
+  stripReaderNotes,
   listBrandShadeNames,
   listCatalogBrandNames,
   toBrandRef,
@@ -146,6 +148,64 @@ describe("lib/brand-resolve — read mode: unique prefix fallback", () => {
     assert.match(RESOLVE_BRAND_PREFIX_SQL, /starts_with\(regexp_replace\(lower\(m\.matched\), '\[\^a-z0-9\]', '', 'g'\), \$1::text\)/);
     assert.match(RESOLVE_BRAND_PREFIX_SQL, /brand_alias/);
     assert.doesNotMatch(RESOLVE_BRAND_PREFIX_SQL, /LIKE/);
+  });
+});
+
+describe("lib/brand-resolve — read mode: generic words and reader notes (#582)", () => {
+  // The prefix query over a small catalog, as Postgres answers it; trigram similarity finds nothing.
+  const catalogDb = (...names) => fakeDb((sql, params) =>
+    sql === RESOLVE_BRAND_PREFIX_SQL
+      ? names
+          .map((name, i) => ({ brandId: String(i + 1), name, matched: name }))
+          .filter((r) => r.name.toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(params[0]))
+      : []);
+  const catalog = () => catalogDb("Cracked Polish", "KBShimmer", "Holo Taco", "Starrily", "ILNP", "Polished for Days", "Dam Nail Polish");
+  const nameOf = async (text, db = catalog()) => (await resolveBrandFromText(text, db))?.name ?? null;
+
+  it("a read that is the name without its generic trailing words resolves", async () => {
+    assert.equal(await nameOf("CRACKED"), "Cracked Polish");
+    assert.equal(await nameOf("Dam"), "Dam Nail Polish");
+  });
+
+  it("bracketed reader notes are dropped before every lookup", async () => {
+    const db = catalog();
+    assert.equal(await nameOf("kbs (logo)", db), "KBShimmer");
+    assert.deepEqual(db.calls.map((c) => c.params[0]), ["kbs", "kbs"]);
+    assert.equal(stripReaderNotes("KBShimmer [stylized]"), "KBShimmer");
+    assert.equal(stripReaderNotes("(logo)"), "(logo)", "nothing but a note stays as it is");
+  });
+
+  it("two brands that qualify, or share the word, stay unresolved", async () => {
+    assert.equal(await nameOf("Cracked", catalogDb("Cracked Polish", "Cracked Lacquer")), null);
+    assert.equal(await nameOf("Loud", catalogDb("Loud Lacquer", "LOUD Limited")), null);
+  });
+
+  it("ambiguity is judged over every brand, however many aliases the first one has", async () => {
+    assert.doesNotMatch(RESOLVE_BRAND_PREFIX_SQL, /LIMIT/);
+    const aliases = Array.from({ length: 12 }, (_, i) => ({ brandId: "1", name: "Cracked Polish", matched: `Cracked Polish ${i}` }));
+    const rows = [{ brandId: "1", name: "Cracked Polish", matched: "Cracked Polish" }, ...aliases];
+    const db = (all) => fakeDb((sql) => (sql === RESOLVE_BRAND_PREFIX_SQL ? all : []));
+    assert.equal(await nameOf("CRACKED", db(rows)), "Cracked Polish");
+    assert.equal(await nameOf("CRACKED", db([...rows, { brandId: "2", name: "Cracked Lacquer", matched: "Cracked Lacquer" }])), null);
+  });
+
+  it("generic and finish words never resolve", async () => {
+    assert.equal(await nameOf("Polish"), null);
+    assert.equal(await nameOf("Holo"), null);
+    assert.equal(await nameOf("Holo", catalogDb("Holo Polish")), null);
+    assert.equal(await nameOf("Nail", catalogDb("Nail Polish")), null);
+  });
+
+  it("shade names, absent brands, fragments and garbage stay unresolved", async () => {
+    for (const text of ["LIBERTY", "HERA", "Degeneration", "OCKWOR", "2boux", "HipShimmer", "Fourth Ray", "Hush Hush", "Loud Lacquer"]) {
+      assert.equal(await nameOf(text), null, text);
+    }
+  });
+
+  it("brandCoreName", () => {
+    assert.equal(brandCoreName("Bee's Knees Lacquer"), "Bee's Knees");
+    assert.equal(brandCoreName("KBShimmer"), null);
+    assert.equal(brandCoreName("Nail Polish"), null);
   });
 });
 
