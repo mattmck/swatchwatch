@@ -923,6 +923,7 @@ require("../dist/functions/manicure-photos");
 require("../dist/functions/stats");
 require("../dist/functions/bottle-eval-admin");
 require("../dist/functions/product-data-admin");
+require("../dist/functions/name-duplicates-admin");
 const imageProxy = require("../dist/lib/image-proxy");
 
 // lib/nail-photos (like lib/image-proxy) imports the REAL dist/lib/blob-storage via "./blob-storage";
@@ -1154,7 +1155,14 @@ describe("access control — unauthenticated requests are rejected with 401", ()
 
 describe("access control — admin routes reject non-admin users", () => {
   const adminRouteNames = Object.keys(registeredRoutes)
-    .filter((name) => /^(ingestion-|admin-|bottle-eval-admin-)/.test(name) || name === "polishes-recalc-hex")
+    .filter(
+      (name) =>
+        /^(ingestion-|admin-|bottle-eval-admin-)/.test(name) ||
+        name === "polishes-recalc-hex" ||
+        // The #552 repair jobs (functions/name-duplicates-admin.ts).
+        name === "shades-admin-retailer-code-names-backfill" ||
+        name === "shades-admin-name-duplicates-backfill"
+    )
     .sort();
 
   it("registers each route template once (the Functions host refuses duplicates)", () => {
@@ -1194,6 +1202,8 @@ describe("access control — admin routes reject non-admin users", () => {
       "admin-product-text-backfill",
       "admin-finish-fill-backfill",
       "admin-product-price-backfill",
+      "shades-admin-retailer-code-names-backfill",
+      "shades-admin-name-duplicates-backfill",
     ]) {
       assert.ok(adminRouteNames.includes(expected), `expected admin route ${expected} to be registered`);
     }

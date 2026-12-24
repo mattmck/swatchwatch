@@ -13,13 +13,16 @@
  *   (`lib/makeupapi-dedupe.ts`); and a shade another brand-kind source also lists (that store has
  *   its own say on the shade). Retailer and feed listings never block.
  * - Same brand and the names differ only in case: renamed in place.
- * - Otherwise the target brand's same-name shades (name compared with whitespace collapsed and
- *   case folded; `active`/`excluded`, unmerged, not in a product line) decide, the way a fresh
+ * - Otherwise the target brand's same-name shades (name compared by the catalog name key,
+ *   `shade.name_key`, #552, so another spelling of the name counts; `active`/`excluded`,
+ *   unmerged, not in a product line) decide, the way a fresh
  *   run of the record would have found its shade (`findExistingShadeForRecord` steps 1–2):
  *   none → the shade moves to the record's brand and takes the clean name; exactly one exact
- *   identity match (legacy `finish` + `collection`), else exactly one adoptable retailer shade
- *   (`catalog_authority = 'retailer'`, no legacy finish or collection, no brand listing, finishes
- *   fit) → the shade is merged into it through `mergeShadeInto` (`sourceKind: "catalog"`:
+ *   identity match (legacy `finish` + `collection`), else the one adoptable retailer shade
+ *   (`catalog_authority = 'retailer'`, no legacy finish or collection, no brand listing, vendor
+ *   codes not all different from the record's; a single one whatever its finishes, several told
+ *   apart by fitting finishes) → the shade is merged
+ *   into it through `mergeShadeInto` (`sourceKind: "catalog"`:
  *   inventory, mani log, events, listings and learned barcodes follow; the target's catalog data
  *   is not changed by the merge, and the materializer then writes the record onto the target, so
  *   a retailer shade is taken over as decision D26 describes). Several matches, a match that is
@@ -35,6 +38,8 @@
  * nothing.
  */
 import type { PoolClient } from "pg";
+import { shadeNameKey } from "swatchwatch-shared";
+import { pickSameNameCandidate, recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
 import { mergeShadeInto, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 
@@ -87,6 +92,11 @@ export interface CorrectionCandidate {
   otherBrandListing: boolean;
   /** `finishesFitRecord(record finishes, candidate finishes)`. */
   finishesFit: boolean;
+  /**
+   * Every `shade_alias` of the candidate; only vendor codes are read (#552). A candidate whose
+   * codes all differ from the record's vendor code is another product.
+   */
+  aliases?: readonly string[];
 }
 
 export interface CorrectionRecord {
@@ -96,6 +106,8 @@ export interface CorrectionRecord {
   name: string;
   finish: string | null;
   collection: string | null;
+  /** The record's vendor code, when its title carries one. */
+  vendorCode?: string | null;
 }
 
 export type BrandStoreCorrectionPlan =
@@ -143,9 +155,21 @@ export function planBrandStoreCorrection(
   if (others.length === 0) return { action: "move", brandChanged, renamed };
   const candidateShadeIds = others.map((candidate) => candidate.shadeId).sort((a, b) => a - b);
 
+  // Vendor codes keep shades apart, as in the fresh lookup (#552): the name key reaches other
+  // spellings of the name, and a candidate under another spelling whose codes all differ from the
+  // record's is another product. The record's own spelling (case aside) matches as before #552.
+  const recordCode = recordVendorCodeKey(record.vendorCode);
+  const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
+  const nameKey = shadeNameKey(record.name);
+  const recordSpelling = record.name.toLowerCase();
+  const otherProduct = (candidate: CorrectionCandidate): boolean =>
+    vendorCodesDiffer(recordCodes, vendorCodeKeys(candidate.aliases ?? [], nameKey, recordCodes));
+
   const exact = others.filter(
     (candidate) =>
-      (candidate.finish ?? "") === (record.finish ?? "") && (candidate.collection ?? "") === (record.collection ?? "")
+      (candidate.finish ?? "") === (record.finish ?? "") &&
+      (candidate.collection ?? "") === (record.collection ?? "") &&
+      (candidate.name.toLowerCase() === recordSpelling || !otherProduct(candidate))
   );
   let pick: CorrectionCandidate;
   let via: "identity" | "retailer";
@@ -159,12 +183,25 @@ export function planBrandStoreCorrection(
         candidate.catalogAuthority === "retailer" &&
         candidate.finish === null &&
         candidate.collection === null &&
-        !candidate.brandListed &&
-        candidate.finishesFit
+        !candidate.brandListed
     );
-    if (adoptable.length > 1) return { action: "skip", reason: "ambiguous_target", candidateShadeIds };
-    if (adoptable.length === 0) return { action: "skip", reason: "same_name_not_identity", candidateShadeIds };
-    pick = adoptable[0];
+    // The lookup's own candidate rule (`pickSameNameCandidate`, #552): differing vendor codes keep
+    // shades apart; the one shade carrying the record's code is the shade, whatever its finishes;
+    // a single adoptable shade is taken whatever the guessed finishes say; several are told apart
+    // by their finishes.
+    const decision = pickSameNameCandidate(
+      adoptable.map((candidate) => ({
+        shadeId: candidate.shadeId,
+        finishesFit: candidate.finishesFit,
+        aliases: candidate.aliases ?? [],
+      })),
+      recordCode,
+      nameKey
+    );
+    if (decision.pick.outcome === "ambiguous") return { action: "skip", reason: "ambiguous_target", candidateShadeIds };
+    if (decision.pick.outcome === "none") return { action: "skip", reason: "same_name_not_identity", candidateShadeIds };
+    const adoptedShadeId = decision.pick.shadeId;
+    pick = adoptable.find((candidate) => candidate.shadeId === adoptedShadeId)!;
     via = "retailer";
   }
 
@@ -228,6 +265,8 @@ export interface BrandStoreCorrectionArgs {
   actorUserId: number | null;
   /** `finishesFitRecord` of the record's finishes against a candidate's. */
   finishesFit: (candidateFinishes: readonly string[]) => boolean;
+  /** The record's vendor code (`normalized.vendorCode`), when its title carries one. */
+  vendorCode?: string | null;
 }
 
 export interface BrandStoreCorrectionDeps {
@@ -311,6 +350,7 @@ async function loadCorrectionCandidates(
             t.finishes,
             t.catalog_authority AS "catalogAuthority",
             t.product_category AS "productCategory",
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = t.shade_id ORDER BY sa.alias) AS aliases,
             ${brandListingSql("t.shade_id", null)} AS "brandListed",
             ${brandListingSql("t.shade_id", "$4")} AS "otherBrandListing"
      FROM shade t
@@ -319,7 +359,8 @@ async function loadCorrectionCandidates(
        AND t.shade_id <> $3
        AND t.status IN ('active', 'excluded')
        AND t.merged_into_shade_id IS NULL
-       AND lower(btrim(regexp_replace(t.shade_name_canonical, '\\s+', ' ', 'g'))) = lower(btrim(regexp_replace($2::text, '\\s+', ' ', 'g')))
+       AND t.name_key = shade_name_key($2::text)
+       AND t.name_key <> ''
      ORDER BY t.shade_id`,
     [args.brandId, args.name, args.shadeId, args.dataSourceId]
   );
@@ -334,6 +375,7 @@ async function loadCorrectionCandidates(
     brandListed: row.brandListed === true,
     otherBrandListing: row.otherBrandListing === true,
     finishesFit: finishesFit(Array.isArray(row.finishes) ? (row.finishes as string[]) : []),
+    aliases: Array.isArray(row.aliases) ? (row.aliases as string[]) : [],
   }));
 }
 
@@ -363,7 +405,7 @@ export async function correctBrandStoreShade(
 ): Promise<BrandStoreCorrection> {
   const shade = await loadCorrectionShade(client, args.shadeId, args.dataSourceId);
   if (!shade) return { outcome: "unchanged" };
-  const { record } = args;
+  const record: CorrectionRecord = { ...args.record, vendorCode: args.record.vendorCode ?? args.vendorCode ?? null };
   if (shade.brandId === record.brandId && shade.name === record.name) return { outcome: "unchanged" };
 
   const needsCandidates =
@@ -373,7 +415,12 @@ export async function correctBrandStoreShade(
   const candidates = needsCandidates
     ? await loadCorrectionCandidates(
         client,
-        { brandId: record.brandId, name: record.name, shadeId: shade.shadeId, dataSourceId: args.dataSourceId },
+        {
+          brandId: record.brandId,
+          name: record.name,
+          shadeId: shade.shadeId,
+          dataSourceId: args.dataSourceId,
+        },
         args.finishesFit
       )
     : [];

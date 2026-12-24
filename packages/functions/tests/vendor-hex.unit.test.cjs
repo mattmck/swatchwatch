@@ -24,7 +24,7 @@ const transactionClient = {
   async query(sql, params) {
     ingestSql.push(sql);
     if (sql.includes("RETURNING brand_id")) return { rows: [{ brandId: 1 }] };
-    if (sql.includes("lower(shade_name_canonical) = lower($2)") && sql.includes("SELECT shade_id")) {
+    if (sql.includes("name_key = shade_name_key($2::text)") && sql.includes("SELECT shade_id")) {
       return { rows: shadeRow ? [{ shadeId: 42 }] : [] };
     }
     if (sql.includes("RETURNING shade_id")) {
