@@ -56,14 +56,15 @@ import {
   deriveBottleVerdict,
   deriveVerdict,
   framesReducer,
-  isRetryableStatus,
   MAX_CAPTURE_FRAMES,
   NATIVE_BARCODE_TYPES,
   nativeShotTarget,
   normalizeNativeBarcode,
   shouldCheckLiveBarcode,
+  shouldRetryUpload,
   summarizeFrames,
   UPLOAD_RETRY_DELAYS_MS,
+  uploadFailureMessage,
   verdictForCandidate,
   withDupes,
   type CaptureFrameEntry,
@@ -277,7 +278,10 @@ export default function RapidAddScreen() {
     [bottle, updateSticky],
   );
 
-  /** Upload one frame; transient failures retry automatically, then it waits for a manual Retry. */
+  /**
+   * Upload one frame; transient failures retry automatically, then it waits for a manual Retry.
+   * The per-user frame cap (429 `capture_rate_limited`) is not retried and shows its own sentence.
+   */
   const uploadFrame = useCallback(
     async (frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">, scanned: ScannedBarcode | null) => {
       const generation = scanGeneration.current;
@@ -299,16 +303,16 @@ export default function RapidAddScreen() {
           }
           return;
         } catch (err) {
-          const status = err instanceof ApiError ? err.status : 0;
           const delay = UPLOAD_RETRY_DELAYS_MS[attempt];
           if (generation !== scanGeneration.current) return;
-          if (delay !== undefined && isRetryableStatus(status)) {
+          // Anything that is not an ApiError never reached the API: retried like a network failure.
+          if (delay !== undefined && shouldRetryUpload(err instanceof ApiError ? err : { status: 0 })) {
             await wait(delay);
             continue;
           }
           const message = errorMessage(err, "Upload failed");
           dispatchFrames({ type: "upload_failed", localId: frame.localId, error: message });
-          setError(`Couldn't upload a photo: ${message} Tap Retry on it.`);
+          setError(uploadFailureMessage(err, message));
           return;
         }
       }

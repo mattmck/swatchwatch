@@ -94,6 +94,7 @@ import {
   canCheckBarcodeFromMetadata,
   canUseBarcodeStill,
   FRAME_UPLOAD_TIMEOUT_MS,
+  frameUploadFailureMessage,
   pendingSurfaces,
   surfaceAlreadyPending,
   withTimeout,
@@ -552,7 +553,7 @@ export default function RapidAddPage() {
           localId: frame.localId,
           error: errorMessage(error, "Upload failed"),
         });
-        dispatch({ type: "failed", error: `Couldn't upload a frame: ${errorMessage(error, "network error")}. Tap Retry on it.` });
+        dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
       }
     },
     [ensureSession, checkBarcode, applyBottle, runBottleCheck],

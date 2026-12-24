@@ -671,7 +671,9 @@ export function accountSuspendedResponse(): HttpResponseInit {
 export type AuthenticatedHandler = (
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  /** The authenticated caller, for a handler that needs the role (e.g. the capture frame cap's admin exemption). */
+  auth?: AuthResult
 ) => Promise<HttpResponseInit>;
 
 export type AdminHandler = AuthenticatedHandler;
@@ -682,7 +684,7 @@ export function withAuth(
   return async (request, context) => {
     try {
       const auth = await authenticateRequest(request, context);
-      return handler(request, context, auth.userId);
+      return handler(request, context, auth.userId, auth);
     } catch (error) {
       if (error instanceof AccountSuspendedError) {
         return accountSuspendedResponse();

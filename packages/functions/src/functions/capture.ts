@@ -28,7 +28,7 @@ import {
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
-import { withAuth } from "../lib/auth";
+import { withAuth, type AuthResult } from "../lib/auth";
 import {
   checkStorageImageUrl,
   deleteBlobFromStorageUrl,
@@ -37,6 +37,7 @@ import {
   validateImageUpload,
 } from "../lib/blob-storage";
 import { isValidUuid } from "../lib/capture-session";
+import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import {
@@ -1690,7 +1691,8 @@ async function releaseSessionFrames(
 async function addCaptureFrame(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/frame");
 
@@ -1753,6 +1755,36 @@ async function addCaptureFrame(
         return { status: 404, jsonBody: { error: "Image not found" } };
       }
       body.imageId = requestedImageId;
+    }
+
+    // Per-user cap (#568): once the request is known to be the caller's own and well formed,
+    // take one of their frame slots for this hour, before any image work or paid vision call, so
+    // the attempt counts whatever happens to the frame after this. Admins are exempt (the bottle
+    // eval). The cap fails open: if the reservation cannot be made (a missing table, a saturated
+    // pool, a lock timeout) the fault is reported and this instance's in-process limiter decides,
+    // so a fault in the cap never stops Rapid Add for everyone.
+    const frameLimit = await reserveCaptureFrameFailOpen(
+      { userId, role: auth?.role },
+      {
+        transaction,
+        onError: (error) => {
+          context.warn(
+            `capture frame cap could not be checked, using the in-process limiter: ${error instanceof Error ? error.message : String(error)}`
+          );
+          trackException(error, { area: "capture", stage: "rate-limit" });
+        },
+      }
+    );
+    if (!frameLimit.allowed) {
+      context.warn(`capture frame limit reached for user ${userId}: retry after ${frameLimit.retryAfterSeconds}s`);
+      trackEvent("capture.rate_limited", {
+        userId,
+        limit: frameLimit.limit,
+        windowSeconds: frameLimit.windowSeconds,
+        retryAfterSeconds: frameLimit.retryAfterSeconds,
+        source: frameLimit.source ?? "ledger",
+      });
+      return captureFrameLimitResponse(frameLimit);
     }
 
     // A barcode the client already decoded on-device (BarcodeDetector / zxing) is trusted
