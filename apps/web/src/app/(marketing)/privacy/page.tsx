@@ -9,6 +9,20 @@ import { ContactSentence, LegalPage, LegalSection } from "@/components/legal-pag
  * `infrastructure/` (the source of each fact is listed in the pull request that added this page).
  * When behaviour changes (what is stored, where, for how long, which services see it), change this
  * text in the same pull request and bump `LEGAL_LAST_UPDATED` in `lib/legal.ts`.
+ *
+ * The periods and places below are quoted from deployment settings, so the text is only true while
+ * prod keeps these values (list also in `docs/agents/environment-variables.md`):
+ * - Rapid Add photos "usually within a day, at most about seven days": written to hold for every
+ *   allowed `CAPTURE_FRAME_RETENTION_SECONDS` (1 hour to 7 days; 86400 today);
+ * - backups "35 days / 3 months / 1 year": `pg_backup_retention_days`, `pg_vault_backup_retention`,
+ *   `vault_backup_monthly_retention`; deleted photos "up to 60 days": `blob_version_retention_days`
+ *   (30) and then `blob_soft_delete_retention_days` (30);
+ * - usage data "up to 90 days": the Application Insights retention in Azure (the Log Analytics
+ *   workspace itself is set to 30 days in Terraform);
+ * - "Central US": `location`; processing outside the United States: the `GlobalStandard` Azure
+ *   OpenAI deployment;
+ * - share links and Rapid Add bottle photos exist only while `SHAREABLE_WISHLIST_ENABLED`,
+ *   `SHAREABLE_LOOKS_ENABLED` and `BOTTLE_CAPTURE_ENABLED` are on.
  */
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -72,8 +86,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Rapid Add photos</strong> of a bottle are kept only while the scan is being
-            worked out. They are deleted when the scan finishes, or about a day later if it is
-            left unfinished. The text read from the photo stays with your scan history.
+            worked out. They are deleted when the scan finishes. If a scan is left unfinished,
+            they are deleted automatically, usually within a day and at most about seven days
+            later. The text read from the photo stays with your scan history.
           </li>
           <li>
             <strong>Photo Match</strong> photos are used to find matching colors and are not stored.
@@ -90,11 +105,13 @@ export default function PrivacyPage() {
           settings we use it does not keep the IP address itself.
         </p>
         <p>
-          When you are signed in, this data is tagged with your internal account number, never your
-          email address. The website removes image links and share-link codes from what it sends.
+          When you are signed in, this data is tagged with your internal account number, and the
+          API&rsquo;s logs also record the account identifier Microsoft gives us for you. It never
+          includes your email address. The website removes image links and share-link codes from
+          what it sends.
           Application Insights sets two cookies in your browser
           (<code>ai_user</code> and <code>ai_session</code>) to tell visits apart. This data is kept
-          for 90 days and then deleted automatically.
+          for up to 90 days and then deleted automatically.
         </p>
 
         <h3>In your browser</h3>
@@ -186,14 +203,16 @@ export default function PrivacyPage() {
         <p>Some things are not deleted:</p>
         <ul>
           <li>
-            <strong>Your sign-in.</strong> The sign-in held by Microsoft Entra External ID is not
-            deleted, so signing in again starts a new, empty account.{" "}
+            <strong>Your sign-in.</strong> Deleting your account does not delete your sign-in,
+            which is held by Microsoft Entra External ID. Using SwatchWatch again with the same
+            sign-in starts a new, empty account.{" "}
             <ContactSentence purpose="have the sign-in itself removed" />
           </li>
           <li>
             <strong>Shared catalog entries.</strong> A brand name you typed becomes part of the
-            shared catalog and stays. A shade you added stays only if something else now depends on
-            it, and then with no link to you.
+            shared catalog and stays. A shade you added privately also stays if another person has
+            it in their collection or it was approved for the shared catalog, and then with no link
+            to you.
           </li>
           <li>
             <strong>Administration records.</strong> If an administrator changed, suspended or
@@ -201,8 +220,8 @@ export default function PrivacyPage() {
             or email address.
           </li>
           <li>
-            <strong>Usage and error data</strong> carries only your account number and is deleted
-            after 90 days, as above.
+            <strong>Usage and error data</strong> carries your account number and Microsoft account
+            identifier, not your email address, and is deleted after up to 90 days, as above.
           </li>
         </ul>
 
@@ -217,7 +236,11 @@ export default function PrivacyPage() {
             A weekly database backup is kept for 3 months, and the first backup of each month is
             kept for 1 year.
           </li>
-          <li>A deleted photo can be recovered for 30 days, and is then gone for good.</li>
+          <li>
+            A deleted photo, including a Rapid Add photo, can still be recovered from storage for up
+            to 60 days: it is kept as an earlier version for up to 30 days and can then be restored
+            for 30 more. After that it is gone for good.
+          </li>
         </ul>
         <p>
           If a photo cannot be deleted at the moment you delete your account, a daily clean-up

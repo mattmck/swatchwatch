@@ -51,7 +51,9 @@ const MAX_EMAIL_LENGTH = 254;
 
 // One address, nothing else: no spaces, no second "@", and none of the characters that would let a
 // value add `mailto:` headers (`?`, `&`, `,`, `;`, `%`) or break out of the link (`<`, `>`, quotes).
-const PLAIN_EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+// Every domain label starts and ends with a letter or digit (hyphens only inside), as SMTP requires.
+const DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
+const PLAIN_EMAIL = new RegExp(`^[A-Za-z0-9._+-]+@${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`);
 
 /**
  * The contact address from `NEXT_PUBLIC_CONTACT_EMAIL`, or null when it is unset, blank or not a

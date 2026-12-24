@@ -40,6 +40,17 @@ describe("parseContactEmail", () => {
     assert.equal(parseContactEmail("  first.last+beta@mail.example.co.uk \n"), "first.last+beta@mail.example.co.uk");
   });
 
+  it("keeps hyphens inside a domain label", () => {
+    assert.equal(parseContactEmail("hello@my-example.com"), "hello@my-example.com");
+    assert.equal(parseContactEmail("hello@a.b2-c.example"), "hello@a.b2-c.example");
+  });
+
+  it("rejects a domain label that starts or ends with a hyphen", () => {
+    for (const value of ["hello@-example.com", "hello@example-.com", "hello@example.-com", "hello@example.com-"]) {
+      assert.equal(parseContactEmail(value), null, value);
+    }
+  });
+
   it("drops a mailto: prefix", () => {
     assert.equal(parseContactEmail("mailto:hello@example.com"), "hello@example.com");
     assert.equal(parseContactEmail("MAILTO: hello@example.com"), "hello@example.com");
@@ -66,6 +77,8 @@ describe("parseContactEmail", () => {
       "hello@example.com&bcc=x@example.com",
       "hello%40example.com",
       "hello..there@example.com",
+      "hello@.example.com",
+      "hello@example..com",
       ".hello@example.com",
       "hello.@example.com",
       "https://example.com/contact",
