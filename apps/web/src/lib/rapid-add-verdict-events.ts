@@ -17,7 +17,9 @@ export const VERDICT_EVENT = "rapid_add.verdict";
  * - `skipped`: the user moved on (Scan next, Cancel, a dupe link) without saving anything;
  * - `picked` / `none_of_these`: the answer to a "Which one is it?" list (the verdict that follows
  *   is shown, and reports, on its own);
- * - `label_photo`: an unknown barcode was continued with a photo of the label.
+ * - `label_photo`: an unknown barcode was continued with a photo of the label;
+ * - `undone`: "I didn't buy another" took back the extra bottle of an `added` verdict. It is the
+ *   one event that follows an outcome: subtract it from `added`.
  */
 export type VerdictOutcome =
   | "shown"
@@ -26,7 +28,11 @@ export type VerdictOutcome =
   | "skipped"
   | "picked"
   | "none_of_these"
-  | "label_photo";
+  | "label_photo"
+  | "undone";
+
+/** What the user did with a verdict: every outcome but `shown`, and `undone` which only follows `added`. */
+export type VerdictEnding = Exclude<VerdictOutcome, "shown" | "undone">;
 
 /** What the scan looked like when the verdict was shown. */
 export interface VerdictEventContext {
@@ -41,10 +47,15 @@ export interface VerdictEvent {
   properties: Record<string, string | number | null>;
 }
 
+/**
+ * `seq` is the verdict's own number in this page visit (1, 2, 3…). Its `shown` event and its
+ * outcome carry the same one, so they can be paired, and it is not derived from the shade.
+ */
 export function verdictEvent(
   verdict: CaptureVerdict,
   outcome: VerdictOutcome,
   context: VerdictEventContext = {},
+  seq = 0,
 ): VerdictEvent {
   return {
     name: VERDICT_EVENT,
@@ -54,6 +65,7 @@ export function verdictEvent(
       relationship: verdict.kind === "checked" ? verdict.relationship : null,
       barcodeEngine: context.barcodeEngine ?? null,
       frames: context.frames ?? 0,
+      seq,
     },
   };
 }
@@ -69,7 +81,7 @@ function savedByFinalize(verdict: CaptureVerdict): boolean {
 /**
  * An Add, Wishlist or create request for the verdict is still on its way (`resolving`: finalize
  * saved it and its result is loading). "Scan next" tapped meanwhile is not a skip: the request
- * reports `added` / `wishlisted` when it lands.
+ * reports `added` / `wishlisted` when it lands, or `skipped` when it fails.
  */
 export function isSavingVerdict(busy: RapidAddBusy | null): boolean {
   return busy === "finalizing" || busy === "resolving" || busy === "wishlisting" || busy === "creating";
@@ -77,51 +89,91 @@ export function isSavingVerdict(busy: RapidAddBusy | null): boolean {
 
 export interface VerdictFunnel {
   /**
-   * A verdict is shown as the answer to a scan. The result card that follows an action on a
-   * verdict ("Added to your collection" after Add) is not a new verdict: when it comes from
-   * finalize it is passed here and reported as the `added` outcome of the card that was tapped.
+   * A verdict is shown as the answer to a scan. It gets its own id (`seq`), and showing the same
+   * verdict again sends nothing. The result card after an action on a verdict ("Added to your
+   * collection" after Add) is not a verdict: see `follows`.
    */
   shown(verdict: CaptureVerdict, context?: VerdictEventContext): void;
   /**
-   * What the user did with `verdict`. Reported once: ignored unless `verdict` is the one still
-   * waiting, so a retry, a second button or a late response cannot count twice.
+   * What the user did with `verdict`, recorded against that verdict's id whatever is on screen
+   * by now: a save that lands after the next bottle's verdict is up still counts for its own
+   * bottle. A verdict has at most one outcome, so a retry, a second button or a second response
+   * cannot count twice. Ignored for a verdict that was never shown.
    */
-  outcome(verdict: CaptureVerdict | null | undefined, outcome: Exclude<VerdictOutcome, "shown">): void;
+  outcome(verdict: CaptureVerdict | null | undefined, outcome: VerdictEnding): void;
+  /**
+   * `result` is the card that replaced `verdict` after an action on it (the "counted another
+   * bottle" card after Add): what happens on it belongs to `verdict`.
+   */
+  follows(result: CaptureVerdict, verdict: CaptureVerdict): void;
+  /**
+   * Finalize answered with `verdict`. A match it saved (`owned` / `added`) is the `added` outcome
+   * of `acted`, the card whose Add ran finalize; with no such card finalize answered the scan and
+   * saved the match in one step, so the verdict is shown and added at once. Anything else
+   * (not found) is a verdict of its own.
+   */
+  finalized(verdict: CaptureVerdict, context: VerdictEventContext, acted: CaptureVerdict | null | undefined): void;
+  /** "I didn't buy another" on `verdict` (or on its result card): once, and only after `added`. */
+  undone(verdict: CaptureVerdict | null | undefined): void;
 }
 
-/** Tracks the verdict waiting for its outcome; `track` is the telemetry `trackEvent`. */
+interface VerdictRecord {
+  seq: number;
+  verdict: CaptureVerdict;
+  context: VerdictEventContext;
+  outcome: VerdictEnding | null;
+  undone: boolean;
+}
+
+/** Keeps one record per verdict shown; `track` is the telemetry `trackEvent`. */
 export function createVerdictFunnel(
   track: (name: string, properties: Record<string, string | number | null>) => void,
 ): VerdictFunnel {
-  let waiting: { verdict: CaptureVerdict; context: VerdictEventContext } | null = null;
-  const send = (verdict: CaptureVerdict, outcome: VerdictOutcome, context: VerdictEventContext) => {
-    const event = verdictEvent(verdict, outcome, context);
+  // Keyed by the verdict object: every handler holds the verdict it acts on, and a record goes
+  // away with its verdict.
+  const records = new WeakMap<CaptureVerdict, VerdictRecord>();
+  let shownCount = 0;
+  const send = (record: VerdictRecord, outcome: VerdictOutcome) => {
+    const event = verdictEvent(record.verdict, outcome, record.context, record.seq);
     track(event.name, event.properties);
   };
-  return {
+  const funnel: VerdictFunnel = {
     shown(verdict, context = {}) {
-      if (!savedByFinalize(verdict)) {
-        send(verdict, "shown", context);
-        waiting = { verdict, context };
-        return;
-      }
-      if (waiting) {
-        // Add on a card that goes through finalize (a barcode SKU, the legacy path): this is that
-        // card's result, so the add is its outcome and no second verdict is counted.
-        const acted = waiting;
-        waiting = null;
-        send(acted.verdict, "added", acted.context);
-        return;
-      }
-      // Finalize answered the scan and saved the match in one step.
-      send(verdict, "shown", context);
-      send(verdict, "added", context);
+      if (records.has(verdict)) return;
+      shownCount += 1;
+      const record: VerdictRecord = { seq: shownCount, verdict, context, outcome: null, undone: false };
+      records.set(verdict, record);
+      send(record, "shown");
     },
     outcome(verdict, outcome) {
-      if (!verdict || waiting?.verdict !== verdict) return;
-      const { context } = waiting;
-      waiting = null;
-      send(verdict, outcome, context);
+      const record = verdict ? records.get(verdict) : undefined;
+      if (!record || record.outcome) return;
+      record.outcome = outcome;
+      send(record, outcome);
+    },
+    follows(result, verdict) {
+      const record = records.get(verdict);
+      if (record) records.set(result, record);
+    },
+    finalized(verdict, context, acted) {
+      if (!savedByFinalize(verdict)) {
+        funnel.shown(verdict, context);
+        return;
+      }
+      if (acted) {
+        funnel.outcome(acted, "added");
+        funnel.follows(verdict, acted);
+        return;
+      }
+      funnel.shown(verdict, context);
+      funnel.outcome(verdict, "added");
+    },
+    undone(verdict) {
+      const record = verdict ? records.get(verdict) : undefined;
+      if (!record || record.outcome !== "added" || record.undone) return;
+      record.undone = true;
+      send(record, "undone");
     },
   };
+  return funnel;
 }

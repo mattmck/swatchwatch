@@ -241,6 +241,8 @@ export default function RapidAddPage() {
   const [shelfPendingKey, setShelfPendingKey] = useState<string | null>(null);
   const [shelfError, setShelfError] = useState<string | null>(null);
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
+  /** The pick list the user has already answered (a candidate, or "None of these"). */
+  const answeredPickRef = useRef<PickVerdict | null>(null);
   // `rapid_add.verdict`: one event per verdict shown and one for what the user did with it.
   const [verdictFunnel] = useState(() => createVerdictFunnel(trackEvent));
   const shelfRef = useRef(shelf);
@@ -737,7 +739,8 @@ export default function RapidAddPage() {
     sendFrame(frame, session.barcode);
   }
 
-  async function resolveVerdict(captureId: string, displayHint?: string) {
+  /** `acted`: the verdict card whose Add ran finalize, when there is one (its outcome is reported). */
+  async function resolveVerdict(captureId: string, displayHint?: string, acted?: CaptureVerdict | null) {
     const status = await getCaptureStatus(captureId);
     dispatch({
       type: "outcome_received",
@@ -756,11 +759,11 @@ export default function RapidAddPage() {
     const verdict = await resolveCaptureVerdict(status, snapshot, { displayHint });
     dispatch({ type: "verdict_resolved", verdict });
     if (verdict) {
-      // Finalize saved a match: reported as `added`, for the card whose Add ran it when there is one.
-      verdictFunnel.shown(verdict, {
-        barcodeEngine: sessionRef.current.barcode?.engine ?? null,
-        frames: framesRef.current.length,
-      });
+      verdictFunnel.finalized(
+        verdict,
+        { barcodeEngine: sessionRef.current.barcode?.engine ?? null, frames: framesRef.current.length },
+        acted,
+      );
       const entry = ownedEntryAfterVerdict(verdict);
       if (entry && snapshot) {
         snapshotRef.current = Promise.resolve(withOwnedEntry(snapshot, entry));
@@ -774,7 +777,7 @@ export default function RapidAddPage() {
     if (!captureId) return;
     dispatch({ type: "busy", busy: "resolving" });
     try {
-      await resolveVerdict(captureId);
+      await resolveVerdict(captureId, undefined, session.verdict);
     } catch (error) {
       dispatch({ type: "failed", error: errorMessage(error, "Couldn't load the result. Try again.") });
     }
@@ -788,12 +791,15 @@ export default function RapidAddPage() {
       const captureId = await ensureSession(session.barcode);
       dispatch({ type: "busy", busy: "finalizing" });
       const res = await finalizeCapture(captureId);
+      // A match is saved by finalize itself: the card's add counts even if loading its result fails.
+      if (res.status === "matched") verdictFunnel.outcome(verdict, "added");
       dispatch({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
-        await resolveVerdict(captureId);
+        await resolveVerdict(captureId, undefined, verdict);
       }
     } catch (error) {
-      // Add on a card, the user moved on meanwhile, and it failed: nothing was saved.
+      // Add on a card, the user moved on meanwhile, and it failed before anything was saved
+      // (a verdict already counted as added keeps that outcome).
       if (scanRef.current !== scan) verdictFunnel.outcome(verdict, "skipped");
       dispatch({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
     }
@@ -858,7 +864,10 @@ export default function RapidAddPage() {
       void loadSnapshot();
       verdictFunnel.outcome(verdict, "added");
       if (scanRef.current !== scan) return;
-      dispatch({ type: "verdict_resolved", verdict: verdictAfterBottleAdd(verdict, updated.inventoryItemId) });
+      const result = verdictAfterBottleAdd(verdict, updated.inventoryItemId);
+      // "I didn't buy another" on the result card takes back this verdict's add.
+      verdictFunnel.follows(result, verdict);
+      dispatch({ type: "verdict_resolved", verdict: result });
     } catch (error) {
       if (scanRef.current !== scan) {
         // The user had moved on while the add was on its way, and it failed: nothing was saved.
@@ -889,12 +898,26 @@ export default function RapidAddPage() {
     }
   }
 
+  /**
+   * A pick list is answered once. The verdict that follows waits on the near-dupe lookup (up to
+   * 2 s), and a second tap meanwhile must not show a second verdict.
+   */
+  function answerPick(verdict: PickVerdict): boolean {
+    if (answeredPickRef.current === verdict) return false;
+    answeredPickRef.current = verdict;
+    // The card disables its rows while this is on.
+    dispatch({ type: "busy", busy: "checking" });
+    return true;
+  }
+
   function handlePick(verdict: PickVerdict, candidate: CaptureCheckCandidate) {
+    if (!answerPick(verdict)) return;
     verdictFunnel.outcome(verdict, "picked");
     void presentVerdict(verdictFromPickedCandidate(verdict.check, candidate), session.barcode);
   }
 
   function handleNoneOfThese(verdict: PickVerdict) {
+    if (!answerPick(verdict)) return;
     verdictFunnel.outcome(verdict, "none_of_these");
     const evidence = bottleEvidence(verdict.check, session.barcode?.gtin);
     void presentVerdict(
@@ -1012,6 +1035,7 @@ export default function RapidAddPage() {
     dispatch({ type: "busy", busy: "undoing" });
     try {
       await updatePolish(verdict.shadeId, { quantity: verdict.previousQuantity });
+      verdictFunnel.undone(verdict);
       if (scanRef.current !== scan) return;
       dispatch({ type: "quantity_restored" });
       const snapshot = await snapshotRef.current;

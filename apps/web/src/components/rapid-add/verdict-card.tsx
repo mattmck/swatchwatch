@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, PackageCheck, ScanBarcode, X } from "lucide-react";
+import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, ScanBarcode, X } from "lucide-react";
 import type { CaptureBrandRef, CaptureCheckCandidate, CreateCardEdits } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
@@ -342,6 +342,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       };
     case "pick": {
       const conflict = verdict.brandConflict;
+      // The answer is being checked (the near-dupe lookup of the picked shade): one answer only.
+      const answering = busy === "checking";
       return {
         tone: "add",
         icon: <ListChecks className="size-7 text-brand-purple" aria-hidden />,
@@ -368,7 +370,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                     <button
                       type="button"
                       onClick={() => props.onPick?.(verdict, candidate)}
-                      className="flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3"
+                      disabled={answering}
+                      className="flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60 pointer-coarse:py-3"
                     >
                       <ColorDot hex={row.hex} size="lg" />
                       <span className="min-w-0 flex-1">
@@ -385,10 +388,20 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                 );
               })}
             </ul>
+            {answering && (
+              <p role="status" className="flex items-center gap-2 text-xs">
+                <Loader2 className="size-3 animate-spin" aria-hidden /> Checking…
+              </p>
+            )}
           </div>
         ),
         actions: (
-          <Button type="button" variant="outline" onClick={() => props.onNoneOfThese?.(verdict)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => props.onNoneOfThese?.(verdict)}
+            disabled={answering}
+          >
             None of these
           </Button>
         ),
