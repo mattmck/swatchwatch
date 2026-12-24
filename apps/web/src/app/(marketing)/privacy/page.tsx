@@ -12,8 +12,10 @@ import { ContactSentence, LegalPage, LegalSection } from "@/components/legal-pag
  *
  * The periods and places below are quoted from deployment settings, so the text is only true while
  * prod keeps these values (list also in `docs/agents/environment-variables.md`):
- * - Rapid Add photos "usually within a day, at most about seven days": written to hold for every
- *   allowed `CAPTURE_FRAME_RETENTION_SECONDS` (1 hour to 7 days; 86400 today);
+ * - Rapid Add photos "usually within about a day": `CAPTURE_FRAME_RETENTION_SECONDS` (86400 today)
+ *   is the age at which an unfinished scan's photo becomes eligible for the hourly sweep, not a
+ *   deadline. The text names the 7-day maximum of the setting and promises no upper bound, because
+ *   the sweep's schedule, its per-run limit or a failed delete can push removal past the setting;
  * - backups "35 days / 3 months / 1 year": `pg_backup_retention_days`, `pg_vault_backup_retention`,
  *   `vault_backup_monthly_retention`; deleted photos "up to 60 days": `blob_version_retention_days`
  *   (30) and then `blob_soft_delete_retention_days` (30);
@@ -87,8 +89,10 @@ export default function PrivacyPage() {
           <li>
             <strong>Rapid Add photos</strong> of a bottle are kept only while the scan is being
             worked out. They are deleted when the scan finishes. If a scan is left unfinished,
-            they are deleted automatically, usually within a day and at most about seven days
-            later. The text read from the photo stays with your scan history.
+            they are removed automatically, usually within about a day. How long we wait is a
+            setting, which can be as long as seven days, and removal can take a little longer than
+            the setting because the clean-up runs on a schedule. The text read from the photo
+            stays with your scan history.
           </li>
           <li>
             <strong>Photo Match</strong> photos are used to find matching colors and are not stored.
