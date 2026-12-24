@@ -36,7 +36,7 @@ export function PolishesEmptyState({
         <EmptyState
           icon={Droplets}
           title="Your collection starts here"
-          description="Polishes you own show up here, ready to sort, filter and log when you wear them."
+          description="Polishes you own show up here, ready to sort and filter."
           actionLabel={PRIMARY_ADD_POLISH_OPTION.title}
           actionHref={PRIMARY_ADD_POLISH_OPTION.href}
           onAction={() => trackOnboardingStepClicked({ step: "scan", surface: "polishes_empty", ownedCount: 0 })}

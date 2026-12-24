@@ -627,7 +627,7 @@ export function ColorWheel({
           width={size}
           height={size}
           role="img"
-          aria-label="Color wheel picker. Click to select a color, scroll to zoom, drag to pan when zoomed."
+          aria-label="Color wheel picker. Tap or click to select a color, pinch or scroll to zoom."
           aria-describedby="color-wheel-instructions"
           className={zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair"}
           style={{ width: size, height: size }}
@@ -637,7 +637,7 @@ export function ColorWheel({
           onMouseLeave={handleMouseLeave}
         />
         <span id="color-wheel-instructions" className="sr-only">
-          Interactive color wheel. Use the mouse to select colors.
+          Interactive color wheel. Tap or click a color to select it.
           {selectedHex ? ` Currently selected: ${selectedHex}.` : ""}
         </span>
         {/* Hover cursor indicator */}

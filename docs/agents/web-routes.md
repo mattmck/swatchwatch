@@ -24,6 +24,8 @@ The web app uses Next.js route groups to separate public marketing pages from th
 | `/w/?token=…` | `src/app/w/page.tsx` | Public shared wishlist (#268): no auth/AppShell, `noindex` + `no-referrer` metadata. Static export → token is a query param, not `/w/{token}`. Feature behind `SHAREABLE_WISHLIST_ENABLED` (off by default) |
 | `/l/?token=…` | `src/app/l/page.tsx` | Public shared look: no auth/AppShell, `noindex` + `no-referrer` metadata, read-only look (template name, vibe, swatches, catalog polishes or color chips, application order) + "Get SwatchWatch". Static export → token is a query param. Feature behind `SHAREABLE_LOOKS_ENABLED` (off by default) |
 
+**Hidden from navigation for the beta (#587):** `/polishes/looks`, `/polishes/match`, `/polishes/gaps`, `/manis` and `/polishes/new` (still reached from the "+ Add Polish" menu) have no navigation link; all of them still load by URL. The same switch hides what leads to them or shows wear and spend: on `/dashboard` the untried tile, the collection stats panels, and the Looks link, "Log today's mani" button and wear reasons of "Pick for me"; on `/polishes` the per-row mani button; on `/polishes/detail` the mani button, the "Worn" field and the wear history card. To bring everything back, set `SHOW_NON_BETA_FEATURES = true` in `apps/web/src/lib/app-nav.ts` (and update the default-set test in `app-nav.test.ts`).
+
 **Route groups:**
 - `(marketing)` — Public pages with glass header + footer (no sidebar)
 - `(app)` — Authenticated app pages wrapped in `AppShell` (sidebar navigation; on phones an icon row in the header with Rapid Add pinned beside it, so scanning is one tap from every page, #567)

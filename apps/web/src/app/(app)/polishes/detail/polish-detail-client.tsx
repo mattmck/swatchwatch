@@ -37,6 +37,7 @@ import { ErrorState } from "@/components/error-state";
 import { NailPhotoPanel } from "@/components/nail-photo-panel";
 import { LogManiButton } from "@/components/log-mani-button";
 import { WearHistoryPanel } from "@/components/wear-history-panel";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { AdminHexSipSection, AdminVendorHexSourceHint } from "@/components/admin-hex-sip-panel";
 import { AdminCatalogSection } from "@/components/admin-catalog-panel";
 import { canLogPolish, formatWornOn, toLocalIsoDate } from "@/lib/mani-log";
@@ -380,7 +381,9 @@ export default function PolishDetailClient({
               price={polish}
               variant="button"
             />
-            <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
+            {SHOW_NON_BETA_FEATURES && (
+              <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
+            )}
             {canRebuy(polish) && (
               <Button variant="outline" size="sm" onClick={handleRebuy} disabled={rebuying || offline}>
                 {rebuying ? "Adding…" : "Rebuy"}
@@ -448,7 +451,7 @@ export default function PolishDetailClient({
         />
       )}
 
-      {canLogPolish(polish) && (
+      {SHOW_NON_BETA_FEATURES && canLogPolish(polish) && (
         <WearHistoryPanel
           key={`wear-history-${polish.id}`}
           shadeId={polish.id}
@@ -579,7 +582,7 @@ export default function PolishDetailClient({
                 {polish.isUntried ? " · Untried" : ""}
               </p>
             </div>
-            {canLogPolish(polish) && (
+            {SHOW_NON_BETA_FEATURES && canLogPolish(polish) && (
               <div>
                 <p className="text-muted-foreground">Worn</p>
                 <p className="font-medium">
