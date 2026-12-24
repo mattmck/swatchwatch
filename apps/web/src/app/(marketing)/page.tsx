@@ -2,9 +2,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ScrollFadeIn } from "@/components/scroll-fade-in";
-import { CountUp } from "@/components/count-up";
 import { MarketingColorShowcase } from "@/components/marketing-color-showcase";
-import { Palette, Camera, LayoutGrid, Sparkles, Search, Droplets } from "lucide-react";
+import { Palette, Camera, LayoutGrid } from "lucide-react";
 
 const features = [
   {
@@ -15,48 +14,15 @@ const features = [
   },
   {
     icon: Camera,
-    title: "Smart Capture",
+    title: "Rapid Add by photo",
     description:
-      "Snap a photo of any polish bottle. Our AI reads the label, identifies the shade, and adds it to your collection automatically.",
+      "Photograph a bottle's label. SwatchWatch reads the brand and shade name, looks it up in the catalog, and tells you if you already own it before you add it.",
   },
   {
     icon: LayoutGrid,
     title: "Organize Everything",
     description:
       "Track brands, finishes, collections, and ratings. Filter and sort your entire collection in seconds.",
-  },
-];
-
-const stats = [
-  { value: "500+", label: "Shades cataloged", icon: Droplets },
-  { value: "7", label: "Color harmonies", icon: Sparkles },
-  { value: "Instant", label: "Dupe detection", icon: Search },
-];
-
-const testimonials = [
-  {
-    quote:
-      "I stopped buying accidental dupes the same month I moved my stash into SwatchWatch. The color matching is spot-on.",
-    name: "Avery K.",
-    handle: "@lacquerlog",
-    initials: "AK",
-    collectionSize: "412 shades tracked",
-  },
-  {
-    quote:
-      "The harmony suggestions save me when I plan content sets. I can build a five-color lineup in under a minute.",
-    name: "Mina R.",
-    handle: "@studio_mani",
-    initials: "MR",
-    collectionSize: "Weekly swatch creator",
-  },
-  {
-    quote:
-      "Our salon team uses it to keep inventory balanced across undertones instead of overbuying the same pink family.",
-    name: "Nails by Tori",
-    handle: "@nailsbytori",
-    initials: "NT",
-    collectionSize: "Salon inventory workflow",
   },
 ];
 
@@ -84,6 +50,14 @@ export default function LandingPage() {
             <span className="inline-flex h-16 w-16 items-center justify-center rounded-full border border-brand-purple/20 bg-white/75 shadow-glow-brand backdrop-blur-sm dark:border-brand-lilac/35 dark:bg-background/70 sm:h-[4.5rem] sm:w-[4.5rem]">
               <SwatchWatchIcon name="monogram" size={52} title="SwatchWatch" />
             </span>
+          </ScrollFadeIn>
+
+          <ScrollFadeIn delay={50}>
+            <p className="mb-4 flex justify-center sm:mb-5">
+              <span className="inline-flex items-center rounded-full border border-brand-purple/25 bg-white/70 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-brand-purple-deep backdrop-blur-sm dark:border-brand-lilac/35 dark:bg-background/60 dark:text-brand-lilac">
+                Invited beta
+              </span>
+            </p>
           </ScrollFadeIn>
 
           <ScrollFadeIn delay={100}>
@@ -120,6 +94,9 @@ export default function LandingPage() {
                 <Link href="/polishes">View Collection</Link>
               </Button>
             </div>
+            <p className="mx-auto mt-4 max-w-md text-sm text-brand-purple-deep/75 dark:text-brand-lilac/80">
+              SwatchWatch is in invited beta. Sign-up is by invitation for now.
+            </p>
           </ScrollFadeIn>
         </div>
       </section>
@@ -181,91 +158,16 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Stats ── */}
-      <section className="py-16 sm:py-24">
-        <div className="mx-auto max-w-4xl px-5 sm:px-6">
-          <ScrollFadeIn>
-            <div className="text-center">
-              <h2 className="text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
-                Built for <span className="text-gradient-brand">polish lovers</span>
-              </h2>
-            </div>
-          </ScrollFadeIn>
-
-          <div className="mt-8 grid gap-4 sm:mt-12 sm:gap-6 sm:grid-cols-3">
-            {stats.map((stat, i) => (
-              <ScrollFadeIn key={stat.label} delay={i * 150}>
-                <div className="marketing-surface flex flex-col items-center p-6 text-center sm:p-8">
-                  <div className="mb-3 inline-flex size-10 items-center justify-center rounded-lg bg-accent">
-                    <stat.icon className="size-5 text-accent-foreground" />
-                  </div>
-                  <p className="text-3xl font-extrabold text-gradient-brand">
-                    <CountUp value={stat.value} />
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {stat.label}
-                  </p>
-                </div>
-              </ScrollFadeIn>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Social Proof ── */}
-      <section className="bg-muted/35 py-16 sm:py-24">
-        <div className="mx-auto max-w-6xl px-5 sm:px-6">
-          <ScrollFadeIn>
-            <div className="text-center">
-              <p className="marketing-kicker">
-                Community feedback
-              </p>
-              <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
-                Trusted by collectors and creators
-              </h2>
-              <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground sm:mt-4 sm:text-base">
-                Early testers use SwatchWatch to cut duplicate purchases and build
-                cleaner color sets.
-              </p>
-            </div>
-          </ScrollFadeIn>
-
-          <div className="mt-10 grid gap-4 sm:mt-14 sm:gap-6 lg:grid-cols-3">
-            {testimonials.map((testimonial, i) => (
-              <ScrollFadeIn key={testimonial.name} delay={i * 130}>
-                <article className="marketing-surface h-full p-5 sm:p-6">
-                  <p className="text-sm leading-relaxed text-foreground/90">
-                    &ldquo;{testimonial.quote}&rdquo;
-                  </p>
-                  <div className="mt-6 flex items-center gap-3">
-                    <div className="inline-flex size-10 items-center justify-center rounded-full bg-gradient-brand text-xs font-bold text-white">
-                      {testimonial.initials}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">{testimonial.name}</p>
-                      <p className="text-xs text-muted-foreground">{testimonial.handle}</p>
-                    </div>
-                  </div>
-                  <p className="mt-4 text-xs font-medium uppercase tracking-[0.14em] text-brand-purple/70">
-                    {testimonial.collectionSize}
-                  </p>
-                </article>
-              </ScrollFadeIn>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── CTA ── */}
       <section className="bg-gradient-hero py-16 sm:py-24">
         <ScrollFadeIn>
           <div className="mx-auto max-w-3xl px-5 text-center sm:px-6">
             <h2 className="text-2xl font-bold tracking-tight text-brand-ink sm:text-3xl md:text-4xl">
-              Start organizing your collection
+              Have an invitation?
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-sm text-brand-purple-deep/70 dark:text-brand-lilac/85 sm:mt-4 sm:text-base">
-              Join SwatchWatch and bring color intelligence to your nail polish
-              collection today.
+              SwatchWatch is in invited beta, so sign-up is by invitation for
+              now. If you have one, sign in and start adding your collection.
             </p>
             <div className="mt-8">
               <Button
@@ -274,7 +176,7 @@ export default function LandingPage() {
                 size="lg"
                 className="w-full px-10 sm:w-auto"
               >
-                <Link href="/dashboard">Get Started Free</Link>
+                <Link href="/dashboard">Open App</Link>
               </Button>
             </div>
           </div>

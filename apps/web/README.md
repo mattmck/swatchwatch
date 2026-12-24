@@ -17,7 +17,7 @@ npm run test --workspace=apps/web   # Web unit tests
 src/app/
 ├── (marketing)/
 │   ├── layout.tsx                → Marketing layout (branded sticky header, responsive mobile menu, footer)
-│   └── page.tsx                  → /           Landing page (hero, features, interactive showcase, testimonials, CTA)
+│   └── page.tsx                  → /           Landing page (hero with the invited-beta line, features, interactive showcase, CTA; no testimonials or stats, #566)
 ├── (admin)/
 │   ├── error.tsx                 → Route-group error boundary (full-screen `RouteError`; the group has no layout)
 │   └── admin/
