@@ -798,9 +798,9 @@ export default function RapidAddPage() {
         await resolveVerdict(captureId, undefined, verdict);
       }
     } catch (error) {
-      // Add on a card, the user moved on meanwhile, and it failed before anything was saved
-      // (a verdict already counted as added keeps that outcome).
-      if (scanRef.current !== scan) verdictFunnel.outcome(verdict, "skipped");
+      // Add on a card, the user moved on or left by a link meanwhile, and it failed before
+      // anything was saved (a verdict already counted as added keeps that outcome).
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       dispatch({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
     }
   }
@@ -869,11 +869,10 @@ export default function RapidAddPage() {
       verdictFunnel.follows(result, verdict);
       dispatch({ type: "verdict_resolved", verdict: result });
     } catch (error) {
-      if (scanRef.current !== scan) {
-        // The user had moved on while the add was on its way, and it failed: nothing was saved.
-        verdictFunnel.outcome(verdict, "skipped");
-        return;
-      }
+      // The user had moved on, or left by a link, while the add was on its way, and it failed:
+      // nothing was saved.
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
+      if (scanRef.current !== scan) return;
       failAction("add", error, () => void handleBottleAdd(verdict));
     }
   }
@@ -888,10 +887,8 @@ export default function RapidAddPage() {
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: verdictAfterCreate(created, verdict.card, edits, status) });
     } catch (error) {
-      if (scanRef.current !== scan) {
-        verdictFunnel.outcome(verdict, "skipped");
-        return;
-      }
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
+      if (scanRef.current !== scan) return;
       failAction(status === "owned" ? "create_owned" : "create_wishlist", error, () =>
         void handleCreate(verdict, edits, status),
       );
@@ -1015,10 +1012,8 @@ export default function RapidAddPage() {
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
     } catch (error) {
-      if (scanRef.current !== scan) {
-        verdictFunnel.outcome(verdict, "skipped");
-        return;
-      }
+      verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
+      if (scanRef.current !== scan) return;
       failAction("wishlist", error, () => void handleAddToWishlist(verdict));
     }
   }
@@ -1226,8 +1221,9 @@ export default function RapidAddPage() {
           onAddToCollection={handleAddToCollection}
           onNearDupeLink={(verdict) => {
             reportNearDupeOutcome(verdict, "cancel", "dupe_link");
-            // Followed while Add anyway / Wishlist is still on its way: that save reports its own outcome.
-            if (!isSavingVerdict(session.busy)) verdictFunnel.outcome(verdict, "skipped");
+            // Followed while Add anyway / Wishlist is still on its way: that save reports its own
+            // outcome, and a save that fails is then the skip.
+            verdictFunnel.left(verdict, isSavingVerdict(session.busy));
           }}
           onAddToWishlist={(verdict) => void handleAddToWishlist(verdict)}
           onPhotographLabel={handlePhotographLabel}

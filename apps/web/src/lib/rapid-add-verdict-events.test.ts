@@ -292,6 +292,54 @@ describe("createVerdictFunnel", () => {
     assert.deepEqual(sent(), ["1:checked:shown", "1:checked:added", "1:checked:undone"]);
   });
 
+  it("counts a near-dupe link followed with nothing on its way as a skip", () => {
+    const { funnel, sent } = recorder();
+    funnel.shown(nearDupe);
+    funnel.left(nearDupe, false);
+    assert.deepEqual(sent(), ["1:near_dupe:shown", "1:near_dupe:skipped"]);
+  });
+
+  it("leaves the outcome to a save that is on its way when a near-dupe link is followed", () => {
+    const { funnel, sent } = recorder();
+    funnel.shown(nearDupe);
+    // Add anyway is tapped, then a dupe link while the request is on its way; the add lands.
+    funnel.left(nearDupe, true);
+    assert.deepEqual(sent(), ["1:near_dupe:shown"]);
+    funnel.outcome(nearDupe, "added");
+    funnel.saveFailed(nearDupe, false);
+    assert.deepEqual(sent(), ["1:near_dupe:shown", "1:near_dupe:added"]);
+  });
+
+  it("counts a save that fails after a near-dupe link was followed as a skip", () => {
+    const { funnel, sent } = recorder();
+    funnel.shown(nearDupe);
+    funnel.left(nearDupe, true);
+    // No new scan started (the link left the page), and the request failed: nothing was saved.
+    funnel.saveFailed(nearDupe, false);
+    funnel.saveFailed(nearDupe, false);
+    assert.deepEqual(sent(), ["1:near_dupe:shown", "1:near_dupe:skipped"]);
+  });
+
+  it("sends nothing for a save that fails while the user is still on the card", () => {
+    const { funnel, sent } = recorder();
+    funnel.shown(notOwned);
+    funnel.saveFailed(notOwned, false);
+    assert.deepEqual(sent(), ["1:checked:shown"]);
+    // Try again works, and counts.
+    funnel.outcome(notOwned, "added");
+    assert.deepEqual(sent(), ["1:checked:shown", "1:checked:added"]);
+  });
+
+  it("counts a save that fails after the next scan started as a skip, and ignores one never shown", () => {
+    const { funnel, sent } = recorder();
+    funnel.shown(notOwned);
+    funnel.saveFailed(notOwned, true);
+    funnel.saveFailed(another(notOwned), true);
+    funnel.saveFailed(null, true);
+    funnel.left(null, false);
+    assert.deepEqual(sent(), ["1:checked:shown", "1:checked:skipped"]);
+  });
+
   it("does not report undone for a verdict that was not added", () => {
     const { funnel, sent } = recorder();
     funnel.shown(notOwned);

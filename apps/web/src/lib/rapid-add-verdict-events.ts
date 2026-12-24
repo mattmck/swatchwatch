@@ -115,6 +115,19 @@ export interface VerdictFunnel {
   finalized(verdict: CaptureVerdict, context: VerdictEventContext, acted: CaptureVerdict | null | undefined): void;
   /** "I didn't buy another" on `verdict` (or on its result card): once, and only after `added`. */
   undone(verdict: CaptureVerdict | null | undefined): void;
+  /**
+   * The user left `verdict` by a link on the card (a near-dupe's link). With nothing on its way
+   * that is a skip. While a save is on its way (`saving`) the save reports the outcome instead:
+   * `added` / `wishlisted` when it lands, `skipped` through `saveFailed` when it does not.
+   */
+  left(verdict: CaptureVerdict | null | undefined, saving: boolean): void;
+  /**
+   * An Add, Wishlist or create request for `verdict` failed with nothing saved. A skip when the
+   * user is no longer on the card: `movedOn` (a new scan started) or they left it by a link.
+   * Still on the card, nothing is sent: they can try again. A verdict already counted keeps its
+   * outcome.
+   */
+  saveFailed(verdict: CaptureVerdict | null | undefined, movedOn: boolean): void;
 }
 
 interface VerdictRecord {
@@ -123,6 +136,8 @@ interface VerdictRecord {
   context: VerdictEventContext;
   outcome: VerdictEnding | null;
   undone: boolean;
+  /** Left by a link on the card while a save was on its way. */
+  left: boolean;
 }
 
 /** Keeps one record per verdict shown; `track` is the telemetry `trackEvent`. */
@@ -141,7 +156,7 @@ export function createVerdictFunnel(
     shown(verdict, context = {}) {
       if (records.has(verdict)) return;
       shownCount += 1;
-      const record: VerdictRecord = { seq: shownCount, verdict, context, outcome: null, undone: false };
+      const record: VerdictRecord = { seq: shownCount, verdict, context, outcome: null, undone: false, left: false };
       records.set(verdict, record);
       send(record, "shown");
     },
@@ -173,6 +188,16 @@ export function createVerdictFunnel(
       if (!record || record.outcome !== "added" || record.undone) return;
       record.undone = true;
       send(record, "undone");
+    },
+    left(verdict, saving) {
+      const record = verdict ? records.get(verdict) : undefined;
+      if (!record) return;
+      if (saving) record.left = true;
+      else funnel.outcome(verdict, "skipped");
+    },
+    saveFailed(verdict, movedOn) {
+      const record = verdict ? records.get(verdict) : undefined;
+      if (record && (movedOn || record.left)) funnel.outcome(verdict, "skipped");
     },
   };
   return funnel;
