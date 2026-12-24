@@ -145,7 +145,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | A1 | Fix duplicate shades from retailer plus brand-store listings (#552) | Re-running Harlow & Co and a brand store on dev creates 0 new duplicate shade rows; `docs/queries/retailer-duplicates.sql` returns no new pairs | — | agent |
 | A2 | Confirm a full ingestion run no longer exhausts Postgres connections (#548) | Bulk run of every enabled source on dev finishes with 0 `53300` errors in telemetry | — | agent |
 | A3 | Clear stale dev state before copying the process to prod | Job 46 no longer `running`; the 6,601 wishlist rows left on admin user 3 by the old ingestion bug are removed; a query for the same leftovers is ready to run on prod | — | agent |
-| A4 | Release `dev → main` | Prod runs `dev`'s head; all migrations applied; smoke: sign in, list, Rapid Add upload, add | A1, A2 | **owner merges** |
+| A4 | Release `dev → main` | Prod runs `dev`'s head; all migrations applied; smoke: sign in, list, Rapid Add upload, add. If a P0 task lands on `dev` after this release, a second release follows before L1 | A1, A2, B1–B12, D10 | **owner merges** |
 | A5 | Fill the prod catalog (#529) | Prod search returns >100 results each for ILNP, KBShimmer, Holo Taco, Mooncat, OPI, essie; >80% of active color shades have a measured hex | A4 | **owner starts runs**, agent fixes breaks |
 | A6 | Turn on nightly catalog refresh in prod (#532) | `CATALOG_REFRESH_ENABLED=true`; two consecutive nights queue and finish jobs with no alert | A5 | **owner sets variable** |
 | A7 | Fix `swatchwatch.app` redirect dropping the path (#531) | `https://swatchwatch.app/rapid-add` lands on `https://www.swatchwatch.app/rapid-add` over https | — | **owner (DNS)** |
@@ -175,7 +175,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 |---|---|---|---|---|
 | D1 | Bring the labelled photo set to where the eval can run | `eval:bottle:import` has loaded the 176 takes into the dev database (today it holds 3 samples); the set is stored somewhere both machines reach | — | agent, by re-staging from the iCloud Desktop folders (`261108 Capture` and `November 9, 2026`, each with its `_classification.csv`), which are on every machine. Fallback: **owner** copies `~/Pictures/swatchwatch-bottle-eval` off the other laptop. To check when re-staging: the November label corrections (`&` / "and", shade ids) may exist only in the other laptop's copy |
 | D2 | Re-baseline the bottle eval on the dev catalog with both readers | Table in this doc: matched / asked-with-right-shade / unmatched / wrong for `gpt-4o-mini` and `gpt-5-mini`; wrong = 0 for the one chosen; replay fixtures re-recorded (#543) | D1 | agent |
-| D3 | Switch the sticker reader to the chosen model in dev, then prod | `AZURE_OPENAI_DEPLOYMENT_LABEL` set in both; prod has the deployment; D2's numbers reproduced on dev after the switch | D2 | agent for dev; **owner approves prod deployment and cost** |
+| D3 | Switch the sticker reader to the chosen model in dev, then prod | `AZURE_OPENAI_DEPLOYMENT_LABEL` set in both; prod has the deployment; D2's numbers reproduced on dev after the switch | D2, D10 | agent for dev; **owner approves prod deployment and cost** |
 | D10 | A front name that disagrees with the bottom name asks, even when the front name is not a catalog shade (P0, from D2) | Sample 285 (Picture Polish Eventide, whose bottom photo shows a neighbouring bottle's "morgana" sticker) ends as a question or a create card, not a match, on every reader; no in-catalog sample that matched in the 2026-12-24 runs becomes unmatched; unit test | D2 | agent |
 | D11 | Use the OCR text lines as a name source (P0, from D2) | `matchBottleText` (shared, no production caller today) or the same rule feeds the resolver; on the 1600 px set matched-outright is at least 62 of 83 on the current reader with wrong = 0 (OCR alone, brand given, found 69 of 83 exactly) | D2 | agent |
 | D12 | Brand fallback when the read brand is not a catalog brand (P0, from D2) | A brand read as its name minus a generic word ("Cracked" → Cracked Polish), a logo short form ("kbs"), or a shade name printed large ("Liberty", "Hera") still scopes to the right brand or asks with the right shade listed; `brand_not_in_catalog` outcomes on the 1600 px set fall by half; no new wrong match | D2 | agent |
@@ -202,8 +202,8 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 
 | Id | Task | Acceptance criteria | Deps | Who |
 |---|---|---|---|---|
-| L1 | Owner dry run on prod with a throwaway account (#530) | Sign up on an iPhone, import a 20-row CSV, scan 10 bottles, check a dupe, search by color, send feedback, delete the account | A5, B1–B12, D3, D7 | **owner** |
-| L2 | Invite note and one-page "what to try" | Short text with the link, how to add to the home screen, what works, what does not, where to send feedback | L1 | agent drafts; **owner sends** |
+| L1 | Owner dry run on prod with a throwaway account (#530) | Sign up on an iPhone, import a 20-row CSV, scan 10 bottles, check a dupe, search by color, send feedback, delete the account | A5, A7, B1–B12, D3, D7 | **owner** |
+| L2 | Invite note and one-page "what to try" | Short text with the link, how to add to the home screen, what works, what does not, where to send feedback | L1, L3 | agent drafts; **owner sends** |
 | L3 | Ask Angela what stopped her | Her answers recorded as issues before L2 goes to anyone else | — | **owner** |
 | L4 | Weekly beta review | Each week: sign-ups, bottles added per user, match / ask / unmatched, feedback items, returning users | D4 | **owner**, agent prepares the query |
 | P1 | Inventory mode (#533) | After launch, once D2 holds wrong = 0 | D2 | agent |
@@ -219,7 +219,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 
 ### Order
 
-1. Done or in review (see section 8): A1 · B1, B2, B3, B5, B9, B10, B11, B12 · D1, D2.
+1. Done or in review (see section 8): A1 · B1, B2, B3, B5, B9, B10, B11, B12 · D1 · D2 measured, open until D10.
 2. Now: D10, D12, then D11 · A2, A3 · B4, B6, B7, B8 · D4, D5, D6.
 3. Then: A4 release → A5 prod catalog → A6 · D3 · D7.
 4. Then: L1 dry run → L2 invites.
@@ -281,7 +281,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | B12 invited-only sign-up | PR #580: web notice and tenant runbook; review fixes pushed; cannot merge `dev` in until T3 |
 | B9 privacy and terms | PR #579: waits for the owner's approval of the text and for #576 |
 | D1 photo set | Done. 161 bottles (83 in the dev catalog, 78 not) staged twice, at 480 px and 1600 px, under `~/Pictures/swatchwatch-bottle-eval/2026-11` and `2026-11-1600`, and imported into dev |
-| D2 re-baseline | Done except the replay fixtures (D14). Table in 8.2. The "wrong = 0" criterion is not met by any reader: see D10 |
+| D2 re-baseline | Measured, still open. Table in 8.2. Two criteria are unmet: every reader makes one wrong match (D10 fixes it; D2 closes when a fresh run shows wrong = 0), and the replay fixtures are not re-recorded (D14) |
 | D3 reader switch | Not done; recommendation in 8.2 |
 
 ### 8.2 Reader comparison (D2)
