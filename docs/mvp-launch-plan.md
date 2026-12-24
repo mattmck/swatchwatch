@@ -288,6 +288,8 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | D3 reader switch | Not done; recommendation in 8.2 |
 | B4 early verdict | Merged to `dev` (#590). The sequence ends once the brand is resolved, the front is photographed or skipped, and the name matched exactly; on the live run a matched bottle takes 2.1 photos instead of 3.0, with no wrong match. Not yet tried with a real camera |
 | B7 non-beta navigation, B14 hover copy | Merged to `dev` (#588), checked on dev at 375 px. One switch, `SHOW_NON_BETA_FEATURES` in `apps/web/src/lib/app-nav.ts`, brings Looks, Photo Match, Gap Map, Mani Log and the wear statistics back. The share-link flags (owner) are unchanged |
+| B6 account menu, B8 feedback link | Merged to `dev` (#593), checked on dev at 375 px: a 44 px account button opens a menu with the user's name and Sign out. Still to do: turn on the Privacy, Terms and Delete account entries when #579 and #576 merge (one constant each in `apps/web/src/lib/account-menu.ts`); Send feedback stays hidden until `NEXT_PUBLIC_CONTACT_EMAIL` reaches the build (#579 or #580) and the owner sets it |
+| B13 installed app | Merged to `dev` (#595). The manifest starts at `/dashboard/` (`id` and `scope` `/`), and the install hint also shows on the dashboard, sharing its 14-day "Not now" with `/rapid-add`. Not tried on a real iPhone; an icon added before this change probably keeps opening the landing page until it is re-added |
 
 ### 8.2 Reader comparison (D2)
 
@@ -356,6 +358,9 @@ After the resolver changes, same photos, current reader (`gpt-4o-mini`), live de
 - `docs/agents/capture-barcodes-bottle.md` contradicts itself in places about the front name.
 - The repeat eval run had 34 request timeouts in one stretch (all passed on retry); cause not
   looked into.
+- The web app exposes no version or build id, so a feedback email carries only the page path.
+- Next.js 16.4.3's security notice also stops `next dev`, and its text tells agents to offer an
+  upgrade (T1).
 
 ### 8.4 Left on dev by this work, to clean up
 
