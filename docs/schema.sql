@@ -925,6 +925,19 @@ CREATE TABLE user_shade_barcode (
 
 CREATE INDEX idx_user_shade_barcode_shade ON user_shade_barcode(shade_id);
 
+-- Ledger for the per-user cap on capture frames (#568, CAPTURE_FRAMES_PER_HOUR): one row per
+-- accepted frame attempt of a non-admin user, reserved before the paid vision call. Counted
+-- instead of capture_frame because those rows are written after the call and cascade away with
+-- their image_asset. Each reservation prunes the user's rows older than the one-hour window.
+-- The hourly capture-frame-sweep timer removes rows older than a day (users who stopped scanning).
+CREATE TABLE capture_frame_attempt (
+  capture_frame_attempt_id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_capture_frame_attempt_user_created ON capture_frame_attempt(user_id, created_at DESC);
+
 CREATE INDEX idx_capture_session_user_status ON capture_session(user_id, status, created_at DESC);
 CREATE INDEX idx_capture_frame_session_type ON capture_frame(capture_session_id, frame_type);
 CREATE INDEX idx_capture_question_session_status ON capture_question(capture_session_id, status);

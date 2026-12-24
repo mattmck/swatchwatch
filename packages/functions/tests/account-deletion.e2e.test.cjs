@@ -57,6 +57,7 @@ const USER_TABLES = [
   "wishlist_share",
   "capture_session",
   "capture_answer",
+  "capture_frame_attempt",
   "user_shade_barcode",
   "polish_import_session",
   "user_submission",
@@ -273,6 +274,9 @@ async function seedUserData(db, user, seedShadeId, st) {
     [crypto.randomUUID(), user.id]
   );
   await db.query(`INSERT INTO user_submission (user_id, submission_type) VALUES ($1, 'add_polish')`, [user.id]);
+  // The frame cap's ledger (#568): one row per frame a user sent. Sending a real frame would need
+  // the vision flag, so write the row the way the route does.
+  await db.query(`INSERT INTO capture_frame_attempt (user_id) VALUES ($1)`, [user.id]);
   // click_event needs a retailer offer; the dev seed may not have one, so it is optional.
   await db.query(
     `INSERT INTO click_event (offer_id, user_id, platform)

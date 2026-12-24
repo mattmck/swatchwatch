@@ -1,6 +1,7 @@
 import { app, InvocationContext, Timer } from "@azure/functions";
 import { deleteBlobFromStorageUrl, userMediaContainer } from "../lib/blob-storage";
 import { getCaptureFrameSweepConfig, captureFrameSweepSchedule, sweepExpiredCaptureFrames } from "../lib/capture-frame-sweep";
+import { pruneCaptureFrameAttempts } from "../lib/capture-rate-limit";
 import { query } from "../lib/db";
 import { trackEvent, trackException, trackMetric } from "../lib/telemetry";
 
@@ -10,8 +11,21 @@ import { trackEvent, trackException, trackMetric } from "../lib/telemetry";
  * so frames stored before the flag was switched off are still released. Emits
  * `capture_frame_sweep.completed` (counts as properties) plus one `capture_frame_sweep.<count>`
  * metric per count, or `capture_frame_sweep.failed` when the run could not start or scan.
+ *
+ * It also clears the frame cap's ledger (#568): `capture_frame_attempt` rows older than a day,
+ * left by users who have not scanned since (`capture_frame_sweep.attemptsPruned` metric). That
+ * step needs no storage account and its failure does not stop the blob sweep.
  */
 export async function runCaptureFrameSweep(_timer: Timer, context: InvocationContext): Promise<void> {
+  try {
+    const pruned = await pruneCaptureFrameAttempts({ query });
+    context.log(`[capture-frame-sweep] removed ${pruned} capture_frame_attempt row(s) older than a day`);
+    trackMetric("capture_frame_sweep.attemptsPruned", pruned);
+  } catch (error) {
+    context.warn(`[capture-frame-sweep] could not prune capture_frame_attempt: ${error instanceof Error ? error.message : String(error)}`);
+    trackException(error, { area: "capture-frame-sweep", stage: "attempts" });
+  }
+
   const config = getCaptureFrameSweepConfig();
   try {
     if (!process.env.AZURE_STORAGE_CONNECTION?.trim()) {

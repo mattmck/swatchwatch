@@ -138,6 +138,7 @@ jobs:
       TF_VAR_capture_frame_retention_seconds: ${{ vars.CAPTURE_FRAME_RETENTION_SECONDS || '86400' }}
       TF_VAR_capture_frame_sweep_batch_size: ${{ vars.CAPTURE_FRAME_SWEEP_BATCH_SIZE || '200' }}
       TF_VAR_capture_frame_sweep_max_per_run: ${{ vars.CAPTURE_FRAME_SWEEP_MAX_PER_RUN || '2000' }}
+      TF_VAR_capture_frames_per_hour: ${{ vars.CAPTURE_FRAMES_PER_HOUR || '300' }}
       TF_VAR_catalog_refresh_schedule: ${{ vars.CATALOG_REFRESH_SCHEDULE || '0 30 7 * * *' }}
       TF_VAR_catalog_refresh_stagger_seconds: ${{ vars.CATALOG_REFRESH_STAGGER_SECONDS || '120' }}
       TF_VAR_catalog_refresh_max_sources_per_run: ${{ vars.CATALOG_REFRESH_MAX_SOURCES_PER_RUN || '0' }}

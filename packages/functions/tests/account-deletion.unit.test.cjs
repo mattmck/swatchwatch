@@ -674,6 +674,7 @@ describe("lib/account-deletion", () => {
   it("lists the user-owned tables with a foreign key to app_user", () => {
     assert.deepEqual([...USER_TABLES].sort(), [
       "capture_answer",
+      "capture_frame_attempt",
       "capture_session",
       "click_event",
       "inventory_event",

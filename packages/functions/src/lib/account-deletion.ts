@@ -189,6 +189,8 @@ export const USER_OWNED_DELETES: ReadonlyArray<{ table: string; sql: string; cou
   { table: "capture_answer", sql: `DELETE FROM capture_answer WHERE user_id = $1` },
   { table: "user_shade_barcode", sql: `DELETE FROM user_shade_barcode WHERE user_id = $1` },
   { table: "capture_session", sql: `DELETE FROM capture_session WHERE user_id = $1`, count: "captureSessions" },
+  // Frame-cap ledger (#568): a user id and a time per frame attempt. Nothing references it.
+  { table: "capture_frame_attempt", sql: `DELETE FROM capture_frame_attempt WHERE user_id = $1` },
   { table: "polish_import_session", sql: `DELETE FROM polish_import_session WHERE user_id = $1`, count: "importSessions" },
   { table: "look_share", sql: `DELETE FROM look_share WHERE user_id = $1`, count: "shareLinks" },
   { table: "wishlist_share", sql: `DELETE FROM wishlist_share WHERE user_id = $1`, count: "shareLinks" },
