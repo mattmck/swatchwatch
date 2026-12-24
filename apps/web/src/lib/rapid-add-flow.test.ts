@@ -13,7 +13,9 @@ import {
   canCheckBarcodeFromMetadata,
   canFinalize,
   canUseBarcodeStill,
+  FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
+  frameUploadFailureMessage,
   framesReducer,
   INITIAL_SESSION_STATE,
   MAX_CAPTURE_FRAMES,
@@ -564,6 +566,31 @@ describe("actionFailureMessage", () => {
   it("falls back to a network error when the failure has no message", () => {
     assert.equal(actionFailureMessage("wishlist", "boom"), "Couldn't add it to your wishlist: network error. Try again.");
     assert.equal(actionFailureMessage("undo", new Error("  ")), "Couldn't update the quantity: network error. Try again.");
+  });
+});
+
+describe("frameUploadFailureMessage", () => {
+  /** What `handleResponse` in `lib/api.ts` throws: an `Error` with the HTTP status. */
+  const apiError = (status: number, message: string) => Object.assign(new Error(message), { status });
+
+  it("shows the capture API's own sentence for the per-user frame cap (429)", () => {
+    const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+    assert.equal(frameUploadFailureMessage(apiError(429, sentence)), sentence);
+  });
+
+  it("has its own sentence for a 429 that carries none", () => {
+    assert.equal(frameUploadFailureMessage(apiError(429, "")), FRAME_LIMIT_FALLBACK_MESSAGE);
+    assert.equal(frameUploadFailureMessage(apiError(429, "   ")), FRAME_LIMIT_FALLBACK_MESSAGE);
+  });
+
+  it("keeps the upload wording and the Retry hint for every other failure", () => {
+    assert.equal(
+      frameUploadFailureMessage(apiError(500, "Failed to save capture frame")),
+      "Couldn't upload a frame: Failed to save capture frame. Tap Retry on it.",
+    );
+    assert.equal(frameUploadFailureMessage(new Error("it took too long")), "Couldn't upload a frame: it took too long. Tap Retry on it.");
+    assert.equal(frameUploadFailureMessage("boom"), "Couldn't upload a frame: network error. Tap Retry on it.");
+    assert.equal(frameUploadFailureMessage(null), "Couldn't upload a frame: network error. Tap Retry on it.");
   });
 });
 

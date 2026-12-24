@@ -487,6 +487,20 @@ export function actionFailureMessage(action: RapidAddAction, error: unknown): st
   return `${ACTION_FAILURE_COPY[action]}: ${reason}. Try again.`;
 }
 
+/** Shown when a 429 carries no sentence of its own (a proxy's, say). */
+export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
+
+/**
+ * What a failed photo upload shows. The capture API's per-user frame cap (HTTP 429, #568) already
+ * answers with a whole sentence that says how long to wait, so it is shown as it is; "Tap Retry"
+ * would only fail again. Anything else keeps the "Couldn't upload a frame" wording.
+ */
+export function frameUploadFailureMessage(error: unknown): string {
+  const reason = error instanceof Error ? error.message.trim() : "";
+  if ((error as { status?: unknown } | null)?.status === 429) return reason || FRAME_LIMIT_FALLBACK_MESSAGE;
+  return `Couldn't upload a frame: ${reason || "network error"}. Tap Retry on it.`;
+}
+
 // ---------------------------------------------------------------------------
 // Capture mode (#527)
 // ---------------------------------------------------------------------------

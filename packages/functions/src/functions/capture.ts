@@ -28,7 +28,7 @@ import {
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
-import { withAuth } from "../lib/auth";
+import { withAuth, type AuthResult } from "../lib/auth";
 import {
   checkStorageImageUrl,
   deleteBlobFromStorageUrl,
@@ -37,6 +37,7 @@ import {
   validateImageUpload,
 } from "../lib/blob-storage";
 import { isValidUuid } from "../lib/capture-session";
+import { captureFrameLimitResponse, checkCaptureFrameLimit } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import {
@@ -1690,7 +1691,8 @@ async function releaseSessionFrames(
 async function addCaptureFrame(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/frame");
 
@@ -1733,6 +1735,20 @@ async function addCaptureFrame(
 
     if (session.status === "cancelled") {
       return { status: 409, jsonBody: { error: "Cannot add frames to a cancelled session" } };
+    }
+
+    // Per-user cap (#568), before any image work or paid vision call. Admins are exempt (the
+    // bottle eval). Counted from the caller's own frame rows, so it holds across instances.
+    const frameLimit = await checkCaptureFrameLimit({ userId, role: auth?.role }, { query });
+    if (!frameLimit.allowed) {
+      context.warn(`capture frame limit reached for user ${userId}: retry after ${frameLimit.retryAfterSeconds}s`);
+      trackEvent("capture.rate_limited", {
+        userId,
+        limit: frameLimit.limit,
+        windowSeconds: frameLimit.windowSeconds,
+        retryAfterSeconds: frameLimit.retryAfterSeconds,
+      });
+      return captureFrameLimitResponse(frameLimit);
     }
 
     // A caller may only attach image assets they own; never link another user's media.

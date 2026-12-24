@@ -62,6 +62,8 @@ async function fakeQuery(sql) {
   if (/FROM\s+app_user/i.test(text)) {
     return { rows: [{ user_id: USER_ID, external_id: "e", email: "u@test.dev", role: "user" }], rowCount: 1 };
   }
+  // The per-user frame cap's count (#568): this caller has sent nothing in the last hour.
+  if (/FROM\s+capture_session cs\s+JOIN capture_frame cf/i.test(text)) return { rows: [], rowCount: 0 };
   if (/FROM\s+capture_session/i.test(text)) return { rows: [SESSION], rowCount: 1 };
   if (/FROM\s+image_asset/i.test(text)) return { rows: [{ imageId: "777" }], rowCount: 1 };
   return { rows: [], rowCount: 0 };
