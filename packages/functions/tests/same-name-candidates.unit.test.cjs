@@ -32,6 +32,17 @@ describe("vendor code keys", () => {
     assert.equal(vendorCodesDiffer(vendorCodeKeys(["401"]), vendorCodeKeys(["402"])), true);
   });
 
+  it("a letters-only alias is a code only when it is the other side's code", () => {
+    assert.deepEqual([...vendorCodeKeys(["ROUGE", "NLN25", "Cherry"], null, new Set(["rouge"]))], ["rouge", "nln25"]);
+    assert.deepEqual([...vendorCodeKeys(["ROUGE", "NLN25"])], ["nln25"]);
+    // "Brand - Cherry - #ROUGE" lands on the shade with both aliases instead of making a second one.
+    assert.deepEqual(pickSameNameCandidate([candidate(1, false, ["ROUGE", "NLN25"])], "rouge"), {
+      pick: { outcome: "adopt", shadeId: 1, by: "vendor_code" },
+      keptApartShadeIds: [],
+    });
+    assert.equal(pickSameNameCandidate([candidate(1, true, ["Cerise", "NLN25"])], "rouge").pick.outcome, "none");
+  });
+
   it("the record's own code always counts, whatever its shape", () => {
     assert.equal(recordVendorCodeKey("12"), "12");
     assert.equal(recordVendorCodeKey(" Zp1300 "), "zp1300");

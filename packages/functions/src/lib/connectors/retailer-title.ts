@@ -5,8 +5,9 @@
  * line, shade, size and vendor code in one string. Pure, no I/O.
  */
 
-import { shadeNameKey } from "swatchwatch-shared";
+import { GENERIC_LABEL_NAMES, shadeNameKey } from "swatchwatch-shared";
 import type { SourceKind } from "../source-settings.js";
+import { isLabelTextOnly } from "../suggested-shade-name";
 
 export interface RetailerTitle {
   shadeName: string;
@@ -86,18 +87,23 @@ export function isVendorCodeSegment(value: string): boolean {
 }
 
 /**
- * Words that never make a shade name by themselves: product-line words, collection / season words
- * and size words. Product-line phrases (`RETAILER_LINE_WORDS`), set words (`RETAILER_SET_REGEX`),
- * sizes (`INLINE_SIZE_REGEX`) and bare numbers count too.
+ * Retailer words that never make a shade name by themselves: product-line, collection / season and
+ * size words. Only what the label-text rule (`isLabelTextOnly`, #569) does not know, or knows only
+ * inside a phrase ("nail" of "nail polish"): finish, product and size text is that rule's.
  */
 export const GENERIC_NAME_WORDS: readonly string[] = [
   // Product line.
-  "nail", "lacquer", "polish", "gel", "enamel", "color", "colour", "shine", "infinite", "long", "wear", "longwear",
+  "nail", "enamel", "color", "colour", "shine", "infinite", "long", "wear", "longwear",
   // Collection / season.
   "spring", "summer", "fall", "autumn", "winter", "holiday", "collection", "limited", "edition", "new",
   // Size.
-  "mini", "full", "size", "oz", "ml", "travel",
+  "full", "size", "oz", "ml", "travel",
 ];
+/**
+ * Care products are catalog items named by what they are ("Top Coat", "Nail Hardener"), so for
+ * them the label-text rule, written for the shade name of a bottle photo, does not apply.
+ */
+const CARE_PRODUCT_NAME_REGEX = /\b(?:(?:top|base)\s*coats?|strengthener|hardener|treatment)\b/i;
 const GENERIC_NAME_WORD_SET: ReadonlySet<string> = new Set(GENERIC_NAME_WORDS);
 const LINE_PHRASE_REGEX = new RegExp(String.raw`\b(?:${RETAILER_LINE_WORDS})\b`, "gi");
 
@@ -108,19 +114,21 @@ function lettersAndDigits(value: string): string {
 
 /**
  * Whether a parsed name is only product-line, collection, set or size words ("Nail Lacquer",
- * "Fall 2024", "Mini 0.25 oz") or the brand itself: such a name is not a shade name. Every word
- * must be generic or a number, so "Mini Skirt" and "Fall In Love" are shade names.
+ * "Fall 2024", "Mini 0.25 oz"), only label text ("Holographic", "Vernis à ongles"; two finish words
+ * such as "Sheer Glow" are a name, as on a bottom sticker) or the brand itself: such a name is not
+ * a shade name. Every word must be generic or a number, so "Mini Skirt" and "Fall In Love" are.
  */
 export function isGenericRetailerName(name: string, brand?: string | null): boolean {
   const compact = lettersAndDigits(name);
   if (brand && compact !== "" && compact === lettersAndDigits(brand)) return true;
+  if (!CARE_PRODUCT_NAME_REGEX.test(name) && isLabelTextOnly(name, undefined, { bottomSticker: true })) return true;
   const words = name
     .replace(INLINE_SIZE_REGEX, " ")
     .replace(LINE_PHRASE_REGEX, " ")
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== "");
-  return words.every((word) => /^\d+$/.test(word) || GENERIC_NAME_WORD_SET.has(word) || RETAILER_SET_REGEX.test(word));
+  return words.every((word) => /^\d+$/.test(word) || GENERIC_NAME_WORD_SET.has(word) || GENERIC_LABEL_NAMES.has(word) || RETAILER_SET_REGEX.test(word));
 }
 
 /**

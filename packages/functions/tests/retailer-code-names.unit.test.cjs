@@ -162,13 +162,16 @@ describe("runCodeNameRepairBatch: a name shared by code-named shades", () => {
 
   /**
    * The candidate query returns `rows`, the query for the brands' other code-named shades
-   * `siblings`; inside the transaction every update changes one row.
+   * `siblings`; inside the transaction the locked shades read as `current` (default: unchanged)
+   * and every update changes one row.
    */
-  function stubDb(rows, siblings = []) {
+  const isRecheck = (sql) => /WHERE s\.shade_id = ANY/.test(sql);
+  function stubDb(rows, siblings = [], current = rows) {
     const statements = [];
     const client = {
       async query(sql, params) {
         statements.push({ sql, params });
+        if (isRecheck(sql)) return { rows: current, rowCount: current.length };
         return /^\s*UPDATE shade/.test(sql) ? { rows: [], rowCount: 1 } : { rows: [], rowCount: 0 };
       },
     };
@@ -222,6 +225,7 @@ describe("runCodeNameRepairBatch: a name shared by code-named shades", () => {
     const client = {
       async query(sql, params) {
         statements.push({ sql, params });
+        if (isRecheck(sql)) return { rows: [rows[0], rows[2]], rowCount: 2 };
         if (/name_key = shade_name_key/.test(sql)) {
           return params[2] === "Merritt"
             ? { rows: [{ shadeId: "902", aliases: ["#ZP1301", "ZP1301"] }], rowCount: 1 }
@@ -255,6 +259,24 @@ describe("runCodeNameRepairBatch: a name shared by code-named shades", () => {
       { shadeId: 901, brand: "Zoya", name: "#ZP1300", reason: "name_shared_by_code_shades", titles: [MERRITT_A] },
     ]);
     assert.deepEqual(report.renames.map((rename) => rename.shadeId), [903]);
+  });
+
+  it("reads the locked shades again before writing: a change since the scan stops the rename", async () => {
+    const withBrandStore = { ...rows[2], listings: [...rows[2].listings, { ...listing(2903, "Aurora"), brandSource: true }] };
+    const cases = [
+      [[withBrandStore], "brand_store_listing"],
+      [[], "changed_during_run"],
+      [[candidate(903, "#ZP1302", "Zoya - Boreal .5 oz. - #ZP1302 .5 oz.")], "changed_during_run"],
+    ];
+    for (const [current, reason] of cases) {
+      const db = stubDb([rows[2]], [], current);
+      const report = await runCodeNameRepairBatch(db, { afterShadeId: 0, limit: 200, dryRun: false, adminUserId: 1 });
+      assert.equal(report.renamed, 0, reason);
+      assert.deepEqual(report.skipped.map((skip) => [skip.shadeId, skip.reason]), [[903, reason]]);
+      const lock = db.statements.findIndex(({ sql }) => /FROM shade WHERE shade_id = ANY[\s\S]*FOR UPDATE/.test(sql));
+      assert.ok(lock !== -1 && lock < db.statements.findIndex(({ sql }) => isRecheck(sql)), "locked before it is read");
+      assert.ok(!db.statements.some(({ sql }) => /^\s*UPDATE shade/.test(sql)));
+    }
   });
 
   it("renames nothing when every planned name is shared", async () => {

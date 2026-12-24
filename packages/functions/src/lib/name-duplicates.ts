@@ -194,12 +194,17 @@ function shadeFacts(row: NameDuplicateShadeRow): NameDuplicateShadeFacts {
   };
 }
 
-/** OKLAB distance between two shades' detected hexes, rounded to 3 places; null without both. */
+/** OKLAB distance between two shades' detected hexes, unrounded; null without both. */
 function hexDistance(a: NameDuplicateShadeRow, b: NameDuplicateShadeRow): number | null {
   const hexA = detectedHexOf(a);
   const hexB = detectedHexOf(b);
   if (hexA === null || hexB === null) return null;
-  return Math.round(colorDistance(hexA, hexB) * 1000) / 1000;
+  return colorDistance(hexA, hexB);
+}
+
+/** A distance as the report shows it, to 3 places; the merge limit is tested on the exact value. */
+function reportedDistance(distance: number | null): number | null {
+  return distance === null ? null : Math.round(distance * 1000) / 1000;
 }
 
 /** The shade's detected hex when it is a `#rrggbb` value, else null. */
@@ -364,7 +369,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
         reason,
         source: shadeFacts(row),
         target: shadeFacts(target),
-        hexDistance: hexDistance(row, target),
+        hexDistance: reportedDistance(hexDistance(row, target)),
         review: reviewFlags(row, target, reason),
       });
     }
@@ -522,8 +527,19 @@ async function keepSurvivorProductImage(
  * True when some user holds both shades and has a nail photo on each inventory row. An inventory
  * row has one photo (`inventory_nail_photo.inventory_item_id` is its primary key), so combining
  * the two rows cannot keep both: the copy stays until someone decides which photo to keep.
+ *
+ * The inventory rows of both shades are locked first, in the merge's own transaction: a photo
+ * upload locks its row too, so none can land between this check and the merge.
  */
 async function nailPhotosOnBoth(client: QueryClient, sourceShadeId: number, targetShadeId: number): Promise<boolean> {
+  await client.query(
+    `SELECT inventory_item_id
+     FROM user_inventory_item
+     WHERE shade_id IN ($1, $2)
+     ORDER BY inventory_item_id
+     FOR UPDATE`,
+    [sourceShadeId, targetShadeId]
+  );
   const both = await client.query(
     `SELECT 1
      FROM user_inventory_item s

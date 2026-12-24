@@ -67,12 +67,22 @@ export function recordVendorCodeKey(value: unknown): string | null {
  * The vendor codes among a shade's aliases, as comparison keys. An alias that is only another
  * spelling of the shade's own name (`ownNameKey`, its `shade.name_key`) is not a code: after
  * `E=mc^2` is merged into `E = mc²` the survivor has the alias `E=mc^2`, and reading it as a
- * code would keep the next listing with a real code off the shade.
+ * code would keep the next listing with a real code off the shade. A letters-only alias ("ROUGE")
+ * is a code only when it is one of the other side's codes (`knownCodes`): a one-word name alias
+ * must not count.
  */
-export function vendorCodeKeys(aliases: readonly string[], ownNameKey?: string | null): Set<string> {
+export function vendorCodeKeys(
+  aliases: readonly string[],
+  ownNameKey?: string | null,
+  knownCodes?: ReadonlySet<string>
+): Set<string> {
   const keys = new Set<string>();
   for (const alias of aliases) {
-    const key = vendorCodeKey(alias);
+    let key = vendorCodeKey(alias);
+    if (key === null && knownCodes && !/\s/.test(alias.trim())) {
+      const known = recordVendorCodeKey(alias);
+      if (known !== null && knownCodes.has(known)) key = known;
+    }
     if (key === null) continue;
     if (ownNameKey && shadeNameKey(alias) === ownNameKey) continue;
     keys.add(key);
@@ -94,7 +104,7 @@ export function pickSameNameCandidate(
   nameKey?: string | null
 ): SameNameDecision {
   const recordCodes = new Set<string>(recordVendorCode ? [recordVendorCode] : []);
-  const coded = candidates.map((candidate) => ({ candidate, codes: vendorCodeKeys(candidate.aliases, nameKey) }));
+  const coded = candidates.map((candidate) => ({ candidate, codes: vendorCodeKeys(candidate.aliases, nameKey, recordCodes) }));
   const keptApartShadeIds = coded
     .filter(({ codes }) => vendorCodesDiffer(recordCodes, codes))
     .map(({ candidate }) => candidate.shadeId);

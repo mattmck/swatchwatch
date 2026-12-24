@@ -463,8 +463,10 @@ export async function findShadeForIngestedName(
     const spellingDiffers = typeof match.name === "string" && match.name.toLowerCase() !== recordSpelling;
     return { shadeId: match.shadeId, matchedRaw: false, spellingDiffers };
   }
-  const rawShadeId = await findShadeByRawTitle(client, args);
-  return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true, spellingDiffers: false } : null;
+  const raw = await findRawTitleRow(client, args);
+  if (!raw) return null;
+  const spellingDiffers = typeof raw.name === "string" && raw.name.toLowerCase() !== args.rawTitle?.toLowerCase();
+  return { shadeId: raw.shadeId, matchedRaw: true, spellingDiffers };
 }
 
 interface IdentityShadeRow {
@@ -492,7 +494,7 @@ function firstIdentityRow<Row extends IdentityShadeRow>(
     (row) =>
       typeof row.name !== "string" ||
       row.name.toLowerCase() === spelling ||
-      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? [], nameKey))
+      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? [], nameKey, recordCodes))
   );
 }
 
@@ -505,9 +507,46 @@ export function privateShadeSpellingSql(alias: string, nameSql: string): string 
   return `(${alias}status <> 'user_submitted' OR lower(${alias}shade_name_canonical) = lower(${nameSql}))`;
 }
 
-/** Best first: a catalog row before a private one, the record's own spelling before another, lowest id. */
+/**
+ * Best first: a catalog row before a private one, the record's own spelling (case aside, the exact
+ * case first) before another spelling of the key, lowest id.
+ */
 export function identityShadeOrderSql(alias: string, nameSql: string): string {
-  return `(${alias}status = 'user_submitted'), (${alias}shade_name_canonical = ${nameSql}) DESC, ${alias}shade_id`;
+  return `(${alias}status = 'user_submitted'), (lower(${alias}shade_name_canonical) = lower(${nameSql})) DESC, (${alias}shade_name_canonical = ${nameSql}) DESC, ${alias}shade_id`;
+}
+
+/** A vendor code as a comparison key in SQL: `recordVendorCodeKey`, "" for a missing code. */
+function vendorCodeKeySql(codeSql: string): string {
+  return `regexp_replace(lower(normalize(coalesce(${codeSql}, ''), NFKD)), '[^a-z0-9]+', '', 'g')`;
+}
+
+/**
+ * `firstIdentityRow`'s vendor-code rule in SQL: a shade under another spelling of the name is not
+ * this product when it has vendor-code aliases and none is the record's code. An alias counts as
+ * a code when it has no whitespace, has a digit and is not another spelling of the shade's name
+ * (`vendorCodeKeys`). `alias` is the shade's table alias with its dot.
+ */
+export function identityVendorCodeSql(alias: string, nameSql: string, codeSql: string): string {
+  const recordKey = vendorCodeKeySql(codeSql);
+  const aliasKey = vendorCodeKeySql("sa.alias");
+  return `(
+            lower(${alias}shade_name_canonical) = lower(${nameSql})
+            OR ${recordKey} = ''
+            OR EXISTS (
+              SELECT 1 FROM shade_alias sa
+              WHERE sa.shade_id = ${alias}shade_id
+                AND trim(sa.alias) !~ '[[:space:]]'
+                AND shade_name_key(sa.alias) <> ${alias}name_key
+                AND ${aliasKey} = ${recordKey}
+            )
+            OR NOT EXISTS (
+              SELECT 1 FROM shade_alias sa
+              WHERE sa.shade_id = ${alias}shade_id
+                AND trim(sa.alias) !~ '[[:space:]]'
+                AND sa.alias ~ '[0-9]'
+                AND shade_name_key(sa.alias) <> ${alias}name_key
+            )
+          )`;
 }
 
 const PRIVATE_SHADE_SPELLING_SQL = privateShadeSpellingSql("", "$2::text");
@@ -565,6 +604,13 @@ export async function findShadeByRawTitle(
     vendorCode?: string | null;
   }
 ): Promise<number | null> {
+  return (await findRawTitleRow(client, args))?.shadeId ?? null;
+}
+
+async function findRawTitleRow(
+  client: IngestedShadeQuery,
+  args: Parameters<typeof findShadeByRawTitle>[1]
+): Promise<IdentityShadeRow | null> {
   // A raw title with the clean name's key is the same name: the by-name lookup covers it.
   if (!args.rawTitle || shadeNameKey(args.rawTitle) === shadeNameKey(args.name)) return null;
   const byRaw = await client.query<IdentityShadeRow>(SHADE_BY_RAW_TITLE_SQL, [
@@ -573,7 +619,7 @@ export async function findShadeByRawTitle(
     args.finish,
     args.collection,
   ]);
-  return firstIdentityRow(byRaw.rows, args.rawTitle, args.vendorCode)?.shadeId ?? null;
+  return firstIdentityRow(byRaw.rows, args.rawTitle, args.vendorCode) ?? null;
 }
 
 /** True when a raw-title shade exists that is a different row than the clean-name match (an admin should merge them). */
@@ -976,8 +1022,8 @@ export function joinMaterializedShadeSql(dataSourceParam: string, identityFallba
 /**
  * The `ext` and `target` CTEs of the AI batch apply for a brand source's product without exactly
  * one listing: the newest stored record of external id `$2` of data source `$1`, and the shade
- * its brand + name + legacy finish + collection identity names (the same private-shade rule and
- * order as `SHADE_BY_NAME_SQL`), among the product's linked shades when `restrictToListings`.
+ * its brand + name + legacy finish + collection identity names (the same private-shade rule,
+ * vendor-code rule and order as the record lookup, `findShadeForIngestedName`), among the product's linked shades when `restrictToListings`.
  */
 export function aiBatchIdentityTargetSql(restrictToListings: boolean): string {
   return `ext AS (
@@ -985,7 +1031,8 @@ export function aiBatchIdentityTargetSql(restrictToListings: boolean): string {
            COALESCE(NULLIF(trim(normalized_json ->> 'brand'), ''), 'Holo Taco') AS brand_name,
            NULLIF(trim(normalized_json ->> 'name'), '') AS shade_name,
            NULLIF(trim((normalized_json -> 'finishes' ->> 0)), '') AS finish_name,
-           NULLIF(trim((normalized_json -> 'collections' ->> 0)), '') AS collection_name
+           NULLIF(trim((normalized_json -> 'collections' ->> 0)), '') AS collection_name,
+           normalized_json ->> 'vendorCode' AS vendor_code
          FROM external_product
          WHERE data_source_id = $1
            AND external_id = $2
@@ -1002,6 +1049,7 @@ export function aiBatchIdentityTargetSql(restrictToListings: boolean): string {
           AND sh.name_key = shade_name_key(ext.shade_name)
           AND sh.name_key <> ''
           AND ${privateShadeSpellingSql("sh.", "ext.shade_name")}
+          AND ${identityVendorCodeSql("sh.", "ext.shade_name", "ext.vendor_code")}
           AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
           AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
          ${

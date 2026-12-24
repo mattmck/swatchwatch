@@ -153,6 +153,16 @@ describe("planNameDuplicateMerges", () => {
     assert.equal(noHex.hexDistance, null);
   });
 
+  it("tests the color limit on the exact distance, not the rounded one", () => {
+    // OKLAB distance 0.10017: shown as 0.1, but past the limit.
+    const plan = planNameDuplicateMerges([
+      row(1, ILNP, "Mega", { authority: "brand_store", detectedHex: "#7a7a7a" }),
+      row(2, ILNP, "Mega", { detectedHex: "#989898" }),
+    ]);
+    assert.deepEqual(plan.merges, []);
+    assert.deepEqual(kept(plan), [[2, 1, "color_differs"]]);
+  });
+
   it("keeps a copy whose listings are all of another product line", () => {
     const plan = planNameDuplicateMerges([
       row(1, OPI, "Big Apple Red", { authority: "brand_store", productLines: ["Nail Lacquer"] }),
@@ -466,6 +476,10 @@ describe("runNameDuplicateBatch", () => {
       { merge: async (_client, options) => (merged.push(options), { ...outcome, ...options }) }
     );
     assert.deepEqual(merged, [], "the merge never starts");
+    // The inventory rows are locked before the photos are read (an upload locks its row too).
+    const at = (pattern) => db.statements.findIndex(({ sql }) => pattern.test(sql));
+    const lock = at(/FROM user_inventory_item\s+WHERE shade_id IN[\s\S]*FOR UPDATE/);
+    assert.ok(lock !== -1 && lock < at(/JOIN inventory_nail_photo tp/));
     assert.equal(report.merged, 0);
     assert.deepEqual(report.merges, []);
     assert.deepEqual(report.keptShades, [

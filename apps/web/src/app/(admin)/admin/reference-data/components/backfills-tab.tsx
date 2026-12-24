@@ -331,6 +331,7 @@ const BACKFILLS: BackfillDefinition[] = [
       { key: "renamed", label: "Renamed" },
       { key: "renamedWithSameNameShade", label: "Now share a name" },
     ],
+    uncappedLists: ["renames"],
     lists: [
       {
         key: "renames",
@@ -371,6 +372,7 @@ const BACKFILLS: BackfillDefinition[] = [
       { key: "listingsMoved", label: "Listings moved" },
       { key: "evalSamplesMoved", label: "Eval samples moved" },
     ],
+    uncappedLists: ["merges"],
     lists: [
       {
         key: "merges",

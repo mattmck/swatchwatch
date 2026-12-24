@@ -185,7 +185,8 @@ test("the identity lookups by name key: private shades, row order and key collis
       );
     const link = (shadeId, externalProductId) =>
       db.query(`INSERT INTO shade_source_product (shade_id, external_product_id) VALUES ($1, $2)`, [shadeId, externalProductId]);
-    const lookup = (name, externalId) =>
+    const alias = (shadeId, text) => db.query(`INSERT INTO shade_alias (shade_id, alias) VALUES ($1, $2)`, [shadeId, text]);
+    const lookup = (name, externalId, extra = {}) =>
       findExistingShadeForRecord(db, {
         kind: "brand",
         dataSourceId: store,
@@ -195,6 +196,7 @@ test("the identity lookups by name key: private shades, row order and key collis
         finish: null,
         collection: null,
         finishes: [],
+        ...extra,
       });
 
     // --- A key collision inside one source ------------------------------------------------------
@@ -209,6 +211,19 @@ test("the identity lookups by name key: private shades, row order and key collis
     // The store's own spelling, and the listed product itself, are found as before.
     assert.deepEqual(await lookup("DAYDREAM", "daydream-relisted"), { outcome: "found", shadeId: daydream, via: "identity" });
     assert.deepEqual(await lookup("Day Dream", "daydream"), { outcome: "found", shadeId: daydream, via: "listing" });
+    // The same check for a match by the raw title under another spelling.
+    const sniffRaw = await shade("Moonbeam PPU");
+    await link(sniffRaw, await product(store, "moonbeam"));
+    assert.deepEqual(await lookup("Moon Beam", "moon-beam", { rawTitle: "Moon Beam PPU" }), {
+      outcome: "ambiguous",
+      candidateShadeIds: [sniffRaw],
+      reason: "name_key_collision",
+    });
+    // The record's own spelling, case aside, comes before an older shade under another spelling.
+    const starDust = await shade("Star Dust");
+    await link(starDust, await product(store, "star-dust"));
+    const stardust = await shade("Stardust");
+    assert.deepEqual(await lookup("STARDUST", "stardust"), { outcome: "found", shadeId: stardust, via: "identity" });
     // Another spelling is adopted when the shade's listing of this source is gone, or is another source's.
     const afterglow = await shade("After Glow!");
     await link(afterglow, await product(store, "afterglow-old", {}, true));
@@ -257,8 +272,8 @@ test("the identity lookups by name key: private shades, row order and key collis
     });
 
     // --- And in the AI batch's identity target ---------------------------------------------------
-    const target = async (externalId, name) => {
-      await product(store, externalId, { brand: brandName, name });
+    const target = async (externalId, name, vendorCode) => {
+      await product(store, externalId, { brand: brandName, name, vendorCode });
       const result = await db.query(`WITH ${aiBatchIdentityTargetSql(false)} SELECT shade_id::text AS "shadeId" FROM target`, [
         store,
         `${tag}-${externalId}`,
@@ -268,6 +283,21 @@ test("the identity lookups by name key: private shades, row order and key collis
     assert.deepEqual(await target("ai-secret-own", "Secret garden"), [secret]);
     assert.deepEqual(await target("ai-secret-key", "Secret-Garden!"), []);
     assert.deepEqual(await target("ai-gem", "Hidden Gem"), [gemCatalog], "the catalog row, not the newer private one");
+    // The record lookup's vendor-code rule: another spelling is not taken across differing codes.
+    const apple = await shade("Big Apple Red");
+    await alias(apple, "NLN25");
+    await alias(apple, "Apple");
+    assert.deepEqual(await target("ai-apple-other", "Big Apple Red!", "ISLN25"), []);
+    assert.deepEqual(await target("ai-apple-same", "Big Apple Red!", "#nln25"), [apple]);
+    assert.deepEqual(await target("ai-apple-own", "BIG APPLE RED", "ISLN25"), [apple], "its own spelling");
+    assert.deepEqual(await target("ai-apple-none", "Big Apple Red!"), [apple], "no code on the record");
+    const cherry = await shade("Cherry");
+    for (const text of ["ROUGE", "401"]) await alias(cherry, text);
+    assert.deepEqual(await target("ai-cherry-letters", "Cherry!", "ROUGE"), [cherry]);
+    assert.deepEqual(await target("ai-cherry-short", "Cherry!", "402"), []);
+    const formula = await shade("E = mc\u00b2");
+    await alias(formula, "E=mc^2");
+    assert.deepEqual(await target("ai-formula", "E=MC^2", "ST9"), [formula], "an alias that respells the name is no code");
     // Among a product's own listings only (several listings).
     const gemListed = await product(store, "ai-gem-listed", { brand: brandName, name: "Hidden Gem" });
     await link(afterglow, gemListed);

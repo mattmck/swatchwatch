@@ -100,12 +100,15 @@ test("isGenericRetailerName: only line, collection, set or size words, numbers, 
   for (const name of [
     "Nail Lacquer", "Fall 2024", "Mini", "Mini 0.25 oz", "Infinite Shine", "Gel Couture", "Long-Wear Gel Polish",
     "Holiday Collection", "Summer 2025 Limited Edition", "Full Size 15ml", "Travel Size", "New Colour", "2024", "",
+    // Label text by the create card's rule (#569): a finish or product word on its own.
+    "Holographic", "Glitter", "Vegan Nail Polish", "Vernis \u00e0 ongles", "Nail Varnish",
   ]) {
     assert.equal(isGenericRetailerName(name), true, name);
   }
   for (const name of [
     "Merritt", "Mini Skirt", "Fall In Love", "Winter Wonderland", "Polish Me Crazy", "Lacquer Up", "Cooper Mini",
     "Set Sail", "Spring Fling", "New Year", "No. 38", "Lucky #7", "Vinylux Candlelight", "#Selfie", "Top Coat",
+    "Nail Hardener", "Sheer Glow", "Glitter Bomb", "Holo Taco", "Winter Chrome", "\u685c",
   ]) {
     assert.equal(isGenericRetailerName(name), false, name);
   }
@@ -116,7 +119,7 @@ test("isGenericRetailerName: only line, collection, set or size words, numbers, 
   assert.equal(isGenericRetailerName("Zoya"), false);
   assert.equal(isGenericRetailerName("Zoya", null), false);
   assert.equal(isGenericRetailerName("Merritt", "Zoya"), false);
-  assert.ok(GENERIC_NAME_WORDS.includes("lacquer") && GENERIC_NAME_WORDS.includes("mini"));
+  assert.ok(GENERIC_NAME_WORDS.includes("nail") && GENERIC_NAME_WORDS.includes("fall"));
 });
 
 test("picks the vendor code among several # segments", () => {

@@ -14,7 +14,7 @@
  * marked "same name as", and `npm run dedupe:name-duplicates` merges those afterwards.
  * Idempotent: a re-run finds nothing new. On an error it prints the --after value to resume from.
  */
-const fs = require("node:fs");
+const { openReport } = require("./backfill-report.cjs");
 
 const args = process.argv.slice(2);
 function intOption(name, fallback) {
@@ -48,6 +48,7 @@ async function main() {
   const limit = intOption("limit", 200);
   const totals = { scanned: 0, renamed: 0, renamedWithSameNameShade: 0 };
   const collected = { renames: [], skipped: [] };
+  const report = openReport({ outPath, dryRun: !write, resuming: afterShadeId > 0, totals, collected });
   console.log(write ? "Renaming code-named retailer shades." : "Dry run (pass --write to apply).");
 
   for (;;) {
@@ -76,6 +77,7 @@ async function main() {
     console.log(
       `after=${afterShadeId}: ${batch.scanned} code-named shades, ${batch.renamed} ${write ? "renamed" : "to rename"}, ${batch.skipped.length} skipped`
     );
+    report.save(batch.nextAfterShadeId);
     if (batch.nextAfterShadeId === null) break;
     afterShadeId = batch.nextAfterShadeId;
   }
@@ -90,10 +92,7 @@ async function main() {
   const repeated = [...byName.entries()].filter(([, shadeIds]) => shadeIds.length > 1);
   for (const [name, shadeIds] of repeated) console.warn(`  repeated new name ${name}: shades ${shadeIds.join(", ")}`);
   console.log(`Repeated new names: ${repeated.length}.`);
-  if (outPath) {
-    fs.writeFileSync(outPath, JSON.stringify({ dryRun: !write, ...totals, ...collected }, null, 2));
-    console.log(`Report written to ${outPath}`);
-  }
+  if (outPath) console.log(`Report written to ${outPath}`);
   console.log(
     `Done${write ? "" : " (dry run)"}: ${totals.scanned} code-named shades, ${totals.renamed} ${write ? "renamed" : "to rename"} ` +
       `(${totals.renamedWithSameNameShade} now share a name with another shade: run dedupe:name-duplicates), ${collected.skipped.length} skipped.`

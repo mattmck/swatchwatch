@@ -744,15 +744,18 @@ then job 1, then job 2.
    again with `parseRetailerTitle`; when at least one gives a name that is not a code and all parsed titles
    agree, the shade is renamed (old code name and parsed vendor code kept as aliases; nothing else changes).
    Skip reasons: `user_or_approved_shade`, `brand_store_listing`, `no_listing_title`, `title_not_parsed`,
-   `titles_disagree`, `generic_name` (the parsed name is only product-line, collection or size words, or
-   the brand: `Nail Lacquer`, `Fall 2024`, `Mini`; `isGenericRetailerName`) and `name_shared_by_code_shades`
+   `titles_disagree`, `generic_name` (the parsed name is only product-line, collection or size words, label
+   text by the create card's rule, `isLabelTextOnly`, or the brand: `Nail Lacquer`, `Fall 2024`, `Mini`,
+   `Holographic`; `isGenericRetailerName`), `changed_during_run` (renamed, merged or retitled since the
+   scan: the shades are locked, read and planned again before the write) and `name_shared_by_code_shades`
    (two or more code-named shades of the brand would take one name key, counted over every code-named
    shade of the brand and not only the batch, or the new name is already held by a shade of the brand
    with another vendor code: two codes are two polishes). The parser's sized-code rule (`#Zp1300 .5 oz.`
    is a code, not the shade) applies only to a code with a digit and never when it would leave a line,
    collection, size or no name at all as the shade; such titles are read as before #552 (`#Selfie .6 oz`
    stays a hashtag-style name). It never merges: `sameNameShadeIds` lists the shades job 2 will merge it with. Audit:
-   `shade.catalog_correct`. `npm run backfill:retailer-code-names` loops it (`--write`, `--after`, `--limit`, `--out`).
+   `shade.catalog_correct`. `npm run backfill:retailer-code-names` loops it (`--write`, `--after`, `--limit`, `--out`;
+   the report is written after every batch, and a resumed run with the same `--out` file adds to it).
 2. `POST /api/shades-admin/name-duplicates/backfill` (rules in `src/lib/name-duplicates.ts`): body
    `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true }`, response
    `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
@@ -778,7 +781,7 @@ then job 1, then job 2.
    so `401` / `S86` count, and never when it is another spelling of the shade's own name), or
    one user has a nail photo on both shades (`nail_photos_on_both`: an inventory row holds one photo, so
    the two rows cannot be combined without losing one). The candidate rows are locked (`FOR UPDATE`)
-   for the batch. Each `merges[]` row shows both shades (`source` = the copy, `target` = the survivor),
+   for the batch, and a pair's inventory rows before the photo check. Each `merges[]` row shows both shades (`source` = the copy, `target` = the survivor),
    the `hexDistance` (null when either has no detected hex) and `review` flags for a person to read
    before a real run: `names_differ` (not the same text, case and spacing aside), `short_key` (key under
    4 characters or without a letter), `non_ascii_name`, `hex_distance` (above 0.05), `color_unchecked`

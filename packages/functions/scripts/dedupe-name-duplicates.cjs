@@ -17,7 +17,7 @@
  * polish they do not.
  * Idempotent: a re-run finds nothing new. On an error it prints the --after value to resume from.
  */
-const fs = require("node:fs");
+const { openReport } = require("./backfill-report.cjs");
 
 const args = process.argv.slice(2);
 function intOption(name, fallback) {
@@ -61,6 +61,7 @@ async function main() {
     evalSamplesMoved: 0,
   };
   const collected = { merges: [], keptShades: [], skippedGroups: [] };
+  const report = openReport({ outPath, dryRun: !write, resuming: afterBrandId > 0, totals, collected });
   console.log(write ? "Merging same-name duplicate shades." : "Dry run (pass --write to apply).");
 
   for (;;) {
@@ -97,6 +98,7 @@ async function main() {
     console.log(
       `after=${afterBrandId}: ${batch.scannedBrands} brands, ${batch.duplicateGroups} duplicate groups, ${batch.merged} ${write ? "merged" : "to merge"}, ${batch.keptShades.length} kept, ${batch.skippedGroups.length} groups skipped`
     );
+    report.save(batch.nextAfterBrandId);
     if (batch.nextAfterBrandId === null) break;
     afterBrandId = batch.nextAfterBrandId;
   }
@@ -107,10 +109,7 @@ async function main() {
     `Merges to look at: ${Object.entries(flagged).map(([flag, count]) => `${flag} ${count}`).join(", ") || "none flagged"} ` +
       `(${collected.merges.filter((merge) => merge.review.length === 0).length} of ${collected.merges.length} with no flag).`
   );
-  if (outPath) {
-    fs.writeFileSync(outPath, JSON.stringify({ dryRun: !write, ...totals, ...collected }, null, 2));
-    console.log(`Report written to ${outPath}`);
-  }
+  if (outPath) console.log(`Report written to ${outPath}`);
   console.log(
     `Done${write ? "" : " (dry run)"}: ${totals.scannedBrands} brands, ${totals.duplicateGroups} duplicate groups, ` +
       `${totals.merged} ${write ? "merged" : "to merge"} (${totals.mergedIntoBrandStoreShades} into brand-store shades), ` +

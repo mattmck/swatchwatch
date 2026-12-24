@@ -144,7 +144,7 @@ test("another spelling of the name is not matched across differing vendor codes 
 });
 
 test("another spelling of the raw title is not matched across differing vendor codes (#552)", async () => {
-  const rows = (list) => fakeClient([(text) => (/status <> 'user_submitted'\n/.test(text) || /AND status <> 'user_submitted'/.test(text) ? list : null)]);
+  const rows = (list) => fakeClient([(text) => (/AND status <> 'user_submitted'/.test(text) ? list : null)]);
   const stored = { shadeId: 5, name: "OPI Nail Lacquer \u2014 Big Apple Red \u2014 #ISLN25", aliases: ["NLN25"] };
   const args = {
     brandId: 1,
@@ -161,6 +161,12 @@ test("another spelling of the raw title is not matched across differing vendor c
   assert.equal(await findShadeByRawTitle(rows([{ ...stored, name: args.rawTitle.toUpperCase() }]), args), 5);
   assert.equal(await findShadeByRawTitle(rows([{ ...stored, aliases: [] }]), args), 5);
   assert.equal(await findShadeByRawTitle(rows([stored]), { ...args, vendorCode: null }), 5);
+  // A raw match under another spelling says so, so the same-source collision check runs for it too.
+  const codeless = { ...stored, aliases: [] };
+  assert.deepEqual(await findShadeForIngestedName(rows([codeless]), args), { shadeId: 5, matchedRaw: true, spellingDiffers: true });
+  assert.deepEqual(await findShadeForIngestedName(rows([{ ...codeless, name: args.rawTitle.toUpperCase() }]), args), {
+    shadeId: 5, matchedRaw: true, spellingDiffers: false,
+  });
   // The next row that is this product is taken.
   assert.equal(await findShadeByRawTitle(rows([stored, { ...stored, shadeId: 6, aliases: ["ISLN25"] }]), args), 6);
 });

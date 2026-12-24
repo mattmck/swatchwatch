@@ -83,7 +83,9 @@ export type CodeNameSkipReason =
   | "title_not_parsed"
   | "titles_disagree"
   | "generic_name"
-  | "name_shared_by_code_shades";
+  | "name_shared_by_code_shades"
+  /** Renamed, merged or listed otherwise between the scan and the write; a re-run decides. */
+  | "changed_during_run";
 
 export type CodeNameRepairPlan =
   | {
@@ -345,7 +347,33 @@ export async function runCodeNameRepairBatch(
 
   const apply = async (client: QueryClient) => {
     const changed: number[] = [];
+    // Lock the shades, then read and plan them again: a listing or rename that landed since the
+    // scan counts, and none can land before the commit (a new listing's foreign key waits too).
+    const renameIds = renames.map(({ row }) => row.shadeId);
+    await client.query(`SELECT shade_id FROM shade WHERE shade_id = ANY($1::bigint[]) ORDER BY shade_id FOR UPDATE`, [
+      renameIds,
+    ]);
+    const current = await client.query<CandidateRow>(
+      `${CANDIDATE_SELECT_SQL}
+     WHERE s.shade_id = ANY($1::bigint[])
+       AND s.brand_id = ANY($2::bigint[])
+       AND ${CODE_NAMED_SQL}`,
+      [renameIds, [...new Set(renames.map(({ row }) => row.brandId))], CODE_NAME_SQL_PATTERN]
+    );
+    const currentRows = new Map(current.rows.map(toCodeNamedRow).map((row) => [row.shadeId, row]));
     for (const { row, plan } of renames) {
+      const now = currentRows.get(row.shadeId);
+      const nowPlan = now ? planCodeNameRepair(now) : null;
+      if (!now || nowPlan?.action !== "rename" || now.brandId !== row.brandId || now.name !== row.name || nowPlan.toName !== plan.toName) {
+        report.skipped.push({
+          shadeId: row.shadeId,
+          brand: row.brand,
+          name: row.name,
+          reason: nowPlan?.action === "skip" ? nowPlan.reason : "changed_during_run",
+          titles: nowPlan?.action === "skip" ? nowPlan.titles : listingTitles(row),
+        });
+        continue;
+      }
       const sameName = await client.query<{ shadeId: string; aliases: string[] | null }>(
         `SELECT shade_id::text AS "shadeId",
                 ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id) AS aliases
@@ -367,7 +395,7 @@ export async function runCodeNameRepairBatch(
         [recordVendorCodeKey(row.name), recordVendorCodeKey(plan.vendorCode)].filter((code): code is string => code !== null)
       );
       const newKey = shadeNameKey(plan.toName);
-      if (sameName.rows.some((same) => vendorCodesDiffer(ownCodes, vendorCodeKeys(same.aliases ?? [], newKey)))) {
+      if (sameName.rows.some((same) => vendorCodesDiffer(ownCodes, vendorCodeKeys(same.aliases ?? [], newKey, ownCodes)))) {
         report.skipped.push({
           shadeId: row.shadeId,
           brand: row.brand,

@@ -163,7 +163,7 @@ export function planBrandStoreCorrection(
   const nameKey = shadeNameKey(record.name);
   const recordSpelling = record.name.toLowerCase();
   const otherProduct = (candidate: CorrectionCandidate): boolean =>
-    vendorCodesDiffer(recordCodes, vendorCodeKeys(candidate.aliases ?? [], nameKey));
+    vendorCodesDiffer(recordCodes, vendorCodeKeys(candidate.aliases ?? [], nameKey, recordCodes));
 
   const exact = others.filter(
     (candidate) =>
