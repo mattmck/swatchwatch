@@ -4,11 +4,15 @@
  *
  * - `lib/capture-rate-limit`: the setting, under / at / over the limit, the window rolling over,
  *   per-user counting, the admin exemption and the 429 response.
- * - `POST /api/capture/{captureId}/frame`: the handler refuses before any image work or insert,
- *   reports `capture.rate_limited` with the user id only, and lets an admin through.
+ * - `POST /api/capture/{captureId}/frame`: the handler takes a slot before any image work,
+ *   refuses with 429, reports `capture.rate_limited` with the user id only, lets an admin
+ *   through, and keeps counting when the frame row is never written or is deleted later.
  *
- * Runs without a database: SQL goes through an in-memory fake that answers the limit query the
- * way Postgres would (the caller's frames newer than $2, newest first, OFFSET $3 LIMIT 1).
+ * Runs without a database: the ledger (`capture_frame_attempt`) is an in-memory list and the
+ * fake answers the reserving statement the way Postgres does (drop the caller's rows that left
+ * the window, look at their newest `limit` rows, insert when there are fewer). That requests
+ * arriving together cannot pass the limit rests on the advisory lock, which a fake cannot show:
+ * here it is only checked that the lock is taken first, in the same transaction, for the caller.
  */
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -31,35 +35,40 @@ const CAPTURE_IDS = {
   [OTHER]: "22222222-2222-4222-8222-222222222222",
   [ADMIN]: "33333333-3333-4333-8333-333333333333",
 };
+const OTHERS_IMAGE_ID = 555;
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-/** capture_frame rows as the limit query sees them: who sent the frame and when (epoch ms). */
-let frames;
+/** capture_frame_attempt rows: who took a slot and when (epoch ms). */
+let ledger;
+/** capture_frame rows the handler wrote (owner user id). */
+let frameRows;
+/** One entry per transaction: the statements it ran, in order. */
+let transactions;
 let sqlCalls;
 let events;
 let imageWork;
+let failFrameInsert;
 
-function isLimitQuery(sql) {
-  return /FROM capture_session cs\s+JOIN capture_frame cf/i.test(String(sql)) && /OFFSET \$3/i.test(String(sql));
-}
+const limiter = require("../dist/lib/capture-rate-limit");
 
-/** What Postgres answers for CAPTURE_FRAME_LIMIT_SQL over `frames`. */
-function answerLimitQuery(sql, params) {
-  const norm = String(sql).replace(/\s+/g, " ");
-  // Scoped to the caller through the session's owner, never by anything the client sends.
-  assert.match(norm, /WHERE cs\.user_id = \$1/);
-  assert.match(norm, /cf\.created_at > \$2::timestamptz/);
-  assert.match(norm, /ORDER BY cf\.created_at DESC OFFSET \$3 LIMIT 1/);
-  const [userId, since, offset] = params;
+/** What Postgres does for RESERVE_CAPTURE_FRAME_SQL over `ledger`. */
+function answerReservation(params) {
+  const [userId, since, nowIso, limit] = params;
   assert.equal(typeof userId, "number");
-  assert.ok(Number.isInteger(offset) && offset >= 0, "OFFSET is limit - 1");
+  assert.ok(Number.isInteger(limit) && limit >= 1, "limit is a whole number");
   const sinceMs = Date.parse(since);
-  assert.ok(Number.isFinite(sinceMs), "window start is an ISO timestamp");
-  const mine = frames
-    .filter((f) => f.userId === userId && f.at > sinceMs)
-    .map((f) => f.at)
-    .sort((a, b) => b - a);
-  return mine.length > offset ? { rows: [{ createdAtMs: mine[offset] }], rowCount: 1 } : { rows: [], rowCount: 0 };
+  const nowMs = Date.parse(nowIso);
+  assert.ok(Number.isFinite(sinceMs) && Number.isFinite(nowMs), "window start and now are ISO timestamps");
+  assert.equal(nowMs - sinceMs, HOUR_MS, "the window is one hour");
+  ledger = ledger.filter((row) => !(row.userId === userId && row.at <= sinceMs)); // pruned
+  const recent = ledger
+    .filter((row) => row.userId === userId && row.at > sinceMs)
+    .map((row) => row.at)
+    .sort((a, b) => b - a)
+    .slice(0, limit);
+  const reserved = recent.length < limit ? 1 : 0;
+  if (reserved) ledger.push({ userId, at: nowMs });
+  return { rows: [{ reserved, oldestCountedMs: recent.length ? Math.min(...recent) : null }], rowCount: 1 };
 }
 
 async function fakeQuery(sql, params = []) {
@@ -70,7 +79,6 @@ async function fakeQuery(sql, params = []) {
     const user = USERS[Number(params[0])];
     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
   }
-  if (isLimitQuery(text)) return answerLimitQuery(text, params);
   if (/FROM capture_session/i.test(norm) && /^\s*SELECT/i.test(text)) {
     const owner = Number(params[1]);
     if (params[0] !== CAPTURE_IDS[owner]) return { rows: [], rowCount: 0 };
@@ -79,13 +87,43 @@ async function fakeQuery(sql, params = []) {
       rowCount: 1,
     };
   }
+  // Image ownership check: nobody in this file owns OTHERS_IMAGE_ID.
+  if (/FROM image_asset/i.test(norm) && /^\s*SELECT/i.test(text)) return { rows: [], rowCount: 0 };
   if (/INSERT INTO image_asset/i.test(norm)) return { rows: [{ imageId: "9001" }], rowCount: 1 };
-  if (/INSERT INTO capture_frame/i.test(norm)) {
-    frames.push({ userId: Number(params[0]) - 700, at: Date.now() });
-    return { rows: [{ frameId: String(frames.length) }], rowCount: 1 };
+  if (/INSERT INTO capture_frame \(/i.test(norm)) {
+    if (failFrameInsert) throw new Error("invalid input syntax for type json");
+    frameRows.push({ userId: Number(params[0]) - 700 });
+    return { rows: [{ frameId: String(frameRows.length) }], rowCount: 1 };
   }
   return { rows: [], rowCount: 0 };
 }
+
+/** `transaction` of lib/db: the cap's own statements go to the ledger, the rest to `fakeQuery`. */
+async function fakeTransaction(callback) {
+  const tx = { statements: [], lockedUserId: null };
+  transactions.push(tx);
+  return callback({
+    query: async (sql, params = []) => {
+      const text = String(sql);
+      if (text === limiter.CAPTURE_FRAME_LOCK_SQL) {
+        tx.statements.push("lock");
+        assert.equal(params[0], limiter.CAPTURE_FRAME_LOCK_NAMESPACE);
+        tx.lockedUserId = params[1];
+        return { rows: [], rowCount: 1 };
+      }
+      if (text === limiter.RESERVE_CAPTURE_FRAME_SQL) {
+        tx.statements.push("reserve");
+        assert.equal(tx.lockedUserId, params[0], "the caller's lock is held before the ledger is read");
+        return answerReservation(params);
+      }
+      tx.statements.push("other");
+      return fakeQuery(sql, params);
+    },
+  });
+}
+
+const capTransactions = () => transactions.filter((tx) => tx.statements.includes("reserve"));
+const slotsOf = (userId) => ledger.filter((row) => row.userId === userId).length;
 
 // ---------------------------------------------------------------------------
 // Module mocking (as the other capture handler tests do)
@@ -114,7 +152,7 @@ registerMock("jose", {
 });
 const dbMock = {
   query: (sql, params) => fakeQuery(sql, params),
-  transaction: async (cb) => cb({ query: (sql, params) => fakeQuery(sql, params) }),
+  transaction: (callback) => fakeTransaction(callback),
   getPool: () => ({}),
   closePool: async () => {},
 };
@@ -130,32 +168,38 @@ registerMock("../lib/telemetry", telemetryMock);
 registerMock("./telemetry", telemetryMock);
 registerMock("../lib/ocr", { extractTextFromImage: async () => null });
 registerMock("../lib/ocr-parser", { parseLabelText: async () => null });
-registerMock("../lib/blob-storage", {
+const blobStorageMock = {
   checkStorageImageUrl: () => "not allowed",
   stripImageMetadata: async (bytes) => {
     imageWork += 1;
+    if (onImageWork) onImageWork();
     return bytes;
   },
   validateImageUpload: (contentType) => String(contentType || "").split(";")[0].trim().toLowerCase(),
-});
+};
+let onImageWork = null;
+registerMock("../lib/blob-storage", blobStorageMock);
 for (const [id, exports] of Object.entries(mockModules)) {
   require.cache[id] = { id, filename: id, loaded: true, exports };
 }
 
-const limiter = require("../dist/lib/capture-rate-limit");
 require("../dist/functions/capture");
 
 function reset() {
-  frames = [];
+  ledger = [];
+  frameRows = [];
+  transactions = [];
   sqlCalls = [];
   events = [];
   imageWork = 0;
+  failFrameInsert = false;
+  onImageWork = null;
 }
 reset();
 
-/** `count` frames by `userId`, one a minute, the newest `newestAgoMs` before `now`. */
-function seedFrames(userId, count, now, newestAgoMs = MINUTE_MS) {
-  for (let i = 0; i < count; i += 1) frames.push({ userId, at: now - newestAgoMs - i * MINUTE_MS });
+/** `count` slots taken by `userId`, one a minute, the newest `newestAgoMs` before `now`. */
+function seedSlots(userId, count, now, newestAgoMs = MINUTE_MS) {
+  for (let i = 0; i < count; i += 1) ledger.push({ userId, at: now - newestAgoMs - i * MINUTE_MS });
 }
 
 // ---------------------------------------------------------------------------
@@ -179,119 +223,151 @@ describe("CAPTURE_FRAMES_PER_HOUR", () => {
   });
 });
 
-describe("checkCaptureFrameLimit", () => {
+describe("the reserving statement", () => {
+  const sql = limiter.RESERVE_CAPTURE_FRAME_SQL.replace(/\s+/g, " ");
+
+  it("reads and writes only the caller's ledger rows", () => {
+    assert.match(sql, /DELETE FROM capture_frame_attempt WHERE user_id = \$1 AND created_at <= \$2::timestamptz/);
+    assert.match(sql, /FROM capture_frame_attempt WHERE user_id = \$1 AND created_at > \$2::timestamptz ORDER BY created_at DESC LIMIT \$4/);
+    assert.match(sql, /INSERT INTO capture_frame_attempt \(user_id, created_at\) SELECT \$1, \$3::timestamptz WHERE \(SELECT count\(\*\) FROM recent\) < \$4/);
+    assert.equal((sql.match(/user_id = \$1/g) || []).length, 2, "both reads are scoped to $1");
+  });
+
+  it("counts nothing a user can delete: no capture_frame, capture_session or image_asset", () => {
+    assert.doesNotMatch(sql.replace(/capture_frame_attempt/g, ""), /capture_frame|capture_session|image_asset/);
+  });
+
+  it("the lock is a statement of its own, keyed on the namespace and the user", () => {
+    assert.match(limiter.CAPTURE_FRAME_LOCK_SQL, /^SELECT pg_advisory_xact_lock\(\$1::int, \(\$2::bigint % 2147483647\)::int\)$/);
+    assert.equal(limiter.CAPTURE_FRAME_LOCK_NAMESPACE, 568001);
+  });
+});
+
+describe("reserveCaptureFrame", () => {
   const NOW = Date.parse("2026-12-23T12:00:00.000Z");
   const env = { CAPTURE_FRAMES_PER_HOUR: "5" };
-  const check = (caller, overrides = {}) =>
-    limiter.checkCaptureFrameLimit(caller, { query: fakeQuery, now: () => NOW, env, ...overrides });
+  const reserve = (caller, overrides = {}) =>
+    limiter.reserveCaptureFrame(caller, { transaction: fakeTransaction, now: () => NOW, env, ...overrides });
 
   beforeEach(reset);
 
-  it("under the limit: allowed, with one query scoped to the caller", async () => {
-    seedFrames(USER, 3, NOW);
-    const decision = await check({ userId: USER, role: "user" });
+  it("under the limit: allowed, and a slot is taken under the caller's lock in one transaction", async () => {
+    seedSlots(USER, 3, NOW);
+    const decision = await reserve({ userId: USER, role: "user" });
     assert.deepEqual(decision, { allowed: true, limit: 5, windowSeconds: 3600, retryAfterSeconds: 0 });
-    assert.equal(sqlCalls.length, 1);
-    assert.equal(sqlCalls[0].sql, limiter.CAPTURE_FRAME_LIMIT_SQL);
-    assert.deepEqual(sqlCalls[0].params, [USER, new Date(NOW - HOUR_MS).toISOString(), 4]);
+    assert.equal(slotsOf(USER), 4);
+    assert.ok(ledger.some((row) => row.userId === USER && row.at === NOW), "the slot is stamped with now");
+    assert.equal(transactions.length, 1);
+    assert.deepEqual(transactions[0].statements, ["lock", "reserve"]);
+    assert.equal(transactions[0].lockedUserId, USER);
   });
 
-  it("at the limit: the frame that reaches the limit is still accepted", async () => {
-    seedFrames(USER, 4, NOW);
-    assert.equal((await check({ userId: USER, role: "user" })).allowed, true, "the 5th of 5 is allowed");
+  it("at the limit: the frame that reaches the limit is still accepted, the next is not", async () => {
+    seedSlots(USER, 4, NOW);
+    assert.equal((await reserve({ userId: USER, role: "user" })).allowed, true, "the 5th of 5 is allowed");
+    assert.equal(slotsOf(USER), 5);
+    assert.equal((await reserve({ userId: USER, role: "user" })).allowed, false, "the 6th is refused");
   });
 
-  it("over the limit: refused, and Retry-After is when the oldest counted frame leaves the window", async () => {
-    // 5 frames, 1 to 5 minutes old. The 5th newest is 5 minutes old and leaves the window in 55.
-    seedFrames(USER, 5, NOW);
-    const decision = await check({ userId: USER, role: "user" });
+  it("over the limit: refused, and Retry-After is when the oldest counted slot leaves the window", async () => {
+    // 5 slots, 1 to 5 minutes old. The 5th newest is 5 minutes old and leaves the window in 55.
+    seedSlots(USER, 5, NOW);
+    const decision = await reserve({ userId: USER, role: "user" });
     assert.deepEqual(decision, { allowed: false, limit: 5, windowSeconds: 3600, retryAfterSeconds: 55 * 60 });
   });
 
-  it("well over the limit (a lowered setting, or a burst): waits for the frame that frees a slot", async () => {
-    // 8 frames 1 to 8 minutes old with a limit of 5: a slot is free once only 4 remain, which is
+  it("a refused attempt takes no slot, so retrying while limited does not extend the wait", async () => {
+    seedSlots(USER, 5, NOW);
+    for (let i = 0; i < 10; i += 1) assert.equal((await reserve({ userId: USER, role: "user" })).allowed, false);
+    assert.equal(slotsOf(USER), 5);
+    const tenMinutesOn = await reserve({ userId: USER, role: "user" }, { now: () => NOW + 10 * MINUTE_MS });
+    assert.equal(tenMinutesOn.retryAfterSeconds, 45 * 60);
+  });
+
+  it("well over the limit (the setting was lowered): waits for the slot that frees one", async () => {
+    // 8 slots 1 to 8 minutes old with a limit of 5: one is free once only 4 remain, which is
     // when the 5th newest (5 minutes old) leaves, not when the oldest does.
-    seedFrames(USER, 8, NOW);
-    const decision = await check({ userId: USER, role: "user" });
+    seedSlots(USER, 8, NOW);
+    const decision = await reserve({ userId: USER, role: "user" });
     assert.equal(decision.allowed, false);
     assert.equal(decision.retryAfterSeconds, 55 * 60);
   });
 
-  it("the window rolls over: frames older than an hour no longer count", async () => {
-    seedFrames(USER, 5, NOW);
-    assert.equal((await check({ userId: USER, role: "user" })).allowed, false);
+  it("the window rolls over: slots older than an hour no longer count and are dropped", async () => {
+    seedSlots(USER, 5, NOW);
+    assert.equal((await reserve({ userId: USER, role: "user" })).allowed, false);
 
-    // 54 minutes on, every frame is still inside the hour; the oldest has 1 minute left.
+    // 54 minutes on, every slot is still inside the hour; the oldest has 1 minute left.
     const later = NOW + 54 * MINUTE_MS;
-    const stillLimited = await check({ userId: USER, role: "user" }, { now: () => later });
+    const stillLimited = await reserve({ userId: USER, role: "user" }, { now: () => later });
     assert.equal(stillLimited.allowed, false);
     assert.equal(stillLimited.retryAfterSeconds, 60);
 
     // Just past the moment Retry-After named: one slot is free, so one frame is accepted.
     const freed = NOW + 55 * MINUTE_MS + 1000;
-    assert.equal((await check({ userId: USER, role: "user" }, { now: () => freed })).allowed, true);
-    // That frame fills the slot again; the next wait is for the frame that was 4 minutes old.
-    frames.push({ userId: USER, at: freed });
-    const again = await check({ userId: USER, role: "user" }, { now: () => freed });
+    assert.equal((await reserve({ userId: USER, role: "user" }, { now: () => freed })).allowed, true);
+    assert.equal(slotsOf(USER), 5, "the slot that left the window was dropped, the new one added");
+    // That frame fills the slot again; the next wait is for the slot that was 4 minutes old.
+    const again = await reserve({ userId: USER, role: "user" }, { now: () => freed });
     assert.equal(again.allowed, false);
     assert.equal(again.retryAfterSeconds, 59);
 
-    // More than an hour after the last frame: nothing counts.
-    assert.equal((await check({ userId: USER, role: "user" }, { now: () => freed + HOUR_MS + 1 })).allowed, true);
+    // More than an hour after the last frame: nothing counts, and the ledger holds one row.
+    assert.equal((await reserve({ userId: USER, role: "user" }, { now: () => freed + HOUR_MS + 1 })).allowed, true);
+    assert.equal(slotsOf(USER), 1);
   });
 
-  it("a frame exactly an hour old is outside the window", async () => {
-    seedFrames(USER, 5, NOW, 56 * MINUTE_MS); // 56 to 60 minutes old
-    assert.equal((await check({ userId: USER, role: "user" })).allowed, true);
+  it("a slot exactly an hour old is outside the window", async () => {
+    seedSlots(USER, 5, NOW, 56 * MINUTE_MS); // 56 to 60 minutes old
+    assert.equal((await reserve({ userId: USER, role: "user" })).allowed, true);
   });
 
-  it("counts per user id: another user's frames never limit the caller", async () => {
-    seedFrames(OTHER, 50, NOW);
-    seedFrames(USER, 2, NOW);
-    assert.equal((await check({ userId: USER, role: "user" })).allowed, true);
-    assert.equal((await check({ userId: OTHER, role: "user" })).allowed, false);
+  it("counts per user id: another user's slots never limit the caller, and are never dropped by them", async () => {
+    seedSlots(OTHER, 50, NOW, 30 * MINUTE_MS); // 30 to 79 minutes old: some outside the window
+    seedSlots(USER, 2, NOW);
+    assert.equal((await reserve({ userId: USER, role: "user" })).allowed, true);
+    assert.equal(slotsOf(OTHER), 50, "the caller's reservation prunes only the caller's rows");
+    assert.equal((await reserve({ userId: OTHER, role: "user" })).allowed, false);
   });
 
-  it("an admin is exempt, and no count is made", async () => {
-    seedFrames(ADMIN, 500, NOW, 1000);
-    const decision = await check({ userId: ADMIN, role: "admin" });
+  it("an admin is exempt: no transaction, no slot", async () => {
+    seedSlots(ADMIN, 500, NOW, 1000);
+    const decision = await reserve({ userId: ADMIN, role: "admin" });
     assert.deepEqual(decision, { allowed: true, limit: 5, windowSeconds: 3600, retryAfterSeconds: 0, exempt: "admin" });
-    assert.equal(sqlCalls.length, 0);
+    assert.equal(transactions.length, 0);
+    assert.equal(slotsOf(ADMIN), 500);
   });
 
   it("a caller with no known role is limited like any user", async () => {
-    seedFrames(USER, 5, NOW);
-    assert.equal((await check({ userId: USER })).allowed, false);
-    assert.equal((await check({ userId: USER, role: null })).allowed, false);
-    assert.equal((await check({ userId: USER, role: "Admin " })).allowed, false, "only the exact role is exempt");
+    seedSlots(USER, 5, NOW);
+    assert.equal((await reserve({ userId: USER })).allowed, false);
+    assert.equal((await reserve({ userId: USER, role: null })).allowed, false);
+    assert.equal((await reserve({ userId: USER, role: "Admin " })).allowed, false, "only the exact role is exempt");
   });
 
-  it("0 turns the cap off without a query", async () => {
-    seedFrames(USER, 500, NOW, 1000);
-    const decision = await check({ userId: USER, role: "user" }, { env: { CAPTURE_FRAMES_PER_HOUR: "0" } });
+  it("0 turns the cap off: no transaction, no slot", async () => {
+    seedSlots(USER, 500, NOW, 1000);
+    const decision = await reserve({ userId: USER, role: "user" }, { env: { CAPTURE_FRAMES_PER_HOUR: "0" } });
     assert.equal(decision.allowed, true);
     assert.equal(decision.exempt, "off");
-    assert.equal(sqlCalls.length, 0);
+    assert.equal(transactions.length, 0);
   });
 
   it("uses the default of 300 when the variable is unset", async () => {
-    for (let i = 0; i < 299; i += 1) frames.push({ userId: USER, at: NOW - 1000 - i * 1000 }); // one a second
-    assert.equal((await check({ userId: USER, role: "user" }, { env: {} })).allowed, true);
-    frames.push({ userId: USER, at: NOW - 500 });
-    const decision = await check({ userId: USER, role: "user" }, { env: {} });
+    for (let i = 0; i < 299; i += 1) ledger.push({ userId: USER, at: NOW - 1000 - i * 1000 }); // one a second
+    assert.equal((await reserve({ userId: USER, role: "user" }, { env: {} })).allowed, true);
+    const decision = await reserve({ userId: USER, role: "user" }, { env: {} });
     assert.equal(decision.allowed, false);
     assert.equal(decision.limit, 300);
   });
 
-  it("a failed or unreadable count is thrown, never read as allowed", async () => {
-    await assert.rejects(
-      check({ userId: USER, role: "user" }, { query: async () => { throw new Error("connection refused"); } }),
-      /connection refused/
-    );
-    await assert.rejects(
-      check({ userId: USER, role: "user" }, { query: async () => ({ rows: [{ id: 7 }], rowCount: 1 }) }),
-      /no timestamp/
-    );
+  it("a failed or unreadable reservation is thrown, never read as allowed", async () => {
+    const failing = async () => { throw new Error("connection refused"); };
+    await assert.rejects(reserve({ userId: USER, role: "user" }, { transaction: failing }), /connection refused/);
+    for (const rows of [[], [{}], [{ reserved: 2, oldestCountedMs: NOW }], [{ reserved: 0, oldestCountedMs: null }], [{ reserved: "x" }]]) {
+      const odd = (callback) => callback({ query: async () => ({ rows, rowCount: rows.length }) });
+      await assert.rejects(reserve({ userId: USER, role: "user" }, { transaction: odd }), /unreadable answer/, JSON.stringify(rows));
+    }
   });
 });
 
@@ -335,17 +411,16 @@ function fakeRequest({ userId, captureId, body, origin }) {
   };
 }
 
-async function sendFrame({ userId = USER, captureId = CAPTURE_IDS[userId], origin } = {}) {
+async function sendFrame({ userId = USER, captureId = CAPTURE_IDS[userId], origin, body } = {}) {
   const route = registeredRoutes["capture-frame"];
   assert.ok(route, "capture-frame should be registered");
   return route.handler(
-    fakeRequest({ userId, captureId, origin, body: { frameType: "other", imageBlobUrl: PIXEL } }),
+    fakeRequest({ userId, captureId, origin, body: body ?? { frameType: "other", imageBlobUrl: PIXEL } }),
     { log: () => {}, error: () => {}, warn: () => {}, invocationId: "test" }
   );
 }
 
-const inserts = () => sqlCalls.filter((c) => /INSERT INTO capture_frame/i.test(c.sql)).length;
-const limitQueries = () => sqlCalls.filter((c) => isLimitQuery(c.sql)).length;
+const limitedEvents = () => events.filter((e) => e.name === "capture.rate_limited");
 
 describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
   beforeEach(() => {
@@ -363,9 +438,11 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
       const res = await sendFrame();
       assert.equal(res.status, 201, `frame ${n}: ${JSON.stringify(res.jsonBody)}`);
     }
-    assert.equal(inserts(), 3);
-    assert.equal(events.filter((e) => e.name === "capture.rate_limited").length, 0);
+    assert.equal(frameRows.length, 3);
+    assert.equal(slotsOf(USER), 3);
+    assert.equal(limitedEvents().length, 0);
     const workBefore = imageWork;
+    assert.ok(workBefore > 0, "accepted photos are decoded");
 
     const res = await sendFrame();
     assert.equal(res.status, 429);
@@ -375,53 +452,88 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
     const retryAfter = Number(res.headers["Retry-After"]);
     assert.ok(retryAfter > 3590 && retryAfter <= 3600, `Retry-After ${retryAfter}`);
     assert.equal(res.jsonBody.retryAfterSeconds, retryAfter);
-    assert.equal(inserts(), 3, "no frame row for a refused frame");
+    assert.equal(frameRows.length, 3, "no frame row for a refused frame");
+    assert.equal(slotsOf(USER), 3, "no slot for a refused frame");
     assert.equal(imageWork, workBefore, "the photo is not decoded or read");
   });
 
+  it("takes the slot before the image is touched", async () => {
+    let slotsWhenImageWorkStarted = null;
+    onImageWork = () => {
+      if (slotsWhenImageWorkStarted === null) slotsWhenImageWorkStarted = slotsOf(USER);
+    };
+    assert.equal((await sendFrame()).status, 201);
+    assert.equal(slotsWhenImageWorkStarted, 1);
+  });
+
   it("reports capture.rate_limited with the user id and the numbers only", async () => {
-    seedFrames(USER, 3, Date.now());
+    seedSlots(USER, 3, Date.now());
     const res = await sendFrame();
     assert.equal(res.status, 429);
-    const limited = events.filter((e) => e.name === "capture.rate_limited");
-    assert.equal(limited.length, 1);
-    assert.deepEqual(Object.keys(limited[0].properties).sort(), ["limit", "retryAfterSeconds", "userId", "windowSeconds"]);
-    assert.equal(limited[0].properties.userId, USER);
-    assert.equal(limited[0].properties.limit, 3);
-    assert.equal(limited[0].properties.windowSeconds, 3600);
+    assert.equal(limitedEvents().length, 1);
+    const { properties } = limitedEvents()[0];
+    assert.deepEqual(Object.keys(properties).sort(), ["limit", "retryAfterSeconds", "userId", "windowSeconds"]);
+    assert.equal(properties.userId, USER);
+    assert.equal(properties.limit, 3);
+    assert.equal(properties.windowSeconds, 3600);
   });
 
   it("an admin is never limited (the bottle eval sends about 500 frames an hour)", async () => {
-    seedFrames(ADMIN, 500, Date.now(), 1000);
+    seedSlots(ADMIN, 500, Date.now(), 1000);
     for (let n = 0; n < 5; n += 1) {
       const res = await sendFrame({ userId: ADMIN });
       assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
     }
-    assert.equal(inserts(), 5);
-    assert.equal(limitQueries(), 0, "no count for an admin");
-    assert.equal(events.filter((e) => e.name === "capture.rate_limited").length, 0);
+    assert.equal(frameRows.length, 5);
+    assert.equal(capTransactions().length, 0, "no reservation for an admin");
+    assert.equal(slotsOf(ADMIN), 500, "and no slot taken");
+    assert.equal(limitedEvents().length, 0);
   });
 
   it("one user's frames do not limit another", async () => {
-    seedFrames(USER, 3, Date.now());
+    seedSlots(USER, 3, Date.now());
     assert.equal((await sendFrame({ userId: USER })).status, 429);
     assert.equal((await sendFrame({ userId: OTHER })).status, 201);
   });
 
-  it("frames older than an hour no longer count", async () => {
-    seedFrames(USER, 3, Date.now(), 61 * MINUTE_MS);
+  it("slots older than an hour no longer count", async () => {
+    seedSlots(USER, 3, Date.now(), 61 * MINUTE_MS);
     assert.equal((await sendFrame()).status, 201);
   });
 
-  it("someone else's session is still 404, limited or not", async () => {
-    seedFrames(USER, 3, Date.now());
-    const res = await sendFrame({ userId: USER, captureId: CAPTURE_IDS[OTHER] });
-    assert.equal(res.status, 404);
-    assert.equal(limitQueries(), 0);
+  it("a frame that is read but never saved still counts", async () => {
+    // The insert fails after the photo was read (and a model call paid for): 500, no frame row.
+    failFrameInsert = true;
+    for (let n = 0; n < 3; n += 1) assert.equal((await sendFrame()).status, 500);
+    assert.equal(frameRows.length, 0);
+    assert.equal(slotsOf(USER), 3);
+    assert.equal((await sendFrame()).status, 429);
+  });
+
+  it("deleting frames or photos does not give the slots back", async () => {
+    for (let n = 0; n < 3; n += 1) assert.equal((await sendFrame()).status, 201);
+    frameRows = []; // what deleting the image_asset a frame references does, by cascade
+    assert.equal((await sendFrame()).status, 429);
+  });
+
+  it("a request refused for another reason takes no slot", async () => {
+    // Someone else's session: 404.
+    assert.equal((await sendFrame({ userId: USER, captureId: CAPTURE_IDS[OTHER] })).status, 404);
+    // An image the caller does not own: 404.
+    assert.equal((await sendFrame({ body: { frameType: "label", imageId: OTHERS_IMAGE_ID } })).status, 404);
+    // A malformed body: 400.
+    assert.equal((await sendFrame({ body: { frameType: "nonsense", imageBlobUrl: PIXEL } })).status, 400);
+    assert.equal(slotsOf(USER), 0);
+    assert.equal(capTransactions().length, 0);
+  });
+
+  it("someone else's session is still 404 when the caller is limited", async () => {
+    seedSlots(USER, 3, Date.now());
+    assert.equal((await sendFrame({ userId: USER, captureId: CAPTURE_IDS[OTHER] })).status, 404);
   });
 
   it("a browser can read Retry-After through CORS", async () => {
-    seedFrames(USER, 3, Date.now());
+    seedSlots(USER, 3, Date.now());
     const res = await sendFrame({ origin: "http://localhost:3000" });
     assert.equal(res.status, 429);
     assert.ok(Number(res.headers.get("Retry-After")) > 0);
@@ -432,7 +544,8 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
 
   it("works with the variable unset (300 an hour)", async () => {
     delete process.env.CAPTURE_FRAMES_PER_HOUR;
-    seedFrames(USER, 59, Date.now());
+    seedSlots(USER, 59, Date.now());
     assert.equal((await sendFrame()).status, 201);
+    assert.equal(slotsOf(USER), 60);
   });
 });

@@ -77,18 +77,48 @@ registerMock("jose", {
   jwtVerify: async () => ({ payload: {} }),
 });
 
+/**
+ * The per-user frame cap (#568) takes a slot in `capture_frame_attempt`, under an advisory lock,
+ * in a transaction of its own before each capture frame. Every caller in this file is under the
+ * limit, and that transaction never reaches a test's `transactionMock`, so the statements a test
+ * records are the handler's own.
+ */
+function frameCapAnswer(sql, params) {
+  const text = String(sql);
+  if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
+  if (/pg_advisory_xact_lock/i.test(text) && Array.isArray(params) && params[0] === 568001) return { rows: [], rowCount: 1 };
+  return null;
+}
+const FRAME_CAP_PROBE = Symbol("frame-cap-probe");
+async function runTransaction(cb) {
+  // Run the callback against a client that answers only the cap's statements; anything else
+  // means this is one of the handler's own transactions, which goes to the test's mock.
+  try {
+    return await cb({
+      query: async (sql, params) => {
+        const answer = frameCapAnswer(sql, params);
+        if (!answer) throw FRAME_CAP_PROBE;
+        return answer;
+      },
+    });
+  } catch (error) {
+    if (error !== FRAME_CAP_PROBE) throw error;
+    return transactionMock(cb);
+  }
+}
+
 // db mock needs to proxy to mutable queryMock/transactionMock
 const dbMockPath = path.resolve(__dirname, "../dist/lib/db.js");
 registerMock(dbMockPath, {
   query: (...args) => queryMock(...args),
-  transaction: (...args) => transactionMock(...args),
+  transaction: (cb) => runTransaction(cb),
   getPool: () => ({}),
   closePool: async () => {},
 });
 // Also register by relative path patterns the handlers use
 registerMock("../lib/db", {
   get query() { return (...args) => queryMock(...args); },
-  get transaction() { return (...args) => transactionMock(...args); },
+  get transaction() { return (cb) => runTransaction(cb); },
   get getPool() { return () => ({}); },
   get closePool() { return async () => {}; },
 });

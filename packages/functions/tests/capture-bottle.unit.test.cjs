@@ -117,7 +117,20 @@ function snapshot() {
   });
 }
 
+/**
+ * The per-user frame cap (#568) takes a slot in `capture_frame_attempt`, under an advisory lock,
+ * before each capture frame. Every caller in this file is under the limit.
+ */
+function frameCapAnswer(sql, params) {
+  const text = String(sql);
+  if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
+  if (/pg_advisory_xact_lock/i.test(text) && Array.isArray(params) && params[0] === 568001) return { rows: [], rowCount: 1 };
+  return null;
+}
+
 async function fakeQuery(via, sql, params = []) {
+  const frameCap = frameCapAnswer(sql, params);
+  if (frameCap) return frameCap;
   const text = String(sql);
   sqlCalls.push({ via, sql: text, params });
   const kind = statementKind(text);

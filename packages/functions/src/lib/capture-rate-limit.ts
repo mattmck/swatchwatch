@@ -1,5 +1,5 @@
 import type { HttpResponseInit } from "@azure/functions";
-import type { query as dbQuery } from "./db";
+import type { transaction as dbTransaction } from "./db";
 
 /**
  * Per-user cap on Rapid Add capture frames (#568).
@@ -10,16 +10,18 @@ import type { query as dbQuery } from "./db";
  *
  * - **Per user id, never per IP.** Collectors share home and mobile networks, and a signed-in
  *   account is what spends money.
- * - **Counted in Postgres, not in memory.** The Function App runs on a Consumption plan with
- *   several instances, so an in-process counter (`lib/rate-limit.ts`) would allow the limit once
- *   per instance. The count is the caller's own `capture_frame` rows of the last hour, found
- *   through `idx_capture_session_user_status` (leading `user_id`) and
- *   `idx_capture_frame_session_type` (leading `capture_session_id`). Frame rows are never deleted
- *   when a session ends (only their blobs are released), so finishing a scan does not reset it.
- * - **Admins are exempt**, so the bottle eval (`src/eval/bottle/`, an admin token, about 500
- *   frames an hour) keeps running.
- * - **A cost cap, not an exact quota.** A frame is counted once its row is committed, after the
- *   vision call, so requests in flight at the same moment can pass the limit by their own number.
+ * - **Reserved before the paid call, in Postgres.** Each accepted attempt takes a row in
+ *   `capture_frame_attempt` under a per-user advisory lock, so the cap is exact however many
+ *   requests arrive together and across Function App instances (an in-process counter,
+ *   `lib/rate-limit.ts`, would allow the limit once per instance).
+ * - **Not counted from `capture_frame`.** Those rows are written after the model call (requests
+ *   sent together would all pass, and a frame whose insert fails would never count), and they
+ *   cascade away when the `image_asset` they reference is deleted, which would reset the count.
+ *   Nothing a user can do removes a ledger row.
+ * - **An attempt counts whether or not the frame is saved** (a rejected image, a failed model
+ *   call). A refused attempt takes no row, so retrying while limited does not extend the wait.
+ * - **Admins are exempt** and take no row, so the bottle eval (`src/eval/bottle/`, an admin
+ *   token, about 500 frames an hour) keeps running.
  *
  * Only frames are capped. `capture/start`, `check`, `finalize`, `status` and `answer` make no paid
  * call (database work only), so a cap there would not protect the spend this exists for.
@@ -30,6 +32,8 @@ export const MAX_CAPTURE_FRAMES_PER_HOUR = 100_000;
 export const CAPTURE_FRAME_LIMIT_WINDOW_SECONDS = 3600;
 /** `code` of the 429 body, for clients that want to tell it from other failures. */
 export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
+/** First key of the two-int `pg_advisory_xact_lock` that serializes one user's reservations. */
+export const CAPTURE_FRAME_LOCK_NAMESPACE = 568_001;
 
 /**
  * `CAPTURE_FRAMES_PER_HOUR`: a whole number from 0 to 100000. `0` turns the cap off. Unset, empty
@@ -45,18 +49,40 @@ export function captureFramesPerHour(env: NodeJS.ProcessEnv = process.env): numb
 }
 
 /**
- * $1 user_id, $2 window start, $3 limit - 1 → the caller's `limit`-th newest frame inside the
- * window, or no row when they have sent fewer than `limit`. That frame is the one whose leaving
- * the window frees the next slot, so its age gives `Retry-After`.
+ * $1 namespace, $2 user_id. Held to the end of the transaction, so two reservations of one user
+ * never read the ledger at the same time. It must be its own statement, before the reservation:
+ * under READ COMMITTED a statement's snapshot is taken when it starts, so a lock taken inside the
+ * reserving statement would not show it the rows committed while it waited.
  */
-export const CAPTURE_FRAME_LIMIT_SQL = `SELECT (EXTRACT(EPOCH FROM cf.created_at) * 1000)::float8 AS "createdAtMs"
-FROM capture_session cs
-JOIN capture_frame cf ON cf.capture_session_id = cs.capture_session_id
-WHERE cs.user_id = $1
-  AND cf.created_at > $2::timestamptz
-ORDER BY cf.created_at DESC
-OFFSET $3
-LIMIT 1`;
+export const CAPTURE_FRAME_LOCK_SQL = `SELECT pg_advisory_xact_lock($1::int, ($2::bigint % 2147483647)::int)`;
+
+/**
+ * $1 user_id, $2 window start, $3 now, $4 limit. In one statement: drop the caller's rows that
+ * have left the window, look at their newest `limit` rows inside it, and take a row when there
+ * are fewer than `limit`. `oldestCountedMs` is the oldest of those rows: when the caller is at the
+ * limit it is the row whose leaving the window frees the next slot, which gives `Retry-After`.
+ */
+export const RESERVE_CAPTURE_FRAME_SQL = `WITH pruned AS (
+  DELETE FROM capture_frame_attempt
+  WHERE user_id = $1
+    AND created_at <= $2::timestamptz
+),
+recent AS (
+  SELECT created_at
+  FROM capture_frame_attempt
+  WHERE user_id = $1
+    AND created_at > $2::timestamptz
+  ORDER BY created_at DESC
+  LIMIT $4
+),
+reserved AS (
+  INSERT INTO capture_frame_attempt (user_id, created_at)
+  SELECT $1, $3::timestamptz
+  WHERE (SELECT count(*) FROM recent) < $4
+  RETURNING capture_frame_attempt_id
+)
+SELECT (SELECT count(*) FROM reserved)::int AS "reserved",
+       (SELECT (EXTRACT(EPOCH FROM min(created_at)) * 1000)::float8 FROM recent) AS "oldestCountedMs"`;
 
 export interface CaptureFrameLimitDecision {
   allowed: boolean;
@@ -65,23 +91,24 @@ export interface CaptureFrameLimitDecision {
   windowSeconds: number;
   /** Whole seconds until the next frame is accepted (0 when allowed). */
   retryAfterSeconds: number;
-  /** Why no count was made: an admin caller, or the cap turned off. */
+  /** Why nothing was reserved: an admin caller, or the cap turned off. */
   exempt?: "admin" | "off";
 }
 
 export interface CaptureFrameLimitDeps {
-  query: typeof dbQuery;
+  transaction: typeof dbTransaction;
   /** Clock override (epoch ms) for tests. */
   now?: () => number;
   env?: NodeJS.ProcessEnv;
 }
 
 /**
- * May this user send one more frame now? One indexed query; none for an admin or when the cap is
- * off. A query failure is thrown (the frame handler answers 500; the frame could not have been
- * saved without the database anyway).
+ * Take one of the caller's frame slots for this hour, or say how long to wait. Call it before any
+ * image work or model call. No database work for an admin or when the cap is off. A failure, or
+ * an answer that cannot be read, is thrown and never taken as "allowed" (the frame handler
+ * answers 500; the frame could not have been saved without the database anyway).
  */
-export async function checkCaptureFrameLimit(
+export async function reserveCaptureFrame(
   caller: { userId: number; role?: string | null },
   deps: CaptureFrameLimitDeps
 ): Promise<CaptureFrameLimitDecision> {
@@ -93,23 +120,26 @@ export async function checkCaptureFrameLimit(
 
   const now = (deps.now ?? Date.now)();
   const windowMs = windowSeconds * 1000;
-  const result = await deps.query<{ createdAtMs: number | string }>(CAPTURE_FRAME_LIMIT_SQL, [
-    caller.userId,
-    new Date(now - windowMs).toISOString(),
-    limit - 1,
-  ]);
+  const row = await deps.transaction(async (client) => {
+    await client.query(CAPTURE_FRAME_LOCK_SQL, [CAPTURE_FRAME_LOCK_NAMESPACE, caller.userId]);
+    const result = await client.query<{ reserved: number | string; oldestCountedMs: number | string | null }>(
+      RESERVE_CAPTURE_FRAME_SQL,
+      [caller.userId, new Date(now - windowMs).toISOString(), new Date(now).toISOString(), limit]
+    );
+    return result.rows[0];
+  });
 
-  if (result.rows.length === 0) return open;
-  const createdAtMs = Number(result.rows[0].createdAtMs);
-  // Never read an answer we cannot understand as "allowed".
-  if (!Number.isFinite(createdAtMs)) throw new Error("capture frame limit query returned no timestamp");
-  const freesAtMs = createdAtMs + windowMs;
-  if (freesAtMs <= now) return open;
+  const reserved = Number(row?.reserved);
+  if (reserved === 1) return open;
+  const oldestCountedMs = row?.oldestCountedMs === null || row?.oldestCountedMs === undefined ? NaN : Number(row.oldestCountedMs);
+  if (reserved !== 0 || !Number.isFinite(oldestCountedMs)) {
+    throw new Error("capture frame reservation returned an unreadable answer");
+  }
   return {
     allowed: false,
     limit,
     windowSeconds,
-    retryAfterSeconds: Math.min(windowSeconds, Math.max(1, Math.ceil((freesAtMs - now) / 1000))),
+    retryAfterSeconds: Math.min(windowSeconds, Math.max(1, Math.ceil((oldestCountedMs + windowMs - now) / 1000))),
   };
 }
 
@@ -119,7 +149,7 @@ function waitInWords(retryAfterSeconds: number): string {
   return minutes <= 1 ? "a minute" : `${minutes} minutes`;
 }
 
-/** The sentence a limited user is shown as it is (web Rapid Add, the Expo app). */
+/** The sentence a limited user reads: web Rapid Add shows it as it is, the Expo app inside its upload-failed line. */
 export function captureFrameLimitMessage(limit: number, retryAfterSeconds: number): string {
   return `That's ${limit} photos in the last hour, the most Rapid Add can read. Try again in about ${waitInWords(retryAfterSeconds)}.`;
 }

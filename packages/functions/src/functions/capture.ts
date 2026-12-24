@@ -37,7 +37,7 @@ import {
   validateImageUpload,
 } from "../lib/blob-storage";
 import { isValidUuid } from "../lib/capture-session";
-import { captureFrameLimitResponse, checkCaptureFrameLimit } from "../lib/capture-rate-limit";
+import { captureFrameLimitResponse, reserveCaptureFrame } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import {
@@ -1737,20 +1737,6 @@ async function addCaptureFrame(
       return { status: 409, jsonBody: { error: "Cannot add frames to a cancelled session" } };
     }
 
-    // Per-user cap (#568), before any image work or paid vision call. Admins are exempt (the
-    // bottle eval). Counted from the caller's own frame rows, so it holds across instances.
-    const frameLimit = await checkCaptureFrameLimit({ userId, role: auth?.role }, { query });
-    if (!frameLimit.allowed) {
-      context.warn(`capture frame limit reached for user ${userId}: retry after ${frameLimit.retryAfterSeconds}s`);
-      trackEvent("capture.rate_limited", {
-        userId,
-        limit: frameLimit.limit,
-        windowSeconds: frameLimit.windowSeconds,
-        retryAfterSeconds: frameLimit.retryAfterSeconds,
-      });
-      return captureFrameLimitResponse(frameLimit);
-    }
-
     // A caller may only attach image assets they own; never link another user's media.
     if (body.imageId !== undefined && body.imageId !== null) {
       const requestedImageId = Number(body.imageId);
@@ -1769,6 +1755,22 @@ async function addCaptureFrame(
         return { status: 404, jsonBody: { error: "Image not found" } };
       }
       body.imageId = requestedImageId;
+    }
+
+    // Per-user cap (#568): once the request is known to be the caller's own and well formed,
+    // take one of their frame slots for this hour, before any image work or paid vision call, so
+    // the attempt counts whatever happens to the frame after this. Admins are exempt (the bottle
+    // eval).
+    const frameLimit = await reserveCaptureFrame({ userId, role: auth?.role }, { transaction });
+    if (!frameLimit.allowed) {
+      context.warn(`capture frame limit reached for user ${userId}: retry after ${frameLimit.retryAfterSeconds}s`);
+      trackEvent("capture.rate_limited", {
+        userId,
+        limit: frameLimit.limit,
+        windowSeconds: frameLimit.windowSeconds,
+        retryAfterSeconds: frameLimit.retryAfterSeconds,
+      });
+      return captureFrameLimitResponse(frameLimit);
     }
 
     // A barcode the client already decoded on-device (BarcodeDetector / zxing) is trusted
