@@ -14,6 +14,8 @@ import {
   maniLoggedEvent,
   collectionOfflineShownEvent,
   trackCollectionOfflineShown,
+  feedbackOpenedEvent,
+  trackFeedbackOpened,
   trackLooksWearClicked,
   onboardingStepClickedEvent,
   trackOnboardingStepClicked,
@@ -361,5 +363,27 @@ describe("collection.offline_shown", () => {
     const seen: Array<[string, MetricProperties]> = [];
     trackCollectionOfflineShown({ surface: "detail", age: "lt_7d" }, (name, properties) => seen.push([name, properties]));
     assert.deepEqual(seen, [["collection.offline_shown", { surface: "detail", age: "lt_7d" }]]);
+  });
+});
+
+describe("feedback.opened", () => {
+  it("carries the page path only", () => {
+    assert.equal(METRIC_EVENTS.feedbackOpened, "feedback.opened");
+    assert.deepEqual(feedbackOpenedEvent({ page: "/polishes/" }), {
+      name: "feedback.opened",
+      properties: { page: "/polishes/" },
+    });
+  });
+
+  it("drops a query string or hash", () => {
+    assert.deepEqual(feedbackOpenedEvent({ page: "/polishes/detail/?id=42#photo" }).properties, {
+      page: "/polishes/detail/",
+    });
+  });
+
+  it("tracks through the injected tracker", () => {
+    const seen: Array<[string, MetricProperties]> = [];
+    trackFeedbackOpened({ page: "/dashboard/" }, (name, properties) => seen.push([name, properties]));
+    assert.deepEqual(seen, [["feedback.opened", { page: "/dashboard/" }]]);
   });
 });

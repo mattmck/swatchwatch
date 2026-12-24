@@ -21,6 +21,7 @@ import type {
 import type { Look, Vibe } from "./looks";
 import type { GettingStartedStepId } from "./onboarding";
 import type { SavedCopyAge } from "./offline";
+import { pagePathOnly } from "./feedback";
 import { trackEvent } from "./telemetry";
 
 export const METRIC_EVENTS = {
@@ -35,6 +36,7 @@ export const METRIC_EVENTS = {
   matchImageProcessed: "match.image_processed",
   matchResultAction: "match.result_action",
   collectionOfflineShown: "collection.offline_shown",
+  feedbackOpened: "feedback.opened",
 } as const;
 
 export type MetricEventName = (typeof METRIC_EVENTS)[keyof typeof METRIC_EVENTS];
@@ -397,4 +399,13 @@ export function trackCollectionOfflineShown(
   tracker: MetricTracker = defaultTracker
 ): void {
   emit(collectionOfflineShownEvent(input), tracker);
+}
+
+/** "Send feedback" was opened from the account menu (#592): the page path only, never its query string. */
+export function feedbackOpenedEvent(input: { page: string }): MetricEvent {
+  return { name: METRIC_EVENTS.feedbackOpened, properties: { page: pagePathOnly(input.page) } };
+}
+
+export function trackFeedbackOpened(input: { page: string }, tracker: MetricTracker = defaultTracker): void {
+  emit(feedbackOpenedEvent(input), tracker);
 }

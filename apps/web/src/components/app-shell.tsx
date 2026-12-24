@@ -7,8 +7,9 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SwatchWatchWordmark } from "@/components/brand/swatchwatch-brand";
 import { ThemeToggle } from "@/components/marketing-theme-toggle";
+import { AccountMenu } from "@/components/account-menu";
 import { UserCard } from "@/components/user-card";
-import { useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
+import { useAuth, useDevAuth, useUnconfiguredAuth, type AuthUser } from "@/hooks/use-auth";
 import { activeNavHref, appNavItems, splitPhoneNav, type AppNavId, type AppNavItem } from "@/lib/app-nav";
 import { buildMsalConfig } from "@/lib/msal-config";
 import type { LucideIcon } from "lucide-react";
@@ -41,26 +42,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function DevAppShell({ children }: { children: React.ReactNode }) {
-  const { isAdmin } = useDevAuth();
-  return <AppShellLayout isAdmin={isAdmin}>{children}</AppShellLayout>;
+  // No `onSignOut`: there is no session to end in dev bypass.
+  const { isAdmin, user } = useDevAuth();
+  return <AppShellLayout isAdmin={isAdmin} user={user}>{children}</AppShellLayout>;
 }
 
 function B2CAppShell({ children }: { children: React.ReactNode }) {
-  const { isAdmin } = useAuth();
-  return <AppShellLayout isAdmin={isAdmin}>{children}</AppShellLayout>;
+  const { isAdmin, user, logout } = useAuth();
+  return (
+    <AppShellLayout isAdmin={isAdmin} user={user} onSignOut={logout}>
+      {children}
+    </AppShellLayout>
+  );
 }
 
 function UnconfiguredAppShell({ children }: { children: React.ReactNode }) {
-  const { isAdmin } = useUnconfiguredAuth();
-  return <AppShellLayout isAdmin={isAdmin}>{children}</AppShellLayout>;
+  const { isAdmin, user } = useUnconfiguredAuth();
+  return <AppShellLayout isAdmin={isAdmin} user={user}>{children}</AppShellLayout>;
 }
 
 function AppShellLayout({
   children,
   isAdmin,
+  user,
+  onSignOut,
 }: {
   children: React.ReactNode;
   isAdmin: boolean;
+  /** Null when nobody is signed in: no account button and no user card. */
+  user: AuthUser | null;
+  /** The one sign-out, shared by the account menu and the sidebar's user card. */
+  onSignOut?: () => void;
 }) {
   const pathname = usePathname();
   const navItems = appNavItems(isAdmin);
@@ -113,17 +125,20 @@ function AppShellLayout({
           ))}
         </nav>
 
-        <div className="mt-auto border-t border-border/70 p-3">
-          <UserCard />
-        </div>
+        {user && (
+          <div className="mt-auto border-t border-border/70 p-3">
+            <UserCard name={user.name} email={user.email} onSignOut={onSignOut} />
+          </div>
+        )}
       </aside>
 
       {/* Mobile header + page content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-4 border-b border-border bg-background px-4 md:px-6">
+        <header className="flex h-14 items-center gap-2 border-b border-border bg-background px-4 md:px-6">
           <div className="flex shrink-0 items-center gap-2 md:hidden">
+            {/* Logo only below 640 px (the name stays for screen readers), so every icon fits at 375 px. */}
             <Link href="/dashboard">
-              <SwatchWatchWordmark iconSize={22} textClassName="text-sm" />
+              <SwatchWatchWordmark iconSize={22} textClassName="text-sm max-sm:sr-only" />
             </Link>
           </div>
           <nav className="flex min-w-0 flex-1 items-center gap-1 md:hidden" aria-label="Mobile navigation">
@@ -140,6 +155,7 @@ function AppShellLayout({
           <ThemeToggle
             className="shrink-0 border-brand-purple/25 text-brand-purple-deep dark:text-brand-lilac md:hidden"
           />
+          {user && <AccountMenu name={user.name} onSignOut={onSignOut} className="ml-auto" />}
         </header>
 
         <main id="main-content" tabIndex={-1} className="flex-1 p-4 md:p-6">
