@@ -4,7 +4,7 @@ import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CaptureCheckCandidate, CaptureCheckResponse, PolishDupesResponse } from "swatchwatch-shared";
 import { Button } from "../components/ui/button";
-import { VerdictCard, type VerdictCardProps } from "../components/rapid-add/verdict-card";
+import { VerdictCard, opensLinkElsewhere, type VerdictCardProps } from "../components/rapid-add/verdict-card";
 import type { CaptureVerdict, CheckedVerdict } from "./capture-verdict";
 import type { RapidAddBusy } from "./rapid-add-flow";
 
@@ -208,5 +208,19 @@ describe("VerdictCard buttons", () => {
       { label: "Wishlist instead", variant: "outline" },
       { label: "View polish", variant: "outline" },
     ]);
+  });
+});
+
+describe("near-dupe links", () => {
+  const plain = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+
+  it("treats a plain click as leaving the card", () => {
+    assert.equal(opensLinkElsewhere(plain), false);
+  });
+
+  it("keeps the card for a click that opens the dupe in a new tab or window", () => {
+    for (const key of ["metaKey", "ctrlKey", "shiftKey", "altKey"] as const) {
+      assert.equal(opensLinkElsewhere({ ...plain, [key]: true }), true, key);
+    }
   });
 });

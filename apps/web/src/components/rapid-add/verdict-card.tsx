@@ -88,6 +88,19 @@ const TONE_CLASSES: Record<VerdictLayout["tone"], string> = {
 };
 
 /** Owned near-dupes of the scanned shade as swatch pairs with grade and finish compatibility. */
+/**
+ * A click with a modifier key opens the link in a new tab or window (or saves it): this tab
+ * keeps the card, so the user has not left it.
+ */
+export function opensLinkElsewhere(event: {
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}
+
 function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: (verdict: NearDupeVerdict) => void }) {
   const { finishTypes } = useReferenceData();
   const shown = verdict.dupes.dupes.slice(0, NEAR_DUPE_CARD_MAX);
@@ -105,7 +118,10 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
             <li key={dupe.shadeId}>
               <Link
                 href={dupeHref(dupe, "/rapid-add")}
-                onClick={() => onLink?.(verdict)}
+                onClick={(event) => {
+                  // Only a link followed in this tab leaves the card (and cancels the add).
+                  if (!opensLinkElsewhere(event)) onLink?.(verdict);
+                }}
                 className="flex items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
