@@ -286,6 +286,8 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | D12 brand fallback | Merged to `dev` (#583) in part: "Cracked" → Cracked Polish, bracketed reader notes stripped, brand text that spells a shade is listed as a question. Not covered: brand reads below the confidence gate ("kbs"), misreads ("HipShimmer"), two-word reads |
 | D11 OCR name source | Merged to `dev` (#585). 55 of 83 matched outright on the live run, up from 50; the target of 62 is not met |
 | D3 reader switch | Not done; recommendation in 8.2 |
+| B4 early verdict | Merged to `dev` (#590). The sequence ends once the brand is resolved, the front is photographed or skipped, and the name matched exactly; on the live run a matched bottle takes 2.1 photos instead of 3.0, with no wrong match. Not yet tried with a real camera |
+| B7 non-beta navigation, B14 hover copy | Merged to `dev` (#588), checked on dev at 375 px. One switch, `SHOW_NON_BETA_FEATURES` in `apps/web/src/lib/app-nav.ts`, brings Looks, Photo Match, Gap Map, Mani Log and the wear statistics back. The share-link flags (owner) are unchanged |
 
 ### 8.2 Reader comparison (D2)
 
@@ -323,14 +325,16 @@ prod). The deterministic rules are worth more than a model change.
 
 After the resolver changes, same photos, current reader (`gpt-4o-mini`), live dev API:
 
-| | Before (two runs) | After D10 + D12 (#583) | After D11 (#585) |
-|---|---|---|---|
-| Matched outright | 51, 49 | 50 | 55 |
-| Asked, right shade listed | 27, 29 | 27 | 25 |
-| Asked, right shade not listed | 1, 2 | 1 | 2 |
-| Unmatched | 4, 3 | 5 | 1 |
-| Wrong match, bottle in catalog | 0, 0 | 0 | 0 |
-| Wrong match, bottle not in catalog | 1, 1 | 0 | 0 |
+| | Before (two runs) | After D10 + D12 (#583) | After D11 (#585) | After B4 (#590) |
+|---|---|---|---|---|
+| Matched outright | 51, 49 | 50 | 55 | 59 |
+| Asked, right shade listed | 27, 29 | 27 | 25 | 21 |
+| Asked, right shade not listed | 1, 2 | 1 | 2 | 2 |
+| Unmatched | 4, 3 | 5 | 1 | 1 |
+| Wrong match, bottle in catalog | 0, 0 | 0 | 0 | 0 |
+| Wrong match, bottle not in catalog | 1, 1 | 0 | 0 | 0 |
+| Photos per matched bottle (mean) | 3.0 | 3.0 | 3.0 | 2.1 |
+| Median seconds per matched bottle | | | 13.9 | 11.9 |
 
 - The OCR rule turned eight asks into matches (for example "Party Fowl", "Sip Back & Relax",
   "Sickeningly Sweet", whose sticker reads had been partial) and made no wrong match.
