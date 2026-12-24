@@ -1,7 +1,7 @@
 /**
- * The three ways to add a polish, in the order every "+ Add Polish" action offers them: scanning
- * first (the main way in), then a spreadsheet import, then the manual form. Pure, so it is
- * unit-tested in Node; `components/add-polish-menu.tsx` adds the icons and renders the menu.
+ * The three ways to add a polish, in the order the "+ Add Polish" menu offers them: scanning first
+ * (the main way in), then a spreadsheet import, then the manual form. Pure, so it is unit-tested
+ * in Node; `components/add-polish-menu.tsx` adds the icons and renders the menu.
  */
 import { RAPID_ADD_HREF } from "./app-nav";
 
