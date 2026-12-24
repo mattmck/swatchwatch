@@ -86,7 +86,7 @@ export async function backfillRetailerCodeNames(
  * Admin-only. Dry run unless the body says `"dryRun": false` (a dry run executes the same
  * statements and rolls them back, so its report is exact). Keyset-paginated: `limit` brands with
  * a duplicate group (default 10, max 100) after `afterBrandId`; repeat with `nextAfterBrandId`
- * until it is null (`scripts/dedupe-name-duplicates.cjs` loops). Nothing is deleted. Rules in
+ * until it is null (`scripts/dedupe-name-duplicates.cjs` loops). No shade is deleted. Rules in
  * `lib/name-duplicates.ts`.
  */
 export async function backfillNameDuplicates(

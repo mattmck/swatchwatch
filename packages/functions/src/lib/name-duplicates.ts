@@ -26,8 +26,12 @@
  *   images, every vendor listing and learned barcodes move; the copy is retired as `excluded` +
  *   `merged` with `merged_into_shade_id`. The job also re-points eval-sample references
  *   (`bottle_eval_sample`, `color_training_sample`; a manual hex label only when the survivor has
- *   none). The survivor's name, finishes, hexes and category never change (#224), and nothing is
+ *   none). The survivor's name, finishes, hexes and category never change (#224), and no shade is
  *   ever deleted.
+ * - The survivor keeps its product image: when it already has a `source_product` swatch, the
+ *   copy's product swatch arrives as a `source_gallery` swatch (dropped when the survivor already
+ *   links that image), so a retailer's picture never replaces the brand store's and the retailer
+ *   stays fill-only on the shade. A survivor without a product image takes the copy's.
  * - Every merge writes an `admin_audit_event` (`shade.catalog_merge`) in the same transaction.
  * A dry run (the default) runs the same statements and rolls them back, so its report is exact.
  * Keyset-paginated over `brand_id` (only brands that have a duplicate group); idempotent.
@@ -77,7 +81,9 @@ export type NameDuplicateKeepReason =
   | "user_or_approved_shade"
   | "admin_edit"
   | "category_mismatch"
-  | "vendor_code_differs";
+  | "vendor_code_differs"
+  /** Found by the batch step, not the plan: a user has a nail photo on both copies. */
+  | "nail_photos_on_both";
 
 /** A same-key shade that stays beside the survivor. */
 export interface KeptNameDuplicate {
@@ -294,6 +300,67 @@ async function moveEvalSamples(client: QueryClient, sourceShadeId: number, targe
   return (bottle.rowCount ?? 0) + (training.rowCount ?? 0);
 }
 
+/** The `source_product` swatches of a shade (its product image; ingestion keeps one, the newest shows). */
+async function productSwatchIds(client: QueryClient, shadeId: number): Promise<number[]> {
+  const swatches = await client.query<{ swatchId: string }>(
+    `SELECT swatch_id::text AS "swatchId" FROM swatch WHERE shade_id = $1 AND swatch_type = 'source_product' ORDER BY swatch_id`,
+    [shadeId]
+  );
+  return swatches.rows.map((row) => Number(row.swatchId));
+}
+
+/**
+ * After a merge into a survivor that had a product image: the copy's product swatches that moved
+ * become gallery swatches, and one whose image the survivor already links is dropped (the
+ * `image_asset` stays). Returns how many swatches were demoted or dropped.
+ */
+async function keepSurvivorProductImage(
+  client: QueryClient,
+  movedProductSwatchIds: readonly number[],
+  targetShadeId: number
+): Promise<number> {
+  if (movedProductSwatchIds.length === 0) return 0;
+  const demoted = await client.query(
+    `UPDATE swatch
+     SET swatch_type = 'source_gallery'
+     WHERE swatch_id = ANY($1::bigint[])
+       AND shade_id = $2
+       AND swatch_type = 'source_product'`,
+    [movedProductSwatchIds, targetShadeId]
+  );
+  await client.query(
+    `DELETE FROM swatch AS moved
+     USING swatch AS existing
+     WHERE moved.swatch_id = ANY($1::bigint[])
+       AND moved.shade_id = $2
+       AND existing.shade_id = moved.shade_id
+       AND existing.image_id_original = moved.image_id_original
+       AND existing.swatch_id <> moved.swatch_id
+       AND (NOT (existing.swatch_id = ANY($1::bigint[])) OR existing.swatch_id < moved.swatch_id)`,
+    [movedProductSwatchIds, targetShadeId]
+  );
+  return demoted.rowCount ?? 0;
+}
+
+/**
+ * True when some user holds both shades and has a nail photo on each inventory row. An inventory
+ * row has one photo (`inventory_nail_photo.inventory_item_id` is its primary key), so combining
+ * the two rows cannot keep both: the copy stays until someone decides which photo to keep.
+ */
+async function nailPhotosOnBoth(client: QueryClient, sourceShadeId: number, targetShadeId: number): Promise<boolean> {
+  const both = await client.query(
+    `SELECT 1
+     FROM user_inventory_item s
+     JOIN user_inventory_item t ON t.user_id = s.user_id AND t.shade_id = $2
+     JOIN inventory_nail_photo sp ON sp.inventory_item_id = s.inventory_item_id
+     JOIN inventory_nail_photo tp ON tp.inventory_item_id = t.inventory_item_id
+     WHERE s.shade_id = $1
+     LIMIT 1`,
+    [sourceShadeId, targetShadeId]
+  );
+  return both.rows.length > 0;
+}
+
 export async function runNameDuplicateBatch(
   db: NameDuplicateDb,
   options: NameDuplicateOptions,
@@ -391,13 +458,29 @@ export async function runNameDuplicateBatch(
 
     const plan = planNameDuplicateMerges(rows);
     report.duplicateGroups = plan.groups;
-    report.merges = plan.merges;
-    report.keptShades = plan.kept;
+    const merges: PlannedNameDuplicateMerge[] = [];
+    report.merges = merges;
+    report.keptShades = [...plan.kept];
     report.skippedGroups = plan.skipped;
 
     const changed = new Set<number>();
     const users = new Set<number>();
     for (const merge of plan.merges) {
+      // Checked per merge, after the earlier ones: a first copy's photo may have moved to the survivor.
+      if (await nailPhotosOnBoth(client, merge.sourceShadeId, merge.targetShadeId)) {
+        report.keptShades.push({
+          brand: merge.brand,
+          key: merge.key,
+          shadeId: merge.sourceShadeId,
+          name: merge.sourceName,
+          targetShadeId: merge.targetShadeId,
+          reason: "nail_photos_on_both",
+        });
+        continue;
+      }
+      merges.push(merge);
+      const targetHadProductImage = (await productSwatchIds(client, merge.targetShadeId)).length > 0;
+      const copyProductSwatchIds = targetHadProductImage ? await productSwatchIds(client, merge.sourceShadeId) : [];
       const outcome = await deps.merge(client as unknown as PoolClient, {
         sourceShadeId: merge.sourceShadeId,
         targetShadeId: merge.targetShadeId,
@@ -405,6 +488,7 @@ export async function runNameDuplicateBatch(
         sourceKind: "catalog",
         note: `${MERGE_NOTE}: ${merge.reason}`,
       });
+      const productImagesDemoted = await keepSurvivorProductImage(client, copyProductSwatchIds, merge.targetShadeId);
       const evalSamplesMoved = await moveEvalSamples(client, merge.sourceShadeId, merge.targetShadeId);
       await client.query(
         `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
@@ -423,6 +507,7 @@ export async function runNameDuplicateBatch(
             movedSourceProductRows: outcome.movedSourceProductRows,
             movedSkuRows: outcome.movedSkuRows,
             movedSwatchRows: outcome.movedSwatchRows,
+            productImagesDemoted,
             evalSamplesMoved,
           }),
           MERGE_NOTE,

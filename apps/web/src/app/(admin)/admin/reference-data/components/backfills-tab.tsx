@@ -352,7 +352,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "name-duplicates",
     title: "Same-name duplicate shades",
     description:
-      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one retailer copy when the brand store has none. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes and hexes never change. Nothing is deleted: the copy is retired and points at the survivor. Shades with differing vendor codes or categories, user, approved and admin-edited shades are kept and listed; a name the brand store itself lists twice is skipped.",
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one retailer copy when the brand store has none. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes, hexes and product picture never change. Nothing is deleted: the copy is retired and points at the survivor. Shades with differing vendor codes or categories, user, approved and admin-edited shades are kept and listed; a name the brand store itself lists twice is skipped.",
     command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/name-duplicates/backfill",
     cursorKey: "afterBrandId",

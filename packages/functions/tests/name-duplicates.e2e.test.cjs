@@ -157,6 +157,29 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     // Sorted here, not by the database: its collation decides where "#" goes.
     const aliasesOf = async (shadeId) =>
       (await client.query(`SELECT alias FROM shade_alias WHERE shade_id = $1`, [shadeId])).rows.map((row) => row.alias).sort();
+    const swatch = async (shadeId, ownerSourceId, file, type = "source_product") => {
+      const imageId = await insertId(
+        client,
+        `INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('source', $1, $2) RETURNING image_id AS id`,
+        [ownerSourceId, `https://example.test/${tag}/${file}`]
+      );
+      const swatchId = await insertId(
+        client,
+        `INSERT INTO swatch (shade_id, image_id_original, swatch_type) VALUES ($1, $2, $3) RETURNING swatch_id AS id`,
+        [shadeId, imageId, type]
+      );
+      return { imageId, swatchId };
+    };
+    /** The shade's swatches in display order (functions/polishes.ts): the first is the picture shown. */
+    const swatchesOf = async (shadeId) =>
+      (
+        await client.query(
+          `SELECT swatch_id::text AS id, swatch_type AS type
+           FROM swatch WHERE shade_id = $1
+           ORDER BY COALESCE(swatch_type = 'source_product', false) DESC, swatch_id DESC`,
+          [shadeId]
+        )
+      ).rows.map((row) => ({ swatchId: Number(row.id), type: row.type }));
     const ids = async (sql, params) => (await client.query(sql, params)).rows.map((row) => Number(row.id));
 
     const brandStore = await source("BrandStore", {});
@@ -176,6 +199,7 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
       { vendor: "Zzqa" }
     );
     await alias(merrittCode, "MERRITT");
+    const merrittCopyPicture = await swatch(merrittCode, retailer, "merritt-retailer.jpg");
     await hold(holderA, merrittCode, "owned");
     // A hashtag-style name whose title has nothing else: stays.
     const selfie = await shade(zoya, "#Selfie");
@@ -230,6 +254,7 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     // 1. Brand-store shade + a retailer copy (ILNP "Curtain Call" 13716 / 14476).
     const curtainStore = await shade(ilnp, "Curtain Call", { authority: "brand_store", finishes: ["holographic"], vendorHex: "#102030" });
     const curtainStoreListing = await listing(brandStore, curtainStore, "curtain-store", { name: "Curtain Call" });
+    const curtainStorePicture = await swatch(curtainStore, brandStore, "curtain-store.jpg");
     const curtainCopy = await shade(ilnp, "Curtain  call", { finishes: ["shimmer"], vendorHex: "#ffffff" });
     const curtainCopyListing = await listing(retailer, curtainCopy, "curtain-retailer", { name: "Curtain Call" });
     await alias(curtainCopy, "ILNP4477");
@@ -241,15 +266,13 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
       `INSERT INTO sku (brand_id, shade_id, product_name) VALUES ($1, $2, 'Curtain Call 12ml') RETURNING sku_id AS id`,
       [ilnp, curtainCopy]
     );
-    const imageId = await insertId(
-      client,
-      `INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('source', $1, $2) RETURNING image_id AS id`,
-      [retailer, `https://example.test/${tag}.jpg`]
-    );
-    const swatchId = await insertId(
+    // The retailer's own picture (newer than the brand store's) and a second link to the image the
+    // brand store already shows.
+    const curtainCopyPicture = await swatch(curtainCopy, retailer, "curtain-retailer.jpg");
+    const curtainCopySamePicture = await insertId(
       client,
       `INSERT INTO swatch (shade_id, image_id_original, swatch_type) VALUES ($1, $2, 'source_product') RETURNING swatch_id AS id`,
-      [curtainCopy, imageId]
+      [curtainCopy, curtainStorePicture.imageId]
     );
     const evalSampleId = await insertId(
       client,
@@ -279,6 +302,28 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     const soloExcluded = await shade(ilnp, "Solo", { status: "excluded" });
     const topStore = await shade(ilnp, "Glossy", { authority: "brand_store", category: "top_coat" });
     const topCopy = await shade(ilnp, "Glossy");
+    // 6. One user photographed both copies: an inventory row holds one nail photo, so the copy stays.
+    const photoStore = await shade(ilnp, "Photo Finish", { authority: "brand_store" });
+    const photoCopy = await shade(ilnp, "Photo finish");
+    const nailPhoto = async (userId, shadeId, file) => {
+      const itemId = await insertId(
+        client,
+        `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'owned') RETURNING inventory_item_id AS id`,
+        [userId, shadeId]
+      );
+      const imageId = await insertId(
+        client,
+        `INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('user', $1, $2) RETURNING image_id AS id`,
+        [userId, `https://example.test/${tag}/${file}`]
+      );
+      await client.query(`INSERT INTO inventory_nail_photo (inventory_item_id, image_id, content_type) VALUES ($1, $2, 'image/jpeg')`, [
+        itemId,
+        imageId,
+      ]);
+      return itemId;
+    };
+    const photoStoreItem = await nailPhoto(holderA, photoStore, "nail-store.jpg");
+    const photoCopyItem = await nailPhoto(holderA, photoCopy, "nail-copy.jpg");
 
     const dedupeOptions = { afterBrandId: ilnp - 1, limit: 100, adminUserId };
     const dryDedupe = await runNameDuplicateBatch(db, { ...dedupeOptions, dryRun: true });
@@ -293,7 +338,7 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
 
     const dedupe = await runNameDuplicateBatch(db, { ...dedupeOptions, dryRun: false });
     assert.equal(dedupe.scannedBrands, 1);
-    assert.equal(dedupe.duplicateGroups, 5);
+    assert.equal(dedupe.duplicateGroups, 6);
     assert.deepEqual(
       dedupe.merges.map(({ sourceShadeId, targetShadeId, reason }) => ({ sourceShadeId, targetShadeId, reason })),
       [
@@ -314,7 +359,16 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
         { shadeId: twinLacquer, targetShadeId: twinStore, reason: "vendor_code_differs" },
         { shadeId: twinShine, targetShadeId: twinStore, reason: "vendor_code_differs" },
         { shadeId: topCopy, targetShadeId: topStore, reason: "category_mismatch" },
+        { shadeId: photoCopy, targetShadeId: photoStore, reason: "nail_photos_on_both" },
       ]
+    );
+    assert.deepEqual(dryDedupe.keptShades, dedupe.keptShades, "the dry run reports the same kept shades");
+    assert.deepEqual(
+      await ids(`SELECT inventory_item_id AS id FROM inventory_nail_photo WHERE inventory_item_id = ANY($1::bigint[]) ORDER BY 1`, [
+        [photoStoreItem, photoCopyItem],
+      ]),
+      [photoStoreItem, photoCopyItem],
+      "both nail photos are still there"
     );
     assert.deepEqual(
       dedupe.skippedGroups.map(({ shadeIds, reason }) => ({ shadeIds, reason })),
@@ -348,13 +402,20 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
       [curtainStoreListing, curtainCopyListing]
     );
     assert.equal(Number((await one(client, `SELECT shade_id AS id FROM sku WHERE sku_id = $1`, [skuId])).id), curtainStore);
-    assert.equal(Number((await one(client, `SELECT shade_id AS id FROM swatch WHERE swatch_id = $1`, [swatchId])).id), curtainStore);
+    // The catalog image moves, but the brand store's picture stays the one shown: the retailer's
+    // arrives as a gallery image, and its second link to the brand's own image is dropped.
+    assert.deepEqual(await swatchesOf(curtainStore), [
+      { swatchId: curtainStorePicture.swatchId, type: "source_product" },
+      { swatchId: curtainCopyPicture.swatchId, type: "source_gallery" },
+    ]);
+    assert.equal((await client.query(`SELECT 1 FROM swatch WHERE swatch_id = $1`, [curtainCopySamePicture])).rowCount, 0);
+    assert.equal((await client.query(`SELECT 1 FROM image_asset WHERE image_id = $1`, [curtainStorePicture.imageId])).rowCount, 1);
     assert.equal(Number((await one(client, `SELECT shade_id AS id FROM bottle_eval_sample WHERE sample_id = $1`, [evalSampleId])).id), curtainStore);
     assert.equal(Number((await one(client, `SELECT shade_id AS id FROM color_training_sample WHERE training_sample_id = $1`, [labelId])).id), curtainStore);
     assert.deepEqual(await aliasesOf(curtainStore), ["Curtain  call", "ILNP4477"]);
 
     assert.equal((await shadeRow(dollStraight)).mergedInto, String(dollCurly));
-    for (const untouched of [redOne, redTwo, twinStore, twinLacquer, twinShine, soloStore, soloExcluded, topStore, topCopy]) {
+    for (const untouched of [redOne, redTwo, twinStore, twinLacquer, twinShine, soloStore, soloExcluded, topStore, topCopy, photoStore, photoCopy]) {
       assert.equal((await shadeRow(untouched)).mergedInto, null, `shade ${untouched} stays`);
     }
     const mergeAudits = await client.query(
@@ -380,6 +441,8 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     );
     assert.equal(zoyaDedupe.nextAfterBrandId, zoya, "a full batch hands back a cursor");
     assert.equal((await shadeRow(merrittStore)).vendorHex, "#aa1122");
+    // A survivor without a product image takes the copy's.
+    assert.deepEqual(await swatchesOf(merrittStore), [{ swatchId: merrittCopyPicture.swatchId, type: "source_product" }]);
   } finally {
     await client.query("ROLLBACK").catch(() => {});
     await client.end().catch(() => {});

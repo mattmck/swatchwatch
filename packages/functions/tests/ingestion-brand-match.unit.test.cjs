@@ -102,7 +102,13 @@ test("the raw-title lookup never matches private or merged shades", async () => 
   await findShadeForIngestedName(client, {
     brandId: 1, name: "Sniff Test", rawTitle: "Sniff Test PPU", finish: null, collection: null,
   });
-  assert.doesNotMatch(client.calls[0].text, /user_submitted/);
+  // The by-name lookup still reaches a private shade, but only by its own spelling (#552).
+  assert.doesNotMatch(client.calls[0].text, /AND status <> 'user_submitted'\n/);
+  assert.match(
+    client.calls[0].text,
+    /AND \(status <> 'user_submitted' OR lower\(shade_name_canonical\) = lower\(\$2::text\)\)/
+  );
+  assert.match(client.calls[0].text, /ORDER BY \(status = 'user_submitted'\), /);
   assert.match(client.calls[1].text, /status <> 'user_submitted'/);
   assert.match(client.calls[1].text, /merged_into_shade_id IS NULL/);
 });

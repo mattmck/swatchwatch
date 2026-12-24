@@ -189,8 +189,9 @@ export interface HoloTacoMaterializationOptions {
   /**
    * Kind of the data source (`data_source.metadata.kind`, `SourceSettings.kind`);
    * `materializeHoloTacoRecords` reads it from the database when unset. A `retailer` or `feed`
-   * record adopts the brand's existing shade (any active or excluded same-name shade,
-   * disambiguated by finish family) and writes it only under `planListingWrites` (fill-only on a
+   * record adopts the brand's existing shade (the single active or excluded same-name shade
+   * whatever its finishes; several are told apart by vendor code, then finish family) and writes
+   * it only under `planListingWrites` (fill-only on a
    * brand-store shade, images only to a shade without another source's product image, never a
    * replaced detected hex). Default `brand`: adopts only a same-name shade a retailer or feed
    * created (`catalog_authority = 'retailer'`) with no legacy finish and no collection, and takes
@@ -463,7 +464,9 @@ export async function findShadeForIngestedName(
  * catalog name key (`shade.name_key` = `shade_name_key()`, #552), so `You're A Doll` finds
  * `You’re A Doll`; the stored spelling equal to the record's wins over another spelling of the
  * same key. A merged-away row is never matched: its survivor has the listings, and the
- * name-duplicates job leaves retired rows with the same key and identity behind.
+ * name-duplicates job leaves retired rows with the same key and identity behind. A user's private
+ * (`user_submitted`) shade is matched only by its own spelling (case aside), as before #552, and
+ * only when no catalog row matches: the wider key must not publish one under another spelling.
  */
 export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
      FROM shade
@@ -472,9 +475,10 @@ export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
        AND merged_into_shade_id IS NULL
        AND name_key = shade_name_key($2::text)
        AND name_key <> ''
+       AND (status <> 'user_submitted' OR lower(shade_name_canonical) = lower($2::text))
        AND coalesce(finish, '') = coalesce($3, '')
        AND coalesce(collection, '') = coalesce($4, '')
-     ORDER BY (shade_name_canonical = $2::text) DESC, shade_id
+     ORDER BY (status = 'user_submitted'), (shade_name_canonical = $2::text) DESC, shade_id
      LIMIT 1`;
 
 /**
@@ -483,8 +487,8 @@ export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
  * shade (and, like every name lookup, never a merged-away one).
  */
 export const SHADE_BY_RAW_TITLE_SQL = SHADE_BY_NAME_SQL.replace(
-  "AND product_line_id IS NULL",
-  "AND product_line_id IS NULL\n       AND status <> 'user_submitted'"
+  "AND (status <> 'user_submitted' OR lower(shade_name_canonical) = lower($2::text))",
+  "AND status <> 'user_submitted'"
 );
 
 /** The shade stored under `rawTitle` (when it differs from the clean name), else null. */
@@ -2819,6 +2823,7 @@ export async function applyAiBatchShadeDetections(
           AND sh.merged_into_shade_id IS NULL
           AND sh.name_key = shade_name_key(ext.shade_name)
           AND sh.name_key <> ''
+          AND (sh.status <> 'user_submitted' OR lower(sh.shade_name_canonical) = lower(ext.shade_name))
           AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
           AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
          ${

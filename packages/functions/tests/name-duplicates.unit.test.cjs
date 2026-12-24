@@ -178,7 +178,7 @@ describe("planNameDuplicateMerges", () => {
 
 describe("runNameDuplicateBatch", () => {
   /** A fake db: canned brand and shade rows, every other statement recorded. */
-  function fakeDb(shadeRows, brandIds) {
+  function fakeDb(shadeRows, brandIds, { nailPhotosOnBoth = false } = {}) {
     const statements = [];
     const client = {
       async query(sql, params) {
@@ -187,6 +187,7 @@ describe("runNameDuplicateBatch", () => {
         if (/HAVING count\(\*\) > 1/.test(sql)) {
           return { rows: brandIds.map((brandId) => ({ brandId })), rowCount: brandIds.length };
         }
+        if (nailPhotosOnBoth && /JOIN inventory_nail_photo tp/.test(sql)) return { rows: [{}], rowCount: 1 };
         return { rows: [], rowCount: /UPDATE bottle_eval_sample/.test(sql) ? 2 : 0 };
       },
     };
@@ -255,6 +256,24 @@ describe("runNameDuplicateBatch", () => {
     assert.equal(JSON.parse(audit.params[1]).sourceShadeId, 14476);
     // Nothing is ever deleted, and no shade's catalog data is written.
     assert.equal(db.statements.some((statement) => /DELETE FROM shade\b|UPDATE shade\b/.test(statement.sql)), false);
+  });
+
+  it("keeps a copy when a user has a nail photo on both shades (one photo per inventory row)", async () => {
+    const db = fakeDb([dbRow(13716, "brand_store"), dbRow(14476, "retailer")], [ILNP], { nailPhotosOnBoth: true });
+    const merged = [];
+    const report = await runNameDuplicateBatch(
+      db,
+      { afterBrandId: 0, limit: 10, dryRun: false, adminUserId: 1 },
+      { merge: async (_client, options) => (merged.push(options), { ...outcome, ...options }) }
+    );
+    assert.deepEqual(merged, [], "the merge never starts");
+    assert.equal(report.merged, 0);
+    assert.deepEqual(report.merges, []);
+    assert.deepEqual(report.keptShades, [
+      { brand: "ILNP", key: "curtaincall", shadeId: 14476, name: "Curtain Call", targetShadeId: 13716, reason: "nail_photos_on_both" },
+    ]);
+    assert.deepEqual(report.changedShadeIds, []);
+    assert.equal(db.statements.some((statement) => /INSERT INTO admin_audit_event/.test(statement.sql)), false);
   });
 
   it("a dry run plans the same merges, rolls back and reports no changed ids", async () => {
