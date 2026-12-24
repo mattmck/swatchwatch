@@ -4,6 +4,7 @@
  */
 
 import { aiReplayFetch } from "./ai-replay";
+import type { NormalizedBox } from "./frame-region";
 
 const LOG_PREFIX = "[ocr]";
 const API_VERSION = "2024-11-30";
@@ -29,6 +30,8 @@ export interface OcrLine {
   text: string;
   confidence: number;
   boundingBox?: number[];
+  /** The box around the line as 0–1 fractions of the image; absent when the service gives no usable polygon or page size. */
+  box?: NormalizedBox;
 }
 
 export interface OcrBarcode {
@@ -86,6 +89,8 @@ function buildRequestBody(imageInput: string): { contentType: string; body: stri
 // ---------------------------------------------------------------------------
 
 interface AnalyzeResultPage {
+  width?: number;
+  height?: number;
   lines?: Array<{
     content?: string;
     confidence?: number;
@@ -108,6 +113,16 @@ interface AnalyzeResultBody {
     code?: string;
     message?: string;
   };
+}
+
+/** The upright box around a line's polygon (x1, y1, x2, y2, … in the page's unit) as fractions of the page. */
+function lineBox(polygon: number[] | undefined, page: AnalyzeResultPage): NormalizedBox | undefined {
+  if (!Array.isArray(polygon) || polygon.length < 6 || !page.width || !page.height) return undefined;
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  const xs = polygon.filter((_, i) => i % 2 === 0).map((x) => clamp(x / page.width!));
+  const ys = polygon.filter((_, i) => i % 2 === 1).map((y) => clamp(y / page.height!));
+  const box: NormalizedBox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return box.every(Number.isFinite) ? box : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -253,10 +268,12 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   for (const page of analyzeResult?.pages ?? []) {
     for (const line of page.lines ?? []) {
       const lineConfidence = typeof line.confidence === "number" ? line.confidence : 0;
+      const box = lineBox(line.polygon, page);
       lines.push({
         text: line.content ?? "",
         confidence: lineConfidence,
         boundingBox: line.polygon,
+        ...(box ? { box } : {}),
       });
       confidenceSum += lineConfidence;
       confidenceCount++;

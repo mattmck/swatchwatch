@@ -27,6 +27,7 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Sparkles, Upload } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { LogManiButton } from "@/components/log-mani-button";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { WishlistShareCard } from "@/components/wishlist-share-card";
 import { WishlistValue } from "@/components/wishlist-value";
 import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
@@ -659,7 +660,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // handlers (add guard, optimistic updates, mani logging).
   const renderRowActions = (polish: Polish) => (
     <>
-      {isOwnedPolish(polish) && <LogManiButton polish={polish} variant="icon" disabled={offline} />}
+      {SHOW_NON_BETA_FEATURES && isOwnedPolish(polish) && (
+        <LogManiButton polish={polish} variant="icon" disabled={offline} />
+      )}
       <CollectionQuickActions
         polish={polish}
         pending={offline || showingWarmCopy || actionPendingById[polish.id] === true || isGuardChecking(shadeGuardKey(polish.id))}

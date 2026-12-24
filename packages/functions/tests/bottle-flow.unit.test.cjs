@@ -144,6 +144,63 @@ describe("lib/bottle-flow — planNextFrame", () => {
     assert.equal(planNextFrame(input({ decision: "barcode_matched", brandKnown: true, frameCount: 1 })), null);
   });
 
+  describe("an exact printed name (exact_matched)", () => {
+    const exact = { decision: "exact_matched", brandKnown: true, nameRead: true, frameCount: 2, surfaces: { front: 1, bottom: 1 } };
+
+    it("front and bottom in, brand known: nothing more to ask", () => {
+      assert.equal(planNextFrame(input(exact)), null);
+      assert.equal(planNextFrame(input({ ...exact, surfaces: { front: 1, box: 1 } })), null, "the name off the box counts too");
+    });
+
+    it("front skipped: nothing more to ask", () => {
+      assert.equal(
+        planNextFrame(input({ ...exact, frameCount: 1, surfaces: { bottom: 1 }, state: withState({ skipped: ["front"] }) })),
+        null
+      );
+    });
+
+    it("a poor glass photo is not asked for again", () => {
+      const state = withState({ lastRejected: { surface: "glass", warning: "blurry" } });
+      assert.equal(planNextFrame(input({ ...exact, frameCount: 3, surfaces: { front: 1, bottom: 1, glass: 1 }, state })), null);
+    });
+
+    it("bottom only, the front neither taken nor skipped: the front, in place of the glass", () => {
+      const bottomOnly = { ...exact, frameCount: 1, surfaces: { bottom: 1 } };
+      assert.deepEqual(planNextFrame(input(bottomOnly)), {
+        surface: "front",
+        frameType: "label",
+        prompt: "Show the front of the bottle",
+        reason: "need_name",
+        optional: false,
+      });
+      const asked = withState({ prompts: { "front:need_name": 2 } });
+      assert.equal(planNextFrame(input({ ...bottomOnly, state: asked })).surface, "glass", "asked twice: the walk goes on");
+    });
+
+    it("a name only the OCR lines spell counts as read: the front, not the bottom again", () => {
+      const ocrOnly = { ...exact, nameRead: false, frameCount: 1, surfaces: { bottom: 1 } };
+      assert.equal(planNextFrame(input(ocrOnly)).surface, "front");
+      const poor = withState({ lastRejected: { surface: "bottom", warning: "blurry" } });
+      assert.equal(planNextFrame(input({ ...ocrOnly, state: poor })).surface, "front", "nor a retry of a poor bottom photo");
+      assert.equal(planNextFrame(input({ ...ocrOnly, decision: "matched" })).surface, "bottom");
+    });
+
+    it("the glass already taken or skipped without a front: the usual box, never a longer walk", () => {
+      assert.equal(planNextFrame(input({ ...exact, surfaces: { bottom: 1, glass: 1 }, glassHex: true })).surface, "box");
+      assert.equal(
+        planNextFrame(input({ ...exact, frameCount: 1, surfaces: { bottom: 1 }, state: withState({ skipped: ["glass"] }) })).surface,
+        "box"
+      );
+    });
+
+    it("any other decision, or no brand, leaves the walk as it was", () => {
+      for (const decision of ["matched", "candidates", "candidates_tied", "create_card", "unmatched"]) {
+        assert.equal(planNextFrame(input({ ...exact, decision })).surface, "glass", decision);
+      }
+      assert.equal(planNextFrame(input({ ...exact, brandKnown: false })).reason, "need_brand");
+    });
+  });
+
   it("a name match keeps walking: the glass, then the box, then nothing", () => {
     const matched = { decision: "matched", brandKnown: true, nameRead: true, frameCount: 1, surfaces: { bottom: 1 } };
     assert.equal(planNextFrame(input(matched)).surface, "glass");
@@ -432,6 +489,17 @@ describe("lib/bottle-flow — decisionForPlan", () => {
     const matched = { status: "matched", confidence: 1, entityType: "shade", entityId: 1, candidates, metadataPatch: {} };
     assert.equal(decisionForPlan(matched), "matched");
     assert.equal(decisionForPlan({ ...matched, barcodeVia: "catalog" }), "barcode_matched");
+  });
+
+  it("a match on the exact printed name → exact_matched, unless the typed and read brands disagree", () => {
+    const brand = { brandId: "3", name: "B", source: "hint" };
+    const bottle = { brand, exactName: "exact", tie: false, modelCalls: 0 };
+    const matched = { status: "matched", confidence: 1, entityType: "shade", entityId: 1, candidates, metadataPatch: {}, bottle };
+    assert.equal(decisionForPlan(matched), "exact_matched");
+    assert.equal(decisionForPlan({ ...matched, barcodeVia: "catalog" }), "barcode_matched");
+    const brandConflict = { hinted: brand, read: { brandId: "4", name: "C", source: "read" } };
+    assert.equal(decisionForPlan({ ...matched, bottle: { ...bottle, brandConflict } }), "matched");
+    assert.equal(decisionForPlan({ ...matched, bottle: { brand, tie: false, modelCalls: 0 } }), "matched");
   });
 
   it("candidates to choose from → candidates, or candidates_tied on a tie", () => {

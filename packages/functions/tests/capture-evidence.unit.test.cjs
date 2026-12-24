@@ -152,6 +152,9 @@ describe("collectCaptureEvidence", () => {
     const evidence = collectCaptureEvidence({}, [front]);
     assert.equal(evidence.shadeName, undefined);
     assert.equal(evidence.frontShadeName, "camelot");
+    assert.equal(evidence.frontShadeNameIncomplete, undefined);
+    const partial = labelFrame({ surface: "front", extracted: { shadeName: "camel", shadeNameComplete: false } });
+    assert.equal(collectCaptureEvidence({}, [partial]).frontShadeNameIncomplete, true);
     const typed = labelFrame({ surface: "front", extracted: { shadeName: "camelot", source: "request_quality" } });
     assert.equal(collectCaptureEvidence({}, [typed]).frontShadeName, undefined, "only a name the pipeline read off the front");
   });
@@ -304,5 +307,44 @@ describe("summarizeCaptureRead", () => {
   it("a listed pick alone counts as a new shade name", () => {
     const after = { ...empty, shadeNameListed: "Unicorn Skin" };
     assert.deepEqual(summarizeCaptureRead(after, null, empty).newFields, ["shadeName"]);
+  });
+});
+
+describe("collectCaptureEvidence: OCR lines as name evidence (#584)", () => {
+  const frame = (surface, ai, over = {}) => labelFrame({ surface, ai, ...over });
+  const line = (text, box) => ({ text, ...(box ? { box } : {}) });
+
+  it("keeps the lines of bottom and box frames, also of a frame that read nothing else, never the front's", () => {
+    const evidence = collectCaptureEvidence({}, [
+      frame("bottom", { ocrLines: [line("PARTY"), line(" FOWL "), line(" ")] }),
+      frame("box", { ocrLines: [line("Party Fowl")] }),
+      frame("front", { ocrLines: [line("Painted Polish")] }),
+      labelFrame({ ai: { ocrLines: [line("no surface")] } }),
+    ]);
+    assert.deepEqual(evidence.ocrReads, [
+      { surface: "bottom", lines: ["PARTY", "FOWL", ""], offBottle: false },
+      { surface: "box", lines: ["Party Fowl"], offBottle: false },
+    ]);
+  });
+
+  it("is absent without stored lines: the raw text's breaks are paragraphs, not lines", () => {
+    const evidence = collectCaptureEvidence({}, [frame("bottom", { ocrRawText: "PARTY FOWL 13.2ml\n12M" }), frame("bottom", { ocrLines: [] })]);
+    assert.equal(evidence.ocrReads, undefined);
+  });
+
+  it("blanks lines outside the client's outline (never joining their neighbours); without an outline or a box nothing is dropped", () => {
+    const ocrLines = [line("Party Fowl", [0.4, 0.45, 0.6, 0.55]), line("morgana", [0.02, 0.02, 0.15, 0.08]), line("12M")];
+    const guideRegion = { x: 0.3, y: 0.3, w: 0.4, h: 0.4 };
+    const inside = collectCaptureEvidence({}, [frame("bottom", { ocrLines }, { guideRegion })]);
+    assert.deepEqual(inside.ocrReads[0].lines, ["Party Fowl", "", "12M"]);
+    const all = collectCaptureEvidence({}, [frame("bottom", { ocrLines })]);
+    assert.deepEqual(all.ocrReads[0].lines, ["Party Fowl", "morgana", "12M"]);
+  });
+
+  it("marks a frame whose sticker read found its name off the held bottle or the outline", () => {
+    for (const [nameLocation, offBottle] of [["off_bottle", true], ["off_guide", true], ["on_bottle", false], ["unknown", false]]) {
+      const evidence = collectCaptureEvidence({}, [frame("bottom", { ocrLines: [line("morgana")], sticker: { nameLocation } })]);
+      assert.equal(evidence.ocrReads[0].offBottle, offBottle, nameLocation);
+    }
   });
 });

@@ -55,7 +55,7 @@ test("a shade found by raw title is flagged and renamed with an alias", async ()
   const found = await findShadeForIngestedName(client, {
     brandId: 1, name: "Sniff Test", rawTitle: "Sniff Test PPU", finish: "creme", collection: null,
   });
-  assert.deepEqual(found, { shadeId: 7, matchedRaw: true });
+  assert.deepEqual(found, { shadeId: 7, matchedRaw: true, spellingDiffers: false });
   assert.equal(client.calls.length, 2);
   await renameShadeToCleanName(client, 7, "Sniff Test", "Sniff Test PPU");
   const update = client.calls[2];
@@ -71,7 +71,7 @@ test("a shade found by the clean name is not flagged for rename", async () => {
   const found = await findShadeForIngestedName(client, {
     brandId: 1, name: "Sniff Test", rawTitle: "Sniff Test PPU", finish: null, collection: null,
   });
-  assert.deepEqual(found, { shadeId: 5, matchedRaw: false });
+  assert.deepEqual(found, { shadeId: 5, matchedRaw: false, spellingDiffers: false });
   assert.equal(client.calls.length, 1);
 });
 
@@ -102,9 +102,73 @@ test("the raw-title lookup never matches private or merged shades", async () => 
   await findShadeForIngestedName(client, {
     brandId: 1, name: "Sniff Test", rawTitle: "Sniff Test PPU", finish: null, collection: null,
   });
-  assert.doesNotMatch(client.calls[0].text, /user_submitted/);
+  // The by-name lookup still reaches a private shade, but only by its own spelling (#552).
+  assert.doesNotMatch(client.calls[0].text, /AND status <> 'user_submitted'\n/);
+  assert.match(
+    client.calls[0].text,
+    /AND \(status <> 'user_submitted' OR lower\(shade_name_canonical\) = lower\(\$2::text\)\)/
+  );
+  // The private-shade rule itself is run against Postgres in tests/name-duplicates.e2e.test.cjs.
+  assert.match(client.calls[0].text, /ORDER BY \(status = 'user_submitted'\), /);
   assert.match(client.calls[1].text, /status <> 'user_submitted'/);
   assert.match(client.calls[1].text, /merged_into_shade_id IS NULL/);
+});
+
+test("another spelling of the name is not matched across differing vendor codes (#552)", async () => {
+  const rows = (list) => fakeClient([(text) => (/ORDER BY \(status = 'user_submitted'\)/.test(text) ? list : null)]);
+  const args = { brandId: 1, name: "Big Apple Red!", rawTitle: null, finish: null, collection: null, vendorCode: "ISLN25" };
+  const lacquer = { shadeId: 5, name: "Big Apple Red", aliases: ["NLN25", "Apple"] };
+  const shine = { shadeId: 6, name: "Big Apple Red", aliases: ["isln25"] };
+  // The other product's shade is passed over; the next row with the record's code is taken.
+  assert.equal(await findShadeForIngestedName(rows([lacquer]), args), null);
+  const byKey = { matchedRaw: false, spellingDiffers: true };
+  assert.deepEqual(await findShadeForIngestedName(rows([lacquer, shine]), args), { shadeId: 6, ...byKey });
+  // No code on either side, or the record's own spelling: matched as before.
+  assert.deepEqual(await findShadeForIngestedName(rows([lacquer]), { ...args, vendorCode: null }), { shadeId: 5, ...byKey });
+  assert.deepEqual(await findShadeForIngestedName(rows([{ ...lacquer, aliases: ["Apple"] }]), args), { shadeId: 5, ...byKey });
+  assert.deepEqual(
+    await findShadeForIngestedName(rows([{ ...lacquer, name: "BIG APPLE RED!" }]), args),
+    { shadeId: 5, matchedRaw: false, spellingDiffers: false }
+  );
+  // A short code keeps shades apart too, and an alias that respells the name is not a code.
+  const short = { ...args, name: "Cherry!", vendorCode: "402" };
+  assert.equal(await findShadeForIngestedName(rows([{ shadeId: 8, name: "Cherry", aliases: ["401"] }]), short), null);
+  assert.deepEqual(
+    await findShadeForIngestedName(rows([{ shadeId: 9, name: "E = mc\u00b2", aliases: ["E=mc^2"] }]), {
+      ...args,
+      name: "E=MC^2",
+      vendorCode: "NL77",
+    }),
+    { shadeId: 9, ...byKey }
+  );
+});
+
+test("another spelling of the raw title is not matched across differing vendor codes (#552)", async () => {
+  const rows = (list) => fakeClient([(text) => (/AND status <> 'user_submitted'/.test(text) ? list : null)]);
+  const stored = { shadeId: 5, name: "OPI Nail Lacquer \u2014 Big Apple Red \u2014 #ISLN25", aliases: ["NLN25"] };
+  const args = {
+    brandId: 1,
+    name: "Big Apple Red",
+    rawTitle: "OPI Nail Lacquer - Big Apple Red - #ISLN25",
+    finish: null,
+    collection: null,
+    vendorCode: "ISLN25",
+  };
+  // The dashes differ, the key is the same, the stored shade carries another code: another product.
+  assert.equal(await findShadeByRawTitle(rows([stored]), args), null);
+  assert.equal((await findShadeForIngestedName(rows([stored]), args)), null);
+  // The title's own spelling, a shade without a code, or a record without one: matched as before.
+  assert.equal(await findShadeByRawTitle(rows([{ ...stored, name: args.rawTitle.toUpperCase() }]), args), 5);
+  assert.equal(await findShadeByRawTitle(rows([{ ...stored, aliases: [] }]), args), 5);
+  assert.equal(await findShadeByRawTitle(rows([stored]), { ...args, vendorCode: null }), 5);
+  // A raw match under another spelling says so, so the same-source collision check runs for it too.
+  const codeless = { ...stored, aliases: [] };
+  assert.deepEqual(await findShadeForIngestedName(rows([codeless]), args), { shadeId: 5, matchedRaw: true, spellingDiffers: true });
+  assert.deepEqual(await findShadeForIngestedName(rows([{ ...codeless, name: args.rawTitle.toUpperCase() }]), args), {
+    shadeId: 5, matchedRaw: true, spellingDiffers: false,
+  });
+  // The next row that is this product is taken.
+  assert.equal(await findShadeByRawTitle(rows([stored, { ...stored, shadeId: 6, aliases: ["ISLN25"] }]), args), 6);
 });
 
 test("raw-title duplicate detection compares the raw shade with the matched one", async () => {

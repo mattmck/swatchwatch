@@ -6,6 +6,8 @@ import {
   buildPolicyQueryParameters,
 } from "@/lib/msal-config";
 import { clearApiCache } from "@/lib/api-cache";
+import { clearAllShelves, safeShelfStorage } from "@/lib/rapid-add-shelf";
+import { clearStickyHints, safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
 
 export interface AuthUser {
@@ -70,9 +72,14 @@ export function useAuth(): UseAuthReturn {
     });
   };
 
+  // The one sign-out: the account menu and the sidebar's user card both call it.
   const logout = () => {
     // Saved copies of the collection must not outlive the session (shared browsers).
     clearApiCache();
+    // The Rapid Add shelf is per user (localStorage); never leave it to the next user.
+    clearAllShelves(safeShelfStorage());
+    // Likewise the remembered "going through this brand" hints.
+    clearStickyHints(safeLocalStorage());
     // Target the active SwatchWatch account explicitly so sign-out is
     // deterministic in multi-account browser sessions, and redirect back to
     // the app root. `logoutHint` (sourced from the `login_hint` optional

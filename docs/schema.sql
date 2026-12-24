@@ -214,6 +214,56 @@ BEGIN
 END;
 $$;
 
+-- Normalized shade name key (migration 20261224053903000_shade-name-key, #552). Mirrors shadeNameKey() in
+-- packages/shared/src/matching/shade-name-key.ts: ® ™ © ℠ dropped, NFKD, A-Z lower-cased; a plain name
+-- (ASCII letters and digits, spaces, ignorable punctuation, at least one letter, accents aside) keeps
+-- a-z0-9 with & -> "and" and a . / , : - between two digits; any other name (a letter outside ASCII, a
+-- symbol such as # + % ♥ or an emoji, or no letter at all) keys as "=" + all of its characters without
+-- spaces; a blank name keys as ''. Stored in shade.name_key; changing the function needs a migration that
+-- also rewrites that column.
+CREATE OR REPLACE FUNCTION shade_name_key(p_name text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+STRICT
+PARALLEL SAFE
+AS $$
+  SELECT CASE
+           WHEN k.bare = '' THEN ''
+           WHEN k.plain ~ '[^a-z0-9 \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF!"''(),./:;?`_=&{}|~\[\]\\\^\-\u00A1\u00AB\u00B7\u00BB\u00BF\u2010-\u2015\u2018-\u201F\u2022\u2032\u2033\u2039\u203A]'
+             OR k.plain !~ '[a-z]'
+             THEN '=' || k.bare
+           ELSE regexp_replace(
+                  regexp_replace(
+                    replace(k.plain, '&', ' and '),
+                    '([0-9])([./,:-])(?=[0-9])',
+                    '\1' || chr(1) || '\2',
+                    'g'
+                  ),
+                  '\u0001([./,:-])|[^a-z0-9\u0001]+',
+                  '\1',
+                  'g'
+                )
+         END
+  FROM (
+    SELECT
+      regexp_replace(
+        n.norm,
+        '[ \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]+',
+        '',
+        'g'
+      ) AS bare,
+      regexp_replace(n.norm, '[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]+', '', 'g') AS plain
+    FROM (
+      SELECT translate(
+               normalize(translate(p_name, '®™©℠' || chr(1), ''), NFKD),
+               'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+               'abcdefghijklmnopqrstuvwxyz'
+             ) AS norm
+    ) n
+  ) k
+$$;
+
 -- Provenance
 CREATE TABLE source (
   source_id BIGSERIAL PRIMARY KEY,
@@ -271,6 +321,8 @@ CREATE TABLE shade (
   brand_id BIGINT NOT NULL REFERENCES brand(brand_id),
   product_line_id BIGINT REFERENCES product_line(product_line_id),
   shade_name_canonical TEXT NOT NULL,
+  -- Normalized name key (shade_name_key above); every ingestion name lookup compares it (#552)
+  name_key TEXT GENERATED ALWAYS AS (shade_name_key(shade_name_canonical)) STORED,
   finish TEXT,                                   -- legacy single finish; part of the identity key below
   finishes TEXT[] NOT NULL DEFAULT ARRAY[]::text[], -- canonical multi-finish list, primary first (migration 023)
   detected_finishes TEXT[],                      -- AI-detected finishes (migration 016)
@@ -340,6 +392,8 @@ CREATE TABLE shade (
 );
 
 CREATE INDEX idx_shade_finishes ON shade USING GIN (finishes);
+-- Same-name lookups inside a brand (ingestion shade lookup, name-duplicates job)
+CREATE INDEX idx_shade_brand_name_key ON shade (brand_id, name_key);
 CREATE INDEX idx_shade_created_by_user ON shade (created_by_user_id) WHERE created_by_user_id IS NOT NULL;
 -- Hex review queue (admin GET /api/polishes-admin/hex-review): worst agreement / lowest confidence first
 CREATE INDEX idx_shade_hex_agreement ON shade (hex_agreement DESC NULLS LAST) WHERE detected_hex IS NOT NULL;

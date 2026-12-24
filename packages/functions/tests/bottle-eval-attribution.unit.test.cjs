@@ -185,6 +185,14 @@ describe("attributeFailure", () => {
     assert.match(got.detail, /read only in part/);
   });
 
+  it("name_ambiguous: a match the front's name contradicted (#582), not color", () => {
+    const st = status({ top5: [top(42, 1, 0.38), top(9, 0.2, 0.4)] });
+    st.metadata.resolver.audit.nameRules = { frontCheck: { shadeId: 42, verdict: "disagrees", similarity: 0 } };
+    const got = attribute(LABEL, check("needs_question", [42, 9]), st);
+    assert.equal(got.stage, "name_ambiguous");
+    assert.match(got.detail, /front's name disagrees/);
+  });
+
   it("name_ambiguous: the label ranked first but tied with another match-band name", () => {
     const got = attribute(LABEL, check("needs_question", [42, 9]), status({ top5: [top(42, 1, 0.02), top(9, 1, 0.4)] }));
     assert.equal(got.stage, "name_ambiguous");

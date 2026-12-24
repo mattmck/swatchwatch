@@ -684,6 +684,32 @@ describe("functions/capture — nextFrame after a frame", () => {
     assert.equal(res.jsonBody.nextFrame.surface, "glass");
   });
 
+  it("front, then a bottom with the exact name: nothing more to ask", async () => {
+    useHintedSession([labelFrame({ brand: "Loud Lacquer" }, { surface: "front" })]);
+    state.poolNames = [{ shadeId: String(SHADE_ID), shadeName: "Big Apple Red", collection: null, aliases: [] }];
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 1 })];
+    state.onInsertFrames = [labelFrame({ shadeName: "Big Apple Red" }, { surface: "bottom" })];
+    const res = await frame({ frameType: "label", quality: { surface: "bottom", extracted: { shadeName: "Big Apple Red" } } });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(res.jsonBody.nextFrame, null);
+    const patch = bottleUpdates()[0].params[1];
+    assert.equal(patch.bottle.lastNextFrame, null);
+    assert.equal(patch.resolver.exactName, "exact");
+    const checked = await check();
+    assert.equal(checked.jsonBody.outcome, "matched");
+    assert.equal(checked.jsonBody.nextFrame, null);
+  });
+
+  it("the exact name with the front not seen: the front, and skipping it ends the walk", async () => {
+    useHintedSession([labelFrame({ shadeName: "Big Apple Red" }, { surface: "bottom" })]);
+    state.poolNames = [{ shadeId: String(SHADE_ID), shadeName: "Big Apple Red", collection: null, aliases: [] }];
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 1 })];
+    assert.equal((await check()).jsonBody.nextFrame.surface, "front");
+    const res = await answer({ skipSurface: "front" });
+    assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
+    assert.equal(res.jsonBody.nextFrame, null);
+  });
+
   it("a name read or picked off the front is not the shade name: the bottom is still asked for", async () => {
     useHintedSession([]);
     state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 0.97 })];
@@ -802,6 +828,71 @@ describe("functions/capture — nextFrame after a frame", () => {
     assert.equal(stored.extracted.brandConfidence, undefined);
     assert.notEqual(stored.extracted.source, "vision");
     assert.equal(stored.extracted.shadeName, "Big Appl", "the client's own evidence stays");
+  });
+
+  it("keeps a bottom or box frame's OCR lines and boxes for the resolver, not the front's (#584)", async () => {
+    const lines = [
+      { text: "PARTY", confidence: 0, boundingBox: [1, 2, 3, 4, 5, 6], box: [0.12345, 0.2, 0.5, 0.25] },
+      { text: " ", confidence: 0 },
+      { text: "FOWL", confidence: 0 },
+      { text: "x".repeat(201), confidence: 0 },
+    ];
+    ocrImpl = async () => ({ rawText: "PARTY FOWL", lines, barcodes: [], confidence: 0, provider: "test" });
+    for (const surface of ["bottom", "box", "front"]) {
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      const res = await frame({ frameType: "label", quality: { surface } });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      assert.equal(stored.ai.ocrRawText, "PARTY FOWL");
+      assert.deepEqual(
+        stored.ai.ocrLines,
+        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "" }, { text: "FOWL" }, { text: "x".repeat(200) }],
+        surface
+      );
+    }
+  });
+
+  it("stored lines around a blank one are not adjacent: Party, blank, Fowl is no exact Party Fowl", async () => {
+    const { collectCaptureEvidence } = require("../dist/lib/capture-evidence");
+    const { planPoolNameLifts } = require("../dist/lib/bottle-resolver");
+    const ruleFor = async (texts) => {
+      ocrImpl = async () => ({ rawText: "", lines: texts.map((text) => ({ text, confidence: 0 })), barcodes: [], confidence: 0, provider: "test" });
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      await frame({ frameType: "label", quality: { surface: "bottom" } });
+      const quality = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      const evidence = { ...collectCaptureEvidence({}, [{ frameType: "label", quality }]), shadeName: "PARTY" };
+      return planPoolNameLifts(evidence, [{ shadeId: 1, name: "Party Fowl" }]).lifts.get(1)?.rule;
+    };
+    assert.equal(await ruleFor(["Party", "Fowl"]), "ocr_exact");
+    assert.notEqual(await ruleFor(["Party", "", "Fowl"]), "ocr_exact");
+  });
+
+  it("keeps no OCR lines when a photo has too many: a dropped one could name a second shade", async () => {
+    const lines = Array.from({ length: 201 }, (_, i) => ({ text: `line ${i}`, confidence: 0 }));
+    ocrImpl = async () => ({ rawText: "many", lines, barcodes: [], confidence: 0, provider: "test" });
+    useHintedSession([]);
+    await frame({ frameType: "label", quality: { surface: "box" } });
+    const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+    assert.deepEqual(stored.ai.ocrLines, []);
+  });
+
+  it("keeps the OCR lines of a remote-URL frame, which has no sticker read", async () => {
+    const refuse = blobStorageMock.checkStorageImageUrl;
+    blobStorageMock.checkStorageImageUrl = () => null; // an allowed storage URL
+    try {
+      ocrImpl = async () => ({ rawText: "PARTY FOWL", lines: [{ text: "PARTY FOWL", confidence: 0 }], barcodes: [], confidence: 0, provider: "test" });
+      parseLabelImpl = async () => ({ brand: null, shadeName: "PARTY", finish: null, collection: null, gtin: null, sizeMl: null, confidence: 0.5, rawFields: {} });
+      useHintedSession([]);
+      const res = await frame({ frameType: "label", imageBlobUrl: "https://swatchtest.blob.core.windows.net/c/a.jpg", quality: { surface: "bottom" } });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      assert.equal(stored.ai.sticker, undefined);
+      assert.deepEqual(stored.ai.ocrLines, [{ text: "PARTY FOWL" }]);
+    } finally {
+      blobStorageMock.checkStorageImageUrl = refuse;
+    }
   });
 
   it("client evidence under quality.extracted is stored as request_quality, never as a pipeline read", async () => {

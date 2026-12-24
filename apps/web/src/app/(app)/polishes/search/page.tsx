@@ -953,7 +953,7 @@ function ColorSearchPageContent() {
         ) : null}
         <h1 className="heading-page">Color Search</h1>
         <p className="text-muted-foreground">
-          Explore your collection by color. Hover to preview, click to select.
+          Explore your collection by color. Pick a color to see its closest matches.
         </p>
       </div>
 
@@ -970,7 +970,7 @@ function ColorSearchPageContent() {
                   <CardTitle>Pick a Color</CardTitle>
                   <CardDescription>
                     {selectedHex
-                      ? "Hover to preview, click to update focus."
+                      ? "Pick another color to update focus."
                       : "Use the wheel, harmony swatches, or table dots to focus a color."}
                   </CardDescription>
                 </div>
@@ -1047,7 +1047,7 @@ function ColorSearchPageContent() {
                       className="h-7 rounded-full px-2.5 text-[11px] font-medium pointer-coarse:h-9"
                       variant={wheelMode === "snap" ? "default" : "outline"}
                       onClick={() => setWheelMode((prev) => (prev === "snap" ? "free" : "snap"))}
-                      title={wheelMode === "snap" ? "Mine mode is on. Click to turn off." : "Mine mode is off. Click to turn on."}
+                      title={wheelMode === "snap" ? "Turn Mine mode off" : "Turn Mine mode on"}
                     >
                       ◎ Mine
                     </Button>
@@ -1385,7 +1385,7 @@ function ColorSearchPageContent() {
                 ? `Polishes sorted by ${
                     isSimilarMode ? "similarity to" : "best harmony for"
                   } your selection`
-                : "Pick or hover a color on the wheel to see matches"}
+                : "Pick a color on the wheel to see matches"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -1525,7 +1525,7 @@ function ColorSearchPageContent() {
               <div className="flex flex-col items-center justify-center py-16 text-center">
                 <span className="text-4xl">🎨</span>
                 <p className="mt-3 text-sm text-muted-foreground">
-                  Pick or hover a color on the wheel to see matches
+                  Pick a color on the wheel to see matches
                 </p>
               </div>
             )}

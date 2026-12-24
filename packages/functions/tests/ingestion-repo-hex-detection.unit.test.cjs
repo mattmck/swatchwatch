@@ -37,7 +37,7 @@ const transactionClient = {
     await new Promise((resolve) => setImmediate(resolve));
     // The exact identity lookup, once per record (a miss is followed by the same-name candidate lookup).
     if (
-      sql.includes("lower(shade_name_canonical) = lower($2)") &&
+      sql.includes("name_key = shade_name_key($2::text)") &&
       sql.includes("SELECT shade_id") &&
       sql.includes("coalesce(finish, '')")
     ) {

@@ -315,6 +315,93 @@ const BACKFILLS: BackfillDefinition[] = [
       "Merge the duplicate MakeupAPI shades and permanently delete the unused MakeupAPI-only shades? Each change is recorded in the admin audit log.",
   },
   {
+    id: "retailer-code-names",
+    title: "Retailer shades named after a code",
+    description:
+      "Renames retailer shades stored under a vendor code (\"#Zp1300\") to the shade name their listing title parses to now (\"Merritt\"). The old code stays as an alias; finishes, hexes, listings and inventory are untouched. Shades a user created, an admin approved or a brand store lists are skipped, and so is a shade whose titles do not agree on one name, whose title gives only a product line, collection or size (\"Nail Lacquer\", \"Fall 2024\"), or whose new name another code-named shade of the brand would take too (two codes are two polishes). This job never merges: a renamed shade that now shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
+    command: "npm run backfill:retailer-code-names --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/retailer-code-names/backfill",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 200,
+    maxLimit: 1000,
+    metrics: [
+      { key: "scanned", label: "Code-named shades" },
+      { key: "renamed", label: "Renamed" },
+      { key: "renamedWithSameNameShade", label: "Now share a name" },
+    ],
+    uncappedLists: ["renames"],
+    lists: [
+      {
+        key: "renames",
+        label: "Renames",
+        format: (r) =>
+          `${r.shadeId} ${r.brand} "${r.fromName}" → "${r.toName}" (code ${r.vendorCode ?? "none"}, ${r.holders} holders${
+            Array.isArray(r.sameNameShadeIds) && r.sameNameShadeIds.length > 0 ? `, same name as ${r.sameNameShadeIds.join(", ")}` : ""
+          })`,
+      },
+      {
+        key: "skipped",
+        label: "Skipped",
+        format: (k) => `${k.shadeId} ${k.brand} "${k.name}" (${k.reason})${Array.isArray(k.titles) && k.titles.length > 0 ? `: ${k.titles.join(" | ")}` : ""}`,
+      },
+    ],
+    applyConfirm: "Rename the code-named retailer shades? Each rename is recorded in the admin audit log.",
+  },
+  {
+    id: "name-duplicates",
+    title: "Same-name duplicate shades",
+    description:
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one retailer copy when the brand store has none. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes, hexes and product picture never change. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
+    command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/name-duplicates/backfill",
+    cursorKey: "afterBrandId",
+    nextKey: "nextAfterBrandId",
+    dryRun: true,
+    defaultLimit: 10,
+    maxLimit: 100,
+    metrics: [
+      { key: "scannedBrands", label: "Brands with duplicates" },
+      { key: "duplicateGroups", label: "Duplicate groups" },
+      { key: "merged", label: "Merged" },
+      { key: "mergedIntoBrandStoreShades", label: "Into brand-store shades" },
+      { key: "inventoryRowsMoved", label: "Inventory rows moved" },
+      { key: "inventoryRowsCombined", label: "Inventory rows combined" },
+      { key: "mergeChainsRepointed", label: "Earlier merges re-pointed" },
+      { key: "listingsMoved", label: "Listings moved" },
+      { key: "evalSamplesMoved", label: "Eval samples moved" },
+    ],
+    uncappedLists: ["merges"],
+    lists: [
+      {
+        key: "merges",
+        label: "Merges",
+        format: (m) => {
+          const facts = (value: unknown) => {
+            const side = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+            const list = (items: unknown) => (Array.isArray(items) && items.length > 0 ? items.join("/") : "none");
+            return `hex ${side.detectedHex ?? "none"}, finishes ${list(side.finishes)}, ${side.holders ?? 0} holders (${side.owners ?? 0} own), lines ${list(side.productLines)}`;
+          };
+          const review = Array.isArray(m.review) && m.review.length > 0 ? m.review.join(", ") : "nothing flagged";
+          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"} · look at: ${review}`;
+        },
+      },
+      {
+        key: "keptShades",
+        label: "Kept apart",
+        format: (k) => `${k.shadeId} ${k.brand} "${k.name}" beside ${k.targetShadeId} (${k.reason})`,
+      },
+      {
+        key: "skippedGroups",
+        label: "Skipped groups",
+        format: (g) => `${g.brand} "${g.key}" (${g.reason}): ${Array.isArray(g.shadeIds) ? g.shadeIds.join(", ") : ""}`,
+      },
+    ],
+    applyConfirm:
+      "Merge the same-name duplicate shades? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
+  },
+  {
     id: "brand-store-rejected",
     title: "Products a brand store no longer accepts",
     description:
