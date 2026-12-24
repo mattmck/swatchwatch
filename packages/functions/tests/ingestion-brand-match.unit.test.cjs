@@ -113,6 +113,23 @@ test("the raw-title lookup never matches private or merged shades", async () => 
   assert.match(client.calls[1].text, /merged_into_shade_id IS NULL/);
 });
 
+test("another spelling of the name is not matched across differing vendor codes (#552)", async () => {
+  const rows = (list) => fakeClient([(text) => (/ORDER BY \(status = 'user_submitted'\)/.test(text) ? list : null)]);
+  const args = { brandId: 1, name: "Big Apple Red!", rawTitle: null, finish: null, collection: null, vendorCode: "ISLN25" };
+  const lacquer = { shadeId: 5, name: "Big Apple Red", aliases: ["NLN25", "Apple"] };
+  const shine = { shadeId: 6, name: "Big Apple Red", aliases: ["isln25"] };
+  // The other product's shade is passed over; the next row with the record's code is taken.
+  assert.equal(await findShadeForIngestedName(rows([lacquer]), args), null);
+  assert.deepEqual(await findShadeForIngestedName(rows([lacquer, shine]), args), { shadeId: 6, matchedRaw: false });
+  // No code on either side, or the record's own spelling: matched as before.
+  assert.deepEqual(await findShadeForIngestedName(rows([lacquer]), { ...args, vendorCode: null }), { shadeId: 5, matchedRaw: false });
+  assert.deepEqual(await findShadeForIngestedName(rows([{ ...lacquer, aliases: ["Apple"] }]), args), { shadeId: 5, matchedRaw: false });
+  assert.deepEqual(
+    await findShadeForIngestedName(rows([{ ...lacquer, name: "BIG APPLE RED!" }]), args),
+    { shadeId: 5, matchedRaw: false }
+  );
+});
+
 test("raw-title duplicate detection compares the raw shade with the matched one", async () => {
   const client = fakeClient([shadeNamed({ "sniff test ppu": 7 })]);
   const rawId = await findShadeByRawTitle(client, {

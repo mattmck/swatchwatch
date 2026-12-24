@@ -105,6 +105,23 @@ describe("planBrandStoreCorrection", () => {
     });
   });
 
+  it("never adopts a retailer shade whose vendor codes differ from the record's (#552)", () => {
+    const record = { ...CHINA_GLAZE, finish: "creme" };
+    assert.deepEqual(planBrandStoreCorrection(shadeState(), record, [candidate(9, { vendorCodeDiffers: true })]), {
+      action: "skip",
+      reason: "same_name_not_identity",
+      candidateShadeIds: [9],
+    });
+    // The other same-name shade is then the single adoptable one, whatever its finishes.
+    assert.deepEqual(
+      planBrandStoreCorrection(shadeState(), record, [
+        candidate(9, { vendorCodeDiffers: true }),
+        candidate(10, { finishesFit: false }),
+      ]),
+      { action: "merge", targetShadeId: 10, targetName: "Alpenglow", via: "retailer" }
+    );
+  });
+
   it("skips several matches, a seeded same-name shade of another identity, and an excluded or foreign target", () => {
     assert.equal(planBrandStoreCorrection(shadeState(), CHINA_GLAZE, [candidate(9), candidate(10)]).reason, "ambiguous_target");
     const seed = candidate(11, { catalogAuthority: "brand_store", finish: "glitter", collection: "Holiday Joy" });

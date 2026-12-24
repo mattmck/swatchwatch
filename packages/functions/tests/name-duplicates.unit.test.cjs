@@ -161,6 +161,26 @@ describe("planNameDuplicateMerges", () => {
     ]);
   });
 
+  it("a protected copy with another code still keeps a coded copy out of a code-free survivor", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Twin", { authority: "brand_store" }),
+      row(2, OPI, "Twin", { aliases: ["NLN25"] }),
+      row(3, OPI, "Twin", { aliases: ["ISLN25"], adminEdit: true }),
+    ]);
+    assert.deepEqual(pairs(plan), []);
+    assert.deepEqual(kept(plan), [
+      [2, 1, "vendor_code_differs"],
+      [3, 1, "admin_edit"],
+    ]);
+    // A copy of another category is another product anyway: its code decides nothing.
+    const otherCategory = planNameDuplicateMerges([
+      row(1, OPI, "Twin", { authority: "brand_store" }),
+      row(2, OPI, "Twin", { aliases: ["NLN25"] }),
+      row(3, OPI, "Twin", { aliases: ["ISLN25"], productCategory: "top_coat" }),
+    ]);
+    assert.deepEqual(pairs(otherCategory), [[2, 1, "brand_store_shade"]]);
+  });
+
   it("keeps a copy of another product category", () => {
     const plan = planNameDuplicateMerges([
       row(1, ILNP, "Glossy", { authority: "brand_store", productCategory: "top_coat" }),

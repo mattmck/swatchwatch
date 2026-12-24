@@ -156,6 +156,10 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
     const keep = (row: NameDuplicateShadeRow, why: NameDuplicateKeepReason) =>
       kept.push({ brand, key, shadeId: row.shadeId, name: row.name, targetShadeId: target.shadeId, reason: why });
 
+    // Every same-category copy, protected ones too: what a copy's codes are compared with.
+    const copies = group
+      .filter((row) => row.shadeId !== target.shadeId && row.productCategory === target.productCategory)
+      .map((row) => ({ row, codes: vendorCodeKeys(row.aliases) }));
     const mergeable: Array<{ row: NameDuplicateShadeRow; codes: Set<string> }> = [];
     for (const row of group) {
       if (row.shadeId === target.shadeId) continue;
@@ -178,10 +182,11 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
 
     for (const { row, codes } of mergeable) {
       // The survivor has no code in common with this copy to say which product it is, and another
-      // copy carries a different code: two products share the name, so neither is folded in.
+      // copy (a protected one counts) carries a different code: two products share the name, so
+      // this one is not folded in.
       const sharesTargetCode = [...codes].some((code) => targetCodes.has(code));
       const conflicts =
-        !sharesTargetCode && mergeable.some((other) => other.row !== row && vendorCodesDiffer(codes, other.codes));
+        !sharesTargetCode && copies.some((other) => other.row !== row && vendorCodesDiffer(codes, other.codes));
       if (conflicts) {
         keep(row, "vendor_code_differs");
         continue;
@@ -404,6 +409,8 @@ export async function runNameDuplicateBatch(
   if (brandIds.length === 0) return { ...report, ...nothing };
 
   const apply = async (client: QueryClient) => {
+    // Locked for the batch (`FOR UPDATE`): the plan reads each shade's protection, and an admin edit
+    // saved between this read and the merge would otherwise be retired with the copy.
     const shades = await client.query<{
       shadeId: string;
       brandId: string;
@@ -439,7 +446,8 @@ export async function runNameDuplicateBatch(
              AND o.shade_id <> s.shade_id
              AND ${eligibleSql("o")}
          )
-       ORDER BY s.shade_id`,
+       ORDER BY s.shade_id
+       FOR UPDATE OF s`,
       [brandIds]
     );
     const rows: NameDuplicateShadeRow[] = shades.rows.map((row) => ({

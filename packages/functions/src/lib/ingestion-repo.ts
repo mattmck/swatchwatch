@@ -50,7 +50,7 @@ import { recordShadeSourceProduct } from "./buy-link";
 import { MAKEUPAPI_CODE_SUFFIX_PATTERN, makeupApiNameKey, makeupApiNameKeySql } from "./makeupapi-dedupe";
 import { materializeProductBarcodes, type BarcodeConflict } from "./barcodes";
 import { correctBrandStoreShade, type BrandStoreCorrection } from "./brand-store-correction";
-import { pickSameNameCandidate, vendorCodeKey } from "./same-name-candidates";
+import { pickSameNameCandidate, vendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { invalidatePolishCachesForUser } from "./polish-cache";
 import {
   fingerprintColumnsSql,
@@ -446,15 +446,26 @@ export async function findShadeForIngestedName(
     rawTitle: string | null;
     finish: string | null;
     collection: string | null;
+    /** The record's vendor code, when its title carries one. */
+    vendorCode?: string | null;
   }
 ): Promise<{ shadeId: number; matchedRaw: boolean } | null> {
-  const byName = await client.query<{ shadeId: number }>(SHADE_BY_NAME_SQL, [
-    args.brandId,
-    args.name,
-    args.finish,
-    args.collection,
-  ]);
-  if (byName.rows.length > 0) return { shadeId: byName.rows[0].shadeId, matchedRaw: false };
+  const byName = await client.query<{ shadeId: number; name?: string | null; aliases?: string[] | null }>(
+    SHADE_BY_NAME_SQL,
+    [args.brandId, args.name, args.finish, args.collection]
+  );
+  // The name key reaches other spellings of the name (#552). Such a match is not taken across
+  // differing vendor codes (two products of one name); the record's own spelling matches as before.
+  const recordCode = vendorCodeKey(args.vendorCode);
+  const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
+  const recordSpelling = args.name.toLowerCase();
+  const match = byName.rows.find(
+    (row) =>
+      typeof row.name !== "string" ||
+      row.name.toLowerCase() === recordSpelling ||
+      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? []))
+  );
+  if (match) return { shadeId: match.shadeId, matchedRaw: false };
   const rawShadeId = await findShadeByRawTitle(client, args);
   return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true } : null;
 }
@@ -467,8 +478,12 @@ export async function findShadeForIngestedName(
  * name-duplicates job leaves retired rows with the same key and identity behind. A user's private
  * (`user_submitted`) shade is matched only by its own spelling (case aside), as before #552, and
  * only when no catalog row matches: the wider key must not publish one under another spelling.
+ * Rows come best first; `findShadeForIngestedName` takes the first that is the record's own
+ * spelling or does not differ from the record in vendor codes.
  */
-export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
+export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId",
+            shade_name_canonical AS name,
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id) AS aliases
      FROM shade
      WHERE brand_id = $1
        AND product_line_id IS NULL
@@ -479,7 +494,7 @@ export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
        AND coalesce(finish, '') = coalesce($3, '')
        AND coalesce(collection, '') = coalesce($4, '')
      ORDER BY (status = 'user_submitted'), (shade_name_canonical = $2::text) DESC, shade_id
-     LIMIT 1`;
+     LIMIT 20`;
 
 /**
  * The shade an earlier brand-store ingest stored under the raw store title. It is renamed
@@ -3358,6 +3373,7 @@ async function findExistingShadeForRecord(
       rawTitle: params.rawTitle ?? null,
       finish,
       collection,
+      vendorCode: params.vendorCode ?? null,
     });
     if (listedShadeIds.length > 1) {
       // Several listings for one product: the exact identity decides only among the linked shades,
@@ -3704,6 +3720,7 @@ async function materializePreparedHoloTacoRecord(
         rawTitle: holo.rawTitle,
         actorUserId: sourceOptions.actorUserId ?? null,
         finishesFit: (candidateFinishes) => finishesFitRecord(ingestedFinishes, candidateFinishes, finishCatalog),
+        vendorCode: asString(normalized.vendorCode),
       });
       if (correction.outcome !== "unchanged") delta.correction = correction;
       if (correction.outcome === "merged") shadeId = correction.targetShadeId;

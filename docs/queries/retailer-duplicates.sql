@@ -10,9 +10,10 @@
 -- A retailer record adopts the brand's shade when the name keys match (findExistingShadeForRecord,
 -- #552); these queries find what slipped through or was made before that: sizes or codes left in a
 -- name, near-miss spellings, a brand spelled two ways. Fix a same_name_key pair with the
--- name-duplicates job (POST /api/shades-admin/name-duplicates/backfill, dry run first), any other
--- pair by merging the shades (mergeShadeInto) or aliasing the vendor in
--- data_source.metadata.vendorAliases.
+-- name-duplicates job (POST /api/shades-admin/name-duplicates/backfill, dry run first) when
+-- neither shade is in a product line (in_product_line = false; the job leaves product-line shades
+-- alone and does not list them); any other pair by merging the shades by hand (mergeShadeInto)
+-- or aliasing the vendor in data_source.metadata.vendorAliases.
 
 -- Part 1: pairs of active, unmerged shades of one brand, with their sources, whose names
 --   * have one name key (same_name_key: what ingestion and the name-duplicates job call the same
@@ -27,6 +28,7 @@ WITH named AS (
     sh.shade_name_canonical AS name,
     sh.catalog_authority,
     sh.name_key,
+    sh.product_line_id,
     btrim(regexp_replace(
       regexp_replace(lower(sh.shade_name_canonical), '\s*\(?\d*\.?\d+\s*(oz|ml)\.?\)?', '', 'g'),
       '\s*#\s*[a-z0-9][a-z0-9.-]*\s*$', '')) AS key
@@ -43,6 +45,7 @@ SELECT
   z.name AS name_b,
   z.catalog_authority AS authority_b,
   (a.name_key <> '' AND a.name_key = z.name_key) AS same_name_key,
+  (a.product_line_id IS NOT NULL OR z.product_line_id IS NOT NULL) AS in_product_line,
   round(similarity(a.name, z.name)::numeric, 3) AS name_similarity,
   (SELECT array_agg(DISTINCT ds.name ORDER BY ds.name)
      FROM shade_source_product ssp

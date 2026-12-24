@@ -19,8 +19,9 @@
  *   run of the record would have found its shade (`findExistingShadeForRecord` steps 1–2):
  *   none → the shade moves to the record's brand and takes the clean name; exactly one exact
  *   identity match (legacy `finish` + `collection`), else the one adoptable retailer shade
- *   (`catalog_authority = 'retailer'`, no legacy finish or collection, no brand listing; a single
- *   one whatever its finishes, several told apart by fitting finishes) → the shade is merged
+ *   (`catalog_authority = 'retailer'`, no legacy finish or collection, no brand listing, vendor
+ *   codes not all different from the record's; a single one whatever its finishes, several told
+ *   apart by fitting finishes) → the shade is merged
  *   into it through `mergeShadeInto` (`sourceKind: "catalog"`:
  *   inventory, mani log, events, listings and learned barcodes follow; the target's catalog data
  *   is not changed by the merge, and the materializer then writes the record onto the target, so
@@ -37,6 +38,7 @@
  * nothing.
  */
 import type { PoolClient } from "pg";
+import { vendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
 import { mergeShadeInto, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 
@@ -89,6 +91,8 @@ export interface CorrectionCandidate {
   otherBrandListing: boolean;
   /** `finishesFitRecord(record finishes, candidate finishes)`. */
   finishesFit: boolean;
+  /** Its vendor-code aliases all differ from the record's vendor code: another product (#552). */
+  vendorCodeDiffers?: boolean;
 }
 
 export interface CorrectionRecord {
@@ -161,10 +165,12 @@ export function planBrandStoreCorrection(
         candidate.catalogAuthority === "retailer" &&
         candidate.finish === null &&
         candidate.collection === null &&
-        !candidate.brandListed
+        !candidate.brandListed &&
+        !candidate.vendorCodeDiffers
     );
-    // The lookup's candidate rule (#552): a single adoptable shade is taken whatever the guessed
-    // finishes say; several are told apart by their finishes.
+    // The lookup's candidate rule (#552): differing vendor codes keep shades apart; a single
+    // adoptable shade is taken whatever the guessed finishes say; several are told apart by their
+    // finishes.
     const fitting = adoptable.length === 1 ? adoptable : adoptable.filter((candidate) => candidate.finishesFit);
     if (fitting.length > 1) return { action: "skip", reason: "ambiguous_target", candidateShadeIds };
     if (fitting.length === 0) return { action: "skip", reason: "same_name_not_identity", candidateShadeIds };
@@ -232,6 +238,8 @@ export interface BrandStoreCorrectionArgs {
   actorUserId: number | null;
   /** `finishesFitRecord` of the record's finishes against a candidate's. */
   finishesFit: (candidateFinishes: readonly string[]) => boolean;
+  /** The record's vendor code (`normalized.vendorCode`), when its title carries one. */
+  vendorCode?: string | null;
 }
 
 export interface BrandStoreCorrectionDeps {
@@ -303,9 +311,11 @@ async function loadCorrectionShade(
 
 async function loadCorrectionCandidates(
   client: QueryClient,
-  args: { brandId: number; name: string; shadeId: number; dataSourceId: number },
+  args: { brandId: number; name: string; shadeId: number; dataSourceId: number; vendorCode: string | null },
   finishesFit: (candidateFinishes: readonly string[]) => boolean
 ): Promise<CorrectionCandidate[]> {
+  const recordCode = vendorCodeKey(args.vendorCode);
+  const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
   const result = await client.query(
     `SELECT t.shade_id AS "shadeId",
             t.shade_name_canonical AS name,
@@ -315,6 +325,7 @@ async function loadCorrectionCandidates(
             t.finishes,
             t.catalog_authority AS "catalogAuthority",
             t.product_category AS "productCategory",
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = t.shade_id ORDER BY sa.alias) AS aliases,
             ${brandListingSql("t.shade_id", null)} AS "brandListed",
             ${brandListingSql("t.shade_id", "$4")} AS "otherBrandListing"
      FROM shade t
@@ -339,6 +350,7 @@ async function loadCorrectionCandidates(
     brandListed: row.brandListed === true,
     otherBrandListing: row.otherBrandListing === true,
     finishesFit: finishesFit(Array.isArray(row.finishes) ? (row.finishes as string[]) : []),
+    vendorCodeDiffers: vendorCodesDiffer(recordCodes, vendorCodeKeys(Array.isArray(row.aliases) ? (row.aliases as string[]) : [])),
   }));
 }
 
@@ -378,7 +390,13 @@ export async function correctBrandStoreShade(
   const candidates = needsCandidates
     ? await loadCorrectionCandidates(
         client,
-        { brandId: record.brandId, name: record.name, shadeId: shade.shadeId, dataSourceId: args.dataSourceId },
+        {
+          brandId: record.brandId,
+          name: record.name,
+          shadeId: shade.shadeId,
+          dataSourceId: args.dataSourceId,
+          vendorCode: args.vendorCode ?? null,
+        },
         args.finishesFit
       )
     : [];
