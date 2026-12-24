@@ -69,12 +69,17 @@ function MsalAuthProvider({
   const [redirectFailure, setRedirectFailure] = useState<AuthFailure | null>(null);
   // One telemetry event per page load, even when the effect below runs twice (React strict mode).
   const failureReported = useRef(false);
+  // True from the moment this page load's redirect response turned out to be an error. The person
+  // has just been told no (or backed out), so a stale cached account must not bounce them straight
+  // back to sign-in. Cleared when a token is obtained, and when the notice is dismissed or retried,
+  // so automatic re-sign-in works again without a reload.
+  const redirectFailed = useRef(false);
 
   useEffect(() => {
     let redirecting = false;
-    // Set when this page load's redirect response was an error. The person has just been told no
-    // (or backed out), so a stale cached account must not bounce them straight back to sign-in.
-    let redirectFailedThisLoad = false;
+    // The classified failure of this page load's redirect, held until we know whether a usable
+    // session exists anyway (see below).
+    let pendingFailure: AuthFailure | null = null;
 
     // Every API call gets its token here (see getAuthHeaders in api.ts). acquireTokenSilent
     // returns the cached token, or renews it when it is within 5 minutes of expiry. A failed
@@ -93,6 +98,9 @@ function MsalAuthProvider({
           redirectUri: buildSilentRedirectUri(),
           extraQueryParameters: buildPolicyQueryParameters(),
         });
+        if (result.accessToken) {
+          redirectFailed.current = false;
+        }
         return result.accessToken || null;
       },
       acquireInteractive: async () => {
@@ -109,7 +117,7 @@ function MsalAuthProvider({
         }
       },
       claimRedirect: () => {
-        if (redirectFailedThisLoad) {
+        if (redirectFailed.current) {
           return false;
         }
         try {
@@ -144,14 +152,13 @@ function MsalAuthProvider({
         response = await msalInstance.handleRedirectPromise();
       } catch (error) {
         console.warn("[Auth] sign-in redirect failed", error);
-        redirectFailedThisLoad = true;
+        redirectFailed.current = true;
         if (window.self === window.top) {
-          const failure = classifyAuthError(error);
+          pendingFailure = classifyAuthError(error);
           if (!failureReported.current) {
             failureReported.current = true;
-            trackEvent(AUTH_SIGN_IN_FAILED_EVENT, authFailureTelemetry(failure));
+            trackEvent(AUTH_SIGN_IN_FAILED_EVENT, authFailureTelemetry(pendingFailure));
           }
-          setRedirectFailure(failure);
         }
       }
       if (response?.accessToken) {
@@ -188,7 +195,13 @@ function MsalAuthProvider({
       setAccessTokenProvider(getToken);
       // Store the token before the app renders: the auth guard reads it on its first render, and
       // the ACQUIRE_TOKEN_SUCCESS listener below is not registered yet to catch this call.
-      await getFreshAccessToken();
+      const token = await getFreshAccessToken();
+      // The redirect failed, but an account that was already signed in still has a usable token
+      // (for example the code exchange failed offline): the app works, so do not replace it with a
+      // failure notice. Without a token, show the notice in place of the page.
+      if (pendingFailure && !token) {
+        setRedirectFailure(pendingFailure);
+      }
       if (redirecting) {
         return;
       }
@@ -225,6 +238,9 @@ function MsalAuthProvider({
 
     init().catch((err) => {
       console.error("MSAL initialization failed:", err);
+      if (pendingFailure) {
+        setRedirectFailure(pendingFailure);
+      }
       setIsInitialized(true); // Unblock rendering even on error
     });
     return () => window.removeEventListener("online", handleOnline);
@@ -238,7 +254,13 @@ function MsalAuthProvider({
 
   const failureCopy = redirectFailure ? authFailureCopy(redirectFailure.kind, CONTACT_EMAIL) : null;
 
+  const dismissFailure = () => {
+    redirectFailed.current = false;
+    setRedirectFailure(null);
+  };
+
   const retrySignIn = () => {
+    redirectFailed.current = false;
     msalInstance
       .loginRedirect({
         scopes: buildLoginRequestScopes(),
@@ -254,7 +276,7 @@ function MsalAuthProvider({
       {failureCopy ? (
         <AuthErrorNotice
           copy={failureCopy}
-          onDismiss={() => setRedirectFailure(null)}
+          onDismiss={dismissFailure}
           onRetry={retrySignIn}
         />
       ) : (

@@ -52,8 +52,10 @@ export const MSAL_USER_CANCELLED = "user_cancelled";
  * AADSTS numbers that mean "this account may not come in", from the Microsoft reference:
  *
  * - 50020 UserUnauthorized: the account from that identity provider does not exist in the tenant
- *   and cannot use the application. Microsoft Q&A reports this one for a Google or other
- *   federated sign-in with no account once sign-up is turned off in the user flow.
+ *   and cannot use the application. One Microsoft Q&A thread (a community answer about a custom
+ *   OpenID Connect provider, not product documentation) reports this number for a federated
+ *   sign-in with no account once sign-up is off. Whether Google and Facebook behave the same, and
+ *   whether the browser is sent back to the app at all, is not confirmed.
  * - 16000 InteractionRequired: the same situation, under a second number.
  * - 50034 UserAccountNotFound: the account has to be added to the directory first.
  * - 51004 UserAccountNotInDirectory: the account is not in the directory.
@@ -102,11 +104,15 @@ export function aadstsNumberOf(error: unknown): string | null {
  * Classifies whatever `handleRedirectPromise` rejected with. Order matters:
  *
  * 1. A cancel (MSAL `user_cancelled`, or AADSTS65004) shows nothing.
- * 2. A "may not come in" AADSTS number is the invited-beta case, whatever the OAuth `error` is.
- * 3. `access_denied` with no AADSTS number is the documented cancelled-sign-in response.
- * 4. `access_denied` with any other AADSTS number is Entra refusing the account for a reason not
- *    listed above: still the invited-beta message, which asks invited people to get in touch.
- * 5. Everything else (network, state mismatch, server errors, non-MSAL throws) is generic.
+ * 2. A listed "may not come in" AADSTS number is the invited-beta case, whatever the OAuth
+ *    `error` is. Only listed numbers: an invited person stopped by something else (53003
+ *    conditional access, 50158 external security challenge, …) must not be told they were not
+ *    invited.
+ * 3. `access_denied` with no AADSTS number is the documented cancelled-sign-in response. If a
+ *    real refusal ever arrives in this shape it shows nothing; the runbook (step 7) says what to
+ *    change then.
+ * 4. Everything else (`access_denied` with an unlisted number, network, state mismatch, server
+ *    errors, non-MSAL throws) is generic.
  */
 export function classifyAuthError(error: unknown): AuthFailure {
   const errorCode = readString(error, "errorCode");
@@ -125,8 +131,8 @@ export function classifyAuthError(error: unknown): AuthFailure {
   if (aadsts !== null && NOT_INVITED_AADSTS.has(aadsts)) {
     return { kind: "not_invited", ...base };
   }
-  if (errorCode === ACCESS_DENIED) {
-    return { kind: aadsts === null ? "cancelled" : "not_invited", ...base };
+  if (errorCode === ACCESS_DENIED && aadsts === null) {
+    return { kind: "cancelled", ...base };
   }
   return { kind: "failed", ...base };
 }
@@ -148,15 +154,27 @@ export function authFailureTelemetry(failure: AuthFailure): Record<string, strin
   };
 }
 
-const EMAIL_SHAPE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
+const MAX_EMAIL_LENGTH = 254;
+
+// One address, nothing else: no spaces, no second "@", and none of the characters that would let a
+// value add `mailto:` headers (`?`, `&`, `,`, `;`, `%`) or break out of the link (`<`, `>`, quotes).
+// Every domain label starts and ends with a letter or digit (hyphens only inside).
+const DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
+const PLAIN_EMAIL = new RegExp(`^[A-Za-z0-9._+-]+@${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`);
 
 /**
- * The build-time contact address (`NEXT_PUBLIC_CONTACT_EMAIL`), or null when it is unset or not an
- * email address. Optional: every message below still reads properly without it.
+ * The build-time contact address (`NEXT_PUBLIC_CONTACT_EMAIL`), or null when it is unset, blank or
+ * not a single plain email address. A `mailto:` prefix is accepted and dropped. Optional: every
+ * message below still reads properly without it.
+ *
+ * Same rules as `parseContactEmail` in `lib/legal.ts` (#539); share one parser once both are merged.
  */
-export function contactEmailFrom(raw: string | undefined): string | null {
-  const value = raw?.trim() ?? "";
-  return EMAIL_SHAPE.test(value) ? value : null;
+export function contactEmailFrom(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim().replace(/^mailto:/i, "").trim();
+  if (!trimmed || trimmed.length > MAX_EMAIL_LENGTH) return null;
+  if (!PLAIN_EMAIL.test(trimmed)) return null;
+  if (trimmed.includes("..") || trimmed.startsWith(".") || trimmed.includes(".@")) return null;
+  return trimmed;
 }
 
 export interface AuthFailureCopy {
@@ -189,7 +207,7 @@ export function authFailureCopy(
     return {
       title: "SwatchWatch is in an invited beta",
       body: "For now, sign-in is limited to people who have been invited, so we couldn't sign you in with that account.",
-      hint: "If you were invited, sign in with the email address your invitation was sent to, the way the invitation describes.",
+      hint: "If you were invited, type the email address your invitation was sent to and your password on the sign-in page. Don't use the Google or Facebook button.",
       contactLead: contactEmail ? "Think this is a mistake, or want an invitation? Email" : null,
       contactEmail,
       contactFallback: contactEmail

@@ -91,9 +91,16 @@ describe("classifyAuthError: refused accounts", () => {
     assert.equal(classifyAuthError(error).kind, "not_invited");
   });
 
-  it("treats access_denied with any other AADSTS number as a refusal", () => {
-    const error = serverError("access_denied", "AADSTS53003: blocked by policy", "53003");
-    assert.equal(classifyAuthError(error).kind, "not_invited");
+  it("does not tell someone they were not invited for an unlisted AADSTS number", () => {
+    // Conditional access (53003) or an external security challenge (50158) can stop an invited
+    // person. Only the listed numbers mean "not invited"; these get the generic message.
+    for (const [number, text] of [
+      ["53003", "AADSTS53003: blocked by policy"],
+      ["50158", "AADSTS50158: External security challenge not satisfied"],
+    ]) {
+      assert.equal(classifyAuthError(serverError("access_denied", text, number)).kind, "failed", number);
+      assert.equal(classifyAuthError(serverError("access_denied", text)).kind, "failed", number);
+    }
   });
 });
 
@@ -201,14 +208,64 @@ describe("authFailureTelemetry", () => {
 });
 
 describe("contactEmailFrom", () => {
-  it("returns a trimmed address", () => {
-    assert.equal(contactEmailFrom("  hello@example.com "), "hello@example.com");
+  // Same cases as parseContactEmail in lib/legal.test.ts (#539): the two parsers must agree.
+  it("accepts a plain address and trims it", () => {
+    assert.equal(contactEmailFrom("hello@example.com"), "hello@example.com");
+    assert.equal(contactEmailFrom("  first.last+beta@mail.example.co.uk \n"), "first.last+beta@mail.example.co.uk");
   });
 
-  it("is null when unset, blank or not an address", () => {
-    for (const raw of [undefined, "", "   ", "hello", "hello@", "@example.com", "a b@example.com", "<a@example.com>"]) {
-      assert.equal(contactEmailFrom(raw), null, String(raw));
+  it("keeps hyphens inside a domain label", () => {
+    assert.equal(contactEmailFrom("hello@my-example.com"), "hello@my-example.com");
+    assert.equal(contactEmailFrom("hello@a.b2-c.example"), "hello@a.b2-c.example");
+  });
+
+  it("rejects a domain label that starts or ends with a hyphen", () => {
+    for (const value of ["hello@-example.com", "hello@example-.com", "hello@example.-com", "hello@example.com-"]) {
+      assert.equal(contactEmailFrom(value), null, value);
     }
+  });
+
+  it("drops a mailto: prefix, so the link never reads mailto:mailto:", () => {
+    assert.equal(contactEmailFrom("mailto:hello@example.com"), "hello@example.com");
+    assert.equal(contactEmailFrom("MAILTO: hello@example.com"), "hello@example.com");
+  });
+
+  it("is null when the variable is unset or blank", () => {
+    assert.equal(contactEmailFrom(undefined), null);
+    assert.equal(contactEmailFrom(null), null);
+    assert.equal(contactEmailFrom(""), null);
+    assert.equal(contactEmailFrom("   "), null);
+  });
+
+  it("is null for anything that is not one plain address", () => {
+    for (const value of [
+      "not-an-email",
+      "hello@",
+      "@example.com",
+      "hello@example",
+      "hello@@example.com",
+      "a@example.com, b@example.com",
+      "a@example.com b@example.com",
+      "Name <hello@example.com>",
+      "<a@example.com>",
+      "hello@example.com?subject=hi",
+      "a@b.c?subject=x",
+      "hello@example.com&bcc=x@example.com",
+      "hello%40example.com",
+      "hello..there@example.com",
+      "hello@.example.com",
+      "hello@example..com",
+      ".hello@example.com",
+      "hello.@example.com",
+      "https://example.com/contact",
+      "to-be-added",
+    ]) {
+      assert.equal(contactEmailFrom(value), null, value);
+    }
+  });
+
+  it("is null for an address longer than 254 characters", () => {
+    assert.equal(contactEmailFrom(`${"a".repeat(250)}@example.com`), null);
   });
 });
 
@@ -223,7 +280,9 @@ describe("authFailureCopy", () => {
     assert.ok(copy);
     assert.match(copy.title, /invited beta/);
     assert.match(copy.body, /limited to people who have been invited/);
-    assert.ok(copy.hint);
+    // A Gmail invitee who pressed "Sign in with Google" is refused: the hint must say how to get in.
+    assert.match(copy.hint ?? "", /email address your invitation was sent to and your password/);
+    assert.match(copy.hint ?? "", /Don't use the Google or Facebook button/);
     assert.ok(copy.contactLead);
     assert.equal(copy.contactEmail, "hello@example.com");
     assert.equal(copy.contactFallback, null);
