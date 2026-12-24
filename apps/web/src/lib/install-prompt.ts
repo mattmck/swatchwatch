@@ -3,7 +3,7 @@
  * (`public/manifest.json`). Chromium browsers fire `beforeinstallprompt`, which we defer
  * and replay from our own button; iOS has no install event, so iPhone/iPad users get a
  * short "Share → Add to Home Screen" hint instead. DOM-free for unit tests; the browser
- * glue is `hooks/use-install-prompt.ts`.
+ * glue is `lib/install-prompt-store.ts` and `hooks/use-install-prompt.ts`.
  */
 
 export type InstallSurface = "installed" | "native-prompt" | "ios-hint" | "none";
@@ -39,6 +39,11 @@ export function detectInstallSurface(env: InstallEnvironment): InstallSurface {
     return "ios-hint";
   }
   return "none";
+}
+
+/** Only the surfaces the user can act on show the hint, and never while it is snoozed. */
+export function shouldShowInstallPrompt(surface: InstallSurface, snoozed: boolean): boolean {
+  return !snoozed && (surface === "native-prompt" || surface === "ios-hint");
 }
 
 export const INSTALL_PROMPT_DISMISSED_KEY = "swatchwatch-install-prompt-dismissed-at";
