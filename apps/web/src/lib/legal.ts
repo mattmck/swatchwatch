@@ -9,7 +9,7 @@
 import { parseContactEmail } from "swatchwatch-shared";
 
 /** ISO date (`YYYY-MM-DD`) of the last change to the text of either legal page. */
-export const LEGAL_LAST_UPDATED = "2026-12-24";
+export const LEGAL_LAST_UPDATED = "2026-12-25";
 
 /** One-line beta note shown at the top of both pages. */
 export const LEGAL_BETA_NOTE =
