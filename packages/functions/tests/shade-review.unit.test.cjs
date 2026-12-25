@@ -332,6 +332,7 @@ async function fakeQuery(sql, params = []) {
     Object.assign(shade, { reviewStatus: "rejected", reviewedBy: params[1], note: params[2] });
     return rowsResult([{ reviewedAt: "2026-10-17T00:00:00.000Z" }]);
   }
+  if (/^UPDATE brand SET name_canonical/i.test(text)) return { rows: [], rowCount: 0 };
   if (/^INSERT INTO brand/i.test(text)) {
     state.brandsInserted.push(params[0]);
     state.knownBrandId = "7";

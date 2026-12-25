@@ -666,6 +666,17 @@ async function findOrCreateBrand(client: PoolClient, name: string): Promise<numb
       [name]
     );
     found = (await find()).rows[0]?.brandId;
+  } else {
+    // Retyping only the capitals corrects a brand that nothing in the catalog shows yet.
+    await client.query(
+      `UPDATE brand SET name_canonical = $2
+       WHERE brand_id = $1
+         AND name_canonical <> $2
+         AND lower(name_canonical) = lower($2)
+         AND NOT EXISTS (SELECT 1 FROM brand WHERE name_canonical = $2)
+         AND NOT EXISTS (SELECT 1 FROM shade WHERE brand_id = $1 AND status = 'active')`,
+      [found, name]
+    );
   }
   return Number(found);
 }
