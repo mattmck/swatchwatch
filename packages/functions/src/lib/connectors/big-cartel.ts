@@ -182,7 +182,7 @@ export function gateBigCartelProduct(entry: CachedProduct, source: string, setti
   const filterProduct = bigCartelStoreFilterProduct(product, brand);
   // A store title parser (keyed by source name, `SHOPIFY_STORE_TITLE_PARSERS`) names the shade
   // when the store's titles carry stock or finish notes. The gate classifies the raw title, unless
-  // only the note the parser dropped reads as set wording ("(FINAL 3 BOTTLES)" → "3 bottles").
+  // only the note the parser dropped reads as set wording.
   const storeShadeName = shopifyStoreShadeName(source, filterProduct);
   const { gate, shadeText } = classifyWithStoreShadeName(title, storeShadeName, productType, categories);
   const storeVerdict = shopifyStoreProductVerdict(source, filterProduct, settings);
