@@ -540,12 +540,11 @@ export function AdminJobsContent() {
       setPurging(true);
       setPurgeError(null);
       setPurgeMessage(null);
-      await purgeQueue();
-      setPurgeMessage(
-        "Queue purged. Purged jobs stay queued: use Cancel Job on each before its source can run again."
-      );
+      const result = await purgeQueue();
+      const cancelled = result.cancelledJobs ?? 0;
+      setPurgeMessage(`Queue purged. ${cancelled} waiting job${cancelled === 1 ? "" : "s"} cancelled.`);
       setPurgeDialogOpen(false);
-      await refreshQueueStats();
+      await Promise.all([refreshQueueStats(), refreshJobs()]);
     } catch (error: unknown) {
       setPurgeError(error instanceof Error ? error.message : "Failed to purge queue");
     } finally {
@@ -1037,9 +1036,9 @@ export function AdminJobsContent() {
           <DialogHeader>
             <DialogTitle>Purge Queue</DialogTitle>
             <DialogDescription>
-              This will permanently delete all {queueStats?.messageCount || 0} message(s) from the ingestion queue.
-              This action cannot be undone. The jobs those messages belonged to stay &ldquo;queued&rdquo;: use Cancel Job
-              on each of them before that source can be run again by a bulk run or the nightly refresh.
+              This will permanently delete all {queueStats?.messageCount || 0} message(s) from the ingestion queue and
+              cancel every job waiting on one: queued jobs, and running jobs waiting to continue. This cannot be undone.
+              A job being worked on right now carries on.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
