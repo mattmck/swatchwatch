@@ -6,9 +6,8 @@ import {
   buildPolicyQueryParameters,
 } from "@/lib/msal-config";
 import { accountDisplayName } from "@/lib/account-menu";
-import { clearApiCache } from "@/lib/api-cache";
-import { clearAllShelves, safeShelfStorage } from "@/lib/rapid-add-shelf";
-import { clearStickyHints, safeLocalStorage } from "@/lib/sticky-hints-store";
+import { forgetDeviceAccount } from "@/lib/device-account";
+import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
 
 export interface AuthUser {
@@ -49,7 +48,7 @@ export function useAuth(): UseAuthReturn {
   const { instance, accounts } = useMsal();
   const isAuthenticated = useIsAuthenticated();
 
-  const account = accounts[0] ?? null;
+  const account = instance.getActiveAccount() ?? accounts[0] ?? null;
   const roleClaimsRaw = (account?.idTokenClaims as { roles?: string[] | string } | undefined)?.roles;
   const roleClaims = Array.isArray(roleClaimsRaw)
     ? roleClaimsRaw
@@ -75,12 +74,8 @@ export function useAuth(): UseAuthReturn {
 
   // The one sign-out: the account menu and the sidebar's user card both call it.
   const logout = () => {
-    // Saved copies of the collection must not outlive the session (shared browsers).
-    clearApiCache();
-    // The Rapid Add shelf is per user (localStorage); never leave it to the next user.
-    clearAllShelves(safeShelfStorage());
-    // Likewise the remembered "going through this brand" hints.
-    clearStickyHints(safeLocalStorage());
+    // Nothing of this account stays for the next person on a shared phone or browser.
+    forgetDeviceAccount(safeLocalStorage());
     // Target the active SwatchWatch account explicitly so sign-out is
     // deterministic in multi-account browser sessions, and redirect back to
     // the app root. `logoutHint` (sourced from the `login_hint` optional
