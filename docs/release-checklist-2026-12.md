@@ -2,11 +2,11 @@
 
 For the owner. Work from top to bottom and tick each line.
 
-- **Describes `dev` at `295a3101` (2026-12-24)** against `main` at `20b4b546`. If `dev` has moved, see what is new and read those PRs:
+- **Describes `dev` at `9f716484` (2026-12-24)** against `main` at `20b4b546`. If `dev` has moved, see what is new and read those PRs:
 
   ```bash
   git fetch origin main dev
-  git log --first-parent --oneline 295a3101..origin/dev
+  git log --first-parent --oneline 9f716484..origin/dev
   ```
 
 - Written from the PRs, the code, the GitHub variable names and read-only Azure checks. **Nothing here has been run on production.** "Not tried" means exactly that.
@@ -20,7 +20,7 @@ For the owner. Work from top to bottom and tick each line.
 
 ## 1. What is in this release
 
-50 PRs since the last release (#545). One of them, #562, is already in production as #563.
+51 PRs since the last release (#545). One of them, #562, is already in production as #563.
 
 ### What a user will notice
 
@@ -28,6 +28,7 @@ For the owner. Work from top to bottom and tick each line.
 |---|---|---|
 | Rapid Add on the phone | In the phone navigation and the main add action. Waits for a steady hold. Answers as soon as brand and exact name are read. "Add to collection" is the main button | #557, #559, #573, #574, #590 |
 | Rapid Add matching | More bottles matched, and a question when front and bottom disagree. The create card no longer suggests a finish as the name | #572, #583, #585, #627, #641 |
+| Slow connections in Rapid Add | Every request has a time limit and a message that says what to tap | #645 |
 | Photo limit | 300 photos per person per hour, then a clear message. Admins are exempt | #575 |
 | Account menu | Sign out, Privacy, Terms and Delete account on the phone. Send feedback only when an address is set | #593 |
 | Account deletion | A person can delete their own account and data | #576 |
@@ -273,7 +274,7 @@ This was checked: `main` holds nothing that `dev` lacks. #545 equals `dev` at `2
 ### Close the issues
 
 - [ ] Look at the open issues named in the merged PRs. GitHub may close some by itself. Close the rest by hand, naming the release PR.
-- [ ] Leave open: #529, #530, #531, #532, #538, #539, #543, #548, #640, #643, and #552 (its last step is not built).
+- [ ] Leave open: #529, #530, #531, #532, #538, #539, #543, #548, #640, and #552 (its last step is not built).
 
 ## 6. After the deploy, in order
 
@@ -544,7 +545,7 @@ Nobody has verified these. Watch them first.
 - [ ] The Rapid Add camera on a real iPhone and Android phone (#325). The steady-hold rule was set from one recording.
 - [ ] The home screen app on a real iPhone.
 - [ ] Send feedback opening in a phone's mail app.
-- [ ] A scan that hangs at the start or at the final check waits forever (#643, open). Leave the page and start again.
+- [ ] The new Rapid Add time limits (#645) on a real phone and a poor connection. After a time-out on "Add it as new", the page may ask the tester to check My Collection and scan again. The server could add a bottle twice if two saves ran at once. That was found by reading the code, not seen.
 
 **Accounts**
 
