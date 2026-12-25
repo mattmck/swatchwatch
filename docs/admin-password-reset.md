@@ -10,7 +10,9 @@ There are no Graph calls, tenant app registration, secrets or migration.
 
 ## How identity works here (tested in the dev tenant)
 
-- SwatchWatch uses one Entra External ID (CIAM) tenant per environment (`devswatchwatch` `2bff1c8d-…`, `prodswatchwatch` `d5229a36-…`). Sign-in methods: **Email with password**, **Google**, **Facebook**.
+**Since 2026-12-25 sign-in is email and password only, in both tenants.** The Google and Facebook notes below are kept as the record of what was tested, for if they are offered again.
+
+- SwatchWatch uses one Entra External ID (CIAM) tenant per environment (`devswatchwatch` `2bff1c8d-…`, `prodswatchwatch` `d5229a36-…`). Sign-in method: **Email with password** (Google and Facebook until 2026-12-25).
 - Every sign-up creates an Entra user (`oid`), including Google and Facebook sign-ups. Those users simply have no password in Entra.
 - **One email address = one Entra user = one sign-in method.** Manual tests on 2026-10-18:
   - Email+password first, then Google or Facebook with the same address → "already have an account".
