@@ -36,7 +36,8 @@ export interface CaptureApi {
   readonly baseUrl: string;
   /** Authenticated `GET {baseUrl}/{path}`; resolves to the HTTP status (the body is discarded). */
   getStatus(path: string): Promise<number>;
-  start(meta: Record<string, unknown>): Promise<{ captureId: string; nextFrame: CaptureFrameRequestSpec | null | undefined }>;
+  /** `labelDeployment` names the deployment that reads the session's labels; a refusal throws `EvalConfigError`. */
+  start(meta: Record<string, unknown>, labelDeployment?: string | null): Promise<{ captureId: string; nextFrame: CaptureFrameRequestSpec | null | undefined }>;
   frame(
     id: string,
     body: { imageBlobUrl: string; frameType: CaptureFrameType; quality: Record<string, unknown> }
@@ -108,8 +109,26 @@ export function createCaptureApi(baseUrl: string, bearer: string): CaptureApi {
       await response.body?.cancel().catch(() => undefined);
       return response.status;
     },
-    async start(meta) {
-      const response = await post<CaptureStartResponse>("capture/start", { metadata: meta });
+    async start(meta, labelDeployment) {
+      let response: CaptureStartResponse;
+      try {
+        response = await post<CaptureStartResponse>("capture/start", {
+          metadata: meta,
+          ...(labelDeployment ? { labelDeployment } : {}),
+        });
+      } catch (error) {
+        if (labelDeployment && error instanceof CaptureApiError && (error.status === 400 || error.status === 403)) {
+          throw new EvalConfigError(
+            `The host refused --label-deployment ${labelDeployment} (it must be listed in the host's ` +
+              `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS): ${error.message}`
+          );
+        }
+        throw error;
+      }
+      // A host without this option ignores the field and would read with its own deployment.
+      if (labelDeployment && response.labelDeployment !== labelDeployment) {
+        throw new EvalConfigError(`The host did not confirm --label-deployment ${labelDeployment}; is it an older version?`);
+      }
       if (typeof response.captureId !== "string" || !response.captureId) {
         throw new CaptureApiError("capture/start returned no captureId", 200);
       }

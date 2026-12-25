@@ -1795,6 +1795,31 @@ describe("access control — capture sessions are scoped to the owner", () => {
     assertScopedToCaller(ATTACKER);
   });
 
+  it("capture-start refuses a non-admin who names the label deployment, and creates no session (#625)", async () => {
+    process.env.AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS = "gpt-eval";
+    const startWith = (userId, body) =>
+      invoke("capture-start", { method: "POST", userId, url: "http://localhost:7071/api/capture/start", body });
+    try {
+      for (const labelDeployment of ["gpt-eval", "gpt-not-listed"]) {
+        const res = await startWith(ATTACKER, { labelDeployment });
+        assert.equal(res.status, 403);
+        assert.deepEqual(res.jsonBody, { error: "Admin role required" }, "says nothing about the allow-list");
+      }
+      assert.equal(handlerCalls().length, 0, "refused before any database work");
+
+      // Nor through the metadata a client may send: the server-owned key is dropped.
+      const res = await startWith(ATTACKER, { metadata: { labelReader: { deployment: "gpt-eval" } } });
+      assert.equal(res.status, 201);
+      const inserts = handlerCalls().filter((c) => /INSERT\s+INTO\s+capture_session/i.test(c.sql));
+      assert.equal(inserts.length, 1);
+      assert.doesNotMatch(JSON.stringify(inserts[0].params), /gpt-eval/);
+
+      assert.equal((await startWith(ADMIN, { labelDeployment: "gpt-eval" })).status, 201);
+    } finally {
+      delete process.env.AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS;
+    }
+  });
+
   it("capture-start ignores body userId spoofing (session insert binds the caller)", async () => {
     const res = await invoke("capture-start", {
       method: "POST",

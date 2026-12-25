@@ -43,6 +43,7 @@ import { captureOutcomeForStatus, isValidUuid, recordCaptureOutcome } from "../l
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
+import { chooseLabelDeployment, labelDeploymentsFromFrames, sessionLabelDeployment } from "../lib/label-deployment";
 import {
   listBrandShadeNames,
   listCatalogBrandNames,
@@ -222,6 +223,8 @@ interface FrameAiExtractionResult {
   ocrConfidence?: number;
   ocrBarcodeCount?: number;
   llmConfidence?: number;
+  /** Deployment that parsed the OCR text (stored as `quality_json.ai.llmDeployment`). */
+  llmDeployment?: string;
   /** Color frames only: how the lacquer hex was measured (stored as `quality_json.ai.glass`). */
   glass?: GlassHexAudit;
   /** Bottle-capture label frames only: the sticker vision read audit (stored as `quality_json.ai.sticker`). */
@@ -239,6 +242,8 @@ interface StickerReadAudit {
   confidence: number | null;
   /** Calls that were sent to the model (0 when the read was not needed, unconfigured or skipped; 2 when the closed pick call ran). */
   modelCalls: number;
+  /** Azure OpenAI deployment that answered the read; absent when none did. */
+  deployment?: string;
   /** The model's `nameComplete` for the printed name (false = partly hidden). */
   nameComplete?: boolean | null;
   /** Whether the closed-set pick was verified by the printed name; null on an open read. */
@@ -297,7 +302,8 @@ async function resolveSessionBrand(
 async function runStickerRead(
   imageInput: string,
   ocrResult: OcrResult | null,
-  sticker: StickerReadContext
+  sticker: StickerReadContext,
+  labelDeployment: string | null
 ): Promise<{ vision: StickerReadResult | null; audit: StickerReadAudit }> {
   const audit: StickerReadAudit = {
     promptVersion: STICKER_READ_PROMPT_VERSION,
@@ -342,6 +348,7 @@ async function runStickerRead(
       guideRegion: sticker.guideRegion,
     },
     {
+      deployment: labelDeployment,
       onLog: (level, message) => console.warn(`[capture] sticker read (${level}): ${message}`),
       onModelCall: () => {
         audit.modelCalls += 1;
@@ -353,6 +360,7 @@ async function runStickerRead(
   audit.brandListedCount = brandNames.length;
   audit.confidence = vision?.confidence ?? null;
   if (vision) {
+    if (vision.deployment) audit.deployment = vision.deployment;
     audit.nameComplete = vision.nameComplete;
     audit.pickVerified = vision.pickVerified;
     audit.pickAgreement = vision.pickAgreement;
@@ -397,6 +405,9 @@ async function runGlassExtraction(imageInput: string, region: NormalizedRegion):
  * 2. LLM structured parsing of OCR text (extracts brand, shade, finish, etc.)
  * 3. Barcode GTIN extraction from OCR barcodes
  *
+ * `labelDeployment` (an admin's evaluation session, #625) replaces the configured deployment in
+ * both label reads: the OCR text parse and the sticker vision read.
+ *
  * Returns extracted fields for quality_json.extracted, or null if no AI services are configured.
  */
 async function runFrameAiExtraction(
@@ -404,7 +415,8 @@ async function runFrameAiExtraction(
   frameType: string,
   hints?: { brand?: string; shadeName?: string; finish?: string },
   sticker?: StickerReadContext,
-  quality?: Record<string, unknown>
+  quality?: Record<string, unknown>,
+  labelDeployment: string | null = null
 ): Promise<FrameAiExtractionResult | null> {
   if (frameType === "color") {
     return isFeatureEnabled("bottleCapture") ? runGlassExtraction(imageInput, guideRegionFor("glass", quality)) : null;
@@ -476,7 +488,7 @@ async function runFrameAiExtraction(
   let llmResult: ParsedLabelFields | null = null;
   if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
     try {
-      llmResult = await parseLabelText(ocrResult.rawText, hints);
+      llmResult = await parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment });
     } catch (error) {
       console.warn(
         `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
@@ -498,7 +510,7 @@ async function runFrameAiExtraction(
   // and merge it with the OCR fields (the more confident read wins each field).
   let stickerAudit: StickerReadAudit | undefined;
   if (sticker && frameType === "label") {
-    const { vision, audit } = await runStickerRead(imageInput, ocrResult, sticker);
+    const { vision, audit } = await runStickerRead(imageInput, ocrResult, sticker, labelDeployment);
     stickerAudit = audit;
     labelFields = mergeLabelExtraction(
       llmResult ? { fields: labelFields, confidence: llmResult.confidence } : null,
@@ -510,7 +522,11 @@ async function runFrameAiExtraction(
   Object.assign(extracted, labelFields, extracted.gtin ? { gtin: extracted.gtin } : {});
 
   if (Object.keys(extracted).length === 0 && !stickerAudit) {
-    return null;
+    // A parse that answered but found nothing is recorded (which deployment read it, #625) without
+    // the OCR text and lines: the resolver reads the lines as name evidence.
+    return llmResult
+      ? { extracted, llmConfidence: llmResult.confidence, llmDeployment: llmResult.deployment }
+      : null;
   }
 
   // Not the sticker context's surface: a remote-URL frame has OCR but no sticker read.
@@ -524,6 +540,7 @@ async function runFrameAiExtraction(
     ocrConfidence: ocrResult?.confidence,
     ocrBarcodeCount: ocrResult?.barcodes.length,
     llmConfidence: llmResult?.confidence,
+    llmDeployment: llmResult?.deployment,
     ...(stickerAudit ? { sticker: stickerAudit } : {}),
   };
 }
@@ -1168,6 +1185,11 @@ async function resolveCaptureSession(session: CaptureSessionRow, userId: number)
   const hintBrand = isFeatureEnabled("bottleCapture") ? hintBrandFromMetadata(session.metadata) : null;
   const bottle: BottleResolverInput | null = isFeatureEnabled("bottleCapture") ? { hintBrand, frames, modelCalls } : null;
   const outcome = await resolveFromEvidence(evidence, frames.length, userId, bottle);
+  // Which deployment read the labels (#625), next to `modelCalls`, so two eval runs can be told apart.
+  const labelDeployments = labelDeploymentsFromFrames(frames);
+  if (labelDeployments.length > 0) {
+    outcome.metadataPatch.resolver = { ...toRecord(outcome.metadataPatch.resolver), labelDeployments };
+  }
   return { ...outcome, evidence, frameCount: frames.length, brandLocked: hintBrand !== null, modelCalls };
 }
 
@@ -1601,7 +1623,8 @@ async function getOpenQuestion(sessionId: number): Promise<CaptureQuestionRow | 
 async function startCapture(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/start");
 
@@ -1611,6 +1634,13 @@ async function startCapture(
       body = ((await request.json()) ?? {}) as CaptureStartRequest;
     } catch {
       body = {};
+    }
+
+    // An evaluation may name the deployment that reads this session's labels (#625): admins only,
+    // from the allow-list. Refused before anything is stored.
+    const labelReader = chooseLabelDeployment(body.labelDeployment, auth?.role);
+    if (!labelReader.ok) {
+      return { status: labelReader.status, jsonBody: { error: labelReader.error } };
     }
 
     const captureId = randomUUID();
@@ -1626,6 +1656,9 @@ async function startCapture(
     delete metadata.bottle;
     // So is the resolver verdict, which the failure report reads (#537).
     delete metadata.resolver;
+    // And the label deployment, which only `body.labelDeployment` (checked above) can set.
+    delete metadata.labelReader;
+    if (labelReader.deployment) metadata.labelReader = { deployment: labelReader.deployment };
     const rawBrand = typeof metadata.brand === "string" ? metadata.brand.trim() : "";
     if (bottleCapture && rawBrand) {
       let resolved = null;
@@ -1682,6 +1715,7 @@ async function startCapture(
       if (brandHint) response.brandHint = brandHint;
       response.nextFrame = nextFrame;
     }
+    if (labelReader.deployment) response.labelDeployment = labelReader.deployment;
 
     return { status: 201, jsonBody: response };
   } catch (error: any) {
@@ -1874,7 +1908,8 @@ async function addCaptureFrame(
           finish: existingEvidence.finish,
         },
         stickerContext,
-        frameQuality
+        frameQuality,
+        sessionLabelDeployment(session.metadata, auth?.role)
       );
     }
 
@@ -1935,6 +1970,7 @@ async function addCaptureFrame(
             ocrConfidence: aiExtraction.ocrConfidence,
             ocrBarcodeCount: aiExtraction.ocrBarcodeCount,
             llmConfidence: aiExtraction.llmConfidence,
+            llmDeployment: aiExtraction.llmDeployment,
             glass: aiExtraction.glass,
             sticker: aiExtraction.sticker,
             processedAt: new Date().toISOString(),

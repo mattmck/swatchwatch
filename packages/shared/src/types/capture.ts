@@ -115,6 +115,11 @@ export interface CaptureQuestion {
 
 export interface CaptureStartRequest {
   metadata?: Record<string, unknown>;
+  /**
+   * Admin only (403 for anyone else): the Azure OpenAI deployment that reads this session's
+   * labels, one of the host's `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` (else 400). For evaluations.
+   */
+  labelDeployment?: string;
 }
 
 export interface CaptureStartResponse {
@@ -126,6 +131,8 @@ export interface CaptureStartResponse {
   brandHint?: CaptureBrandHintEcho;
   /** First photo to take; present only while `BOTTLE_CAPTURE_ENABLED` is on. */
   nextFrame?: CaptureFrameRequestSpec | null;
+  /** The request's `labelDeployment`, echoed when it was accepted; absent without one. */
+  labelDeployment?: string;
 }
 
 /**

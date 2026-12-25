@@ -15,6 +15,12 @@ const SHORT: Record<Outcome, string> = {
   error: "error",
 };
 
+/** "gpt-4o-mini (83 bottles)": which deployments read the labels, as the sessions recorded it. */
+function labelReaders(byLabelDeployment: EvalSummary["byLabelDeployment"]): string {
+  const names = Object.keys(byLabelDeployment).sort();
+  return names.length > 0 ? names.map((name) => `${name} (${byLabelDeployment[name]} bottle(s))`).join(", ") : "not reported";
+}
+
 function pct(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
@@ -39,6 +45,7 @@ export function formatSummary(summary: EvalSummary, results: SampleResult[], ver
     `False confident: ${summary.falseConfident}  (matched_wrong)`,
     `Median time:     ${Math.round(summary.medianMs)} ms per bottle`,
     `Model calls per bottle: mean ${summary.modelCalls.mean.toFixed(2)} / median ${summary.modelCalls.median} (${summary.modelCalls.samples} bottle(s) reported)`,
+    `Labels read by:         ${labelReaders(summary.byLabelDeployment)}`,
     `Median frames needed:   ${summary.medianFramesNeeded}`,
     `Create card (not in catalog): ${pct(summary.createCardRate)}  (suggestedShade / scored not-in-catalog samples)`,
   ];
@@ -103,7 +110,7 @@ export function formatSummary(summary: EvalSummary, results: SampleResult[], ver
     lines.push(
       "",
       renderTable(
-        ["sample", "brand", "shade", "family", "catalog", "frames", "calls", "prompts", "card", "verdict", "outcome", "stage", "top", "candidates", "ms", "note"],
+        ["sample", "brand", "shade", "family", "catalog", "frames", "calls", "label reader", "prompts", "card", "verdict", "outcome", "stage", "top", "candidates", "ms", "note"],
         results.map((r) => [
           String(r.sampleId),
           r.brand,
@@ -112,6 +119,7 @@ export function formatSummary(summary: EvalSummary, results: SampleResult[], ver
           r.inCatalog ? "yes" : "no",
           String(r.frames),
           r.modelCalls === null ? "-" : String(r.modelCalls),
+          r.labelDeployments.join(",") || "-",
           r.adaptive ? String(r.promptsFollowed) : "-",
           r.createCard ? "yes" : "no",
           r.status,
@@ -133,7 +141,7 @@ export function writeReportJson(
   dir: string,
   summary: EvalSummary,
   results: SampleResult[],
-  meta: { aiReplayMode?: string } = {}
+  meta: { aiReplayMode?: string; requestedLabelDeployment?: string | null } = {}
 ): string {
   mkdirSync(dir, { recursive: true });
   const generatedAt = new Date().toISOString();

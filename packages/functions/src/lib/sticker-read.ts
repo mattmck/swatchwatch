@@ -119,6 +119,8 @@ export interface StickerReadResult {
   pickAgreement: number | null;
   /** Chat calls this read made (1, or 2 when the closed call ran). */
   modelCalls: number;
+  /** Azure OpenAI deployment that answered. */
+  deployment: string | null;
   /**
    * Where the open read says its printed name is (`nameLocation`); `off_bottle` / `off_guide`
    * mean the name was read off another object and dropped (`printedName` null). `unknown` when
@@ -430,6 +432,8 @@ export interface ReadStickerOptions {
   onLog?: HexDetectionOptions["onLog"];
   /** Called right before the chat request is sent, so the caller can audit the model call. */
   onModelCall?: () => void;
+  /** Deployment to call instead of the one `STICKER_READ_DEPLOYMENT_ENV_KEYS` names (#625). */
+  deployment?: string | null;
 }
 
 function withoutBoxes(parsed: ParsedStickerRead): Omit<ParsedStickerRead, "bottleBox" | "nameBox"> {
@@ -491,14 +495,18 @@ export async function readStickerWithVision(
   input: StickerReadInput,
   options?: ReadStickerOptions
 ): Promise<StickerReadResult | null> {
-  if (!resolveAzureOpenAiConfig({ deploymentEnvKeys: STICKER_READ_DEPLOYMENT_ENV_KEYS }).isValid) return null;
+  const config = resolveAzureOpenAiConfig({
+    deploymentEnvKeys: STICKER_READ_DEPLOYMENT_ENV_KEYS,
+    deployment: options?.deployment,
+  });
+  if (!config.isValid) return null;
 
   try {
     const finishCatalog = input.finishCatalog ?? (await loadDetectionFinishCatalog(options));
     const closedSet = isClosedSet(input.shadeNames);
     const brandNames = listedBrandNames(input);
     let modelCalls = 0;
-    const call = async (shadeNames: readonly string[]): Promise<{ parsed: ParsedStickerRead; content: string } | null> => {
+    const call = async (shadeNames: readonly string[]): Promise<{ parsed: ParsedStickerRead; content: string; deployment: string | null } | null> => {
       const listed = isClosedSet(shadeNames);
       const withCatalog = { ...input, shadeNames, finishCatalog };
       modelCalls += 1;
@@ -512,12 +520,13 @@ export async function readStickerWithVision(
             brandNames.length > 0 ? `, ${brandNames.length} brands` : ""
           })`,
         },
-        { onLog: options?.onLog }
+        { onLog: options?.onLog, deployment: options?.deployment ?? undefined }
       );
       if (response.provider === "none" || response.content === null) return null;
       return {
         parsed: parseStickerRead(response.content, listed ? shadeNames : [], finishCatalog, { brandNames, givenBrand: input.brandName }),
         content: response.content,
+        deployment: response.deployment,
       };
     };
     const base = { promptVersion: STICKER_READ_PROMPT_VERSION, closedSet };
@@ -544,6 +553,7 @@ export async function readStickerWithVision(
         pickVerified: null,
         pickAgreement: null,
         modelCalls,
+        deployment: open.deployment,
         ...base,
         rawContent: open.content,
       };
@@ -565,6 +575,7 @@ export async function readStickerWithVision(
         pickVerified: true,
         pickAgreement: nameAgreement(printedName ?? "", spelled),
         modelCalls,
+        deployment: open.deployment,
         ...base,
         rawContent: open.content,
       };
@@ -592,6 +603,7 @@ export async function readStickerWithVision(
       confidence: first?.confidence ?? second?.confidence ?? 0,
       nameLocation: location,
       modelCalls,
+      deployment: open?.deployment ?? closed?.deployment ?? null,
       ...base,
       rawContent: JSON.stringify({ open: open?.content ?? null, closed: closed?.content ?? null }),
     };
