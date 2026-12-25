@@ -106,6 +106,14 @@ The workflow creates the state container automatically if it does not exist.
 The workflow reads the `pg-password` secret from Key Vault and exports it as `TF_VAR_pg_admin_password` for Terraform.
 In external OpenAI mode (`CREATE_OPENAI_RESOURCES=false`), the workflow resolves the OpenAI account name from `OPENAI_ACCOUNT_NAME`, Terraform output, or endpoint hostname and loads that account key into `TF_VAR_openai_api_key` before Terraform runs.
 
+### Migrations from a runner outside Azure
+
+The Postgres firewall has one rule, `AllowAzureServices`. A GitHub-hosted runner is not always in Azure: a `Deploy Functions` job whose runner region is, for example, `us-east-1` or `us-west-2` (see `Region:` under "Set up job") is dropped by the firewall, and `npm run migrate` used to fail after about 130 seconds with `connect ETIMEDOUT` (#599). Before migrating, `deploy.yml` runs `.github/scripts/db-firewall.sh open`, which probes the server:
+
+- **It answers:** nothing changes (every runner in an Azure region).
+- **It does not answer, on dev:** the script adds a firewall rule `gha-migrate-<run id>-<attempt>` for the runner's public address, waits until the server answers, and the step after the migrations (`db-firewall.sh close`, `if: always()`) deletes the rule. If that delete fails the job fails and names the rule to remove by hand.
+- **It does not answer, on prod:** the firewall is not touched, because the `CanNotDelete` lock on the server would keep the rule for good. The step fails within about 15 seconds and says to re-run the failed job, which gets another runner.
+
 ### Azure OpenAI region and replacement guard
 
 An Azure OpenAI account's `location` is immutable, so a plan with a different region **destroys the account** (soft-delete, with every model deployment) and creates a new one. On 2026-10-19 a manual `deploy-infra.yml` dispatch for prod did exactly that: the `openai_location` input defaulted to `eastus` (dev's region) while prod's account lives in `centralus`, so Terraform soft-deleted `swatchwatch-prod-openai-*` and its `hex-detector` / `hex-detector-batch` deployments (recovered with `az cognitiveservices account recover`). Three rules now prevent a repeat:

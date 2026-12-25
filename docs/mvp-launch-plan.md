@@ -213,10 +213,10 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 
 | Id | Task | Acceptance criteria | Deps | Who |
 |---|---|---|---|---|
-| T1 | Upgrade Next.js past 16.4.3 (P1) | `next build` no longer stops on the "known security vulnerability" notice (today it fails about one push in two and passes on retry) | — | agent |
+| T1 | Upgrade Next.js past 16.4.3 (P1) | **Done 2026-12-24 (#602).** `next` (pinned in the root and in `apps/web`) and `eslint-config-next` went from 16.4.3 to 16.4.5, the lowest release with no npm advisory; no code changes. The notice only stopped commands run by an agent: Next.js asks the npm advisory service about the installed version, fails once, and allows one retry within five minutes. Checked: build and `next dev` without the notice, lint, typecheck, web tests, and the pre-push build on the first try; the built site at 375 px (`/`, `/privacy/`, `/terms/`, `/polishes/` with seeded rows, `/rapid-add/`); then the dev deploy, where all five pages load and report 16.4.5. Not checked: signed-in pages on the deployed dev site and the camera flow in Rapid Add | — | agent |
 | T2 | Stop every PR conflicting in `docs/agents/completed-work.md` (P2) | Two PRs that each add a line merge without a hand-made merge commit (for example `merge=union` in `.gitattributes`, if GitHub honours it, or one file per entry) | — | agent |
 | T3 | Terraform 1.7 or newer on every machine that pushes (P1) | The pre-push `terraform validate` passes on the audit laptop (**done 2026-12-24:** it has 1.17.3 and validates with the locked providers; `infrastructure/main.tf` requires 1.7.0), and `CONTRIBUTING.md` says how. `terraform init -upgrade` would move the lock file from azurerm 4.61.0 to 4.81.0 and random 3.8.1 to 3.9.1; that change is not made, it is its own PR if wanted | — | **owner** |
-| T4 | Dev deploy's migration step survives a slow database connection (P1) | `Run database migrations` in `deploy.yml` retries a connection time-out (or waits for the runner's firewall rule to take effect) instead of failing the deploy. On 2026-12-23 and 24 it failed with `connect ETIMEDOUT` to the dev Postgres on 4 deploys (#575, #591, #596, #576); each passed when re-run, and the two docs-only ones were simply followed by the next deploy | — | agent |
+| T4 | Dev deploy's migration step runs from any GitHub runner (P1) | **Done 2026-12-24 (#599).** The cause was not a slow connection: of the last 30 `Deploy Functions` jobs on `dev`, all 8 that failed at `Run database migrations` ran on a runner outside Azure (`us-east-1`, `us-west-2`), which the server's `AllowAzureServices` firewall rule drops, and all 22 that passed ran in an Azure region. `deploy.yml` now probes the database first; on dev it adds a firewall rule for the runner's address and deletes it after the migrations, and on prod it changes nothing and fails in about 15 seconds with a message to re-run the job (the server's delete lock would keep the rule). Tried against the dev server from the audit laptop: every path of `.github/scripts/db-firewall.sh`. On a real runner: six deploys in a row drew Azure regions and passed with no firewall change; a seventh, from a throwaway branch that made the first probes fail, added `gha-migrate-<run id>-1` with the deploy's own identity, migrated, and deleted the rule. Not yet seen: a deploy that really lands outside Azure | — | agent |
 
 ### Order
 
@@ -361,8 +361,8 @@ After the resolver changes, same photos, current reader (`gpt-4o-mini`), live de
 - The repeat eval run had 34 request timeouts in one stretch (all passed on retry); cause not
   looked into.
 - The web app exposes no version or build id, so a feedback email carries only the page path.
-- Next.js 16.4.3's security notice also stops `next dev`, and its text tells agents to offer an
-  upgrade (T1).
+- Next.js 16.4.3's security notice also stopped `next dev`, and its text told agents to offer an
+  upgrade (fixed by T1).
 
 ### 8.4 Left on dev by this work, to clean up
 
