@@ -41,6 +41,7 @@ describe("lib/bottle-resolver — constants", () => {
       brandlessMinWords: 2,
       brandlessMinChars: 8,
       editMinChars: 5,
+      shortNameMinLead: 0.4,
       editMinSimilarity: 0.8,
       editMinLead: 0.25,
       frontMinChars: 5,
@@ -1134,6 +1135,70 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.notEqual(decision.status, "matched");
     assert.equal(decision.candidates.find((c) => c.shadeId === 1)?.confidence ?? 0.1, 0.1, "Ruby is not lifted");
     assert.equal(resolver(decision).audit.nameRules.printed, null);
+  });
+
+  // Scores and distances of the 2026-12-24 bottle eval (#621, docs/bottle-color-rule-2026-12.md).
+  const resolveRead = (shades, evidence, visionConfidence) =>
+    resolveBottle(baseEvidence(evidence), ctx({ hintBrand: hint(), visionConfidence }), pool(shades).deps);
+
+  it("exact, short name: the verified pick spelled letter for letter matches, whatever confidence the model gives", async () => {
+    const shades = [
+      { id: 5145, name: "E=mc^2", trigram: 0.714, colorDistance: 0.071 },
+      { id: 4540, name: "Mocha", trigram: 0.1, colorDistance: 0.127 },
+    ];
+    for (const confidence of [0.8, 0.9, 1]) {
+      const decision = await resolveRead(shades, { shadeName: "E = mc²", shadeNameListed: "E=mc^2", glassHex: "#675648" }, confidence);
+      assert.equal(decision.status, "matched", String(confidence));
+      assert.equal(decision.entityId, 5145);
+      assert.equal(decision.bottle.exactName, "exact", "the walk ends here");
+    }
+  });
+
+  it("exact, short name: needs the verified pick, a complete read, one owner and no sibling a letter away", async () => {
+    const exactName = async (shades, evidence) => {
+      const decision = await resolveRead(shades, evidence, 0.9);
+      return [decision.status, decision.bottle.exactName ?? null];
+    };
+    const emc = { id: 1, name: "E=mc^2", trigram: 0.714 };
+    const read = { shadeName: "E = mc²", shadeNameListed: "E=mc^2" };
+    assert.deepEqual(await exactName([emc], read), ["matched", "exact"]);
+    assert.deepEqual(await exactName([emc], { shadeName: "E = mc²", shadeNamePick: "E=mc^2" }), ["needs_question", null]);
+    assert.deepEqual(await exactName([emc], { ...read, shadeNameIncomplete: true }), ["needs_question", null]);
+    assert.deepEqual(await exactName([emc, { id: 2, name: "E = MC2", trigram: 0.714 }], read), ["needs_question", null]);
+    // One misread letter is another shade's name: the trigram still matches it, but the walk goes on.
+    const lila = { shadeName: "LILA", shadeNameListed: "Lila" };
+    assert.deepEqual(await exactName([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Mila", trigram: 0.25 }], lila), ["matched", null]);
+    assert.deepEqual(await exactName([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Opal", trigram: 0 }], lila), ["matched", "exact"]);
+    // The audit stores the lead the guard used, also over a name the ranking leaves out.
+    const audited = await resolveRead([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Li", trigram: 0.4 }], lila, 0.9);
+    assert.equal(resolver(audited).audit.nameRules.printed.lead, 0.5);
+    assert.equal(resolver(audited).top5[0].editLead, 0.5);
+    // Siblings the ranking itself leaves out: a two-letter name, a label word, a name both shades carry.
+    const joy = { shadeName: "JOY", shadeNameListed: "Joy" };
+    assert.deepEqual(await exactName([{ id: 1, name: "Joy", trigram: 1 }, { id: 2, name: "Jo", trigram: 0.4 }], joy), ["matched", null]);
+    const mimi = { shadeName: "MIMI", shadeNameListed: "Mimi" };
+    assert.deepEqual(await exactName([{ id: 1, name: "Mimi", trigram: 1 }, { id: 2, name: "Mini", trigram: 0.25 }], mimi), ["matched", null]);
+    assert.deepEqual(
+      await exactName([{ id: 1, name: "Lila", aliases: ["Lia"], trigram: 1 }, { id: 2, name: "Azure", aliases: ["Lia"], trigram: 0 }], lila),
+      ["matched", null]
+    );
+  });
+
+  it("color band: a question-band name whose glass color is outside 0.05 asks, however far the runner-up is", async () => {
+    const asks = [
+      // Right shade first: Hera (the box misread as HERBA), Morgana named by the front only, Orion's Belt.
+      [{ id: 4526, name: "Hera", trigram: 0.29, colorDistance: 0.16 }, { shadeName: "HERBA", shadeNameListed: "Hera" }],
+      [{ id: 11072, name: "Morgana", trigram: 0, colorDistance: 0.131 }, { shadeName: "glitter", frontShadeName: "morgana" }],
+      [{ id: 4553, name: "Orion's Belt", trigram: 0.5, colorDistance: 0.165 }, { shadeName: "RON'S BELT" }],
+      // Wrong shade first, no farther in color: a neighbour's sticker, and a front tagline that is a shade name.
+      [{ id: 11068, name: "Guinevere", trigram: 0.46, colorDistance: 0.076 }, { shadeName: "gunevere" }],
+      [{ id: 10306, name: "This Color's Making Waves", trigram: 0, colorDistance: 0.252 }, { frontShadeName: "This Color's Making Waves" }],
+    ];
+    for (const [shade, evidence] of asks) {
+      const decision = await resolveRead([shade, { id: 1, name: "Zzz", trigram: 0.01, colorDistance: 0.4 }], { ...evidence, glassHex: "#775856" }, 0.9);
+      assert.equal(decision.status, "needs_question", shade.name);
+      assert.equal(firstId(decision), shade.id, shade.name);
+    }
   });
 
   it("lead: two close names (lead under 0.25) give no signal and stay a question", async () => {
