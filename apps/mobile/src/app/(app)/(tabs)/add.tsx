@@ -23,6 +23,7 @@ import {
   type CreateCardEdits,
   type CreateCardModel,
   type StickyHints,
+  resolveDisplayHex,
 } from "swatchwatch-shared";
 import {
   addCaptureFrame,
@@ -503,12 +504,14 @@ export default function RapidAddScreen() {
     setError(null);
     try {
       const created = await createPolish(createPolishRequestFromCard(card, edits, status));
+      // A repeat of a try that failed on the way back gets the polish that try saved.
+      const saved = created.status === "wishlist" ? "wishlist" : "owned";
       // The polish exists now, so the Collection refreshes even if the shopper tapped Scan next meanwhile.
       notifyCollectionChanged();
       if (!current()) return;
-      const quantity = status === "owned" ? (created.quantity ?? 1) : undefined;
-      setVerdict({ kind: "added", candidate: createdCandidate(created, status, edits.hex), status, quantity });
-      markActed(status === "owned" ? "added" : "wishlisted", quantity);
+      const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
+      setVerdict({ kind: "added", candidate: createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex), status: saved, quantity });
+      markActed(saved === "owned" ? "added" : "wishlisted", quantity);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {
       if (current()) setError(errorMessage(err, "Couldn't add it. Try again."));

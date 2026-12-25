@@ -2702,6 +2702,20 @@ describe("functions/capture — addCaptureFrame", () => {
   });
 });
 
+/**
+ * A capture transaction's client `query`: answers the session lock (an open scan) and the state of
+ * the question being answered, and leaves every other statement to `rest`.
+ */
+function onLockedSession(rest) {
+  return async (text, params) => {
+    if (/FROM capture_session\b[\s\S]*FOR NO KEY UPDATE$/.test(text)) {
+      return { rows: [{ id: 10, status: "processing", outcome: null, acceptedEntityType: null, acceptedEntityId: null, metadata: null }] };
+    }
+    if (/SELECT q\.status/.test(text)) return { rows: [{ status: "open", newest: true }] };
+    return rest(text, params);
+  };
+}
+
 describe("functions/capture — finalize/status/answer workflow", () => {
   it("finalize returns needs_question when no frames exist", async () => {
     process.env.AUTH_DEV_BYPASS = "true";
@@ -2722,7 +2736,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("SET status = 'needs_question'")) {
             capturedMetadataPatch = params[2];
           }
@@ -2740,7 +2754,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -2873,7 +2887,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("SET status = 'matched'")) {
             capturedMetadataPatch = params[4];
           }
@@ -2885,7 +2899,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 701 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -2946,7 +2960,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] }; // shade visible to caller
           if (text.includes("SELECT inventory_item_id AS id")) {
             return { rows: [] };
@@ -2955,7 +2969,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 704 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -3011,7 +3025,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("INSERT INTO capture_question")) {
             return {
               rows: [{
@@ -3026,7 +3040,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -3084,7 +3098,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] }; // shade visible to caller
           if (text.includes("SELECT inventory_item_id AS id")) {
             return { rows: [] };
@@ -3096,7 +3110,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 703 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -3153,7 +3167,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] }; // shade visible to caller
           if (text.includes("SELECT inventory_item_id AS id")) {
             return { rows: [] };
@@ -3162,7 +3176,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 702 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3220,10 +3234,10 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (_text, params) => {
+        query: onLockedSession(async (_text, params) => {
           capturedArgs.push(params);
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3539,7 +3553,7 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
     const captureSessionUpdateParams = [];
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("UPDATE capture_session")) captureSessionUpdateParams.push({ text, params });
           // addToInventoryFromMatch: shade visible to the caller
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] };
@@ -3550,7 +3564,7 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
           // expire open questions
           if (text.includes("UPDATE capture_question")) return { rows: [] };
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3593,7 +3607,7 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
 
     transactionMock = async (cb) =>
       cb({
-        query: async () => ({ rows: [] }),
+        query: onLockedSession(async () => ({ rows: [] })),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3636,10 +3650,10 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
     const captureSessionUpdateParams = [];
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("UPDATE capture_session")) captureSessionUpdateParams.push({ text, params });
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;

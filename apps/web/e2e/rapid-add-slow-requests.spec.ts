@@ -24,14 +24,18 @@ const MATCH = {
   hex: "#FF7F6A",
 };
 
-/** Answers every API call; the first call whose path ends with `hangs` is left open for good. */
-async function mockApi(page: Page, hangs: string) {
+/**
+ * Answers every API call; the first call whose path ends with `hangs` (`create` for
+ * `POST /api/polishes`) is left open for good. `answers` replaces the default answers.
+ */
+async function mockApi(page: Page, hangs: string, answers: Record<string, unknown> = {}) {
   const calls: string[] = [];
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     const { pathname } = new URL(request.url());
-    const call = pathname.split("/").pop() ?? "";
+    const last = pathname.split("/").pop() ?? "";
+    const call = last === "polishes" && request.method() === "POST" ? "create" : last;
     calls.push(call);
     if (call === hangs && calls.filter((c) => c === hangs).length === 1) return;
     const bodies: Record<string, unknown> = {
@@ -54,6 +58,7 @@ async function mockApi(page: Page, hangs: string) {
       // PUT /api/polishes/7
       "7": { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity: 1, inventoryItemId: "70" },
       dupes: { target: { shadeId: "7", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0, results: {} },
+      ...answers,
     };
     return route.fulfill({ status: 200, headers: CORS, json: bodies[call] ?? {} });
   });
@@ -123,4 +128,34 @@ test("the add never answers: the match stays up and Try again adds it", async ({
   await expect(page.getByText("You don't own this yet")).toBeHidden();
   await expect(alert(page)).toHaveCount(0);
   expect(api.count("7")).toBe(2);
+});
+
+test("the create never answers: Try again sends it again and shows the polish the server saved", async ({ page }, info) => {
+  const api = await mockApi(page, "create", {
+    check: {
+      captureId: CAPTURE_ID,
+      status: "processing",
+      outcome: "unmatched",
+      confidence: 0,
+      candidates: [],
+      nextFrame: null,
+      suggestedShade: { brandName: "E2E Smoke", brandSource: "hint", shadeName: "Edited since", hex: "#FF7F6A", finish: null, gtin: null },
+    },
+    // One scan saves one bottle (#648): a repeat gets the first try's polish, whatever it sends.
+    create: { id: "9", brand: "E2E Smoke", name: "First try", detectedHex: "#112233", status: "wishlist", quantity: 0, inventoryItemId: "90" },
+  });
+  await uploadFront(page);
+  await page.getByRole("button", { name: /^Add/ }).click();
+  await expect.poll(() => api.count("create")).toBe(1);
+
+  await page.clock.fastForward(QUICK_REQUEST_TIMEOUT_MS);
+  await expect(alert(page)).toContainText("Couldn't add it to your collection: it took too long. Try again.");
+  await page.screenshot({ path: info.outputPath("create-timed-out.png"), fullPage: true });
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("E2E Smoke — First try").first()).toBeVisible();
+  await expect(page.locator('[style*="rgb(17, 34, 51)"]').first()).toBeVisible();
+  await expect(alert(page)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("create-recovered.png"), fullPage: true });
+  expect(api.count("create")).toBe(2);
 });

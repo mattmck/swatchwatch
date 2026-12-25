@@ -21,12 +21,12 @@ import {
   type CaptureBrandRef,
   type CaptureCheckCandidate,
   type CaptureCheckResponse,
-  type CaptureFinalizeResponse,
   type CaptureReadSummary,
   type CaptureFrameType,
   type CreateCardEdits,
   type FinishName,
   type StickyHints,
+  resolveDisplayHex,
 } from "swatchwatch-shared";
 import { AlertCircle, CircleCheck, Loader2, Search } from "lucide-react";
 import {
@@ -39,7 +39,6 @@ import {
   getCaptureStatus,
   getCurrentUserId,
   getPolishDupeHints,
-  getPolish,
   getPolishDupes,
   listAllPolishes,
   startCapture,
@@ -90,7 +89,6 @@ import {
 import { trackDupeWarningOutcome, trackDupeWarningShown } from "@/lib/metrics-events";
 import {
   actionFailureMessage,
-  answerIsDone,
   autoShutterArrival,
   buildFrameQuality,
   buildStartMetadata,
@@ -107,7 +105,6 @@ import {
   canCheck,
   canFinalize,
   dispatchWhileCurrent,
-  finalizeIsDone,
   frameCapMessage,
   framesReducer,
   INITIAL_SESSION_STATE,
@@ -119,9 +116,7 @@ import {
   RequestTimeoutError,
   resolveCaptureMode,
   runCheckOnce,
-  SaveUnconfirmedError,
   scanBadge,
-  sendSaveOnce,
   sessionReducer,
   summarizeFrames,
   type CaptureFrameEntry,
@@ -324,8 +319,6 @@ export default function RapidAddPage() {
   const scanRef = useRef(0);
   /** The scan whose bottle check is running (`runCheckOnce`). */
   const bottleCheckRef = useRef<number | null>(null);
-  /** Saves that timed out and may still have reached the server (`sendSaveOnce`). */
-  const pendingSavesRef = useRef(new Set<string>());
   const cameraSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Ownership snapshot of the collection, taken before finalize adds the match to it.
@@ -854,23 +847,6 @@ export default function RapidAddPage() {
     }
   }
 
-  /**
-   * Finalize adds a bottle, and two at the same time add two, so after a timeout the next try only
-   * reads what the first one did (`sendSaveOnce`).
-   */
-  function finalizeOnce(captureId: string) {
-    return sendSaveOnce<Pick<CaptureFinalizeResponse, "status" | "question">>({
-      key: `finalize:${captureId}`,
-      pending: pendingSavesRef.current,
-      send: () => finalizeCapture(captureId),
-      readBack: async () => {
-        const current = await getCaptureStatus(captureId);
-        return finalizeIsDone(current.status) ? current : null;
-      },
-      timeoutMs: MATCH_REQUEST_TIMEOUT_MS,
-    });
-  }
-
   async function handleFinalize() {
     const scan = scanRef.current;
     // "Scan next" while this is on its way: the add is still saved and reported, but its result
@@ -882,7 +858,7 @@ export default function RapidAddPage() {
     try {
       const captureId = await ensureSession(session.barcode);
       apply({ type: "busy", busy: "finalizing" });
-      const res = await finalizeOnce(captureId);
+      const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
       answered = true;
       // A match is saved by finalize itself: the card's add counts even if loading its result fails.
       if (res.status === "matched") verdictFunnel.outcome(verdict, "added");
@@ -894,8 +870,7 @@ export default function RapidAddPage() {
       // Add on a card, the user moved on or left by a link meanwhile, and it failed before
       // anything was saved (a verdict already counted as added keeps that outcome).
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
-      const slow = error instanceof RequestTimeoutError || error instanceof SaveUnconfirmedError;
-      if (slow && verdict && !answered) {
+      if (error instanceof RequestTimeoutError && verdict && !answered) {
         // Add on a verdict card: say so under the card, with its own Try again.
         if (scanRef.current === scan) failAction("add", error, () => void handleFinalize());
         return;
@@ -916,24 +891,12 @@ export default function RapidAddPage() {
     const captureId = session.captureId;
     if (!captureId || !session.question) return;
     const questionId = session.question.id;
-    const skip = answer === "skip";
     let answered = false;
     const scan = scanRef.current;
     const apply = scanDispatch(scan);
     dispatch({ type: "busy", busy: "answering" });
     try {
-      // Like finalize, an answer can add a bottle: after a timeout, look before sending it again.
-      const res = await sendSaveOnce<Pick<CaptureFinalizeResponse, "status" | "question">>({
-        key: `answer:${captureId}:${questionId}`,
-        pending: pendingSavesRef.current,
-        send: () => answerCaptureQuestion(captureId, { questionId, answer }),
-        readBack: async () => {
-          const current = await getCaptureStatus(captureId);
-          return answerIsDone(current, questionId, { skip }) ? current : null;
-        },
-        timeoutMs: MATCH_REQUEST_TIMEOUT_MS,
-        repeatable: skip,
-      });
+      const res = await withTimeout(answerCaptureQuestion(captureId, { questionId, answer }), MATCH_REQUEST_TIMEOUT_MS);
       answered = true;
       apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
@@ -1018,28 +981,19 @@ export default function RapidAddPage() {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "creating" });
     try {
-      const { captureId } = verdict.card;
-      let readBack = false;
-      // Two creates at the same time can make two private shades: after a timeout, look first.
-      const created = await sendSaveOnce({
-        key: `create:${captureId}`,
-        pending: pendingSavesRef.current,
-        send: () => createPolish(createPolishRequestFromCard(verdict.card, edits, status)),
-        readBack: async () => {
-          const current = await getCaptureStatus(captureId);
-          if (current.status !== "matched" || current.acceptedEntityType !== "shade" || !current.acceptedEntityId) {
-            return null;
-          }
-          readBack = true;
-          return getPolish(current.acceptedEntityId);
-        },
-        timeoutMs: QUICK_REQUEST_TIMEOUT_MS,
-      });
-      if (readBack) {
-        // The first try went through: show what it saved, even if the card was edited since.
-        edits = { ...edits, brand: created.brand, shadeName: created.name };
-        status = created.status === "wishlist" ? "wishlist" : "owned";
-      }
+      const created = await withTimeout(
+        createPolish(createPolishRequestFromCard(verdict.card, edits, status)),
+        QUICK_REQUEST_TIMEOUT_MS,
+      );
+      // Show what was saved: after a timeout this can be the first try's polish, from before the
+      // card was edited.
+      edits = {
+        ...edits,
+        brand: created.brand,
+        shadeName: created.name,
+        hex: resolveDisplayHex(created) ?? edits.hex,
+      };
+      status = created.status === "wishlist" ? "wishlist" : "owned";
       void loadSnapshot();
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
@@ -1260,7 +1214,7 @@ export default function RapidAddPage() {
         dispatchShelf({ type: "acted", key: entry.key, acted: "added", quantity: updated.quantity ?? 1 });
       } else if (action === "add" && entry.captureId) {
         // A barcode SKU without a shade: only its capture session can add it.
-        const res = await finalizeOnce(entry.captureId);
+        const res = await withTimeout(finalizeCapture(entry.captureId), MATCH_REQUEST_TIMEOUT_MS);
         if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
         dispatchShelf({ type: "acted", key: entry.key, acted: "added" });
       }

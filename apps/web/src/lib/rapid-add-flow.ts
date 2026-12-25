@@ -352,7 +352,11 @@ export const MATCH_REQUEST_TIMEOUT_MS = 45_000;
  */
 export const QUICK_REQUEST_TIMEOUT_MS = 30_000;
 
-/** `withTimeout` gave up waiting. The server may still have received and finished the request. */
+/**
+ * `withTimeout` gave up waiting. The server may still have received and finished the request, so
+ * only a request that is safe to repeat may be retried. Every Rapid Add save is: finalize, an answer
+ * and a create save one bottle per capture session, and a repeat gets the first one's result (#648).
+ */
 export class RequestTimeoutError extends Error {
   constructor(message: string) {
     super(message);
@@ -375,68 +379,6 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, message = "it to
       },
     );
   });
-}
-
-/** A save timed out before, and the server does not (yet) show it as done. Its message is shown as it is. */
-export class SaveUnconfirmedError extends Error {
-  constructor() {
-    super(
-      "We can't tell yet if that was saved. Wait a moment and try again. Still stuck? Check My Collection, then reload this page and scan the bottle again.",
-    );
-    this.name = "SaveUnconfirmedError";
-  }
-}
-
-/**
- * Sends a save that the server would apply twice if two copies ran at the same time: finalize and
- * an answer each add one bottle, and a create can make a second private shade. After a timeout the
- * first copy may still be running, so the next try does not send it again: it asks the server what
- * happened (`readBack`) and returns that, or throws `SaveUnconfirmedError` while there is no
- * answer. `repeatable` (skipping a question, which adds nothing) sends it again instead.
- */
-export async function sendSaveOnce<T>(input: {
-  key: string;
-  /** Keys of the saves that timed out, kept by the caller between calls (a ref). */
-  pending: Set<string>;
-  send: () => Promise<T>;
-  /** What the save did, or null while the server does not show it as done. */
-  readBack: () => Promise<T | null>;
-  timeoutMs: number;
-  repeatable?: boolean;
-}): Promise<T> {
-  if (input.pending.has(input.key)) {
-    const done = await withTimeout(input.readBack(), QUICK_REQUEST_TIMEOUT_MS);
-    if (done !== null) {
-      input.pending.delete(input.key);
-      return done;
-    }
-    if (!input.repeatable) throw new SaveUnconfirmedError();
-  }
-  try {
-    return await withTimeout(input.send(), input.timeoutMs);
-  } catch (error) {
-    if (error instanceof RequestTimeoutError) input.pending.add(input.key);
-    throw error;
-  }
-}
-
-/** A finalize has run once the session left `processing`; until then it may still be on its way. */
-export function finalizeIsDone(status: CaptureStatus): boolean {
-  return status !== "processing";
-}
-
-/**
- * An answer has run once the session is over or asks something else. `processing` is not enough:
- * the server closes the question first and then searches (and adds) again. A skip only closes it.
- */
-export function answerIsDone(
-  current: { status: CaptureStatus; question?: Pick<CaptureQuestion, "id"> | null },
-  questionId: string,
-  opts: { skip: boolean },
-): boolean {
-  if (isFinished(current.status)) return true;
-  if (current.status === "needs_question" || opts.skip) return current.question?.id !== questionId;
-  return false;
 }
 
 /**
@@ -611,7 +553,6 @@ const ACTION_FAILURE_COPY: Record<RapidAddAction, string> = {
  * "Try again". The action's own button stays enabled and the page offers the same retry.
  */
 export function actionFailureMessage(action: RapidAddAction, error: unknown): string {
-  if (error instanceof SaveUnconfirmedError) return error.message;
   const reason =
     error instanceof Error && error.message.trim() ? error.message.trim().replace(/[.!]+$/, "") : "network error";
   return `${ACTION_FAILURE_COPY[action]}: ${reason}. Try again.`;
