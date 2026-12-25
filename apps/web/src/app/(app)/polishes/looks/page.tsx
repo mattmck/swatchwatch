@@ -146,6 +146,9 @@ function LooksPageContent() {
   // The account this page was opened for: a save that finishes after sign-out stays with it (#682).
   const [deviceAccount] = useState(() => readDeviceAccount(safeLocalStorage()));
   const pendingKey = pendingLooksKey(deviceAccount);
+  // False once this account has signed out, here or in another tab: nothing more is written for it
+  // to the shared list, and nothing is uploaded.
+  const stillSameAccount = useCallback(() => readDeviceAccount(safeLocalStorage()) === deviceAccount, [deviceAccount]);
   const [saved, setSaved] = useState<SavedLook[]>(() => readSavedLooksForDisplay(pendingKey));
   const [tab, setTab] = useState<"looks" | "saved">("looks");
   // Live share links by saved-look key; null while loading or when SHAREABLE_LOOKS_ENABLED is off
@@ -194,13 +197,14 @@ function LooksPageContent() {
         const uploaded: SavedLook[] = [];
         for (const look of looksToUpload(readLookList(pendingKey), server)) {
           // Signed out or switched meanwhile: the rest must not go up as someone else.
-          if (readDeviceAccount(safeLocalStorage()) !== deviceAccount) return;
+          if (!stillSameAccount()) return;
           try {
             uploaded.push(await saveLookToServer(look));
           } catch {
             // Leave it pending for the next load.
           }
         }
+        if (!stillSameAccount()) return;
         const merged = mergeSavedLooks([...uploaded, ...server], []);
         const stillPending = looksToUpload(readLookList(pendingKey), merged);
         writeLookList(pendingKey, stillPending);
@@ -213,7 +217,7 @@ function LooksPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [deviceAccount, pendingKey]);
+  }, [pendingKey, stillSameAccount]);
 
   useEffect(() => {
     if (!shareableLooks) return;
@@ -442,7 +446,9 @@ function LooksPageContent() {
     setSaved((current) => addSavedLook(current, entry));
     try {
       const stored = await saveLookToServer(entry);
-      writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      if (stillSameAccount()) {
+        writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      }
       toast.success(`Saved ${look.name}`);
     } catch {
       // Keep it on this device and upload it on the next visit.
@@ -471,7 +477,9 @@ function LooksPageContent() {
     try {
       const stored = await saveLookToServer(entry);
       setSaved((current) => addSavedLook(current, stored));
-      writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      if (stillSameAccount()) {
+        writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      }
       writeLookList(pendingKey, removeSavedLook(readLookList(pendingKey), stored.id));
       setShareTarget({ lookKey: stored.id, name: stored.name });
     } catch {

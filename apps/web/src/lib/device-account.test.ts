@@ -7,7 +7,7 @@ import {
   forgetDeviceAccount,
   readDeviceAccount,
 } from "./device-account";
-import { isAccountDataKey } from "./account-deletion";
+import { clearLocalAccountData, isAccountDataKey } from "./account-deletion";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -107,8 +107,16 @@ describe("forgetDeviceAccount", () => {
     assert.deepEqual(pendingNames(storage, "account-a"), ["Unsent"]);
   });
 
-  it("leaves per-account looks to account deletion", () => {
+  it("lets account deletion remove the deleted user's unsent looks, and no one else's", () => {
     assert.equal(isAccountDataKey(pendingLooksKey("account-a")), true);
+    const storage = memoryStorage({
+      [pendingLooksKey("account-a")]: look("Mine"),
+      [pendingLooksKey("account-b")]: look("Theirs"),
+      [DEVICE_ACCOUNT_KEY]: "account-a",
+    });
+    clearLocalAccountData(storage);
+    assert.deepEqual(pendingNames(storage, "account-a"), []);
+    assert.deepEqual(pendingNames(storage, "account-b"), ["Theirs"]);
   });
 
   it("never throws when storage is blocked", () => {
