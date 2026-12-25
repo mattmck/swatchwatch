@@ -1268,7 +1268,9 @@ export default function RapidAddPage() {
           await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
           dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
         } else {
-          const quantity = shelfTargetRef.current.get(entry.key) ?? shelfQuantity(current, action);
+          const tried = shelfTargetRef.current.get(entry.key);
+          const quantity =
+            tried === undefined ? shelfQuantity(current, action) : Math.max(tried, shelfQuantity(current, "add"));
           shelfTargetRef.current.set(entry.key, quantity);
           const updated = await withTimeout(
             updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
