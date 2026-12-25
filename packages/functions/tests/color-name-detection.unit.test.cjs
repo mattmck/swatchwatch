@@ -7,6 +7,8 @@ const {
   detectHexFromColorName,
   COMMON_COLORS,
   COLOR_NAME_DESCRIPTION_MAX_CHARS,
+  COLOR_NAME_MAX_CONCURRENT_LOOKUPS,
+  colorNameRetry,
 } = require("../dist/lib/connectors/color-name-detection");
 
 const AZURE_ENV_KEYS = [
@@ -266,5 +268,108 @@ describe("lib/connectors/color-name-detection — Azure request wiring (mocked f
 
     assert.equal(requests.length, 1);
     assert.equal(userMessage(requests[0]), 'Color name: "Wildberry". What is the hex color?');
+  });
+
+  describe("failures (#654)", () => {
+    const savedDelay = colorNameRetry.baseDelayMs;
+    const answer = () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: JSON.stringify({ hex: "#5b1a3c", confidence: 0.82 }) } }] }),
+        { status: 200 }
+      );
+    const connectTimeout = () =>
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      });
+    let calls;
+    let logs;
+    let originalLog;
+    let originalWarn;
+
+    beforeEach(() => {
+      colorNameRetry.baseDelayMs = 0;
+      calls = 0;
+      logs = [];
+      originalLog = console.log;
+      originalWarn = console.warn;
+      console.log = (line) => logs.push(String(line));
+      console.warn = (line) => logs.push(String(line));
+    });
+
+    afterEach(() => {
+      colorNameRetry.baseDelayMs = savedDelay;
+      console.log = originalLog;
+      console.warn = originalWarn;
+    });
+
+    it("retries a connection failure and returns the answer", async () => {
+      globalThis.fetch = async () => {
+        calls += 1;
+        if (calls === 1) throw connectTimeout();
+        return answer();
+      };
+      const result = await detectHexFromColorName("Wildberry", { preferAi: true });
+      assert.equal(result.hex, "#5B1A3C");
+      assert.equal(calls, 2);
+    });
+
+    it("retries a 429 and returns the answer", async () => {
+      globalThis.fetch = async () => {
+        calls += 1;
+        return calls === 1 ? new Response("", { status: 429, headers: { "retry-after": "0" } }) : answer();
+      };
+      const result = await detectHexFromColorName("Wildberry", { preferAi: true });
+      assert.equal(result.hex, "#5B1A3C");
+      assert.equal(calls, 2);
+    });
+
+    it("gives up after the configured attempts, without asking a second time, and logs the cause", async () => {
+      globalThis.fetch = async () => {
+        calls += 1;
+        throw connectTimeout();
+      };
+      const result = await detectHexFromColorName("Zxqv Nocturne", { preferAi: true });
+      assert.deepEqual(result, { hex: null, confidence: null, provider: "none" });
+      assert.equal(calls, colorNameRetry.attempts);
+      assert.ok(
+        logs.some((line) => line.includes("[color-name-detection] Azure OpenAI error") && line.includes("UND_ERR_CONNECT_TIMEOUT")),
+        logs.join("\n")
+      );
+    });
+
+    it("does not retry a rejected request or ask again when the model has no answer", async () => {
+      globalThis.fetch = async () => {
+        calls += 1;
+        return new Response("", { status: 400 });
+      };
+      assert.equal((await detectHexFromColorName("Zxqv Nocturne", { preferAi: true })).hex, null);
+      assert.equal(calls, 1);
+
+      globalThis.fetch = async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ choices: [{ message: { content: '{"hex":null}' } }] }), { status: 200 });
+      };
+      assert.equal((await detectHexFromColorName("Zxqv Nocturne", { preferAi: true })).hex, null);
+      assert.equal(calls, 2);
+    });
+
+    it("caps the lookups in flight for a page of 100", async () => {
+      let inFlight = 0;
+      let peak = 0;
+      globalThis.fetch = async () => {
+        calls += 1;
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setImmediate(resolve));
+        inFlight -= 1;
+        return answer();
+      };
+      const results = await Promise.all(
+        Array.from({ length: 100 }, (_, i) => detectHexFromColorName(`Zxqv ${i}`, { preferAi: true }))
+      );
+      assert.ok(results.every((result) => result.hex === "#5B1A3C"));
+      assert.equal(calls, 100);
+      assert.equal(peak, COLOR_NAME_MAX_CONCURRENT_LOOKUPS);
+    });
   });
 });

@@ -1,0 +1,1 @@
+- ✅ Color-name lookups no longer fail in bulk ingestion (#654, 2026-12-25) — at most 16 at once per worker, one retry that honours `Retry-After`, no accidental second call, and the failure cause in the log (`docs/color-name-failures-2026-12.md`).
