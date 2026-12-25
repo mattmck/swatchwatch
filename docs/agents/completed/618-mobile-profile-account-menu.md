@@ -1,0 +1,1 @@
+- ✅ Mobile Profile matches the web account menu (#618, 2026-12-24) — developer rows removed, one Version line kept; Send feedback, Privacy, Terms and self-serve account deletion added (`EXPO_PUBLIC_CONTACT_EMAIL`, `EXPO_PUBLIC_WEB_URL`); contact-address parser and deletion messages shared from `packages/shared`.
