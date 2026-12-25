@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
 const { execFileSync } = require('node:child_process');
+const { createScratchRepo, git, gitEnv } = require('./helpers/git.cjs');
 
 const SCRIPT_PATH = path.resolve(
   __dirname,
@@ -18,22 +18,6 @@ function exec(cmd, args, options) {
   });
 }
 
-function git(cwd, ...args) {
-  const env = { ...process.env };
-  delete env.GIT_DIR;
-  delete env.GIT_WORK_TREE;
-  delete env.GIT_INDEX_FILE;
-  return exec('git', args, { cwd, env });
-}
-
-async function initRepo() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'swatchwatch-commitmsg-'));
-  git(dir, 'init');
-  git(dir, 'config', 'user.email', 'test@example.com');
-  git(dir, 'config', 'user.name', 'Test User');
-  return dir;
-}
-
 async function writeFile(repoDir, relPath, contents) {
   const abs = path.join(repoDir, relPath);
   await fs.mkdir(path.dirname(abs), { recursive: true });
@@ -41,8 +25,8 @@ async function writeFile(repoDir, relPath, contents) {
   return abs;
 }
 
-test('generate-commit-msg.sh: generates suggestions with emojis after the type', async () => {
-  const repoDir = await initRepo();
+test('generate-commit-msg.sh: generates suggestions with emojis after the type', async (t) => {
+  const repoDir = createScratchRepo(t);
 
   // Stage a change so git diff --cached has output.
   await writeFile(repoDir, 'src/example.ts', 'export const x = 1;\n');
@@ -64,11 +48,10 @@ test('generate-commit-msg.sh: generates suggestions with emojis after the type',
 
   exec('sh', [SCRIPT_PATH, commitMsgFile], {
     cwd: repoDir,
-    env: {
-      ...process.env,
+    env: gitEnv({
       PATH: `${binDir}:${process.env.PATH}`,
       ANTHROPIC_API_KEY: 'test_key',
-    },
+    }),
   });
 
   const out = await fs.readFile(commitMsgFile, 'utf8');
@@ -91,8 +74,8 @@ test('generate-commit-msg.sh: generates suggestions with emojis after the type',
   assert.match(prompt, /after <type>: \)/i);
 });
 
-test('generate-commit-msg.sh: generates fallback suggestions for package.json changes', async () => {
-  const repoDir = await initRepo();
+test('generate-commit-msg.sh: generates fallback suggestions for package.json changes', async (t) => {
+  const repoDir = createScratchRepo(t);
 
   await writeFile(repoDir, 'package.json', '{"name":"tmp"}\n');
   git(repoDir, 'add', 'package.json');
@@ -102,11 +85,10 @@ test('generate-commit-msg.sh: generates fallback suggestions for package.json ch
   // Force the fallback branch by ensuring we have no Anthropic API key and no "claude" in PATH.
   exec('sh', [SCRIPT_PATH, commitMsgFile], {
     cwd: repoDir,
-    env: {
-      ...process.env,
+    env: gitEnv({
       ANTHROPIC_API_KEY: '',
       PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-    },
+    }),
   });
 
   const out = await fs.readFile(commitMsgFile, 'utf8');
