@@ -7,13 +7,14 @@
  * never sees those products again: the connector's gate drops them before materialization, and a
  * run may be partial (recent days, page cap, a continuation), so a product missing from a run is
  * no evidence. What is exact is the stored product: every listing keeps its `external_product`
- * raw payload, so this job re-runs the source's current gate (`gateShopifyProduct` with the
- * source's `data_source.metadata` settings) on it.
+ * raw payload, so this job re-runs the source's current gate (`gateShopifyProduct`, or
+ * `gateBigCartelProduct` for a Big Cartel store, with the source's `data_source.metadata`
+ * settings) on it.
  *
  * Rules (`planBrandStoreRejected` is the pure part), one keyset batch of shades at a time:
  * - A candidate is an `active`, unmerged shade with at least one listing from a brand-kind source
  *   (optionally only the named `sources`).
- * - It is retired only when *every* listing is a product of a brand-kind Shopify store whose gate
+ * - It is retired only when *every* listing is a product of a brand-kind Shopify or Big Cartel store whose gate
  *   now rejects the stored payload. A retailer or feed listing, a listing of a source whose gate
  *   cannot be re-run here (another protocol, no stored payload, an unreadable `metadata.kind`), or
  *   one product still accepted keeps the shade (`partial` / `unsupported` are reported).
@@ -30,6 +31,7 @@
  * A dry run (the default) reads and plans only. Idempotent: a retired shade is no longer active.
  */
 import { randomUUID } from "node:crypto";
+import { gateBigCartelProduct, type BigCartelProduct } from "./connectors/big-cartel";
 import { gateShopifyProduct, type ShopifyProduct } from "./connectors/shopify-generic";
 import { protocolOfName } from "./connectors/registry";
 import { isBrandSourceSql, readSourceSettings, sourceKindFromMetadata } from "./source-settings";
@@ -89,13 +91,21 @@ export interface BrandStoreRejectedPlan {
 /** The current gate's verdict on one stored listing. */
 export function judgeListing(listing: RejectedListingInput): ListingVerdict {
   if (sourceKindFromMetadata(listing.metadata) !== "brand") return "not_brand_source";
-  if (protocolOfName(listing.dataSource) !== "Shopify") return "unsupported";
+  const protocol = protocolOfName(listing.dataSource);
+  if (protocol !== "Shopify" && protocol !== "BigCartel") return "unsupported";
   if (!listing.raw || typeof listing.raw !== "object" || Array.isArray(listing.raw)) return "unsupported";
   let settings;
   try {
     settings = readSourceSettings(listing.metadata, listing.dataSource);
   } catch {
     return "unsupported";
+  }
+  if (protocol === "BigCartel") {
+    const entry = { product: listing.raw as BigCartelProduct, store: { url: null, currency: null } };
+    const outcome = gateBigCartelProduct(entry, listing.dataSource, settings);
+    if (outcome.accept) return "accepted";
+    // No brand in the source's settings says nothing about the product.
+    return outcome.vendorless ? "unsupported" : "rejected";
   }
   return gateShopifyProduct(listing.raw as ShopifyProduct, listing.dataSource, settings).accept ? "accepted" : "rejected";
 }

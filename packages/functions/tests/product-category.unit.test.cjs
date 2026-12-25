@@ -156,7 +156,6 @@ describe("lib/product-category — sets, bundles and more accessories (#347 foll
       shade("Brat Pack", "Nail Polish"),
       shade("Gift Receipt", "Nail Polish", ["finish:metallic", "color:silver"]),
       shade("Mystery Crackle - Jan 2024", "Polish"),
-      shade("Mystery Polish - Gel - 1 Pc (may value up to $21)", "Gel Polish"),
       // Dam names single shades after the release they belong to.
       shade("Citrine - Yellow Orange Holographic Polish - Gemstone Collection Pt. 4", "Holographic"),
       shade("Ox - Brown Shimmer Nail Polish - Chinese Zodiac Collection", "Nail Polishes"),
@@ -194,6 +193,83 @@ describe("lib/product-category — sets, bundles and more accessories (#347 foll
     assert.equal(classifyProductCategory(shade("Legend Has It Aurora Powder", "Nail Art")).category, "accessory");
     // ...but "nail art" in a top coat's name under a care type is still a top coat.
     assert.equal(classifyProductCategory(shade("Nail Art No Smudge Top Coat", "Nail Care")).category, "top_coat");
+  });
+});
+
+describe("lib/product-category — listings that name no shade (#622)", () => {
+  // Titles, types and tags from the dev catalog, 2026-12-24.
+  const junk = [
+    ["Mystery Polish  (single polish)", "Nail Polish", ["mystery bag"]],
+    ["Facebook Custom + Other Collab Mystery", "Mystery Polish", ["Flakie", "Glitter"]],
+    ["Mystery Overpour", "Nail Polish"],
+    ["Mystery Polish - Gel - 1 Pc (may value up to $21)", "Gel Polish"],
+    ["Mystery Colors", "Lacquer"],
+    ["$2 Mystery 3D Nail Art", "Lacquer", ["spring cleaning"]],
+    ["Mystery PPU/HHC/PGB", "Nail Polish"],
+    ["PPU 2026 Mystery Polishes", "Nail Polishes"],
+    ["Bikini Bottom Mystery Bag", null, ["nail polish"]],
+    ["BF Grab Bag", "Polish"],
+    ["Mystery Grab Bags ~ set of two", "Nail Polish"],
+    ["Donation $1 for Violet", "Nail Polish"],
+    ["Custom Polish (Creme)", "Nail Polishes"],
+    ["Custom Polish!", "Nail Polish"],
+    ["Christmas Cake Unicorn", "Nail Polish", ["merch", "merchandise", "pin"]],
+    ["Fall Exclusive Tote Bag (Pumpkins)", "Nail Polish", ["Nail Polish", "Nails", "Merchandise ", "All"]],
+    ["Stainless Steel Cuticle Scissors, Curved", "Instruments"],
+    ["Champagne Fizz Manicure Candle", "Manicure Candle"],
+    ["LIPPY Lip Scrub Sugar Buttercream Treatment", "Lip Scrub"],
+    ["Double Down Plush Rush™ Tinted Lip Treatment", "Lip Balms"],
+    ["Buttercream Sheer Wisdom Serum Shadow & Primer", "Eyeshadow"],
+    ["LumiMatte Cool Blue Blurring Face Primer", "Face Primer"],
+    ["Semi-Frosted Nail Tips", "Gel Polish Essentials"],
+  ];
+  for (const [title, type, tags] of junk) {
+    it(`${title} is an accessory`, () => {
+      assert.equal(classifyProductCategory(shade(title, type, tags)).category, "accessory");
+      assert.equal(classifyIngestedProduct({ title, productType: type, tags }).accept, false);
+    });
+  }
+
+  it("matches a phrase inside one field, never across two", () => {
+    assert.equal(classifyProductCategory(shade("Mystery", "Polish")).category, "color");
+    assert.equal(classifyProductCategory({ shadeName: "Mystery", products: [{ productType: "Polish" }] }).category, "color");
+    assert.equal(classifyIngestedProduct({ title: "Mystery", productType: "Polish" }).accept, true);
+    assert.equal(classifyProductCategory({ shadeName: "French Nail", colorName: "Tips", products: [] }).category, "color");
+    assert.equal(classifyProductCategory(shade("Polished Gamers Box", "Mystery Polish")).category, "accessory");
+    assert.equal(classifyProductCategory(shade("Mystery Polish", "Polish")).category, "accessory");
+  });
+
+  it("gives set evidence to boxes of several polishes and buy-N-get-N offers, whatever a store filter says", () => {
+    for (const [title, type] of [
+      ["Terra Nova Color Pass Box", "Nail Lacquers"],
+      ["Smutmas Advent Overpour", "Bath and Body"],
+      ["Buy 4 Get 4 Free Modelones Gel Nail Polish Inspire Gel (15ml)", "Inspire Gel"],
+    ]) {
+      assert.deepEqual(classifyProductCategory(shade(title, type)), { category: "accessory", evidence: "set" }, title);
+    }
+  });
+
+  it("keeps real shades with odd names", () => {
+    for (const [title, type, tags] of [
+      ["(248)434-5508", "Nail Polishes", ["dialup"]],
+      ["1952", "Nail Polishes"],
+      ["LE 419", "Nail Polish"],
+      ["Mystery Mire", "Nail Polish"],
+      ["Mystery Crackle - Jan 2024", "Polish"],
+      ["Mystery Crelly Vingt-Deux *NOW REVEALED*", "Nail Polish"],
+      ["Golden Hour - overpour", "Polish"],
+      ["Ox", "UP Polish", ["Lucky Bag Mystery", "Mystery"]],
+      ["Organ Donation - 💙Thank You💚", "Nail Polish"],
+      ["Spice it Up (Falloween Polish Lovers Group Custom)", "Polish"],
+      ["Wisteria - Prugly Polish Pals Custom", "Nail Polish"],
+      ["Vinylux Blue Eyeshadow", "Nail Lacquer"],
+      ["White Tips", "Nail Lacquer"],
+      ["Alpaca My Bags", "Nail Lacquer"],
+      ["Ice Box Where My Heart Used To Be HHC", "Nail Polish"],
+    ]) {
+      assert.equal(classifyProductCategory(shade(title, type, tags)).category, "color", title);
+      assert.equal(classifyIngestedProduct({ title, productType: type, tags }).accept, true, title);
+    }
   });
 });
 

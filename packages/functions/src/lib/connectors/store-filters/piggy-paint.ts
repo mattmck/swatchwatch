@@ -12,7 +12,7 @@ import type { StoreFilterProduct } from "./types.js";
  * nails), Decorative Stickers 1.
  *
  * - `Nail Polishes` and empty types: a polish is kept when its title is not a set, kit, gift,
- *   bundle, pack, collection, duo or trio listing and its description does not list several
+ *   bundle, pack, collection, duo or trio listing or a sticker, and its description does not list several
  *   shades ("Featuring …", "Colors: …", "4 Polishes", "this airy quartet", "this flirty lineup"; not
  *   "set", which a single shade's description uses). An empty-type product must also say
  *   "polish" in its title (the polish pens do; toys and hair clips do not).
@@ -24,6 +24,8 @@ import type { StoreFilterProduct } from "./types.js";
 
 const POLISH_TYPE = "nail polishes";
 const SET_TITLE_REGEX = /\b(?:sets?|kits?|gifts?|bundles?|packs?|collections?|duos?|trios?|wholesale)\b/i;
+/** Merch typed `Nail Polishes` ("Piggy Paint Die Cut Sticker", #622). */
+const STICKER_TITLE_REGEX = /\bstickers?\b/i;
 const POLISH_TITLE_REGEX = /\bpolish(?:es)?\b/i;
 /** A description that lists the shades of a multi-polish listing. */
 const MULTI_SHADE_DESCRIPTION_REGEX =
@@ -36,7 +38,7 @@ export function isPiggyPaintPolish(product: StoreFilterProduct): boolean {
   if (productType !== POLISH_TYPE && productType !== "") {
     return false;
   }
-  if (SET_TITLE_REGEX.test(title) || (productType === "" && !POLISH_TITLE_REGEX.test(title))) {
+  if (SET_TITLE_REGEX.test(title) || STICKER_TITLE_REGEX.test(title) || (productType === "" && !POLISH_TITLE_REGEX.test(title))) {
     return false;
   }
   return !MULTI_SHADE_DESCRIPTION_REGEX.test(stripHtml(product.body_html));

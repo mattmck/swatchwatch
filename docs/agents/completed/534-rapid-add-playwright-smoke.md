@@ -1,0 +1,1 @@
+- ✅ Rapid Add browser smoke test (#534, 2026-12-24) — Playwright in the "API E2E" job at 375 px covers photo upload with the camera refused and a fake-camera barcode scan through Add to the collection, with no live model calls (`npm run test:e2e --workspace=apps/web`; see `docs/agents/dev-commands.md`).
