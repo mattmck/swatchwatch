@@ -34,15 +34,16 @@ provider "azurerm" {
 data "azurerm_client_config" "current" {}
 
 # Entra External ID (CIAM) tenant that hosts the web sign-in app. Used only
-# when manage_ciam_service_principal = true; otherwise it falls back to the
-# default credentials and nothing is read through it. In Deploy Infra it
+# when manage_ciam_service_principal or manage_ciam_app_registration is true;
+# otherwise it falls back to the default credentials and nothing is read
+# through it. In Deploy Infra it
 # signs in with GitHub OIDC to a deployer app registration in the CIAM tenant
 # (ciam_terraform_client_id, federated credential, no secret); locally, leave
 # that empty and use `az login --tenant <ciam tenant> --allow-no-subscriptions`.
 # Bootstrap: infrastructure/README.md, "External ID service principal".
 provider "azuread" {
   alias     = "ciam"
-  tenant_id = var.manage_ciam_service_principal ? var.ciam_tenant_id : null
+  tenant_id = local.ciam_enabled ? var.ciam_tenant_id : null
   client_id = local.ciam_use_oidc ? var.ciam_terraform_client_id : null
   use_oidc  = local.ciam_use_oidc
 }
@@ -56,8 +57,10 @@ resource "random_string" "suffix" {
 locals {
   resource_prefix = "${var.base_name}-${var.environment}"
   unique_suffix   = random_string.suffix.result
+  # Anything in the CIAM tenant is managed (see the azuread.ciam provider).
+  ciam_enabled = var.manage_ciam_service_principal || var.manage_ciam_app_registration
   # GitHub OIDC to the CIAM deployer app; empty client id = Azure CLI (local).
-  ciam_use_oidc = var.manage_ciam_service_principal && var.ciam_terraform_client_id != ""
+  ciam_use_oidc = local.ciam_enabled && var.ciam_terraform_client_id != ""
   web_app_origins = (
     var.environment == "prod"
     ? ["https://${var.domain_name}", "https://www.${var.domain_name}"]
@@ -1314,11 +1317,9 @@ resource "azurerm_key_vault_access_policy" "github_actions" {
 }
 
 # ── Entra External ID web sign-in service principal ────────────
-# Only the enterprise app (service principal) of the web sign-in app is
-# managed; the app registration (redirect URIs, app roles such as `admin`,
-# optional claims) stays hand-managed in the External ID tenant. Gated by
-# manage_ciam_service_principal so each environment opts in after its current
-# settings have been checked. Signing in must not need an app role
+# The enterprise app (service principal) of the web sign-in app. Its app
+# registration is the next section. Gated by manage_ciam_service_principal so
+# each environment opts in after its current settings have been checked. Signing in must not need an app role
 # assignment: admin is still granted with the `admin` app role, which keeps
 # working with assignment not required.
 
@@ -1371,5 +1372,174 @@ resource "azuread_service_principal" "ciam_web" {
       saml_single_sign_on,
       tags,
     ]
+  }
+}
+
+# ── Entra External ID web sign-in app registration ─────────────
+# Four settings of the web sign-in app registration, and nothing else on it:
+# the informational URLs, the SPA and public-client redirect URIs, and the
+# optional claims on the access token. App roles (`admin`), API scopes, API
+# permissions, the display name and the logo stay hand-managed. Gated by
+# manage_ciam_app_registration so each environment opts in after a plan has
+# been read (infrastructure/README.md, "External ID app registration").
+#
+# The provider's per-setting resources are used, not azuread_application:
+# that one owns the whole registration, and would remove every role and scope
+# this file does not list.
+
+data "azuread_application" "ciam_web" {
+  count     = var.manage_ciam_app_registration ? 1 : 0
+  provider  = azuread.ciam
+  client_id = var.azure_ad_b2c_client_id
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[0-9a-fA-F-]{36}$", var.ciam_tenant_id)) && can(regex("^[0-9a-fA-F-]{36}$", var.azure_ad_b2c_client_id))
+      error_message = "manage_ciam_app_registration needs ciam_tenant_id and azure_ad_b2c_client_id set to GUIDs."
+    }
+  }
+}
+
+locals {
+  # Every origin the web app is served from. MSAL redirects to "<origin>/",
+  # and renews tokens silently through "<origin>/blank.html"
+  # (apps/web/src/lib/msal-config.ts).
+  ciam_web_redirect_origins = concat(
+    local.web_app_origins,
+    var.environment == "prod" ? [] : ["http://localhost:3000"]
+  )
+  ciam_web_spa_redirect_uris = flatten([
+    for origin in local.ciam_web_redirect_origins : ["${origin}/", "${origin}/blank.html"]
+  ])
+  # The native app's scheme (apps/mobile/app.json, src/auth/entra-config.ts).
+  ciam_web_public_client_redirect_uris = ["swatchwatch://auth"]
+
+  # A setting that already has values in the tenant has to be imported: the
+  # provider refuses to create over them. One that is empty there has to be
+  # created: there is nothing to import. Each list holds the app (index 0,
+  # the count index) or is empty.
+  ciam_web_import_spa = [
+    for app in data.azuread_application.ciam_web : app
+    if length(flatten(app.single_page_application[*].redirect_uris)) > 0
+  ]
+  ciam_web_import_public_client = [
+    for app in data.azuread_application.ciam_web : app
+    if length(flatten(app.public_client[*].redirect_uris)) > 0
+  ]
+  ciam_web_import_optional_claims = [
+    for app in data.azuread_application.ciam_web : app
+    if length(flatten([
+      for claims in app.optional_claims : [claims.access_token, claims.id_token, claims.saml2_token]
+    ])) > 0
+  ]
+}
+
+import {
+  for_each = data.azuread_application.ciam_web
+  to       = azuread_application_registration.ciam_web[each.key]
+  id       = each.value.id
+}
+
+resource "azuread_application_registration" "ciam_web" {
+  count    = var.manage_ciam_app_registration ? 1 : 0
+  provider = azuread.ciam
+
+  # Required by the provider; never changed from here (ignore_changes).
+  display_name = data.azuread_application.ciam_web[0].display_name
+
+  privacy_statement_url = "https://${local.static_web_app_custom_domain_name}/privacy"
+  terms_of_service_url  = "https://${local.static_web_app_custom_domain_name}/terms"
+
+  lifecycle {
+    # Destroying this resource deletes the app registration: nobody could
+    # sign in, and the client id would be gone. To stop managing it, remove
+    # it from state (`terraform state rm` or a `removed` block with
+    # destroy = false) before turning manage_ciam_app_registration off.
+    prevent_destroy = true
+
+    # Hand-managed in the portal.
+    ignore_changes = [
+      description,
+      display_name,
+      group_membership_claims,
+      homepage_url,
+      implicit_access_token_issuance_enabled,
+      implicit_id_token_issuance_enabled,
+      logout_url,
+      marketing_url,
+      notes,
+      requested_access_token_version,
+      service_management_reference,
+      sign_in_audience,
+      support_url,
+    ]
+  }
+}
+
+import {
+  for_each = local.ciam_web_import_spa
+  to       = azuread_application_redirect_uris.ciam_web_spa[each.key]
+  id       = "${each.value.id}/redirectUris/SPA"
+}
+
+resource "azuread_application_redirect_uris" "ciam_web_spa" {
+  count          = var.manage_ciam_app_registration ? 1 : 0
+  provider       = azuread.ciam
+  application_id = azuread_application_registration.ciam_web[0].id
+  type           = "SPA"
+
+  # The whole list: a URI in the tenant that is not here is removed.
+  redirect_uris = local.ciam_web_spa_redirect_uris
+
+  lifecycle {
+    # Destroying this resource removes every SPA redirect URI, which stops
+    # web sign-in. Remove it from state first, as above.
+    prevent_destroy = true
+  }
+}
+
+import {
+  for_each = local.ciam_web_import_public_client
+  to       = azuread_application_redirect_uris.ciam_web_public_client[each.key]
+  id       = "${each.value.id}/redirectUris/PublicClient"
+}
+
+resource "azuread_application_redirect_uris" "ciam_web_public_client" {
+  count          = var.manage_ciam_app_registration ? 1 : 0
+  provider       = azuread.ciam
+  application_id = azuread_application_registration.ciam_web[0].id
+  type           = "PublicClient"
+
+  redirect_uris = local.ciam_web_public_client_redirect_uris
+
+  lifecycle {
+    # Destroying this resource removes the native app's redirect URI, which
+    # stops mobile sign-in. Remove it from state first, as above.
+    prevent_destroy = true
+  }
+}
+
+import {
+  for_each = local.ciam_web_import_optional_claims
+  to       = azuread_application_optional_claims.ciam_web[each.key]
+  id       = each.value.id
+}
+
+# The API stores a user's email only when the access token carries it with
+# proof that it is verified (getOrCreateUser, packages/functions/src/lib/auth.ts).
+# Without these claims app_user.email stays empty and the handle falls back
+# to the Entra object id.
+resource "azuread_application_optional_claims" "ciam_web" {
+  count          = var.manage_ciam_app_registration ? 1 : 0
+  provider       = azuread.ciam
+  application_id = azuread_application_registration.ciam_web[0].id
+
+  access_token {
+    name = "email"
+  }
+
+  # "Email domain owner verified": the proof the API accepts.
+  access_token {
+    name = "xms_edov"
   }
 }
