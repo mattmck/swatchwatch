@@ -58,6 +58,7 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
                 type="button"
                 size="icon-xs"
                 variant="ghost"
+                className="pointer-coarse:w-9"
                 onClick={() => onRemove(frame.localId)}
                 aria-label="Remove photo"
               >
