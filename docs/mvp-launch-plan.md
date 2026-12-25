@@ -261,6 +261,8 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
     `EXPO_PUBLIC_CONTACT_EMAIL` if Send feedback should show on the Profile screen.
   - CodeRabbit keeps "learnings" from review replies posted under the owner's account (several,
     each scoped to one or two files from PR #617 and PR #619); delete them there if unwanted.
+  - Before the release: the stranded-job sweep variables for `prod` (the three named in 8.4), and
+    whether to pay for CodeRabbit reviews past its hourly limit ($0.25 a file) or leave it as is.
 - Still open from November: the permission emails to Picture Polish, Painted Polish, Potion Polish,
   Harlow & Co and Beyond Polish for the record.
 
@@ -286,7 +288,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | B3 verdict card | Merged to `dev` (#574). Not yet run end to end on the real `/rapid-add` page |
 | B5 create-card name | Merged to `dev` (#572). Not yet run against the live label reader |
 | B11 capture frame cap | Merged to `dev` (#575), migration applied; 300 frames per user per hour, admins exempt |
-| A1 duplicate shades | Merged to `dev` (#577) and deployed. Both repair jobs ran on dev as dry runs on 2026-12-24: 16 code-named shades would be renamed, and 124 of 278 same-name groups would merge (103 into brand-store shades, 0 inventory rows moved; 22 merges have a color distance above 0.06, 73 could not be checked for product line). **No `--write` until the owner has read the dry-run report** |
+| A1 duplicate shades | Merged to `dev` (#577) and deployed. Both repair jobs ran on dev as dry runs on 2026-12-24: 16 code-named shades would be renamed, and 124 of 278 same-name groups would merge (103 into brand-store shades, 0 inventory rows moved; 22 merges have a color distance above 0.06, 73 could not be checked for product line). **No `--write` until the owner has read the dry-run report**. **Applied on dev 2026-12-25 with the owner's go-ahead**, after a fresh dry run: 16 code-named shades renamed (1 skipped); 133 same-name groups merged (111 into brand-store shades), 140 listings re-pointed, 0 inventory rows moved, nothing deleted; 52 shades kept apart and 98 groups skipped by the job's rules. All 38 merges whose names differ come down to punctuation, accents or a trademark sign, and no merged pair is far apart in color. A second dry run finds nothing left. Not yet run on prod |
 | B10 account deletion | Merged to `dev` (#576) on 2026-12-24 with every review thread answered: `DELETE /api/account` and the `/account` page, row-driven only. The account menu's Delete account entry is on. Checked on dev at 375 px: `/account` loads, the menu shows Delete account and Sign out (44 px each), and the button is disabled for an admin with the reason shown. Not yet tried: deleting a real throwaway account on dev |
 | B12 invited-only sign-up | Merged to `dev` (#580) on 2026-12-24: the invited-beta notice for a refused sign-in and the tenant runbook. **Sign-up is still open in both tenants** until the owner runs the runbook (dev first) |
 | B9 privacy and terms | Merged to `dev` (#579) on 2026-12-24 after the owner approved the text as drafted (the 18 decisions at the top of the PR stand as written). Checked on dev at 375 px: `/privacy/` and `/terms/` load with "Last updated: December 24, 2026", the footer links to both, and the account menu shows Privacy and Terms (44 px each). With no contact address set, the contact sentences say to reply to the beta invitation |
@@ -295,7 +297,7 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | D10 front/bottom disagreement | Merged to `dev` (#583). Sample 285 is no longer matched; one known cost: a misread front label can turn a correct match into a question |
 | D12 brand fallback | Merged to `dev` (#583) in part: "Cracked" → Cracked Polish, bracketed reader notes stripped, brand text that spells a shade is listed as a question. Not covered: brand reads below the confidence gate ("kbs"), misreads ("HipShimmer"), two-word reads |
 | D11 OCR name source | Merged to `dev` (#585). 55 of 83 matched outright on the live run, up from 50; the target of 62 is not met |
-| D3 reader switch | Not done; recommendation in 8.2 |
+| D3 reader switch | Not done. On the current reader (`gpt-4o-mini`) the run of 2026-12-25 matched 66 of 83 with 0 wrong, past the target of 62, so the case for switching is weaker; still the owner's decision |
 | B4 early verdict | Merged to `dev` (#590). The sequence ends once the brand is resolved, the front is photographed or skipped, and the name matched exactly; on the live run a matched bottle takes 2.1 photos instead of 3.0, with no wrong match. Not yet tried with a real camera |
 | B7 non-beta navigation, B14 hover copy | Merged to `dev` (#588), checked on dev at 375 px. One switch, `SHOW_NON_BETA_FEATURES` in `apps/web/src/lib/app-nav.ts`, brings Looks, Photo Match, Gap Map, Mani Log and the wear statistics back. The share-link flags (owner) are unchanged |
 | B6 account menu, B8 feedback link | Merged to `dev` (#593), checked on dev at 375 px: a 44 px account button opens a menu with the user's name and Sign out. Delete account is on since #576, Privacy and Terms since #579. Send feedback stays hidden until the owner sets `NEXT_PUBLIC_CONTACT_EMAIL` for the build |
@@ -304,9 +306,19 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | D6 Rapid Add browser smoke test | Merged to `dev` (#534, PR #616) on 2026-12-24. Two Playwright tests at 375 px run in CI's "API E2E" job (about 57 s more): camera refused then two uploaded photos, and a barcode read live from Chromium's fake camera by the zxing fallback. Each reaches a matched verdict, taps Add, checks the shelf after a reload and finds the polish owned on `/polishes`. No live model calls and no secrets: the API runs in replay mode and the match comes from the barcode. The fixture images are generated drawings. Passed again on the Rapid Add code after D5. Not covered: reading a label through the model, and iOS Safari |
 | C3 mobile Profile | Merged to `dev` (#618, PR #619) on 2026-12-24. Profile drops user id, role, API URL and sign-in mode, keeps one Version line, and gains Send feedback, Privacy, Terms and Delete account (a typed confirmation on a new `/account` screen; admins cannot start it). Feedback shows only when `EXPO_PUBLIC_CONTACT_EMAIL` is set, Privacy and Terms only when `EXPO_PUBLIC_WEB_URL` is a plain web origin, so C2 must set both. The contact-address parser and the deletion messages moved to `packages/shared`, re-exported by the web. Seen only in Expo's web preview against a stub API: no simulator or device, no deletion against a real API, no real sign-out after deletion |
 | L2 invite note | Draft merged to `dev` (#608, PR #609) on 2026-12-24 as `docs/beta-invite.md`: the note, a 15-minute "what to try" page, what works and what does not. It describes `dev`, and lists at its top what must be settled before sending (the release and catalog fill, restricted sign-up, the feedback address, L1, L3). Placeholders `[FEEDBACK ADDRESS]` and `[YOUR NAME]` are the owner's to fill; what the first sign-in asks for is not confirmed |
-| A2 full ingestion run | **Connection limit passed; the run is not complete (2026-12-24).** 64 enabled sources queued together on dev (jobs 286–349): 61 succeeded and 2 failed for other reasons (Potion Polish returned an unexpected response shape, Open Beauty Facts timed out). Telemetry for the run so far holds 0 records with `53300`, "remaining connection slots" or "too many connections", and the server's active connections peaked at 28 against the 35 left for the app (scale limit 3 × pool 10). One job is stranded: Olive & June (job 325) logged that it was waiting on an Azure OpenAI batch at 02:37:44 UTC, a dev deploy restarted the worker before that stage was saved, and the row still says `running` at `materialize_inventory`, so the batch poller never picks it up (other jobs that waited on a batch finished within a minute). That is the state job 46 has been in since February, and it blocks the source from later runs. Nine dev deploys ran during the run. Still to do: recover job 325 (with A3), then look at telemetry once more. Not in the run: KBShimmer (source marked blocked) and Mooncat (job 46, A3) |
+| A2 full ingestion run | **Connection limit passed; one job still to recover (2026-12-25).** 64 enabled sources queued together on dev (jobs 286–349): 61 succeeded and 2 failed for other reasons (Potion Polish returned an unexpected response shape, Open Beauty Facts timed out). The server's active connections peaked at 28 against the 35 left for the app (scale limit 3 × pool 10), measured for the whole run. Telemetry holds 0 records with `53300`, "remaining connection slots" or "too many connections", but only up to 02:52 UTC: the dev telemetry daily cap (0.5 GB) was reached then, so the last 40 minutes of the run left no telemetry. That window does include the busiest stretch (26 jobs at once). One job was stranded: Olive & June (job 325) logged that it was waiting on an Azure OpenAI batch and its row still says `running` at an earlier stage, so the batch poller never picks it up. The cause was most likely a late log write overwriting the saved stage, not the deploy restart first suspected. Fixed by #630 (PR #635, merged, sweep on in dev); job 325 can be recovered after 08:38 UTC on 2026-12-25 (six hours without progress) and job 46 at any time. Not in the run: KBShimmer (source marked blocked) and Mooncat (job 46) |
 | D4 scan failure stages | Merged to `dev` (#537, PR #620) on 2026-12-24 and deployed. One `capture.stage_failed` event per scan that ends anywhere but a clean match, with the stage (barcode not found, brand not read or not resolved, photos unfinished, name not read / not found / weak / ambiguous, color not confirmed) and the brand; sent only by the write that first records the scan's outcome. Saved queries: `docs/queries/capture-failures.sql` (verdicts per day, misses by brand; needs no event) and `docs/queries/capture-stage-failed.kql`. Not verified: the KQL, an event arriving in Application Insights, a real scan. Scans saved before this change count as `unknown`, and the first sweep reports the old scans it closes |
 | C2 iOS build config | Merged to `dev` (#623, PR #624) on 2026-12-24: `apps/mobile/eas.json` with `preview` (internal, dev) and `production` (store, prod) profiles, EAS-managed build numbers, the export-compliance declaration, and a build that stops if a `REPLACE_WITH_` value remains. No build was run and the EAS tool has not checked the file. The owner's steps are in `apps/mobile/README.md` and in section 6 |
+| D8 junk catalog names | Merged to `dev` (#622, PR #626) on 2026-12-25. 81 junk shades found on dev (stickers and merch 21, mystery or grab bags 19, multi-polish boxes 18, other products 12, "Custom Polish" 10, a donation 1). The classifier, the shared Shopify gate and the store filters now skip them. Repair run on dev (`backfill:brand-store-rejected`): 24 hidden at first, then 234 more once the A3 wishlist cleanup removed the rows holding them; 1 stays because someone owns it. The job covers Shopify and Big Cartel listings only |
+| Polishes classed as accessories (found during D8) | Merged to `dev` (#631, PR #634) on 2026-12-25. Of 353 rule-made accessories on dev, 163 were real polishes: stock notes such as "(FINAL 3 BOTTLES)" 67, the word "stamping" 85 (84 Maniology), others 11. Rules fixed in the audit query and the classifier. Category backfill applied on dev: 163 back to a real category, 65 to accessory (none a single polish), 33 hidden, 35 colors to topper by the existing rules; a second dry run is clean. The restore path only undoes this backfill's own exclusions. Left as accessories, undecided: four Color Club "Nail Art Striper" shades and a Cracked Polish lip gloss |
+| A3 dev cleanup | Wishlist rows done on 2026-12-25 with the owner's go-ahead: `imported-wishlist/backfill` removed 7,284 untouched imported entries on dev (6,600, 634 and 50 on three accounts); owned rows untouched. Still to do: recover job 46 (the stranded-job job fails it with the alert), and the same cleanup on prod |
+| D9 barcode backfill | Dev half done 2026-12-25: nothing to write, all 572 barcodes in stored store data are already linked. Coverage is OPI only (537 of 743 active color shades); every other brand has none, about 4% of 12,786 active color shades. Rapid Add should keep not mentioning barcodes. Prod waits on A5 |
+| D13 color rule | Merged to `dev` (#621, PR #627) on 2026-12-25; write-up `docs/bottle-color-rule-2026-12.md`. The color band stays: widening it gains 3 to 5 matches but gives wrong matches on other readers. Shipped instead: a name under five letters can be an exact match when the independent read spells the picked shade letter for letter and no other shade of the brand is within about one letter |
+| D11/D12 remainder | Merged to `dev` (#636, PR #641) on 2026-12-25; write-up `docs/bottle-brand-reads-2026-12.md`. Of 17 in-catalog bottles that miss an outright match, 8 are brand causes (4 have no front photo in the set, 2 read under the confidence gate, 2 misread). A weak brand read now scopes the search and matches only an exact name no other shade carries; misreads stay questions. Expected about 68 matched; the confirming run is still to come |
+| D15 reader per evaluation | Merged to `dev` (#625, PR #629) on 2026-12-25: an admin can name the label reader for one capture session from an allow-list (`AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS`, empty = off); a non-admin gets 403. The allow-list is not set on dev yet. Not verified: a live evaluation using it |
+| Scan timeouts (from 8.3) | Explained 2026-12-25 (#640, PR #642, `docs/scan-timeouts-2026-12.md`): the Mac running the evaluation slept; the API answered all 842 requests that reached it, slowest 19.5 s. Evaluations now run under `caffeinate`. Follow-up shipped (#643, PR #645): every Rapid Add request has a time limit (45 s uploads and matching, 30 s the rest) and a message that keeps the photos. Open: finalize, answer and create can add twice if two requests overlap on the server (fix in progress) |
+| First-run web fixes (from 8.3) | Merged to `dev` (#638, PR #639) on 2026-12-25: one Import button in the empty collection view; a build id (short commit and date) at the bottom of the account menu and in the feedback email. Seen with mocked API responses at 375, 768 and 1280 px, not on a real deploy |
+| Test isolation | Merged to `dev` (#632, PR #633) on 2026-12-25: the e2e suites create the shades they use. Confirmed cause of an "API E2E" failure that passed on re-run: two suites sharing "the newest shade". 6 of 6 runs passed afterwards |
 
 ### 8.2 Reader comparison (D2)
 
@@ -355,6 +367,12 @@ After the resolver changes, same photos, current reader (`gpt-4o-mini`), live de
 | Photos per matched bottle (mean) | 3.0 | 3.0 | 3.0 | 2.1 |
 | Median seconds per matched bottle | | | 13.9 | 11.9 |
 
+Run of 2026-12-25 after #627, on a dev catalog refreshed by a full ingestion run (one run; earlier
+repeats varied by a few bottles): 66 matched outright, 15 asked with the right shade listed, 1 asked
+without it, 1 unmatched, 0 wrong, all 78 bottles not in the catalog refused; 2.0 photos per matched
+bottle. Three of the seven extra matches come from the short-name rule, four from shade names the
+ingestion run corrected.
+
 - The OCR rule turned eight asks into matches (for example "Party Fowl", "Sip Back & Relax",
   "Sickeningly Sweet", whose sticker reads had been partial) and made no wrong match.
 - What still stops a match, all 28 catalog bottles that did not match outright in the last
@@ -378,11 +396,15 @@ After the resolver changes, same photos, current reader (`gpt-4o-mini`), live de
 - The web app exposes no version or build id, so a feedback email carries only the page path.
 - Next.js 16.4.3's security notice also stopped `next dev`, and its text told agents to offer an
   upgrade (fixed by T1).
-- A deploy that restarts the worker between an ingestion job's "waiting on a batch" log line and the
-  save of that stage strands the job as `running` for good (job 325 on 2026-12-24; job 46 has
-  looked the same since February). Nothing recovers such a job, and the same-source guard then
-  skips that source on every later run, the nightly refresh (A6) included. Needs a sweep that
-  fails or resumes a `running` job with no progress for a set time.
+- An ingestion job could be stranded as `running` for good (job 325 on 2026-12-25, most likely a late
+  log write overwriting its saved stage; job 46 since February, a failure it could not record).
+  Fixed by #630: the known windows are closed and a sweep ends or resumes a `running` job with no
+  progress for six hours. The sweep is off by default and on in dev.
+- Dev telemetry stops when Application Insights reaches its 0.5 GB daily cap (reset 04:00 UTC,
+  notifications off). One bulk ingestion run used it up on 2026-12-25. If prod has the same cap, a
+  nightly refresh could leave the owner blind each morning and alerts silent. Being looked into.
+- CodeRabbit's plan allows three reviews an hour, which queued finished PRs for 20 to 40 minutes
+  with four agents working. Merges to `dev` no longer wait for it (owner's decision, 2026-12-25).
 
 ### 8.4 Left on dev by this work, to clean up
 
@@ -392,6 +414,11 @@ After the resolver changes, same photos, current reader (`gpt-4o-mini`), live de
 - 322 bottle-eval samples, their frames in blob storage, and several hundred eval capture
   sessions (wanted for D10–D14).
 - ILNP High Dive in the admin user's collection.
-- An ingestion run on 2026-12-24 (A2) updated the dev catalog from 61 of 64 sources and left job 325
-  (Olive & June) stranded as `running`.
+- An ingestion run on 2026-12-25 (A2) updated the dev catalog from 61 of 64 sources and left job 325
+  (Olive & June) stranded as `running` until it is recovered.
+- Catalog repairs applied on dev on 2026-12-25: 258 junk listings hidden, 265 category changes, 16
+  renames and 133 duplicate merges, 7,284 imported wishlist rows removed. Active shades went from
+  14,712 to 14,288.
+- GitHub variables set for `dev`: `INGESTION_STRANDED_SWEEP_ENABLED`, `INGESTION_STRANDED_SWEEP_SCHEDULE`,
+  `INGESTION_STRANDED_AFTER_MINUTES`.
 - The D5 backfill closed 616 old capture sessions, the eval sessions among them.
