@@ -53,6 +53,8 @@ describe("lib/bottle-resolver — constants", () => {
       frontConflictMaxSimilarity: 0.5,
       brandTextNameMinChars: 4,
       ocrReadMinChars: 4,
+      weakBrandOcrMinChars: 4,
+      weakBrandMax: 5,
     });
     assert.deepEqual(COLOR_SCORE_BREAKPOINTS.map((p) => [...p]), [[0, 1], [0.05, 0.75], [0.1, 0.25], [0.3, 0]]);
   });
@@ -769,9 +771,10 @@ describe("lib/bottle-resolver — resolveBottle", () => {
       ctx(),
       deps
     );
-    assert.equal(calls.resolveBrand.length, 0);
-    assert.equal(calls.query.length, 0);
+    assert.equal(calls.global[0].shadeName, "Zzz", "the candidates come from the whole catalog, not from that brand");
+    assert.equal(decision.status, "unmatched");
     assert.equal(decision.bottle.brand, null);
+    assert.equal(decision.bottle.suggestedShade, undefined);
   });
 
   it("a barcode brand pools its shades", async () => {
