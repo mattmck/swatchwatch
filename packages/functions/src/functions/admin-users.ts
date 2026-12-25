@@ -7,9 +7,11 @@ import type {
   AdminUserMergeResponse,
 } from "swatchwatch-shared";
 import { withAdmin } from "../lib/auth";
+import { cacheDeleteByPrefix } from "../lib/cache";
 import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { trackEvent } from "../lib/telemetry";
 import {
   ADMIN_USER_FROM,
@@ -183,7 +185,25 @@ async function mergeUsers(
              END,
              tried_at = LEAST(target.tried_at, source.tried_at),
              last_worn_at = GREATEST(target.last_worn_at, source.last_worn_at),
-             wear_count = target.wear_count + source.wear_count
+             wear_count = target.wear_count + source.wear_count,
+             -- What the person wrote on either row survives: the kept account's value wins, notes
+             -- and tags are combined, and a price keeps its own currency.
+             notes = CASE
+               WHEN COALESCE(source.notes, '') IN ('', COALESCE(target.notes, '')) THEN target.notes
+               WHEN COALESCE(target.notes, '') = '' THEN source.notes
+               ELSE target.notes || E'\\n' || source.notes
+             END,
+             tags = ARRAY(SELECT DISTINCT tag FROM unnest(target.tags || source.tags) AS tag ORDER BY tag),
+             rating = COALESCE(target.rating, source.rating),
+             condition = COALESCE(target.condition, source.condition),
+             size_display = COALESCE(target.size_display, source.size_display),
+             purchase_date = COALESCE(target.purchase_date, source.purchase_date),
+             expiration_date = COALESCE(target.expiration_date, source.expiration_date),
+             purchase_currency = CASE
+               WHEN target.purchase_price IS NULL AND source.purchase_price IS NOT NULL THEN source.purchase_currency
+               ELSE target.purchase_currency
+             END,
+             purchase_price = COALESCE(target.purchase_price, source.purchase_price)
          FROM user_inventory_item source
          WHERE source.user_id = $1
            AND target.user_id = $2
@@ -343,6 +363,8 @@ async function mergeUsers(
         [targetUserId, sourceUserId]
       );
 
+      // external_id is unique, so the source gives it up before the target can take it.
+      await client.query(`UPDATE app_user SET external_id = NULL WHERE user_id = $1`, [sourceUserId]);
       await client.query(
         `UPDATE app_user
          SET
@@ -433,6 +455,16 @@ async function mergeUsers(
 
     if (!result.merged) {
       return { status: 404, jsonBody: result };
+    }
+
+    // The merge is committed: a cache that cannot be cleared must not turn it into an error.
+    try {
+      await Promise.all([
+        invalidatePolishCachesForUser(targetUserId),
+        cacheDeleteByPrefix(`polishes:detail:u:${targetUserId}:`),
+      ]);
+    } catch (error) {
+      context.warn("[admin-users.merge] Cache invalidation failed", error);
     }
 
     return {

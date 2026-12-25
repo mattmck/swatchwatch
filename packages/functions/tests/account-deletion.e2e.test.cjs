@@ -685,6 +685,16 @@ test("account deletion e2e: one user's delete removes their data and nobody else
        WHERE ui.inventory_item_id = np.inventory_item_id AND ui.user_id = $1 AND ui.shade_id = $2`,
       [kept.id, seedShadeId]
     );
+    const annotate = (userId, notes, tags, price, currency) =>
+      db.query(
+        `UPDATE user_inventory_item SET notes = $3, tags = $4, purchase_price = $5, purchase_currency = $6
+         WHERE user_id = $1 AND shade_id = $2`,
+        [userId, seedShadeId, notes, tags, price, currency]
+      );
+    await annotate(duplicate.id, "from duplicate", ["a", "b"], 9.5, "EUR");
+    await annotate(kept.id, "from kept", ["b", "c"], null, null);
+    // A kept account without an external id takes the duplicate's.
+    await db.query(`UPDATE app_user SET external_id = NULL WHERE user_id = $1`, [kept.id]);
     const before = counts(await userSnapshot(db, duplicate.id));
     const keptBefore = counts(await userSnapshot(db, kept.id));
 
@@ -709,7 +719,18 @@ test("account deletion e2e: one user's delete removes their data and nobody else
       [kept.id, seedShadeId]
     );
     assert.equal(photo.rows[0]?.id, duplicateData.mergedImageId, "the shared shade's photo moved");
-    const user = await db.query(`SELECT display_name AS name FROM app_user WHERE user_id = ANY($1::bigint[])`, [[duplicate.id, kept.id]]);
-    assert.deepEqual(user.rows, [{ name: "Dup Licate" }], "one account is left, with the name");
+    const shared = await db.query(
+      `SELECT notes, tags, purchase_price::text AS price, purchase_currency AS currency
+       FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`,
+      [kept.id, seedShadeId]
+    );
+    assert.deepEqual(shared.rows, [
+      { notes: "from kept\nfrom duplicate", tags: ["a", "b", "c"], price: "9.50", currency: "EUR" },
+    ]);
+    const user = await db.query(
+      `SELECT display_name AS name, external_id AS "externalId" FROM app_user WHERE user_id = ANY($1::bigint[])`,
+      [[duplicate.id, kept.id]]
+    );
+    assert.deepEqual(user.rows, [{ name: "Dup Licate", externalId: duplicate.externalId }], "one account is left, with the name");
   });
 });
