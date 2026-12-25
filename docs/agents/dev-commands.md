@@ -65,6 +65,7 @@ Scripts that exist in a `package.json` but are not in the list above, mostly bec
 ```bash
 npm test                                             # Root: every workspace's test script (the husky pre-commit hook runs the suites)
 npm run test --workspace=apps/web                    # Web unit tests (node:test via tsx)
+npm run test:e2e --workspace=apps/web                # Rapid Add browser smoke test (Playwright, #534; needs a local Functions host, see apps/web/README.md → Browser smoke test); CI's "API E2E" job runs it on every PR
 npm run test --workspace=swatchwatch-devtools        # Repo checks, incl. the documentation tests (CLAUDE.md size, docs/agents paths)
 npm run typecheck --workspace=swatchwatch-shared     # Per-workspace typecheck (also mobile); the root typecheck runs them all
 npm run start --workspace=apps/web                   # next start (the app deploys as a static export, so rarely needed)
