@@ -1,0 +1,111 @@
+/**
+ * Rapid Add (#675): Add is the last tap for a bottle, and no save counts a bottle twice or lowers
+ * a count. The API is mocked in the browser.
+ */
+import { expect, test } from "@playwright/test";
+import { alerts, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+
+test.use({ viewport: { width: 375, height: 667 } });
+
+for (const { tap, says } of [
+  { tap: "Add to collection", says: "Added to your collection: E2E Smoke — Test Coral" },
+  { tap: "Add to wishlist", says: "Saved to your wishlist: E2E Smoke — Test Coral" },
+]) {
+  test(`${tap}: says so, puts it on the shelf and is ready for the next bottle`, async ({ page }, info) => {
+    const api = await mockRapidAddApi(page);
+    await page.goto("/rapid-add/");
+    await uploadFrontPhoto(page);
+    await page.getByRole("button", { name: tap }).click();
+
+    await expect(page.getByRole("status").filter({ hasText: says })).toBeInViewport();
+    await expect(page.getByText("Show the front of the bottle")).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Scan next" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: /This shelf/ }).getByRole("listitem").filter({ hasText: "Test Coral" })).toBeVisible();
+    expect(api.sent.filter((c) => c.method === "PUT")).toHaveLength(1);
+    expect(api.count("dismiss")).toBe(0);
+    await page.screenshot({ path: info.outputPath("saved.png") });
+  });
+}
+
+test("an extra bottle stays up, because it can be taken back", async ({ page }) => {
+  await mockRapidAddApi(page, {
+    answers: {
+      check: {
+        status: "processing",
+        outcome: "matched",
+        confidence: 0.97,
+        match: {
+          entityType: "shade",
+          entityId: "7",
+          shadeId: "7",
+          display: "E2E Smoke — Test Coral",
+          confidence: 0.97,
+          ownership: { relationship: "owned", quantity: 1 },
+        },
+        candidates: [],
+        nextFrame: null,
+      },
+    },
+  });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await page.getByRole("button", { name: "Add another bottle" }).click();
+  await expect(page.getByRole("button", { name: "I didn't buy another" })).toBeVisible();
+});
+
+test("the shelf counts from what the user owns now, and a retry does not count twice", async ({ page }) => {
+  await mockRapidAddApi(page);
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await page.getByRole("button", { name: "Add to collection" }).click();
+  const another = page.getByRole("button", { name: /^I bought another/ });
+  await expect(another).toBeVisible();
+
+  // Three bottles by now, though the shelf remembers one. The first save reaches the server, but
+  // its answer is lost.
+  let quantity = 3;
+  const saves: number[] = [];
+  await page.route("**/api/polishes/7", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      quantity = request.postDataJSON().quantity;
+      saves.push(quantity);
+      if (saves.length === 1) return route.abort("connectionreset");
+    } else if (request.method() !== "GET") {
+      return route.fallback();
+    }
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity },
+    });
+  });
+  await another.click();
+  await expect(alerts(page)).toContainText("no connection");
+  await another.click();
+  await expect(alerts(page)).toHaveCount(0);
+  await expect.poll(() => saves).toEqual([4, 4]);
+});
+
+test("a photo the server cannot use asks for a new one, not for another try", async ({ page }) => {
+  await mockRapidAddApi(page, { refuses: { frame: { status: 400, error: "That photo could not be read." } } });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await expect(alerts(page)).toHaveText("That photo couldn't be used. Take it again, or upload a different one.");
+  await expect(page.getByRole("button", { name: /Try again|Retry/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Upload photo" })).toBeEnabled();
+});
+
+test.describe("camera allowed", () => {
+  test.use({ permissions: ["camera"] });
+
+  test("the bottle still in the hand after Add is not scanned again", async ({ page }) => {
+    // The camera shows the same barcode all the time (playwright.config.ts).
+    const api = await mockRapidAddApi(page);
+    await page.goto("/rapid-add/");
+    await page.getByRole("button", { name: "Add to collection" }).click();
+    await expect(page.getByText("Done with this one. Show the next bottle.")).toBeVisible();
+    await page.waitForTimeout(6_000);
+    expect(api.count("check")).toBe(1);
+    await expect(page.getByRole("region", { name: "You don't own this yet" })).toHaveCount(0);
+  });
+});

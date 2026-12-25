@@ -44,16 +44,18 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
           </span>
           {frame.status === "failed" && (
             <div className="absolute inset-x-0 bottom-0 flex gap-1 bg-background/95 p-1">
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                className="flex-1"
-                onClick={() => onRetry(frame.localId)}
-                title={frame.error}
-              >
-                <RotateCw aria-hidden /> Retry
-              </Button>
+              {!frame.retake && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => onRetry(frame.localId)}
+                  title={frame.error}
+                >
+                  <RotateCw aria-hidden /> Retry
+                </Button>
+              )}
               <Button
                 type="button"
                 size="icon-xs"
