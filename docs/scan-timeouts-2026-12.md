@@ -74,7 +74,7 @@ that, and scanning during a deploy, were not tested.
 1. **Run evaluations under `caffeinate -is` on a Mac.** Free, and it addresses the cause. Added to the
    evaluation instructions in this change. `-s` works only on mains power.
 2. **Give the session start and final check the same 45 s limit and a retry** in Rapid Add. A small,
-   separate web change, worth making before the beta.
+   separate web change, worth making before the beta. Done in #643.
 3. **Leave hosting and quotas alone.** If the first-use delay bothers testers, these are the options
    (Azure retail prices, Central US, 730 hours, before usage charges):
 

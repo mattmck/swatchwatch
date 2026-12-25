@@ -1,0 +1,1 @@
+- ✅ Rapid Add request limits (#643, 2026-12-24) — every request a tester waits for (start, check, skip, answer, finalize, add, wishlist, create, undo) gives up after 30 or 45 s with a message and a retry that keeps the photos; a finalize, answer or create that timed out is looked up, never sent twice.
