@@ -1,6 +1,8 @@
 import { resolveAzureOpenAiConfig } from "../azure-openai-config";
 import { chatCompletionModelParams, chatCompletionsApiVersion } from "../azure-openai-request";
+import { describeFetchError, fetchWithRetry } from "../fetch-retry";
 import { htmlToPlainText } from "../product-text";
+import pLimit = require("p-limit");
 
 /**
  * Color Name to Hex Detection
@@ -11,6 +13,23 @@ import { htmlToPlainText } from "../product-text";
 
 const OPENAI_API_VERSION = "2024-05-01-preview";
 const REQUEST_TIMEOUT_MS = 15000;
+
+/**
+ * Lookups in flight at once in this process (#654). A connector page asks for up to 100 names
+ * together; without a cap each one opened its own connection, and on the Consumption plan new
+ * connections to one host then time out (the same limit `lib/storage-http` works around).
+ */
+export const COLOR_NAME_MAX_CONCURRENT_LOOKUPS = 16;
+const lookupLimit = pLimit(COLOR_NAME_MAX_CONCURRENT_LOOKUPS);
+
+/**
+ * Two attempts, so a page of 100 lookups against an unreachable endpoint still ends in about 2.5
+ * minutes, inside the worker's time budget. Mutable only so unit tests can drop the wait.
+ */
+export const colorNameRetry: { attempts: number; baseDelayMs: number } = {
+  attempts: 2,
+  baseDelayMs: 500,
+};
 
 /**
  * Common color name to hex mappings (builtin fallback). Also used by
@@ -282,25 +301,37 @@ async function detectWithAzureOpenAI(
   const requestUrl = `${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=${chatCompletionsApiVersion(deployment, OPENAI_API_VERSION)}`;
   const prompt = buildColorNamePrompt(colorName, context);
 
+  const requestInit: RequestInit = {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({
+      ...chatCompletionModelParams(deployment, { maxTokens: 60, temperature: 0 }).fields,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ],
+    }),
+  };
+
+  // The slot covers the retry wait and the body read, so a rate-limited page slows down as a whole
+  // and the connection is free for reuse when the next lookup starts.
+  return lookupLimit(() => requestColorNameHex(requestUrl, requestInit));
+}
+
+async function requestColorNameHex(requestUrl: string, requestInit: RequestInit): Promise<ColorNameDetectionResult> {
   try {
-    const response = await fetchWithTimeout(requestUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-      },
-      body: JSON.stringify({
-        ...chatCompletionModelParams(deployment, { maxTokens: 60, temperature: 0 }).fields,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: prompt.system },
-          { role: "user", content: prompt.user },
-        ],
-      }),
+    const response = await fetchWithRetry(() => fetchWithTimeout(requestUrl, requestInit), {
+      ...colorNameRetry,
+      label: "color-name-detection",
     });
 
     if (!response.ok) {
       console.log(`[color-name-detection] Azure OpenAI failed: ${response.status}`);
+      await response.body?.cancel().catch(() => undefined);
       return { hex: null, confidence: null, provider: "none" };
     }
 
@@ -333,7 +364,7 @@ async function detectWithAzureOpenAI(
 
     return { hex, confidence, provider: "azure-openai" };
   } catch (error) {
-    console.log(`[color-name-detection] Azure OpenAI error: ${error instanceof Error ? error.message : String(error)}`);
+    console.log(`[color-name-detection] Azure OpenAI error: ${describeFetchError(error)}`);
     return { hex: null, confidence: null, provider: "none" };
   }
 }
@@ -380,6 +411,11 @@ export async function detectHexFromColorName(
     if (normalizedName.includes(name) || name.includes(normalizedName)) {
       return { hex, confidence: 0.7, provider: "builtin" };
     }
+  }
+
+  // The AI was already asked above (and retried); asking again would only repeat the failure.
+  if (options?.preferAi) {
+    return { hex: null, confidence: null, provider: "none" };
   }
 
   // Fallback to Azure OpenAI for unknown color names
