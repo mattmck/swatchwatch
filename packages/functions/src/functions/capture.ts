@@ -39,7 +39,14 @@ import {
   validateImageUpload,
 } from "../lib/blob-storage";
 import { keepPhotoVerdict, reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
-import { captureOutcomeForStatus, isValidUuid, recordCaptureOutcome } from "../lib/capture-session";
+import {
+  CaptureSessionNotFoundError,
+  captureOutcomeForStatus,
+  isScanSaved,
+  isValidUuid,
+  lockCaptureSession,
+  recordCaptureOutcome,
+} from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
@@ -1283,7 +1290,9 @@ async function advanceBottleFlow(
     `UPDATE capture_session
      SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
          updated_at = now()
-     WHERE capture_session_id = $1`,
+     WHERE capture_session_id = $1
+       -- Saved while this photo was being read: keep the resolver step the save wrote.
+       AND status NOT IN ('matched', 'unmatched', 'cancelled')`,
     [
       session.id,
       {
@@ -1597,6 +1606,29 @@ async function addToInventoryFromMatch(
     [userId, entityId, "Added via Rapid Add capture"]
   );
   return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
+}
+
+/**
+ * Run `write` (the result of a search) in a transaction that holds the session's lock, unless
+ * another request on the scan got there first: a bottle was saved, or the session went from the
+ * status this request read (`readStatus`) to a result or a question. Then nothing is written and
+ * the session's status comes back, for the caller to answer with (#648).
+ */
+async function writeScanResult(
+  session: { captureId: string; readStatus: CaptureStatus },
+  userId: number,
+  write: (client: PoolClient) => Promise<void>
+): Promise<{ written: true } | { written: false; status: CaptureStatus }> {
+  return transaction(async (client) => {
+    const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+    if (!locked) throw new CaptureSessionNotFoundError();
+    if (isScanSaved(locked)) return { written: false, status: "matched" };
+    if (locked.status !== session.readStatus && locked.status !== "processing") {
+      return { written: false, status: locked.status };
+    }
+    await write(client);
+    return { written: true };
+  });
 }
 
 async function getOpenQuestion(sessionId: number): Promise<CaptureQuestionRow | undefined> {
@@ -2140,9 +2172,21 @@ async function finalizeCapture(
     });
     trackCaptureResolved(session.captureId, outcome);
 
+    const scan = { captureId: session.captureId, readStatus: session.status };
+    /** Another request on the scan finished first: its result, with nothing written by this one. */
+    const answerWithCurrent = async (status: CaptureStatus): Promise<HttpResponseInit> => {
+      if (status === "matched") await invalidatePolishCachesForUser(userId);
+      const response: CaptureFinalizeResponse = {
+        captureId: session.captureId,
+        status,
+        question: status === "needs_question" ? toCaptureQuestion(await getOpenQuestion(session.id)) : undefined,
+      };
+      return { status: 200, jsonBody: response };
+    };
+
     if (outcome.status === "matched") {
       let ended: EndedCaptureSession | null = null;
-      await transaction(async (client) => {
+      const result = await writeScanResult(scan, userId, async (client) => {
         const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
           userId,
@@ -2194,6 +2238,7 @@ async function finalizeCapture(
         });
         ended = recorded?.ended ?? null;
       });
+      if (!result.written) return answerWithCurrent(result.status);
       reportScanEnded(ended);
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
@@ -2207,7 +2252,8 @@ async function finalizeCapture(
     }
 
     if (outcome.status === "needs_question") {
-      const question = await transaction(async (client) => {
+      let question: CaptureQuestionRow | undefined;
+      const result = await writeScanResult(scan, userId, async (client) => {
         await client.query(
           `UPDATE capture_question
            SET status = 'expired'
@@ -2249,8 +2295,9 @@ async function finalizeCapture(
           ]
         );
 
-        return inserted.rows[0];
+        question = inserted.rows[0];
       });
+      if (!result.written) return answerWithCurrent(result.status);
 
       const response: CaptureFinalizeResponse = {
         captureId: session.captureId,
@@ -2260,7 +2307,7 @@ async function finalizeCapture(
       return { status: 200, jsonBody: response };
     }
 
-    await transaction(async (client) => {
+    const result = await writeScanResult(scan, userId, async (client) => {
       await client.query(
         `UPDATE capture_question
          SET status = 'expired'
@@ -2281,6 +2328,7 @@ async function finalizeCapture(
         [session.id, outcome.confidence, metadataPatch]
       );
     });
+    if (!result.written) return answerWithCurrent(result.status);
 
     await releaseSessionFrames(context, session, userId);
 
@@ -2290,6 +2338,9 @@ async function finalizeCapture(
     };
     return { status: 200, jsonBody: response };
   } catch (error: any) {
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     return internalServerError(context, error, "Failed to finalize capture", "capture.finalize");
   }
 }
@@ -2683,63 +2734,89 @@ async function answerCaptureQuestion(
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
 
-    const openQuestion = await (async () => {
-      if (body.questionId) {
-        const result = await query<CaptureQuestionRow>(
-          `SELECT
-             capture_question_id::text AS id,
-             question_key              AS key,
-             prompt,
-             question_type             AS type,
-             options_json              AS options,
-             status,
-             created_at::text          AS "createdAt"
-           FROM capture_question
-           WHERE capture_question_id = $1
-             AND capture_session_id = $2
-             AND status = 'open'`,
-          [requestedQuestionId, session.id]
-        );
-        return result.rows[0];
-      }
-      return getOpenQuestion(session.id);
-    })();
+    // The question that was asked, also when it is closed by now: a repeat of an answer that went
+    // through gets the scan's result below, not a 404. Without an id, the open one, else the newest.
+    const askedQuestion = (
+      await query<CaptureQuestionRow>(
+        `SELECT
+           capture_question_id::text AS id,
+           question_key              AS key,
+           prompt,
+           question_type             AS type,
+           options_json              AS options,
+           status,
+           created_at::text          AS "createdAt"
+         FROM capture_question
+         WHERE capture_session_id = $1
+           AND ($2::bigint IS NULL OR capture_question_id = $2::bigint)
+         ORDER BY (status = 'open') DESC, capture_question_id DESC
+         LIMIT 1`,
+        [session.id, requestedQuestionId]
+      )
+    ).rows[0];
 
-    if (!openQuestion) {
+    if (!askedQuestion) {
       return { status: 404, jsonBody: { error: "No open question found for this capture session" } };
     }
 
-    const normalizedAnswer = normalizeAnswerForQuestion(openQuestion.key, body.answer);
+    const normalizedAnswer = normalizeAnswerForQuestion(askedQuestion.key, body.answer);
     const answerJson = JSON.stringify(normalizedAnswer);
 
     let updatedStatus: CaptureStatus = "processing";
     // A picked candidate can teach the scanned GTIN (#21); read the evidence before writing.
     const answerEvidence =
-      openQuestion.key === "candidate_select"
+      askedQuestion.key === "candidate_select"
         ? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id))
         : null;
 
     let ended: EndedCaptureSession | null = null;
+    // The typed answer is stored but its search may not have run yet.
+    let searchAgain = body.answer !== "skip" && askedQuestion.key !== "candidate_select";
+    const selectedShadeId =
+      askedQuestion.key === "candidate_select" && body.answer !== "skip"
+        ? extractSelectedEntityId(normalizedAnswer)
+        : null;
     await transaction(async (client) => {
+      const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+      if (!locked) throw new CaptureSessionNotFoundError();
+      const question = (
+        await client.query<{ status: string; newest: boolean }>(
+          `SELECT q.status,
+                  NOT EXISTS (
+                    SELECT 1 FROM capture_question later
+                    WHERE later.capture_session_id = q.capture_session_id
+                      AND later.capture_question_id > q.capture_question_id
+                  ) AS newest
+           FROM capture_question q
+           WHERE q.capture_question_id = $1`,
+          [parseInt(askedQuestion.id, 10)]
+        )
+      ).rows[0];
+      if (question?.status !== "open" || (selectedShadeId && isScanSaved(locked))) {
+        // Another request on the scan answered first (#648): nothing is written again. If it has
+        // not finished the search that follows a typed answer (or died before it), this one runs
+        // it too, and whichever ends first saves (`writeScanResult`). A question that others came
+        // after had its search long ago.
+        updatedStatus = isScanSaved(locked) ? "matched" : locked.status;
+        searchAgain =
+          askedQuestion.key !== "candidate_select" && question?.status === "answered" && question.newest;
+        return;
+      }
+
       await client.query(
         `INSERT INTO capture_answer (capture_question_id, user_id, answer_json)
          VALUES ($1, $2, $3::jsonb)`,
-        [parseInt(openQuestion.id, 10), userId, answerJson]
+        [parseInt(askedQuestion.id, 10), userId, answerJson]
       );
 
       await client.query(
         `UPDATE capture_question
          SET status = CASE WHEN $2::jsonb = '"skip"'::jsonb THEN 'skipped' ELSE 'answered' END
          WHERE capture_question_id = $1`,
-        [parseInt(openQuestion.id, 10), answerJson]
+        [parseInt(askedQuestion.id, 10), answerJson]
       );
 
-      const selectedShadeId =
-        openQuestion.key === "candidate_select"
-          ? extractSelectedEntityId(normalizedAnswer)
-          : null;
-
-      if (selectedShadeId && body.answer !== "skip") {
+      if (selectedShadeId) {
         updatedStatus = "matched";
         const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
@@ -2766,7 +2843,7 @@ async function answerCaptureQuestion(
                  || jsonb_build_object('inventoryItemId', $5::bigint),
                updated_at = now()
            WHERE capture_session_id = $1`,
-          [session.id, selectedShadeId, openQuestion.key, answerJson, inventoryItemId]
+          [session.id, selectedShadeId, askedQuestion.key, answerJson, inventoryItemId]
         );
         const recorded = await recordCaptureOutcome(client, {
           userId,
@@ -2796,7 +2873,7 @@ async function answerCaptureQuestion(
                   ),
              updated_at = now()
          WHERE capture_session_id = $1`,
-        [session.id, openQuestion.key, answerJson]
+        [session.id, askedQuestion.key, answerJson]
       );
     });
     reportScanEnded(ended);
@@ -2807,12 +2884,13 @@ async function answerCaptureQuestion(
     }
 
     // Re-resolve after non-selection answers (e.g., brand_shade free-text)
-    if (body.answer !== "skip" && openQuestion.key !== "candidate_select") {
+    if (searchAgain) {
       const refreshedSession = await getCaptureSession(captureId, userId);
       if (refreshedSession && refreshedSession.status === "processing") {
         const reResolveRunId = randomUUID();
         const reResolveStartedAt = new Date().toISOString();
         const outcome = await resolveCaptureSession(refreshedSession, userId);
+        const scan = { captureId: refreshedSession.captureId, readStatus: refreshedSession.status };
         const metadataPatch = withFinalizeAuditPatch(
           refreshedSession.metadata,
           keepPhotoVerdict(refreshedSession.metadata, outcome.metadataPatch),
@@ -2825,14 +2903,13 @@ async function answerCaptureQuestion(
           captureId: refreshedSession.captureId,
           outcome: outcome.status,
           confidence: outcome.confidence,
-          trigger: openQuestion.key,
+          trigger: askedQuestion.key,
           runId: reResolveRunId,
         });
 
         if (outcome.status === "matched") {
-          updatedStatus = "matched";
           let endedByAnswer: EndedCaptureSession | null = null;
-          await transaction(async (client) => {
+          const result = await writeScanResult(scan, userId, async (client) => {
             const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
               client,
               userId,
@@ -2870,13 +2947,12 @@ async function answerCaptureQuestion(
             });
             endedByAnswer = recorded?.ended ?? null;
           });
+          updatedStatus = result.written ? "matched" : result.status;
           reportScanEnded(endedByAnswer);
           // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
           await invalidatePolishCachesForUser(userId);
-          await releaseSessionFrames(context, refreshedSession, userId);
         } else if (outcome.status === "needs_question") {
-          updatedStatus = "needs_question";
-          await transaction(async (client) => {
+          const result = await writeScanResult(scan, userId, async (client) => {
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]
@@ -2893,9 +2969,9 @@ async function answerCaptureQuestion(
               [refreshedSession.id, outcome.question.key, outcome.question.prompt, outcome.question.type, serializeQuestionOptions(outcome.question.options)]
             );
           });
+          updatedStatus = result.written ? "needs_question" : result.status;
         } else {
-          updatedStatus = "unmatched";
-          await transaction(async (client) => {
+          const result = await writeScanResult(scan, userId, async (client) => {
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]
@@ -2907,8 +2983,12 @@ async function answerCaptureQuestion(
               [refreshedSession.id, outcome.confidence, metadataPatch]
             );
           });
-          await releaseSessionFrames(context, refreshedSession, userId);
+          updatedStatus = result.written ? "unmatched" : result.status;
         }
+        if (isTerminalCaptureStatus(updatedStatus)) await releaseSessionFrames(context, refreshedSession, userId);
+      } else if (refreshedSession) {
+        // Another request finished the scan between the answer and here.
+        updatedStatus = refreshedSession.status;
       }
     }
 
@@ -2921,6 +3001,9 @@ async function answerCaptureQuestion(
 
     return { status: 200, jsonBody: response };
   } catch (error: any) {
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     if (error instanceof CaptureShadeNotFoundError) {
       return { status: 404, jsonBody: { error: "Shade not found" } };
     }

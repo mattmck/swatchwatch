@@ -1,0 +1,399 @@
+/**
+ * Two requests for one capture session that run at the same time save one bottle (#648).
+ *
+ * Runs the real compiled handlers in this process against a real Postgres (PG* / DATABASE_URL, else
+ * local.settings.json); no Functions host. The overlap is forced, not hoped for: another connection
+ * holds a row both requests need, each request is seen waiting on it (`pg_blocking_pids`), and only
+ * then is it let go. Uses users, shades and sessions of its own and removes them.
+ *
+ * Skipped when the database cannot be reached; with E2E_REQUIRE_HOST=true (CI) it fails instead.
+ * Run: npm run test:e2e --workspace=swatchwatch-functions
+ */
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const Module = require("node:module");
+const { Client } = require("pg");
+const { pgConfig, createTestShade, deleteTestShades, linkCatalogBarcode } = require("./helpers/catalog-barcode.cjs");
+
+const BRAND = "__TEST__OVERLAP__";
+const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+const routes = {};
+const originalLoad = Module._load;
+let db;
+let closePool = async () => {};
+let sessionLib;
+let closeLib;
+let unavailable = null;
+const users = {};
+const shades = [];
+const skus = [];
+let sequence = 0;
+
+before(async () => {
+  const config = pgConfig();
+  db = new Client(config);
+  db.on("error", () => {});
+  try {
+    await db.connect();
+  } catch (error) {
+    unavailable = `cannot reach Postgres (${error.message}); set PG* or DATABASE_URL`;
+    return;
+  }
+  // The handlers' own pool reads PG* only.
+  Object.assign(process.env, {
+    PGHOST: db.host,
+    PGPORT: String(db.port),
+    PGDATABASE: db.database,
+    PGUSER: db.user,
+    ...(db.password ? { PGPASSWORD: db.password } : {}),
+    AUTH_DEV_BYPASS: "true",
+  });
+  delete process.env.REDIS_URL;
+  delete process.env.REDIS_KEY;
+  delete process.env.AZURE_STORAGE_CONNECTION;
+
+  Module._load = function (request, ...rest) {
+    if (request !== "@azure/functions") return originalLoad.call(this, request, ...rest);
+    return {
+      app: { http: (name, options) => (routes[name] = options), storageQueue: () => {}, timer: () => {} },
+      output: { storageQueue: (options) => options },
+    };
+  };
+  require("../dist/functions/capture");
+  require("../dist/functions/polishes");
+  ({ closePool } = require("../dist/lib/db"));
+  sessionLib = require("../dist/lib/capture-session");
+  closeLib = require("../dist/lib/capture-session-close");
+  Module._load = originalLoad;
+
+  for (const name of ["owner", "other"]) {
+    const { rows } = await db.query(`INSERT INTO app_user (external_id) VALUES ($1) RETURNING user_id AS id`, [
+      `overlap-${name}-${RUN_ID}`,
+    ]);
+    users[name] = Number(rows[0].id);
+  }
+});
+
+after(async () => {
+  Module._load = originalLoad;
+  if (!unavailable) {
+    const ids = Object.values(users);
+    const own = await db.query(`SELECT shade_id AS id FROM shade WHERE created_by_user_id = ANY($1::bigint[])`, [ids]);
+    await db.query(`DELETE FROM capture_session WHERE user_id = ANY($1::bigint[])`, [ids]);
+    await db.query(`DELETE FROM image_asset WHERE owner_type = 'user' AND owner_id = ANY($1::bigint[])`, [ids]);
+    await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [ids]);
+    await db.query(`DELETE FROM sku WHERE sku_id = ANY($1::bigint[]) OR shade_id = ANY($2::bigint[])`, [skus, shades]);
+    await deleteTestShades(db, [...shades, ...own.rows.map((row) => Number(row.id))]);
+    await closePool();
+  }
+  await db.end().catch(() => {});
+});
+
+/** `test`, skipped (or failed in CI) without a database. */
+function dbTest(name, run) {
+  test(name, async (t) => {
+    if (unavailable) {
+      if (process.env.E2E_REQUIRE_HOST === "true") assert.fail(unavailable);
+      t.skip(unavailable);
+      return;
+    }
+    await run(t);
+  });
+}
+
+async function call(route, { user = "owner", method = "POST", params = {}, body } = {}) {
+  const response = await routes[route].handler(
+    {
+      method,
+      url: "http://localhost:7071/api/x",
+      headers: { get: (name) => (name.toLowerCase() === "authorization" ? `Bearer dev:${users[user]}` : null) },
+      params,
+      json: async () => body,
+      text: async () => JSON.stringify(body ?? null),
+    },
+    { log: () => {}, warn: () => {}, error: () => {}, extraOutputs: { set: () => {}, get: () => undefined } }
+  );
+  return { status: response.status, body: response.jsonBody };
+}
+const finalize = (captureId, user) => call("capture-finalize", { user, params: { captureId } });
+const answer = (captureId, body, user) => call("capture-answer", { user, params: { captureId }, body });
+const create = (body, user) => call("polishes-create", { user, body });
+const put = (id, body, user) => call("polishes-mutate", { user, method: "PUT", params: { id: String(id) }, body });
+const dismiss = (captureId) => call("capture-dismiss", { params: { captureId } });
+
+async function catalogShade(name) {
+  const id = await createTestShade(db, { brand: BRAND, name: `${name} ${RUN_ID}` });
+  shades.push(id);
+  return id;
+}
+
+/** A valid EAN-13 nobody else uses. */
+function nextGtin() {
+  sequence += 1;
+  const digits = `29${String(Date.now()).slice(-7)}${String(sequence).padStart(3, "0")}`;
+  const sum = [...digits].reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
+  return `${digits}${(10 - (sum % 10)) % 10}`;
+}
+
+/** A session whose scanned barcode matches the returned catalog shade. */
+async function scannedSession(name) {
+  const shadeId = await catalogShade(name);
+  const gtin = nextGtin();
+  await linkCatalogBarcode(db, shadeId, gtin);
+  return { shadeId, captureId: await newSession({ gtin, barcodeFormat: "ean_13" }) };
+}
+
+async function newSession(metadata = {}, { status = "processing", question = null } = {}) {
+  const captureId = randomUUID();
+  const { rows } = await db.query(
+    `INSERT INTO capture_session (capture_uuid, user_id, status, metadata) VALUES ($1::uuid, $2, $3, $4)
+     RETURNING capture_session_id AS id`,
+    [captureId, users.owner, status, metadata]
+  );
+  if (question) {
+    await db.query(
+      `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type, options_json, status)
+       VALUES ($1, $2, '?', 'single_select', $3::jsonb, 'open')`,
+      [rows[0].id, question.key, JSON.stringify(question.options ?? [])]
+    );
+  }
+  return captureId;
+}
+
+async function openQuestionId(captureId) {
+  const { rows } = await db.query(
+    `SELECT q.capture_question_id::text AS id FROM capture_question q
+     JOIN capture_session cs USING (capture_session_id) WHERE cs.capture_uuid = $1::uuid AND q.status = 'open'`,
+    [captureId]
+  );
+  return rows[0]?.id;
+}
+
+const inventory = async (shadeIds) =>
+  (
+    await db.query(
+      `SELECT shade_id::int AS "shadeId", quantity, status FROM user_inventory_item
+       WHERE user_id = $1 AND shade_id = ANY($2::bigint[])`,
+      [users.owner, [shadeIds].flat()]
+    )
+  ).rows;
+
+const storedSession = async (captureId) =>
+  (
+    await db.query(
+      `SELECT status, outcome, accepted_entity_id::int AS "acceptedEntityId", metadata
+       FROM capture_session WHERE capture_uuid = $1::uuid`,
+      [captureId]
+    )
+  ).rows[0];
+
+const submittedShades = async (name) =>
+  (
+    await db.query(
+      `SELECT shade_id::int AS id FROM shade WHERE created_by_user_id = $1 AND shade_name_canonical LIKE $2`,
+      [users.owner, `${name}%`]
+    )
+  ).rows.map((row) => row.id);
+
+/** Backends waiting for `pid`, directly or behind another waiter. */
+const WAITING_SQL = `WITH RECURSIVE waiting(pid) AS (
+  SELECT a.pid FROM pg_stat_activity a WHERE a.wait_event_type = 'Lock' AND $1::int = ANY(pg_blocking_pids(a.pid))
+  UNION
+  SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid = ANY(pg_blocking_pids(a.pid))
+  WHERE a.wait_event_type = 'Lock'
+) SELECT count(*)::int AS n FROM waiting`;
+
+/**
+ * Starts each request while another connection holds the row `hold` locks, one after the other and
+ * each only once the one before it is seen waiting; then lets go and returns what they answered.
+ */
+async function overlap(hold, requests) {
+  const blocker = new Client(pgConfig());
+  await blocker.connect();
+  const running = [];
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(hold.sql, hold.params);
+    const { rows } = await blocker.query("SELECT pg_backend_pid() AS pid");
+    for (const request of requests) {
+      running.push(request());
+      const deadline = Date.now() + 5000;
+      while ((await db.query(WAITING_SQL, [rows[0].pid])).rows[0].n < running.length) {
+        assert.ok(Date.now() < deadline, `request ${running.length} never waited: they did not overlap`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    await blocker.query("COMMIT");
+    return await Promise.all(running);
+  } finally {
+    await blocker.end();
+    await Promise.allSettled(running);
+  }
+}
+const sessionRow = (captureId) => ({
+  sql: `SELECT 1 FROM capture_session WHERE capture_uuid = $1::uuid FOR UPDATE`,
+  params: [captureId],
+});
+
+dbTest("two finalizes add one bottle and answer the same", async () => {
+  const { shadeId, captureId } = await scannedSession("Finalize");
+  const [first, second] = await overlap(sessionRow(captureId), [() => finalize(captureId), () => finalize(captureId)]);
+  assert.deepEqual(first, { status: 200, body: { captureId, status: "matched" } });
+  assert.deepEqual(second.body.status, "matched");
+  assert.equal(second.status, 200);
+  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+  assert.equal((await finalize(captureId)).body.status, "matched", "a later retry");
+  assert.equal((await inventory(shadeId))[0].quantity, 1);
+});
+
+dbTest("two finalizes of a SKU without a shade make one inventory row", async () => {
+  // No (user, shade) index covers this one: without the lock it is two rows.
+  const { shadeId, captureId } = await scannedSession("Bare SKU");
+  const { rows } = await db.query(`UPDATE sku SET shade_id = NULL WHERE shade_id = $1 RETURNING sku_id::int AS id`, [shadeId]);
+  skus.push(rows[0].id);
+  const answers = await overlap(sessionRow(captureId), [() => finalize(captureId), () => finalize(captureId)]);
+  assert.deepEqual(answers.map((a) => a.body.status), ["matched", "matched"]);
+  const saved = await db.query(`SELECT quantity FROM user_inventory_item WHERE user_id = $1 AND sku_id = $2`, [
+    users.owner,
+    rows[0].id,
+  ]);
+  assert.deepEqual(saved.rows, [{ quantity: 1 }]);
+});
+
+dbTest("two answers picking a candidate add one bottle and answer the same", async () => {
+  const shadeId = await catalogShade("Pick");
+  const captureId = await newSession({}, { status: "needs_question", question: { key: "candidate_select" } });
+  const pick = { questionId: await openQuestionId(captureId), answer: `${shadeId}:Pick` };
+  const [first, second] = await overlap(sessionRow(captureId), [() => answer(captureId, pick), () => answer(captureId, pick)]);
+  assert.equal(first.status, 200, JSON.stringify(first));
+  assert.equal(first.body.status, "matched");
+  assert.deepEqual(second, first);
+  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+  assert.deepEqual(await answer(captureId, pick), first, "a later retry");
+  assert.equal((await inventory(shadeId))[0].quantity, 1);
+});
+
+dbTest("two typed answers whose search matches add one bottle and answer the same", async () => {
+  const { shadeId, captureId } = await scannedSession("Typed");
+  await db.query(`UPDATE capture_session SET status = 'needs_question' WHERE capture_uuid = $1::uuid`, [captureId]);
+  await db.query(
+    `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type, status)
+     SELECT capture_session_id, 'brand_shade', '?', 'free_text', 'open' FROM capture_session WHERE capture_uuid = $1::uuid`,
+    [captureId]
+  );
+  const typed = { questionId: await openQuestionId(captureId), answer: `${BRAND} - Typed ${RUN_ID}` };
+  const [first, second] = await overlap(sessionRow(captureId), [() => answer(captureId, typed), () => answer(captureId, typed)]);
+  assert.equal(first.status, 200, JSON.stringify(first));
+  assert.equal(first.body.status, "matched");
+  assert.deepEqual(second, first);
+  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+});
+
+dbTest("two creates make one private shade, and the second answers with the first's polish", async () => {
+  const captureId = await newSession();
+  const name = `Create ${RUN_ID}`;
+  await catalogShade("Brand exists");
+  const body = { brand: BRAND, name, color: "red", status: "owned", quantity: 1, captureId };
+  const [first, second] = await overlap(sessionRow(captureId), [() => create(body), () => create(body)]);
+  const made = await submittedShades(name);
+  assert.equal(made.length, 1, `shades made: ${made}`);
+  assert.equal(first.status, 201, JSON.stringify(first));
+  assert.deepEqual(second, first);
+  assert.deepEqual(await inventory(made), [{ shadeId: made[0], quantity: 1, status: "owned" }]);
+
+  // A retry after the card was edited is still this scan: it shows what was saved.
+  const retry = await create({ ...body, name: `${name} edited` });
+  assert.deepEqual([retry.status, retry.body.id, retry.body.name], [201, first.body.id, name]);
+  assert.equal((await submittedShades(name)).length, 1);
+});
+
+dbTest("an Add and a finalize on one scan add one bottle and do not deadlock", async () => {
+  const { shadeId, captureId } = await scannedSession("Add");
+  await db.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 0, 'wishlist')`, [
+    users.owner,
+    shadeId,
+  ]);
+  // The inventory row is what is held here: a save that took it before the session would then wait
+  // for a finalize that has the session and waits for the row.
+  const answers = await overlap(
+    { sql: `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`, params: [users.owner, shadeId] },
+    [() => put(shadeId, { status: "owned", quantity: 1, captureId }), () => finalize(captureId)]
+  );
+  assert.deepEqual(answers.map((a) => a.status), [200, 200], JSON.stringify(answers));
+  assert.equal(answers[1].body.status, "matched");
+  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+});
+
+dbTest("two Adds and two renaming saves through PUT stay one bottle and one shade", async () => {
+  const shadeId = await catalogShade("Put");
+  const captureId = await newSession();
+  const add = { status: "owned", quantity: 2, captureId };
+  const adds = await overlap(sessionRow(captureId), [() => put(shadeId, add), () => put(shadeId, add)]);
+  assert.deepEqual(adds.map((a) => [a.status, a.body.quantity]), [[200, 2], [200, 2]]);
+
+  const other = await newSession();
+  const name = `Put new ${RUN_ID}`;
+  const save = { brand: BRAND, name, status: "owned", captureId: other };
+  const saves = await overlap(sessionRow(other), [() => put(shadeId, save), () => put(shadeId, save)]);
+  assert.deepEqual(saves.map((a) => a.status), [200, 200]);
+  assert.equal((await submittedShades(name)).length, 1);
+});
+
+dbTest("a photo being saved, a dismissal and the hourly sweep do not deadlock with a finalize", async () => {
+  const { shadeId, captureId } = await scannedSession("Photo");
+  await db.query(`UPDATE capture_session SET updated_at = now() - interval '25 hours' WHERE capture_uuid = $1::uuid`, [captureId]);
+  const { rows } = await db.query(`SELECT capture_session_id AS id FROM capture_session WHERE capture_uuid = $1::uuid`, [captureId]);
+  const frame = new Client(pgConfig());
+  await frame.connect();
+  try {
+    // What the frame route's transaction does, stopped half way: the insert holds the foreign-key
+    // lock on the session, and the update comes last.
+    await frame.query("BEGIN");
+    await frame.query(
+      `WITH image AS (
+         INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('user', $2, 'inline:overlap') RETURNING image_id
+       )
+       INSERT INTO capture_frame (capture_session_id, image_id, frame_type) SELECT $1, image_id, 'label' FROM image`,
+      [rows[0].id, users.owner]
+    );
+    const [finalized] = await Promise.all([
+      finalize(captureId),
+      dismiss(captureId),
+      db.query(closeLib.CLOSE_STALE_CAPTURE_SESSIONS_SQL, [closeLib.STALE_CAPTURE_SESSION_HOURS, [rows[0].id], ["abandoned"]]),
+    ]);
+    assert.equal(finalized.body.status, "matched", "it does not wait for the photo");
+    await frame.query(`UPDATE capture_session SET updated_at = now() WHERE capture_session_id = $1`, [rows[0].id]);
+    await frame.query("COMMIT");
+  } finally {
+    await frame.end();
+  }
+  assert.equal((await storedSession(captureId)).outcome, "added");
+  assert.equal((await inventory(shadeId))[0].quantity, 1);
+});
+
+dbTest("another user's session is not found on any of the routes, and nothing is written", async () => {
+  const { shadeId, captureId } = await scannedSession("Foreign");
+  const asks = await newSession({}, { status: "needs_question", question: { key: "candidate_select" } });
+  const questionId = await openQuestionId(asks);
+  const unknown = randomUUID();
+  const notFound = { status: 404, body: { error: "Capture session not found" } };
+  const name = `Foreign create ${RUN_ID}`;
+  for (const [foreign, pickFrom] of [[captureId, asks], [unknown, unknown]]) {
+    assert.deepEqual(await finalize(foreign, "other"), notFound);
+    assert.deepEqual(await answer(pickFrom, { questionId, answer: `${shadeId}:x` }, "other"), notFound);
+    assert.deepEqual(await create({ brand: BRAND, name, captureId: foreign }, "other"), notFound);
+    assert.deepEqual(await put(shadeId, { status: "owned", captureId: foreign }, "other"), notFound);
+  }
+  // The same once the owner has saved from it: the saved polish is not shown either.
+  await finalize(captureId);
+  assert.deepEqual(await finalize(captureId, "other"), notFound);
+  assert.deepEqual(await create({ brand: BRAND, name, captureId }, "other"), notFound);
+  const { rows } = await db.query(
+    `SELECT (SELECT count(*) FROM user_inventory_item WHERE user_id = $1)::int AS items,
+            (SELECT count(*) FROM shade WHERE created_by_user_id = $1)::int AS shades`,
+    [users.other]
+  );
+  assert.deepEqual(rows[0], { items: 0, shades: 0 });
+});

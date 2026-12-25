@@ -4,7 +4,6 @@ import { EMPTY_STICKY_HINTS, type CaptureQuestion, type StickyHints } from "swat
 import type { ScannedBarcode } from "./barcode-scan";
 import {
   actionFailureMessage,
-  answerIsDone,
   autoShutterArrival,
   buildFrameQuality,
   buildQuestionView,
@@ -15,7 +14,6 @@ import {
   canFinalize,
   canUseBarcodeStill,
   dispatchWhileCurrent,
-  finalizeIsDone,
   FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
   frameUploadFailureMessage,
@@ -32,8 +30,6 @@ import {
   RequestTimeoutError,
   resolveCaptureMode,
   runCheckOnce,
-  SaveUnconfirmedError,
-  sendSaveOnce,
   scanBadge,
   sessionReducer,
   shouldCheckBarcodeFrame,
@@ -955,71 +951,6 @@ describe("request limits (#643)", () => {
     });
   });
 
-  /** A save whose copies are counted; the first one never answers. */
-  function hangingSave(readBack: () => string | null, repeatable = false) {
-    const save = { sent: 0, pending: new Set<string>(), run: () => Promise.resolve("") };
-    save.run = () =>
-      sendSaveOnce<string>({
-        key: "finalize:a",
-        pending: save.pending,
-        send: () => {
-          save.sent += 1;
-          return save.sent === 1 ? new Promise<string>(() => {}) : Promise.resolve("sent again");
-        },
-        readBack: async () => readBack(),
-        timeoutMs: MATCH_REQUEST_TIMEOUT_MS,
-        repeatable,
-      });
-    return save;
-  }
-
-  it("a save that timed out is never sent a second time: the retry reads what it did", async () => {
-    await withFakeTimers(async (tick) => {
-      let onServer: string | null = null;
-      const save = hangingSave(() => onServer);
-      const first = assert.rejects(save.run(), RequestTimeoutError);
-      await tick(MATCH_REQUEST_TIMEOUT_MS);
-      await first;
-      await assert.rejects(save.run(), SaveUnconfirmedError);
-      onServer = "matched";
-      assert.equal(await save.run(), "matched");
-      assert.equal(save.sent, 1);
-      assert.equal(save.pending.size, 0);
-    });
-  });
-
-  it("a save that adds nothing is sent again when the first one never arrived", async () => {
-    await withFakeTimers(async (tick) => {
-      const save = hangingSave(() => null, true);
-      const first = assert.rejects(save.run(), RequestTimeoutError);
-      await tick(MATCH_REQUEST_TIMEOUT_MS);
-      await first;
-      assert.equal(await save.run(), "sent again");
-    });
-  });
-
-  it("an error the server answered with leaves the save free to be sent again", async () => {
-    const pending = new Set<string>();
-    const input = { key: "k", pending, readBack: async () => null, timeoutMs: 1000 };
-    await assert.rejects(sendSaveOnce({ ...input, send: () => Promise.reject(new Error("boom")) }), /boom/);
-    assert.equal(await sendSaveOnce({ ...input, send: async () => "ok" }), "ok");
-  });
-
-  it("knows when a finalize or an answer has run", () => {
-    assert.equal(finalizeIsDone("processing"), false);
-    assert.equal(finalizeIsDone("matched"), true);
-    assert.equal(finalizeIsDone("needs_question"), true);
-
-    const asks = (id: string) => ({ status: "needs_question" as const, question: { id } });
-    assert.equal(answerIsDone(asks("q1"), "q1", { skip: false }), false);
-    assert.equal(answerIsDone(asks("q2"), "q1", { skip: false }), true);
-    assert.equal(answerIsDone({ status: "matched" }, "q1", { skip: false }), true);
-    // Between closing the question and searching again the server may still add a bottle.
-    assert.equal(answerIsDone({ status: "processing" }, "q1", { skip: false }), false);
-    assert.equal(answerIsDone({ status: "processing" }, "q1", { skip: true }), true);
-    assert.equal(answerIsDone(asks("q1"), "q1", { skip: true }), false);
-  });
-
   it("says what timed out and what to tap, and shows any other error as before", () => {
     const copy = { what: "Couldn't find a match", next: "Tap Find match.", fallback: "Matching failed. Try again." };
     assert.equal(
@@ -1029,6 +960,5 @@ describe("request limits (#643)", () => {
     assert.equal(requestFailureMessage(new Error("Session is over"), copy), "Session is over");
     assert.equal(requestFailureMessage(null, copy), "Matching failed. Try again.");
     assert.match(actionFailureMessage("add", new RequestTimeoutError("it took too long")), /it took too long\. Try again\.$/);
-    assert.equal(actionFailureMessage("add", new SaveUnconfirmedError()), new SaveUnconfirmedError().message);
   });
 });

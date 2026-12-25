@@ -1,5 +1,10 @@
 import type { PoolClient, QueryResultRow } from "pg";
-import { CAPTURE_SESSION_OUTCOMES, type CaptureSessionOutcome, type PolishStatus } from "swatchwatch-shared";
+import {
+  CAPTURE_SESSION_OUTCOMES,
+  type CaptureSessionOutcome,
+  type CaptureStatus,
+  type PolishStatus,
+} from "swatchwatch-shared";
 import { normalizeGtin, type NormalizedGtin } from "./barcodes";
 import type { EndedCaptureSession } from "./capture-failure";
 
@@ -33,12 +38,16 @@ export class CaptureSessionStateError extends Error {
   }
 }
 
+/** $1 user_id. The lock every insert of a row with this `user_id` takes anyway (foreign key). */
+export const LOCK_SCAN_OWNER_SQL = `SELECT 1 FROM app_user WHERE user_id = $1 FOR KEY SHARE`;
+
 /** $1 capture_uuid, $2 user_id. Locks the caller's session row for the surrounding transaction. */
-export const LOCK_CAPTURE_SESSION_SQL = `SELECT capture_session_id AS id, status, metadata
+export const LOCK_CAPTURE_SESSION_SQL = `SELECT capture_session_id AS id, status, outcome,
+       accepted_entity_type AS "acceptedEntityType", accepted_entity_id AS "acceptedEntityId", metadata
 FROM capture_session
 WHERE capture_uuid = $1::uuid
   AND user_id = $2
-FOR UPDATE`;
+FOR NO KEY UPDATE`;
 
 /** $1 session id: the newest frame's decoded GTIN (`quality_json.extracted.gtin`). */
 export const SELECT_SESSION_FRAME_GTIN_SQL = `SELECT quality_json->'extracted'->>'gtin' AS gtin,
@@ -144,10 +153,75 @@ export async function recordCaptureOutcome(
   };
 }
 
-interface LockedSessionRow {
-  id: number | string;
-  status: string;
+export interface LockedCaptureSession {
+  id: number;
+  status: CaptureStatus;
+  outcome: CaptureSessionOutcome | null;
+  acceptedEntityType: "shade" | "sku" | null;
+  acceptedEntityId: number | string | null;
   metadata: Record<string, unknown> | null;
+}
+
+/**
+ * Lock the caller's session for a save, so that of two requests for one scan the second waits and
+ * then sees what the first one did (#648). Null when the caller has no such session.
+ *
+ * Lock order: `app_user` (KEY SHARE) → `capture_session` (NO KEY UPDATE) → questions, shades and
+ * inventory. Call this before any other statement of the transaction. A request that waits for the
+ * session then holds nothing another request on the scan needs, so it cannot deadlock with:
+ * - another save of the scan (finalize, answer, create, `PUT /api/polishes/{id}`): same order;
+ * - a photo being saved, which holds the session's foreign-key lock (KEY SHARE) from its insert and
+ *   updates the session last: NO KEY UPDATE does not conflict with that lock, FOR UPDATE would;
+ * - dismiss and the hourly sweep: one statement each, and they lock only session rows;
+ * - account deletion and the admin account merge, which lock the user before anything of theirs.
+ */
+export async function lockCaptureSession(
+  client: OutcomeClient,
+  input: { userId: number; captureId: string }
+): Promise<LockedCaptureSession | null> {
+  await client.query(LOCK_SCAN_OWNER_SQL, [input.userId]);
+  const { rows } = await client.query<Omit<LockedCaptureSession, "id"> & { id: number | string }>(
+    LOCK_CAPTURE_SESSION_SQL,
+    [input.captureId, input.userId]
+  );
+  return rows[0] ? { ...rows[0], id: Number(rows[0].id) } : null;
+}
+
+/**
+ * A bottle of this scan is in the collection: by finalize, an answer or the create card
+ * (`matched`), or by `PUT /api/polishes/{id}`, which records `added` and leaves the status alone. A
+ * wishlisted, dismissed or abandoned scan can still be added.
+ */
+export function isScanSaved(session: Pick<LockedCaptureSession, "status" | "outcome">): boolean {
+  return session.status === "matched" || session.outcome === "added";
+}
+
+/** $1 shade id, $2 user id. The caller's saved polish; a shade an admin merged gives its target. */
+export const SELECT_CREATED_SHADE_SQL = `SELECT ui.shade_id AS "shadeId"
+FROM shade s
+JOIN user_inventory_item ui
+  ON ui.shade_id = COALESCE(s.merged_into_shade_id, s.shade_id)
+ AND ui.user_id = $2
+WHERE s.shade_id = $1`;
+
+/**
+ * The shade an earlier create saved for this locked session, or null when there was none or the
+ * caller has deleted the polish since. One scan is one bottle, so a repeat gets this shade also when
+ * the card's name was edited in between.
+ */
+export async function findCreatedShade(
+  client: OutcomeClient,
+  session: LockedCaptureSession,
+  userId: number
+): Promise<number | null> {
+  const resolver = session.metadata?.resolver as { step?: unknown } | null | undefined;
+  if (session.status !== "matched" || session.acceptedEntityType !== "shade") return null;
+  if (resolver?.step !== "created_from_capture") return null;
+  const { rows } = await client.query<{ shadeId: number | string }>(SELECT_CREATED_SHADE_SQL, [
+    session.acceptedEntityId,
+    userId,
+  ]);
+  return rows[0] ? Number(rows[0].shadeId) : null;
 }
 
 function metadataString(metadata: Record<string, unknown> | null, ...keys: string[]): string | undefined {
@@ -159,33 +233,28 @@ function metadataString(metadata: Record<string, unknown> | null, ...keys: strin
 }
 
 /**
- * Inside the caller's transaction: lock the caller's session and mark it matched with the shade
- * just created. Whatever its state (processing, needs_question, unmatched, or already matched by a
- * legacy finalize) it is re-marked; only a cancelled or missing session is refused. Returns the
- * session's scanned GTIN (`metadata.gtin`, else the newest frame's), normalized, or null.
+ * Inside the caller's transaction, on the session it locked (`lockCaptureSession`): mark it matched
+ * with the shade just created, whatever its state (processing, needs_question, unmatched, or already
+ * matched by a legacy finalize). Returns the session's scanned GTIN (`metadata.gtin`, else the
+ * newest frame's), normalized, or null.
  */
 export async function markCaptureSessionCreatedShade(
   client: Pick<PoolClient, "query">,
-  input: { userId: number; captureId: string; shadeId: number }
-): Promise<{ sessionId: number; gtin: NormalizedGtin | null }> {
-  const locked = await client.query<LockedSessionRow>(LOCK_CAPTURE_SESSION_SQL, [input.captureId, input.userId]);
-  const session = locked.rows[0];
-  if (!session) throw new CaptureSessionNotFoundError();
-  if (session.status === "cancelled") throw new CaptureSessionStateError();
-
-  const sessionId = Number(session.id);
+  session: LockedCaptureSession,
+  input: { userId: number; shadeId: number }
+): Promise<NormalizedGtin | null> {
   let gtin = normalizeGtin(
     metadataString(session.metadata, "gtin"),
     metadataString(session.metadata, "barcodeFormat", "gtinFormat")
   );
   if (!gtin) {
     const frame = (
-      await client.query<{ gtin: string | null; format: string | null }>(SELECT_SESSION_FRAME_GTIN_SQL, [sessionId])
+      await client.query<{ gtin: string | null; format: string | null }>(SELECT_SESSION_FRAME_GTIN_SQL, [session.id])
     ).rows[0];
     if (frame?.gtin) gtin = normalizeGtin(frame.gtin, frame.format ?? undefined);
   }
 
-  await client.query(MARK_SESSION_CREATED_SHADE_SQL, [sessionId, input.shadeId, input.userId]);
-  await client.query(EXPIRE_OPEN_QUESTIONS_SQL, [sessionId]);
-  return { sessionId, gtin };
+  await client.query(MARK_SESSION_CREATED_SHADE_SQL, [session.id, input.shadeId, input.userId]);
+  await client.query(EXPIRE_OPEN_QUESTIONS_SQL, [session.id]);
+  return gtin;
 }

@@ -40,8 +40,11 @@ import {
   CaptureSessionStateError,
   isValidUuid,
   captureOutcomeForStatus,
+  findCreatedShade,
+  lockCaptureSession,
   markCaptureSessionCreatedShade,
   recordCaptureOutcome,
+  type LockedCaptureSession,
 } from "../lib/capture-session";
 import {
   cacheDelete,
@@ -1306,7 +1309,19 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
     let endedScan: EndedCaptureSession | null = null;
-    const { shadeId } = await transaction(async (client) => {
+    const { shadeId, alreadySaved } = await transaction(async (client) => {
+      let session: LockedCaptureSession | null = null;
+      if (captureId) {
+        // First, before any other row (`lockCaptureSession`): a second create for the scan waits
+        // here and then answers with the polish the first one saved.
+        session = await lockCaptureSession(client, { userId, captureId });
+        if (!session) throw new CaptureSessionNotFoundError();
+        if (session.status === "cancelled") throw new CaptureSessionStateError();
+        capturedSessionId = session.id;
+        const savedShadeId = await findCreatedShade(client, session, userId);
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
+      }
+
       const resolvedShadeId =
         shadeIdFromBody ??
         (await findOrCreateShade(
@@ -1335,13 +1350,9 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
-      let captureSessionId: number | null = null;
       let sessionGtin: NormalizedGtin | null = null;
-      if (captureId) {
-        // Throws (rolling this whole transaction back) when the session is not the caller's or is cancelled.
-        const marked = await markCaptureSessionCreatedShade(client, { userId, captureId, shadeId: resolvedShadeId });
-        captureSessionId = marked.sessionId;
-        sessionGtin = marked.gtin;
+      if (captureId && session) {
+        sessionGtin = await markCaptureSessionCreatedShade(client, session, { userId, shadeId: resolvedShadeId });
         const recorded = await recordCaptureOutcome(client, {
           userId,
           captureId,
@@ -1356,19 +1367,20 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
           userId,
           shadeId: resolvedShadeId,
           gtin: learnedGtin,
-          captureSessionId,
+          captureSessionId: session?.id ?? null,
         });
       }
-      capturedSessionId = captureSessionId;
       capturedGtin = learnedGtin;
 
-      return { shadeId: resolvedShadeId };
+      return { shadeId: resolvedShadeId, alreadySaved: false };
     });
 
     reportScanEnded(endedScan);
     if (captureId && capturedSessionId !== null) {
       await releaseCreatedCaptureFrames(context, { sessionId: capturedSessionId, userId, captureId });
-      trackEvent("capture.shade_created", { captureId, shadeId, hadBarcode: Boolean(capturedGtin) });
+      if (!alreadySaved) {
+        trackEvent("capture.shade_created", { captureId, shadeId, hadBarcode: Boolean(capturedGtin) });
+      }
     }
 
     const created = await query<Polish>(
@@ -1386,14 +1398,16 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       invalidateCatalogCaches([shadeId]),
     ]);
 
-    trackEvent("polish.created", {
-      shadeId,
-      userId,
-      source: adoptingExistingShade ? "existing_shade" : "new_shade",
-      hasFinish: Boolean(body.finish) || Boolean(finishUpdate?.values.length),
-      finishCount: finishUpdate?.values.length ?? 0,
-      hasCollection: Boolean(body.collection),
-    });
+    if (!alreadySaved) {
+      trackEvent("polish.created", {
+        shadeId,
+        userId,
+        source: adoptingExistingShade ? "existing_shade" : "new_shade",
+        hasFinish: Boolean(body.finish) || Boolean(finishUpdate?.values.length),
+        finishCount: finishUpdate?.values.length ?? 0,
+        hasCollection: Boolean(body.collection),
+      });
+    }
 
     return {
       status: 201,
@@ -1473,6 +1487,12 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     let endedScan: EndedCaptureSession | null = null;
     try {
       updatedShadeId = await transaction(async (client) => {
+      // First, before any other row (`lockCaptureSession`), so saves of one scan run one after the
+      // other. Not the caller's session: 404, as create does. A repeat needs no special answer: the
+      // save sets the row and does not count up.
+      if (captureId && !(await lockCaptureSession(client, { userId, captureId }))) {
+        throw new CaptureSessionNotFoundError();
+      }
       let targetShadeId = shadeId;
 
       if (renameOwnShadeTo) {
@@ -1509,17 +1529,14 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       // wear_count / last_worn_at are derived from the mani log (#269); tried_at is left as sent.
       await recomputeWearStats(client, userId, [targetShadeId], { fillTriedAt: false });
       if (captureId) {
-        // An edit that neither sets the status nor adds the polish ends no scan; the session must
-        // still be the caller's.
+        // An edit that neither sets the status nor adds the polish ends no scan.
         const endsScan = inventoryFields.status !== undefined || saved.inserted;
         const recorded = await recordCaptureOutcome(client, {
           userId,
           captureId,
           outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
         });
-        // Not the caller's session: roll the whole update back, as create does.
-        if (!recorded) throw new CaptureSessionNotFoundError();
-        endedScan = recorded.ended;
+        endedScan = recorded?.ended ?? null;
       }
 
       return targetShadeId;

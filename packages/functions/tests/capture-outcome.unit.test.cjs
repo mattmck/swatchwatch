@@ -18,8 +18,8 @@ const CAPTURE_ID = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
 const RANK = ["abandoned", "dismissed", "wishlisted", "added"];
 
 let db;
-function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null, metadata = {} } = {}) {
-  db = { session: { owner, status, outcome, metadata }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
+function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null, metadata = {}, meanwhile = {} } = {}) {
+  db = { meanwhile, session: { owner, status, outcome, metadata }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
 }
 reset();
 
@@ -40,7 +40,11 @@ async function run(sql, params = []) {
   }
   if (/FROM\s+capture_session/i.test(text)) {
     const mine = params[0] === CAPTURE_ID && params[1] === db.session.owner;
-    return { rows: mine ? [{ id: 77, captureId: CAPTURE_ID, status: db.session.status, metadata: db.session.metadata }] : [] };
+    const { status, outcome, metadata } = db.session;
+    const row = { id: 77, captureId: CAPTURE_ID, status, outcome, metadata };
+    // What another request on the scan committed between the first read and the lock.
+    if (/FOR NO KEY UPDATE$/.test(text)) Object.assign(row, db.meanwhile);
+    return { rows: mine ? [row] : [] };
   }
   if (/FROM capture_question/i.test(text)) return { rows: db.question ? [db.question] : [] };
   if (/INSERT INTO user_inventory_item/i.test(text)) {
@@ -260,6 +264,72 @@ describe("POST /api/capture/{captureId}/answer", () => {
     const picked = await call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer: "9:B — N" } });
     assert.equal(picked.jsonBody.status, "matched", JSON.stringify(picked.jsonBody));
     assert.equal(db.session.outcome, "dismissed");
+  });
+});
+
+describe("a scan another request already saved (#648)", () => {
+  const finalize = () => call("capture-finalize", { params: { captureId: CAPTURE_ID } });
+  const answer = (value, questionId = "5") =>
+    call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { questionId, answer: value } });
+  const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+  const writes = () => db.calls.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text));
+
+  it("finalize answers matched and writes nothing: saved by a finalize, or by an Add that left the status alone", async () => {
+    for (const meanwhile of [{ status: "matched", outcome: "added" }, { outcome: "added" }]) {
+      reset({ meanwhile });
+      const res = await finalize();
+      assert.deepEqual([res.status, res.jsonBody.status], [200, "matched"], JSON.stringify(res.jsonBody));
+      assert.deepEqual(writes(), []);
+    }
+  });
+
+  it("finalize answers with the question another finalize asked instead of replacing it", async () => {
+    reset({ meanwhile: { status: "needs_question" }, question });
+    const res = await finalize();
+    assert.equal(res.jsonBody.status, "needs_question");
+    assert.equal(res.jsonBody.question.id, "5");
+    assert.deepEqual(writes(), []);
+  });
+
+  it("a wishlisted, dismissed or abandoned scan is not a saved bottle: finalize runs", async () => {
+    for (const outcome of ["wishlisted", "dismissed", "abandoned"]) {
+      reset({ outcome });
+      assert.equal((await finalize()).jsonBody.status, "needs_question", outcome);
+      assert.ok(writes().length > 0, outcome);
+    }
+  });
+
+  it("answer gives the scan's result for a question that is closed, and adds nothing", async () => {
+    reset({ status: "matched", outcome: "added", question: { ...question, status: "answered" } });
+    const res = await answer("9:B — N");
+    assert.deepEqual([res.status, res.jsonBody.status], [200, "matched"], JSON.stringify(res.jsonBody));
+    assert.deepEqual(writes(), []);
+  });
+
+  it("answer does not add when the bottle was saved another way while the question was open", async () => {
+    reset({ status: "needs_question", outcome: "added", question });
+    assert.equal((await answer("9:B — N")).jsonBody.status, "matched");
+    assert.deepEqual(writes(), []);
+  });
+
+  it("a repeated typed answer runs the search the first one has not finished, unless later questions followed", async () => {
+    for (const newest of [true, false]) {
+      reset({ question: { ...question, key: "brand_shade", status: "answered", newest } });
+      const res = await answer("OPI - Big Apple Red");
+      assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
+      assert.equal(res.jsonBody.status, newest ? "needs_question" : "processing");
+      assert.ok(!db.calls.some((c) => /INSERT INTO capture_answer/.test(c.text)), "the answer is stored once");
+    }
+  });
+
+  it("answers 404 for another user's session, saved or not", async () => {
+    for (const status of ["processing", "matched"]) {
+      reset({ owner: OTHER, status, question });
+      for (const res of [await finalize(), await answer("9:B — N")]) {
+        assert.deepEqual([res.status, res.jsonBody], [404, { error: "Capture session not found" }]);
+      }
+      assert.deepEqual(writes(), []);
+    }
   });
 });
 
