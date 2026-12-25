@@ -14,7 +14,8 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 | [`mobile-app.md`](mobile-app.md) | The Expo app in `apps/mobile`. |
 | [`auth-telemetry-backups.md`](auth-telemetry-backups.md) | Auth and admin user management, invited-only sign-up (owner runbook for the Entra tenant, failed sign-in notices), telemetry and alerts, backups. |
 | [`web-routes.md`](web-routes.md) | Full web route table with behaviour notes, route groups. |
-| [`completed-work.md`](completed-work.md) | What has shipped (the completed list). |
+| [`completed/`](completed/) | What has shipped, one file per entry (`<issue#>-<slug>.md`). Read them all with `cat docs/agents/completed/*.md`. |
+| [`completed-work.md`](completed-work.md) | Entries recorded before `completed/` existed (closed list), and how to add an entry to `completed/`. |
 | [`environment-variables.md`](environment-variables.md) | Every environment variable, by group. |
 | [`dev-commands.md`](dev-commands.md) | Every npm script, including evals, backfills and dedupes. |
 
