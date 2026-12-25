@@ -3,6 +3,7 @@
  * Graceful degradation: returns null when credentials are not configured.
  */
 
+import { sleepUnlessAborted } from "./abortable-sleep";
 import { aiReplayFetch, resolveAiReplayMode } from "./ai-replay";
 import type { NormalizedBox } from "./frame-region";
 
@@ -44,15 +45,12 @@ export interface OcrBarcode {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await aiReplayFetch(url, { ...init, signal: controller.signal });
+    const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+    return await aiReplayFetch(url, { ...init, signal });
   } finally {
     clearTimeout(timeout);
   }
@@ -133,9 +131,17 @@ function lineBox(polygon: number[] | undefined, page: AnalyzeResultPage): Normal
  * Extract text, lines, and barcodes from an image using Azure AI Document Intelligence.
  *
  * @param imageInput - An HTTPS URL or a base64 data URI (`data:image/...;base64,...`).
- * @returns Parsed OCR result, or `null` when credentials are missing or an unrecoverable error occurs.
+ * `options.signal` is the caller's time budget: once it aborts, the request or poll in flight is
+ * dropped and nothing more is sent.
+ *
+ * @returns Parsed OCR result, or `null` when credentials are missing, the budget ran out or an
+ * unrecoverable error occurs.
  */
-export async function extractTextFromImage(imageInput: string): Promise<OcrResult | null> {
+export async function extractTextFromImage(
+  imageInput: string,
+  options?: { signal?: AbortSignal }
+): Promise<OcrResult | null> {
+  const signal = options?.signal;
   const endpoint = process.env.AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT?.trim();
   const key = process.env.AZURE_DOCUMENT_INTELLIGENCE_KEY?.trim();
 
@@ -159,6 +165,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
         "Content-Type": contentType,
       },
       body,
+      signal,
     });
   } catch (error) {
     console.error(
@@ -170,7 +177,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   // Handle 429 with one retry
   if (submitResponse.status === 429) {
     console.warn(`${LOG_PREFIX} Rate-limited (429), retrying in ${RATE_LIMIT_RETRY_DELAY_MS}ms`);
-    await sleep(RATE_LIMIT_RETRY_DELAY_MS);
+    await sleepUnlessAborted(RATE_LIMIT_RETRY_DELAY_MS, signal);
     try {
       submitResponse = await fetchWithTimeout(analyzeUrl, {
         method: "POST",
@@ -179,6 +186,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
           "Content-Type": contentType,
         },
         body,
+        signal,
       });
     } catch (error) {
       console.error(
@@ -206,9 +214,10 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   let result: AnalyzeResultBody | null = null;
 
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !signal?.aborted) {
     // A recorded poll is always the final one: nothing to wait for (never in Azure).
-    if (resolveAiReplayMode() !== "replay") await sleep(POLL_INTERVAL_MS);
+    if (resolveAiReplayMode() !== "replay") await sleepUnlessAborted(POLL_INTERVAL_MS, signal);
+    if (signal?.aborted) break;
 
     let pollResponse: Response;
     try {
@@ -217,6 +226,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
         headers: {
           "Ocp-Apim-Subscription-Key": key,
         },
+        signal,
       });
     } catch (error) {
       console.error(
@@ -253,7 +263,11 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   }
 
   if (!result) {
-    console.error(`${LOG_PREFIX} Polling timed out after ${POLL_TIMEOUT_MS}ms`);
+    console.error(
+      signal?.aborted
+        ? `${LOG_PREFIX} Gave up: the caller's time budget ran out`
+        : `${LOG_PREFIX} Polling timed out after ${POLL_TIMEOUT_MS}ms`
+    );
     return null;
   }
 

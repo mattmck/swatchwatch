@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sleepUnlessAborted } from "./abortable-sleep";
 import { aiReplayFetch } from "./ai-replay";
 import { resolveAzureOpenAiConfig } from "./azure-openai-config";
 import {
@@ -52,10 +53,6 @@ export function buildLabelSystemPrompt(catalog?: FinishCatalog): string {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function fetchWithTimeout(
   url: string,
   init: RequestInit
@@ -63,7 +60,8 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await aiReplayFetch(url, { ...init, signal: controller.signal });
+    const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+    return await aiReplayFetch(url, { ...init, signal });
   } finally {
     clearTimeout(timeout);
   }
@@ -154,11 +152,12 @@ function buildUserMessage(
  * - An unrecoverable error occurs during the API call
  *
  * `options.deployment` is called instead of the deployment the app settings name (#625).
+ * `options.signal` is the caller's time budget; once it aborts the answer is `null`.
  */
 export async function parseLabelText(
   rawText: string,
   hints?: { brand?: string; shadeName?: string; finish?: string },
-  options?: { deployment?: string | null }
+  options?: { deployment?: string | null; signal?: AbortSignal }
 ): Promise<ParsedLabelFields | null> {
   // -----------------------------------------------------------------------
   // Resolve config — label-specific deployment first, then standard chain
@@ -213,6 +212,7 @@ export async function parseLabelText(
       ...resolved.headers,
     },
     body: requestBody,
+    signal: options?.signal,
   };
 
   // -----------------------------------------------------------------------
@@ -227,7 +227,7 @@ export async function parseLabelText(
       console.warn(
         `${LOG_PREFIX} Rate-limited (429), retrying once in ${RATE_LIMIT_RETRY_DELAY_MS}ms (requestId=${requestId})`
       );
-      await sleep(RATE_LIMIT_RETRY_DELAY_MS);
+      await sleepUnlessAborted(RATE_LIMIT_RETRY_DELAY_MS, options?.signal);
       response = await fetchWithTimeout(requestUrl, requestInit);
     }
   } catch (error) {

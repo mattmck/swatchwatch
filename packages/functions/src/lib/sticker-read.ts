@@ -10,6 +10,7 @@ import { resolveAzureOpenAiConfig } from "./azure-openai-config";
 import { normalizeGtin } from "./barcodes";
 import { BRAND_SHADE_NAMES_CAP, CATALOG_BRAND_NAMES_CAP } from "./brand-resolve";
 import { canonicalizeFinish, finishNamesForPrompt, type FinishCatalog } from "./finishes";
+import { isAiReplayMissError } from "./ai-replay";
 import type { OcrResult } from "./ocr";
 import { nameLocation, parseNormalizedBox, type NameLocation, type NormalizedBox, type NormalizedRegion } from "./frame-region";
 
@@ -434,6 +435,8 @@ export interface ReadStickerOptions {
   onModelCall?: () => void;
   /** Deployment to call instead of the one `STICKER_READ_DEPLOYMENT_ENV_KEYS` names (#625). */
   deployment?: string | null;
+  /** The caller's time budget for both calls (`HexDetectionOptions.signal`). */
+  signal?: AbortSignal;
 }
 
 function withoutBoxes(parsed: ParsedStickerRead): Omit<ParsedStickerRead, "bottleBox" | "nameBox"> {
@@ -520,7 +523,7 @@ export async function readStickerWithVision(
             brandNames.length > 0 ? `, ${brandNames.length} brands` : ""
           })`,
         },
-        { onLog: options?.onLog, deployment: options?.deployment ?? undefined }
+        { onLog: options?.onLog, deployment: options?.deployment ?? undefined, signal: options?.signal }
       );
       if (response.provider === "none" || response.content === null) return null;
       return {
@@ -581,7 +584,12 @@ export async function readStickerWithVision(
       };
     }
 
-    const closed = await call(input.shadeNames);
+    // A closed call that fails (out of time, throttled) still leaves the open read standing.
+    const closed = await call(input.shadeNames).catch((error: unknown) => {
+      if (!open || isAiReplayMissError(error)) throw error;
+      options?.onLog?.("warn", `[sticker-read] Closed pick failed: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    });
     if (!open && !closed) return null;
     const pick = closed?.parsed.closestListed ?? null;
     const pickAgreement = pick && printedName ? nameAgreement(printedName, pick) : null;
