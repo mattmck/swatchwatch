@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { DISPLAY_NAME_MAX_LENGTH, normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ApiError } from "@/lib/api";
 import { saveDisplayName } from "@/lib/account-api";
 
 const INVALID = `Enter your name, up to ${DISPLAY_NAME_MAX_LENGTH} characters.`;
@@ -40,8 +41,10 @@ export function NameForm({
       const profile = await saveDisplayName(tidied);
       setName(tidied);
       onSaved(profile);
-    } catch {
-      fail(NOT_SAVED);
+    } catch (error) {
+      // A refusal carries the server's own reason; anything else is a failed connection or server.
+      const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      fail(refused ? error.message : NOT_SAVED);
     } finally {
       setSaving(false);
     }

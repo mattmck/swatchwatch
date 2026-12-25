@@ -3,6 +3,7 @@
  * usable, and it has a name. Pure; `components/account-gate.tsx` renders the answer.
  */
 import { normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
+import { API_CACHE_PREFIX, API_CACHE_VERSION } from "./api-cache";
 
 export type AccountGate =
   /** `profile` is null when it could not be read and the app is opened anyway. */
@@ -50,11 +51,21 @@ export async function checkAccount({ load, save, tokenName, readyBefore }: Accou
 
 export const ACCOUNT_READY_KEY = "swatchwatch:account-ready";
 
-type MarkerStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type MarkerStore = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+/** Saved API responses exist only for an account that has used the app here, marker or not. */
+function hasSavedResponses(storage: MarkerStore, accountId: string): boolean {
+  const prefix = `${API_CACHE_PREFIX}v${API_CACHE_VERSION}:${encodeURIComponent(accountId)}:`;
+  for (let index = 0; index < storage.length; index += 1) {
+    if (storage.key(index)?.startsWith(prefix)) return true;
+  }
+  return false;
+}
 
 export function readAccountReady(storage: MarkerStore | null | undefined, accountId: string): boolean {
   try {
-    return storage?.getItem(`${ACCOUNT_READY_KEY}:${accountId}`) === "1";
+    if (!storage) return false;
+    return storage.getItem(`${ACCOUNT_READY_KEY}:${accountId}`) === "1" || hasSavedResponses(storage, accountId);
   } catch {
     return false;
   }

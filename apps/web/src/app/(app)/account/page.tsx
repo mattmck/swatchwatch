@@ -28,21 +28,19 @@ function DevAccountPage() {
   const { user } = useDevAuth();
   const router = useRouter();
   // No sign-in session to end under dev bypass: go straight to the landing page.
-  return <AccountView name={user?.name ?? "Dev"} email={user?.email} isAdmin={false} onSignOut={() => router.replace("/")} />;
+  return <AccountView email={user?.email} isAdmin={false} onSignOut={() => router.replace("/")} />;
 }
 
 function B2CAccountPage() {
   const { user, isAdmin, logout } = useAuth();
-  return <AccountView name={user?.name ?? ""} email={user?.email} isAdmin={isAdmin} onSignOut={logout} />;
+  return <AccountView email={user?.email} isAdmin={isAdmin} onSignOut={logout} />;
 }
 
 function AccountView({
-  name,
   email,
   isAdmin,
   onSignOut,
 }: {
-  name: string;
   email?: string;
   isAdmin: boolean;
   /** Ends the session and returns to the landing page. */
@@ -73,7 +71,7 @@ function AccountView({
           <CardDescription>Your email comes from your sign-in. You can change your name.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ProfileName fallbackName={name} />
+          <ProfileName />
           <dl className="grid gap-1 text-sm">
             <dt className="text-muted-foreground">Email</dt>
             <dd className="min-w-0 break-words font-medium">{email || "Not provided"}</dd>
@@ -121,9 +119,10 @@ function AccountView({
   );
 }
 
-/** The stored name, editable. Falls back to the sign-in's name while the profile cannot be read. */
-function ProfileName({ fallbackName }: { fallbackName: string }) {
+/** The stored name, editable once it has loaded, so an unread name is never overwritten. */
+function ProfileName() {
   const [initial, setInitial] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -132,13 +131,20 @@ function ProfileName({ fallbackName }: { fallbackName: string }) {
         if (!cancelled) setInitial(profile.displayName ?? "");
       })
       .catch(() => {
-        if (!cancelled) setInitial(fallbackName);
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [fallbackName]);
+  }, []);
 
+  if (failed) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        We couldn&apos;t load your name. Check your connection, then reload this page.
+      </p>
+    );
+  }
   if (initial === null) {
     return <p className="text-sm text-muted-foreground">Loading your name…</p>;
   }
