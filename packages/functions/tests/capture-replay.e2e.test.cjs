@@ -10,7 +10,7 @@
  *   AZURE_OPENAI_ENDPOINT / _KEY / _DEPLOYMENT(_HEX) and AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT / _KEY
  *     set to any non-empty placeholder (the call sites need a config to run; in replay mode the
  *     host is not part of the key and nothing is sent). The deployment must be the recorded one
- *     (`gpt-4o-mini`), because it is part of the request path and so of the key.
+ *     (`hex-detector`, dev's gpt-4o-mini deployment), because it is part of the request path and so of the key.
  * and the dev seed catalog (migration 003: OPI's four seed shades are listed in the sticker-read
  * prompt, so a different OPI catalog changes the request and misses the fixture).
  *
@@ -438,15 +438,10 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
   assert.equal(refused.status, 403, refused.text);
 });
 
-// TODO(#526): the committed eval/ai-replay fixtures no longer match the requests the host sends
-// (the sticker read was reworked in #508 after they were recorded on 2026-11-07, and the label
-// parse prompt lists the finish catalog of the database it runs on), so on a freshly migrated
-// database every Azure OpenAI call misses and the read comes back empty. Re-record against a
-// freshly migrated dev seed (AI_REPLAY_MODE=record, see the README) and drop `todo`. Until then
-// the case still runs and reports, but does not fail the suite.
+// A prompt, finish-catalog or OPI seed change needs new fixtures (packages/functions README, AI
+// record/replay): without them the reads come back empty and this case fails.
 test(
   "capture reads a bottle from recorded AI responses (replay mode)",
-  { todo: "eval/ai-replay fixtures are stale (re-record them, see the TODO above)" },
   async (t) => {
     const reason = await bottleFlowSkipReason({ needsReplay: true });
     if (reason) {

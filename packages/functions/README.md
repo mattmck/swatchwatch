@@ -152,9 +152,8 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   Azure credentials. It skips itself unless `GET /api/config/flags` reports `aiReplayMode: "replay"` (or
   `"record"`, which runs it against Azure and stores the fixtures) and `bottleCapture: true`. The sticker-read prompt lists OPI's catalog shades, so it expects the
   dev seed catalog (migration 003). See [AI record/replay](#ai-recordreplay-srclibai-replayts).
-  **Marked `todo` (runs, reports, does not fail the suite):** the committed fixtures predate the
-  sticker-read rework (#508) and miss on a freshly migrated database; re-record them against one
-  (sequence below) and drop the `todo`.
+  When the sticker-read or label-parse prompt changes the fixtures miss and the case fails: re-record
+  them with the sequence there.
 - **CI** (`.github/workflows/ci.yml`, job "API E2E"): every non-docs PR runs `npm run test:e2e`
   against a host it starts itself: `pgvector/pgvector:pg17` service + `npm run migrate` (dev seed),
   Azurite for `AzureWebJobsStorage` only (no `AZURE_STORAGE_CONNECTION`), Core Tools v4 on Node 22,
@@ -1394,7 +1393,7 @@ Outcomes (`classifyOutcome` in `scoring.ts`, from the check's `outcome` and the 
 
 The thresholds come from the audit (`BOTTLE_RESOLVER_THRESHOLDS` when missing). The summary adds a failure-stage table (only stages that occurred) and a brand × stage table; `--verbose` adds a `stage` column and the detail in `note`; the JSON report carries `failureStage` / `failureDetail` per sample and `byFailureStage` / `byBrandFailureStage` in the summary.
 
-The summary prints the outcome counts, match rate (`matched_correct` / scored catalog samples), ask rate (both `asked_*` / scored catalog samples), false-confident count, median time per bottle, a per-brand table and the failure stages (`--verbose` adds one row per sample); skipped and errored samples are left out of the rates and the median. The full report (`{ generatedAt, summary, results }`) goes to `eval/bottle/results/bottle-<timestamp>.json` (gitignored; `--results-dir` overrides). Options: `--limit <n>`, `--only <text>` (brand or shade name substring), `--label-deployment <name>` (see below), `--verbose`, `--results-dir <path>`, `--help`. Exit code 1 on configuration, reachability or admin-token errors (checked with `GET {API_BASE_URL}/reference/finishes`, then an authenticated `GET {API_BASE_URL}/bottle-eval-admin/samples?limit=1` whose 401/403 means `ADMIN_BEARER_TOKEN` is not an admin token, all before any sample is loaded, so no report is written) or when any sample errored; 0 otherwise.
+The summary prints the outcome counts, match rate (`matched_correct` / scored catalog samples), ask rate (both `asked_*` / scored catalog samples), false-confident count, median time per bottle, a per-brand table and the failure stages (`--verbose` adds one row per sample); skipped and errored samples are left out of the rates and the median. The full report (`{ generatedAt, summary, results }`) goes to `eval/bottle/results/bottle-<timestamp>.json` (gitignored; `--results-dir` overrides). Options: `--limit <n>`, `--only <text>` (brand or shade name substring), `--label-deployment <name>` and `--frames-dir <path>` (see below), `--verbose`, `--results-dir <path>`, `--help`. Exit code 1 on configuration, reachability or admin-token errors (checked with `GET {API_BASE_URL}/reference/finishes`, then an authenticated `GET {API_BASE_URL}/bottle-eval-admin/samples?limit=1` whose 401/403 means `ADMIN_BEARER_TOKEN` is not an admin token, all before any sample is loaded, so no report is written) or when any sample errored; 0 otherwise.
 
 Resolver-audit columns (Slice A). When the server's bottle flow is on (`BOTTLE_CAPTURE_ENABLED`), `capture/start` and every `frame` response carry `nextFrame`, the photo the app would ask for next. The runner then replays **adaptively**: it sends the sample's first unsent frame of the requested surface (the next unsent frame when the sample has none of that surface) and repeats until `nextFrame` is `null` or the frames run out, so `frames` is the number of photos the flow needed. With the flag off `start` returns no `nextFrame` and every frame is sent in position order, which reproduces the Slice 0 numbers. After `check` the runner reads `GET /api/capture/{id}/status` once for the session's `metadata.resolver.modelCalls` (the glass + sticker model calls, see "Sticker read" above); a failed read leaves `modelCalls` null and is not an error.
 
@@ -1412,7 +1411,7 @@ Resolver-audit columns (Slice A). When the server's bottle flow is on (`BOTTLE_C
 npm run eval:bottle --workspace=swatchwatch-functions -- --label-deployment gpt-4.1-mini
 ```
 
-**Replay (no Azure spend):** run the host with `AI_REPLAY_MODE=record` once (real Azure settings) to store every AI response under `eval/ai-replay/`, then rerun with `AI_REPLAY_MODE=replay` (placeholder Azure settings are enough) to score the same samples deterministically and for free; the host must see the same catalog and the same deployment names, which are part of the request key. `AI_REPLAY_RECORD_MISSING_ONLY=true` records only the samples added since. To compare sticker-read models, record once per `--label-deployment` (the deployment is in the key, so both recordings coexist) and replay either. The summary prints the mode the host reported (`AI calls (host AI_REPLAY_MODE): …`, read from `GET /api/config/flags`) and the report JSON carries it as `aiReplayMode`. See [AI record/replay](#ai-recordreplay-srclibai-replayts).
+**Replay (no model noise, no Azure spend, #543):** `npm run eval:bottle:replay --workspace=swatchwatch-functions` scores the resolver on recorded AI answers against the catalog copy they were recorded with, and prints which bottles differ from the recording's baseline; `-- record` makes a new recording and `-- record-missing` fills in calls without a recorded answer (both paid, dev). It starts its own host on its own database (`scripts/bottle-replay.sh`; what a recording is and when to redo it: `docs/agents/capture-barcodes-bottle.md` → Measuring a resolver change). `--frames-dir <folder>`, which it uses, reads the photos from an `eval:bottle:import` folder (by the frame ids in its manifests) instead of blob storage and runs only the samples that folder holds. The deployment names are part of the request key, so recordings of two readers coexist. The summary prints the mode the host reported (`AI calls (host AI_REPLAY_MODE): …`, read from `GET /api/config/flags`) and the report JSON carries it as `aiReplayMode`. See [AI record/replay](#ai-recordreplay-srclibai-replayts).
 
 `classifyOutcome` is unchanged; the new columns sit beside it on `SampleResult` / `EvalSummary`. `BOTTLE_CAPTURE_ENABLED` flips per environment once false confident matches (`matched_wrong`) read 0 on the eval set, so run the eval with the flag on against that environment's host before turning it on there, and keep the flag-off run as the baseline.
 
@@ -1459,28 +1458,29 @@ Options: `--dir <path>` (required), `--dry-run`, `--labels <file>`, `--require-c
 
 ## AI record/replay (`src/lib/ai-replay.ts`)
 
-The capture pipeline's AI calls (Azure OpenAI chat completions through `requestAzureOpenAIChatCompletion` in `ai-color-detection.ts`: sticker read, glass palette pick, vision hex detection, palette pick; the label parse in `ocr-parser.ts`; Document Intelligence `prebuilt-read` in `ocr.ts`) use `aiReplayFetch` instead of the global `fetch`. With `AI_REPLAY_MODE` (env table above) a local host can record them once against Azure and replay them afterwards, so `eval:bottle`, `tests/capture-replay.e2e.test.cjs` and local reruns cost nothing and give the same answers. The batch pipeline (`azure-openai-batch.ts`) and vendor image downloads are not covered.
+The capture pipeline's AI calls (Azure OpenAI chat completions through `requestAzureOpenAIChatCompletion` in `ai-color-detection.ts`: sticker read, glass palette pick, vision hex detection, palette pick; the label parse in `ocr-parser.ts`; Document Intelligence `prebuilt-read` in `ocr.ts`) use `aiReplayFetch` instead of the global `fetch`. With `AI_REPLAY_MODE` (env table above) a local host can record them once against Azure and replay them afterwards, so `eval:bottle:replay`, `tests/capture-replay.e2e.test.cjs` and local reruns cost nothing and give the same answers. The batch pipeline (`azure-openai-batch.ts`) and vendor image downloads are not covered.
 
 - **Key:** sha256 over the canonical request: method, URL path (host dropped), query without credential parameters (`api-key`, `code`, `sig`, …) and sorted, the allowlisted `content-type` header, and the JSON body with keys sorted and every image payload (`data:` URL, Document Intelligence `base64Source`) replaced by `sha256:<hash of its bytes>`. The deployment is in the path, so recordings of two models coexist; any prompt, catalog (e.g. the brand's shade list in the sticker-read prompt), finish catalog or image change is a new key. The bytes hashed are the ones the host sends, after `stripImageMetadata` re-encodes the frame with sharp (and the glass composite render), so a sharp upgrade or another OS can change the keys: re-record then.
-- **Fixtures:** `eval/ai-replay/<service>/<key>.json` (`azure-openai`, `document-intelligence`), committed. Each holds the canonical request (image hashes, no bytes), the deployment and the response's `model`, status, `content-type` and body. Credential headers (`api-key`, `Ocp-Apim-Subscription-Key`, `Authorization`) are never read into a fixture.
+- **Fixtures:** `eval/ai-replay/<service>/<key>.json` (`azure-openai`, `document-intelligence`). The committed ones there are the e2e test's; the bottle evaluation's recording (about 1,400 files, 7 MB) lives outside the repository, next to the photos. Each holds the canonical request (image hashes, no bytes), the deployment and the response's `model`, status, `content-type` and body. Credential headers (`api-key`, `Ocp-Apim-Subscription-Key`, `Authorization`) are never read into a fixture.
 - **Document Intelligence** answers asynchronously: the recorded submit's `Operation-Location` is rewritten to `https://ai-replay.invalid/ai-replay/poll/<submitKey>`, so the poll keys deterministically (the real URL is only kept in memory while recording), and a poll still `running` / `notStarted` is not stored.
 - **Fail closed:** on a hosted Azure instance the mode is always `off` (logged once). In `replay` a missing fixture throws `AiReplayMissError` (key, request summary and expected file in the message and the host log); the call site then degrades as it does for any failed AI call, so the read is missing and the eval / e2e test fails visibly. A replay miss is never retried.
 
 Record, then replay the capture e2e test (Postgres + Azurite from `npm run dev:infra`, migrated dev seed):
 
 ```bash
-# 1. Record: real Azure OpenAI + Document Intelligence settings in local.settings.json, plus
-#    BOTTLE_CAPTURE_ENABLED=true and AUTH_DEV_BYPASS=true
-cd packages/functions && npm run build
-AI_REPLAY_MODE=record func start          # in one terminal
-node --test tests/capture-replay.e2e.test.cjs   # also runs in record mode: real calls, fixtures stored
-#    (npm run eval:bottle against the same host records the eval samples' calls)
-git add eval/ai-replay                    # review: no secrets, no image bytes
+# 1. Record, on a freshly migrated database of its own (dev Azure, `az` signed in, nothing written to local.settings.json)
+cd packages/functions && npm run build && rm -rf /tmp/e2e-recording
+export REPLAY_PGDATABASE=swatchwatch_replay_e2e
+scripts/bottle-replay-db.sh seed
+scripts/bottle-replay-host.sh record /tmp/e2e-recording     # in one terminal, port 7171
+E2E_API_BASE=http://localhost:7171/api \
+  node --test --test-name-pattern="recorded AI responses" tests/capture-replay.e2e.test.cjs
+rm -rf eval/ai-replay && cp -R /tmp/e2e-recording/ai eval/ai-replay && git add -A eval/ai-replay
 
 # 2. Replay: no Azure credentials needed; placeholders keep the call sites configured
 AI_REPLAY_MODE=replay BOTTLE_CAPTURE_ENABLED=true AUTH_DEV_BYPASS=true \
 AZURE_OPENAI_ENDPOINT=https://ai-replay.invalid AZURE_OPENAI_KEY=replay \
-AZURE_OPENAI_DEPLOYMENT=gpt-4o-mini AZURE_OPENAI_DEPLOYMENT_HEX=gpt-4o-mini \
+AZURE_OPENAI_DEPLOYMENT=hex-detector AZURE_OPENAI_DEPLOYMENT_HEX=hex-detector AZURE_OPENAI_VISION_DETAIL=low \
 AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://ai-replay.invalid AZURE_DOCUMENT_INTELLIGENCE_KEY=replay \
   func start                              # environment variables win over local.settings.json
 npm run test:e2e --workspace=swatchwatch-functions
@@ -1724,7 +1724,7 @@ Read by the Function App, but **deliberately not Terraform-managed** (same categ
 |----------|---------|---------|
 | `AI_REPLAY_MODE` | `off` | `off`: AI calls go to Azure untouched. `record`: real call, then the response is stored as a fixture (overwriting an existing one). `replay`: answered from the fixtures only; a miss fails the call loudly (`AiReplayMissError` with the key and a request summary, logged), never a network fallback. Any other value is `off`. Covers Azure OpenAI chat completions (sticker read, glass pick, label parse, vision hex detection, palette pick) and Document Intelligence; not the batch pipeline or image downloads. |
 | `AI_REPLAY_DIR` | `packages/functions/eval/ai-replay` | Fixture store root (`<service>/<sha256 key>.json`). A relative path resolves against the host's working directory. |
-| `AI_REPLAY_RECORD_MISSING_ONLY` | `false` | In `record` mode, reuse an existing fixture and call Azure only for misses (`true` only). |
+| `AI_REPLAY_RECORD_MISSING_ONLY` | `false` | In `record` mode, reuse an existing fixture and call Azure only for misses (`true` only). A Document Intelligence submit whose poll was never stored counts as a miss. |
 
 ### Azure OpenAI client (`src/lib/azure-openai-config.ts`)
 
