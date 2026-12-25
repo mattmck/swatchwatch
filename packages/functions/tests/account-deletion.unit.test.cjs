@@ -303,7 +303,7 @@ function fakeContext(overrides = {}) {
 }
 
 function call(options, contextOverrides) {
-  return registeredRoutes["account-delete"].handler(fakeRequest(options), fakeContext(contextOverrides));
+  return registeredRoutes.account.handler(fakeRequest(options), fakeContext(contextOverrides));
 }
 
 const CONFIRM = { confirm: ACCOUNT_DELETE_CONFIRMATION };
@@ -350,11 +350,11 @@ afterEach(() => {
 // Tests
 // ---------------------------------------------------------------------------
 describe("functions/account — registration and guards", () => {
-  it("registers DELETE (+OPTIONS) on account", () => {
-    const route = registeredRoutes["account-delete"];
+  it("registers the profile and deletion methods (+OPTIONS) on account", () => {
+    const route = registeredRoutes.account;
     assert.ok(route);
     assert.equal(route.route, "account");
-    assert.deepEqual([...route.methods].sort(), ["DELETE", "OPTIONS"]);
+    assert.deepEqual([...route.methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH"]);
     assert.equal(route.authLevel, "anonymous");
   });
 
