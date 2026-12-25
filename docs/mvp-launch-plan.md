@@ -81,7 +81,7 @@ Working = ran end to end on dev. Code only = implemented and unit-tested, not ex
 
 | Feature | Status | Notes |
 |---|---|---|
-| Sign-in / sign-up (web) | Working | Open to anyone: "Create one", Google and Facebook on the sign-in page. No invite gate |
+| Sign-in / sign-up (web) | Working | Open to anyone: "Create one" on the sign-in page. Email and password only since 2026-12-25 (Google and Facebook removed from the user flow in both tenants). No invite gate |
 | Dashboard, collection list, filters, detail | Working | |
 | Manual add | Working | |
 | Rapid Add: guided bottle photos → verdict → add | Working | Not in the phone navigation; reached only from the manual add page. Verdict card's highlighted button is "Scan next", not "Add to collection" |
@@ -261,6 +261,11 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
     `EXPO_PUBLIC_CONTACT_EMAIL` if Send feedback should show on the Profile screen.
   - CodeRabbit keeps "learnings" from review replies posted under the owner's account (several,
     each scoped to one or two files from PR #617 and PR #619); delete them there if unwanted.
+  - Release PR #658 is open: review and merge it with a merge commit, following
+    `docs/release-checklist-2026-12.md`.
+  - On the audit laptop the repository's local git config still names "Test User" as the author
+    (left by an old test, #656): `git config --unset user.name` and `git config --unset user.email`
+    in the primary checkout.
   - Before the release: the stranded-job sweep variables for `prod` (the three named in 8.4), and
     whether to pay for CodeRabbit reviews past its hourly limit ($0.25 a file) or leave it as is.
 - Still open from November: the permission emails to Picture Polish, Painted Polish, Potion Polish,
@@ -311,14 +316,19 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
 | C2 iOS build config | Merged to `dev` (#623, PR #624) on 2026-12-24: `apps/mobile/eas.json` with `preview` (internal, dev) and `production` (store, prod) profiles, EAS-managed build numbers, the export-compliance declaration, and a build that stops if a `REPLACE_WITH_` value remains. No build was run and the EAS tool has not checked the file. The owner's steps are in `apps/mobile/README.md` and in section 6 |
 | D8 junk catalog names | Merged to `dev` (#622, PR #626) on 2026-12-25. 81 junk shades found on dev (stickers and merch 21, mystery or grab bags 19, multi-polish boxes 18, other products 12, "Custom Polish" 10, a donation 1). The classifier, the shared Shopify gate and the store filters now skip them. Repair run on dev (`backfill:brand-store-rejected`): 24 hidden at first, then 234 more once the A3 wishlist cleanup removed the rows holding them; 1 stays because someone owns it. The job covers Shopify and Big Cartel listings only |
 | Polishes classed as accessories (found during D8) | Merged to `dev` (#631, PR #634) on 2026-12-25. Of 353 rule-made accessories on dev, 163 were real polishes: stock notes such as "(FINAL 3 BOTTLES)" 67, the word "stamping" 85 (84 Maniology), others 11. Rules fixed in the audit query and the classifier. Category backfill applied on dev: 163 back to a real category, 65 to accessory (none a single polish), 33 hidden, 35 colors to topper by the existing rules; a second dry run is clean. The restore path only undoes this backfill's own exclusions. Left as accessories, undecided: four Color Club "Nail Art Striper" shades and a Cracked Polish lip gloss |
-| A3 dev cleanup | Wishlist rows done on 2026-12-25 with the owner's go-ahead: `imported-wishlist/backfill` removed 7,284 untouched imported entries on dev (6,600, 634 and 50 on three accounts); owned rows untouched. Still to do: recover job 46 (the stranded-job job fails it with the alert), and the same cleanup on prod |
+| A3 dev cleanup | Wishlist rows done on 2026-12-25 with the owner's go-ahead: `imported-wishlist/backfill` removed 7,284 untouched imported entries on dev (6,600, 634 and 50 on three accounts); owned rows untouched. Job 46 recovered on 2026-12-25: the stranded-job job marked it `failed` with its unrecorded error, so Mooncat is no longer skipped. Still to do: the same two jobs on prod |
 | D9 barcode backfill | Dev half done 2026-12-25: nothing to write, all 572 barcodes in stored store data are already linked. Coverage is OPI only (537 of 743 active color shades); every other brand has none, about 4% of 12,786 active color shades. Rapid Add should keep not mentioning barcodes. Prod waits on A5 |
 | D13 color rule | Merged to `dev` (#621, PR #627) on 2026-12-25; write-up `docs/bottle-color-rule-2026-12.md`. The color band stays: widening it gains 3 to 5 matches but gives wrong matches on other readers. Shipped instead: a name under five letters can be an exact match when the independent read spells the picked shade letter for letter and no other shade of the brand is within about one letter |
-| D11/D12 remainder | Merged to `dev` (#636, PR #641) on 2026-12-25; write-up `docs/bottle-brand-reads-2026-12.md`. Of 17 in-catalog bottles that miss an outright match, 8 are brand causes (4 have no front photo in the set, 2 read under the confidence gate, 2 misread). A weak brand read now scopes the search and matches only an exact name no other shade carries; misreads stay questions. Expected about 68 matched; the confirming run is still to come |
+| D11/D12 remainder | Merged to `dev` (#636, PR #641) on 2026-12-25; write-up `docs/bottle-brand-reads-2026-12.md`. Of 17 in-catalog bottles that miss an outright match, 8 are brand causes (4 have no front photo in the set, 2 read under the confidence gate, 2 misread). A weak brand read now scopes the search and matches only an exact name no other shade carries; misreads stay questions. Confirming run on 2026-12-25 (8.2): 69 matched; one of the two under-the-gate bottles now matches, the other still asks |
 | D15 reader per evaluation | Merged to `dev` (#625, PR #629) on 2026-12-25: an admin can name the label reader for one capture session from an allow-list (`AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS`, empty = off); a non-admin gets 403. The allow-list is not set on dev yet. Not verified: a live evaluation using it |
-| Scan timeouts (from 8.3) | Explained 2026-12-25 (#640, PR #642, `docs/scan-timeouts-2026-12.md`): the Mac running the evaluation slept; the API answered all 842 requests that reached it, slowest 19.5 s. Evaluations now run under `caffeinate`. Follow-up shipped (#643, PR #645): every Rapid Add request has a time limit (45 s uploads and matching, 30 s the rest) and a message that keeps the photos. Open: finalize, answer and create can add twice if two requests overlap on the server (fix in progress) |
+| Scan timeouts (from 8.3) | Explained 2026-12-25 (#640, PR #642, `docs/scan-timeouts-2026-12.md`): the Mac running the evaluation slept; the API answered all 842 requests that reached it, slowest 19.5 s. Evaluations now run under `caffeinate`. Follow-up shipped (#643, PR #645): every Rapid Add request has a time limit (45 s uploads and matching, 30 s the rest) and a message that keeps the photos. The server side followed (#648, PR #652): finalize, answer, create and the polish save routes lock the scan first and return the already-saved polish to a second request, so a retry cannot add a bottle twice. Left open: a replayed save shows a polish as added when it was archived or destashed elsewhere in between |
 | First-run web fixes (from 8.3) | Merged to `dev` (#638, PR #639) on 2026-12-25: one Import button in the empty collection view; a build id (short commit and date) at the bottom of the account menu and in the feedback email. Seen with mocked API responses at 375, 768 and 1280 px, not on a real deploy |
 | Test isolation | Merged to `dev` (#632, PR #633) on 2026-12-25: the e2e suites create the shades they use. Confirmed cause of an "API E2E" failure that passed on re-run: two suites sharing "the newest shade". 6 of 6 runs passed afterwards |
+| Telemetry daily cap (from 8.3) | Merged to `dev` (#644, PR #649 and #653) on 2026-12-25; write-up `docs/telemetry-cap-2026-12.md`. The 0.5 GB dev cap was used up by the Functions host logging its own storage requests (37%) and console output from ingestion (34%); both are cut, with the admin Job Runs log unchanged. Two alerts now exist in dev and prod: daily cap reached, and no telemetry for 30 minutes. Prod's cap is 2 GB with emails on, and a full run is an estimated 0.3 to 0.4 GB, so prod is less exposed. Open: telemetry returns late after the cap resets (about 3 hours in November), cause unknown; Postgres dependency telemetry stopped in both environments on 2026-12-10 |
+| Color-name lookups (found during the cap work) | Merged to `dev` (#654, PR #655) on 2026-12-25; write-up `docs/color-name-failures-2026-12.md`. 1,958 of 12,972 name-to-color lookups failed in the A2 run (15%): each page opened up to 100 connections at once (1,689 timeouts) and three workers together drew 269 rate-limit answers. Now 16 at a time per worker with one retry. 45 active shades lack a name color because of it; the next ingestion of those stores fills them. Not tested on a deployed run. Owner decision before the nightly refresh: each run repeats about 14,000 lookups for colors already stored (about $55 a month if nightly); reusing stored answers is not built |
+| Tests and the shared git config (tooling) | Merged to `dev` (#656, PR #657) on 2026-12-25. A commit attempted on an eleven-month-old branch ran that branch's tests from the pre-commit hook; git hands hooks a pointer to the real repository, and an old test wrote `core.bare=true` and a "Test User" identity into the config every worktree shares. Current tests do not leak. A shared helper, a regression test, and both hooks now drop git's repository variables first. Six older branches still carry the leaky test: do not commit on them from a worktree |
+| Release preparation | Checklist merged (#646, PR #647): `docs/release-checklist-2026-12.md`. `dev` and `main` re-synced with a no-file-change merge (PR #651), because release #545 was squash-merged. Release PR opened for the owner on 2026-12-25: #658, to be merged with a merge commit |
+| D14 replay fixtures | In progress on branch `test/543-replay-fixtures` (draft PR). Azure Functions Core Tools is installed on the audit laptop. Working: a script that copies 14 catalog and evaluation tables from dev into a separate local database, the evaluation reading local photos, and two identical replay runs with an empty store. Not yet done: the recording itself, the comparison with a live run, the one-command wrapper, docs |
 
 ### 8.2 Reader comparison (D2)
 
@@ -373,6 +383,12 @@ without it, 1 unmatched, 0 wrong, all 78 bottles not in the catalog refused; 2.0
 bottle. Three of the seven extra matches come from the short-name rule, four from shade names the
 ingestion run corrected.
 
+Run of 2026-12-25 after #641 and the catalog repairs (A1 merges, category backfill), with the laptop
+kept awake: 69 matched outright, 12 asked with the right shade listed, 1 asked without it, 1 unmatched,
+0 wrong, all 78 bottles not in the catalog refused; 2.1 photos per matched bottle, median 13.5 s per
+bottle, no request errors. Both "Curtain Call" bottles match now that the duplicate shade is merged.
+Still asking: four Picture Polish bottles, two each of ILNP Liberty and Bee's Knees, and four others.
+
 - The OCR rule turned eight asks into matches (for example "Party Fowl", "Sip Back & Relax",
   "Sickeningly Sweet", whose sticker reads had been partial) and made no wrong match.
 - What still stops a match, all 28 catalog bottles that did not match outright in the last
@@ -400,9 +416,9 @@ ingestion run corrected.
   log write overwriting its saved stage; job 46 since February, a failure it could not record).
   Fixed by #630: the known windows are closed and a sweep ends or resumes a `running` job with no
   progress for six hours. The sweep is off by default and on in dev.
-- Dev telemetry stops when Application Insights reaches its 0.5 GB daily cap (reset 04:00 UTC,
-  notifications off). One bulk ingestion run used it up on 2026-12-25. If prod has the same cap, a
-  nightly refresh could leave the owner blind each morning and alerts silent. Being looked into.
+- Dev telemetry stopped when Application Insights reached its 0.5 GB daily cap on 2026-12-25 (fixed
+  by #644, see 8.1). Still unexplained: it returns hours after the cap resets, and Postgres dependency
+  telemetry has been missing in both environments since 2026-12-10.
 - CodeRabbit's plan allows three reviews an hour, which queued finished PRs for 20 to 40 minutes
   with four agents working. Merges to `dev` no longer wait for it (owner's decision, 2026-12-25).
 
