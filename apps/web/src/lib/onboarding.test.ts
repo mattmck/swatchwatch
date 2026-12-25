@@ -4,6 +4,7 @@ import type { PolishStatus } from "swatchwatch-shared";
 import {
   CATALOG_SEARCH_HREF,
   GETTING_STARTED_STEPS,
+  emptyStateOffersImport,
   polishesEmptyStateKind,
   shouldFocusSearch,
 } from "./onboarding";
@@ -71,5 +72,14 @@ describe("polishesEmptyStateKind", () => {
 
   it("falls back to an empty catalog when nothing is filtered", () => {
     assert.equal(polishesEmptyStateKind(base), "catalog");
+  });
+});
+
+describe("emptyStateOffersImport", () => {
+  it("is true only for the empty collection, whose empty state has its own Import button", () => {
+    assert.equal(emptyStateOffersImport("collection"), true);
+    for (const kind of ["wishlist", "status", "filtered", "catalog"] as const) {
+      assert.equal(emptyStateOffersImport(kind), false, kind);
+    }
   });
 });

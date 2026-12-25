@@ -72,3 +72,11 @@ export function polishesEmptyStateKind(
   if (preset === "custom") return "status";
   return "catalog";
 }
+
+/**
+ * Whether that empty state has its own Import button (`PolishesEmptyState`). The page header then
+ * leaves its Import button out, so the page shows one (#638).
+ */
+export function emptyStateOffersImport(kind: PolishesEmptyStateKind): boolean {
+  return kind === "collection";
+}
