@@ -219,9 +219,10 @@ export function ProductCategoryPanel() {
             <p className="text-sm">
               {report.dryRun ? "Dry run" : `Applied (run ${report.runId})`}: {report.scannedShades} shades,{" "}
               {report.categoryChanges.length} category changes, {report.excluded.length} to exclude,{" "}
+              {report.restored.length} to restore,{" "}
               {report.heldAccessories.length} held accessories.
               {!report.dryRun &&
-                ` Written: ${report.applied.category} categories, ${report.applied.exclude} exclusions, ${report.applied.clearDetectedHex} hexes cleared.`}
+                ` Written: ${report.applied.category} categories, ${report.applied.exclude} exclusions, ${report.applied.restore} restored, ${report.applied.clearDetectedHex} hexes cleared.`}
             </p>
             <Table>
               <TableHeader>
@@ -272,6 +273,7 @@ export function ProductCategoryPanel() {
                 )}
               </div>
               <ShadeList title="Accessories to exclude (nobody holds them)" shades={report.excluded} empty="None." />
+              <ShadeList title="Excluded shades to restore (no accessory any more)" shades={report.restored} empty="None." />
               <ShadeList title="Toppers by tag only (check these)" shades={report.topperByTagOnly} empty="None." />
               <ShadeList
                 title={`Toppers with a suspicious detected hex${report.clearTopperDetectedHex ? " (cleared on apply)" : ""}`}

@@ -3,7 +3,7 @@ import type { ProductCategory, ProductCategorySource } from "../constants/produc
 /**
  * Product-category backfill and admin override (#349, #347; decision D23).
  *
- * `POST /api/shades-admin/product-category/backfill` re-classifies every unmerged shade with the
+ * `POST /api/shades-admin/product-category/backfill` re-classifies every unmerged catalog shade with the
  * shared classifier. Dry run by default: it returns this report and changes nothing. With
  * `dryRun: false` it applies the same changes in one transaction and records each one in
  * `shade_category_change` under the report's `runId`.
@@ -67,8 +67,12 @@ export interface ProductCategoryBackfillReport {
   categoryChanges: ProductCategoryChangeItem[];
   /** Admin-set categories the rule disagrees with (left alone). */
   adminDisagreements: ProductCategoryChangeItem[];
+  /** Coats, toppers and treatments with no linked listing whose name says nothing to the rule (left alone). */
+  unlistedDisagreements: ProductCategoryChangeItem[];
   /** Accessories nobody holds that the run sets to `status = 'excluded'`. */
   excluded: ProductCategoryReportShade[];
+  /** Shades an earlier run excluded that are no accessory any more: the run sets them back to `active`. */
+  restored: ProductCategoryReportShade[];
   /** Accessories someone holds: never excluded, listed for admin review. */
   heldAccessories: HeldAccessoryItem[];
   /** Toppers decided only by a `topper(s)` tag (tags are noisy; review these). */
@@ -76,7 +80,7 @@ export interface ProductCategoryBackfillReport {
   /** Toppers whose detected hex may be the base color (cleared only with `clearTopperDetectedHex`). */
   topperHexCandidates: TopperHexCandidate[];
   /** Rows written (0 for a dry run). */
-  applied: { category: number; exclude: number; clearDetectedHex: number };
+  applied: { category: number; exclude: number; restore: number; clearDetectedHex: number };
 }
 
 /** `PUT /api/shades-admin/{shadeId}/product-category` */

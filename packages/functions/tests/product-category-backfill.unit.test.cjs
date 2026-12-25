@@ -84,6 +84,47 @@ describe("lib/product-category-backfill — planProductCategoryBackfill", () => 
     assert.equal(report.byCategory.accessory.held, 1);
   });
 
+  it("restores only the shades this backfill excluded, once the rule no longer calls them accessories (#631)", () => {
+    const stock = (name, overrides) =>
+      row(name, "Crellies", [], {
+        productCategory: "accessory",
+        status: "excluded",
+        excludedByBackfill: true,
+        products: [{ dataSource: "PaintedPolishBigCartel", title: `${name} (FINAL 3 BOTTLES)`, productType: "Crellies", tags: [] }],
+        ...overrides,
+      });
+    const rows = [
+      stock("Mint To Be"),
+      // Ingestion already repaired the category; only the status is left.
+      stock("Clover Crush", { productCategory: "color" }),
+      // Excluded by another job (brand_store_rejected), or set by an admin: left alone.
+      stock("Sea Hag Chic", { excludedByBackfill: false }),
+      stock("Mug Life", { productCategorySource: "admin", productCategory: "color" }),
+      // Still an accessory.
+      row("Boundary Pusher", "Cuticle Pushers", [], { productCategory: "accessory", status: "excluded", excludedByBackfill: true }),
+    ];
+    const { report, restores, exclusions } = planProductCategoryBackfill(rows, DRY);
+    assert.deepEqual(report.restored.map((shade) => shade.name), ["Mint To Be", "Clover Crush"]);
+    assert.deepEqual(restores, [rows[0].shadeId, rows[1].shadeId]);
+    assert.deepEqual(exclusions, []);
+    assert.deepEqual(report.categoryChanges.map((change) => [change.name, change.to]), [["Mint To Be", "color"], ["Sea Hag Chic", "color"]]);
+    assert.equal(report.byCategory.color.active, 2);
+  });
+
+  it("keeps a coat with no listing when its name says nothing, and lists it (#631)", () => {
+    const rows = [
+      row("Smoothing Base", null, [], { productCategory: "base_coat", products: [] }),
+      // A wrongly hidden polish with no listing does come back.
+      row("Pickle Plate", null, [], { productCategory: "accessory", products: [] }),
+      // With a listing the rule decides.
+      row("Mermaid Lagoon", "Nail Polish", [], { productCategory: "topper" }),
+    ];
+    const { report } = planProductCategoryBackfill(rows, DRY);
+    assert.deepEqual(report.unlistedDisagreements.map((shade) => [shade.name, shade.from]), [["Smoothing Base", "base_coat"]]);
+    assert.deepEqual(report.categoryChanges.map((change) => [change.name, change.to]), [["Pickle Plate", "color"], ["Mermaid Lagoon", "color"]]);
+    assert.equal(report.byCategory.base_coat.shades, 1);
+  });
+
   it("lists suspicious topper hexes but plans clears only with the flag", () => {
     const rows = [
       // Far from the vendor hex.
@@ -140,7 +181,7 @@ describe("lib/product-category-backfill — runProductCategoryBackfill", () => {
     ]);
     const report = await runProductCategoryBackfill(db.deps, { dryRun: false, clearTopperDetectedHex: true, actorUserId: 7 });
     assert.match(report.runId, /^[0-9a-f-]{36}$/);
-    assert.deepEqual(report.applied, { category: 3, exclude: 1, clearDetectedHex: 1 });
+    assert.deepEqual(report.applied, { category: 3, exclude: 1, restore: 0, clearDetectedHex: 1 });
     const updates = db.writes.filter((write) => write.sql.startsWith("UPDATE shade"));
     const categoryUpdates = updates.filter((write) => write.sql.includes("SET product_category"));
     assert.equal(categoryUpdates.length, 3);
@@ -151,6 +192,38 @@ describe("lib/product-category-backfill — runProductCategoryBackfill", () => {
     assert.ok(logs.every((write) => write.params.includes(report.runId)));
     const hexLog = logs.find((write) => write.sql.includes("'clear_detected_hex'"));
     assert.equal(JSON.parse(hexLog.params[1]).detectedHex, "#2040C0");
+  });
+});
+
+describe("lib/product-category-backfill — restore (#631)", () => {
+  it("applies the category first, then the status, and logs the restore", async () => {
+    const writes = [];
+    const reads = [];
+    const rows = [row("Mint To Be", "Crellies", [], { productCategory: "accessory", status: "excluded", excludedByBackfill: true })];
+    const report = await runProductCategoryBackfill(
+      {
+        query: async (sql) => {
+          reads.push(sql.replace(/\s+/g, " "));
+          return { rows };
+        },
+        transaction: async (work) =>
+          work({
+            query: async (sql, params = []) => {
+              writes.push({ sql: sql.replace(/\s+/g, " ").trim(), params });
+              return { rows: [], rowCount: 1 };
+            },
+          }),
+      },
+      { dryRun: false, clearTopperDetectedHex: false, actorUserId: 7 }
+    );
+    assert.deepEqual(report.applied, { category: 1, exclude: 0, restore: 1, clearDetectedHex: 0 });
+    assert.equal(writes.length, 4);
+    assert.match(writes[0].sql, /SET product_category = \$2.*status <> 'user_submitted'/);
+    assert.match(writes[2].sql, /SET status = 'active'.*status = 'excluded'.*merged_into_shade_id IS NULL.*product_category <> 'accessory'.*product_category_source <> 'admin'/);
+    assert.match(writes[3].sql, /'exclude', '\{"status":"excluded"\}'::jsonb, '\{"status":"active"\}'::jsonb, 'backfill'/);
+    assert.deepEqual(writes[3].params, [rows[0].shadeId, 7, report.runId]);
+    assert.match(reads[0], /AND s\.status <> 'user_submitted'/, "private shades are never read");
+    assert.match(reads[0], /NOT \(c\.after \? 'reason'\)/, "another job's exclusion is not this job's");
   });
 });
 

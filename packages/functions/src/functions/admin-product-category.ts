@@ -87,7 +87,7 @@ async function backfill(request: HttpRequest, context: InvocationContext, adminU
     await invalidateCatalogWideCaches([]);
   }
   context.log(
-    `[product-category-backfill] dryRun=${report.dryRun} scanned=${report.scannedShades} changes=${report.categoryChanges.length} exclude=${report.excluded.length} held=${report.heldAccessories.length} hexCandidates=${report.topperHexCandidates.length} applied=${JSON.stringify(report.applied)} runId=${report.runId ?? "-"}`
+    `[product-category-backfill] dryRun=${report.dryRun} scanned=${report.scannedShades} changes=${report.categoryChanges.length} exclude=${report.excluded.length} restore=${report.restored.length} held=${report.heldAccessories.length} hexCandidates=${report.topperHexCandidates.length} applied=${JSON.stringify(report.applied)} runId=${report.runId ?? "-"}`
   );
   trackEvent("product_category.backfill", {
     dryRun: String(report.dryRun),
@@ -95,9 +95,11 @@ async function backfill(request: HttpRequest, context: InvocationContext, adminU
     scannedShades: String(report.scannedShades),
     categoryChanges: String(report.categoryChanges.length),
     excluded: String(report.excluded.length),
+    restored: String(report.restored.length),
     heldAccessories: String(report.heldAccessories.length),
     appliedCategory: String(report.applied.category),
     appliedExclude: String(report.applied.exclude),
+    appliedRestore: String(report.applied.restore),
     appliedClearDetectedHex: String(report.applied.clearDetectedHex),
   });
   return { status: 200, jsonBody: report };

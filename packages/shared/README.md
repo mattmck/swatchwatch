@@ -220,7 +220,7 @@ Retail barcode validation for Rapid Add scanners (same rules as the web's `lib/b
 
 | Type | Description |
 |------|-------------|
-| `ProductCategoryBackfillRequest`, `ProductCategoryBackfillReport` | `POST /api/shades-admin/product-category/backfill` body and report (counts per category / source / data source, transitions, category changes, admin disagreements, excluded and held accessories, toppers by tag only, suspicious topper hexes, `runId`, `applied`) |
+| `ProductCategoryBackfillRequest`, `ProductCategoryBackfillReport` | `POST /api/shades-admin/product-category/backfill` body and report (counts per category / source / data source, transitions, category changes, admin disagreements, categories kept for lack of a listing (`unlistedDisagreements`), excluded, `restored` and held accessories, toppers by tag only, suspicious topper hexes, `runId`, `applied`) |
 | `ProductCategoryReportShade`, `ProductCategoryChangeItem`, `HeldAccessoryItem`, `TopperHexCandidate` | Report rows |
 | `ShadeProductCategoryUpdateRequest`, `ShadeProductCategoryUpdateResponse` | `PUT /api/shades-admin/{id}/product-category` |
 | `ShadeProductCategoryItem`, `ShadeProductCategoryListResponse` | `GET /api/shades-admin/product-category` |
