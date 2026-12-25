@@ -281,6 +281,7 @@ function formatDate(value: string): string {
  */
 export function ReviewQueueTab() {
   const mountedRef = useRef(true);
+  const latestLoadRef = useRef(0);
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
 
@@ -305,10 +306,12 @@ export function ReviewQueueTab() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadQueue = useCallback(async () => {
+    // A slower answer for an earlier filter or page must not replace the current list.
+    const load = ++latestLoadRef.current;
     await loadReviewQueueState({
       listQueue: listShadeReviewQueue,
       request: { state: queueState, page, q: search },
-      isMounted: () => mountedRef.current,
+      isMounted: () => mountedRef.current && load === latestLoadRef.current,
       setIsLoading,
       setLoadError,
       setResponse,
@@ -360,15 +363,23 @@ export function ReviewQueueTab() {
     setActionError(null);
   }
 
+  // The submission on screen, read when a candidate search returns.
+  const shownShadeIdRef = useRef(selectedShadeId);
+  useEffect(() => {
+    shownShadeIdRef.current = selectedShadeId;
+  }, [selectedShadeId]);
+
   async function searchCandidates() {
     if (!selected) return;
     try {
       setCandidateLoading(true);
       setActionError(null);
       const result = await getShadeReviewCandidates(selected.shadeId, { q: candidateQuery });
+      if (shownShadeIdRef.current !== selected.shadeId) return;
       setCandidateOverride({ shadeId: selected.shadeId, candidates: result.candidates });
       setSelectedCandidateId(result.candidates[0]?.shadeId ?? null);
     } catch (error) {
+      if (shownShadeIdRef.current !== selected.shadeId) return;
       setActionError(error instanceof Error ? error.message : "Failed to search candidates");
     } finally {
       setCandidateLoading(false);
@@ -783,7 +794,10 @@ export function ReviewQueueTab() {
                   <Button size="sm" onClick={() => void handleApprove(null)} disabled={actionPending}>
                     Approve
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditForm(approveFormFromItem(selected))} disabled={actionPending}>
+                  <Button size="sm" variant="outline" onClick={() => {
+                    setSelectedId(selected.shadeId);
+                    setEditForm(approveFormFromItem(selected));
+                  }} disabled={actionPending}>
                     Edit &amp; approve
                   </Button>
                   <Button
@@ -806,7 +820,10 @@ export function ReviewQueueTab() {
                     className="h-8"
                     placeholder="Rejection note (optional)"
                     value={rejectNote}
-                    onChange={(event) => setRejectNote(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedId(selected.shadeId);
+                      setRejectNote(event.target.value);
+                    }}
                   />
                 )}
               </div>
