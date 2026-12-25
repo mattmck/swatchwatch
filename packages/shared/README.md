@@ -325,6 +325,15 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `DeleteAccountResponse` | 200 body: `deleted: true`, `message` (the identity note), `mediaPending` (private photo blobs known to be still in storage, each counted once, left to the orphan-media sweep; normally 0) |
 | `DeleteAccountErrorCode` | `"confirmation_required"` (400) \| `"admin_account"` (403) \| `"owns_admin_data"` (409) \| `"delete_failed"` (500: the transaction rolled back, nothing was deleted) |
 
+### `account-deletion.ts` and `contact-email.ts` (shared by the web and mobile account screens)
+
+| Export | Description |
+|------|-------------|
+| `isDeleteConfirmationTyped(input)` | The typed confirmation, any case, outer spaces ignored |
+| `accountDeleteErrorMessage(error)` | What to show when `DELETE /api/account` fails: the API's message for a 4xx, `ACCOUNT_NOT_DELETED_MESSAGE` only for its own `delete_failed`, else `ACCOUNT_DELETE_UNCONFIRMED_MESSAGE` |
+| `parseContactEmail(raw)` | One plain email address or null, for the build-time contact address (`NEXT_PUBLIC_CONTACT_EMAIL`, `EXPO_PUBLIC_CONTACT_EMAIL`) |
+| `FEEDBACK_SUBJECT` | Subject of the "Send feedback" email |
+
 ### `types/sources-admin.ts` (admin Sources tab)
 
 | Type | Description |

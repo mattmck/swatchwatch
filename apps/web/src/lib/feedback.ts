@@ -5,25 +5,12 @@
  * The address comes from the build-time variable `NEXT_PUBLIC_CONTACT_EMAIL`. When it is unset or
  * is not one plain address there is no link, and the menu leaves the item out.
  */
+import { FEEDBACK_SUBJECT, parseContactEmail } from "swatchwatch-shared";
 
-export const FEEDBACK_SUBJECT = "SwatchWatch beta feedback";
-
-const MAX_EMAIL_LENGTH = 254;
-
-// One address, nothing else: no spaces, no second "@", and none of the characters that would let a
-// value add `mailto:` headers. Domain labels start and end with a letter or digit.
-const DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
-const PLAIN_EMAIL = new RegExp(`^[A-Za-z0-9._+-]+@${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`);
+export { FEEDBACK_SUBJECT };
 
 /** The address, or null when the value is blank or not a single plain email address. */
-// TODO: once #579 and #580 merge, share one parser (`parseContactEmail` in `lib/legal.ts`).
-export function parseFeedbackEmail(raw: string | null | undefined): string | null {
-  const trimmed = raw?.trim().replace(/^mailto:/i, "").trim();
-  if (!trimmed || trimmed.length > MAX_EMAIL_LENGTH) return null;
-  if (!PLAIN_EMAIL.test(trimmed)) return null;
-  if (trimmed.includes("..") || trimmed.startsWith(".") || trimmed.includes(".@")) return null;
-  return trimmed;
-}
+export const parseFeedbackEmail = parseContactEmail;
 
 // A literal `process.env.NEXT_PUBLIC_*` read so Next inlines it into the static export at build time.
 const BUILD_CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL;

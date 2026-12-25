@@ -166,10 +166,11 @@ function DevBypassAuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setDevSignedIn(false);
     setUser(null);
-    await clearStoredAuth();
     clearPrivateImages();
     clearExportFiles();
     await clearApiCache();
+    // Last: this is the only step that can fail, and the saved data must be gone either way.
+    await clearStoredAuth();
     setStatus("signedOut");
   }, []);
 
@@ -332,8 +333,9 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     setUser(null);
     clearPrivateImages();
     clearExportFiles();
-    await clearStoredAuth();
     await clearApiCache();
+    // Last: this is the only step that can fail, and the saved data must be gone either way.
+    await clearStoredAuth();
     setStatus("signedOut");
     // Best effort: end the Entra browser session too, so the next sign-in can pick an account.
     const endSession = discoveryRef.current?.endSessionEndpoint;
