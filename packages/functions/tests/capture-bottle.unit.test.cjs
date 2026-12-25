@@ -1307,6 +1307,7 @@ describe("functions/capture — label reads run side by side (#671)", () => {
     Object.assign(process.env, AOAI);
     order = [];
     ocrImpl = () => new Promise((resolve) => {
+      order.push("ocr sent");
       releaseOcr = () => {
         order.push("ocr done");
         resolve(ocrResult);
@@ -1336,8 +1337,10 @@ describe("functions/capture — label reads run side by side (#671)", () => {
     }
   });
 
+  // By time, not by ticks: the photo is decoded on a worker thread before any read is sent.
   const until = async (entry) => {
-    for (let i = 0; i < 200 && !order.includes(entry); i += 1) await new Promise((resolve) => setImmediate(resolve));
+    const deadline = Date.now() + 10_000;
+    while (!order.includes(entry) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 2));
     assert.ok(order.includes(entry), `never saw "${entry}": ${order.join(", ")}`);
   };
 
@@ -1345,6 +1348,7 @@ describe("functions/capture — label reads run side by side (#671)", () => {
     useHintedSession([]);
     const pending = frame({ frameType: "label", quality: { surface: "bottom" } });
     await until("sticker sent");
+    await until("ocr sent");
     assert.equal(order.includes("ocr done"), false);
     releaseOcr();
     await until("parse sent");
@@ -1363,16 +1367,19 @@ describe("functions/capture — label reads run side by side (#671)", () => {
     useHintedSession([]);
     // A low-confidence read sends both the parse and the sticker read.
     ocrImpl = () => new Promise((resolve) => {
+      order.push("ocr sent");
       releaseOcr = () => {
         order.push("ocr done");
         resolve({ ...ocrResult, confidence: 0.1 });
       };
     });
     const pending = frame({ frameType: "label", quality: { surface: "front" } });
+    await until("ocr sent");
     for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
     assert.equal(order.includes("sticker sent"), false);
     releaseOcr();
     await until("sticker sent");
+    await until("parse sent");
     assert.equal(order.includes("parse done"), false);
     releaseParse();
     const res = await pending;
