@@ -109,6 +109,12 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - A camera the browser takes back while live (permission revoked, another app) shows "The camera stopped" with "Try again" (the track's `ended` event).
 - Failure messages name the reason in plain words (`failureReason`): no connection, an expired sign-in (reload to sign in again), or the server's sentence; never the browser's "Failed to fetch" or "Load failed".
 
+**Phone layout (web, #674):** built for a 375 × 667 screen (a small iPhone with Safari's toolbars).
+
+- **The result is a bottom sheet** under 768 px (every card but the create card, which is a form and stays in the page): the camera does not move and the card's buttons are on screen. At 768 px and up it sits above the camera and scrolls into view. Either way the page moves focus to the card, which is how it is announced.
+- **The shutter stays in view:** the preview is at most 44 % of the screen height, "Capture" is a full-width button under it, and an error (with its "Try again") sits between them. The batch brand form is below "Find match" until a brand is confirmed; the install hint is at the end of the page.
+- **Targets:** every button on the page is at least 44 px tall on a touch screen (`pointer-coarse:[&_button]:min-h-11` on the page).
+
 **Reads run side by side (#671):** the sticker vision read never uses the text parse, so it runs beside OCR and the parse; with the brand known on any side but the front (`asksForName`) it does not wait for OCR either. The requests sent to the models are unchanged, so recorded eval answers still match. Each stored frame sends `capture.frame_timing` (`prepareMs`, `ocrMs`, `parseMs`, `stickerMs`, `glassMs`, `storeMs`, `saveMs`, `planMs`, `totalMs`; side-by-side stages overlap).
 
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.

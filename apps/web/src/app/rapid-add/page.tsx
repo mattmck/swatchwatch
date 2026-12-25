@@ -27,8 +27,10 @@ import {
   type FinishName,
   type StickyHints,
   resolveDisplayHex,
+  batchHeaderLabel,
 } from "swatchwatch-shared";
 import { AlertCircle, CircleCheck, Loader2, Search } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   addCaptureFrame,
   answerCaptureQuestion,
@@ -199,6 +201,10 @@ const RESULT_FAILURE = {
 };
 
 /** How long a repeat-read or "still checking" message stays over the camera. */
+/** On a phone the result sits over the page, so it is seen without scrolling and the camera stays put. */
+const VERDICT_SHEET_CLASS =
+  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:max-h-[70dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
+
 const CAMERA_FLASH_MS = 2500;
 
 export default function RapidAddPage() {
@@ -239,8 +245,12 @@ export default function RapidAddPage() {
     return () => clearTimeout(timer);
   }, [cameraFlash]);
   const verdictRef = useRef<HTMLDivElement | null>(null);
+  /** Brings the result into view; where it is a sheet over the page it already is. */
   const scrollToVerdict = useCallback(() => {
-    verdictRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const element = verdictRef.current;
+    if (element && getComputedStyle(element).position !== "fixed") {
+      element.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }, []);
   /** The latest Scan next handler, for a live read of a new bottle while a verdict shows. */
   const scanNextRef = useRef<() => void>(() => {});
@@ -625,15 +635,17 @@ export default function RapidAddPage() {
       if (event.trigger === "live-scan" && event.barcode) {
         const { gtin } = event.barcode;
         const action = planLiveBarcode(sessionRef.current, gtin);
-        const hasVerdict = Boolean(sessionRef.current.verdict);
         switch (action) {
           case "repeat":
             // Photographing the label of an unknown barcode: the code is still in view, so stay quiet.
             if (sessionRef.current.labelRequested) return;
             setCameraFlash({
               tone: "info",
-              text: hasVerdict ? `Already scanned ${gtin} — result above` : `Already scanned ${gtin}`,
-              action: hasVerdict ? { label: "See result", onClick: scrollToVerdict } : undefined,
+              text: "Already scanned this barcode",
+              action:
+                sessionRef.current.verdict?.kind === "create_card"
+                  ? { label: "See result", onClick: scrollToVerdict }
+                  : undefined,
             });
             return;
           case "wait":
@@ -1336,17 +1348,40 @@ export default function RapidAddPage() {
             ? { tone: "info", text: "Barcode read. A few photos to go." }
             : null
       : null;
+  // A new result (or a new answer on the same card) is shown and announced: focus moves to the card,
+  // unless the user is typing.
+  const resultHeadline = session.verdict ? verdictHeadline(session.verdict) : null;
+  useEffect(() => {
+    if (!resultHeadline) return;
+    scrollToVerdict();
+    if (document.activeElement?.matches("input, textarea")) return;
+    verdictRef.current?.querySelector("section")?.focus({ preventScroll: true });
+  }, [resultHeadline, scrollToVerdict]);
+  /** Every result but the create card (a form) is short enough to sit over the camera on a phone. */
+  const verdictAsSheet = session.verdict !== null && session.verdict.kind !== "create_card";
+  const batchBrandConfirmed = batchHeaderLabel(sticky) !== null;
+  const batchBrandField = bottleCapture ? (
+    <BatchBrandField
+      hints={sticky}
+      finishOptions={finishOptions}
+      onConfirm={handleConfirmBatchBrand}
+      onDone={handleBatchDone}
+    />
+  ) : null;
+
   const viewfinderStatus: ViewfinderStatus | null =
     cameraFlash ??
     (!captureMode.ready ? { tone: "info", text: "Getting ready…" } : null) ??
     sequenceStatus ??
     (session.verdict
-      ? { tone: "success", text: verdictHeadline(session.verdict), action: { label: "See result", onClick: scrollToVerdict } }
+      ? {
+          tone: "success",
+          text: verdictHeadline(session.verdict),
+          action: verdictAsSheet ? undefined : { label: "See result", onClick: scrollToVerdict },
+        }
       : badge
         ? { tone: "success", text: badge.checking ? `Scanned ${badge.gtin} — checking…` : `Scanned ${badge.gtin}` }
-        : session.error
-          ? { tone: "warning", text: session.error }
-          : null);
+        : null);
 
   const retryAction = failedAction && failedAction.message === session.error && !busy ? failedAction : null;
   const canRetryFrames = phase === "collecting" && !busy && frameSummary.failed > 0;
@@ -1391,23 +1426,27 @@ export default function RapidAddPage() {
   ) : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 pb-16">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div
+      className={cn(
+        "mx-auto max-w-3xl space-y-3 pb-16 md:space-y-5 pointer-coarse:[&_button]:min-h-11",
+        // Room to scroll everything out from under the result sheet.
+        verdictAsSheet && "max-md:pb-[70dvh]",
+      )}
+    >
+      <div className="flex items-center justify-between gap-3 md:items-start">
         <div>
           <h1 className="heading-page">Rapid Add</h1>
-          <p className="text-muted-foreground">
+          <p className="hidden text-muted-foreground md:block">
             Take photos of a bottle to see if you already own it — or add it in one tap.
           </p>
         </div>
-        <Button asChild variant="outline">
+        <Button asChild variant="outline" size="sm">
           <Link href="/polishes/new">Manual Add</Link>
         </Button>
       </div>
 
-      <InstallPrompt />
-
       {session.verdict && (
-        <div ref={verdictRef} className="scroll-mt-4">
+        <div ref={verdictRef} className={cn("scroll-mt-4", verdictAsSheet && VERDICT_SHEET_CLASS)}>
         <VerdictCard
           verdict={session.verdict}
           captureId={session.captureId}
@@ -1444,16 +1483,9 @@ export default function RapidAddPage() {
         </div>
       )}
 
-      <Card ref={cameraSectionRef} className="scroll-mt-4">
-        <CardContent className="space-y-4">
-          {bottleCapture && (
-            <BatchBrandField
-              hints={sticky}
-              finishOptions={finishOptions}
-              onConfirm={handleConfirmBatchBrand}
-              onDone={handleBatchDone}
-            />
-          )}
+      <Card ref={cameraSectionRef} className="scroll-mt-2 py-3 md:py-6">
+        <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6">
+          {batchBrandConfirmed && batchBrandField}
 
           {bottleSequence && phase === "collecting" && (
             <BottlePromptPanel
@@ -1489,13 +1521,24 @@ export default function RapidAddPage() {
             guide={cameraGuide}
             status={viewfinderStatus}
             onCameraError={(kind) => trackEvent("rapid_add.camera_error", { kind })}
+            // What went wrong, and how to go on, between the picture and the shutter.
+            notice={phase !== "verdict" ? errorAlert : null}
           />
+
+          {!showAddFrames && (
+            <FrameStrip
+              frames={frames}
+              onRetry={handleRetryFrame}
+              onRemove={(localId) => dispatchFrames({ type: "removed", localId })}
+            />
+          )}
 
           {bottleSequence && phase === "collecting" && (
             <BottleReadPanel summary={readSoFar} liveBarcode={session.barcode?.gtin ?? null} />
           )}
 
-          {badge && (
+          {/* "What we've read" already shows the barcode while the bottle sequence collects. */}
+          {badge && !(bottleSequence && phase === "collecting") && (
             <p
               role="status"
               className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100"
@@ -1518,14 +1561,6 @@ export default function RapidAddPage() {
           )}
           {qualityHint && phase === "collecting" && (
             <p className="text-xs text-amber-700 dark:text-amber-400">{qualityHint}</p>
-          )}
-
-          {!showAddFrames && (
-            <FrameStrip
-              frames={frames}
-              onRetry={handleRetryFrame}
-              onRemove={(localId) => dispatchFrames({ type: "removed", localId })}
-            />
           )}
 
           {bottleCapture && phase === "collecting" && (
@@ -1585,7 +1620,7 @@ export default function RapidAddPage() {
         </div>
       )}
 
-      {phase !== "verdict" && errorAlert}
+      {!batchBrandConfirmed && batchBrandField}
 
       <ShelfList
         entries={shelf.entries}
@@ -1650,6 +1685,8 @@ export default function RapidAddPage() {
           </div>
         </details>
       )}
+
+      <InstallPrompt />
     </div>
   );
 }

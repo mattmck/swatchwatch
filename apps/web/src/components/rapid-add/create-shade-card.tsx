@@ -163,7 +163,7 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
           <Heart aria-hidden /> Wishlist
         </Button>
         <Button type="button" variant="ghost" disabled={creating} onClick={onNext}>
-          Next
+          Scan next
         </Button>
       </div>
     </div>
