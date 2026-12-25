@@ -35,7 +35,7 @@ import { entraApiScopes, entraExtraParams, entraIssuer, entraLoginScopes, entraR
 import { clearApiCache } from "@/lib/api-cache";
 import { clearExportFiles } from "@/lib/share-export";
 import { clearPrivateImages } from "@/lib/private-image-loader";
-import { claimString, decodeJwtPayload } from "./jwt";
+import { claimString, decodeJwtPayload, nameClaim } from "./jwt";
 
 // Completes a pending auth popup when the web preview reloads on the redirect URI.
 WebBrowser.maybeCompleteAuthSession();
@@ -222,7 +222,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
       const result = await validateAuth(bearerFor(tokens.accessToken));
       const claims = decodeJwtPayload(tokens.idToken);
       const next = userFromValidation(result, {
-        name: claimString(claims, "name", "given_name"),
+        name: nameClaim(claims),
         email: claimString(claims, "email", "emails", "preferred_username"),
       });
       if (typeof next === "string") {

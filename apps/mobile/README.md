@@ -95,7 +95,8 @@ in `local.settings.json`. Native builds are not subject to CORS.
   dev:<id>` to `POST /api/auth/validate`; the session is stored and re-validated on launch.
   Needs the local Functions host with `AUTH_DEV_BYPASS=true` (never works against Azure).
 - **Entra External ID** — authorization code + PKCE with `expo-auth-session` against the same
-  tenant and app registration as the web (`https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0`,
+  tenant and app registration as the web (`https://<tenant>.ciamlogin.com/<tenant-id>/v2.0`: the
+  tenant name as the host, so the sign-in page and saved passwords match the web, never the GUID host;
   scopes `openid profile offline_access api://<client-id>/access_as_user`), so the access token
   has the web's shape. Tokens live in the Keychain / Keystore (`expo-secure-store`), the access
   token is refreshed a minute before it expires, and every new session is checked with
