@@ -1546,7 +1546,11 @@ function withChangeEvent(
     const response = await handler(request, context, userId);
     const method = request.method?.toUpperCase();
     if (method !== "GET" && (response.status ?? 200) < 300) {
-      trackEvent("reference_admin.changed", { adminUserId: userId, resource, method, id: request.params.id });
+      // A create has no id in the route; the row it answers with carries it.
+      const created = (response.jsonBody ?? {}) as Record<string, unknown>;
+      const id =
+        request.params.id ?? created.finishTypeId ?? created.harmonyTypeId ?? created.finishNormalizationId;
+      trackEvent("reference_admin.changed", { adminUserId: userId, resource, method, id });
     }
     return response;
   };

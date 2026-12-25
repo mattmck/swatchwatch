@@ -99,6 +99,21 @@ describe("reference data audit", () => {
     ]);
   });
 
+  it("records the id of a row it created", async () => {
+    dbRespond = (sql) =>
+      /INSERT INTO finish_normalization/i.test(sql)
+        ? { rows: [{ finishNormalizationId: 12, sourceValue: "cream", normalizedFinishName: "creme" }], rowCount: 1 }
+        : { rows: [{ name: "creme" }], rowCount: 1 };
+
+    const response = await call("admin-finish-normalizations", "POST", {
+      body: { sourceValue: "cream", normalizedFinishName: "creme" },
+    });
+
+    assert.equal(response.status, 201);
+    assert.equal(events[0].properties.id, response.jsonBody.finishNormalizationId);
+    assert.ok(events[0].properties.id);
+  });
+
   it("records nothing for a read or a refused change", async () => {
     await call("admin-finishes", "GET");
     await call("admin-finish-item", "PUT", { id: "nope", body: {} });
