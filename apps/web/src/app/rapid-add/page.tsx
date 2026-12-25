@@ -21,6 +21,7 @@ import {
   type CaptureBrandRef,
   type CaptureCheckCandidate,
   type CaptureCheckResponse,
+  type CaptureFinalizeResponse,
   type CaptureReadSummary,
   type CaptureFrameType,
   type CreateCardEdits,
@@ -38,6 +39,7 @@ import {
   getCaptureStatus,
   getCurrentUserId,
   getPolishDupeHints,
+  getPolish,
   getPolishDupes,
   listAllPolishes,
   startCapture,
@@ -88,6 +90,7 @@ import {
 import { trackDupeWarningOutcome, trackDupeWarningShown } from "@/lib/metrics-events";
 import {
   actionFailureMessage,
+  answerIsDone,
   autoShutterArrival,
   buildFrameQuality,
   buildStartMetadata,
@@ -104,14 +107,21 @@ import {
   canCheck,
   canFinalize,
   dispatchWhileCurrent,
+  finalizeIsDone,
   frameCapMessage,
   framesReducer,
   INITIAL_SESSION_STATE,
+  MATCH_REQUEST_TIMEOUT_MS,
   planLiveBarcode,
+  QUICK_REQUEST_TIMEOUT_MS,
   rapidAddPhase,
+  requestFailureMessage,
+  RequestTimeoutError,
   resolveCaptureMode,
   runCheckOnce,
+  SaveUnconfirmedError,
   scanBadge,
+  sendSaveOnce,
   sessionReducer,
   summarizeFrames,
   type CaptureFrameEntry,
@@ -183,6 +193,13 @@ function nearDupeDetails(verdict: NearDupeVerdict) {
     response: verdict.dupes,
   });
 }
+
+/** The match is saved, but its result did not load. */
+const RESULT_FAILURE = {
+  what: "Couldn't load the result",
+  next: "Try again.",
+  fallback: "Couldn't load the result. Try again.",
+};
 
 /** How long a repeat-read or "still checking" message stays over the camera. */
 const CAMERA_FLASH_MS = 2500;
@@ -307,12 +324,14 @@ export default function RapidAddPage() {
   const scanRef = useRef(0);
   /** The scan whose bottle check is running (`runCheckOnce`). */
   const bottleCheckRef = useRef<number | null>(null);
+  /** Saves that timed out and may still have reached the server (`sendSaveOnce`). */
+  const pendingSavesRef = useRef(new Set<string>());
   const cameraSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Ownership snapshot of the collection, taken before finalize adds the match to it.
   const snapshotRef = useRef<Promise<OwnershipSnapshot | null> | null>(null);
   const loadSnapshot = useCallback(() => {
-    snapshotRef.current = listAllPolishes({ scope: "collection" })
+    snapshotRef.current = withTimeout(listAllPolishes({ scope: "collection" }), QUICK_REQUEST_TIMEOUT_MS)
       .then((polishes) => buildOwnershipSnapshot(polishes))
       .catch(() => null);
     return snapshotRef.current;
@@ -323,7 +342,7 @@ export default function RapidAddPage() {
 
   useEffect(() => {
     let cancelled = false;
-    void getCurrentUserId()
+    void withTimeout(getCurrentUserId(), QUICK_REQUEST_TIMEOUT_MS)
       .catch(() => null)
       .then((userId) => {
         if (cancelled) return;
@@ -392,13 +411,18 @@ export default function RapidAddPage() {
       const scan = scanRef.current;
       // The session's mode is fixed here, so a flag can't switch paths mid-scan.
       setLockedBottleCapture(bottleCaptureRef.current);
-      sessionPromiseRef.current = startCapture({
-        metadata: buildStartMetadata({
-          barcode: barcode ?? sessionRef.current.barcode,
-          hints: hintsRef.current,
-          sticky: bottleCaptureRef.current ? stickyRef.current : null,
+      // A start that times out may still have made a session on the server. It holds nothing and is
+      // closed as abandoned after a day, so the next try simply starts another.
+      sessionPromiseRef.current = withTimeout(
+        startCapture({
+          metadata: buildStartMetadata({
+            barcode: barcode ?? sessionRef.current.barcode,
+            hints: hintsRef.current,
+            sticky: bottleCaptureRef.current ? stickyRef.current : null,
+          }),
         }),
-      }).then(
+        QUICK_REQUEST_TIMEOUT_MS,
+      ).then(
         (started) => {
           // The scan was abandoned (e.g. the batch brand changed) while this start was in flight.
           if (scanRef.current !== scan) return started.captureId;
@@ -475,7 +499,7 @@ export default function RapidAddPage() {
           const captureId = await ensureSession(sessionRef.current.barcode);
           if (!isCurrent()) return;
           apply({ type: "busy", busy: "checking" });
-          const check = await checkCapture(captureId);
+          const check = await withTimeout(checkCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
           if (!isCurrent()) return;
           applyBottle({ type: "check_received", nextFrame: check.nextFrame, brandConflict: check.brandConflict });
           if (check.readSoFar) setReadSoFar(check.readSoFar);
@@ -492,11 +516,16 @@ export default function RapidAddPage() {
 
   const checkBarcode = useCallback(
     async (captureId: string, barcode: ScannedBarcode, check?: CaptureCheckResponse) => {
+      // A slow check (or its timeout) of a scan the user left must not land on the next one.
+      const scan = scanRef.current;
+      const apply = dispatchWhileCurrent<SessionAction>(() => scanRef.current === scan, dispatch);
       try {
-        dispatch({ type: "busy", busy: "checking" });
-        await presentVerdict(verdictFromCheck(check ?? (await checkCapture(captureId)), barcode), barcode);
+        apply({ type: "busy", busy: "checking" });
+        const answer = check ?? (await withTimeout(checkCapture(captureId), MATCH_REQUEST_TIMEOUT_MS));
+        if (scanRef.current !== scan) return;
+        await presentVerdict(verdictFromCheck(answer, barcode), barcode);
       } catch (error) {
-        dispatch({
+        apply({
           type: "failed",
           error: `Couldn't check that barcode: ${errorMessage(error, "network error")}. Tap Find match.`,
         });
@@ -521,15 +550,15 @@ export default function RapidAddPage() {
           frame.frameType === "barcode" &&
           shouldCheckBarcodeFrame(sessionRef.current, barcode, { bottleSequence: bottleSequenceRef.current });
         if (checking) dispatch({ type: "busy", busy: "checking" });
-        const request = addCaptureFrame(captureId, {
-          frameType: frame.frameType,
-          imageBlobUrl: frame.dataUrl,
-          quality: frame.quality,
-        });
-        // In the bottle sequence the next photo waits for this one, so it may not hang forever.
-        const res = await (bottleSequenceRef.current
-          ? withTimeout(request, FRAME_UPLOAD_TIMEOUT_MS, "it took too long")
-          : request);
+        // The next photo (bottle sequence) and Find match wait for this one, so it may not hang forever.
+        const res = await withTimeout(
+          addCaptureFrame(captureId, {
+            frameType: frame.frameType,
+            imageBlobUrl: frame.dataUrl,
+            quality: frame.quality,
+          }),
+          FRAME_UPLOAD_TIMEOUT_MS,
+        );
         // The scan was abandoned (Scan next) while this photo was being read: it belongs to no scan now.
         if (scanRef.current !== scan) return;
         dispatchFrames({ type: "upload_succeeded", localId: frame.localId, frameId: res.frameId });
@@ -637,9 +666,20 @@ export default function RapidAddPage() {
         const barcode = event.barcode;
         if (canCheckBarcodeFromMetadata(sessionRef.current, barcode, { bottleSequence: bottleSequenceRef.current })) {
           dispatch({ type: "busy", busy: "checking" });
+          const scan = scanRef.current;
           void ensureSession(barcode).then(
-            (captureId) => checkBarcode(captureId, barcode),
-            (error: unknown) => dispatch({ type: "failed", error: errorMessage(error, "Couldn't start the scan.") }),
+            (captureId) => (scanRef.current === scan ? checkBarcode(captureId, barcode) : undefined),
+            (error: unknown) => {
+              if (scanRef.current !== scan) return;
+              dispatch({
+                type: "failed",
+                error: requestFailureMessage(error, {
+                  what: "Couldn't start the scan",
+                  next: "Tap Find match.",
+                  fallback: "Couldn't start the scan.",
+                }),
+              });
+            },
           );
         }
         return;
@@ -766,7 +806,7 @@ export default function RapidAddPage() {
     acted?: CaptureVerdict | null,
   ) {
     const apply = scanDispatch(scan);
-    const status = await getCaptureStatus(captureId);
+    const status = await withTimeout(getCaptureStatus(captureId), QUICK_REQUEST_TIMEOUT_MS);
     apply({
       type: "outcome_received",
       outcome: {
@@ -810,8 +850,25 @@ export default function RapidAddPage() {
     try {
       await resolveVerdict(captureId, scan, undefined, session.verdict);
     } catch (error) {
-      scanDispatch(scan)({ type: "failed", error: errorMessage(error, "Couldn't load the result. Try again.") });
+      scanDispatch(scan)({ type: "failed", error: requestFailureMessage(error, RESULT_FAILURE) });
     }
+  }
+
+  /**
+   * Finalize adds a bottle, and two at the same time add two, so after a timeout the next try only
+   * reads what the first one did (`sendSaveOnce`).
+   */
+  function finalizeOnce(captureId: string) {
+    return sendSaveOnce<Pick<CaptureFinalizeResponse, "status" | "question">>({
+      key: `finalize:${captureId}`,
+      pending: pendingSavesRef.current,
+      send: () => finalizeCapture(captureId),
+      readBack: async () => {
+        const current = await getCaptureStatus(captureId);
+        return finalizeIsDone(current.status) ? current : null;
+      },
+      timeoutMs: MATCH_REQUEST_TIMEOUT_MS,
+    });
   }
 
   async function handleFinalize() {
@@ -820,11 +877,13 @@ export default function RapidAddPage() {
     // (or its error) belongs to a bottle the user left and must not land on the next one.
     const apply = scanDispatch(scan);
     const verdict = session.verdict;
+    let answered = false;
     dispatch({ type: "busy", busy: "finalizing" });
     try {
       const captureId = await ensureSession(session.barcode);
       apply({ type: "busy", busy: "finalizing" });
-      const res = await finalizeCapture(captureId);
+      const res = await finalizeOnce(captureId);
+      answered = true;
       // A match is saved by finalize itself: the card's add counts even if loading its result fails.
       if (res.status === "matched") verdictFunnel.outcome(verdict, "added");
       apply({ type: "status_received", status: res.status, question: res.question });
@@ -835,24 +894,61 @@ export default function RapidAddPage() {
       // Add on a card, the user moved on or left by a link meanwhile, and it failed before
       // anything was saved (a verdict already counted as added keeps that outcome).
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
-      apply({ type: "failed", error: errorMessage(error, "Matching failed. Try again.") });
+      const slow = error instanceof RequestTimeoutError || error instanceof SaveUnconfirmedError;
+      if (slow && verdict && !answered) {
+        // Add on a verdict card: say so under the card, with its own Try again.
+        if (scanRef.current === scan) failAction("add", error, () => void handleFinalize());
+        return;
+      }
+      apply({
+        type: "failed",
+        error: requestFailureMessage(
+          error,
+          answered
+            ? RESULT_FAILURE
+            : { what: "Couldn't find a match", next: "Tap Find match.", fallback: "Matching failed. Try again." },
+        ),
+      });
     }
   }
 
   async function handleAnswer(answer: string, displayHint?: string) {
     const captureId = session.captureId;
     if (!captureId || !session.question) return;
+    const questionId = session.question.id;
+    const skip = answer === "skip";
+    let answered = false;
     const scan = scanRef.current;
     const apply = scanDispatch(scan);
     dispatch({ type: "busy", busy: "answering" });
     try {
-      const res = await answerCaptureQuestion(captureId, { questionId: session.question.id, answer });
+      // Like finalize, an answer can add a bottle: after a timeout, look before sending it again.
+      const res = await sendSaveOnce<Pick<CaptureFinalizeResponse, "status" | "question">>({
+        key: `answer:${captureId}:${questionId}`,
+        pending: pendingSavesRef.current,
+        send: () => answerCaptureQuestion(captureId, { questionId, answer }),
+        readBack: async () => {
+          const current = await getCaptureStatus(captureId);
+          return answerIsDone(current, questionId, { skip }) ? current : null;
+        },
+        timeoutMs: MATCH_REQUEST_TIMEOUT_MS,
+        repeatable: skip,
+      });
+      answered = true;
       apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
         await resolveVerdict(captureId, scan, displayHint);
       }
     } catch (error) {
-      apply({ type: "failed", error: errorMessage(error, "Couldn't send that answer. Try again.") });
+      apply({
+        type: "failed",
+        error: requestFailureMessage(
+          error,
+          answered
+            ? RESULT_FAILURE
+            : { what: "Couldn't send that answer", next: "Try again.", fallback: "Couldn't send that answer. Try again." },
+        ),
+      });
     }
   }
 
@@ -893,11 +989,15 @@ export default function RapidAddPage() {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "finalizing" });
     try {
-      const updated = await updatePolish(verdict.shadeId, {
-        status: "owned",
-        quantity: bottleAddQuantity(verdict),
-        captureId: session.captureId ?? undefined,
-      });
+      // Safe to send again after a timeout: it sets the quantity, it does not count up.
+      const updated = await withTimeout(
+        updatePolish(verdict.shadeId, {
+          status: "owned",
+          quantity: bottleAddQuantity(verdict),
+          captureId: session.captureId ?? undefined,
+        }),
+        QUICK_REQUEST_TIMEOUT_MS,
+      );
       void loadSnapshot();
       verdictFunnel.outcome(verdict, "added");
       if (scanRef.current !== scan) return;
@@ -918,7 +1018,28 @@ export default function RapidAddPage() {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "creating" });
     try {
-      const created = await createPolish(createPolishRequestFromCard(verdict.card, edits, status));
+      const { captureId } = verdict.card;
+      let readBack = false;
+      // Two creates at the same time can make two private shades: after a timeout, look first.
+      const created = await sendSaveOnce({
+        key: `create:${captureId}`,
+        pending: pendingSavesRef.current,
+        send: () => createPolish(createPolishRequestFromCard(verdict.card, edits, status)),
+        readBack: async () => {
+          const current = await getCaptureStatus(captureId);
+          if (current.status !== "matched" || current.acceptedEntityType !== "shade" || !current.acceptedEntityId) {
+            return null;
+          }
+          readBack = true;
+          return getPolish(current.acceptedEntityId);
+        },
+        timeoutMs: QUICK_REQUEST_TIMEOUT_MS,
+      });
+      if (readBack) {
+        // The first try went through: show what it saved, even if the card was edited since.
+        edits = { ...edits, brand: created.brand, shadeName: created.name };
+        status = created.status === "wishlist" ? "wishlist" : "owned";
+      }
       void loadSnapshot();
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
@@ -1036,7 +1157,10 @@ export default function RapidAddPage() {
       const captureId = await ensureSession(session.barcode);
       if (scanRef.current !== scan) return;
       dispatch({ type: "busy", busy: "skipping" });
-      const res = await answerCaptureQuestion(captureId, { skipSurface: surface });
+      const res = await withTimeout(
+        answerCaptureQuestion(captureId, { skipSurface: surface }),
+        MATCH_REQUEST_TIMEOUT_MS,
+      );
       if (scanRef.current !== scan) return;
       trackEvent("rapid_add.bottle_skip", { surface });
       const next = applyBottle({ type: "surface_skipped", surface, nextFrame: res.nextFrame });
@@ -1061,7 +1185,10 @@ export default function RapidAddPage() {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
-      await updatePolish(verdict.shadeId, { status: "wishlist", captureId: session.captureId ?? undefined });
+      await withTimeout(
+        updatePolish(verdict.shadeId, { status: "wishlist", captureId: session.captureId ?? undefined }),
+        QUICK_REQUEST_TIMEOUT_MS,
+      );
       verdictFunnel.outcome(verdict, "wishlisted");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
@@ -1083,7 +1210,10 @@ export default function RapidAddPage() {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "undoing" });
     try {
-      await updatePolish(verdict.shadeId, { quantity: verdict.previousQuantity });
+      await withTimeout(
+        updatePolish(verdict.shadeId, { quantity: verdict.previousQuantity }),
+        QUICK_REQUEST_TIMEOUT_MS,
+      );
       verdictFunnel.undone(verdict);
       if (scanRef.current !== scan) return;
       dispatch({ type: "quantity_restored" });
@@ -1113,18 +1243,24 @@ export default function RapidAddPage() {
     const captureId = entry.captureId ?? undefined;
     try {
       if (action === "wishlist" && entry.shadeId) {
-        await updatePolish(entry.shadeId, { status: "wishlist", captureId });
+        await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
         dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
       } else if (action === "bought_another" && entry.shadeId) {
         const quantity = (entry.quantity ?? 1) + 1;
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity, captureId });
+        const updated = await withTimeout(
+          updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
+          QUICK_REQUEST_TIMEOUT_MS,
+        );
         dispatchShelf({ type: "acted", key: entry.key, acted: "bought_another", quantity: updated.quantity ?? quantity });
       } else if (action === "add" && entry.shadeId) {
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: 1, captureId });
+        const updated = await withTimeout(
+          updatePolish(entry.shadeId, { status: "owned", quantity: 1, captureId }),
+          QUICK_REQUEST_TIMEOUT_MS,
+        );
         dispatchShelf({ type: "acted", key: entry.key, acted: "added", quantity: updated.quantity ?? 1 });
       } else if (action === "add" && entry.captureId) {
         // A barcode SKU without a shade: only its capture session can add it.
-        const res = await finalizeCapture(entry.captureId);
+        const res = await finalizeOnce(entry.captureId);
         if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
         dispatchShelf({ type: "acted", key: entry.key, acted: "added" });
       }

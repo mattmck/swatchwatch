@@ -1,9 +1,10 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_STICKY_HINTS, type CaptureQuestion, type StickyHints } from "swatchwatch-shared";
 import type { ScannedBarcode } from "./barcode-scan";
 import {
   actionFailureMessage,
+  answerIsDone,
   autoShutterArrival,
   buildFrameQuality,
   buildQuestionView,
@@ -14,17 +15,25 @@ import {
   canFinalize,
   canUseBarcodeStill,
   dispatchWhileCurrent,
+  finalizeIsDone,
   FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
   frameUploadFailureMessage,
   framesReducer,
+  FRAME_UPLOAD_TIMEOUT_MS,
   INITIAL_SESSION_STATE,
+  MATCH_REQUEST_TIMEOUT_MS,
   MAX_CAPTURE_FRAMES,
   pendingSurfaces,
   planLiveBarcode,
+  QUICK_REQUEST_TIMEOUT_MS,
   rapidAddPhase,
+  requestFailureMessage,
+  RequestTimeoutError,
   resolveCaptureMode,
   runCheckOnce,
+  SaveUnconfirmedError,
+  sendSaveOnce,
   scanBadge,
   sessionReducer,
   shouldCheckBarcodeFrame,
@@ -867,5 +876,159 @@ describe("one photo per side, and no photo holds up the rest forever", () => {
     assert.equal(await withTimeout(Promise.resolve(7), 1000, "late"), 7);
     await assert.rejects(withTimeout(Promise.reject(new Error("boom")), 1000, "late"), /boom/);
     await assert.rejects(withTimeout(new Promise(() => {}), 10, "took too long"), /took too long/);
+  });
+});
+
+describe("request limits (#643)", () => {
+  /** A few turns of the promise queue, so a rejected timer reaches the code waiting on it. */
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  /** Runs `body` with `setTimeout` under the test's control. */
+  async function withFakeTimers(body: (tick: (ms: number) => Promise<void>) => Promise<void>) {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await body(async (ms) => {
+        mock.timers.tick(ms);
+        await settle();
+      });
+    } finally {
+      mock.timers.reset();
+    }
+  }
+
+  it("never cuts a match short before the slowest requests seen", () => {
+    // docs/scan-timeouts-2026-12.md: slowest photo 33.9 s, slowest first call 10.6 s.
+    assert.ok(FRAME_UPLOAD_TIMEOUT_MS > 33_900);
+    assert.ok(MATCH_REQUEST_TIMEOUT_MS >= FRAME_UPLOAD_TIMEOUT_MS);
+    assert.ok(QUICK_REQUEST_TIMEOUT_MS > 2 * 10_600);
+  });
+
+  it("gives up exactly at the limit, and ignores an answer that comes later", async () => {
+    await withFakeTimers(async (tick) => {
+      let answer: (value: string) => void = () => {};
+      const seen: string[] = [];
+      const request = withTimeout(new Promise<string>((resolve) => (answer = resolve)), MATCH_REQUEST_TIMEOUT_MS).then(
+        (value) => seen.push(value),
+        (error: unknown) => seen.push((error as Error).name),
+      );
+      await tick(MATCH_REQUEST_TIMEOUT_MS - 1);
+      assert.deepEqual(seen, []);
+      await tick(1);
+      answer("late");
+      await request;
+      assert.deepEqual(seen, ["RequestTimeoutError"]);
+    });
+  });
+
+  it("a check that hangs ends with a message and Find match can run it again", async () => {
+    await withFakeTimers(async (tick) => {
+      let state = sessionReducer(INITIAL_SESSION_STATE, { type: "session_started", captureId: "a", status: "processing" });
+      let calls = 0;
+      const running: { current: number | null } = { current: null };
+      const check = () =>
+        runCheckOnce({
+          running,
+          currentScan: () => 0,
+          hasVerdict: () => state.verdict !== null,
+          dispatch: (action) => {
+            state = sessionReducer(state, action);
+          },
+          check: async (_isCurrent, apply) => {
+            calls += 1;
+            await withTimeout(calls === 1 ? new Promise(() => {}) : Promise.resolve(), MATCH_REQUEST_TIMEOUT_MS);
+            apply({ type: "verdict_resolved", verdict: { kind: "added", display: "A", priorOwnership: "none" } });
+          },
+          failure: (error) => `Couldn't check that bottle: ${(error as Error).message}. Tap Find match.`,
+        });
+      const first = check();
+      assert.equal(state.busy, "checking");
+      await tick(MATCH_REQUEST_TIMEOUT_MS);
+      await first;
+      assert.equal(state.error, "Couldn't check that bottle: it took too long. Tap Find match.");
+      assert.equal(state.captureId, "a", "the session is kept for the retry");
+      const frames: CaptureFrameEntry[] = [{ ...frame("f1"), status: "uploaded", attempts: 1 }];
+      assert.equal(canCheck({ frames, session: state, hasHints: false }), true);
+      await check();
+      assert.equal(state.verdict?.kind, "added");
+    });
+  });
+
+  /** A save whose copies are counted; the first one never answers. */
+  function hangingSave(readBack: () => string | null, repeatable = false) {
+    const save = { sent: 0, pending: new Set<string>(), run: () => Promise.resolve("") };
+    save.run = () =>
+      sendSaveOnce<string>({
+        key: "finalize:a",
+        pending: save.pending,
+        send: () => {
+          save.sent += 1;
+          return save.sent === 1 ? new Promise<string>(() => {}) : Promise.resolve("sent again");
+        },
+        readBack: async () => readBack(),
+        timeoutMs: MATCH_REQUEST_TIMEOUT_MS,
+        repeatable,
+      });
+    return save;
+  }
+
+  it("a save that timed out is never sent a second time: the retry reads what it did", async () => {
+    await withFakeTimers(async (tick) => {
+      let onServer: string | null = null;
+      const save = hangingSave(() => onServer);
+      const first = assert.rejects(save.run(), RequestTimeoutError);
+      await tick(MATCH_REQUEST_TIMEOUT_MS);
+      await first;
+      await assert.rejects(save.run(), SaveUnconfirmedError);
+      onServer = "matched";
+      assert.equal(await save.run(), "matched");
+      assert.equal(save.sent, 1);
+      assert.equal(save.pending.size, 0);
+    });
+  });
+
+  it("a save that adds nothing is sent again when the first one never arrived", async () => {
+    await withFakeTimers(async (tick) => {
+      const save = hangingSave(() => null, true);
+      const first = assert.rejects(save.run(), RequestTimeoutError);
+      await tick(MATCH_REQUEST_TIMEOUT_MS);
+      await first;
+      assert.equal(await save.run(), "sent again");
+    });
+  });
+
+  it("an error the server answered with leaves the save free to be sent again", async () => {
+    const pending = new Set<string>();
+    const input = { key: "k", pending, readBack: async () => null, timeoutMs: 1000 };
+    await assert.rejects(sendSaveOnce({ ...input, send: () => Promise.reject(new Error("boom")) }), /boom/);
+    assert.equal(await sendSaveOnce({ ...input, send: async () => "ok" }), "ok");
+  });
+
+  it("knows when a finalize or an answer has run", () => {
+    assert.equal(finalizeIsDone("processing"), false);
+    assert.equal(finalizeIsDone("matched"), true);
+    assert.equal(finalizeIsDone("needs_question"), true);
+
+    const asks = (id: string) => ({ status: "needs_question" as const, question: { id } });
+    assert.equal(answerIsDone(asks("q1"), "q1", { skip: false }), false);
+    assert.equal(answerIsDone(asks("q2"), "q1", { skip: false }), true);
+    assert.equal(answerIsDone({ status: "matched" }, "q1", { skip: false }), true);
+    // Between closing the question and searching again the server may still add a bottle.
+    assert.equal(answerIsDone({ status: "processing" }, "q1", { skip: false }), false);
+    assert.equal(answerIsDone({ status: "processing" }, "q1", { skip: true }), true);
+    assert.equal(answerIsDone(asks("q1"), "q1", { skip: true }), false);
+  });
+
+  it("says what timed out and what to tap, and shows any other error as before", () => {
+    const copy = { what: "Couldn't find a match", next: "Tap Find match.", fallback: "Matching failed. Try again." };
+    assert.equal(
+      requestFailureMessage(new RequestTimeoutError("it took too long"), copy),
+      "Couldn't find a match: it took too long. Tap Find match.",
+    );
+    assert.equal(requestFailureMessage(new Error("Session is over"), copy), "Session is over");
+    assert.equal(requestFailureMessage(null, copy), "Matching failed. Try again.");
+    assert.match(actionFailureMessage("add", new RequestTimeoutError("it took too long")), /it took too long\. Try again\.$/);
+    assert.equal(actionFailureMessage("add", new SaveUnconfirmedError()), new SaveUnconfirmedError().message);
   });
 });
