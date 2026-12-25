@@ -6,6 +6,7 @@ import { useIsAuthenticated, useMsal } from "@azure/msal-react";
 import { buildApiTokenScopes, buildMsalConfig } from "@/lib/msal-config";
 import { hasUsableAccessToken, subscribeAccessToken } from "@/lib/auth-token";
 import { guardScreen } from "@/lib/auth-screen";
+import { AccountGate } from "@/components/account-gate";
 import { AuthLoading } from "@/components/auth-loading";
 import { SignInCard } from "@/components/sign-in-card";
 
@@ -50,7 +51,8 @@ function UnconfiguredNotice() {
  */
 function B2CGuard({ children }: { children: ReactNode }) {
   const isAuthenticated = useIsAuthenticated();
-  const { inProgress } = useMsal();
+  const { instance, accounts, inProgress } = useMsal();
+  const account = instance.getActiveAccount() ?? accounts[0];
 
   // An account can exist while the silent API token failed (for example the
   // renew iframe timed out). Without a token every API call 401s, so ask the
@@ -67,7 +69,13 @@ function B2CGuard({ children }: { children: ReactNode }) {
     hasApiToken: !needsApiToken || hasStoredToken,
   });
 
-  if (screen === "app") return <>{children}</>;
-  if (screen === "loading") return <AuthLoading />;
+  if (screen === "app" && account) {
+    return (
+      <AccountGate key={account.homeAccountId} accountId={account.homeAccountId} tokenName={account.name}>
+        {children}
+      </AccountGate>
+    );
+  }
+  if (screen === "loading" || screen === "app") return <AuthLoading />;
   return <SignInCard expired={screen === "sign-in-again"} />;
 }

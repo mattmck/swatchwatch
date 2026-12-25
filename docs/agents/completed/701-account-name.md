@@ -1,0 +1,1 @@
+- ✅ Every account has a name (#701, 2026-12-25) — `app_user.display_name`, `GET` / `PATCH /api/account`; the web app stores the sign-in's name or asks for one before it opens (`components/account-gate.tsx`, `lib/account-gate.ts`), and tells a suspended, refused or unreachable account what to do next. Editable on `/account`; the privacy page says it is stored.

@@ -1,11 +1,13 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { useMsal, useIsAuthenticated } from "@azure/msal-react";
 import {
   buildLoginRequestScopes,
   buildPolicyQueryParameters,
 } from "@/lib/msal-config";
 import { accountDisplayName } from "@/lib/account-menu";
+import { accountProfileStore } from "@/lib/account-profile-store";
 import { forgetDeviceAccount } from "@/lib/device-account";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
@@ -47,6 +49,8 @@ export function postSignInStartPage(): string {
 export function useAuth(): UseAuthReturn {
   const { instance, accounts } = useMsal();
   const isAuthenticated = useIsAuthenticated();
+  // The stored name wins over the sign-in's (#701).
+  const profile = useSyncExternalStore(accountProfileStore.subscribe, accountProfileStore.get, () => null);
 
   const account = instance.getActiveAccount() ?? accounts[0] ?? null;
   const roleClaimsRaw = (account?.idTokenClaims as { roles?: string[] | string } | undefined)?.roles;
@@ -60,7 +64,7 @@ export function useAuth(): UseAuthReturn {
 
   const user: AuthUser | null = account
     ? {
-        name: accountDisplayName(account.name, account.username),
+        name: profile?.displayName ?? accountDisplayName(account.name, account.username),
         email: account.username || undefined,
       }
     : null;
