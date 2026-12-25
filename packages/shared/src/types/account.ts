@@ -1,5 +1,5 @@
 /**
- * Self-serve account deletion (`DELETE /api/account`, #539).
+ * The signed-in user's own account (`/api/account`): profile (#701) and self-serve deletion (#539).
  */
 
 /** The value `DeleteAccountRequest.confirm` must carry, exactly. The web page asks the user to type it. */
@@ -39,4 +39,40 @@ export interface DeleteAccountResponse {
   /** `ACCOUNT_DELETE_IDENTITY_NOTE`. */
   message: string;
   mediaPending: number;
+}
+
+export const DISPLAY_NAME_MAX_LENGTH = 60;
+
+/** `GET` / `PATCH /api/account` 200 body. */
+export interface AccountProfile {
+  userId: number;
+  /** Only an address the sign-in proved; null when it proved none. Never typed by the user. */
+  email: string | null;
+  /** Null until a name is stored; the web app then asks for one. */
+  displayName: string | null;
+}
+
+/** Body of `PATCH /api/account`. */
+export interface AccountProfileUpdateRequest {
+  displayName: string;
+}
+
+const MAX_RAW_NAME_LENGTH = 1_000;
+
+// Control characters, and the bidirectional overrides that can reorder the text around a name.
+const UNSAFE_NAME_CHARACTERS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * A name fit to store and show, trimmed with runs of spaces collapsed, or null. Null for anything
+ * that is not a name: empty, over `DISPLAY_NAME_MAX_LENGTH`, no letter or digit, an email address,
+ * or "unknown" (what Entra stores when sign-up collected no name).
+ */
+export function normalizeDisplayName(value: unknown): string | null {
+  // Checked before normalizing: NFC on a very long run of combining marks blocks for seconds.
+  if (typeof value !== "string" || value.length > MAX_RAW_NAME_LENGTH) return null;
+  const name = value.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!name || Array.from(name).length > DISPLAY_NAME_MAX_LENGTH) return null;
+  if (UNSAFE_NAME_CHARACTERS.test(name) || !/[\p{L}\p{N}]/u.test(name)) return null;
+  if (name.toLowerCase() === "unknown" || /^\S+@\S+\.\S+$/.test(name)) return null;
+  return name;
 }
