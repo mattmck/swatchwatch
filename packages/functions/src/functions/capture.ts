@@ -522,7 +522,11 @@ async function runFrameAiExtraction(
   Object.assign(extracted, labelFields, extracted.gtin ? { gtin: extracted.gtin } : {});
 
   if (Object.keys(extracted).length === 0 && !stickerAudit) {
-    return null;
+    // A parse that answered but found nothing is recorded (which deployment read it, #625) without
+    // the OCR text and lines: the resolver reads the lines as name evidence.
+    return llmResult
+      ? { extracted, llmConfidence: llmResult.confidence, llmDeployment: llmResult.deployment }
+      : null;
   }
 
   // Not the sticker context's surface: a remote-URL frame has OCR but no sticker read.

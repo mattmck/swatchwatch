@@ -2,6 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
 const { classifyOutcome, summarize, labelDeploymentsFromStatus, modelCallsFromStatus, OUTCOMES } = require("../dist/eval/bottle/scoring");
+const { formatSummary } = require("../dist/eval/bottle/report");
 
 const CATALOG = { shadeId: 42 };
 const EXTERNAL = { shadeId: null };
@@ -219,7 +220,18 @@ describe("label deployments", () => {
   });
   it("counts the bottles each deployment read", () => {
     const summary = summarize([result({ labelDeployments: ["a"] }), result({ labelDeployments: ["a", "b"] }), result({})]);
-    assert.deepEqual(summary.byLabelDeployment, { a: 2, b: 1 });
+    assert.deepEqual({ ...summary.byLabelDeployment }, { a: 2, b: 1 });
+  });
+  it("counts and prints deployments named like inherited properties", () => {
+    const names = ["constructor", "toString", "__proto__"];
+    const results = [result({ labelDeployments: names }), result({ labelDeployments: names })];
+    const summary = summarize(results);
+    for (const name of names) assert.equal(summary.byLabelDeployment[name], 2, name);
+    assert.match(
+      formatSummary(summary, results, false),
+      /Labels read by:\s+__proto__ \(2 bottle\(s\)\), constructor \(2 bottle\(s\)\), toString \(2 bottle\(s\)\)/
+    );
+    assert.match(JSON.stringify(summary), /"constructor":2/);
   });
 });
 

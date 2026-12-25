@@ -126,7 +126,8 @@ export function summarize(results: SampleResult[]): EvalSummary {
   const scoredMs: number[] = [];
   const scoredFrames: number[] = [];
   const modelCalls: number[] = [];
-  const byLabelDeployment: Record<string, number> = {};
+  // No prototype: a deployment may be named like an inherited property ("constructor").
+  const byLabelDeployment: Record<string, number> = Object.create(null);
   const byFailureStage = emptyStageCounts();
   const byBrandFailureStage: Record<string, Record<FailureStage, number>> = {};
 
