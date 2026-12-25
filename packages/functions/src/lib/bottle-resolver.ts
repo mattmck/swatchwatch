@@ -82,10 +82,18 @@ export const BOTTLE_RESOLVER_THRESHOLDS = {
   /**
    * Name rules inside a brand pool: a complete printed name of at least this many letters/digits
    * (normalised, `normalizeMatchText`) is ranked by edit similarity against every name and
-   * non-code alias of the pool. Shorter names stay with the trigram score. Equal to exactly one
-   * shade's name (`exact`) it matches on its own; otherwise it is at most a weak signal.
+   * non-code alias of the pool. Equal to exactly one shade's name (`exact`) it matches on its own;
+   * otherwise it is at most a weak signal. Shorter names stay with the trigram score, except that
+   * one that spells the verified pick is `exact` too (`spellsListedName`, `shortNameMinLead`).
    */
   editMinChars: 5,
+  /**
+   * Lead a name shorter than `editMinChars` needs over the pool's next name to be `exact`: more
+   * than one letter's difference (at most 1/3 in 3 letters). 17% of the 3-4 letter names have a
+   * sibling one letter away (Zoya Lila/Mila, Sundays No. 44/No. 24; 0.8% of the longer ones,
+   * catalog of 2026-12-24), so there one misread letter is another shade's exact name.
+   */
+  shortNameMinLead: 0.4,
   /** Weak signal `edit_lead`: the closest name has at least this edit similarity (one wrong letter in 5+)... */
   editMinSimilarity: 0.8,
   /** ...and leads the best other shade by at least this. */
@@ -692,6 +700,17 @@ const FRONT_NAME_LIMITS = {
   collectionSimilarity: BOTTLE_RESOLVER_THRESHOLDS.editMinSimilarity,
 } as const;
 
+/**
+ * True when the printed name is the verified closed-set pick letter for letter (`E = mc²` for
+ * "E=mc^2", "HERA" for "Hera"): then a name shorter than `editMinChars` can be exact as well.
+ * Without this "E = mc²" scores the confidence the model gives itself (0.9 asks, 1.0 matches the
+ * same text), and the walk goes on to photos whose misread can undo the match (#621).
+ */
+function spellsListedName(evidence: CaptureEvidence): boolean {
+  const printed = normalizeMatchText(evidence.shadeName ?? "");
+  return printed.length > 0 && printed === normalizeMatchText(evidence.shadeNameListed ?? "");
+}
+
 export interface PoolNamePlan {
   lifts: Map<number, BottleNameLift>;
   /** Shades the front read names exactly and validly (R2), marked `frontNamed` (the front/bottom veto). */
@@ -713,7 +732,8 @@ export interface PoolNamePlan {
  * drop when another shade's own name evidence contradicts it, and the bands, the color check
  * and the vetoes still decide).
  *
- * - `exact` / `alias`: the complete printed (bottom/box) name, 5+ characters, equal after
+ * - `exact` / `alias`: the complete printed (bottom/box) name, 5+ characters (or shorter when it
+ *   spells the verified pick, `spellsListedName`, and leads by `shortNameMinLead`), equal after
  *   normalisation to a name or non-code alias owned by exactly one pool shade: `match`.
  * - Weak signals (each names one shade): `edit_lead` (the printed name's closest name by edit
  *   similarity and lead), `front_exact` (the front's read equal to one shade's name, not a
@@ -753,13 +773,15 @@ export function planPoolNameLifts(
   };
 
   // The printed (bottom/box) name, complete and 5+ characters: exact on its own, else a lead signal.
+  // A shorter one can only be exact, as the verified pick and with no other name a letter away.
   const printed = evidence.shadeName?.trim() || null;
   let exact: { shadeId: number; rule: "exact" | "alias"; similarity: number; lead: number } | null = null;
   let leadDecision: NameDecision | null = null;
   const printedRanked = printed ? rankNames([printed], entries) : [];
-  if (printed && !evidence.shadeNameIncomplete && normalizeMatchText(printed).length >= T.editMinChars) {
+  const longEnough = printed !== null && normalizeMatchText(printed).length >= T.editMinChars;
+  if (printed && !evidence.shadeNameIncomplete && (longEnough || spellsListedName(evidence))) {
     const decision = decideName(printedRanked, { minSimilarity: T.editMinSimilarity, minLead: T.editMinLead });
-    if (decision) {
+    if (decision && (longEnough || (decision.rule === "exact" && decision.lead >= T.shortNameMinLead))) {
       const top = printedRanked.find((row) => row.shadeId === decision.shadeId && row.name === decision.name);
       audit.printed = { ...decision, shadeIds: top?.shadeIds ?? [decision.shadeId] };
       if (decision.rule === "exact") {
