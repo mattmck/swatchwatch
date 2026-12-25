@@ -55,6 +55,7 @@ export default function MarketingLayout({
 
           <div className="flex items-center gap-2 sm:hidden">
             <MarketingThemeToggle />
+            <MarketingAuthButton />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
