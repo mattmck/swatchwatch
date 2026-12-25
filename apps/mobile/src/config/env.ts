@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { isLegacyB2CPolicy } from "@/auth/entra-authority";
 
 /**
  * Runtime configuration from `EXPO_PUBLIC_*` variables (`apps/mobile/.env.local`, see
@@ -64,13 +65,10 @@ export function resolveAuthMode(input: {
   return "unconfigured";
 }
 
-/** Legacy B2C user flows are named `B2C_1_…` and live in the authority path. */
-export function isLegacyB2CPolicy(policy: string | undefined): boolean {
-  return Boolean(policy && /^B2C_1/i.test(policy));
-}
+export { isLegacyB2CPolicy };
 
 /**
- * External ID needs the tenant GUID (the authority is keyed on it, like the web's MSAL
+ * External ID needs the tenant GUID (the authority path is keyed on it, like the web's MSAL
  * config); legacy B2C needs a `B2C_1_…` policy instead.
  */
 export function isEntraConfigured(entra: Partial<EntraSettings>): entra is EntraSettings {

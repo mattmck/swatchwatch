@@ -5,6 +5,7 @@ import {
   buildLoginRequestScopes,
   buildPolicyQueryParameters,
 } from "@/lib/msal-config";
+import { accountDisplayName } from "@/lib/account-menu";
 import { clearApiCache } from "@/lib/api-cache";
 import { clearAllShelves, safeShelfStorage } from "@/lib/rapid-add-shelf";
 import { clearStickyHints, safeLocalStorage } from "@/lib/sticky-hints-store";
@@ -59,7 +60,7 @@ export function useAuth(): UseAuthReturn {
 
   const user: AuthUser | null = account
     ? {
-        name: account.name || account.username || "User",
+        name: accountDisplayName(account.name, account.username),
         email: account.username || undefined,
       }
     : null;
