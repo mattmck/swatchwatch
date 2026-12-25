@@ -2463,14 +2463,15 @@ export async function listDataSourcesWithSettings(enabledOnly = true): Promise<D
 export async function updateDataSourceSettings(
   dataSourceId: number,
   settings: Partial<DataSourceSettings>
-): Promise<void> {
+): Promise<boolean> {
   // Get current metadata
   const result = await query<{ metadata: Record<string, unknown> | null }>(
     `SELECT metadata FROM data_source WHERE data_source_id = $1`,
     [dataSourceId]
   );
+  if (result.rows.length === 0) return false;
 
-  const currentMetadata = result.rows[0]?.metadata || {};
+  const currentMetadata = result.rows[0].metadata || {};
   const currentIngestion = currentMetadata.ingestion || {};
   
   const newIngestion = {
@@ -2484,6 +2485,7 @@ export async function updateDataSourceSettings(
      WHERE data_source_id = $1`,
     [dataSourceId, JSON.stringify({ ingestion: newIngestion })]
   );
+  return true;
 }
 
 export interface GlobalSettings {

@@ -1646,9 +1646,31 @@ async function handleGetSourcesWithSettings(_request: HttpRequest, context: Invo
   }
 }
 
+/**
+ * The switches in a settings PATCH body, or null unless it is an object holding at least one of
+ * `keys`, only those keys, and only true/false values.
+ */
+function parseSwitches<K extends string>(body: unknown, keys: readonly K[]): Partial<Record<K, boolean>> | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const entries = Object.entries(body);
+  const valid =
+    entries.length > 0 &&
+    entries.every(([key, value]) => (keys as readonly string[]).includes(key) && typeof value === "boolean");
+  return valid ? (body as Partial<Record<K, boolean>>) : null;
+}
+
+const SOURCE_SETTING_KEYS = ["downloadImages", "detectHex", "overwriteExisting"] as const;
+const GLOBAL_SETTING_KEYS = ["downloadImages", "detectHex"] as const;
+
+const switchesError = (keys: readonly string[]) => ({
+  status: 400,
+  jsonBody: { error: `Request body must set ${keys.join(", ")} to true or false` },
+});
+
 async function handleUpdateSourceSettings(
   request: HttpRequest,
-  context: InvocationContext
+  context: InvocationContext,
+  adminUserId: number
 ): Promise<HttpResponseInit> {
   const id = request.params.id;
   if (!id) {
@@ -1660,17 +1682,22 @@ async function handleUpdateSourceSettings(
     return { status: 400, jsonBody: { error: "source id must be a positive integer" } };
   }
 
-  let body: Partial<{ downloadImages: boolean; detectHex: boolean; overwriteExisting: boolean }>;
+  let raw: unknown;
   try {
-    body = (await request.json()) as typeof body;
+    raw = await request.json();
   } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
+  const body = parseSwitches(raw, SOURCE_SETTING_KEYS);
+  if (!body) return switchesError(SOURCE_SETTING_KEYS);
 
   context.log(`PATCH /api/ingestion/sources/${parsedId}/settings`, body);
 
   try {
-    await updateDataSourceSettings(parsedId, body);
+    if (!(await updateDataSourceSettings(parsedId, body))) {
+      return { status: 404, jsonBody: { error: "Data source not found" } };
+    }
+    trackEvent("ingestion.source_settings_updated", { adminUserId, dataSourceId: parsedId, ...body });
     return {
       status: 200,
       jsonBody: { success: true },
@@ -1702,18 +1729,25 @@ async function handleGetGlobalSettings(_request: HttpRequest, context: Invocatio
   }
 }
 
-async function handleUpdateGlobalSettings(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
-  let body: Partial<{ downloadImages: boolean; detectHex: boolean }>;
+async function handleUpdateGlobalSettings(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  let raw: unknown;
   try {
-    body = (await request.json()) as typeof body;
+    raw = await request.json();
   } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
+  const body = parseSwitches(raw, GLOBAL_SETTING_KEYS);
+  if (!body) return switchesError(GLOBAL_SETTING_KEYS);
 
   context.log(`PATCH /api/ingestion/settings`, body);
 
   try {
     await updateGlobalSettings(body);
+    trackEvent("ingestion.settings_updated", { adminUserId, ...body });
     const settings = await getGlobalSettings();
     return {
       status: 200,
@@ -1731,11 +1765,11 @@ async function handleUpdateGlobalSettings(request: HttpRequest, context: Invocat
 async function sourceSettingsHandler(
   request: HttpRequest,
   context: InvocationContext,
-  _userId: number
+  userId: number
 ): Promise<HttpResponseInit> {
   const method = request.method?.toUpperCase();
   if (method === "PATCH") {
-    return handleUpdateSourceSettings(request, context);
+    return handleUpdateSourceSettings(request, context, userId);
   }
   return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
@@ -1743,14 +1777,14 @@ async function sourceSettingsHandler(
 async function globalSettingsHandler(
   request: HttpRequest,
   context: InvocationContext,
-  _userId: number
+  userId: number
 ): Promise<HttpResponseInit> {
   const method = request.method?.toUpperCase();
   if (method === "GET") {
     return handleGetGlobalSettings(request, context);
   }
   if (method === "PATCH") {
-    return handleUpdateGlobalSettings(request, context);
+    return handleUpdateGlobalSettings(request, context, userId);
   }
   return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
