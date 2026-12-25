@@ -17,6 +17,29 @@ Covers barcode resolution (#21, #325) and the guided bottle recognition flow (Bo
 - **Bottle eval runs** leave sessions with `metadata.source = 'bottle-eval'` that end `abandoned`; exclude them when measuring real scans.
 - **Mobile**: a later add from the shelf list does not send `captureId` (its entries do not store one).
 
+## Failure stages
+
+**Where a scan stopped (#537, `lib/capture-failure.ts`):** a scan that ends without a clean match sends one `capture.stage_failed` event. It reads the verdict the resolver stored with the session (`metadata.resolver`, `describeScan`) and resolves nothing again.
+- **Once per scan:** the event goes with the write that gives the session its *first* `outcome` (NULL to a value). `RECORD_CAPTURE_OUTCOME_SQL` locks the row and returns the outcome it replaced, and the stale-session sweep only closes rows that are still NULL, so photos, retries, a second dismissal or a later add send nothing. It is sent after the transaction commits (`reportScanEnded`): a rolled-back save sends nothing, and a crash in between loses the event. A new route that ends a scan must pass `ended` on in the same way.
+- **The photos' verdict counts, not what the user made of it.** `POST /api/polishes` with a `captureId` and a typed answer replace `metadata.resolver`; the verdict before them is kept as `resolver.previous`, and both the event and the query read that one first. `metadata.resolver` from a client is dropped at `start`.
+- **`verdict`:** `ask` (pick list), `not_in_catalog` (create card), `unmatched` (nothing to offer), `unfinished` (the user left while a photo was still asked for; the optional box and the `tie_break` second look at the glass do not count, because the clients compare without them), `unknown` (photos but no usable stored verdict, e.g. the bottle flow was off). `matched` sends no event. A match is `unfinished` too when a required photo was still asked for, unless it was finalized or saved (the clients can compare early, and the stored prompt stays).
+- **`stage`** (the earliest one that stopped the scan):
+
+| Stage | Decided by |
+|---|---|
+| `barcode_not_found` | only a barcode was scanned and `resolveByBarcode` found nothing |
+| `brand_not_read` / `brand_not_resolved` | `planBrand`: no brand text / text that did not become a catalog brand (a brand we lack, a misread, or a read under `brandRead`; the eval calls this `brand_not_in_catalog`) |
+| `photos_unfinished` | brand known, `metadata.bottle.lastNextFrame` still asked for a photo |
+| `name_not_read` | brand known, no name: a create card, or a list ordered by color only |
+| `name_not_found` | brand known, name read, nothing above `createCard` in the pool |
+| `name_weak` | the best name is under `question`, or was read only in part |
+| `color_no_hex` / `color_not_confirmed` | name in the question band; no color to confirm it / the color is too far away |
+| `name_ambiguous` | the name was good enough, but a tie or a veto in `decideBottleResolution` asked (front name, vendor code, OCR lines, another signal) |
+| `unknown` | no brand-first verdict stored |
+
+- **Other properties:** `captureId`, `brand` (the catalog name, else the label reader's text, at most 80 characters; a typed brand the catalog lacks is left out), `brandSource`, `outcome` (the first ending), `frames`, `endedAt` (an abandoned scan is sent up to a day after it ended, so group by this). No user id, shade name, barcode or photo URL. Bottle-eval runs send nothing.
+- **Queries:** `docs/queries/capture-failures.sql` (Postgres; match / ask / not in catalog / unmatched per day, and "not in catalog" and "brand not resolved" by brand; it needs no telemetry) and `docs/queries/capture-stage-failed.kql` (Application Insights; stage by brand). The SQL repeats the verdict rule of `describeScan`: change both together.
+
 ## Frame cap
 
 **Frame cap (#568, `lib/capture-rate-limit.ts`):** every photo sent to `POST /api/capture/{captureId}/frame` can cost a paid Azure OpenAI vision call, so one user may send at most `CAPTURE_FRAMES_PER_HOUR` frames (default 300, `0` = off) in any rolling hour. The next one gets `429 { error, code: "capture_rate_limited", limit, retryAfterSeconds }` with a `Retry-After` header (exposed to browsers), before any image work or model call; `error` is a whole sentence with the wait ("Try again in about 12 minutes") that web Rapid Add and the Expo app show as it is, without "Tap Retry" (and the Expo app does not auto-retry it). The default allows roughly 75 to 100 bottles an hour: a bottle is 3 photos, and 4 frames when a barcode read also sends its `barcode` frame (the web's live barcode read sends two frames, the decoded barcode and the still it keeps as the bottom photo). The window rolls, so a collector who does reach it waits for the oldest photos to age out, not for a full hour.

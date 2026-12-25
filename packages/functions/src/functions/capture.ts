@@ -38,6 +38,7 @@ import {
   userMediaContainer,
   validateImageUpload,
 } from "../lib/blob-storage";
+import { keepPhotoVerdict, reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
 import { captureOutcomeForStatus, isValidUuid, recordCaptureOutcome } from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
@@ -796,7 +797,8 @@ function buildStartCaptureMetadata(
         ...ingest,
         status: typeof ingest.status === "string" ? ingest.status : "awaiting_frames",
         createdAt: typeof ingest.createdAt === "string" ? ingest.createdAt : nowIso,
-        framesReceived: toNumber(ingest.framesReceived) ?? 0,
+        // Counted by the server only: the failure report takes it for photos received (#537).
+        framesReceived: 0,
         frameTypeCounts: toRecord(ingest.frameTypeCounts),
       },
     },
@@ -1622,6 +1624,8 @@ async function startCapture(
     // `metadata.bottle` is server-owned; a client-sent one is never kept (flag on or off, so it
     // is not waiting to be read when the flag is turned on).
     delete metadata.bottle;
+    // So is the resolver verdict, which the failure report reads (#537).
+    delete metadata.resolver;
     const rawBrand = typeof metadata.brand === "string" ? metadata.brand.trim() : "";
     if (bottleCapture && rawBrand) {
       let resolved = null;
@@ -2101,6 +2105,7 @@ async function finalizeCapture(
     trackCaptureResolved(session.captureId, outcome);
 
     if (outcome.status === "matched") {
+      let ended: EndedCaptureSession | null = null;
       await transaction(async (client) => {
         const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
@@ -2146,8 +2151,14 @@ async function finalizeCapture(
             inventoryItemId,
           ]
         );
-        await recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: captureOutcomeForStatus(savedStatus) });
+        const recorded = await recordCaptureOutcome(client, {
+          userId,
+          captureId: session.captureId,
+          outcome: captureOutcomeForStatus(savedStatus),
+        });
+        ended = recorded?.ended ?? null;
       });
+      reportScanEnded(ended);
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
       await releaseSessionFrames(context, session, userId);
@@ -2501,6 +2512,7 @@ async function dismissCapture(
     if (!session || !recorded) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    reportScanEnded(recorded.ended);
     const response: CaptureDismissResponse = {
       captureId: session.captureId,
       outcome: recorded.outcome ?? "dismissed",
@@ -2671,6 +2683,7 @@ async function answerCaptureQuestion(
         ? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id))
         : null;
 
+    let ended: EndedCaptureSession | null = null;
     await transaction(async (client) => {
       await client.query(
         `INSERT INTO capture_answer (capture_question_id, user_id, answer_json)
@@ -2719,7 +2732,12 @@ async function answerCaptureQuestion(
            WHERE capture_session_id = $1`,
           [session.id, selectedShadeId, openQuestion.key, answerJson, inventoryItemId]
         );
-        await recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: captureOutcomeForStatus(savedStatus) });
+        const recorded = await recordCaptureOutcome(client, {
+          userId,
+          captureId: session.captureId,
+          outcome: captureOutcomeForStatus(savedStatus),
+        });
+        ended = recorded?.ended ?? null;
 
         await client.query(
           `UPDATE capture_question
@@ -2745,6 +2763,7 @@ async function answerCaptureQuestion(
         [session.id, openQuestion.key, answerJson]
       );
     });
+    reportScanEnded(ended);
     if ((updatedStatus as CaptureStatus) === "matched") {
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
@@ -2760,7 +2779,7 @@ async function answerCaptureQuestion(
         const outcome = await resolveCaptureSession(refreshedSession, userId);
         const metadataPatch = withFinalizeAuditPatch(
           refreshedSession.metadata,
-          outcome.metadataPatch,
+          keepPhotoVerdict(refreshedSession.metadata, outcome.metadataPatch),
           outcome.status,
           reResolveRunId,
           reResolveStartedAt
@@ -2776,6 +2795,7 @@ async function answerCaptureQuestion(
 
         if (outcome.status === "matched") {
           updatedStatus = "matched";
+          let endedByAnswer: EndedCaptureSession | null = null;
           await transaction(async (client) => {
             const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
               client,
@@ -2807,8 +2827,14 @@ async function answerCaptureQuestion(
                WHERE capture_session_id = $1`,
               [refreshedSession.id, outcome.confidence, outcome.entityType, outcome.entityId, metadataPatch, inventoryItemId]
             );
-            await recordCaptureOutcome(client, { userId, captureId: refreshedSession.captureId, outcome: captureOutcomeForStatus(savedStatus) });
+            const recorded = await recordCaptureOutcome(client, {
+              userId,
+              captureId: refreshedSession.captureId,
+              outcome: captureOutcomeForStatus(savedStatus),
+            });
+            endedByAnswer = recorded?.ended ?? null;
           });
+          reportScanEnded(endedByAnswer);
           // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
           await invalidatePolishCachesForUser(userId);
           await releaseSessionFrames(context, refreshedSession, userId);

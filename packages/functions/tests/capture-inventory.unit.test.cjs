@@ -350,7 +350,7 @@ function rowsOf(userId) {
 
 /** The outcomes finalize recorded on the session (#606). */
 function recordedOutcomes() {
-  return sqlCalls.filter((c) => /^UPDATE capture_session\nSET outcome/.test(c.sql)).map((c) => c.params[2]);
+  return sqlCalls.filter((c) => /^UPDATE capture_session cs\nSET outcome/m.test(c.sql)).map((c) => c.params[2]);
 }
 
 function statusesOf(userId) {

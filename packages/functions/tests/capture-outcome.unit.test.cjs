@@ -18,8 +18,8 @@ const CAPTURE_ID = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
 const RANK = ["abandoned", "dismissed", "wishlisted", "added"];
 
 let db;
-function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null } = {}) {
-  db = { session: { owner, status, outcome }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
+function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null, metadata = {} } = {}) {
+  db = { session: { owner, status, outcome, metadata }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
 }
 reset();
 
@@ -27,17 +27,20 @@ async function run(sql, params = []) {
   const text = String(sql);
   db.calls.push({ text, params });
   if (/FROM\s+app_user/i.test(text)) return { rows: [{ user_id: CALLER, external_id: "e", email: null, role: db.role }] };
-  if (/^UPDATE capture_session\nSET outcome/.test(text)) {
+  if (/^UPDATE capture_session cs\nSET outcome/m.test(text)) {
     const [captureId, userId, outcome, order] = params;
     assert.deepEqual(order, RANK);
-    assert.match(text, /capture_uuid = \$1::uuid\s+AND user_id = \$2/);
+    assert.match(text, /capture_uuid = \$1::uuid\s+AND user_id = \$2\s+FOR NO KEY UPDATE/);
     if (captureId !== CAPTURE_ID || userId !== db.session.owner) return { rows: [] };
-    if (RANK.indexOf(outcome) > RANK.indexOf(db.session.outcome)) db.session.outcome = outcome;
-    return { rows: [{ outcome: db.session.outcome }] };
+    const previousOutcome = db.session.outcome;
+    if (RANK.indexOf(outcome) > RANK.indexOf(previousOutcome)) db.session.outcome = outcome;
+    return {
+      rows: [{ outcome: db.session.outcome, previousOutcome, endedAt: new Date("2026-12-24T10:00:00Z"), metadata: db.session.metadata }],
+    };
   }
   if (/FROM\s+capture_session/i.test(text)) {
     const mine = params[0] === CAPTURE_ID && params[1] === db.session.owner;
-    return { rows: mine ? [{ id: 77, captureId: CAPTURE_ID, status: db.session.status, metadata: {} }] : [] };
+    return { rows: mine ? [{ id: 77, captureId: CAPTURE_ID, status: db.session.status, metadata: db.session.metadata }] : [] };
   }
   if (/FROM capture_question/i.test(text)) return { rows: db.question ? [db.question] : [] };
   if (/INSERT INTO user_inventory_item/i.test(text)) {
@@ -87,9 +90,19 @@ require("../dist/functions/polishes");
 require("../dist/functions/capture-sessions-admin");
 const { captureOutcomeForStatus } = require("../dist/lib/capture-session");
 const close = require("../dist/lib/capture-session-close");
+const telemetry = require("../dist/lib/telemetry");
+
+/** Every `capture.stage_failed` sent, with whether a transaction had committed by then. */
+const failures = [];
+const realTrackEvent = telemetry.trackEvent;
+telemetry.trackEvent = (name, properties) => {
+  if (name === "capture.stage_failed") failures.push({ ...properties, committed: db.committed });
+  return realTrackEvent(name, properties);
+};
 
 afterEach(() => {
   reset();
+  failures.length = 0;
   delete process.env.AUTH_DEV_BYPASS;
 });
 
@@ -107,6 +120,22 @@ async function call(route, { method = "POST", params = {}, body, auth = true } =
     { log: () => {}, warn: () => {}, error: () => {}, extraOutputs: { set: () => {}, get: () => undefined } }
   );
 }
+/** Session metadata as the bottle flow stores it. */
+const stored = (resolver) => ({
+  resolver: {
+    version: "bottle-v2",
+    brand: { brandId: "7", name: "Holo Taco", source: "read" },
+    ...resolver,
+    audit: { frameCount: 2, evidence: { shadeName: "Read Name", surfaces: { front: 1, bottom: 1 } } },
+  },
+});
+const ASKED = stored({
+  step: "needs_user_candidate_selection",
+  method: "name",
+  top5: [{ shadeId: 1, nameScore: 0.8, colorDistance: 0.3 }],
+});
+const MATCHED = stored({ step: "matched_by_name", method: "name" });
+
 const put = (body) => call("polishes-mutate", { method: "PUT", params: { id: "9" }, body });
 const dismiss = (captureId = CAPTURE_ID) => call("capture-dismiss", { params: { captureId } });
 
@@ -266,13 +295,68 @@ describe("POST /api/capture/{captureId}/dismiss", () => {
   });
 });
 
+describe("capture.stage_failed (#537)", () => {
+  it("is sent once per scan, whatever is retried or recorded later", async () => {
+    reset({ metadata: ASKED });
+    await dismiss();
+    await dismiss();
+    await put({ status: "wishlist", captureId: CAPTURE_ID });
+    await put({ status: "owned", captureId: CAPTURE_ID });
+    assert.equal(db.session.outcome, "added");
+    assert.equal(failures.length, 1);
+    assert.deepEqual(failures[0], {
+      captureId: CAPTURE_ID,
+      stage: "color_not_confirmed",
+      verdict: "ask",
+      brand: "Holo Taco",
+      brandSource: "read",
+      outcome: "dismissed",
+      frames: 2,
+      endedAt: "2026-12-24T10:00:00.000Z",
+      committed: 0,
+    });
+  });
+
+  it("is sent by every route that ends a scan, after its transaction committed", async () => {
+    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+    const endings = {
+      put: () => put({ status: "owned", captureId: CAPTURE_ID }),
+      create: () => call("polishes-create", { body: { shadeId: "9", captureId: CAPTURE_ID, status: "owned" } }),
+      answer: () => call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer: "9:B — N" } }),
+    };
+    for (const [name, end] of Object.entries(endings)) {
+      reset({ metadata: ASKED, question });
+      failures.length = 0;
+      const res = await end();
+      assert.ok(res.status < 300, `${name}: ${JSON.stringify(res.jsonBody)}`);
+      assert.deepEqual(failures.map((f) => [f.outcome, f.committed]), [["added", 1]], name);
+    }
+  });
+
+  it("is not sent for a clean match, a refused session or an edit that ends no scan", async () => {
+    reset({ metadata: MATCHED });
+    await dismiss();
+    reset({ metadata: ASKED, owner: OTHER });
+    await put({ status: "owned", captureId: CAPTURE_ID });
+    reset({ metadata: ASKED, rowStatus: "owned" });
+    await put({ notes: "x", captureId: CAPTURE_ID });
+    assert.deepEqual(failures, []);
+  });
+
+  it("never fails the save it follows", async () => {
+    reset({ metadata: { pipeline: "junk", resolver: { version: "bottle-v2", step: "create_card", top5: 7, audit: { frameCount: 1 } } } });
+    assert.equal((await dismiss()).status, 200);
+  });
+});
+
 describe("closing stale capture sessions", () => {
   const rows = [
     { id: "3", status: "processing", outcome: "abandoned" },
     { id: "4", status: "matched", outcome: "added" },
     { id: "9", status: "processing", outcome: "abandoned" },
   ];
-  function fake(all, closedPerCall) {
+  /** `updated`: the rows the UPDATE closes (default: `closedPerCall` or all of the batch, without data). */
+  function fake(all, closedPerCall, updated) {
     const calls = [];
     return {
       calls,
@@ -281,7 +365,8 @@ describe("closing stale capture sessions", () => {
         if (sql === close.SELECT_STALE_CAPTURE_SESSIONS_SQL) {
           return { rows: all.filter((r) => Number(r.id) > params[1]).slice(0, params[2]), rowCount: 0 };
         }
-        return { rows: [], rowCount: closedPerCall ?? params[1].length };
+        const closed = closedPerCall ?? params[1].length;
+        return { rows: updated ?? [], rowCount: updated?.length ?? closed };
       },
     };
   }
@@ -327,6 +412,30 @@ describe("closing stale capture sessions", () => {
     assert.match(sql, /WHERE ui\.user_id = cs\.user_id\s+AND \(/);
   });
 
+  it("reports each scan it closes, and none in a dry run", async () => {
+    const stale = [
+      { id: "3", captureId: "a", status: "processing", outcome: "abandoned", endedAt: "2026-12-20T08:00:00Z", metadata: ASKED },
+      { id: "4", captureId: "b", status: "matched", outcome: "added", endedAt: "2026-12-20T08:00:00Z", metadata: MATCHED },
+    ];
+    const options = { afterCaptureSessionId: 0, limit: 500 };
+    await close.closeStaleCaptureSessionsBatch(fake(stale, undefined, stale), { ...options, dryRun: true });
+    assert.deepEqual(failures, []);
+    await close.closeStaleCaptureSessionsBatch(fake(stale, undefined, stale), { ...options, dryRun: false });
+    assert.deepEqual(failures.map((f) => [f.captureId, f.outcome, f.endedAt]), [["a", "abandoned", "2026-12-20T08:00:00.000Z"]]);
+    assert.match(close.CLOSE_STALE_CAPTURE_SESSIONS_SQL, /RETURNING cs\.capture_uuid/);
+  });
+
+  it("reports only the scans the write closed, not every stale one it found", async () => {
+    const stale = ["a", "b"].map((captureId, i) => ({
+      id: String(i + 1), captureId, status: "processing", outcome: "abandoned", endedAt: "2026-12-20T08:00:00Z", metadata: ASKED,
+    }));
+    // "a" ended or was used again between the scan and the write.
+    const deps = fake(stale, undefined, [stale[1]]);
+    const report = await close.closeStaleCaptureSessionsBatch(deps, { afterCaptureSessionId: 0, limit: 500, dryRun: false });
+    assert.deepEqual([report.scanned, report.closed], [2, 1]);
+    assert.deepEqual(failures.map((f) => f.captureId), ["b"]);
+  });
+
   it("the timer pages until nothing is stale", async () => {
     const many = Array.from({ length: 501 }, (_, i) => ({ id: String(i + 1), status: "processing", outcome: "abandoned" }));
     assert.equal(await close.closeStaleCaptureSessions(fake(many)), 501);
@@ -341,5 +450,18 @@ describe("closing stale capture sessions", () => {
     assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
     assert.equal(res.jsonBody.dryRun, true);
     assert.deepEqual(routes["capture-admin-sessions-backfill"].methods, ["POST", "OPTIONS"]);
+  });
+});
+
+describe("POST /api/capture/start", () => {
+  it("never keeps a client-sent resolver verdict or photo count (#537)", async () => {
+    const metadata = { resolver: { step: "create_card" }, pipeline: { ingest: { framesReceived: 5 } }, source: "x" };
+    await call("capture-start", { body: { metadata } });
+    const insert = db.calls.find((c) => /INSERT INTO capture_session/.test(c.text));
+    assert.ok(insert, "the session is inserted");
+    const kept = insert.params[2];
+    assert.equal(kept.resolver, undefined);
+    assert.equal(kept.pipeline.ingest.framesReceived, 0);
+    assert.equal(kept.source, "x");
   });
 });

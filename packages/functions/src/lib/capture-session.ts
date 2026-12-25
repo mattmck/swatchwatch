@@ -1,6 +1,7 @@
 import type { PoolClient, QueryResultRow } from "pg";
 import { CAPTURE_SESSION_OUTCOMES, type CaptureSessionOutcome, type PolishStatus } from "swatchwatch-shared";
 import { normalizeGtin, type NormalizedGtin } from "./barcodes";
+import type { EndedCaptureSession } from "./capture-failure";
 
 /**
  * Capture-session state shared by the capture endpoints and the polish endpoints: how a session
@@ -48,14 +49,20 @@ WHERE capture_session_id = $1
 ORDER BY created_at DESC, capture_frame_id DESC
 LIMIT 1`;
 
-/** $1 session id, $2 shade id, $3 user id. */
+/**
+ * $1 session id, $2 shade id, $3 user id. The verdict the photos got stays under
+ * `resolver.previous`: every save from a verdict card comes through here, matched or not.
+ */
 export const MARK_SESSION_CREATED_SHADE_SQL = `UPDATE capture_session
 SET status = 'matched',
     top_confidence = 1,
     accepted_entity_type = 'shade',
     accepted_entity_id = $2,
     metadata = COALESCE(metadata, '{}'::jsonb)
-      || jsonb_build_object('resolver', jsonb_build_object('step', 'created_from_capture', 'createdShadeId', $2::bigint)),
+      || jsonb_build_object('resolver', jsonb_build_object('step', 'created_from_capture', 'createdShadeId', $2::bigint)
+        || CASE WHEN metadata ? 'resolver'
+             THEN jsonb_build_object('previous', COALESCE(metadata->'resolver'->'previous', metadata->'resolver'))
+             ELSE '{}'::jsonb END),
     updated_at = now()
 WHERE capture_session_id = $1
   AND user_id = $3`;
@@ -78,19 +85,29 @@ export function captureOutcomeForStatus(status: PolishStatus | null | undefined)
   return null;
 }
 
-const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], outcome), 0) < array_position($4::text[], $3::text)`;
+const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], cs.outcome), 0) < array_position($4::text[], $3::text)`;
 
 /**
  * $1 capture_uuid, $2 user_id, $3 outcome (NULL changes nothing), $4 outcomes weakest first. One
- * statement, so an add and a "scan next" that arrive together end `added` in either order.
+ * statement, so an add and a "scan next" that arrive together end `added` in either order. `before`
+ * locks the row first, so of two such requests exactly one sees `previousOutcome` NULL. The lock is
+ * the one the UPDATE takes anyway: a plain FOR UPDATE conflicts with the foreign-key lock of a frame
+ * being saved, and finalize, which already holds the row, could deadlock with it.
  */
-export const RECORD_CAPTURE_OUTCOME_SQL = `UPDATE capture_session
-SET outcome = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN $3::text ELSE outcome END,
-    ended_at = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN now() ELSE ended_at END,
+export const RECORD_CAPTURE_OUTCOME_SQL = `WITH before AS (
+  SELECT capture_session_id, outcome
+  FROM capture_session
+  WHERE capture_uuid = $1::uuid
+    AND user_id = $2
+  FOR NO KEY UPDATE
+)
+UPDATE capture_session cs
+SET outcome = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN $3::text ELSE cs.outcome END,
+    ended_at = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN now() ELSE cs.ended_at END,
     updated_at = now()
-WHERE capture_uuid = $1::uuid
-  AND user_id = $2
-RETURNING outcome`;
+FROM before
+WHERE cs.capture_session_id = before.capture_session_id
+RETURNING cs.outcome, before.outcome AS "previousOutcome", cs.ended_at AS "endedAt", cs.metadata`;
 
 interface OutcomeClient {
   query<R extends QueryResultRow>(sql: string, params: unknown[]): Promise<{ rows: R[] }>;
@@ -100,19 +117,31 @@ interface OutcomeClient {
  * Record how the caller's session ended. A stronger outcome already stored is kept
  * (`CAPTURE_SESSION_OUTCOMES`), and a null `outcome` only checks the session is the caller's.
  * Returns the stored outcome, or null when the caller has no such session (unknown, or another
- * user's).
+ * user's). `ended` is set only by the write that gave the session its first outcome: pass it to
+ * `reportScanEnded` once the transaction has committed.
  */
 export async function recordCaptureOutcome(
   client: OutcomeClient,
   input: { userId: number; captureId: string; outcome: CaptureSessionOutcome | null }
-): Promise<{ outcome: CaptureSessionOutcome | null } | null> {
-  const result = await client.query<{ outcome: CaptureSessionOutcome | null }>(RECORD_CAPTURE_OUTCOME_SQL, [
+): Promise<{ outcome: CaptureSessionOutcome | null; ended: EndedCaptureSession | null } | null> {
+  const result = await client.query<{
+    outcome: CaptureSessionOutcome | null;
+    previousOutcome: CaptureSessionOutcome | null;
+    endedAt: Date;
+    metadata: Record<string, unknown> | null;
+  }>(RECORD_CAPTURE_OUTCOME_SQL, [
     input.captureId,
     input.userId,
     input.outcome,
     [...CAPTURE_SESSION_OUTCOMES],
   ]);
-  return result.rows[0] ?? null;
+  const row = result.rows[0];
+  if (!row) return null;
+  const { outcome, previousOutcome, endedAt, metadata } = row;
+  return {
+    outcome,
+    ended: outcome && !previousOutcome ? { captureId: input.captureId, outcome, endedAt, metadata } : null,
+  };
 }
 
 interface LockedSessionRow {

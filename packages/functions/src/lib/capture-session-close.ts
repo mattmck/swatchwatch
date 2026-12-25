@@ -1,4 +1,5 @@
 import type { CaptureSessionOutcome } from "swatchwatch-shared";
+import { reportScanEnded, type EndedCaptureSession } from "./capture-failure";
 
 /**
  * Closes capture sessions nobody finished (#606). A session with no outcome and no activity for
@@ -16,7 +17,8 @@ import type { CaptureSessionOutcome } from "swatchwatch-shared";
  *
  * Runs hourly from the `capture-frame-sweep` timer and on demand from
  * `POST /api/capture-admin/sessions/backfill`. Keyset-paginated over `capture_session_id`;
- * idempotent. `ended_at` is the last activity, not the time of the run.
+ * idempotent. `ended_at` is the last activity, not the time of the run. Each session it closes is
+ * reported once (`reportScanEnded`, #537).
  */
 
 export const STALE_CAPTURE_SESSION_HOURS = 24;
@@ -62,7 +64,8 @@ SET outcome = planned.outcome,
     ended_at = cs.updated_at
 FROM unnest($2::bigint[], $3::text[]) AS planned(id, outcome)
 WHERE cs.capture_session_id = planned.id
-  AND ${STALE_SESSION_SQL}`;
+  AND ${STALE_SESSION_SQL}
+RETURNING cs.capture_uuid::text AS "captureId", cs.outcome, cs.ended_at AS "endedAt", cs.metadata`;
 
 export interface CloseCaptureSessionsOptions {
   afterCaptureSessionId: number;
@@ -125,12 +128,13 @@ export async function closeStaleCaptureSessionsBatch(
     report.byStatus[row.status] = (report.byStatus[row.status] ?? 0) + 1;
   }
   if (!options.dryRun && rows.length > 0) {
-    const updated = await deps.query(CLOSE_STALE_CAPTURE_SESSIONS_SQL, [
+    const updated = await deps.query<EndedCaptureSession>(CLOSE_STALE_CAPTURE_SESSIONS_SQL, [
       STALE_CAPTURE_SESSION_HOURS,
       rows.map((row) => row.id),
       rows.map((row) => row.outcome),
     ]);
     report.closed = updated.rowCount ?? 0;
+    for (const ended of updated.rows) reportScanEnded(ended);
   }
   return report;
 }
