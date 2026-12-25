@@ -33,6 +33,8 @@ import { buildMeasuredHexDistanceSql } from "./near-hex";
 import { findOcrSpelledShades, readExtendsName } from "./ocr-name";
 import type { OcrSpelledShades } from "./ocr-name";
 import { defaultFinishWords, isLabelTextOnly, suggestShadeName } from "./suggested-shade-name";
+import { BRAND_SPELLINGS_SQL, findOcrSpelledBrands, lowConfidenceBrandText } from "./weak-brand";
+import type { BrandSpellingRow, WeakBrand } from "./weak-brand";
 
 /**
  * Brand-first bottle resolver (Bottle Flow slice A, spec 5.3). The brand narrows the pool, the
@@ -144,6 +146,10 @@ export const BOTTLE_RESOLVER_THRESHOLDS = {
   brandTextNameMinChars: 4,
   /** Shortest sticker read (normalised characters) that can contradict a name the OCR lines spell. */
   ocrReadMinChars: 4,
+  /** Shortest brand name or alias (normalised characters) looked for in the OCR lines as a weak brand (#636). */
+  weakBrandOcrMinChars: 4,
+  /** Weak brands tried at once; more than this many point nowhere. */
+  weakBrandMax: 5,
 } as const;
 
 /**
@@ -985,7 +991,7 @@ export function planBrandlessLift(
 }
 
 /** Shade name of a global candidate (`Brand — Name` display when the loader gave none). */
-function globalShadeName(candidate: BottleGlobalCandidate): string {
+function globalShadeName(candidate: Pick<BottleGlobalCandidate, "display" | "shadeName">): string {
   if (candidate.shadeName) return candidate.shadeName;
   const parts = candidate.display.split(" — ");
   return parts.length > 1 ? parts.slice(1).join(" — ") : candidate.display;
@@ -1105,6 +1111,8 @@ interface BrandPlan {
   brand: CaptureBrandRef | null;
   poolIds: number[];
   brandConflict?: CaptureBrandConflict;
+  /** Names of the pooled brands when only weak evidence names them (`matchByWeakBrand`); `brand` is null then. */
+  weakBrandNames?: string[];
 }
 
 /**
@@ -1216,9 +1224,82 @@ function scoreComponents(candidate: ScoredBottleCandidate) {
 }
 
 /**
+ * The catalog brands weak evidence points at (`WeakBrand`): the newest brand read when only its
+ * confidence was too low, and the brands the bottom and box text spells. None without a name to
+ * look for, and none when they are more than `weakBrandMax`.
+ */
+async function findWeakBrands(evidence: CaptureEvidence, deps: ResolveBottleDeps): Promise<WeakBrand[]> {
+  const T = BOTTLE_RESOLVER_THRESHOLDS;
+  if (!evidence.shadeName && !evidence.ocrReads) return [];
+  const found = new Map<number, WeakBrand>();
+  const lowText = lowConfidenceBrandText(evidence, T.brandRead);
+  if (lowText) {
+    const resolved = await deps.resolveBrand(lowText);
+    if (resolved) found.set(resolved.brandId, { brandId: resolved.brandId, name: resolved.name, source: "low_confidence_read" });
+  }
+  if (evidence.ocrReads?.some((read) => !read.offBottle)) {
+    const spellings = await deps.query<BrandSpellingRow>(BRAND_SPELLINGS_SQL);
+    for (const brand of findOcrSpelledBrands(evidence.ocrReads, spellings.rows, T.weakBrandOcrMinChars)) {
+      if (!found.has(brand.brandId)) found.set(brand.brandId, { ...brand, source: "ocr" });
+    }
+  }
+  return found.size > T.weakBrandMax ? [] : [...found.values()];
+}
+
+/**
+ * A match inside the pools of the weak brands (#636), or null. A weak brand decides nothing: the
+ * name must match on a strong rule (`exact`, `alias`, `ocr_exact`) with every guard of a known
+ * brand, and no other shade of the whole catalog may carry that name. Forcing each wrong brand of
+ * the catalog on every labelled bottle shows why both are needed
+ * (`docs/bottle-brand-reads-2026-12.md`). The match reports no session brand and no `exactName`,
+ * so the photo walk goes on as it does for an unknown brand.
+ */
+async function matchByWeakBrand(
+  evidence: CaptureEvidence,
+  ctx: ResolveBottleContext,
+  deps: ResolveBottleDeps
+): Promise<{ audit: Record<string, unknown>; decision: ResolverDecision | null } | null> {
+  const brands = await findWeakBrands(evidence, deps);
+  if (brands.length === 0) return null;
+  const scoped = await resolveWithPlan(evidence, ctx, deps, {
+    brand: null,
+    poolIds: brands.map((brand) => brand.brandId),
+    weakBrandNames: brands.map((brand) => brand.name),
+  });
+  if (scoped.status !== "matched" || !scoped.bottle?.exactName) return { audit: { brands, shadeId: null }, decision: null };
+
+  const name = globalShadeName(scoped.candidates[0]);
+  const key = normalizeMatchText(name);
+  const sameName = await deps.globalCandidates({ ...evidence, shadeName: name, brand: undefined });
+  const sharedWith = sameName
+    .filter((other) => other.shadeId !== scoped.entityId && normalizeMatchText(globalShadeName(other)) === key)
+    .map((other) => other.shadeId);
+  const audit = { brands, shadeId: scoped.entityId, sharedWith };
+  if (sharedWith.length > 0) return { audit, decision: null };
+  const { exactName: _exactName, ...bottle } = scoped.bottle;
+  return {
+    audit,
+    decision: {
+      ...scoped,
+      bottle,
+      metadataPatch: { resolver: { ...toRecord(scoped.metadataPatch.resolver), exactName: null } },
+    },
+  };
+}
+
+/** The decision with what the weak brands led to in its audit. */
+function withWeakBrandAudit(decision: ResolverDecision, weakBrand: Record<string, unknown>): ResolverDecision {
+  const resolver = toRecord(decision.metadataPatch.resolver);
+  const audit = toRecord(resolver.audit);
+  const nameRules = { ...toRecord(audit.nameRules), weakBrand };
+  return { ...decision, metadataPatch: { ...decision.metadataPatch, resolver: { ...resolver, audit: { ...audit, nameRules } } } };
+}
+
+/**
  * Spec 5.3 steps 2–7 (step 1, the barcode, stays in the capture handler). Pools the brand's
  * shades (plus the read brand's on a conflict) and ranks them by name, confirming with the glass
- * color; without a catalog brand it re-ranks the global trigram candidates by color instead.
+ * color; without a catalog brand it re-ranks the global trigram candidates by color instead, and
+ * when those do not match either, looks for the exact name in the brands weak evidence points at.
  */
 export async function resolveBottle(
   evidence: CaptureEvidence,
@@ -1226,6 +1307,18 @@ export async function resolveBottle(
   deps: ResolveBottleDeps
 ): Promise<ResolverDecision> {
   const plan = await planBrand(evidence, ctx, deps);
+  const decision = await resolveWithPlan(evidence, ctx, deps, plan);
+  if (plan.brand !== null || decision.status === "matched") return decision;
+  const weak = await matchByWeakBrand(evidence, ctx, deps);
+  return weak ? withWeakBrandAudit(weak.decision ?? decision, weak.audit) : decision;
+}
+
+async function resolveWithPlan(
+  evidence: CaptureEvidence,
+  ctx: ResolveBottleContext,
+  deps: ResolveBottleDeps,
+  plan: BrandPlan
+): Promise<ResolverDecision> {
   const brandKnown = plan.brand !== null;
   const glassHex = evidence.glassHex && HEX_PATTERN.test(evidence.glassHex) ? evidence.glassHex : null;
 
@@ -1261,7 +1354,9 @@ export async function resolveBottle(
       toMatchListEntries(names.rows),
       frontNonNameWords(names.rows, catalogFinishWords ?? []),
       {
-        brandNames: [plan.brand?.name, plan.brandConflict?.read.name].filter((name): name is string => Boolean(name)),
+        brandNames: [plan.brand?.name, plan.brandConflict?.read.name, ...(plan.weakBrandNames ?? [])].filter(
+          (name): name is string => Boolean(name)
+        ),
         collections,
         finishWords: catalogFinishWords ?? defaultFinishWords(),
       }

@@ -1,0 +1,1 @@
+- ✅ Bottles whose brand was read weakly can match (#636, 2026-12-24) — a brand read under the 0.6 gate ("kbs") or a brand printed in the bottom or box text ("ILNP COSMETICS, INC.") scopes an exact name that no other catalog shade carries (`lib/weak-brand.ts`); misread brands stay questions (`docs/bottle-brand-reads-2026-12.md`)

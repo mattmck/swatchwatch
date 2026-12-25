@@ -42,6 +42,7 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 - `docs/roadmap-2026-10-to-12.md` — Oct–Dec 2026 roadmap: research, the four M2 sprints with status lines, §4 success metrics, §5 deferrals, §6 decisions
 - `docs/mvp-launch-plan.md` — current plan (2026-12-23): invited-beta MVP launch — owner answers, collector research, feature audit of dev and prod, what to cut, one-PR tasks with acceptance criteria and owner-only items; supersedes the ship plan below
 - `docs/bottle-color-rule-2026-12.md` — D13 (#621): why a question-band name still needs the glass color within 0.05 OKLAB, the color rules compared on nine eval runs, and the short exact name rule shipped instead
+- `docs/bottle-brand-reads-2026-12.md` — D11/D12 remainder (#636): why catalog bottles still end as a question, which are brand causes, the brand rules compared on ten eval runs and against the whole catalog, and the weak-brand rule shipped
 - `docs/scan-timeouts-2026-12.md` — #640: why bottle evaluation runs timed out on 2026-12-24 (the computer running them slept), what a tester would see on a dropped upload, first-use delay and hosting costs
 - `docs/beta-invite.md` — draft invite note and one-page "What to try" for the invited beta, with the owner's checklist of what must be settled before it is sent
 - `docs/ship-plan-2026-11-25.md` — previous plan: Ship 1 (in Angela's hands), Ship 2 (bin run), Ship 3 (out the door) with their issues, what is parked, and the state of prod, sign-up, Rapid Add tests and catalog coverage on 2026-11-25
