@@ -87,6 +87,8 @@ function resetState() {
       { shadeId: SOURCE, externalProductId: 901, firstSeenAt: "2026-02-01" },
     ],
     userBarcodes: [{ userId: 1, gtin: "0012345678905", shadeId: SOURCE }],
+    knownBrandId: null,
+    brandsInserted: [],
   };
 }
 
@@ -330,8 +332,12 @@ async function fakeQuery(sql, params = []) {
     Object.assign(shade, { reviewStatus: "rejected", reviewedBy: params[1], note: params[2] });
     return rowsResult([{ reviewedAt: "2026-10-17T00:00:00.000Z" }]);
   }
-  if (/^INSERT INTO brand/i.test(text)) return { rows: [], rowCount: 1 };
-  if (/^SELECT brand_id/i.test(text)) return rowsResult([{ brandId: "7" }]);
+  if (/^INSERT INTO brand/i.test(text)) {
+    state.brandsInserted.push(params[0]);
+    state.knownBrandId = "7";
+    return { rows: [], rowCount: 1 };
+  }
+  if (/^SELECT \(SELECT candidate\.brand_id/i.test(text)) return rowsResult([{ brandId: state.knownBrandId }]);
   if (/s\.status = 'active'/i.test(text) && /lower\(s\.shade_name_canonical\) = lower\(\$3\)/i.test(text)) {
     const [selfId, brandId, name, finish] = params;
     const self = state.shades.get(Number(selfId));
@@ -559,6 +565,19 @@ describe("mergeShadeInto", () => {
 });
 
 describe("approve / reject", () => {
+  it("approves into the brand the catalog already has, however it is typed, without adding one", async () => {
+    state.knownBrandId = "7";
+    await approveShade(client, SOURCE, { brand: "opi" }, ADMIN);
+    assert.deepEqual(state.brandsInserted, []);
+    const lookup = statements.find((s) => /candidate\.brand_id/.test(String(s.text ?? s.sql ?? s)));
+    assert.ok(lookup, "the brand is looked up with the ingestion rule");
+  });
+
+  it("creates a brand only when none matches", async () => {
+    await approveShade(client, SOURCE, { brand: "Brand New Co" }, ADMIN);
+    assert.deepEqual(state.brandsInserted, ["Brand New Co"]);
+  });
+
   it("parseApproveEdits validates finishes, hexes and text", () => {
     const edits = parseApproveEdits(
       { brand: "  OPI ", name: "Big Apple Red", finishes: ["Holo", "creme", "creme"], vendorHex: "c4113c", nameHex: null, collection: "", note: " ok " },
