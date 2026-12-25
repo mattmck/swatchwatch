@@ -30,6 +30,8 @@ export interface ParsedLabelFields {
   gtin: string | null;
   sizeMl: number | null;
   confidence: number;
+  /** Azure OpenAI deployment that answered. */
+  deployment: string;
   rawFields: Record<string, unknown>;
 }
 
@@ -150,10 +152,13 @@ function buildUserMessage(
  * Returns structured fields extracted by the LLM, or `null` when:
  * - Azure OpenAI configuration is unavailable (graceful degradation)
  * - An unrecoverable error occurs during the API call
+ *
+ * `options.deployment` is called instead of the deployment the app settings name (#625).
  */
 export async function parseLabelText(
   rawText: string,
-  hints?: { brand?: string; shadeName?: string; finish?: string }
+  hints?: { brand?: string; shadeName?: string; finish?: string },
+  options?: { deployment?: string | null }
 ): Promise<ParsedLabelFields | null> {
   // -----------------------------------------------------------------------
   // Resolve config — label-specific deployment first, then standard chain
@@ -164,6 +169,7 @@ export async function parseLabelText(
       "AZURE_OPENAI_DEPLOYMENT_HEX",
       "AZURE_OPENAI_DEPLOYMENT",
     ],
+    deployment: options?.deployment,
   });
 
   if (!resolved.isValid || !resolved.endpoint || !resolved.deployment) {
@@ -294,6 +300,7 @@ export async function parseLabelText(
     gtin: asStringOrNull(parsed.gtin),
     sizeMl: asSizeMl(parsed.sizeMl),
     confidence: asConfidence(parsed.confidence),
+    deployment: resolved.deployment,
     rawFields,
   };
 }

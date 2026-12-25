@@ -1,12 +1,14 @@
 export interface ResolveAzureOpenAiConfigOptions {
   deploymentEnvKeys: string[];
+  /** Deployment to use instead of the one the environment names. */
+  deployment?: string | null;
 }
 
 export interface ResolvedAzureOpenAiConfig {
   /** `AZURE_OPENAI_ENDPOINT` with trailing slashes removed, or null when unset. */
   endpoint: string | null;
   apiKey: string | null;
-  /** First non-empty value among `deploymentEnvKeys`, in order. */
+  /** `options.deployment`, else the first non-empty value among `deploymentEnvKeys`, in order. */
   deployment: string | null;
   hasAuthHeader: boolean;
   /** `api-key` header when `AZURE_OPENAI_KEY` is set. */
@@ -30,9 +32,11 @@ export function resolveAzureOpenAiConfig(
   const endpoint = trimEnv("AZURE_OPENAI_ENDPOINT");
   const apiKey = trimEnv("AZURE_OPENAI_KEY");
   const deployment =
+    options.deployment ||
     options.deploymentEnvKeys
       .map((key) => trimEnv(key))
-      .find((value): value is string => !!value) || null;
+      .find((value): value is string => !!value) ||
+    null;
 
   const hasAuthHeader = !!apiKey;
   const headers: Record<string, string> = {};
