@@ -8,6 +8,7 @@ import type {
   CaptureAnswerRequest,
   CaptureAnswerResponse,
   CaptureCheckResponse,
+  CaptureDismissResponse,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameResponse,
@@ -828,6 +829,19 @@ export async function checkCapture(captureId: string): Promise<CaptureCheckRespo
     headers: await getAuthHeaders(),
   });
   return handleResponse<CaptureCheckResponse>(response);
+}
+
+/**
+ * The user moved on from this scan without saving it. `keepalive` lets the request finish while
+ * the page goes away; an add or wishlist the server already recorded is kept.
+ */
+export async function dismissCapture(captureId: string): Promise<CaptureDismissResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/dismiss`, {
+    method: "POST",
+    headers: await getAuthHeaders(),
+    keepalive: true,
+  });
+  return handleResponse<CaptureDismissResponse>(response);
 }
 
 export async function getCaptureStatus(captureId: string): Promise<CaptureStatusResponse> {

@@ -670,8 +670,8 @@ async function commitRows(
       }
 
       const { body, fields } = buildUpsertRequest(row.values, existing, now, row);
-      const inventoryItemId = await upsertInventoryItem(client, userId, Number(shadeId), body, fields);
-      if (!inventoryItemId) throw new Error("Inventory upsert returned no row");
+      const saved = await upsertInventoryItem(client, userId, Number(shadeId), body, fields);
+      if (!saved) throw new Error("Inventory upsert returned no row");
       // Same as POST/PUT /api/polishes: a re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [Number(shadeId)], { fillTriedAt: false });
       await client.query("RELEASE SAVEPOINT polish_import_row");

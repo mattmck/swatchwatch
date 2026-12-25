@@ -170,8 +170,14 @@ variable "manage_ciam_service_principal" {
   default     = false
 }
 
+variable "manage_ciam_app_registration" {
+  description = "Manage four settings of the web sign-in app registration in the Entra External ID tenant: privacy and terms URLs, SPA and public-client redirect URIs, and the email / xms_edov optional claims on the access token. Redirect URIs in the tenant that Terraform does not list are removed, so turn on per environment only after reading a plan."
+  type        = bool
+  default     = false
+}
+
 variable "ciam_tenant_id" {
-  description = "Entra External ID (CIAM) tenant ID that hosts the web sign-in app (azure_ad_b2c_client_id). Required when manage_ciam_service_principal = true."
+  description = "Entra External ID (CIAM) tenant ID that hosts the web sign-in app (azure_ad_b2c_client_id). Required when manage_ciam_service_principal or manage_ciam_app_registration is true."
   type        = string
   default     = ""
 }

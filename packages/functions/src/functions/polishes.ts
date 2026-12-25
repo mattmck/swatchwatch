@@ -38,7 +38,9 @@ import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
   isValidUuid,
+  captureOutcomeForStatus,
   markCaptureSessionCreatedShade,
+  recordCaptureOutcome,
 } from "../lib/capture-session";
 import {
   cacheDelete,
@@ -567,7 +569,7 @@ export async function upsertInventoryItem(
   shadeId: number,
   body: PolishUpdateRequest,
   fields: InventoryFieldsUpdate
-): Promise<string | undefined> {
+): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   const quantity = body.quantity ?? null;
   const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
@@ -579,7 +581,7 @@ export async function upsertInventoryItem(
     );
     previousStatus = previous.rows[0]?.status ?? null;
   }
-  const result = await client.query<{ inventoryItemId: string; status: PolishStatus }>(
+  const result = await client.query<{ inventoryItemId: string; status: PolishStatus; inserted: boolean }>(
     `INSERT INTO user_inventory_item
        (user_id, shade_id, quantity, notes, purchase_date, expiration_date,
         rating, tags, size_display, status, tried_at, purchase_price, purchase_currency)
@@ -600,7 +602,8 @@ export async function upsertInventoryItem(
        purchase_price    = CASE WHEN 'purchasePrice' = ANY($14::text[]) THEN EXCLUDED.purchase_price ELSE user_inventory_item.purchase_price END,
        purchase_currency = CASE WHEN 'purchaseCurrency' = ANY($14::text[]) THEN EXCLUDED.purchase_currency ELSE user_inventory_item.purchase_currency END,
        updated_at        = now()
-     RETURNING inventory_item_id::text AS "inventoryItemId", status`,
+     -- xmax is 0 only on a row this statement inserted, not on one it updated.
+     RETURNING inventory_item_id::text AS "inventoryItemId", status, (xmax = 0) AS inserted`,
     [
       userId,
       shadeId,
@@ -624,7 +627,7 @@ export async function upsertInventoryItem(
     const newStatus = row.status ?? fields.status ?? previousStatus ?? insertStatus;
     await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, planArchiveEvent(previousStatus, newStatus, fields));
   }
-  return row?.inventoryItemId;
+  return row;
 }
 
 /** Whitelist of allowed sort columns to prevent SQL injection */
@@ -1327,7 +1330,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
       let captureSessionId: number | null = null;
@@ -1337,6 +1340,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         const marked = await markCaptureSessionCreatedShade(client, { userId, captureId, shadeId: resolvedShadeId });
         captureSessionId = marked.sessionId;
         sessionGtin = marked.gtin;
+        await recordCaptureOutcome(client, { userId, captureId, outcome: captureOutcomeForStatus(saved?.status) });
       }
       // A barcode in the body wins over the one the session scanned; one INSERT either way.
       const learnedGtin = scannedBarcode ?? sessionGtin;
@@ -1422,6 +1426,13 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       }
       throw error;
     }
+    // Rapid Add's Add / wishlist on a verdict sends the scan's session along, so its outcome is
+    // saved with the inventory row it is about.
+    const captureId = body.captureId || null;
+    if (captureId !== null && (typeof captureId !== "string" || !isValidUuid(captureId))) {
+      return { status: 400, jsonBody: { error: "captureId must be a valid UUID" } };
+    }
+
     const finishUpdate = requestCarriesFinishData(body)
       ? resolveRequestedFinishes(body, await loadFinishCatalog())
       : undefined;
@@ -1482,12 +1493,24 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      const inventoryItemId = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
-      if (!inventoryItemId) {
+      const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
+      if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
       }
       // wear_count / last_worn_at are derived from the mani log (#269); tried_at is left as sent.
       await recomputeWearStats(client, userId, [targetShadeId], { fillTriedAt: false });
+      if (captureId) {
+        // An edit that neither sets the status nor adds the polish ends no scan; the session must
+        // still be the caller's.
+        const endsScan = inventoryFields.status !== undefined || saved.inserted;
+        const recorded = await recordCaptureOutcome(client, {
+          userId,
+          captureId,
+          outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
+        });
+        // Not the caller's session: roll the whole update back, as create does.
+        if (!recorded) throw new CaptureSessionNotFoundError();
+      }
 
       return targetShadeId;
       });
@@ -1520,6 +1543,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
 
     return { status: 200, jsonBody: withReadableSwatchUrl(fullResult.rows[0], request.url) };
   } catch (error: any) {
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     return internalServerError(context, error, "Failed to update polish", "polishes.update");
   }
 }

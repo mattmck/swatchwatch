@@ -29,3 +29,8 @@ openai_batch_deployment_name = "hex-detector-batch"
 # empty locally to use `az login --tenant <ciam tenant> --allow-no-subscriptions`.
 # manage_ciam_service_principal = true
 # ciam_tenant_id                = "<prod External ID tenant id>"
+# Optional: also manage four settings of its app registration (privacy and
+# terms URLs, redirect URIs, email / xms_edov optional claims). Redirect
+# URIs in the tenant that Terraform does not list are removed. See README
+# "External ID app registration".
+# manage_ciam_app_registration = true

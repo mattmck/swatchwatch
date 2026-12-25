@@ -30,6 +30,7 @@ import {
   ApiError,
   checkCapture,
   createPolish,
+  dismissCapture,
   errorMessage,
   finalizeCapture,
   startCapture,
@@ -602,7 +603,11 @@ export default function RapidAddScreen() {
     setError(null);
     try {
       if (candidate.shadeId) {
-        const updated = await updatePolish(candidate.shadeId, status === "owned" ? { status, quantity: 1 } : { status });
+        const updated = await updatePolish(candidate.shadeId, {
+          status,
+          ...(status === "owned" ? { quantity: 1 } : {}),
+          captureId: captureIdRef.current ?? undefined,
+        });
         if (!current()) return;
         setVerdict({ kind: "added", candidate, status, quantity: updated.quantity });
         markActed(status === "owned" ? "added" : "wishlisted", updated.quantity);
@@ -635,7 +640,11 @@ export default function RapidAddScreen() {
     const current = () => generation === scanGeneration.current;
     setVerdictBusy("bottle");
     try {
-      const updated = await updatePolish(candidate.shadeId, { status: "owned", quantity });
+      const updated = await updatePolish(candidate.shadeId, {
+        status: "owned",
+        quantity,
+        captureId: captureIdRef.current ?? undefined,
+      });
       if (current()) {
         setVerdict({ kind: "added", candidate, status: "owned", quantity: updated.quantity ?? quantity });
         markActed("bought_another", updated.quantity ?? quantity);
@@ -663,6 +672,8 @@ export default function RapidAddScreen() {
   }
 
   function scanNext() {
+    // The server keeps an add or wishlist over this. Best effort: an open session is closed after a day.
+    void sessionPromise.current?.then(dismissCapture).catch(() => undefined);
     scanGeneration.current += 1;
     shelfKeyRef.current = null;
     dispatchShelf({ type: "scan_ended" });
@@ -724,6 +735,7 @@ export default function RapidAddScreen() {
                 format: barcode?.format,
                 brand: brandHint || suggested?.brandName || undefined,
                 name: shadeHint || suggested?.shadeName || undefined,
+                captureId: captureIdRef.current,
               }),
             );
           }}

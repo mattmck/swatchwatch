@@ -109,6 +109,14 @@ describe("scanPrefillFromParams", () => {
     });
   });
 
+  it("carries the capture session, dropping one that is not a UUID", () => {
+    const captureId = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
+    const href = manualAddHref({ captureId });
+    assert.equal(href, `/polishes/new?capture=${captureId}`);
+    assert.deepEqual(scanPrefillFromParams(new URL(href, "https://example.test").searchParams), { captureId });
+    assert.deepEqual(scanPrefillFromParams(new URLSearchParams("capture=nope")), {});
+  });
+
   it("ignores a barcode that is not digits", () => {
     assert.deepEqual(scanPrefillFromParams(new URLSearchParams("barcode=<script>&brand=OPI")), { brand: "OPI" });
   });
