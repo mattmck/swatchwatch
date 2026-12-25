@@ -3,6 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { query, transaction } from "./db";
 import { trackEvent, trackException } from "./telemetry";
 import { isDevBypassEnabled, reportDevBypassRefusedIfNeeded } from "./runtime-env";
+import { isEmailVerifiedClaim } from "./email-claims";
 
 export interface AuthResult {
   userId: number;
@@ -334,19 +335,8 @@ async function findUserIdByExternalId(
   return { userId: toAuthUserId(row.userId), suspended: row.suspended === true };
 }
 
-function isTrueClaim(value: unknown): boolean {
-  return value === true || (typeof value === "string" && value.trim().toLowerCase() === "true");
-}
-
-/**
- * True only when the token itself proves the email address is verified: the standard
- * `email_verified` claim, or Entra's `xms_edov` ("email domain owner verified") claim.
- * Boolean and the strings "true"/"TRUE" are accepted; everything else is unverified.
- * Only a verified email may link a new external identity to an existing account.
- */
-export function isEmailVerifiedClaim(payload: Record<string, unknown>): boolean {
-  return isTrueClaim(payload.email_verified) || isTrueClaim(payload.xms_edov);
-}
+// The rule for when a token's email counts as proven lives in ./email-claims (pure, unit-tested).
+export { isEmailVerifiedClaim };
 
 function resolveEntraRole(rolesClaim: unknown): EntraRole {
   const roles = Array.isArray(rolesClaim)
@@ -470,7 +460,7 @@ async function getOrCreateUserWithLinkedIdentities(
       }
     }
 
-    const created = await insertNewUser();
+    let created = await insertNewUser(email || externalId);
     if (!created) {
       // Lost the race to create this external id (#525): a brand-new user's first page fires
       // several API calls at once and each one runs this transaction. The winner's row is
@@ -482,11 +472,21 @@ async function getOrCreateUserWithLinkedIdentities(
          LIMIT 1`,
         [externalId]
       );
-      if (raced.rows.length === 0) {
+      if (raced.rows.length > 0) {
+        trackEvent("auth.user_create_race", {});
+        return updateUserAndTouchIdentity(raced.rows[0].userId, externalId, email, role);
+      }
+      // No row for this external id, so the conflict was on `handle`: another account already
+      // has this address as its handle without having it as its email (an admin-edited handle,
+      // or an account whose email changed since). Sign-in must not fail on that: fall back to
+      // the external id, as for an account with no email. The email is still stored.
+      if (email) {
+        created = await insertNewUser(externalId);
+        if (created) trackEvent("auth.handle_taken", {});
+      }
+      if (!created) {
         throw new Error("app_user insert conflicted but no row exists for the external id");
       }
-      trackEvent("auth.user_create_race", {});
-      return updateUserAndTouchIdentity(raced.rows[0].userId, externalId, email, role);
     }
 
     await upsertExternalIdentity(created.userId, externalId, email);
@@ -497,13 +497,13 @@ async function getOrCreateUserWithLinkedIdentities(
     };
 
     /**
-     * Insert the app_user row, or return null when a concurrent request for the same external
-     * id created it first. `ON CONFLICT (external_id) DO NOTHING` covers the usual case; the
+     * Insert the app_user row with the given handle, or return null when a concurrent request
+     * for the same external id created it first, or when the handle is taken. `ON CONFLICT (external_id) DO NOTHING` covers the usual case; the
      * savepoint also absorbs a 23505 raised by another unique index (`handle` defaults to the
      * same value) when both inserts pass the conflict pre-check together, and lets the
      * pre-`role`-column fallback (42703) retry without aborting the transaction.
      */
-    async function insertNewUser(): Promise<{ userId: number; role: string | null } | null> {
+    async function insertNewUser(handle: string): Promise<{ userId: number; role: string | null } | null> {
       await client.query("SAVEPOINT app_user_insert");
       try {
         const inserted = await (async () => {
@@ -513,7 +513,7 @@ async function getOrCreateUserWithLinkedIdentities(
                VALUES ($1, $2, $3, $4)
                ON CONFLICT (external_id) DO NOTHING
                RETURNING user_id AS "userId", role`,
-              [externalId, email, email || externalId, role]
+              [externalId, email, handle, role]
             );
           } catch (error: any) {
             if (error?.code === "42703") {
@@ -523,7 +523,7 @@ async function getOrCreateUserWithLinkedIdentities(
                  VALUES ($1, $2, $3)
                  ON CONFLICT (external_id) DO NOTHING
                  RETURNING user_id AS "userId", 'user'::text AS role`,
-                [externalId, email, email || externalId]
+                [externalId, email, handle]
               );
             }
             throw error;
