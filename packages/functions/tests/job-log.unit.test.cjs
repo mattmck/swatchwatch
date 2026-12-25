@@ -273,6 +273,18 @@ describe("JobLogger row writes (#630)", () => {
     assert.deepEqual(metricWrites, []);
   });
 
+  it("the final flush still writes lines added while an earlier flush was in flight", async () => {
+    const logger = new JobLogger({ jobId: 1, context, flushIntervalMs: 0 });
+    logger.info("one");
+    const flushing = logger.flush();
+    await tick();
+    logger.info("two");
+    const disposing = logger.dispose();
+    release();
+    await Promise.all([flushing, disposing]);
+    assert.deepEqual(metricWrites.map((w) => w.metrics.logs.length), [1, 2]);
+  });
+
   it("a failed write is reported to its caller and does not block the next", async () => {
     release();
     const logger = new JobLogger({ jobId: 1, context, flushIntervalMs: 0 });
