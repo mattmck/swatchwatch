@@ -2,13 +2,19 @@
  * Product-category backfill (#349, #347; decision D23, plan Phase 3–4).
  *
  * Re-classifies every unmerged shade with `classifyProductCategory` (the audit query's rules) and
- * plans three kinds of change:
- *   - `category`  the rule's category, where it differs and the source is not `admin`;
+ * plans four kinds of change:
+ *   - `category`  the rule's category, where it differs and the source is not `admin`. A coat, topper
+ *                 or treatment with no linked listing is kept (and listed) when the rule merely finds
+ *                 nothing in its name: "Smoothing Base" got its category from an import's text;
  *   - `exclude`   `status = 'excluded'` for an `active` accessory nobody holds (held accessories are
  *                 only listed, for admin review);
+ *   - `restore`   `status = 'active'` again for a shade an earlier run of this job excluded and the
+ *                 rule no longer calls an accessory (#631). A shade another job excluded
+ *                 (`brand_store_rejected`, which logs a `reason`) stays excluded;
  *   - `clear_detected_hex`  only with `clearTopperDetectedHex`: clear `detected_hex` and its
  *                 provenance on toppers whose detected hex looks like the base color (audit
  *                 section 5: far from the vendor hex, or saturated with no vendor hex).
+ * A user's private `user_submitted` shade is never read or changed.
  * A dry run returns the report and writes nothing. An applied run makes the same changes in one
  * transaction, records each in `shade_category_change` (before/after values, so it can be undone)
  * under one `runId`, and re-checks `product_category_source <> 'admin'` and "nobody holds it" in
@@ -30,6 +36,12 @@ import { classifyProductCategory, type ProductCategorySourceProduct } from "./pr
 
 /** Families a clear-based topper's hex can plausibly have (audit section 5). */
 const TOPPER_PLAUSIBLE_FAMILIES = new Set(["white", "grey", "nude"]);
+
+/** A logged exclusion (`shade_category_change`, action `exclude`). */
+export interface LoggedExclusion {
+  source: string;
+  after: Record<string, unknown> | null;
+}
 
 /** One shade as the backfill reads it. */
 export interface BackfillShadeRow {
@@ -54,6 +66,8 @@ export interface BackfillShadeRow {
   /** `hex_oklab_distance(vendor_hex, detected_hex)`. */
   vendorVsDetected: number | string | null;
   holders: number | string;
+  /** The latest `exclude` row of `shade_category_change` (see `isOwnExclusion`). */
+  lastExclusion?: LoggedExclusion | null;
   products: Array<ProductCategorySourceProduct & { dataSource?: string | null }> | null;
 }
 
@@ -77,6 +91,7 @@ export interface ProductCategoryBackfillPlan {
   report: ProductCategoryBackfillReport;
   categoryChanges: PlannedCategoryChange[];
   exclusions: number[];
+  restores: number[];
   hexClears: PlannedHexClear[];
 }
 
@@ -112,14 +127,17 @@ export function planProductCategoryBackfill(
     transitions: [],
     categoryChanges: [],
     adminDisagreements: [],
+    unlistedDisagreements: [],
     excluded: [],
+    restored: [],
     heldAccessories: [],
     topperByTagOnly: [],
     topperHexCandidates: [],
-    applied: { category: 0, exclude: 0, clearDetectedHex: 0 },
+    applied: { category: 0, exclude: 0, restore: 0, clearDetectedHex: 0 },
   };
   const categoryChanges: PlannedCategoryChange[] = [];
   const exclusions: number[] = [];
+  const restores: number[] = [];
   const hexClears: PlannedHexClear[] = [];
 
   for (const row of rows) {
@@ -134,13 +152,18 @@ export function planProductCategoryBackfill(
       products,
     });
     const holders = toNumber(row.holders) ?? 0;
-    const final = source === "admin" ? current : rule.category;
+    // Without a listing, "no coat or topper word in the name" is no evidence against the category.
+    const keepUnlisted =
+      products.length === 0 && rule.evidence === null && current !== "color" && current !== "accessory";
+    const final = source === "admin" || keepUnlisted ? current : rule.category;
     const shade = { shadeId: String(row.shadeId), brand: row.brand, name: row.name, status: row.status };
 
     if (rule.category !== current) {
       const change: ProductCategoryChangeItem = { ...shade, from: current, to: rule.category, evidence: rule.evidence };
       if (source === "admin") {
         report.adminDisagreements.push(change);
+      } else if (keepUnlisted) {
+        report.unlistedDisagreements.push(change);
       } else {
         report.categoryChanges.push(change);
         categoryChanges.push({ shadeId: row.shadeId, from: current, to: rule.category });
@@ -151,7 +174,15 @@ export function planProductCategoryBackfill(
       }
     }
 
-    const finalStatus = final === "accessory" && holders === 0 && row.status === "active" ? "excluded" : row.status;
+    const restore =
+      final !== "accessory" && source === "rule" && row.status === "excluded" && isOwnExclusion(row.lastExclusion);
+    if (restore) {
+      report.restored.push(shade);
+      restores.push(row.shadeId);
+    }
+
+    const excluded = final === "accessory" && holders === 0 && row.status === "active";
+    const finalStatus = excluded ? "excluded" : restore ? "active" : row.status;
     byCategory[final].shades += 1;
     if (finalStatus === "active") byCategory[final].active += 1;
     if (holders > 0) byCategory[final].held += 1;
@@ -220,7 +251,7 @@ export function planProductCategoryBackfill(
     (a, b) => b.shades - a.shades || a.dataSource.localeCompare(b.dataSource)
   );
   report.transitions = [...transitions.values()].sort((a, b) => b.shades - a.shades);
-  return { report, categoryChanges, exclusions, hexClears };
+  return { report, categoryChanges, exclusions, restores, hexClears };
 }
 
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
@@ -228,6 +259,27 @@ type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: a
 export interface ProductCategoryBackfillDeps {
   query: Queryable["query"];
   transaction: <T>(work: (client: Queryable) => Promise<T>) => Promise<T>;
+}
+
+/** The shade's latest logged exclusion as JSON (null when none). */
+function lastExclusionSql(shadeId: string): string {
+  return `(
+      SELECT json_build_object('source', c.source, 'after', c.after)
+      FROM shade_category_change c
+      WHERE c.shade_id = ${shadeId} AND c.action = 'exclude'
+      ORDER BY c.shade_category_change_id DESC
+      LIMIT 1
+    )`;
+}
+
+/**
+ * Whether an exclusion record is this backfill's own: `{"status":"excluded"}` and nothing else.
+ * Another job says why it excluded the shade (`brand-store-rejected` logs a `reason` and the
+ * products), and a restore logs `active`.
+ */
+export function isOwnExclusion(exclusion: LoggedExclusion | null | undefined): boolean {
+  const after = exclusion?.after;
+  return exclusion?.source === "backfill" && after?.status === "excluded" && Object.keys(after).length === 1;
 }
 
 const LOAD_SQL = `
@@ -251,16 +303,18 @@ const LOAD_SQL = `
     shade_color_family_from_hex(s.detected_hex) AS "detectedHexFamily",
     hex_oklab_distance(s.vendor_hex, s.detected_hex) AS "vendorVsDetected",
     (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id) AS holders,
+    ${lastExclusionSql("s.shade_id")} AS "lastExclusion",
     COALESCE((
       SELECT json_agg(json_build_object(
         'dataSource', ds.name,
-        -- Same text as the audit query. MakeupAPI payloads have a name (not a title), a
-        -- category, and tag_list (kept as normalized tags), which ingestion classifies on.
-        'title', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name'),
+        -- Same text as the audit query and as materialization: the raw listing title (normalized
+        -- rawTitle for Big Cartel and WooCommerce), else the normalized name (MakeupAPI payloads
+        -- have a name, a category, and tag_list kept as normalized tags), and the normalized tags.
+        'title', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'rawTitle', e.normalized_json ->> 'name'),
         'productType', concat_ws(' ', e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category'),
-        'tags', CASE jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags'))
-                  WHEN 'array' THEN COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')
-                  WHEN 'string' THEN to_jsonb(string_to_array((COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) #>> '{}', ','))
+        'tags', CASE jsonb_typeof(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags'))
+                  WHEN 'array' THEN COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')
+                  WHEN 'string' THEN to_jsonb(string_to_array((COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) #>> '{}', ','))
                   ELSE '[]'::jsonb
                 END
       ) ORDER BY e.external_product_id)
@@ -272,9 +326,10 @@ const LOAD_SQL = `
   FROM shade s
   JOIN brand b ON b.brand_id = s.brand_id
   WHERE s.merged_into_shade_id IS NULL
+    AND s.status <> 'user_submitted'
   ORDER BY s.shade_id`;
 
-/** Load every unmerged shade, plan, and (unless a dry run) apply. Returns the report. */
+/** Load every unmerged catalog shade, plan, and (unless a dry run) apply. Returns the report. */
 export async function runProductCategoryBackfill(
   deps: ProductCategoryBackfillDeps,
   options: ProductCategoryBackfillOptions & { actorUserId: number | null }
@@ -285,12 +340,15 @@ export async function runProductCategoryBackfill(
 
   const runId = randomUUID();
   const applied = await deps.transaction(async (client) => {
-    const counts = { category: 0, exclude: 0, clearDetectedHex: 0 };
+    const counts = { category: 0, exclude: 0, restore: 0, clearDetectedHex: 0 };
     for (const change of plan.categoryChanges) {
       const updated = await client.query(
         `UPDATE shade
          SET product_category = $2, updated_at = now()
-         WHERE shade_id = $1 AND product_category_source <> 'admin' AND product_category = $3`,
+         WHERE shade_id = $1
+           AND product_category_source <> 'admin'
+           AND product_category = $3
+           AND status <> 'user_submitted'`,
         [change.shadeId, change.to, change.from]
       );
       if ((updated.rowCount ?? 0) === 0) continue;
@@ -316,6 +374,31 @@ export async function runProductCategoryBackfill(
       await client.query(
         `INSERT INTO shade_category_change (shade_id, action, before, after, source, actor_user_id, backfill_run_id)
          VALUES ($1, 'exclude', '{"status":"active"}'::jsonb, '{"status":"excluded"}'::jsonb, 'backfill', $2, $3)`,
+        [shadeId, options.actorUserId, runId]
+      );
+    }
+    // After the category changes, so the guard reads the new category.
+    for (const shadeId of plan.restores) {
+      // Lock the shade, then read its last exclusion in a new statement: another job may have
+      // excluded it again since the plan was made.
+      await client.query(`SELECT 1 FROM shade WHERE shade_id = $1 FOR UPDATE`, [shadeId]);
+      const latest = await client.query(`SELECT ${lastExclusionSql("$1")} AS "lastExclusion"`, [shadeId]);
+      if (!isOwnExclusion(latest.rows[0]?.lastExclusion)) continue;
+      const updated = await client.query(
+        `UPDATE shade
+         SET status = 'active', updated_at = now()
+         WHERE shade_id = $1
+           AND status = 'excluded'
+           AND merged_into_shade_id IS NULL
+           AND product_category <> 'accessory'
+           AND product_category_source <> 'admin'`,
+        [shadeId]
+      );
+      if ((updated.rowCount ?? 0) === 0) continue;
+      counts.restore += 1;
+      await client.query(
+        `INSERT INTO shade_category_change (shade_id, action, before, after, source, actor_user_id, backfill_run_id)
+         VALUES ($1, 'exclude', '{"status":"excluded"}'::jsonb, '{"status":"active"}'::jsonb, 'backfill', $2, $3)`,
         [shadeId, options.actorUserId, runId]
       );
     }

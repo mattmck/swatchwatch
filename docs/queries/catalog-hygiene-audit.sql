@@ -12,18 +12,22 @@
 -- How shades are classified. classifyProductCategory in packages/functions/src/lib/product-category.ts
 -- applies the same rules in the same order; change this query first, then mirror it there:
 --   text       lower-cased shade name + color name + every linked source product's title and
---              product_type ("strong" text), plus its tags ("all" text). Shopify payloads keep
---              these in raw_json; other connectors fall back to the shade name alone.
+--              product_type ("strong" text), plus its tags ("all" text): the raw listing title and
+--              the normalized tags, the same text materialization classifies (#631).
 --              Accessories are decided on strong text only: tags are noisy (Holo Taco tags a
 --              magnetic polish "magnetic-wand" because a wand ships with it).
 --   category   first match wins, in this order:
 --                accessory  stamping plates, buffers, files, tools, brushes, charms, magnets, pushers,
---                           nippers, kits, merch, ... in the strong text; ambiguous words (jewels, studs,
---                           foils, tape, wands, racks, displays, totes, samplers, rhinestones) only when
---                           the product has a product type that names no polish; a product type that
+--                           nippers, kits, gift boxes, merch, ... in the strong text ("stamping" before
+--                           polish/lacquer/creme/sauce is a polish: Maniology "Stamping Nail Polish - Luna");
+--                           ambiguous words (charm, plate, lamp, jewels, studs, foils, tape, wands, racks,
+--                           displays, totes, samplers, rhinestones: "Good Luxe Charm", "Pickle Plate",
+--                           "Lava Lamp") only when the product has a product type that names no polish
+--                           ("Nail Color", "Nail Paint" and finish types such as "Cremes" name one); a product type that
 --                           names nail art and no polish (stickers, tattoos, chrome powders); or an
 --                           explicit accessory type tag (nail-tool, type:nail-tool, type:accessories:
---                           Mooncat's "Nail Elixir" is typed "Nail Polishes" but tagged type:nail-tool)
+--                           Mooncat's "Nail Elixir" is typed "Nail Polishes" but tagged type:nail-tool),
+--                           unless the strong text names a top or base coat (LOUD tags its coats "tools"),
 --                           or a whole merch/merchandise tag (Colores de Carol tote bags);
 --                           listings that name no shade (#622, docs/queries/junk-catalog-names.sql):
 --                           mystery bags/polishes/overpours, grab bags, donations ("Donation $1"),
@@ -34,7 +38,8 @@
 --                           trio, quad, gift/box/mani set, advent calendar, countdown box, full
 --                           collection, "3-pack", color pass box, advent overpours, "buy 4 get 4", ...; read from set_haystack, which cuts each name and
 --                           title at "... nail/holographic polish - ", where Dam names the release a single shade belongs
---                           to: "... Blue Shimmer Nail Polish - 10th Anniversary Trio"), a shade name, color name, title or product type
+--                           to: "... Blue Shimmer Nail Polish - 10th Anniversary Trio", and drops stock notes:
+--                           "(FINAL 3 BOTTLES)", "3 bottles left", "limit 2 bottles", #631), a shade name, color name, title or product type
 --                           with no " - " part that ENDS in set(s)/collection, optionally + a year or a
 --                           plural finish word ("Rain Collection 2026", "... Collection Cremes") (mid-title they name single
 --                           shades, "Set On Fire"; Dam annotates singles "Ox - ... - Chinese Zodiac
@@ -65,13 +70,15 @@ WITH source_text AS (
     ssp.shade_id,
     string_agg(DISTINCT ds.name, ', ') AS sources,
     string_agg(
-      -- title falls back to the normalized name (MakeupAPI payloads have `name`, not `title`).
-      concat_ws(' ', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name'), e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category'),
+      -- Title and tags as materialization classifies them: the raw listing title (normalized `rawTitle` for
+      -- Big Cartel and WooCommerce, whose payloads have `name`), else the normalized name (MakeupAPI), and
+      -- the normalized tags first (WooCommerce's raw tags are objects).
+      concat_ws(' ', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'rawTitle', e.normalized_json ->> 'name'), e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category'),
       ' '
     ) AS strong_text,
     -- The strong text for the set check, each title cut at "... nail/holographic polish - " (Dam's release notes).
     string_agg(
-      concat_ws(' ', regexp_replace(lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name')), '(\m(nail|holographic) polish\M[^-–]*) [-–] .*$', '\1'), lower(e.raw_json ->> 'product_type'), lower(e.normalized_json ->> 'productType'), lower(e.normalized_json ->> 'category')),
+      concat_ws(' ', regexp_replace(lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'rawTitle', e.normalized_json ->> 'name')), '(\m(nail|holographic) polish\M[^-–]*) [-–] .*$', '\1'), lower(e.raw_json ->> 'product_type'), lower(e.normalized_json ->> 'productType'), lower(e.normalized_json ->> 'category')),
       ' '
     ) AS set_text,
     -- Product types alone, for the polish-type check on ambiguous accessory words.
@@ -80,9 +87,9 @@ WITH source_text AS (
       ' '
     ) AS type_text,
     string_agg(
-      CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'array'
-           THEN (SELECT string_agg(t, ' ') FROM jsonb_array_elements_text(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) AS t)
-           ELSE (COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) #>> '{}' END,
+      CASE WHEN jsonb_typeof(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) = 'array'
+           THEN (SELECT string_agg(t, ' ') FROM jsonb_array_elements_text(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) AS t)
+           ELSE (COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) #>> '{}' END,
       ' '
     ) AS tag_text,
     -- An explicit accessory type tag (nail-tool, type:nail-tool, type:accessories, ...): a whole
@@ -90,9 +97,9 @@ WITH source_text AS (
     bool_or(EXISTS (
       SELECT 1
       FROM (
-        SELECT t FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'array' THEN COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags') ELSE '[]'::jsonb END) AS t
+        SELECT t FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) = 'array' THEN COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags') ELSE '[]'::jsonb END) AS t
         UNION ALL
-        SELECT t FROM regexp_split_to_table(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'string' THEN (COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) #>> '{}' ELSE '' END, ',') AS t
+        SELECT t FROM regexp_split_to_table(CASE WHEN jsonb_typeof(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) = 'string' THEN (COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) #>> '{}' ELSE '' END, ',') AS t
       ) tag
       WHERE lower(trim(tag.t)) ~ '^((type:)?(nail[-_ ]?)?(tools?|accessor(y|ies))|merch(andise)?)$'
     )) AS has_accessory_type_tag,
@@ -100,21 +107,21 @@ WITH source_text AS (
     bool_or(EXISTS (
       SELECT 1
       FROM (
-        SELECT t FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'array' THEN COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags') ELSE '[]'::jsonb END) AS t
+        SELECT t FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) = 'array' THEN COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags') ELSE '[]'::jsonb END) AS t
         UNION ALL
-        SELECT t FROM regexp_split_to_table(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'string' THEN (COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) #>> '{}' ELSE '' END, ',') AS t
+        SELECT t FROM regexp_split_to_table(CASE WHEN jsonb_typeof(COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) = 'string' THEN (COALESCE(e.normalized_json -> 'tags', e.raw_json -> 'tags')) #>> '{}' ELSE '' END, ',') AS t
       ) tag
       WHERE lower(trim(tag.t)) ~ '^(bundles?|sets?|(gift|collection|bundles?)[-_ &]*sets?)$'
     )) AS has_set_tag,
     -- A title or product type that ends in set(s)/collection, checked per product because the
     -- aggregated text has no per-title end. Same regex as the shade-name check in `base`.
     bool_or(
-      lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name', '')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
+      lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'rawTitle', e.normalized_json ->> 'name', '')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
       OR lower(concat_ws(' ', e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
     ) AS has_set_suffix,
     -- Title and product type kept apart by ' ## ', for phrases that must sit inside one field.
     string_agg(
-      concat_ws(' ## ', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name'),
+      concat_ws(' ## ', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'rawTitle', e.normalized_json ->> 'name'),
         concat_ws(' ', e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category')),
       ' ## '
     ) AS field_text,
@@ -151,16 +158,22 @@ base AS (
     ) AS has_set_marker,
     -- Ambiguous accessory words (jewels, studs, foils, ...) only count for a product that has a
     -- product type and none of its types names a polish ("Crown Jewels", type Nail Polish, is a polish).
+    -- Stores also type polishes "Nail Color", "Nail Paint", "Gel Color" or by finish ("Cremes", "Crellies").
     (COALESCE(btrim(st.type_text), '') <> ''
       AND NOT (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\m(nail ?)?(polish(es)?|lacquers?|varnish(es)?|enamels?)\M')
+      -- A finish counts only when it is the whole type: "Nail Art - Holographic" and "Holographic Rhinestones" are no polish.
+      AND (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\mnail art\M'
+        OR lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) !~ '\m(nail|gel) (colou?rs?|paints?)\M|^\s*((cr[eè]mes?|crell(y|ies)|jell(y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\M[\s,|/&]*)+$')
     ) AS typed_non_polish,
     lower(regexp_replace(COALESCE(st.type_text, ''), '[_-]+', ' ', 'g')) AS type_haystack,
     -- strong: name, title and product type. all: strong plus tags (hyphens/underscores as spaces).
     lower(concat_ws(' ', s.shade_name_canonical, s.color_name, st.strong_text)) AS strong_haystack,
-    concat_ws(' ',
+    -- Stock notes ("FINAL 3 BOTTLES", "3 bottles left", "limit 2 bottles") say how many are left, not what is sold.
+    regexp_replace(concat_ws(' ',
       regexp_replace(lower(s.shade_name_canonical), '(\m(nail|holographic) polish\M[^-–]*) [-–] .*$', '\1'),
       regexp_replace(lower(s.color_name), '(\m(nail|holographic) polish\M[^-–]*) [-–] .*$', '\1'),
-      st.set_text) AS set_haystack,
+      st.set_text),
+      '\m((final|last|only|limit(ed to| to| of)?)\s+\d+\s+(bottles?|pcs?|pieces?)|(?<!\mset of )\d+\s+(bottles?|pcs?|pieces?)\s+(left|remaining|available|in stock|per (customer|person|order)))\M', ' ', 'g') AS set_haystack,
     lower(regexp_replace(concat_ws(' ', s.shade_name_canonical, s.color_name, st.strong_text, st.tag_text), '[_-]+', ' ', 'g')) AS haystack
   FROM shade s
   JOIN brand b ON b.brand_id = s.brand_id
@@ -170,10 +183,11 @@ base AS (
 SELECT
   base.*,
   CASE
-    WHEN strong_haystack ~ '\m(stamp(ing|er|ers)?|plates?|buffers?|files?|brush(es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|accessor(y|ies)|merch(andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (gloss|balms?|scrubs?))\M'
-      OR (typed_non_polish AND strong_haystack ~ '\m(jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\M')
+    WHEN strong_haystack ~ '\m(stamp(er|ers)?|stamping(?![ -](nail )?(polish(es)?|lacquers?|cr[eè]mes?|sauces?)\M)|plates|(image|nail) plate|buffers?|files?|brush(es)?|tools?|charms|nail (art )?charm|decals?|stickers?|kits?|stencils?|lamps|(uv|led|gel|nail|curing|maxi) lamp|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|gift[ -]?box(es)?|accessor(y|ies)|merch(andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (gloss|balms?|scrubs?))\M'
+      OR (typed_non_polish AND strong_haystack ~ '\m(charm|plate|lamp|jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\M')
       OR (typed_non_polish AND type_haystack ~ '\mnail art\M')
-      OR has_accessory_type_tag
+      -- LOUD tags its top and base coats "tools": a coat named in the text beats the tag.
+      OR (has_accessory_type_tag AND regexp_replace(strong_haystack, '[_-]+', ' ', 'g') !~ '\m(base|top) ?coats?\M')
       -- Listings that name no shade, and products that are not polish (#622), inside one field: a
       -- shade named "Mystery" of type "Polish" is a polish.
       OR field_haystack ~ '(^|## )\s*custom polish\M|\m(mystery (bags?|box(es)?|packs?|polish(es)?|overpours?|colou?rs|ppu|3d nail art)|(grab|surprise|blind) bags?|donation \$\d+|cuticle scissors|manicure candles?|nail tips|serum shadow|face primer)\M'

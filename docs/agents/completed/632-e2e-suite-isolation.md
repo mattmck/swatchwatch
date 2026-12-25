@@ -1,0 +1,1 @@
+- ✅ E2E suites no longer race on shared shades (#632, 2026-12-24) — the capture and access-control suites create the shades they need (`createTestShade`) instead of picking the newest or first one in the table, which could be a shade another suite was counting or deleting; rule in `docs/agents/dev-commands.md`.

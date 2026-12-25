@@ -106,7 +106,7 @@ export function shopifyStoreShadeName(
  * The connector gate's classification of a product whose store title parser named the shade
  * (`storeShadeName`, null when it has none): the raw title is classified, as in the Shopify gate,
  * unless it reads as a set (evidence `set`) and the parsed name does not. Then the dropped note
- * was the only set wording, as in Painted Polish's "(FINAL 3 BOTTLES)" stock note ("3 bottles"),
+ * was the only set wording (the classifier itself drops stock notes such as "(FINAL 3 BOTTLES)", #631),
  * and the parsed name is classified instead. `shadeText` is the text that was classified.
  */
 export function classifyWithStoreShadeName(

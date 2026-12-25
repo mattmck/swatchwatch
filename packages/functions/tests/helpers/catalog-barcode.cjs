@@ -1,5 +1,6 @@
 /**
- * Database seeding shared by the end-to-end suites that scan a catalog barcode: the API suite
+ * Database seeding shared by the end-to-end suites: test shades of a suite's own
+ * (`createTestShade`), and catalog barcodes for the suites that scan one, the API suite
  * (`capture-replay.e2e.test.cjs`) and the browser smoke test (`apps/web/e2e/rapid-add.spec.ts`).
  * There is no API that writes a catalog `barcode` row (only ingestion and the backfill, from
  * connector products), so the row is written through the production `upsertShadeBarcodes` on a
@@ -86,4 +87,27 @@ async function seedCatalogShade({ brand, name, gtin }) {
   }
 }
 
-module.exports = { pgConfig, linkCatalogBarcode, seedCatalogShade };
+/**
+ * Creates a shade for one suite's own use on the connected `client` and returns its numeric id, so a
+ * suite that needs "a shade nobody holds" never picks another suite's row (the suites run in
+ * parallel). Use a `__TEST__…` brand, which the account-deletion suite's catalog fingerprint leaves
+ * out, and a name with the run id. The caller removes it with `deleteTestShades`.
+ */
+async function createTestShade(client, { brand, name, status = "active", createdByUserId = null }) {
+  await client.query("INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING", [brand]);
+  const { rows } = await client.query(
+    `INSERT INTO shade (brand_id, shade_name_canonical, status, created_by_user_id)
+     SELECT brand_id, $2, $3, $4 FROM brand WHERE name_canonical = $1
+     RETURNING shade_id AS id`,
+    [brand, name, status, createdByUserId]
+  );
+  return Number(rows[0].id);
+}
+
+/** Removes shades made by `createTestShade`, with any inventory rows on them. */
+async function deleteTestShades(client, shadeIds) {
+  await client.query("DELETE FROM user_inventory_item WHERE shade_id = ANY($1::bigint[])", [shadeIds]);
+  await client.query("DELETE FROM shade WHERE shade_id = ANY($1::bigint[])", [shadeIds]);
+}
+
+module.exports = { pgConfig, linkCatalogBarcode, seedCatalogShade, createTestShade, deleteTestShades };

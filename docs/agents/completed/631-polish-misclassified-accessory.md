@@ -1,0 +1,1 @@
+- ✅ Real polishes no longer hidden as accessories (#631, 2026-12-24) — stock notes ("FINAL 3 BOTTLES"), stamping polish, polishes named Charm / Plate / Lamp / Jewel and coats tagged `tools` keep their real category; sets, tools and merch stay accessories; the category backfill restores shades it excluded by mistake and leaves private and unlisted shades alone.
