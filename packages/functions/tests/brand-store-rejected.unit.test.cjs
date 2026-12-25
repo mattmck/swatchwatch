@@ -44,6 +44,15 @@ describe("judgeListing", () => {
     );
   });
 
+  it("re-runs the Big Cartel gate on a stored Big Cartel product (#622)", () => {
+    const bigCartel = (name, categories, metadata = { brand: "Colores de Carol", subdomain: "coloresdecarol" }) =>
+      listing("ColoresDeCarolBigCartel", metadata, { name, permalink: "p", categories: categories.map((category) => ({ name: category })) });
+    assert.equal(judgeListing(bigCartel("Cotton Tote Bags", ["Nail Polish", "Nails", "Merchandise ", "All"])), "rejected");
+    assert.equal(judgeListing(bigCartel("How Lucky is This Green?!", ["Nail Polish", "Holographic"])), "accepted");
+    // Without a brand the gate cannot decide, so the shade is kept.
+    assert.equal(judgeListing(bigCartel("Cotton Tote Bags", ["Merchandise"], {})), "unsupported");
+  });
+
   it("never judges a retailer listing, another protocol or a missing payload", () => {
     assert.equal(judgeListing(listing("BeyondPolishShopify", { kind: "retailer" }, gel().raw)), "not_brand_source");
     assert.equal(judgeListing(listing("PicturePolishWooCommerce", {}, gel().raw)), "unsupported");

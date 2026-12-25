@@ -23,10 +23,15 @@
 --                           the product has a product type that names no polish; a product type that
 --                           names nail art and no polish (stickers, tattoos, chrome powders); or an
 --                           explicit accessory type tag (nail-tool, type:nail-tool, type:accessories:
---                           Mooncat's "Nail Elixir" is typed "Nail Polishes" but tagged type:nail-tool);
+--                           Mooncat's "Nail Elixir" is typed "Nail Polishes" but tagged type:nail-tool)
+--                           or a whole merch/merchandise tag (Colores de Carol tote bags);
+--                           listings that name no shade (#622, docs/queries/junk-catalog-names.sql):
+--                           mystery bags/polishes/overpours, grab bags, donations ("Donation $1"),
+--                           made-to-order titles that START with "Custom Polish"; "mystery" alone
+--                           never counts ("Mystery Mire", "Mystery Crackle - Jan 2024" are shades);
 --                           or a multi-polish set/bundle: set wording in the strong text (bundle, duo,
 --                           trio, quad, gift/box/mani set, advent calendar, countdown box, full
---                           collection, "3-pack", ...; read from set_haystack, which cuts each name and
+--                           collection, "3-pack", color pass box, advent overpours, "buy 4 get 4", ...; read from set_haystack, which cuts each name and
 --                           title at "... nail/holographic polish - ", where Dam names the release a single shade belongs
 --                           to: "... Blue Shimmer Nail Polish - 10th Anniversary Trio"), a shade name, color name, title or product type
 --                           with no " - " part that ENDS in set(s)/collection, optionally + a year or a
@@ -88,7 +93,7 @@ WITH source_text AS (
         UNION ALL
         SELECT t FROM regexp_split_to_table(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'string' THEN (COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) #>> '{}' ELSE '' END, ',') AS t
       ) tag
-      WHERE lower(trim(tag.t)) ~ '^(type:)?(nail[-_ ]?)?(tools?|accessor(y|ies))$'
+      WHERE lower(trim(tag.t)) ~ '^((type:)?(nail[-_ ]?)?(tools?|accessor(y|ies))|merch(andise)?)$'
     )) AS has_accessory_type_tag,
     -- A whole set/bundle tag (bundle, bundles-sets, collection-set, gift-set, ...).
     bool_or(EXISTS (
@@ -106,6 +111,9 @@ WITH source_text AS (
       lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name', '')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
       OR lower(concat_ws(' ', e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
     ) AS has_set_suffix,
+    -- A made-to-order service listing ("Custom Polish (Creme)", "Custom Polish Restock"): the title
+    -- starts with it; "... Group Custom" at the end names a real shade.
+    bool_or(lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name', '')) ~ '^\s*custom polish\M') AS has_custom_order_title,
     string_agg(DISTINCT e.raw_json ->> 'product_type', ', ') AS product_types,
     min(e.raw_json ->> 'title') AS sample_title
   FROM shade_source_product ssp
@@ -131,6 +139,10 @@ base AS (
     st.sample_title,
     st.product_types,
     COALESCE(st.has_accessory_type_tag, false) AS has_accessory_type_tag,
+    (COALESCE(st.has_custom_order_title, false)
+      OR lower(COALESCE(s.shade_name_canonical, '')) ~ '^\s*custom polish\M'
+      OR lower(COALESCE(s.color_name, '')) ~ '^\s*custom polish\M'
+    ) AS has_custom_order_marker,
     (COALESCE(st.has_set_tag, false)
       OR COALESCE(st.has_set_suffix, false)
       OR lower(COALESCE(s.shade_name_canonical, '')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
@@ -157,12 +169,13 @@ base AS (
 SELECT
   base.*,
   CASE
-    WHEN strong_haystack ~ '\m(stamp(ing|er|ers)?|plates?|buffers?|files?|brush(es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|mystery box|accessor(y|ies)|merch(andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (gloss|balm))\M'
+    WHEN strong_haystack ~ '\m(stamp(ing|er|ers)?|plates?|buffers?|files?|brush(es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|accessor(y|ies)|merch(andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (gloss|balms?|scrubs?)|cuticle scissors|manicure candles?|nail tips|serum shadow|face primer|mystery (bags?|box(es)?|packs?|polish(es)?|overpours?|colou?rs|ppu|3d nail art)|(grab|surprise|blind) bags?|donation \$\d+)\M'
       OR (typed_non_polish AND strong_haystack ~ '\m(jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\M')
       OR (typed_non_polish AND type_haystack ~ '\mnail art\M')
       OR has_accessory_type_tag
+      OR has_custom_order_marker
       -- Sets and bundles: not a single polish.
-      OR set_haystack ~ '\m(bundles?(?! of\M)|duos?(?![ -]?chrome)|trios?|quads?|(gift|box|mani(cure)?)[ -]?sets?|advent calendars?|countdown box(es)?|full collection|set of \d+|([2-9]|[1-9]\d+)[ -]?(pcs?|pieces?|packs?|bottles))\M'
+      OR set_haystack ~ '\m(bundles?(?! of\M)|duos?(?![ -]?chrome)|trios?|quads?|(gift|box|mani(cure)?)[ -]?sets?|advent calendars?|countdown box(es)?|full collection|color pass box(es)?|advent overpours?|buy \d+ get \d+|set of \d+|([2-9]|[1-9]\d+)[ -]?(pcs?|pieces?|packs?|bottles))\M'
       OR has_set_marker
       THEN 'accessory'
     -- Topper beats coat wording: Holo Taco files its flakie toppers under product type "Top Coat"

@@ -1,0 +1,1 @@
+- ✅ Junk catalog names cleaned up (#622, 2026-12-24) — connectors skip mystery bags, grab bags, stickers, merch, donations, made-to-order and multi-polish box listings; `backfill:brand-store-rejected` now re-checks Big Cartel stores too and hides the unheld rows already stored; `docs/queries/junk-catalog-names.sql` lists what is left.

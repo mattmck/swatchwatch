@@ -1144,6 +1144,12 @@ describe("store-filters/piggy-paint — isPiggyPaintPolish", () => {
     }
   });
 
+  it("drops a sticker typed Nail Polishes (#622)", () => {
+    const sticker = { id: 1, title: "Piggy Paint Die Cut Sticker", product_type: "Nail Polishes", tags: ["hide_from_dealers"], body_html: "", vendor: "Piggy Paint", variants: [] };
+    assert.equal(isPiggyPaintPolish(sticker), false);
+    assert.equal(gateKeeps("PiggyPaintShopify", sticker), false);
+  });
+
   it("drops shade sets, gift sets, wholesale, press-ons, nail art kits, toys and hair accessories", () => {
     for (const title of [
       "Core Collection - SOPHi - Non-toxic Nail Polish", // shade set (description lists the shades)
@@ -1173,12 +1179,12 @@ describe("store-filters/piggy-paint — isPiggyPaintPolish", () => {
 const WET_N_WILD = require("./fixtures/wet-n-wild-products.json").products;
 
 describe("store-filters/wet-n-wild — isWetNWildPolish", () => {
-  it("with the filter keeps the 6 polishes of the 62 fixture products (the generic gate also keeps 4 primers and a lip treatment)", () => {
+  it("with the filter keeps the 6 polishes of the 62 fixture products (the generic gate also keeps a primer and a setting mist)", () => {
     assert.equal(WET_N_WILD.length, 62);
     const kept = gateAccepts(WET_N_WILD, "WetNWildShopify");
     assert.equal(kept.length, 6);
     assert.ok(kept.every((product) => product.product_type === "Nail Polishes"));
-    assert.equal(gateAccepts(WET_N_WILD, "NotARealShopify").length, 10);
+    assert.equal(gateAccepts(WET_N_WILD, "NotARealShopify").length, 8);
   });
 
   it("keeps nail color, nail polish and Wild Shine listings", () => {
@@ -1414,8 +1420,8 @@ describe("store-filters/barry-m — isBarryMPolish", () => {
     const kept = gateAccepts(BARRY_M, "BarryMShopify");
     assert.equal(kept.length, 58);
     assert.ok(kept.every((product) => /nail|coat/i.test(product.product_type)));
-    // The generic gate alone drops 24 Nail Paint shades (no polish word) and keeps lip and face primers.
-    assert.equal(gateAccepts(BARRY_M, "NotARealShopify").length, 48);
+    // The generic gate alone drops 24 Nail Paint shades (no polish word) and keeps a lip treatment and primers.
+    assert.equal(gateAccepts(BARRY_M, "NotARealShopify").length, 46);
   });
 
   it("keeps Nail Paint shades, including ones without a polish word in type or tags, and the coats", () => {
@@ -1786,14 +1792,14 @@ describe("store-filters/cote — isCotePolish (I2)", () => {
 const ALCHEMY = require("./fixtures/alchemy-lacquers-products.json").products;
 
 describe("store-filters/alchemy-lacquers — isAlchemyLacquersPolish (I2)", () => {
-  it("keeps 61 of the 75 fixture products; the generic gate also keeps Mystery Overpours", () => {
+  it("keeps 61 of the 75 fixture products; the generic gate drops Mystery Overpours too (#622)", () => {
     assert.equal(ALCHEMY.length, 75);
     assert.equal(gateAccepts(ALCHEMY, "AlchemyLacquersShopify").length, 61);
     const generic = gateAccepts(ALCHEMY, "NotARealShopify");
-    assert.equal(generic.length, 62);
+    assert.equal(generic.length, 61);
     assert.deepEqual(
       generic.filter((product) => !gateKeeps("AlchemyLacquersShopify", product)).map((product) => product.title),
-      ["Mystery Overpours"]
+      []
     );
   });
 
