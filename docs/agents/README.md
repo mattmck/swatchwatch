@@ -47,6 +47,7 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 - `docs/telemetry-cap-2026-12.md` — #644: why dev telemetry stopped on 2026-12-25 (host storage logs and per-product console lines filled the daily cap), dev versus prod, what alerts do at the cap, options with costs
 - `docs/color-name-failures-2026-12.md` — #654: why 1,958 color-name AI calls failed in the 2026-12-25 bulk ingestion (100 connections at once, then the rate limit), what was lost, cost per run, and the option to reuse stored answers
 - `docs/release-checklist-2026-12.md` — the owner's step-by-step checklist for the first beta release (`dev` → `main`): open decisions, production variables, migrations, the deploy, the admin jobs to run afterwards in order, phone smoke test, rollback, known gaps
+- `docs/handoff-2026-12-25.md` — where the invited-beta work stood on 2026-12-25: state, work in flight, owner decisions, what is not in git, and the working agreements for agent sessions
 - `docs/beta-invite.md` — draft invite note and one-page "What to try" for the invited beta, with the owner's checklist of what must be settled before it is sent
 - `docs/ship-plan-2026-11-25.md` — previous plan: Ship 1 (in Angela's hands), Ship 2 (bin run), Ship 3 (out the door) with their issues, what is parked, and the state of prod, sign-up, Rapid Add tests and catalog coverage on 2026-11-25
 - `docs/plan-2026-11-10-rapid-add-and-catalog.md` — the two-goals plan (Rapid Add on real bottle photos, ingestion for every vendor) and its progress log
