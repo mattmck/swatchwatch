@@ -59,6 +59,7 @@ import {
   toBrandRef,
 } from "../lib/brand-resolve";
 import { decodeDataUri } from "../lib/detection-image";
+import { createStageTimer, type StageTimer } from "../lib/capture-timing";
 import { measureGlassHex, type GlassHexAudit } from "../lib/glass-color";
 import { guideRegionFor, parseGuideRegion, type NormalizedRegion } from "../lib/frame-region";
 import {
@@ -308,6 +309,14 @@ async function resolveSessionBrand(
 }
 
 /**
+ * A known brand makes the sticker read a closed question about the name, which the front never
+ * answers. Such a read does not depend on what OCR found, so it need not wait for it.
+ */
+function asksForName(sticker: StickerReadContext): boolean {
+  return sticker.brand !== null && sticker.surface !== "front";
+}
+
+/**
  * Closed-set vision read of the sticker, when needed (known brand, or unusable OCR). A brand
  * with more shades than the prompt list holds is read open: a partial list would force wrong
  * picks. The front is read for its brand only, so it is read (open) only when OCR is unusable.
@@ -328,8 +337,7 @@ async function runStickerRead(
     confidence: null,
     modelCalls: 0,
   };
-  // A known brand makes the read a closed question about the name, which the front never answers.
-  const nameQuestion = sticker.brand !== null && sticker.surface !== "front";
+  const nameQuestion = asksForName(sticker);
   if (!shouldVisionRead({ brandKnown: nameQuestion, ocr: ocrResult })) {
     return { vision: null, audit };
   }
@@ -430,6 +438,9 @@ async function runGlassExtraction(
  * both label reads: the OCR text parse and the sticker vision read. `signal` is the frame's time
  * budget (`CAPTURE_READ_BUDGET_MS`), shared by every read.
  *
+ * The sticker read runs beside OCR and the parse (#671): it never uses the parse, and it waits for
+ * OCR only when OCR decides whether to read at all (`asksForName` false).
+ *
  * Returns extracted fields for quality_json.extracted, or null if no AI services are configured.
  */
 async function runFrameAiExtraction(
@@ -439,25 +450,57 @@ async function runFrameAiExtraction(
   sticker?: StickerReadContext,
   quality?: Record<string, unknown>,
   labelDeployment: string | null = null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timer: StageTimer = createStageTimer()
 ): Promise<FrameAiExtractionResult | null> {
   if (frameType === "color") {
     return isFeatureEnabled("bottleCapture")
-      ? runGlassExtraction(imageInput, guideRegionFor("glass", quality), signal)
+      ? timer.time("glass", () => runGlassExtraction(imageInput, guideRegionFor("glass", quality), signal))
       : null;
   }
   if (frameType !== "label" && frameType !== "barcode") {
     return null;
   }
 
-  let ocrResult: OcrResult | null = null;
-  try {
-    ocrResult = await extractTextFromImage(imageInput, { signal });
-  } catch (error) {
-    console.warn(
-      `[capture] OCR extraction failed: ${error instanceof Error ? error.message : String(error)}`
+  const ocr = timer.time("ocr", async (): Promise<OcrResult | null> => {
+    try {
+      return await extractTextFromImage(imageInput, { signal });
+    } catch (error) {
+      console.warn(
+        `[capture] OCR extraction failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return null;
+    }
+  });
+
+  // Run LLM parsing on label frames
+  const readText = async () => {
+    const ocrResult = await ocr;
+    let llmResult: ParsedLabelFields | null = null;
+    if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
+      try {
+        llmResult = await timer.time("parse", () =>
+          parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal })
+        );
+      } catch (error) {
+        console.warn(
+          `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }
+    return { ocrResult, llmResult };
+  };
+
+  // Bottle capture: read the sticker with vision when the brand is known or OCR is unusable.
+  const readSticker = async () => {
+    if (!sticker || frameType !== "label") return null;
+    const ocrResult = asksForName(sticker) ? null : await ocr;
+    return timer.time("sticker", () =>
+      runStickerRead(imageInput, ocrResult, sticker, labelDeployment, signal)
     );
-  }
+  };
+
+  const [{ ocrResult, llmResult }, stickerRead] = await Promise.all([readText(), readSticker()]);
 
   // Without OCR a bottle-capture label frame can still be read by vision.
   if (!ocrResult && !sticker) {
@@ -509,18 +552,6 @@ async function runFrameAiExtraction(
     extracted.gtin = gtin;
   }
 
-  // Run LLM parsing on label frames
-  let llmResult: ParsedLabelFields | null = null;
-  if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
-    try {
-      llmResult = await parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal });
-    } catch (error) {
-      console.warn(
-        `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
   let labelFields: Record<string, unknown> = {};
   if (llmResult) {
     if (llmResult.brand) labelFields.brand = llmResult.brand;
@@ -531,15 +562,12 @@ async function runFrameAiExtraction(
     if (llmResult.sizeMl) labelFields.sizeMl = llmResult.sizeMl;
   }
 
-  // Bottle capture: read the sticker with vision when the brand is known or OCR is unusable,
-  // and merge it with the OCR fields (the more confident read wins each field).
-  let stickerAudit: StickerReadAudit | undefined;
-  if (sticker && frameType === "label") {
-    const { vision, audit } = await runStickerRead(imageInput, ocrResult, sticker, labelDeployment, signal);
-    stickerAudit = audit;
+  // Merge the sticker read with the OCR fields (the more confident read wins each field).
+  const stickerAudit: StickerReadAudit | undefined = stickerRead?.audit;
+  if (stickerRead) {
     labelFields = mergeLabelExtraction(
       llmResult ? { fields: labelFields, confidence: llmResult.confidence } : null,
-      vision
+      stickerRead.vision
     ).extracted;
   }
 
@@ -1821,6 +1849,7 @@ async function addCaptureFrame(
 
   const bottleOn = isFeatureEnabled("bottleCapture");
   const readSignal = AbortSignal.timeout(CAPTURE_READ_BUDGET_MS);
+  const timer = createStageTimer();
   // Blob stored for this frame but not yet referenced by a committed row; removed on failure.
   let uploadedFrameUrl: string | null = null;
   try {
@@ -1926,7 +1955,8 @@ async function addCaptureFrame(
     // Always validate imageBlobUrl when present (even alongside imageId) so an unvalidated
     // remote URL can never reach the AI services.
     if (body.imageBlobUrl) {
-      normalizedImage = await normalizeCaptureImageInput(body.imageBlobUrl, session.captureId);
+      const imageBlobUrl = body.imageBlobUrl;
+      normalizedImage = await timer.time("prepare", () => normalizeCaptureImageInput(imageBlobUrl, session.captureId));
       if (!body.imageId) {
         preQualityJson = mergeQualityJson(body.quality, normalizedImage.qualityPatch);
       }
@@ -1961,7 +1991,8 @@ async function addCaptureFrame(
         stickerContext,
         frameQuality,
         sessionLabelDeployment(session.metadata, auth?.role),
-        readSignal
+        readSignal,
+        timer
       );
       if (readSignal.aborted) {
         context.warn(`capture frame reads ran out of time (${CAPTURE_READ_BUDGET_MS} ms)`);
@@ -1984,27 +2015,28 @@ async function addCaptureFrame(
       !body.imageId &&
       bottleOn
     ) {
-      const stored = await storeCaptureFrameBytes(
-        {
-          userId,
-          captureId: session.captureId,
-          bytes: normalizedImage.bytes,
-          contentType: normalizedImage.contentType,
-          checksum: normalizedImage.checksumSha256,
-          extension: normalizedImage.extension,
-        },
+      const upload = {
+        userId,
+        captureId: session.captureId,
+        bytes: normalizedImage.bytes,
+        contentType: normalizedImage.contentType,
+        checksum: normalizedImage.checksumSha256,
+        extension: normalizedImage.extension,
+      };
+      const stored = await timer.time("store", () => storeCaptureFrameBytes(
+        upload,
         {
           warn: (message, error) => {
             context.warn(`${message}${error ? `: ${error instanceof Error ? error.message : String(error)}` : ""}`);
             if (error) trackException(error, { area: "capture", stage: "store-frame" });
           },
         }
-      );
+      ));
       frameStorageUrl = stored.storageUrl;
       if (stored.stored) uploadedFrameUrl = stored.storageUrl;
     }
 
-    const result = await transaction(async (client) => {
+    const result = await timer.time("save", () => transaction(async (client) => {
       let imageId = body.imageId ?? null;
       let qualityJson = preQualityJson;
       const hasAiExtracted = Boolean(aiExtraction && Object.keys(aiExtraction.extracted).length > 0);
@@ -2079,7 +2111,7 @@ async function addCaptureFrame(
       );
 
       return frameResult.rows[0];
-    });
+    }));
     uploadedFrameUrl = null; // committed: the blob is now referenced
 
     let check: CaptureCheckResponse | undefined;
@@ -2107,17 +2139,22 @@ async function addCaptureFrame(
     let readSoFar: CaptureReadSummary | undefined;
     if (bottleOn && priorEvidence && !isTerminalCaptureStatus(session.status)) {
       try {
-        ({ nextFrame, readSoFar } = await advanceBottleFlow(
-          session,
-          userId,
-          { kind: "frame", frameType: body.frameType, quality: preQualityJson, priorEvidence },
-          checkResolution
+        const step = { kind: "frame" as const, frameType: body.frameType, quality: preQualityJson, priorEvidence };
+        ({ nextFrame, readSoFar } = await timer.time("plan", () =>
+          advanceBottleFlow(session, userId, step, checkResolution)
         ));
       } catch (error) {
         context.warn(`capture next-frame planning failed: ${error instanceof Error ? error.message : String(error)}`);
         trackException(error, { area: "capture", stage: "next-frame" });
       }
     }
+
+    trackEvent("capture.frame_timing", {
+      captureId: session.captureId,
+      frameType: body.frameType,
+      surface: parseBottleSurface(frameQuality.surface),
+      ...timer.timings(),
+    });
 
     const response: CaptureFrameResponse = {
       received: true,
