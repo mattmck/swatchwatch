@@ -91,7 +91,10 @@ async function markQueuePayloadInvalid(
       },
     });
   } catch (error) {
+    // Thrown so the message is redelivered (and ends in the poison queue) instead of being
+    // dropped with its job still queued.
     context.error("Failed to mark ingestion job as failed for invalid queue payload:", error);
+    throw error;
   }
 }
 

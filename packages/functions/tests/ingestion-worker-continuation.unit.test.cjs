@@ -1486,3 +1486,18 @@ describe("processIngestionJobQueueMessage — stored request", () => {
     assert.deepEqual(job.metrics.strandedRecovery, { count: 2 });
   });
 });
+
+describe("ingestion-job-worker with an invalid message (#677)", () => {
+  it("throws when the job cannot be marked failed, so the message is delivered again", async () => {
+    job = { status: "queued", metrics: {} };
+    markFailedError = new Error("database is down");
+    try {
+      await assert.rejects(
+        registeredQueues["ingestion-job-worker"].handler({ jobId: JOB_ID, userId: 1, request: null }, context),
+        /database is down/
+      );
+    } finally {
+      markFailedError = null;
+    }
+  });
+});
