@@ -574,7 +574,7 @@ Terraform can manage four settings of the web sign-in app registration in each E
 | Native app redirect URI | `azuread_application_redirect_uris.ciam_web_public_client` | `swatchwatch://auth` |
 | Optional claims on the access token | `azuread_application_optional_claims.ciam_web` | `email` and `xms_edov` |
 
-Everything else on the registration stays hand-managed: app roles (`admin`), API scopes, API permissions, display name and logo. That is why the provider's per-setting resources are used and not `azuread_application`, which owns the whole registration and would remove every role and scope the configuration does not list. On `azuread_application_registration` only the two URLs are managed; its other attributes are in `ignore_changes`.
+Everything else on the registration stays hand-managed: app roles (`admin`), API scopes, API permissions, display name and logo. That is why the provider's per-setting resources are used and not `azuread_application`, which owns the whole registration and would remove every role and scope the configuration does not list. On `azuread_application_registration` only the two URLs are managed; its other attributes are in `ignore_changes`. On `azuread_application_optional_claims` only the access token's claims are managed; claims on the ID or SAML token are in `ignore_changes`, so ones added by hand are kept.
 
 **The redirect lists are the whole list.** A redirect URI in the tenant that Terraform does not list is removed on the next apply. To add one (a new web origin, another native scheme), change `local.web_app_origins` or `local.ciam_web_public_client_redirect_uris` in `main.tf`; a URI added in the portal is removed by the next Deploy Infra run.
 

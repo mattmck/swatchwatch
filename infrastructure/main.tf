@@ -1542,4 +1542,11 @@ resource "azuread_application_optional_claims" "ciam_web" {
   access_token {
     name = "xms_edov"
   }
+
+  lifecycle {
+    # Only the access token's claims are managed. Claims added by hand to
+    # the ID or SAML token are imported with the resource, and would be
+    # removed without this.
+    ignore_changes = [id_token, saml2_token]
+  }
 }
