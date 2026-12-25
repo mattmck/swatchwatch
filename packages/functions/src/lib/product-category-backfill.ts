@@ -37,6 +37,12 @@ import { classifyProductCategory, type ProductCategorySourceProduct } from "./pr
 /** Families a clear-based topper's hex can plausibly have (audit section 5). */
 const TOPPER_PLAUSIBLE_FAMILIES = new Set(["white", "grey", "nude"]);
 
+/** A logged exclusion (`shade_category_change`, action `exclude`). */
+export interface LoggedExclusion {
+  source: string;
+  after: Record<string, unknown> | null;
+}
+
 /** One shade as the backfill reads it. */
 export interface BackfillShadeRow {
   shadeId: number;
@@ -60,8 +66,8 @@ export interface BackfillShadeRow {
   /** `hex_oklab_distance(vendor_hex, detected_hex)`. */
   vendorVsDetected: number | string | null;
   holders: number | string;
-  /** The last logged exclusion is this backfill's own, not another job's (see `restore` above). */
-  excludedByBackfill?: boolean | null;
+  /** The latest `exclude` row of `shade_category_change` (see `isOwnExclusion`). */
+  lastExclusion?: LoggedExclusion | null;
   products: Array<ProductCategorySourceProduct & { dataSource?: string | null }> | null;
 }
 
@@ -169,7 +175,7 @@ export function planProductCategoryBackfill(
     }
 
     const restore =
-      final !== "accessory" && source === "rule" && row.status === "excluded" && row.excludedByBackfill === true;
+      final !== "accessory" && source === "rule" && row.status === "excluded" && isOwnExclusion(row.lastExclusion);
     if (restore) {
       report.restored.push(shade);
       restores.push(row.shadeId);
@@ -255,15 +261,25 @@ export interface ProductCategoryBackfillDeps {
   transaction: <T>(work: (client: Queryable) => Promise<T>) => Promise<T>;
 }
 
-/** Whether the shade's last logged exclusion is this backfill's own (another job logs a `reason`). */
-function excludedByBackfillSql(shadeId: string): string {
-  return `COALESCE((
-      SELECT c.source = 'backfill' AND c.after ->> 'status' = 'excluded' AND NOT (c.after ? 'reason')
+/** The shade's latest logged exclusion as JSON (null when none). */
+function lastExclusionSql(shadeId: string): string {
+  return `(
+      SELECT json_build_object('source', c.source, 'after', c.after)
       FROM shade_category_change c
       WHERE c.shade_id = ${shadeId} AND c.action = 'exclude'
       ORDER BY c.shade_category_change_id DESC
       LIMIT 1
-    ), false)`;
+    )`;
+}
+
+/**
+ * Whether an exclusion record is this backfill's own: `{"status":"excluded"}` and nothing else.
+ * Another job says why it excluded the shade (`brand-store-rejected` logs a `reason` and the
+ * products), and a restore logs `active`.
+ */
+export function isOwnExclusion(exclusion: LoggedExclusion | null | undefined): boolean {
+  const after = exclusion?.after;
+  return exclusion?.source === "backfill" && after?.status === "excluded" && Object.keys(after).length === 1;
 }
 
 const LOAD_SQL = `
@@ -287,7 +303,7 @@ const LOAD_SQL = `
     shade_color_family_from_hex(s.detected_hex) AS "detectedHexFamily",
     hex_oklab_distance(s.vendor_hex, s.detected_hex) AS "vendorVsDetected",
     (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id) AS holders,
-    ${excludedByBackfillSql("s.shade_id")} AS "excludedByBackfill",
+    ${lastExclusionSql("s.shade_id")} AS "lastExclusion",
     COALESCE((
       SELECT json_agg(json_build_object(
         'dataSource', ds.name,
@@ -366,6 +382,8 @@ export async function runProductCategoryBackfill(
       // Lock the shade, then read its last exclusion in a new statement: another job may have
       // excluded it again since the plan was made.
       await client.query(`SELECT 1 FROM shade WHERE shade_id = $1 FOR UPDATE`, [shadeId]);
+      const latest = await client.query(`SELECT ${lastExclusionSql("$1")} AS "lastExclusion"`, [shadeId]);
+      if (!isOwnExclusion(latest.rows[0]?.lastExclusion)) continue;
       const updated = await client.query(
         `UPDATE shade
          SET status = 'active', updated_at = now()
@@ -373,8 +391,7 @@ export async function runProductCategoryBackfill(
            AND status = 'excluded'
            AND merged_into_shade_id IS NULL
            AND product_category <> 'accessory'
-           AND product_category_source <> 'admin'
-           AND ${excludedByBackfillSql("shade.shade_id")}`,
+           AND product_category_source <> 'admin'`,
         [shadeId]
       );
       if ((updated.rowCount ?? 0) === 0) continue;

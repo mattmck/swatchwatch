@@ -139,11 +139,12 @@ const LEGACY_TAG_BLOCKLIST_REGEX =
 const POLISH_SIGNAL_REGEX = /\b(?:nail\s*)?(?:polish(?:es)?|lacquers?|varnish(?:es)?|enamels?)\b/;
 /**
  * Product types that name a polish without the polish signal: Londontown "Nail Color", Barry M "Nail
- * Paint", Orly "Gel Color", and stores whose first category is the finish (Painted Polish "Crellies").
+ * Paint", Orly "Gel Color", and stores whose whole type is the finish (Painted Polish "Crellies"; not
+ * "Holographic Rhinestones").
  * Only for the ambiguous accessory words; the ingestion gate still needs the polish signal.
  */
 const COLOR_TYPE_REGEX =
-  /\b(?:(?:nail|gel) (?:colou?rs?|paints?)|cr[eè]mes?|crell(?:y|ies)|jell(?:y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\b/;
+  /\b(?:nail|gel) (?:colou?rs?|paints?)\b|^\s*(?:(?:cr[eè]mes?|crell(?:y|ies)|jell(?:y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\b[\s,|/&]*)+$/;
 /** A top or base coat named in the text, which an accessory type tag never overrides (LOUD, #631). */
 const NAMED_COAT_REGEX = /\b(?:base|top) ?coats?\b/;
 
@@ -181,7 +182,7 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
   const allText = joinText([strongSpaced, tagText]);
 
   const typeText = joinText(products.map((product) => product.productType)).toLowerCase().replace(/[_-]+/g, " ");
-  // A finish word does not turn a nail-art type into a polish ("Nail Art - Holographic" foils).
+  // An explicit nail-art type is never a polish type without a polish word.
   const typedNailArt = NAIL_ART_TYPE_REGEX.test(typeText);
   const typedNonPolish =
     typeText !== "" && !POLISH_SIGNAL_REGEX.test(typeText) && (typedNailArt || !COLOR_TYPE_REGEX.test(typeText));

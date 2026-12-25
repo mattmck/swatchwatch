@@ -161,9 +161,9 @@ base AS (
     -- Stores also type polishes "Nail Color", "Nail Paint", "Gel Color" or by finish ("Cremes", "Crellies").
     (COALESCE(btrim(st.type_text), '') <> ''
       AND NOT (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\m(nail ?)?(polish(es)?|lacquers?|varnish(es)?|enamels?)\M')
-      -- A finish word does not turn a nail-art type into a polish ("Nail Art - Holographic" foils).
+      -- A finish counts only when it is the whole type: "Nail Art - Holographic" and "Holographic Rhinestones" are no polish.
       AND (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\mnail art\M'
-        OR lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) !~ '\m((nail|gel) (colou?rs?|paints?)|cr[eè]mes?|crell(y|ies)|jell(y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\M')
+        OR lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) !~ '\m(nail|gel) (colou?rs?|paints?)\M|^\s*((cr[eè]mes?|crell(y|ies)|jell(y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\M[\s,|/&]*)+$')
     ) AS typed_non_polish,
     lower(regexp_replace(COALESCE(st.type_text, ''), '[_-]+', ' ', 'g')) AS type_haystack,
     -- strong: name, title and product type. all: strong plus tags (hyphens/underscores as spaces).

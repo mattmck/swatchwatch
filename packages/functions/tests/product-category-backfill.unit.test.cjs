@@ -34,6 +34,17 @@ function row(name, productType, tags = [], overrides = {}) {
   };
 }
 
+/** `shade_category_change` exclusions as the jobs log them (the second as on dev, 2026-12-25). */
+const OWN_EXCLUSION = { source: "backfill", after: { status: "excluded" } };
+const BRAND_STORE_EXCLUSION = {
+  source: "backfill",
+  after: {
+    reason: "brand_store_rejected",
+    status: "excluded",
+    products: [{ dataSource: "PaintedPolishBigCartel", externalId: "single-ppu-mystery-bag", externalProductId: 29700 }],
+  },
+};
+
 const DRY = { dryRun: true, clearTopperDetectedHex: false };
 
 describe("lib/product-category-backfill — planProductCategoryBackfill", () => {
@@ -89,7 +100,7 @@ describe("lib/product-category-backfill — planProductCategoryBackfill", () => 
       row(name, "Crellies", [], {
         productCategory: "accessory",
         status: "excluded",
-        excludedByBackfill: true,
+        lastExclusion: OWN_EXCLUSION,
         products: [{ dataSource: "PaintedPolishBigCartel", title: `${name} (FINAL 3 BOTTLES)`, productType: "Crellies", tags: [] }],
         ...overrides,
       });
@@ -98,10 +109,13 @@ describe("lib/product-category-backfill — planProductCategoryBackfill", () => 
       // Ingestion already repaired the category; only the status is left.
       stock("Clover Crush", { productCategory: "color" }),
       // Excluded by another job (brand_store_rejected), or set by an admin: left alone.
-      stock("Sea Hag Chic", { excludedByBackfill: false }),
+      stock("Sea Hag Chic", { lastExclusion: BRAND_STORE_EXCLUSION }),
       stock("Mug Life", { productCategorySource: "admin", productCategory: "color" }),
+      // No record, or already restored once and then excluded without one.
+      stock("Grape Minds", { productCategory: "color", lastExclusion: null }),
+      stock("Off The Scale", { productCategory: "color", lastExclusion: { source: "backfill", after: { status: "active" } } }),
       // Still an accessory.
-      row("Boundary Pusher", "Cuticle Pushers", [], { productCategory: "accessory", status: "excluded", excludedByBackfill: true }),
+      row("Boundary Pusher", "Cuticle Pushers", [], { productCategory: "accessory", status: "excluded", lastExclusion: OWN_EXCLUSION }),
     ];
     const { report, restores, exclusions } = planProductCategoryBackfill(rows, DRY);
     assert.deepEqual(report.restored.map((shade) => shade.name), ["Mint To Be", "Clover Crush"]);
@@ -196,35 +210,57 @@ describe("lib/product-category-backfill — runProductCategoryBackfill", () => {
 });
 
 describe("lib/product-category-backfill — restore (#631)", () => {
-  it("applies the category first, then the status, and logs the restore", async () => {
+  /** Applies one excluded, wrongly classed polish; `atLock` is its latest exclusion once locked. */
+  async function applyRestore(planned, atLock) {
     const writes = [];
     const reads = [];
-    const rows = [row("Mint To Be", "Crellies", [], { productCategory: "accessory", status: "excluded", excludedByBackfill: true })];
+    const shade = row("Mint To Be", "Crellies", [], { productCategory: "accessory", status: "excluded", lastExclusion: planned });
     const report = await runProductCategoryBackfill(
       {
         query: async (sql) => {
           reads.push(sql.replace(/\s+/g, " "));
-          return { rows };
+          return { rows: [shade] };
         },
         transaction: async (work) =>
           work({
             query: async (sql, params = []) => {
-              writes.push({ sql: sql.replace(/\s+/g, " ").trim(), params });
-              return { rows: [], rowCount: 1 };
+              const text = sql.replace(/\s+/g, " ").trim();
+              writes.push({ sql: text, params });
+              return { rows: text.includes('AS "lastExclusion"') ? [{ lastExclusion: atLock }] : [], rowCount: 1 };
             },
           }),
       },
       { dryRun: false, clearTopperDetectedHex: false, actorUserId: 7 }
     );
+    return { writes, reads, report, shade };
+  }
+
+  it("applies the category, locks the shade, re-reads its last exclusion, then restores and logs", async () => {
+    const { writes, reads, report, shade } = await applyRestore(OWN_EXCLUSION, OWN_EXCLUSION);
     assert.deepEqual(report.applied, { category: 1, exclude: 0, restore: 1, clearDetectedHex: 0 });
-    assert.equal(writes.length, 5);
-    assert.match(writes[2].sql, /FROM shade WHERE shade_id = \$1 FOR UPDATE$/, "locks before it reads the last exclusion");
+    assert.equal(writes.length, 6);
     assert.match(writes[0].sql, /SET product_category = \$2.*status <> 'user_submitted'/);
-    assert.match(writes[3].sql, /SET status = 'active'.*status = 'excluded'.*merged_into_shade_id IS NULL.*product_category <> 'accessory'.*product_category_source <> 'admin'.*NOT \(c\.after \? 'reason'\)/);
-    assert.match(writes[4].sql, /'exclude', '\{"status":"excluded"\}'::jsonb, '\{"status":"active"\}'::jsonb, 'backfill'/);
-    assert.deepEqual(writes[4].params, [rows[0].shadeId, 7, report.runId]);
+    assert.match(writes[2].sql, /FROM shade WHERE shade_id = \$1 FOR UPDATE$/);
+    assert.match(writes[3].sql, /c\.action = 'exclude' ORDER BY c\.shade_category_change_id DESC LIMIT 1/);
+    assert.match(writes[4].sql, /SET status = 'active'.*status = 'excluded'.*merged_into_shade_id IS NULL.*product_category <> 'accessory'.*product_category_source <> 'admin'/);
+    assert.match(writes[5].sql, /'exclude', '\{"status":"excluded"\}'::jsonb, '\{"status":"active"\}'::jsonb, 'backfill'/);
+    assert.deepEqual(writes[5].params, [shade.shadeId, 7, report.runId]);
     assert.match(reads[0], /AND s\.status <> 'user_submitted'/, "private shades are never read");
-    assert.match(reads[0], /NOT \(c\.after \? 'reason'\)/, "another job's exclusion is not this job's");
+  });
+
+  it("leaves a shade brand-store-rejected excluded alone, though the rule calls it a color", async () => {
+    const { writes, report } = await applyRestore(BRAND_STORE_EXCLUSION, BRAND_STORE_EXCLUSION);
+    assert.deepEqual(report.categoryChanges.map((change) => change.to), ["color"]);
+    assert.deepEqual(report.restored, []);
+    assert.equal(report.applied.restore, 0);
+    assert.ok(!writes.some((write) => write.sql.includes("SET status")), "the status is never written");
+  });
+
+  it("does not restore when brand-store-rejected excluded the shade after the plan was made", async () => {
+    const { writes, report } = await applyRestore(OWN_EXCLUSION, BRAND_STORE_EXCLUSION);
+    assert.equal(report.restored.length, 1, "planned");
+    assert.equal(report.applied.restore, 0, "not applied");
+    assert.ok(!writes.some((write) => write.sql.includes("SET status")));
   });
 });
 
