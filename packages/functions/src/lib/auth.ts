@@ -138,9 +138,33 @@ async function handleDevBypass(
   };
 }
 
+/** How long "this tenant has no CIAM metadata" is believed before asking again. */
+const LEGACY_CONFIG_TTL_MS = 5 * 60 * 1000;
+const DISCOVERY_TIMEOUT_MS = 10_000;
+/** Allowed difference between this host's clock and the identity provider's. */
+const CLOCK_TOLERANCE_SECONDS = 60;
+
+/**
+ * `jose` error codes that mean the token itself is no good (401). Anything else thrown while
+ * verifying (keys endpoint down or timing out, unusable key set, network) is our fault, not the
+ * caller's, and is answered 503.
+ */
+const TOKEN_ERROR_CODES: ReadonlySet<string> = new Set([
+  "ERR_JWT_EXPIRED",
+  "ERR_JWT_CLAIM_VALIDATION_FAILED",
+  "ERR_JWT_INVALID",
+  "ERR_JWS_INVALID",
+  "ERR_JWS_SIGNATURE_VERIFICATION_FAILED",
+  "ERR_JOSE_ALG_NOT_ALLOWED",
+  "ERR_JOSE_NOT_SUPPORTED",
+  "ERR_JWKS_NO_MATCHING_KEY",
+  "ERR_JWKS_MULTIPLE_MATCHING_KEYS",
+]);
+
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let jwksUri: string | null = null;
-let oidcConfigPromise: Promise<OidcConfig> | null = null;
+let oidcCache: { config: OidcConfig; expiresAt: number } | null = null;
+let oidcLookup: Promise<OidcConfig> | null = null;
 
 interface OidcConfig {
   issuer: string;
@@ -157,42 +181,53 @@ const toIssuerCandidates = (issuer: string): string[] => {
   return [normalized, `${normalized}/`];
 };
 
+/**
+ * Read the tenant's OpenID metadata. A transient failure (network, timeout, 408, 429, 5xx) throws,
+ * so it is never remembered: caching a fallback here once locked everyone out until the host
+ * restarted (#669). Only a definite "not there" answer falls back to the legacy B2C endpoints.
+ */
 async function discoverOidcConfig(
   tenant: string,
   context: InvocationContext
-): Promise<OidcConfig> {
+): Promise<{ config: OidcConfig; cacheForMs: number }> {
   const ciamWellKnownUrl = `https://${tenant}.ciamlogin.com/${tenant}.onmicrosoft.com/v2.0/.well-known/openid-configuration`;
 
-  try {
-    const response = await fetch(ciamWellKnownUrl);
-    if (response.ok) {
-      const body = (await response.json()) as {
-        issuer?: string;
-        jwks_uri?: string;
-      };
-      if (body.issuer && body.jwks_uri) {
-        context.log("Auth OIDC: using ciamlogin.com metadata");
-        return { issuer: body.issuer, jwksUri: body.jwks_uri };
-      }
-    } else {
-      context.log(`Auth OIDC: ciam metadata unavailable (${response.status}), falling back`);
-    }
-  } catch (error) {
-    context.log(`Auth OIDC: ciam metadata lookup failed, falling back (${String(error)})`);
+  const response = await fetch(ciamWellKnownUrl, { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    throw new Error(`Auth OIDC: ciam metadata unavailable (${response.status})`);
   }
 
-  context.log("Auth OIDC: using legacy b2clogin.com metadata");
-  return toLegacyB2CConfig(tenant);
+  if (response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      issuer?: string;
+      jwks_uri?: string;
+    } | null;
+    if (body?.issuer && body.jwks_uri) {
+      context.log("Auth OIDC: using ciamlogin.com metadata");
+      return { config: { issuer: body.issuer, jwksUri: body.jwks_uri }, cacheForMs: Infinity };
+    }
+  }
+
+  context.log(`Auth OIDC: no ciam metadata (${response.status}), using legacy b2clogin.com`);
+  // An unusable 200 is more likely a glitch than a B2C tenant: ask again next time.
+  return { config: toLegacyB2CConfig(tenant), cacheForMs: response.ok ? 0 : LEGACY_CONFIG_TTL_MS };
 }
 
 async function getOidcConfig(
   tenant: string,
   context: InvocationContext
 ): Promise<OidcConfig> {
-  if (!oidcConfigPromise) {
-    oidcConfigPromise = discoverOidcConfig(tenant, context);
-  }
-  return oidcConfigPromise;
+  if (oidcCache && Date.now() < oidcCache.expiresAt) return oidcCache.config;
+  // Concurrent requests share one lookup; it is forgotten once settled, so a failure is retried.
+  oidcLookup ??= discoverOidcConfig(tenant, context)
+    .then(({ config, cacheForMs }) => {
+      oidcCache = { config, expiresAt: Date.now() + cacheForMs };
+      return config;
+    })
+    .finally(() => {
+      oidcLookup = null;
+    });
+  return oidcLookup;
 }
 
 interface VerifiedB2CClaims {
@@ -222,6 +257,13 @@ async function verifyB2CToken(token: string, context: InvocationContext): Promis
   const { payload } = await jwtVerify(token, jwks, {
     issuer: toIssuerCandidates(oidcConfig.issuer),
     audience: validAudiences,
+    algorithms: ["RS256"],
+    requiredClaims: ["exp"],
+    clockTolerance: CLOCK_TOLERANCE_SECONDS,
+  }).catch((error: { code?: string; claim?: string }) => {
+    if (!error.code || !TOKEN_ERROR_CODES.has(error.code)) throw error;
+    trackEvent("auth.failure", { reason: "token_rejected", code: error.code, claim: error.claim ?? "", mode: "jwt" });
+    throw new AuthError("Your sign-in is no longer valid. Sign in again.");
   });
 
   const externalId = (payload.oid as string | undefined) || (payload.sub as string | undefined);
@@ -663,10 +705,42 @@ export function accountSuspendedResponse(): HttpResponseInit {
 }
 
 /**
+ * 503 body for "the sign-in could not be checked" (identity provider or database unreachable).
+ * Not a 401: the caller's sign-in may be perfectly good, and asking them to sign in again would not help.
+ */
+export function authUnavailableResponse(): HttpResponseInit {
+  return {
+    status: 503,
+    jsonBody: {
+      error: "SwatchWatch can't check your sign-in right now. Try again in a moment.",
+      code: "auth_unavailable",
+    },
+  };
+}
+
+/** The response for anything thrown while authenticating: 403 suspended, 401 bad sign-in, 503 our fault. */
+function authFailureResponse(
+  error: unknown,
+  context: InvocationContext,
+  wrapper: "withAuth" | "withAdmin"
+): HttpResponseInit {
+  if (error instanceof AccountSuspendedError) {
+    return accountSuspendedResponse();
+  }
+  if (error instanceof AuthError) {
+    trackEvent("auth.failure", { wrapper, reason: error.message });
+    return { status: 401, jsonBody: { error: error.message } };
+  }
+  context.error("Unexpected auth error:", error);
+  trackException(error, { wrapper, reason: "unexpected_auth_error" });
+  return authUnavailableResponse();
+}
+
+/**
  * Higher-order wrapper that authenticates the request before calling the handler.
  * The handler receives the resolved userId as a third parameter.
  *
- * Returns 401 JSON if authentication fails.
+ * Returns 401 JSON if authentication fails, 503 if it could not be checked.
  */
 export type AuthenticatedHandler = (
   request: HttpRequest,
@@ -686,22 +760,7 @@ export function withAuth(
       const auth = await authenticateRequest(request, context);
       return handler(request, context, auth.userId, auth);
     } catch (error) {
-      if (error instanceof AccountSuspendedError) {
-        return accountSuspendedResponse();
-      }
-      if (error instanceof AuthError) {
-        trackEvent("auth.failure", { wrapper: "withAuth", reason: error.message });
-        return {
-          status: 401,
-          jsonBody: { error: error.message },
-        };
-      }
-      context.error("Unexpected auth error:", error);
-      trackException(error, { wrapper: "withAuth", reason: "unexpected_auth_error" });
-      return {
-        status: 401,
-        jsonBody: { error: "Authentication failed" },
-      };
+      return authFailureResponse(error, context, "withAuth");
     }
   };
 }
@@ -720,22 +779,7 @@ export function withAdmin(
       }
       return handler(request, context, auth.userId);
     } catch (error) {
-      if (error instanceof AccountSuspendedError) {
-        return accountSuspendedResponse();
-      }
-      if (error instanceof AuthError) {
-        trackEvent("auth.failure", { wrapper: "withAdmin", reason: error.message });
-        return {
-          status: 401,
-          jsonBody: { error: error.message },
-        };
-      }
-      context.error("Unexpected auth error:", error);
-      trackException(error, { wrapper: "withAdmin", reason: "unexpected_auth_error" });
-      return {
-        status: 401,
-        jsonBody: { error: "Authentication failed" },
-      };
+      return authFailureResponse(error, context, "withAdmin");
     }
   };
 }
