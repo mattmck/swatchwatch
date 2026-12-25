@@ -44,6 +44,7 @@ import {
   getPolishDupes,
   listAllPolishes,
   startCapture,
+  getPolish,
   updatePolish,
 } from "@/lib/api";
 import { buildFinishOptions } from "@/lib/finish-options";
@@ -72,6 +73,8 @@ import {
 } from "@/lib/capture-verdict";
 import {
   bottleAddQuantity,
+  savedNotice,
+  type SavedNotice,
   bottleEvidence,
   echoMatchesBatch,
   verdictAfterBottleAdd,
@@ -99,6 +102,8 @@ import {
   canUseBarcodeStill,
   FRAME_UPLOAD_TIMEOUT_MS,
   frameUploadFailureMessage,
+  isDoneBottleInView,
+  photoNeedsRetake,
   pendingSurfaces,
   surfaceAlreadyPending,
   withTimeout,
@@ -136,6 +141,7 @@ import {
   safeShelfStorage,
   shelfActionEvent,
   shelfDupeFromHint,
+  shelfQuantity,
   shelfEntryFromVerdict,
   shelfNeedsDupeCheck,
   shelfReducer,
@@ -147,6 +153,7 @@ import {
   type ShelfTelemetryAction,
 } from "@/lib/rapid-add-shelf";
 import type { ScannedBarcode } from "@/lib/barcode-scan";
+import { detailHref } from "@/lib/detail-href";
 import { BottleReadPanel } from "@/components/rapid-add/bottle-read-panel";
 import {
   CameraCapture,
@@ -211,19 +218,16 @@ export default function RapidAddPage() {
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
   const { flags, loaded: flagsLoaded } = useFeatureFlagsState();
-  // Guided bottle sequence (flag on); "More options" falls back to today's chips and finalize.
-  const [moreOptions, setMoreOptions] = useState(false);
+  // Guided bottle sequence (flag on), else the label / barcode chips and finalize.
   /** The flag value this scan's capture session started with (null before it starts). */
   const [lockedBottleCapture, setLockedBottleCapture] = useState<boolean | null>(null);
   // Nothing starts until the flags have loaded, and a session keeps the mode it started in (#527).
   const captureMode = resolveCaptureMode({
     flagsLoaded,
     bottleCaptureFlag: flags.bottleCapture,
-    moreOptions,
     lockedBottleCapture,
   });
-  const bottleCapture = captureMode.bottleCapture;
-  const bottleSequence = captureMode.bottleSequence;
+  const bottleSequence = captureMode.bottleCapture;
   const [sticky, setSticky] = useState<StickyHints>(EMPTY_STICKY_HINTS);
   const [bottle, setBottle] = useState(INITIAL_BOTTLE_FLOW_STATE);
   /** What the server has read from this bottle's photos so far (bottle sequence only). */
@@ -270,6 +274,13 @@ export default function RapidAddPage() {
   const [shelfPendingKey, setShelfPendingKey] = useState<string | null>(null);
   const [shelfError, setShelfError] = useState<string | null>(null);
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
+  /** Barcode of the bottle just added or passed on, while it may still be in view. */
+  const doneBarcodeRef = useRef<{ gtin: string; at: number } | null>(null);
+  /** The result of a save after which the next bottle starts by itself. */
+  const advanceRef = useRef<CaptureVerdict | null>(null);
+  const [notice, setNotice] = useState<SavedNotice | null>(null);
+  /** Bottle count a shelf action is setting, by entry: a retry sets the same one, never one more. */
+  const shelfTargetRef = useRef(new Map<string, number>());
   /** The pick list the user has already answered (a candidate, or "None of these"). */
   const answeredPickRef = useRef<PickVerdict | null>(null);
   // `rapid_add.verdict`: one event per verdict shown and one for what the user did with it.
@@ -283,7 +294,6 @@ export default function RapidAddPage() {
   const sessionRef = useRef(session);
   const framesRef = useRef(frames);
   const hintsRef = useRef({ brand: brandHint, shadeName: shadeHint, finish: finishHint, collection: collectionHint });
-  const bottleCaptureRef = useRef(bottleCapture);
   const captureReadyRef = useRef(captureMode.ready);
   const bottleSequenceRef = useRef(bottleSequence);
   const bottleRef = useRef(bottle);
@@ -294,7 +304,6 @@ export default function RapidAddPage() {
     sessionRef.current = session;
     framesRef.current = frames;
     hintsRef.current = { brand: brandHint, shadeName: shadeHint, finish: finishHint, collection: collectionHint };
-    bottleCaptureRef.current = bottleCapture;
     bottleSequenceRef.current = bottleSequence;
     captureReadyRef.current = captureMode.ready;
   });
@@ -415,7 +424,7 @@ export default function RapidAddPage() {
       dispatch({ type: "busy", busy: "starting" });
       const scan = scanRef.current;
       // The session's mode is fixed here, so a flag can't switch paths mid-scan.
-      setLockedBottleCapture(bottleCaptureRef.current);
+      setLockedBottleCapture(bottleSequenceRef.current);
       // A start that times out may still have made a session on the server. It holds nothing and is
       // closed as abandoned after a day, so the next try simply starts another.
       sessionPromiseRef.current = withTimeout(
@@ -423,7 +432,7 @@ export default function RapidAddPage() {
           metadata: buildStartMetadata({
             barcode: barcode ?? sessionRef.current.barcode,
             hints: hintsRef.current,
-            sticky: bottleCaptureRef.current ? stickyRef.current : null,
+            sticky: bottleSequenceRef.current ? stickyRef.current : null,
           }),
         }),
         QUICK_REQUEST_TIMEOUT_MS,
@@ -593,6 +602,7 @@ export default function RapidAddPage() {
           type: "upload_failed",
           localId: frame.localId,
           error: errorMessage(error, "Upload failed"),
+          retake: photoNeedsRetake(error),
         });
         dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
       }
@@ -634,6 +644,12 @@ export default function RapidAddPage() {
       }
       if (event.trigger === "live-scan" && event.barcode) {
         const { gtin } = event.barcode;
+        // The bottle just added or passed on is still in the user's hand.
+        if (!sessionRef.current.barcode && isDoneBottleInView(doneBarcodeRef.current, gtin, Date.now())) {
+          doneBarcodeRef.current = { gtin, at: Date.now() };
+          setCameraFlash({ tone: "info", text: "Done with this one. Show the next bottle." });
+          return;
+        }
         const action = planLiveBarcode(sessionRef.current, gtin);
         switch (action) {
           case "repeat":
@@ -730,7 +746,7 @@ export default function RapidAddPage() {
           fileSize: event.file?.size,
           surface: target.surface,
           guideRegion: guideRegionForFrame({
-            bottleCapture: bottleCaptureRef.current,
+            bottleCapture: bottleSequenceRef.current,
             surface: target.surface,
             trigger: event.trigger,
             shown: event.shownGuide,
@@ -780,7 +796,7 @@ export default function RapidAddPage() {
             barcode: event.barcode,
             surface: view.surface,
             guideRegion: guideRegionForFrame({
-              bottleCapture: bottleCaptureRef.current,
+              bottleCapture: bottleSequenceRef.current,
               surface: view.surface,
               trigger: "auto",
               shown: still.shownGuide,
@@ -809,7 +825,7 @@ export default function RapidAddPage() {
 
   function handleRetryFailedFrames() {
     dispatch({ type: "error_dismissed" });
-    for (const frame of frames.filter((f) => f.status === "failed")) {
+    for (const frame of frames.filter((f) => f.status === "failed" && !f.retake)) {
       dispatchFrames({ type: "upload_started", localId: frame.localId });
       sendFrame(frame, session.barcode);
     }
@@ -1010,7 +1026,7 @@ export default function RapidAddPage() {
       const result = verdictAfterBottleAdd(verdict, updated.inventoryItemId);
       // "I didn't buy another" on the result card takes back this verdict's add.
       verdictFunnel.follows(result, verdict);
-      dispatch({ type: "verdict_resolved", verdict: result });
+      showSaved(result);
     } catch (error) {
       // The user had moved on, or left by a link, while the add was on its way, and it failed:
       // nothing was saved.
@@ -1040,7 +1056,8 @@ export default function RapidAddPage() {
       void loadSnapshot();
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
-      dispatch({ type: "verdict_resolved", verdict: verdictAfterCreate(created, verdict.card, edits, status) });
+      const result = verdictAfterCreate(created, verdict.card, edits, status);
+      showSaved(result);
     } catch (error) {
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
@@ -1178,7 +1195,7 @@ export default function RapidAddPage() {
   async function handleAddToWishlist(verdict: CaptureVerdict) {
     if ((verdict.kind !== "checked" && verdict.kind !== "near_dupe") || !verdict.shadeId) return;
     if (verdict.kind === "near_dupe") reportNearDupeOutcome(verdict, "wishlist", "button");
-    const checked = verdict.kind === "near_dupe" ? checkedFromNearDupe(verdict) : verdict;
+    const checked: CheckedVerdict = verdict.kind === "near_dupe" ? checkedFromNearDupe(verdict) : verdict;
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
@@ -1188,7 +1205,8 @@ export default function RapidAddPage() {
       );
       verdictFunnel.outcome(verdict, "wishlisted");
       if (scanRef.current !== scan) return;
-      dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
+      const result: CheckedVerdict = { ...checked, relationship: "wishlisted", wishlistedNow: true };
+      showSaved(result);
     } catch (error) {
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
@@ -1239,22 +1257,31 @@ export default function RapidAddPage() {
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
     try {
-      if (action === "wishlist" && entry.shadeId) {
-        await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
-        dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
-      } else if (action === "bought_another" && entry.shadeId) {
-        const quantity = (entry.quantity ?? 1) + 1;
-        const updated = await withTimeout(
-          updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
-          QUICK_REQUEST_TIMEOUT_MS,
-        );
-        dispatchShelf({ type: "acted", key: entry.key, acted: "bought_another", quantity: updated.quantity ?? quantity });
-      } else if (action === "add" && entry.shadeId) {
-        const updated = await withTimeout(
-          updatePolish(entry.shadeId, { status: "owned", quantity: 1, captureId }),
-          QUICK_REQUEST_TIMEOUT_MS,
-        );
-        dispatchShelf({ type: "acted", key: entry.key, acted: "added", quantity: updated.quantity ?? 1 });
+      if (entry.shadeId) {
+        // The entry can be days old: act on the polish as it is now.
+        const current = await withTimeout(getPolish(entry.shadeId), QUICK_REQUEST_TIMEOUT_MS);
+        if (action === "wishlist") {
+          if (current.status === "owned") {
+            setShelfError("You own this one now, so it stays in your collection.");
+            return;
+          }
+          await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
+          dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
+        } else {
+          const quantity = shelfTargetRef.current.get(entry.key) ?? shelfQuantity(current, action);
+          shelfTargetRef.current.set(entry.key, quantity);
+          const updated = await withTimeout(
+            updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
+            QUICK_REQUEST_TIMEOUT_MS,
+          );
+          shelfTargetRef.current.delete(entry.key);
+          dispatchShelf({
+            type: "acted",
+            key: entry.key,
+            acted: action === "add" ? "added" : "bought_another",
+            quantity: updated.quantity ?? quantity,
+          });
+        }
       } else if (action === "add" && entry.captureId) {
         // A barcode SKU without a shade: only its capture session can add it.
         const res = await withTimeout(finalizeCapture(entry.captureId), MATCH_REQUEST_TIMEOUT_MS);
@@ -1277,15 +1304,44 @@ export default function RapidAddPage() {
     setShelfError(null);
   }
 
+  /** On to the next bottle. `barcode`: the one read off the bottle the user is done with. */
+  function leaveBottle(barcode: ScannedBarcode | null) {
+    doneBarcodeRef.current = barcode ? { gtin: barcode.gtin, at: Date.now() } : null;
+    dispatchShelf({ type: "scan_ended" });
+    resetScan();
+  }
+
+  /**
+   * The result of a save. When it leaves nothing to do on its card, the line above the camera says
+   * what was saved and the next bottle starts by itself (the effect below), one tap less.
+   */
+  function showSaved(result: CaptureVerdict) {
+    const saved = savedNotice(result);
+    if (saved) {
+      setNotice(saved);
+      advanceRef.current = result;
+    }
+    dispatch({ type: "verdict_resolved", verdict: result });
+  }
+
+  // Declared after the shelf effect, which records the result first (and needs `shelfKey`).
+  useEffect(() => {
+    const saved = session.verdict;
+    if (!saved || !shelfKey || advanceRef.current !== saved) return;
+    advanceRef.current = null;
+    leaveBottle(session.barcode);
+    cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
   function handleScanNext() {
     // Cancel on a near-dupe verdict: nothing is added.
     const verdict = sessionRef.current.verdict;
     if (verdict?.kind === "near_dupe") reportNearDupeOutcome(verdict, "cancel", "scan_next");
     // Moving on from a verdict with nothing saved. A save still on its way reports its own outcome.
     if (!isSavingVerdict(sessionRef.current.busy)) verdictFunnel.outcome(verdict, "skipped");
-    dispatchShelf({ type: "scan_ended" });
     dismissSession();
-    resetScan();
+    setNotice(null);
+    leaveBottle(sessionRef.current.barcode);
   }
   useEffect(() => {
     scanNextRef.current = handleScanNext;
@@ -1360,7 +1416,7 @@ export default function RapidAddPage() {
   /** Every result but the create card (a form) is short enough to sit over the camera on a phone. */
   const verdictAsSheet = session.verdict !== null && session.verdict.kind !== "create_card";
   const batchBrandConfirmed = batchHeaderLabel(sticky) !== null;
-  const batchBrandField = bottleCapture ? (
+  const batchBrandField = bottleSequence ? (
     <BatchBrandField
       hints={sticky}
       finishOptions={finishOptions}
@@ -1384,7 +1440,7 @@ export default function RapidAddPage() {
         : null);
 
   const retryAction = failedAction && failedAction.message === session.error && !busy ? failedAction : null;
-  const canRetryFrames = phase === "collecting" && !busy && frameSummary.failed > 0;
+  const canRetryFrames = phase === "collecting" && !busy && frames.some((f) => f.status === "failed" && !f.retake);
   const canStartOver =
     phase !== "verdict" &&
     (phase !== "collecting" ||
@@ -1487,6 +1543,23 @@ export default function RapidAddPage() {
         <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6">
           {batchBrandConfirmed && batchBrandField}
 
+          {/* Always there, so what appears in it is announced. */}
+          <div role="status" className="empty:hidden">
+            {notice && !session.verdict && (
+              <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
+                <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                <span className="line-clamp-2 min-w-0 flex-1">
+                  {notice.text}: <span className="font-medium">{notice.display}</span>
+                </span>
+                {notice.shadeId && (
+                  <Link href={detailHref(notice.shadeId)} className="shrink-0 px-1 py-2 font-medium underline underline-offset-2">
+                    View
+                  </Link>
+                )}
+              </p>
+            )}
+          </div>
+
           {bottleSequence && phase === "collecting" && (
             <BottlePromptPanel
               view={activeView}
@@ -1561,12 +1634,6 @@ export default function RapidAddPage() {
           )}
           {qualityHint && phase === "collecting" && (
             <p className="text-xs text-amber-700 dark:text-amber-400">{qualityHint}</p>
-          )}
-
-          {bottleCapture && phase === "collecting" && (
-            <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setMoreOptions((on) => !on)}>
-              {moreOptions ? "Back to guided photos" : "More options"}
-            </Button>
           )}
         </CardContent>
       </Card>

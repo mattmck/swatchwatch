@@ -25,8 +25,10 @@ export const MATCH = {
 export interface MockApiOptions {
   /** The first call of this name is left open for good. */
   hangs?: string;
-  /** Replaces the default answers, by call name. */
+  /** Replaces the default answers, by call name (`GET 7` for one method only). */
   answers?: Record<string, unknown>;
+  /** Calls the server refuses, by name. */
+  refuses?: Record<string, { status: number; error: string }>;
 }
 
 /**
@@ -36,6 +38,7 @@ export interface MockApiOptions {
  */
 export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) {
   const calls: string[] = [];
+  const sent: { call: string; method: string; body: Record<string, unknown> | null }[] = [];
   const offline = new Set<string>();
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -44,8 +47,12 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     const last = pathname.split("/").pop() ?? "";
     const call = last === "polishes" && request.method() === "POST" ? "create" : last;
     calls.push(call);
+    const isJson = request.headers()["content-type"]?.includes("json") ?? false;
+    sent.push({ call, method: request.method(), body: isJson ? request.postDataJSON() : null });
     if (offline.has(call)) return route.abort("internetdisconnected");
     if (call === options.hangs && calls.filter((c) => c === call).length === 1) return;
+    const refused = options.refuses?.[call];
+    if (refused) return route.fulfill({ status: refused.status, headers: CORS, json: { error: refused.error } });
     const bodies: Record<string, unknown> = {
       validate: { valid: true, userId: 1 },
       flags: { flags: { bottleCapture: true, shareableWishlist: false, shareableLooks: false } },
@@ -69,9 +76,9 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
       dupes: { target: { shadeId: "7", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0, results: {} },
       ...options.answers,
     };
-    return route.fulfill({ status: 200, headers: CORS, json: bodies[call] ?? {} });
+    return route.fulfill({ status: 200, headers: CORS, json: bodies[`${request.method()} ${call}`] ?? bodies[call] ?? {} });
   });
-  return { count: (call: string) => calls.filter((c) => c === call).length, offline };
+  return { count: (call: string) => calls.filter((c) => c === call).length, offline, sent };
 }
 
 /** Uploads the front-of-bottle drawing the way a user does. */

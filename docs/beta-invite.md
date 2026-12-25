@@ -75,7 +75,7 @@ The limit is 1,000 rows per file. No spreadsheet? Go straight to the bottles.
    - **Which one is it?** It is not sure. Tap the right shade, or **None of these**.
    - **Add it as new:** the shade is not in our catalog. Correct the brand and name, then tap **Add**.
    - **Not found — add it:** it could not read enough. Tap **Add manually**, or **Scan next** to try again.
-5. Tap **Scan next** for the next bottle.
+5. After you add a bottle, the camera is ready for the next one. To move on without adding, tap **Scan next**.
 
 ### 4. Check for a duplicate before you buy
 

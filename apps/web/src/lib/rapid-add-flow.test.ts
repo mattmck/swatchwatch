@@ -42,6 +42,9 @@ import {
   type RapidAddSessionState,
   type SessionAction,
   supersededFrames,
+  photoNeedsRetake,
+  isDoneBottleInView,
+  DONE_BARCODE_QUIET_MS,
 } from "./rapid-add-flow";
 
 const barcode: ScannedBarcode = { gtin: "4006381333931", format: "ean_13", engine: "native" };
@@ -688,27 +691,20 @@ describe("planLiveBarcode", () => {
 });
 
 describe("resolveCaptureMode", () => {
-  const base = { flagsLoaded: true, bottleCaptureFlag: true, moreOptions: false, lockedBottleCapture: null };
+  const base = { flagsLoaded: true, bottleCaptureFlag: true, lockedBottleCapture: null };
 
   it("is not ready, and reads the flag as off, until the flags have loaded", () => {
     assert.deepEqual(resolveCaptureMode({ ...base, flagsLoaded: false }), {
       ready: false,
       bottleCapture: false,
-      bottleSequence: false,
     });
   });
 
-  it("follows the loaded flag and the More options switch", () => {
-    assert.deepEqual(resolveCaptureMode(base), { ready: true, bottleCapture: true, bottleSequence: true });
-    assert.deepEqual(resolveCaptureMode({ ...base, moreOptions: true }), {
-      ready: true,
-      bottleCapture: true,
-      bottleSequence: false,
-    });
+  it("follows the loaded flag", () => {
+    assert.deepEqual(resolveCaptureMode(base), { ready: true, bottleCapture: true });
     assert.deepEqual(resolveCaptureMode({ ...base, bottleCaptureFlag: false }), {
       ready: true,
       bottleCapture: false,
-      bottleSequence: false,
     });
   });
 
@@ -716,11 +712,10 @@ describe("resolveCaptureMode", () => {
     assert.deepEqual(resolveCaptureMode({ ...base, bottleCaptureFlag: true, lockedBottleCapture: false }), {
       ready: true,
       bottleCapture: false,
-      bottleSequence: false,
     });
     assert.deepEqual(
       resolveCaptureMode({ ...base, flagsLoaded: false, bottleCaptureFlag: false, lockedBottleCapture: true }),
-      { ready: true, bottleCapture: true, bottleSequence: true },
+      { ready: true, bottleCapture: true },
     );
   });
 });
@@ -1011,5 +1006,43 @@ describe("request limits (#643)", () => {
     assert.equal(requestFailureMessage(new Error("Session is over"), copy), "Session is over");
     assert.equal(requestFailureMessage(null, copy), "Matching failed. Try again.");
     assert.match(actionFailureMessage("add", new RequestTimeoutError("it took too long")), /it took too long\. Try again\.$/);
+  });
+});
+
+describe("a photo the server cannot use (#675)", () => {
+  const rejected = (status: number) => Object.assign(new Error("That photo could not be read."), { status });
+
+  it("asks for a retake for a 400 or a 413, where sending the same bytes again cannot work", () => {
+    for (const status of [400, 413]) {
+      assert.equal(photoNeedsRetake(rejected(status)), true);
+      assert.equal(
+        frameUploadFailureMessage(rejected(status)),
+        "That photo couldn't be used. Take it again, or upload a different one.",
+      );
+    }
+    for (const error of [rejected(500), new TypeError("Failed to fetch"), null]) {
+      assert.equal(photoNeedsRetake(error), false);
+    }
+  });
+
+  it("remembers that on the frame until it is sent again", () => {
+    const frame = { localId: "a", frameType: "label" as const, dataUrl: "data:", quality: {} as never };
+    let frames = framesReducer([], { type: "added", frame });
+    frames = framesReducer(frames, { type: "upload_failed", localId: "a", error: "no", retake: true });
+    assert.equal(frames[0].retake, true);
+    frames = framesReducer(frames, { type: "upload_started", localId: "a" });
+    assert.equal(frames[0].retake, undefined);
+  });
+});
+
+describe("isDoneBottleInView (#675)", () => {
+  const done = { gtin: "1", at: 1000 };
+  it("holds for the same barcode until it has been out of view for a while", () => {
+    assert.equal(isDoneBottleInView(done, "1", 1000 + DONE_BARCODE_QUIET_MS - 1), true);
+    assert.equal(isDoneBottleInView(done, "1", 1000 + DONE_BARCODE_QUIET_MS), false);
+  });
+  it("never holds back another bottle", () => {
+    assert.equal(isDoneBottleInView(done, "2", 1001), false);
+    assert.equal(isDoneBottleInView(null, "1", 1001), false);
   });
 });

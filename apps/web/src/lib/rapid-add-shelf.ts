@@ -334,6 +334,18 @@ export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
   not_found: "Not found",
 };
 
+/**
+ * The bottle count a shelf action sets, from the polish as it is now. The entry's own count can be
+ * days old, and counting from it would lower the count or miss a bottle.
+ */
+export function shelfQuantity(
+  current: { status?: string | null; quantity?: number | null },
+  action: "add" | "bought_another",
+): number {
+  const owned = current.status === "owned" ? Math.max(current.quantity ?? 1, 1) : 0;
+  return action === "bought_another" ? owned + 1 : Math.max(owned, 1);
+}
+
 /** The quick actions an entry offers now. */
 export type ShelfQuickAction = "add" | "wishlist" | "bought_another" | "manual";
 

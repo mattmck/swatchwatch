@@ -16,6 +16,7 @@ import {
   shelfDupeFromHint,
   shelfEntryFromVerdict,
   shelfNeedsDupeCheck,
+  shelfQuantity,
   shelfQuickActions,
   shelfReducer,
   shelfStartsEntry,
@@ -426,5 +427,19 @@ describe("shelf storage", () => {
     assert.doesNotThrow(() => writeShelf(broken, "k", [entry()]));
     assert.doesNotThrow(() => clearAllShelves(broken));
     assert.deepEqual(readShelf(null, "k"), []);
+  });
+});
+
+describe("shelfQuantity (#675)", () => {
+  it("counts from the polish as it is now, not from what the shelf remembers", () => {
+    assert.equal(shelfQuantity({ status: "owned", quantity: 3 }, "bought_another"), 4);
+    assert.equal(shelfQuantity({ status: "owned", quantity: 3 }, "add"), 3, "Add never lowers the count");
+  });
+
+  it("starts at one bottle when the user does not own it", () => {
+    for (const current of [{}, { status: "wishlist", quantity: 0 }, { status: "archived", quantity: 2 }]) {
+      assert.equal(shelfQuantity(current, "add"), 1);
+      assert.equal(shelfQuantity(current, "bought_another"), 1);
+    }
   });
 });
