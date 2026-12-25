@@ -18,8 +18,8 @@ const CAPTURE_ID = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
 const RANK = ["abandoned", "dismissed", "wishlisted", "added"];
 
 let db;
-function reset({ owner = CALLER, status = "processing", outcome = null, question = null } = {}) {
-  db = { session: { owner, status, outcome }, question, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
+function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null } = {}) {
+  db = { session: { owner, status, outcome }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
 }
 reset();
 
@@ -42,7 +42,8 @@ async function run(sql, params = []) {
   if (/FROM capture_question/i.test(text)) return { rows: db.question ? [db.question] : [] };
   if (/INSERT INTO user_inventory_item/i.test(text)) {
     db.inventoryWrites += 1;
-    return { rows: [{ inventoryItemId: "42", id: 42, status: "owned" }] };
+    // $10: the status sent (NULL keeps the row's), $15: the status of a new row.
+    return { rows: [{ inventoryItemId: "42", id: 42, status: params[9] ?? db.rowStatus ?? params[14] }] };
   }
   if (/SELECT 1\s+FROM shade s/i.test(text)) return { rows: [{ ok: 1 }] };
   if (/FROM user_inventory_item/i.test(text) && !/FROM shade/i.test(text)) return { rows: [] };
@@ -150,10 +151,27 @@ describe("PUT /api/polishes/{id} with a captureId", () => {
     assert.equal(db.inventoryWrites, 0);
   });
 
-  it("touches no session without a captureId, or when the update sets no status", async () => {
+  it("without a status, records the one the row ends up with", async () => {
+    for (const [rowStatus, body, outcome] of [
+      [null, { quantity: 1 }, "added"],
+      [null, { quantity: 0 }, "wishlisted"],
+      ["wishlist", { notes: "x" }, "wishlisted"],
+      ["archived", { notes: "x" }, null],
+    ]) {
+      reset({ rowStatus });
+      assert.equal((await put({ ...body, captureId: CAPTURE_ID })).status, 200);
+      assert.equal(db.session.outcome, outcome, JSON.stringify([rowStatus, body]));
+    }
+  });
+
+  it("refuses another user's session also when the save would record nothing", async () => {
+    reset({ owner: OTHER });
+    assert.equal((await put({ status: "destash", captureId: CAPTURE_ID })).status, 404);
+    assert.equal(db.committed, 0);
+  });
+
+  it("touches no session without a captureId", async () => {
     await put({ status: "owned" });
-    await put({ notes: "x", captureId: CAPTURE_ID });
-    assert.equal(db.session.outcome, null);
     assert.ok(!db.calls.some((c) => /capture_session/.test(c.text)));
   });
 });
@@ -171,6 +189,15 @@ describe("POST /api/polishes with a captureId", () => {
       assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
       assert.equal(db.session.outcome, outcome, JSON.stringify(body));
     }
+  });
+});
+
+describe("POST /api/polishes with a captureId on a shade already on the wishlist", () => {
+  it("stays wishlisted when no status is sent", async () => {
+    reset({ rowStatus: "wishlist" });
+    const res = await call("polishes-create", { body: { shadeId: "9", captureId: CAPTURE_ID } });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(db.session.outcome, "wishlisted");
   });
 });
 

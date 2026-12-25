@@ -2492,13 +2492,16 @@ async function dismissCapture(
 
   try {
     const session = await getCaptureSession(captureId, userId);
-    const outcome = session
+    const recorded = session
       ? await recordCaptureOutcome({ query }, { userId, captureId: session.captureId, outcome: "dismissed" })
       : null;
-    if (!session || !outcome) {
+    if (!session || !recorded) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
-    const response: CaptureDismissResponse = { captureId: session.captureId, outcome };
+    const response: CaptureDismissResponse = {
+      captureId: session.captureId,
+      outcome: recorded.outcome ?? "dismissed",
+    };
     return { status: 200, jsonBody: response };
   } catch (error: any) {
     return internalServerError(context, error, "Failed to dismiss capture", "capture.dismiss");
