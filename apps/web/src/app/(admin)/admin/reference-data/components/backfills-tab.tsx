@@ -64,6 +64,7 @@ const BACKFILLS: BackfillDefinition[] = [
       { key: "complete", label: "Already complete" },
       { key: "variantsWritten", label: "Variants written" },
       { key: "skipped", label: "Skipped" },
+      { key: "failed", label: "Failed" },
     ],
     lists: [{ key: "failures", label: "Failures", format: (f) => `image ${f.imageId}: ${f.error}` }],
     applyConfirm: "Generate the missing catalog thumbnails? This writes blobs to storage.",

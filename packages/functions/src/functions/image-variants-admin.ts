@@ -35,6 +35,8 @@ export interface ImageVariantBackfillResponse {
   variantsWritten: number;
   /** Rows skipped: not a catalog blob on the configured storage account. */
   skipped: number;
+  /** Images that failed in this batch; `failures` lists the first ones. */
+  failed: number;
   failures: { imageId: number; error: string }[];
   /**
    * Pass as `afterImageId` for the next batch; null when the scan is finished. A batch that ran out
@@ -107,6 +109,7 @@ export async function backfillImageVariants(
     complete: 0,
     variantsWritten: 0,
     skipped: 0,
+    failed: 0,
     failures: [],
     nextAfterImageId: null,
   };
@@ -158,6 +161,7 @@ export async function backfillImageVariants(
   );
 
   const failureCount = response.failures.length;
+  response.failed = failureCount;
   response.failures = response.failures.sort((a, b) => a.imageId - b.imageId).slice(0, MAX_REPORTED_FAILURES);
   const processedRows = deferredFromRow;
   response.scanned = processedRows;
