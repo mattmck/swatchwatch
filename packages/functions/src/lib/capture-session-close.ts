@@ -8,8 +8,8 @@ import type { CaptureSessionOutcome } from "swatchwatch-shared";
  *
  * Sessions from before outcomes were recorded are closed by the same rule (every save records its
  * own now, so an open `matched` session is always an old one). A `matched` one was saved: finalize
- * and a picked candidate add to the collection (`metadata.inventoryItemId`), and the create card
- * adds or wishlists, told apart by the row's current status. A row that is `destash` or `archived`
+ * and a picked candidate add to the collection, and the create card (`resolver.step`
+ * `created_from_capture`) adds or wishlists, told apart by the row's current status. A row that is `destash` or `archived`
  * now gives `dismissed`: it may have been added and put away since, but nothing says so, and an add
  * is not claimed without a row that shows it. Any other old session is `abandoned`, also when its polish was added: the guided flow's Add did not say
  * which scan it came from, and that is not guessed.
@@ -36,18 +36,19 @@ export const SELECT_STALE_CAPTURE_SESSIONS_SQL = `SELECT cs.capture_session_id::
        CASE
          WHEN cs.status <> 'matched' THEN 'abandoned'
          WHEN saved.status IN ('destash', 'archived') THEN 'dismissed'
-         WHEN saved.status = 'wishlist' AND NOT COALESCE(cs.metadata ? 'inventoryItemId', false) THEN 'wishlisted'
+         WHEN saved.status = 'wishlist' AND cs.metadata->'resolver'->>'step' = 'created_from_capture' THEN 'wishlisted'
          ELSE 'added'
        END AS outcome
 FROM capture_session cs
 LEFT JOIN LATERAL (
-  -- Compared as text: a client can put any value under this key when it starts a session.
+  -- By the accepted shade, which only the server writes. metadata.inventoryItemId is used for a SKU
+  -- alone (finalize then always overwrites it) and compared as text: a client can start a session
+  -- with any value under that key.
   SELECT ui.status
   FROM user_inventory_item ui
   WHERE ui.user_id = cs.user_id
-    AND (ui.inventory_item_id::text = cs.metadata->>'inventoryItemId'
-         OR (cs.accepted_entity_type = 'shade' AND ui.shade_id = cs.accepted_entity_id))
-  ORDER BY (ui.inventory_item_id::text = cs.metadata->>'inventoryItemId') DESC NULLS LAST
+    AND ((cs.accepted_entity_type = 'shade' AND ui.shade_id = cs.accepted_entity_id)
+         OR (cs.accepted_entity_type = 'sku' AND ui.inventory_item_id::text = cs.metadata->>'inventoryItemId'))
   LIMIT 1
 ) saved ON cs.status = 'matched'
 WHERE ${STALE_SESSION_SQL}

@@ -412,14 +412,18 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
     return { id: Number(rows[0].id), shadeId: Number(rows[0].shadeId) };
   };
   // The create card: the shade is on the wishlist, put away, or no longer held.
-  const created = (shadeId) => `status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = ${shadeId}`;
-  await age("created", 25, `${created(0)}, metadata = NULL`);
+  const created = (shadeId, metadata = {}) =>
+    `status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = ${shadeId},
+     metadata = '${JSON.stringify({ ...metadata, resolver: { step: "created_from_capture" } })}'`;
+  await age("created", 25, created(0));
   await age("createdWishlist", 25, created((await holdShade("wishlist")).shadeId));
   await age("createdArchived", 25, created((await holdShade("archived")).shadeId));
   const destash = await holdShade("destash");
-  await age("finalizedDestash", 25, `status = 'matched', metadata = '{"inventoryItemId": ${destash.id}}'`);
+  await age("finalizedDestash", 25, `status = 'matched', accepted_entity_type = 'sku', metadata = '{"inventoryItemId": ${destash.id}}'`);
+  // A client-sent key naming another row of the caller's never decides a create card's ending.
+  await age("createdSpoofed", 25, created((await holdShade("wishlist")).shadeId, { inventoryItemId: destash.id }));
   // A client can put anything in the metadata it starts a session with.
-  await age("junkMetadata", 25, `status = 'matched', metadata = '{"inventoryItemId": "x y"}'`);
+  await age("junkMetadata", 25, `status = 'matched', accepted_entity_type = 'sku', metadata = '{"inventoryItemId": "x y"}'`);
   const outcomes = async () => {
     const { rows } = await db.query(
       `SELECT capture_uuid::text AS id, outcome, ended_at = updated_at AS "endedAtLastActivity"
@@ -458,6 +462,7 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
   assert.equal(closed.createdWishlist.outcome, "wishlisted");
   assert.equal(closed.createdArchived.outcome, "dismissed");
   assert.equal(closed.finalizedDestash.outcome, "dismissed");
+  assert.equal(closed.createdSpoofed.outcome, "wishlisted");
   assert.equal(closed.junkMetadata.outcome, "added");
   assert.equal(await run(false), 0, "a second run finds nothing");
 
