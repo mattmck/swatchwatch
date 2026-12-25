@@ -76,6 +76,8 @@ interface VerdictLayout {
    * "Scan next" is then drawn as a secondary button. Without it "Scan next" is the highlighted one.
    */
   primaryAction?: ReactNode;
+  /** "Scan next" is secondary although there is no primary button: the card itself asks for a tap. */
+  quietScanNext?: boolean;
   actions: ReactNode;
   /** The body carries its own buttons (the create card), so the shared footer is left out. */
   hideFooter?: boolean;
@@ -364,6 +366,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       const answering = busy === "checking";
       return {
         tone: "add",
+        quietScanNext: true,
         icon: <ListChecks className="size-7 text-brand-purple" aria-hidden />,
         eyebrow: "Could be a few shades",
         title: "Which one is it?",
@@ -393,7 +396,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                     >
                       <ColorDot hex={row.hex} size="lg" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{row.display}</span>
+                        <span className="line-clamp-2 font-medium">{row.display}</span>
                         <span className="block truncate text-xs text-muted-foreground">{details}</span>
                       </span>
                       {row.ownershipLabel && (
@@ -459,9 +462,10 @@ export function VerdictCard(props: VerdictCardProps) {
 
   return (
     <section
-      aria-live="polite"
+      // Focused by the page when a result arrives, which is what announces it.
+      tabIndex={-1}
       aria-labelledby="rapid-add-verdict-title"
-      className={cn("space-y-4 rounded-xl border-2 p-5", TONE_CLASSES[layout.tone])}
+      className={cn("space-y-3 rounded-xl border-2 p-4 outline-none md:space-y-4 md:p-5", TONE_CLASSES[layout.tone])}
     >
       <div className="flex items-start gap-3">
         {layout.icon}
@@ -473,18 +477,18 @@ export function VerdictCard(props: VerdictCardProps) {
             {layout.title}
           </h2>
           {display && (
-            <p className="flex items-center gap-2 truncate text-sm font-medium">
+            <p className="flex items-center gap-2 text-sm font-medium">
               {hex && <ColorDot hex={hex} size="sm" />}
-              <span className="truncate">{display}</span>
+              <span className="line-clamp-2 min-w-0">{display}</span>
             </p>
           )}
         </div>
       </div>
       <div className="text-sm text-muted-foreground">{layout.body}</div>
       {!layout.hideFooter && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
           {layout.primaryAction}
-          <Button type="button" variant={layout.primaryAction ? "outline" : "brand"} onClick={props.onScanNext}>
+          <Button type="button" variant={layout.primaryAction || layout.quietScanNext ? "outline" : "brand"} onClick={props.onScanNext}>
             {layout.scanNextLabel ? <X aria-hidden /> : <ScanBarcode aria-hidden />}{" "}
             {layout.scanNextLabel ?? "Scan next"}
           </Button>

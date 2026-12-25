@@ -161,8 +161,9 @@ describe("VerdictCard buttons", () => {
     assert.deepEqual(highlighted(footerButtons({ kind: "add", evidence: {} })), ["Scan next"]);
     assert.deepEqual(highlighted(footerButtons({ kind: "unknown_barcode", gtin: "0012345678905" })), ["Scan next"]);
     const pick = footerButtons({ kind: "pick", candidates: [], brandConflict: null, check: {} as CaptureCheckResponse });
+    // The pick list asks for a tap on a shade, so the button that drops the scan is not highlighted (#674).
     assert.deepEqual(pick, [
-      { label: "Scan next", variant: "brand" },
+      { label: "Scan next", variant: "outline" },
       { label: "None of these", variant: "outline" },
     ]);
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { BottleSurface, CaptureFrameType } from "swatchwatch-shared";
 import { Camera, CameraOff, CircleCheck, ImageUp, Info, ScanBarcode, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -176,6 +176,8 @@ export interface CameraCaptureProps {
   onAutoShutter?: (report: AutoShutterReport) => void;
   /** Shown over the live preview, e.g. the result of the last barcode read. */
   status?: ViewfinderStatus | null;
+  /** Shown directly under the picture, above the shutter. */
+  notice?: ReactNode;
   /** The outline to draw; defaults from `frameType` (`defaultCameraGuide`). */
   guide?: CameraGuide;
 }
@@ -220,11 +222,6 @@ const FRAME_TYPE_OPTIONS: { value: CaptureFrameType; label: string }[] = [
 
 const LIVE_SCAN_INTERVAL_MS: Record<BarcodeEngine, number> = { native: 200, zxing: 400 };
 
-const ENGINE_LABEL: Record<BarcodeEngine, string> = {
-  native: "on-device scanner",
-  zxing: "built-in scanner",
-};
-
 /**
  * Live rear-camera viewfinder with on-device barcode scanning, a shutter (and auto-shutter)
  * for label/color frames, and a photo-upload fallback that is always available (and the only
@@ -246,6 +243,7 @@ export function CameraCapture({
   autoCaptureArrival = "empty",
   onAutoShutter,
   status = null,
+  notice,
   guide: guideProp,
 }: CameraCaptureProps) {
   const guide = guideProp ?? defaultCameraGuide(frameType);
@@ -254,7 +252,6 @@ export function CameraCapture({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scannerRef = useRef<Promise<BarcodeScanner> | null>(null);
   const onCaptureRef = useRef(onCapture);
-  const [engine, setEngine] = useState<BarcodeEngine | null>(null);
   const [scannerFailed, setScannerFailed] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -345,16 +342,10 @@ export function CameraCapture({
 
   const getScanner = useCallback((): Promise<BarcodeScanner> => {
     if (!scannerRef.current) {
-      scannerRef.current = createBarcodeScanner().then(
-        (scanner) => {
-          setEngine(scanner.engine);
-          return scanner;
-        },
-        (error: unknown) => {
-          scannerRef.current = null;
-          throw error;
-        },
-      );
+      scannerRef.current = createBarcodeScanner().catch((error: unknown) => {
+        scannerRef.current = null;
+        throw error;
+      });
     }
     return scannerRef.current;
   }, []);
@@ -592,7 +583,8 @@ export function CameraCapture({
       <div
         className={cn(
           "relative overflow-hidden rounded-xl border border-border/60 bg-black",
-          isLive ? "aspect-[3/4] sm:aspect-video" : "aspect-[4/3] sm:aspect-video",
+          // Never taller than half the screen, so the shutter under it stays in view.
+          isLive ? "aspect-[3/4] max-h-[44svh] w-full sm:aspect-video" : "aspect-[4/3] max-h-[44svh] w-full sm:aspect-video",
         )}
       >
         <video
@@ -700,6 +692,25 @@ export function CameraCapture({
         )}
       </div>
 
+      {notice}
+
+      {localError && (
+        <p role="alert" className="text-sm text-destructive">
+          {localError}
+        </p>
+      )}
+
+      {isLive && (
+        <Button
+          type="button"
+          className="h-12 w-full text-base"
+          onClick={() => void handleShutter()}
+          disabled={captureDisabled || processing}
+        >
+          <Camera aria-hidden /> {processing ? "Capturing…" : "Capture"}
+        </Button>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {!hideFrameTypeOptions && (
           <div role="radiogroup" aria-label="Frame type" className="inline-flex rounded-lg border border-border/70 p-0.5">
@@ -723,43 +734,32 @@ export function CameraCapture({
           </div>
         )}
 
-        <div className="ml-auto flex flex-wrap gap-2">
-          {isLive && autoCaptureKey !== null && (
-            <Button
-              type="button"
-              variant={autoOn ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={autoOn}
-              onClick={toggleAuto}
-            >
-              Auto-capture {autoOn ? "on" : "off"}
-            </Button>
-          )}
-          {isLive && (
-            <Button type="button" variant="ghost" size="sm" onClick={camera.stop}>
-              Stop camera
-            </Button>
-          )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn(isLive ? "mr-auto" : "h-11 w-full")}
+          onClick={() => fileInputRef.current?.click()}
+          disabled={captureDisabled || processing}
+        >
+          <ImageUp aria-hidden /> Upload photo
+        </Button>
+        {isLive && autoCaptureKey !== null && (
           <Button
             type="button"
-            variant="outline"
+            variant={autoOn ? "secondary" : "ghost"}
             size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={captureDisabled || processing}
+            aria-pressed={autoOn}
+            onClick={toggleAuto}
           >
-            <ImageUp aria-hidden /> Upload photo
+            Auto-capture {autoOn ? "on" : "off"}
           </Button>
-          {isLive && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void handleShutter()}
-              disabled={captureDisabled || processing}
-            >
-              <Camera aria-hidden /> {processing ? "Capturing…" : "Capture"}
-            </Button>
-          )}
-        </div>
+        )}
+        {isLive && (
+          <Button type="button" variant="ghost" size="sm" onClick={camera.stop}>
+            Stop camera
+          </Button>
+        )}
         <label htmlFor="rapid-add-photo" className="sr-only">
           Upload a photo of the polish
         </label>
@@ -773,16 +773,12 @@ export function CameraCapture({
         />
       </div>
 
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <ScanBarcode className="size-3.5" aria-hidden />
-        {scannerFailed
-          ? "This browser can't read barcodes. Photos of the bottle are all we need."
-          : engine
-            ? `A barcode in the picture is read too, as an extra clue (${ENGINE_LABEL[engine]}).`
-            : "A barcode in the picture is read too, as an extra clue."}
-      </p>
-
-      {localError && <p className="text-xs text-destructive">{localError}</p>}
+      {scannerFailed && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <ScanBarcode className="size-3.5 shrink-0" aria-hidden />
+          This browser can&apos;t read barcodes. Photos of the bottle are all we need.
+        </p>
+      )}
     </div>
   );
 }
@@ -794,12 +790,12 @@ function ViewfinderStatusPill({ status }: { status: ViewfinderStatus }) {
     <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center" role="status" aria-live="polite">
       <div
         className={cn(
-          "flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium shadow-lg backdrop-blur",
+          "flex max-w-full items-center gap-2 rounded-2xl px-3 py-1.5 text-sm font-medium shadow-lg backdrop-blur",
           STATUS_TONE_CLASS[status.tone],
         )}
       >
         <Icon className="size-4 shrink-0" aria-hidden />
-        <span className="min-w-0 truncate">{status.text}</span>
+        <span className="line-clamp-2 min-w-0">{status.text}</span>
         {status.action && (
           <button
             type="button"

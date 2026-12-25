@@ -39,21 +39,21 @@ export function BottlePromptPanel({
   onSkip,
 }: BottlePromptPanelProps) {
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/40 p-3" aria-live="polite">
+    <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 md:p-3" aria-live="polite">
       {view ? (
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-medium">
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 font-medium leading-snug">
               {view.prompt}
               {view.optional && <span className="ml-1 text-sm text-muted-foreground">(optional)</span>}
             </p>
-            <Button type="button" variant="outline" size="sm" onClick={onSkip} disabled={disabled}>
+            <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={onSkip} disabled={disabled}>
               Can&apos;t see it
             </Button>
           </div>
-          {view.hint && <p className="text-sm text-muted-foreground">{view.hint}</p>}
           <p className="text-xs text-muted-foreground">
             Step {view.step} of {view.total}
+            {view.hint && ` · ${view.hint}`}
           </p>
         </div>
       ) : reading ? (
@@ -63,7 +63,7 @@ export function BottlePromptPanel({
       ) : (
         <p className="font-medium">That&apos;s everything we need. Tap Find match, or pick a surface for another photo.</p>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Photograph a surface">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Photograph a surface">
         {BOTTLE_SURFACES.map((surface) => {
           const status = surfaceChipStatus(surface, captured, skipped);
           return (
