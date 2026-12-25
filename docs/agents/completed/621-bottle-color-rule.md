@@ -1,0 +1,1 @@
+- ✅ Color rule for strong names decided; short exact names match (#621, 2026-12-24) — the 0.05 OKLAB confirm band stays (`docs/bottle-color-rule-2026-12.md`); a printed name under 5 letters that spells the verified pick, with no sibling one letter away, is now an `exact` name and ends the walk ("HERA", "E = mc²")
