@@ -6,10 +6,12 @@ import type { CaptureSessionOutcome } from "swatchwatch-shared";
  * every photo, skip, answer and finalize move it. A day is also when the photos themselves expire
  * (`CAPTURE_FRAME_RETENTION_SECONDS`), so nothing is left to come back to.
  *
- * Sessions from before outcomes were recorded are closed by the same rule. A `matched` one was
- * saved: finalize and a picked candidate add to the collection (`metadata.inventoryItemId`), and
- * the create card adds or wishlists, told apart by the shade's current inventory status. Any other
- * old session is `abandoned`, also when its polish was added: the guided flow's Add did not say
+ * Sessions from before outcomes were recorded are closed by the same rule (every save records its
+ * own now, so an open `matched` session is always an old one). A `matched` one was saved: finalize
+ * and a picked candidate add to the collection (`metadata.inventoryItemId`), and the create card
+ * adds or wishlists, told apart by the row's current status. A row that is `destash` or `archived`
+ * now gives `dismissed`: it may have been added and put away since, but nothing says so, and an add
+ * is not claimed without a row that shows it. Any other old session is `abandoned`, also when its polish was added: the guided flow's Add did not say
  * which scan it came from, and that is not guessed.
  *
  * Runs hourly from the `capture-frame-sweep` timer and on demand from
@@ -33,17 +35,21 @@ export const SELECT_STALE_CAPTURE_SESSIONS_SQL = `SELECT cs.capture_session_id::
        cs.status,
        CASE
          WHEN cs.status <> 'matched' THEN 'abandoned'
-         WHEN NOT COALESCE(cs.metadata ? 'inventoryItemId', false)
-              AND cs.accepted_entity_type = 'shade'
-              AND EXISTS (
-                SELECT 1 FROM user_inventory_item ui
-                WHERE ui.user_id = cs.user_id
-                  AND ui.shade_id = cs.accepted_entity_id
-                  AND ui.status = 'wishlist'
-              ) THEN 'wishlisted'
+         WHEN saved.status IN ('destash', 'archived') THEN 'dismissed'
+         WHEN saved.status = 'wishlist' AND NOT COALESCE(cs.metadata ? 'inventoryItemId', false) THEN 'wishlisted'
          ELSE 'added'
        END AS outcome
 FROM capture_session cs
+LEFT JOIN LATERAL (
+  -- Compared as text: a client can put any value under this key when it starts a session.
+  SELECT ui.status
+  FROM user_inventory_item ui
+  WHERE ui.user_id = cs.user_id
+    AND (ui.inventory_item_id::text = cs.metadata->>'inventoryItemId'
+         OR (cs.accepted_entity_type = 'shade' AND ui.shade_id = cs.accepted_entity_id))
+  ORDER BY (ui.inventory_item_id::text = cs.metadata->>'inventoryItemId') DESC NULLS LAST
+  LIMIT 1
+) saved ON cs.status = 'matched'
 WHERE ${STALE_SESSION_SQL}
   AND cs.capture_session_id > $2::bigint
 ORDER BY cs.capture_session_id

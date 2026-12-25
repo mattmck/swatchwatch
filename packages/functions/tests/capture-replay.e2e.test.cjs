@@ -375,9 +375,9 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
 
   // One session per case, started through the API and then given the state the case needs.
   const sessions = {};
-  let wish = null;
+  const heldRows = [];
   t.after(async () => {
-    if (wish) await db.query(`DELETE FROM user_inventory_item WHERE inventory_item_id = $1`, [wish.id]).catch(() => {});
+    await db.query(`DELETE FROM user_inventory_item WHERE inventory_item_id = ANY($1::bigint[])`, [heldRows]).catch(() => {});
     await db
       .query(`DELETE FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`, [Object.values(sessions)])
       .catch(() => {});
@@ -394,27 +394,32 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
   await age("recent", 23);
   await age("dismissed", 25, "outcome = 'dismissed', ended_at = now()");
   await age("finalized", 25, `status = 'matched', metadata = '{"inventoryItemId": 1}'`);
-  // The create card, on a shade the caller has on the wishlist / no longer holds.
-  wish = (
-    await db.query(
+  // Gives the caller an inventory row with this status, on a shade they do not hold yet.
+  const holdShade = async (status) => {
+    const { rows } = await db.query(
       `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
-       SELECT cs.user_id, s.shade_id, 0, 'wishlist'
+       SELECT cs.user_id, s.shade_id, 0, $2
        FROM capture_session cs, shade s
        WHERE cs.capture_uuid = $1::uuid
          AND NOT EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.user_id = cs.user_id AND ui.shade_id = s.shade_id)
        ORDER BY s.shade_id DESC
        LIMIT 1
-       RETURNING inventory_item_id AS id, shade_id`,
-      [sessions.processing]
-    )
-  ).rows[0];
-  assert.ok(wish, "no shade left to wishlist");
-  await age("created", 25, "status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = 0, metadata = NULL");
-  await age(
-    "createdWishlist",
-    25,
-    `status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = ${Number(wish.shade_id)}`
-  );
+       RETURNING inventory_item_id AS id, shade_id AS "shadeId"`,
+      [sessions.processing, status]
+    );
+    assert.ok(rows[0], "no shade left to hold");
+    heldRows.push(rows[0].id);
+    return { id: Number(rows[0].id), shadeId: Number(rows[0].shadeId) };
+  };
+  // The create card: the shade is on the wishlist, put away, or no longer held.
+  const created = (shadeId) => `status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = ${shadeId}`;
+  await age("created", 25, `${created(0)}, metadata = NULL`);
+  await age("createdWishlist", 25, created((await holdShade("wishlist")).shadeId));
+  await age("createdArchived", 25, created((await holdShade("archived")).shadeId));
+  const destash = await holdShade("destash");
+  await age("finalizedDestash", 25, `status = 'matched', metadata = '{"inventoryItemId": ${destash.id}}'`);
+  // A client can put anything in the metadata it starts a session with.
+  await age("junkMetadata", 25, `status = 'matched', metadata = '{"inventoryItemId": "x y"}'`);
   const outcomes = async () => {
     const { rows } = await db.query(
       `SELECT capture_uuid::text AS id, outcome, ended_at = updated_at AS "endedAtLastActivity"
@@ -451,6 +456,9 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
   assert.equal(closed.finalized.outcome, "added");
   assert.equal(closed.created.outcome, "added");
   assert.equal(closed.createdWishlist.outcome, "wishlisted");
+  assert.equal(closed.createdArchived.outcome, "dismissed");
+  assert.equal(closed.finalizedDestash.outcome, "dismissed");
+  assert.equal(closed.junkMetadata.outcome, "added");
   assert.equal(await run(false), 0, "a second run finds nothing");
 
   const refused = await api("/capture-admin/sessions/backfill", { method: "POST", headers: OWNER, body: {} });

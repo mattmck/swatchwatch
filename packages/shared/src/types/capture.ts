@@ -9,7 +9,8 @@ export type CaptureStatus =
  * How a capture session ended, weakest first: a later, stronger ending replaces an earlier one
  * (a dismissed bottle added from the shelf is `added`), never the other way round.
  * - `abandoned`: no activity for 24 hours (set by the hourly timer)
- * - `dismissed`: the user scanned the next bottle or left the verdict without saving
+ * - `dismissed`: the user scanned the next bottle or left the verdict without saving, or the save left the
+ *   polish as `destash` / `archived`
  * - `wishlisted` / `added`: the bottle went onto the wishlist / into the collection
  *
  * Separate from `CaptureStatus`, which says what the resolver made of the photos.

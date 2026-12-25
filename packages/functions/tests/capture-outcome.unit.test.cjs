@@ -43,10 +43,11 @@ async function run(sql, params = []) {
   if (/INSERT INTO user_inventory_item/i.test(text)) {
     db.inventoryWrites += 1;
     // $10: the status sent (NULL keeps the row's), $15: the status of a new row.
-    return { rows: [{ inventoryItemId: "42", id: 42, status: params[9] ?? db.rowStatus ?? params[14], inserted: db.rowStatus === null }] };
+    return { rows: [{ inventoryItemId: "42", id: 42, status: params[9] ?? db.rowStatus ?? params[14] ?? "owned", inserted: db.rowStatus === null }] };
   }
   if (/SELECT 1\s+FROM shade s/i.test(text)) return { rows: [{ ok: 1 }] };
-  if (/FROM user_inventory_item/i.test(text) && !/FROM shade/i.test(text)) return { rows: [] };
+  if (/^UPDATE user_inventory_item/i.test(text)) return { rows: [{ status: db.rowStatus }] };
+  if (/FROM user_inventory_item/i.test(text) && !/FROM shade/i.test(text)) return { rows: db.rowStatus ? [{ id: 42 }] : [] };
   if (/FROM shade/i.test(text)) return { rows: [{ id: "9", shadeId: "9", brand: "B", name: "N", status: "owned", ownSubmitted: false }] };
   return { rows: [], rowCount: 0 };
 }
@@ -110,10 +111,11 @@ const put = (body) => call("polishes-mutate", { method: "PUT", params: { id: "9"
 const dismiss = (captureId = CAPTURE_ID) => call("capture-dismiss", { params: { captureId } });
 
 describe("captureOutcomeForStatus", () => {
-  it("maps only owned and wishlist", () => {
+  it("maps the stored status; destash and archived are never an add", () => {
     assert.equal(captureOutcomeForStatus("owned"), "added");
     assert.equal(captureOutcomeForStatus("wishlist"), "wishlisted");
-    for (const status of ["destash", "archived", undefined, null]) assert.equal(captureOutcomeForStatus(status), null);
+    for (const status of ["destash", "archived"]) assert.equal(captureOutcomeForStatus(status), "dismissed");
+    for (const status of [undefined, null]) assert.equal(captureOutcomeForStatus(status), null);
   });
 });
 
@@ -189,6 +191,9 @@ describe("POST /api/polishes with a captureId", () => {
       [{ status: "wishlist", quantity: 0 }, "wishlisted"],
       [{}, "added"],
       [{ quantity: 0 }, "wishlisted"],
+      // Marks the session matched, so with no outcome the timer would call it an add.
+      [{ status: "archived" }, "dismissed"],
+      [{ status: "destash" }, "dismissed"],
     ]) {
       reset();
       const res = await call("polishes-create", { body: { shadeId: "9", captureId: CAPTURE_ID, ...body } });
@@ -218,6 +223,14 @@ describe("POST /api/capture/{captureId}/answer", () => {
     assert.equal(picked.status, 200, JSON.stringify(picked.jsonBody));
     assert.equal(picked.jsonBody.status, "matched");
     assert.equal(db.session.outcome, "added");
+  });
+
+  it("records a dismissal when the pick only bumps a row that stays destash", async () => {
+    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+    reset({ status: "needs_question", question, rowStatus: "destash" });
+    const picked = await call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer: "9:B — N" } });
+    assert.equal(picked.jsonBody.status, "matched", JSON.stringify(picked.jsonBody));
+    assert.equal(db.session.outcome, "dismissed");
   });
 });
 
@@ -304,6 +317,14 @@ describe("closing stale capture sessions", () => {
     assert.equal(deps.calls[1].sql, close.CLOSE_STALE_CAPTURE_SESSIONS_SQL);
     assert.deepEqual(deps.calls[1].params, [24, ["3", "4"], ["abandoned", "added"]]);
     assert.match(close.CLOSE_STALE_CAPTURE_SESSIONS_SQL, /cs\.outcome IS NULL\s+AND cs\.updated_at < now\(\)/);
+  });
+
+  it("an old matched session is never an add when its row is destash or archived", () => {
+    // The rule is SQL (run in capture-replay.e2e.test.cjs): this branch must come before 'added'.
+    const sql = close.SELECT_STALE_CAPTURE_SESSIONS_SQL;
+    const putAway = sql.indexOf("WHEN saved.status IN ('destash', 'archived') THEN 'dismissed'");
+    assert.ok(putAway > 0 && putAway < sql.indexOf("ELSE 'added'"));
+    assert.match(sql, /WHERE ui\.user_id = cs\.user_id\s+AND \(/);
   });
 
   it("the timer pages until nothing is stale", async () => {

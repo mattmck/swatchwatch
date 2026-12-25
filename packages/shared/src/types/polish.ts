@@ -209,7 +209,7 @@ export interface PolishCreateRequest {
   /**
    * Rapid Add capture session this add came from; it must be the caller's own (404 otherwise,
    * nothing saved). The session's outcome is recorded from the status the polish has after the
-   * save: `owned` → `added`, `wishlist` → `wishlisted`; an update that neither sends `status` nor
+   * save: `owned` → `added`, `wishlist` → `wishlisted`, else `dismissed`; an update that neither sends `status` nor
    * adds the polish records none. A create also marks the session matched with the shade.
    */
   captureId?: string;

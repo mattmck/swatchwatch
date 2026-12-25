@@ -66,10 +66,15 @@ SET status = 'expired'
 WHERE capture_session_id = $1
   AND status = 'open'`;
 
-/** The outcome a save gives its session, from the status the inventory row has after it; null for none. */
+/**
+ * The outcome a save gives its session, from the status the inventory row has after it. A row left
+ * as `destash` or `archived` is neither an add nor a wishlist, but the user did finish the scan, so
+ * it is `dismissed`: recorded with the save, never left for the timer to guess.
+ */
 export function captureOutcomeForStatus(status: PolishStatus | null | undefined): CaptureSessionOutcome | null {
   if (status === "owned") return "added";
   if (status === "wishlist") return "wishlisted";
+  if (status === "destash" || status === "archived") return "dismissed";
   return null;
 }
 

@@ -465,6 +465,42 @@ test("access control e2e: users cannot access or modify each other's data", asyn
         "attacker dismiss"
       );
 
+      // Saving a polish "from" the owner's session: refused, and nothing is written.
+      const name = `ACL Capture ${RUN_ID}`;
+      const created = await api("/polishes", {
+        method: "POST",
+        headers: ATTACKER,
+        body: { brand: TEST_BRAND, name, finish: "creme", status: "owned", quantity: 1, captureId },
+      });
+      assert.equal(created.status, 404, `attacker create → ${created.status} ${created.text}`);
+      const found = await api(`/polishes?search=${encodeURIComponent(name)}&pageSize=250`, { headers: ATTACKER });
+      assert.equal(found.status, 200);
+      assert.ok(!found.body.polishes.some((p) => p.name === name), "the refused create left a shade behind");
+
+      // PUT with a status, without one, and as a plain edit, on a polish of the attacker's own and
+      // on one they do not hold.
+      const own = await api("/polishes", {
+        method: "POST",
+        headers: ATTACKER,
+        body: { brand: TEST_BRAND, name: `ACL Own ${RUN_ID}`, finish: "creme", status: "wishlist", quantity: 0, notes: "before" },
+      });
+      assert.equal(own.status, 201, own.text);
+      const catalog = await api("/polishes?pageSize=250", { headers: ATTACKER });
+      const unheld = catalog.body.polishes.find((p) => !p.inventoryItemId && p.brand !== TEST_BRAND);
+      assert.ok(unheld, "no catalog shade the attacker does not hold");
+      for (const id of [own.body.id, unheld.id]) {
+        const row = async () => {
+          const { body: p } = await api(`/polishes/${id}`, { headers: ATTACKER });
+          return [p.inventoryItemId ?? null, p.status ?? null, p.quantity ?? null, p.notes ?? null];
+        };
+        const rowBefore = await row();
+        for (const body of [{ status: "owned", quantity: 1 }, { quantity: 5 }, { notes: "after" }, { status: "archived" }]) {
+          const res = await api(`/polishes/${id}`, { method: "PUT", headers: ATTACKER, body: { ...body, captureId } });
+          assert.equal(res.status, 404, `attacker PUT ${JSON.stringify(body)} → ${res.status} ${res.text}`);
+          assert.deepEqual(await row(), rowBefore, `attacker PUT ${JSON.stringify(body)} changed the row`);
+        }
+      }
+
       for (const path of [`/capture/${captureId}/status`, `/capture/${captureId}/finalize`, `/capture/${captureId}/dismiss`]) {
         const res = await api(path, { method: path.endsWith("status") ? "GET" : "POST", body: path.endsWith("status") ? undefined : {} });
         assert.equal(res.status, 401, `${path} without auth → ${res.status}`);

@@ -277,7 +277,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "capture-sessions",
     title: "Open Rapid Add sessions",
     description:
-      "Records how old Rapid Add scans ended. A session with no activity for 24 hours and no outcome is closed: matched ones as added or wishlisted, the rest as abandoned. The hourly timer applies the same rule, so this only brings it forward. Inventory is never changed.",
+      "Records how old Rapid Add scans ended. A session with no activity for 24 hours and no outcome is closed: matched ones as added or wishlisted (dismissed when the row is destash or archived now), the rest as abandoned. The hourly timer applies the same rule, so this only brings it forward. Inventory is never changed.",
     command: "npm run backfill:capture-sessions --workspace=swatchwatch-functions -- --write",
     path: "capture-admin/sessions/backfill",
     cursorKey: "afterCaptureSessionId",
