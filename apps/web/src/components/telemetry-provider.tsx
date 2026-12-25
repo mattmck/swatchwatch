@@ -39,8 +39,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 /** Only rendered when B2C is configured, so MSAL hooks have a provider. */
 function MsalTelemetryUser() {
   const isAuthenticated = useIsAuthenticated();
-  const { accounts } = useMsal();
-  const accountKey = isAuthenticated ? (accounts[0]?.homeAccountId ?? null) : null;
+  const { instance, accounts } = useMsal();
+  const account = instance.getActiveAccount() ?? accounts[0];
+  const accountKey = isAuthenticated ? (account?.homeAccountId ?? null) : null;
   return <TelemetryUser accountKey={accountKey} />;
 }
 
