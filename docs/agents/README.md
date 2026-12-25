@@ -14,7 +14,8 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 | [`mobile-app.md`](mobile-app.md) | The Expo app in `apps/mobile`. |
 | [`auth-telemetry-backups.md`](auth-telemetry-backups.md) | Auth and admin user management, invited-only sign-up (owner runbook for the Entra tenant, failed sign-in notices), telemetry and alerts, backups. |
 | [`web-routes.md`](web-routes.md) | Full web route table with behaviour notes, route groups. |
-| [`completed-work.md`](completed-work.md) | What has shipped (the completed list). |
+| [`completed/`](completed/) | What has shipped, one file per entry (`<issue#>-<slug>.md`). Read them all with `cat docs/agents/completed/*.md`. |
+| [`completed-work.md`](completed-work.md) | Entries recorded before `completed/` existed (closed list), and how to add an entry to `completed/`. |
 | [`environment-variables.md`](environment-variables.md) | Every environment variable, by group. |
 | [`dev-commands.md`](dev-commands.md) | Every npm script, including evals, backfills and dedupes. |
 
@@ -39,6 +40,7 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 - `docs/superpowers/specs/2026-10-24-multi-color-shades-design.md` — plan (not built) for thermal / magnetic / multichrome shades with 2–4 color stops rendered as a gradient, kept additive to the single display hex
 - `docs/roadmap-2026-10-to-12.md` — Oct–Dec 2026 roadmap: research, the four M2 sprints with status lines, §4 success metrics, §5 deferrals, §6 decisions
 - `docs/mvp-launch-plan.md` — current plan (2026-12-23): invited-beta MVP launch — owner answers, collector research, feature audit of dev and prod, what to cut, one-PR tasks with acceptance criteria and owner-only items; supersedes the ship plan below
+- `docs/beta-invite.md` — draft invite note and one-page "What to try" for the invited beta, with the owner's checklist of what must be settled before it is sent
 - `docs/ship-plan-2026-11-25.md` — previous plan: Ship 1 (in Angela's hands), Ship 2 (bin run), Ship 3 (out the door) with their issues, what is parked, and the state of prod, sign-up, Rapid Add tests and catalog coverage on 2026-11-25
 - `docs/plan-2026-11-10-rapid-add-and-catalog.md` — the two-goals plan (Rapid Add on real bottle photos, ingestion for every vendor) and its progress log
 - `docs/retro-m2.md` — M2 retro (#274): what shipped in release #340, #365, #411 and the `dev` work after them, the M2 / M3 open sets, decisions, §4 metric readings, open issues, Q1 candidates

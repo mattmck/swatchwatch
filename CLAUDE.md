@@ -51,7 +51,7 @@ You MUST read the matching topic file before working in its area; this file only
 | Web routes and pages | `docs/agents/web-routes.md` |
 | Environment variables, flags, Terraform app settings | `docs/agents/environment-variables.md` |
 | npm scripts beyond the everyday ones (evals, backfills, dedupes) | `docs/agents/dev-commands.md` |
-| What has shipped already | `docs/agents/completed-work.md` |
+| What has shipped already | `docs/agents/completed/`, older: `docs/agents/completed-work.md` |
 
 ## Dev Commands
 
@@ -135,8 +135,6 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 Early development. The web UI is fully API-driven. Backend stubs are marked with `TODO` comments:
 - Voice processing in `voice.ts` stubs Speech-to-text and OpenAI parsing (returns empty transcription + zero-confidence parsed details)
 
-Everything already shipped is listed in `docs/agents/completed-work.md`.
-
 ## Environment Variables
 
 - Functions → `packages/functions/local.settings.json` (copy `local.settings.json.example`); Terraform-managed app settings + Key Vault references in Azure (e.g. `AZURE_AD_B2C_TENANT`, `AZURE_AD_B2C_CLIENT_ID`).
@@ -181,7 +179,7 @@ When you add, remove, or modify functionality, update the relevant docs as part 
 | Infrastructure change | `infrastructure/README.md` resource table |
 | New dev command or workflow | `docs/agents/dev-commands.md` (and the Dev Commands list above if it is an everyday command) + root `README.md` |
 | New backfill / catalog data-repair job (`backfill:*`, `dedupe:*`) | Admin batch endpoint (body `after…Id` / `limit` / `dryRun`, response `nextAfter…Id`, `null` when done) + an entry in `BACKFILLS` in `apps/web/src/app/(admin)/admin/reference-data/components/backfills-tab.tsx` so it runs from `/admin?tab=backfills`; the npm script loops the same batch step |
-| Shipped feature | a line in `docs/agents/completed-work.md` |
+| Shipped feature | a new file `docs/agents/completed/<issue#>-<slug>.md`, never a line in `completed-work.md` |
 | Architectural decision | the matching `docs/agents/` file, plus a line in this file's "Rules that are easy to break" only if it is a cross-cutting invariant |
 
 Documentation files in this project:
@@ -193,7 +191,7 @@ Documentation files in this project:
 - `docs/schema.sql` — canonical Postgres DDL (pg_trgm, pgvector, all tables + indexes)
 - `docs/seed_data_sources.sql` — idempotent seed data for external sources (OpenBeautyFacts, CosIng, etc.)
 - Plans, specs, runbooks, retros, evaluations, queries and the backlog: listed in `docs/agents/README.md` → Other documentation files
-- `docs/decisions-2026-10.md` — decision log (D1–D25) for the M2 batch: product rules, observability, release, follow-up tickets, catalog categories (D23), Expo/Looks early start and the overnight merge-to-`dev` rule (D24), Azure OpenAI APIM gateway removal (D25)
+- `docs/decisions-2026-10.md` — decision log (D1–D25) for the M2 batch: product rules, catalog categories (D23), overnight merge-to-`dev` rule (D24), APIM gateway removal (D25)
 - `apps/web/README.md` — web app routes, components, conventions
 - `apps/mobile/README.md` — mobile (Expo) app: run, env, auth + redirect URI, routes, Rapid Add, design tokens
 - `packages/functions/README.md` — API routes, handler patterns

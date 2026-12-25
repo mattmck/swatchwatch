@@ -106,6 +106,7 @@ If your change adds/removes/modifies any of the following, update the correspond
 - **Env variables** → `docs/agents/environment-variables.md` + `packages/functions/README.md`
 - **Infrastructure** → `infrastructure/README.md`
 - **Dev commands** → root `README.md` + `docs/agents/dev-commands.md` (and `CLAUDE.md` for everyday commands)
+- **Shipped features** → a new file `docs/agents/completed/<issue#>-<slug>.md` (one file per entry, so open PRs do not conflict)
 
 The PR template checklist includes a docs checkbox — reviewers should verify it.
 

@@ -1,0 +1,1 @@
+- ✅ Shipped features are recorded one file per entry (#607, 2026-12-24) — `docs/agents/completed/<issue#>-<slug>.md` replaces appending to `docs/agents/completed-work.md`, so two open PRs no longer conflict there; GitHub ignores `merge=union` when it merges a PR, so `.gitattributes` could not fix it.
