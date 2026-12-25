@@ -249,6 +249,28 @@ test("access control e2e: users cannot access or modify each other's data", asyn
   if (!shadeId) return;
 
   // ── Authentication ──────────────────────────────────────────────────────
+  await t.test("each user reads and renames only their own account (#701)", async () => {
+    const owner = await api("/account", { headers: OWNER });
+    const attacker = await api("/account", { headers: ATTACKER });
+    assert.equal(owner.status, 200, owner.text);
+    assert.equal(attacker.status, 200, attacker.text);
+    assert.notEqual(owner.body.userId, attacker.body.userId);
+
+    const renamed = await api("/account", {
+      method: "PATCH",
+      headers: ATTACKER,
+      body: { displayName: `ACL Attacker ${RUN_ID.slice(-6)}`, userId: owner.body.userId },
+    });
+    assert.equal(renamed.status, 200, renamed.text);
+    assert.equal(renamed.body.userId, attacker.body.userId);
+
+    const after = await api("/account", { headers: OWNER });
+    assert.equal(after.body.displayName, owner.body.displayName, "the owner's name is untouched");
+
+    const refused = await api("/account", { method: "PATCH", headers: ATTACKER, body: { displayName: "unknown" } });
+    assert.equal(refused.status, 400, refused.text);
+  });
+
   await t.test("unauthenticated requests are rejected with 401", async () => {
     for (const [method, path] of [
       ["GET", "/polishes"],

@@ -593,6 +593,10 @@ CREATE TABLE app_user (
   handle TEXT UNIQUE,
   external_id TEXT UNIQUE,
   email TEXT,
+  -- Name shown for the account (#701; migration 20261225222100000_app-user-display-name). NULL
+  -- until the web app takes it from the sign-in or asks for it.
+  display_name TEXT CONSTRAINT app_user_display_name_length
+    CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 1 AND 60),
   role TEXT NOT NULL DEFAULT 'user',
   CONSTRAINT app_user_role_check CHECK (role IN ('user', 'admin')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

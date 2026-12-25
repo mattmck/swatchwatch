@@ -1,9 +1,13 @@
 /**
- * Self-serve account deletion (#539): `DELETE /api/account`.
+ * The signed-in user's own account: `GET` / `PATCH /api/account` (profile, #701) and `DELETE
+ * /api/account` (self-serve deletion, #539). The user id only ever comes from the token.
  *
- * Deletes everything that belongs to the signed-in user and nothing else: the database rows in one
+ * The profile is the stored display name and email. `PATCH` changes the name only: the email is
+ * what the sign-in proved (`getOrCreateUser`), so a client cannot set it.
+ *
+ * Deletion deletes everything that belongs to the signed-in user and nothing else: the database rows in one
  * transaction, then the private photos (see `lib/account-deletion.ts` for the tables, the order
- * and what happens on a partial failure). The user id only ever comes from the token.
+ * and what happens on a partial failure).
  *
  * - The body must be `{ "confirm": "DELETE" }` (`ACCOUNT_DELETE_CONFIRMATION`); anything else is a
  *   400 and deletes nothing, so a stray or replayed request cannot remove an account.
@@ -25,6 +29,9 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import {
   ACCOUNT_DELETE_CONFIRMATION,
   ACCOUNT_DELETE_IDENTITY_NOTE,
+  DISPLAY_NAME_MAX_LENGTH,
+  normalizeDisplayName,
+  type AccountProfile,
   type DeleteAccountErrorCode,
   type DeleteAccountResponse,
 } from "swatchwatch-shared";
@@ -189,9 +196,68 @@ async function deleteAccount(
   return { status: 200, jsonBody: responseBody };
 }
 
-app.http("account-delete", {
-  methods: ["DELETE", "OPTIONS"],
+// `to_jsonb` so a database that has not run migration 20261225222100000 yet reads as "no name".
+const PROFILE_COLUMNS = "user_id, email, to_jsonb(app_user.*) ->> 'display_name' AS display_name";
+
+interface ProfileRow {
+  user_id: string | number;
+  email: string | null;
+  display_name: string | null;
+}
+
+function profileResponse(row: ProfileRow | undefined): HttpResponseInit {
+  // Deleted between the sign-in check and this query.
+  if (!row) return { status: 404, jsonBody: { error: "Account not found" } };
+  const profile: AccountProfile = {
+    userId: Number(row.user_id),
+    email: row.email,
+    displayName: normalizeDisplayName(row.display_name),
+  };
+  return { status: 200, jsonBody: profile, headers: { "Cache-Control": "no-store" } };
+}
+
+async function getProfile(context: InvocationContext, userId: number): Promise<HttpResponseInit> {
+  try {
+    const result = await query<ProfileRow>(`SELECT ${PROFILE_COLUMNS} FROM app_user WHERE user_id = $1`, [userId]);
+    return profileResponse(result.rows[0]);
+  } catch (error) {
+    return internalServerError(context, error, "Failed to load your account", "account.profile");
+  }
+}
+
+async function updateProfile(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number
+): Promise<HttpResponseInit> {
+  const body = (await request.json().catch(() => null)) as { displayName?: unknown } | null;
+  const displayName = normalizeDisplayName(body?.displayName);
+  if (!displayName) {
+    return {
+      status: 400,
+      jsonBody: { error: `Enter a name of up to ${DISPLAY_NAME_MAX_LENGTH} characters.`, code: "invalid_name" },
+    };
+  }
+  try {
+    const result = await query<ProfileRow>(
+      `UPDATE app_user SET display_name = $2 WHERE user_id = $1 RETURNING ${PROFILE_COLUMNS}`,
+      [userId, displayName]
+    );
+    return profileResponse(result.rows[0]);
+  } catch (error) {
+    return internalServerError(context, error, "Failed to save your name", "account.profile");
+  }
+}
+
+async function account(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
+  if (request.method === "GET") return getProfile(context, userId);
+  if (request.method === "PATCH") return updateProfile(request, context, userId);
+  return deleteAccount(request, context, userId);
+}
+
+app.http("account", {
+  methods: ["GET", "PATCH", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "account",
-  handler: withCors(withAuth(deleteAccount)),
+  handler: withCors(withAuth(account)),
 });
