@@ -874,6 +874,8 @@ export interface QueuePurgeResponse {
   queueName: string;
   timestamp: string;
   error?: string;
+  /** Jobs cancelled because their messages were removed. */
+  cancelledJobs?: number;
 }
 
 export async function getQueueStats(): Promise<QueueStatsResponse> {

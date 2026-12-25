@@ -1,4 +1,4 @@
-import { app, HttpRequest, HttpResponseInit, InvocationContext, output } from "@azure/functions";
+import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   BulkIngestionRequest,
   BulkIngestionResponse,
@@ -13,9 +13,11 @@ import { saveConnectorRawSnapshot } from "../lib/connector-raw-storage";
 import { withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { trackEvent } from "../lib/telemetry";
 import { getQueueStats, purgeQueue } from "../lib/queue-management";
 import {
   cancelIngestionJob,
+  cancelIngestionJobsWaitingForMessage,
   createIngestionJob,
   ensureDataSourceByName,
   type DataSourceRecord,
@@ -64,6 +66,7 @@ import {
   readAiBatchesFromMetrics,
   readCheckpointFromMetrics,
   RESUME_MESSAGE_METRICS_KEY,
+  sendIngestionQueueMessage,
 } from "../lib/ingestion-continuation";
 import {
   CATALOG_SNAPSHOT_METRICS_KEY,
@@ -115,8 +118,8 @@ const DEFAULT_RECENT_DAYS = 120;
 const MAX_RECORDS = 200;
 const MAX_RECENT_DAYS = 3650;
 const MAX_BULK_SOURCES = SUPPORTED_SOURCES.length;
+const MAX_CANCEL_REASON_LENGTH = 500;
 // Queue bindings resolve this to the AzureWebJobsStorage app setting.
-const INGESTION_QUEUE_CONNECTION_SETTING = "Storage";
 
 export { INGESTION_JOB_QUEUE_NAME, type IngestionJobQueueMessage };
 const DEFAULT_HEX_BATCH_MIN_IMAGES = 5;
@@ -140,11 +143,6 @@ interface HexBatchRuntimeConfig {
   enabled: boolean;
   minImages: number;
 }
-
-const ingestionJobQueueOutput = output.storageQueue({
-  queueName: INGESTION_JOB_QUEUE_NAME,
-  connection: INGESTION_QUEUE_CONNECTION_SETTING,
-});
 
 // Supported sources are now derived from seed_data_sources.sql
 // Run "npm run generate:types" to regenerate after adding new sources
@@ -453,7 +451,9 @@ async function enqueueIngestionJob(
       requestedMetrics,
     };
 
-    context.extraOutputs.set(ingestionJobQueueOutput, JSON.stringify(queueMessage));
+    // Sent here rather than through an output binding, which is sent after the handler returns: a
+    // failed send would leave the job queued with no message (#668).
+    await sendIngestionQueueMessage(queueMessage);
 
     const queuedJob = await getIngestionJobById(job.jobId);
     if (!queuedJob) {
@@ -1521,7 +1521,11 @@ async function ingestionJobDetailHandler(
   return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
 
-async function handleCancelIngestionJob(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
+async function handleCancelIngestionJob(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
   const id = request.params.id;
   if (!id) {
     return { status: 400, jsonBody: { error: "job id is required" } };
@@ -1539,7 +1543,7 @@ async function handleCancelIngestionJob(request: HttpRequest, context: Invocatio
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
 
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "Cancelled by admin";
+  const reason = (typeof body.reason === "string" && body.reason.trim()) || "Cancelled by admin";
 
   try {
     context.log(`DELETE /api/ingestion/jobs/${parsedId} - reason: ${reason}`);
@@ -1556,7 +1560,10 @@ async function handleCancelIngestionJob(request: HttpRequest, context: Invocatio
       };
     }
 
-    await cancelIngestionJob(parsedId, reason);
+    if (!(await cancelIngestionJob(parsedId, reason.slice(0, MAX_CANCEL_REASON_LENGTH)))) {
+      return { status: 409, jsonBody: { error: "The job finished before it could be cancelled" } };
+    }
+    trackEvent("ingestion.job_cancelled", { jobId: parsedId, adminUserId });
 
     const updatedJob = await getIngestionJobById(parsedId);
     return {
@@ -1575,11 +1582,11 @@ async function handleCancelIngestionJob(request: HttpRequest, context: Invocatio
 async function ingestionJobCancelHandler(
   request: HttpRequest,
   context: InvocationContext,
-  _userId: number
+  userId: number
 ): Promise<HttpResponseInit> {
   const method = request.method?.toUpperCase();
   if (method === "DELETE") {
-    return handleCancelIngestionJob(request, context);
+    return handleCancelIngestionJob(request, context, userId);
   }
   return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
@@ -1771,9 +1778,10 @@ async function handleGetQueueStats(
 
 async function handlePurgeQueue(
   _request: HttpRequest,
-  context: InvocationContext
+  context: InvocationContext,
+  adminUserId: number
 ): Promise<HttpResponseInit> {
-  context.log("DELETE /api/ingestion/queue/messages");
+  context.log(`DELETE /api/ingestion/queue/messages by admin user ${adminUserId}`);
 
   try {
     const result = await purgeQueue(INGESTION_JOB_QUEUE_NAME);
@@ -1784,9 +1792,16 @@ async function handlePurgeQueue(
         jsonBody: { error: "Failed to purge queue", requestId: context.invocationId },
       };
     }
+    // Their messages are gone, so nothing would ever move these jobs on (#668).
+    const cancelled = await cancelIngestionJobsWaitingForMessage("Cancelled: the ingestion queue was purged");
+    trackEvent("ingestion.queue_purged", {
+      adminUserId,
+      cancelledJobs: cancelled.length,
+      jobIds: cancelled.join(",").slice(0, 500),
+    });
     return {
       status: 200,
-      jsonBody: result,
+      jsonBody: { ...result, cancelledJobs: cancelled.length },
     };
   } catch (error) {
     context.error("Error purging queue:", error);
@@ -1812,11 +1827,11 @@ async function queueStatsHandler(
 async function queueMessagesHandler(
   request: HttpRequest,
   context: InvocationContext,
-  _userId: number
+  userId: number
 ): Promise<HttpResponseInit> {
   const method = request.method?.toUpperCase();
   if (method === "DELETE") {
-    return handlePurgeQueue(request, context);
+    return handlePurgeQueue(request, context, userId);
   }
   return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
@@ -1899,7 +1914,11 @@ async function bulkIngestionHandler(
   const skipped: NonNullable<BulkIngestionResponse["skipped"]> = [];
   const options = body.options ?? {};
   const queuedAt = new Date().toISOString();
-  const queueMessages: string[] = [];
+  const queueMessages: Array<{
+    message: IngestionJobQueueMessage;
+    source: SupportedConnectorSource;
+    requestedMetrics: Record<string, unknown>;
+  }> = [];
   const jobs: IngestionJobRecord[] = [];
   const createdJobs: Array<{
     jobId: number;
@@ -1944,7 +1963,7 @@ async function bulkIngestionHandler(
         request: normalizedRequest,
         requestedMetrics,
       };
-      queueMessages.push(JSON.stringify(queueMessage));
+      queueMessages.push({ message: queueMessage, source, requestedMetrics });
 
       const loadedJob = await getIngestionJobById(job.jobId);
       if (loadedJob) {
@@ -1966,14 +1985,45 @@ async function bulkIngestionHandler(
       return { status: 400, jsonBody: { error: "No valid sources could be queued" } };
     }
 
-    // Enqueue all messages at once — Azure Functions queue output accepts arrays
-    context.extraOutputs.set(ingestionJobQueueOutput, queueMessages);
+    // One send per job, so a failure fails only the job it belongs to and no job is left queued
+    // without a message (#668).
+    const failed: string[] = [];
+    for (const { message, source, requestedMetrics } of queueMessages) {
+      try {
+        await sendIngestionQueueMessage(message);
+      } catch (error) {
+        failed.push(source);
+        context.error(`Bulk: could not queue ${source}`, error);
+        await markIngestionJobFailed(
+          message.jobId,
+          getErrorMessage(error),
+          withPipelineMetrics(requestedMetrics, "failed", "queue_enqueue", {
+            queuedAt,
+            queueName: INGESTION_JOB_QUEUE_NAME,
+            bulkRun: true,
+            source,
+            failedAt: new Date().toISOString(),
+            failedStage: "queue_enqueue",
+          })
+        );
+        const index = jobs.findIndex((job) => Number(job.jobId) === message.jobId);
+        const failedJob = await getIngestionJobById(message.jobId);
+        if (index >= 0 && failedJob) jobs[index] = failedJob;
+      }
+    }
+    if (failed.length === queueMessages.length) {
+      return {
+        status: 500,
+        jsonBody: { error: "Failed to enqueue ingestion jobs", jobs, requestId: context.invocationId },
+      };
+    }
 
     return {
       status: 202,
       jsonBody: {
-        enqueued: queueMessages.length,
+        enqueued: queueMessages.length - failed.length,
         jobs,
+        ...(failed.length > 0 ? { failed } : {}),
         ...(skipped.length > 0 ? { skipped } : {}),
       } satisfies BulkIngestionResponse,
     };
@@ -2008,7 +2058,6 @@ app.http("ingestion-jobs", {
   methods: ["GET", "POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "ingestion/jobs",
-  extraOutputs: [ingestionJobQueueOutput],
   handler: withCors(withAdmin(ingestionJobsHandler)),
 });
 
@@ -2030,7 +2079,6 @@ app.http("ingestion-bulk", {
   methods: ["POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "ingestion/bulk",
-  extraOutputs: [ingestionJobQueueOutput],
   handler: withCors(withAdmin(bulkIngestionHandler)),
 });
 
