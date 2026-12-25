@@ -29,6 +29,7 @@ describe("web pages", () => {
     assert.equal(parseWebOrigin(" https://www.example.com/ "), "https://www.example.com");
     assert.equal(parseWebOrigin("http://localhost:3000"), "http://localhost:3000");
     assert.equal(parseWebOrigin("http://192.168.1.20:3000//"), "http://192.168.1.20:3000");
+    assert.equal(parseWebOrigin("http://[::1]:3000"), "http://[::1]:3000");
   });
 
   it("is null when unset or anything else", () => {
@@ -45,6 +46,7 @@ describe("web pages", () => {
       "https://example.com?x=1",
       "https://example.com#x",
       "https://exa mple.com",
+      "https://example.com:70000",
     ]) {
       assert.equal(parseWebOrigin(value), null, String(value));
     }

@@ -7,8 +7,16 @@ export type WebPage = "privacy" | "terms";
  * anything but a plain http(s) origin. A trailing slash is dropped.
  */
 export function parseWebOrigin(raw: string | null | undefined): string | null {
-  const origin = raw?.trim().replace(/\/+$/, "") ?? "";
-  return /^https?:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?$/i.test(origin) ? origin : null;
+  const trimmed = raw?.trim().replace(/\/+$/, "");
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
 }
 
 /** The page's address, with the trailing slash the static export serves it under. */
