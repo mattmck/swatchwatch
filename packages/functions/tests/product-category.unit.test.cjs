@@ -230,6 +230,15 @@ describe("lib/product-category — listings that name no shade (#622)", () => {
     });
   }
 
+  it("matches a phrase inside one field, never across two", () => {
+    assert.equal(classifyProductCategory(shade("Mystery", "Polish")).category, "color");
+    assert.equal(classifyProductCategory({ shadeName: "Mystery", products: [{ productType: "Polish" }] }).category, "color");
+    assert.equal(classifyIngestedProduct({ title: "Mystery", productType: "Polish" }).accept, true);
+    assert.equal(classifyProductCategory({ shadeName: "French Nail", colorName: "Tips", products: [] }).category, "color");
+    assert.equal(classifyProductCategory(shade("Polished Gamers Box", "Mystery Polish")).category, "accessory");
+    assert.equal(classifyProductCategory(shade("Mystery Polish", "Polish")).category, "accessory");
+  });
+
   it("gives set evidence to boxes of several polishes and buy-N-get-N offers, whatever a store filter says", () => {
     for (const [title, type] of [
       ["Terra Nova Color Pass Box", "Nail Lacquers"],

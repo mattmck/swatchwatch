@@ -28,7 +28,8 @@
 --                           listings that name no shade (#622, docs/queries/junk-catalog-names.sql):
 --                           mystery bags/polishes/overpours, grab bags, donations ("Donation $1"),
 --                           made-to-order titles that START with "Custom Polish"; "mystery" alone
---                           never counts ("Mystery Mire", "Mystery Crackle - Jan 2024" are shades);
+--                           never counts ("Mystery Mire", "Mystery Crackle - Jan 2024" are shades), and
+--                           a phrase must sit inside one field (name "Mystery" + type "Polish" is a shade);
 --                           or a multi-polish set/bundle: set wording in the strong text (bundle, duo,
 --                           trio, quad, gift/box/mani set, advent calendar, countdown box, full
 --                           collection, "3-pack", color pass box, advent overpours, "buy 4 get 4", ...; read from set_haystack, which cuts each name and
@@ -111,9 +112,12 @@ WITH source_text AS (
       lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name', '')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
       OR lower(concat_ws(' ', e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
     ) AS has_set_suffix,
-    -- A made-to-order service listing ("Custom Polish (Creme)", "Custom Polish Restock"): the title
-    -- starts with it; "... Group Custom" at the end names a real shade.
-    bool_or(lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name', '')) ~ '^\s*custom polish\M') AS has_custom_order_title,
+    -- Title and product type kept apart by ' ## ', for phrases that must sit inside one field.
+    string_agg(
+      concat_ws(' ## ', COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name'),
+        concat_ws(' ', e.raw_json ->> 'product_type', e.normalized_json ->> 'productType', e.normalized_json ->> 'category')),
+      ' ## '
+    ) AS field_text,
     string_agg(DISTINCT e.raw_json ->> 'product_type', ', ') AS product_types,
     min(e.raw_json ->> 'title') AS sample_title
   FROM shade_source_product ssp
@@ -139,10 +143,7 @@ base AS (
     st.sample_title,
     st.product_types,
     COALESCE(st.has_accessory_type_tag, false) AS has_accessory_type_tag,
-    (COALESCE(st.has_custom_order_title, false)
-      OR lower(COALESCE(s.shade_name_canonical, '')) ~ '^\s*custom polish\M'
-      OR lower(COALESCE(s.color_name, '')) ~ '^\s*custom polish\M'
-    ) AS has_custom_order_marker,
+    lower(concat_ws(' ## ', s.shade_name_canonical, s.color_name, st.field_text)) AS field_haystack,
     (COALESCE(st.has_set_tag, false)
       OR COALESCE(st.has_set_suffix, false)
       OR lower(COALESCE(s.shade_name_canonical, '')) ~ '^(?!.* [-–|] ).*(?<!jet )(?<!sun )\m(sets?|collection)(\s+((19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(\[[^]]*\]|\([^)]*\))?\s*$'
@@ -169,11 +170,13 @@ base AS (
 SELECT
   base.*,
   CASE
-    WHEN strong_haystack ~ '\m(stamp(ing|er|ers)?|plates?|buffers?|files?|brush(es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|accessor(y|ies)|merch(andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (gloss|balms?|scrubs?)|cuticle scissors|manicure candles?|nail tips|serum shadow|face primer|mystery (bags?|box(es)?|packs?|polish(es)?|overpours?|colou?rs|ppu|3d nail art)|(grab|surprise|blind) bags?|donation \$\d+)\M'
+    WHEN strong_haystack ~ '\m(stamp(ing|er|ers)?|plates?|buffers?|files?|brush(es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|accessor(y|ies)|merch(andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (gloss|balms?|scrubs?))\M'
       OR (typed_non_polish AND strong_haystack ~ '\m(jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\M')
       OR (typed_non_polish AND type_haystack ~ '\mnail art\M')
       OR has_accessory_type_tag
-      OR has_custom_order_marker
+      -- Listings that name no shade, and products that are not polish (#622), inside one field: a
+      -- shade named "Mystery" of type "Polish" is a polish.
+      OR field_haystack ~ '(^|## )\s*custom polish\M|\m(mystery (bags?|box(es)?|packs?|polish(es)?|overpours?|colou?rs|ppu|3d nail art)|(grab|surprise|blind) bags?|donation \$\d+|cuticle scissors|manicure candles?|nail tips|serum shadow|face primer)\M'
       -- Sets and bundles: not a single polish.
       OR set_haystack ~ '\m(bundles?(?! of\M)|duos?(?![ -]?chrome)|trios?|quads?|(gift|box|mani(cure)?)[ -]?sets?|advent calendars?|countdown box(es)?|full collection|color pass box(es)?|advent overpours?|buy \d+ get \d+|set of \d+|([2-9]|[1-9]\d+)[ -]?(pcs?|pieces?|packs?|bottles))\M'
       OR has_set_marker

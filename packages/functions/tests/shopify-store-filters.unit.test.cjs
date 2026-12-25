@@ -1144,6 +1144,12 @@ describe("store-filters/piggy-paint — isPiggyPaintPolish", () => {
     }
   });
 
+  it("a Mystery Bag typed Nail Polishes is dropped by the shared gate although the filter keeps it (#622)", () => {
+    const bag = { id: 1, title: "Mystery Bag", product_type: "Nail Polishes", tags: [], body_html: "", vendor: "Piggy Paint", variants: [] };
+    assert.equal(isPiggyPaintPolish(bag), true);
+    assert.equal(gateKeeps("PiggyPaintShopify", bag), false);
+  });
+
   it("drops a sticker typed Nail Polishes (#622)", () => {
     const sticker = { id: 1, title: "Piggy Paint Die Cut Sticker", product_type: "Nail Polishes", tags: ["hide_from_dealers"], body_html: "", vendor: "Piggy Paint", variants: [] };
     assert.equal(isPiggyPaintPolish(sticker), false);
@@ -2034,5 +2040,24 @@ describe("store-filters/swamp-gloss — Swamp Gloss", () => {
     assert.ok(records.every((record) => record.normalized.brand === "Swamp Gloss"));
     assert.equal(recordFor(records, "Needed (GATE charity polish)").normalized.name, "Needed");
     assert.equal(recordFor(records, "Just Call Me Mary Wanna").normalized.brand, "Swamp Gloss");
+  });
+});
+
+describe("listings that name no shade, whatever the store filter says (#622)", () => {
+  it("no registered Shopify store keeps a mystery, grab-bag, donation or made-to-order listing", () => {
+    // Text that makes the description-reading filters (Noodles, Pahlish, Sweet & Sour, ...) return true.
+    const body = "<p>A shimmer nail polish, opaque in 2 coats. 12 ml.</p>";
+    let overridden = 0;
+    for (const [source, filter] of Object.entries(SHOPIFY_STORE_PRODUCT_FILTERS)) {
+      if (!source.endsWith("Shopify")) continue;
+      for (const title of ["Mystery Bag", "Mystery Overpour", "BF Grab Bag", "Donation $1 for Violet", "Custom Polish (Creme)"]) {
+        for (const type of ["Nail Polishes", "Nail Polish", "Nail Lacquer", ""]) {
+          const product = { id: 1, title, product_type: type, tags: ["nail polish"], body_html: body, vendor: "X", variants: [] };
+          if (filter(product, { includeGel: false }) === true) overridden += 1;
+          assert.equal(gateKeeps(source, product), false, `${source}: ${title} [${type}]`);
+        }
+      }
+    }
+    assert.ok(overridden > 0, "at least one filter returned true for such a listing");
   });
 });

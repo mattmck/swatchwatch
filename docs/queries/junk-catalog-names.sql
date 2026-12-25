@@ -51,7 +51,8 @@ candidate AS (
     (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id) AS holders,
     COALESCE(l.custom_order, false) OR lower(s.shade_name_canonical) ~ '^\s*custom polish\M' AS custom_order,
     COALESCE(l.merch_tag, false) AS merch_tag,
-    lower(concat_ws(' ', s.shade_name_canonical, l.titles, l.product_types)) AS txt
+    -- ' ## ' between fields, so a phrase never matches across two (name "Mystery" + type "Polish").
+    lower(concat_ws(' ## ', s.shade_name_canonical, l.titles, l.product_types)) AS txt
   FROM shade s
   JOIN brand b ON b.brand_id = s.brand_id
   LEFT JOIN listing l ON l.shade_id = s.shade_id
