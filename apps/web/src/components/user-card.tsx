@@ -27,7 +27,7 @@ export function UserCard({
           <p className="truncate text-sm font-semibold text-foreground">
             {name}
           </p>
-          {email && (
+          {email && email !== name && (
             <p className="truncate text-xs text-muted-foreground">{email}</p>
           )}
         </div>
