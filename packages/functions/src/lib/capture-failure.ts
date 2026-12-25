@@ -67,7 +67,9 @@ function finite(value: unknown): number | null {
 
 /**
  * The resolver patch for a verdict reached from the user's own answer: the verdict the photos got
- * is kept under `previous`, so a typed name does not turn a failed scan into a clean match.
+ * is kept under `previous`, so a typed name does not turn a failed scan into a clean match. An answer
+ * also ends the photos, so that verdict is marked finalized: a photo taken after finalize asked its
+ * question stores one that is not, with a prompt that would read as `unfinished`.
  */
 export function keepPhotoVerdict(
   metadata: Record<string, unknown> | null,
@@ -75,7 +77,9 @@ export function keepPhotoVerdict(
 ): Record<string, unknown> {
   const stored = toRecord(metadata?.resolver);
   if (Object.keys(stored).length === 0) return patch;
-  return { ...patch, resolver: { ...toRecord(patch.resolver), previous: stored.previous ?? stored } };
+  const photos = stored.previous ? toRecord(stored.previous) : stored;
+  const finalizedAt = photos.finalizedAt ?? new Date().toISOString();
+  return { ...patch, resolver: { ...toRecord(patch.resolver), previous: { ...photos, finalizedAt } } };
 }
 
 function verdictOf(

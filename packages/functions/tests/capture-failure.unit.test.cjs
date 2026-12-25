@@ -131,6 +131,21 @@ describe("describeScan", () => {
     assert.equal(describeScan(await resolved(NAMED, { ...options, lastNextFrame: optional }), "dismissed").verdict, "matched");
   });
 
+  it("an answer finalizes the photos' verdict, also one stored by a photo taken after the question", async () => {
+    const lastNextFrame = pending("front", "need_name");
+    for (const [rows, verdict] of [[[row(1, "Zq", 1)], "matched"], [[], "not_in_catalog"]]) {
+      const photos = await resolved(NAMED, { rows, lastNextFrame });
+      assert.equal(describeScan(photos, "dismissed").verdict, "unfinished");
+      const answered = { ...photos, ...keepPhotoVerdict(photos, { resolver: { step: "unmatched_after_resolver" } }) };
+      assert.equal(describeScan(answered, "dismissed").verdict, verdict);
+      // The create route carries `previous` over as it is.
+      const created = { ...answered, resolver: { step: "created_from_capture", previous: answered.resolver.previous } };
+      assert.equal(describeScan(created, "added").verdict, verdict);
+    }
+    const finalized = { resolver: { step: "create_card", finalizedAt: "2026-12-24T10:00:00Z" } };
+    assert.equal(keepPhotoVerdict(finalized, {}).resolver.previous.finalizedAt, "2026-12-24T10:00:00Z");
+  });
+
   it("only an unknown barcode", async () => {
     const metadata = await resolved({ gtin: "0012345678905", surfaces: {} }, { lastNextFrame: pending("front", "need_brand") });
     assert.deepEqual(pick(describeScan(metadata)), ["unfinished", "barcode_not_found", null]);
@@ -152,7 +167,7 @@ describe("describeScan", () => {
     assert.equal(typed.resolver.step, "matched_by_name");
     assert.equal(describeScan({ ...photos, ...typed }).stage, "name_not_found");
     // A second answer keeps the photos' verdict, not the first answer's.
-    assert.deepEqual(keepPhotoVerdict(typed, { resolver: { step: "x" } }).resolver.previous, photos.resolver);
+    assert.deepEqual(keepPhotoVerdict(typed, { resolver: { step: "x" } }).resolver.previous, typed.resolver.previous);
     assert.deepEqual(keepPhotoVerdict({}, { resolver: { step: "x" } }), { resolver: { step: "x" } });
   });
 });
