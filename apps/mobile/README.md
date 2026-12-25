@@ -119,6 +119,57 @@ a public client using PKCE. Expo Go uses a per-network `exp://<ip>:8081/--/auth`
 be registered reliably, so test sign-in with a development build (`npx expo run:ios`). The same
 registration must keep exposing the `access_as_user` scope the web already uses.
 
+## Building for TestFlight
+
+`eas.json` has two EAS Build profiles. Its `env` values are compiled into the app, so they are
+public: never put a secret there.
+
+| Profile | Distribution | Points at |
+|---|---|---|
+| `preview` | internal (registered devices only) | dev API, `dev.swatchwatch.app`, `devswatchwatch` tenant |
+| `production` | App Store / TestFlight | prod API, `www.swatchwatch.app`, `prodswatchwatch` tenant |
+
+Both use the bundle id `app.swatchwatch.mobile`, so installing one replaces the other. Dev bypass
+is off in both. The build stops at the start while a value the chosen profile uses is still
+`REPLACE_WITH_…` (`eas-build-pre-install`); `eas-build-post-install` builds `packages/shared`,
+whose `dist` is not in git.
+
+Owner's steps, in order (run commands from `apps/mobile`):
+
+1. **Accounts:** join the Apple Developer Program, create an Expo account, and create the App Store
+   Connect app record with the bundle id `app.swatchwatch.mobile`. If Apple says the id is taken,
+   change it in `app.json` before the first build.
+2. **Expo project:** `npx eas-cli@latest login`, then `npx eas-cli@latest init`. It writes
+   `extra.eas.projectId` to `app.json`; commit that.
+3. **Placeholders in `eas.json`:**
+   - `REPLACE_WITH_PROD_FUNCTION_APP_HOST`: the prod Function App's default hostname (Azure portal →
+     Function App → Overview), without `https://`.
+   - `REPLACE_WITH_PROD_TENANT_ID`: `gh variable get NEXT_PUBLIC_B2C_TENANT_ID --env prod`.
+   - `REPLACE_WITH_PROD_WEB_CLIENT_ID`: Application (client) ID of the "SwatchWatch" app registration
+     in the prod tenant.
+   - `REPLACE_WITH_DEV_WEB_CLIENT_ID` (only for `preview`): the same for "SwatchWatch Dev" in the dev tenant.
+   - Optional: once a contact address is chosen, add `EXPO_PUBLIC_CONTACT_EMAIL` to both profiles.
+     Until then "Send feedback" is hidden.
+4. **Redirect URI:** register `swatchwatch://auth` on the prod app registration (see
+   [Redirect URI to register](#redirect-uri-to-register-owner-action); Terraform can do it, see
+   `infrastructure/README.md` → External ID app registration). Dev already has it.
+5. **Build:** `npx eas-cli@latest build --platform ios --profile production`. Let EAS create the
+   signing credentials when it asks.
+6. **Submit:** `npx eas-cli@latest submit --platform ios --profile production`, then add testers in
+   App Store Connect → TestFlight.
+
+For a `preview` build, register each iPhone first with `npx eas-cli@latest device:create`, then
+build with `--profile preview`.
+
+**Build number:** EAS keeps it (`appVersionSource: "remote"`) and `autoIncrement` raises it on every
+production build, so `app.json` has no `ios.buildNumber` and there is nothing to bump by hand. To set
+it, run `npx eas-cli@latest build:version:set`. Change the user-facing `version` in `app.json` for a
+new release.
+
+**Export compliance:** `ios.config.usesNonExemptEncryption: false` in `app.json` says the app uses only
+exempt encryption (HTTPS through the operating system). Review it if a library that brings its own
+encryption is added.
+
 ## Structure
 
 ```
