@@ -9,6 +9,7 @@ import { aiReplayFetch, isAiReplayMissError } from "./ai-replay";
 import { normalizeDescriptors, truncateText } from "./product-text";
 import { resolveAzureOpenAiConfig } from "./azure-openai-config";
 import { describeFetchError } from "./fetch-retry";
+import { logItem } from "./console-log";
 import {
   applyChatCompletionModelParams,
   chatCompletionsApiVersion,
@@ -162,7 +163,7 @@ function emitLog(
   } else if (level === "warn") {
     console.warn(message, data ?? "");
   } else {
-    console.log(message, data ?? "");
+    logItem(message, data ?? "");
   }
 
   options?.onLog?.(level, message, data);

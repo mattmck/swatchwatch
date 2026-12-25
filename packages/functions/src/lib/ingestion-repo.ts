@@ -85,6 +85,7 @@ import {
   SHADE_VENDOR_HEX_COLUMNS,
   type ShadeVendorHexState,
 } from "./vendor-hex";
+import { logItem } from "./console-log";
 
 export interface DataSourceRecord {
   dataSourceId: number;
@@ -1431,7 +1432,7 @@ async function prepareHoloTacoImageData(
     detectHexFromImage &&
     estimatedBatchCandidates >= batchMinImages;
   const progressLogger = options?.progressLogger;
-  // Snap diagnostics: info lines stay on the console, problems also reach the job log.
+  // Snap diagnostics: info lines are per-item progress, problems also reach the job log.
   const snapLogger =
     (externalId: string) =>
     (level: HexSnapLogLevel, message: string, data?: Record<string, unknown>): void => {
@@ -1440,7 +1441,7 @@ async function prepareHoloTacoImageData(
         console.warn(withRecord, data ?? "");
         progressLogger?.warn(withRecord, data);
       } else {
-        console.log(withRecord, data ?? "");
+        logItem(withRecord, data ?? "");
       }
     };
   const byExternalId = new Map<string, HoloTacoPreparedImage>();
@@ -1621,7 +1622,7 @@ async function prepareHoloTacoImageData(
         skippedByCap: 0,
       };
       if (!holo) {
-        console.log(`${sourceLogPrefix} Skipping record ${record.externalId}: no normalized data`);
+        logItem(`${sourceLogPrefix} Skipping record ${record.externalId}: no normalized data`);
         return notCandidate;
       }
       if (!storeImages) {
@@ -1633,7 +1634,7 @@ async function prepareHoloTacoImageData(
           resolutions.get(record.externalId)?.lookup.outcome === "ambiguous"
             ? "several shades fit it (skipped at materialization)"
             : "its shade already shows another source's product image";
-        console.log(`${sourceLogPrefix} Not storing images for ${record.externalId}: ${reason}`);
+        logItem(`${sourceLogPrefix} Not storing images for ${record.externalId}: ${reason}`);
         return notCandidate;
       }
       if (!resolveHoloTacoBrandName(holo, recordsSourceName)) {
@@ -1645,13 +1646,13 @@ async function prepareHoloTacoImageData(
         if (holo.name) {
           const noImageMessage = `${sourceLogPrefix} ${record.externalId} has no valid image URL; materializing without an image`;
           const noImageData = { externalId: record.externalId, name: holo.name, imageUrl: holo.primaryImageUrl };
-          console.log(noImageMessage, noImageData);
+          logItem(noImageMessage, noImageData);
           progressLogger?.warn(noImageMessage, noImageData);
         }
         return notCandidate;
       }
 
-      console.log(`${sourceLogPrefix} Image candidate: externalId=${record.externalId}, name=${holo.name}, imageUrl=${holo.primaryImageUrl}`);
+      logItem(`${sourceLogPrefix} Image candidate: externalId=${record.externalId}, name=${holo.name}, imageUrl=${holo.primaryImageUrl}`);
 
       let storageUrl: string | null = null;
       let checksumSha256: string | null = null;
@@ -1671,7 +1672,7 @@ async function prepareHoloTacoImageData(
         fingerprint = image.fingerprint;
         primaryReused = reused;
         if (reused) imagesReused += 1;
-        console.log(
+        logItem(
           `${sourceLogPrefix} Primary image ${reused ? "reused" : "uploaded"} for ${record.externalId}: checksum=${checksumSha256}`
         );
       } catch (err) {
@@ -1738,7 +1739,7 @@ async function prepareHoloTacoImageData(
       }
 
       if (skippedByCap > 0) {
-        console.log(
+        logItem(
           `${sourceLogPrefix} ${record.externalId}: ${skippedByCap} of ${holo.imageUrls.length} image(s) not downloaded (SOURCE_IMAGE_MAX_PER_PRODUCT=${maxImagesPerProduct}${
             downloadPlan.detectionUrl ? `, kept detection image ${downloadPlan.detectionUrl}` : ""
           })`
@@ -1936,7 +1937,7 @@ async function prepareHoloTacoImageData(
         candidates: holo.images.length,
         candidatesWithAlt: holo.images.filter((image) => Boolean(image.alt)).length,
       };
-      console.log(selectionMessage, selectionData);
+      logItem(selectionMessage, selectionData);
     }
 
     if (shouldRunAiDetection && holo && unchangedWithHex.has(record.externalId)) {
@@ -1944,7 +1945,7 @@ async function prepareHoloTacoImageData(
       // fresh detection on the same image would be paid for and then discarded.
       metrics.hexDetectionSkipped += 1;
       metrics.hexDetectionSkippedUnchanged += 1;
-      console.log(
+      logItem(
         adoptsExistingShades
           ? `${sourceLogPrefix} Skipping AI for ${record.externalId}: shade already has a detected hex`
           : `${sourceLogPrefix} Skipping AI for ${record.externalId}: image unchanged and shade already has a detected hex`
@@ -1973,7 +1974,7 @@ async function prepareHoloTacoImageData(
         });
         metrics.batchRequestsQueued += 1;
         const queuedMessage = `${sourceLogPrefix} ${record.externalId} [ai-color-detection] Queued for batch submission`;
-        console.log(queuedMessage, {
+        logItem(queuedMessage, {
           colorName: holo.name,
           vendorHex: holo.vendorHex,
           ...(detectHexOnSuspiciousOnly
@@ -1985,19 +1986,19 @@ async function prepareHoloTacoImageData(
           const suspiciousMessage = detectHexOnSuspiciousOnly
             ? `${sourceLogPrefix} Vendor hex (${holo.vendorHex}) is suspicious (${vendorHexVerdict?.reason}), running AI detection for ${record.externalId}`
             : `${sourceLogPrefix} Vendor hex present (${holo.vendorHex}), running AI detection for ${record.externalId}`;
-          console.log(
+          logItem(
             suspiciousMessage,
             detectHexOnSuspiciousOnly
               ? { reason: vendorHexVerdict?.reason ?? null, detail: vendorHexVerdict?.detail ?? null }
               : ""
           );
         } else {
-          console.log(`${sourceLogPrefix} No vendor hex for ${record.externalId}, running AI detection`);
+          logItem(`${sourceLogPrefix} No vendor hex for ${record.externalId}, running AI detection`);
         }
         try {
           const rawDetection = await detectHexWithAzureOpenAI(imageForAi, {
             onLog: (level, message, data) => {
-              // Info lines are already on the console (emitLog); only problems reach the job log.
+              // Info lines are per-item progress (emitLog); only problems reach the job log.
               const withRecord = `${sourceLogPrefix} ${record.externalId} ${message}`;
               if (level === "error") {
                 progressLogger?.error(withRecord, data);
@@ -2031,9 +2032,9 @@ async function prepareHoloTacoImageData(
               totalTokens,
             };
             const tokenUsageMessage = `${sourceLogPrefix} ${record.externalId} [ai-color-detection] Token usage`;
-            console.log(tokenUsageMessage, tokenUsageData);
+            logItem(tokenUsageMessage, tokenUsageData);
           }
-          console.log(`${sourceLogPrefix} AI detection result for ${record.externalId}:`, {
+          logItem(`${sourceLogPrefix} AI detection result for ${record.externalId}:`, {
             detectedHex: detection.hex,
             vendorHex: holo.vendorHex,
             ...(snapped.skipped === null ? { modelHex: rawDetection.hex, snapDistance: snapped.snap?.snapDistance ?? null } : {}),
@@ -2055,9 +2056,9 @@ async function prepareHoloTacoImageData(
               promptVersion: detectedHexProvenance.promptVersion,
             };
             const successMessage = `${sourceLogPrefix} ${record.externalId} [ai-color-detection] Success`;
-            console.log(successMessage, successData);
+            logItem(successMessage, successData);
           } else {
-            console.log(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
+            logItem(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
           }
           // Pacing is per concurrency slot: this slot waits before taking the next record.
           const delayMs = getHexDetectionDelayMs();
@@ -2078,12 +2079,12 @@ async function prepareHoloTacoImageData(
       metrics.hexDetectionSkipped += 1;
       if (holo && detectHexFromImage && !detectsHex(holo)) {
         metrics.hexDetectionSkippedCategory += 1;
-        console.log(`${sourceLogPrefix} Skipping AI for ${record.externalId}: not a color polish (${holo.productCategory})`);
+        logItem(`${sourceLogPrefix} Skipping AI for ${record.externalId}: not a color polish (${holo.productCategory})`);
       } else if (holo && detectHexOnSuspiciousOnly && holo.vendorHex && vendorHexVerdict && !vendorHexVerdict.suspicious) {
         const trustedMessage = `${sourceLogPrefix} Skipping AI for ${record.externalId}: vendor hex ${holo.vendorHex} not suspicious`;
-        console.log(trustedMessage);
+        logItem(trustedMessage);
       } else {
-        console.log(`${sourceLogPrefix} Skipping AI detection for ${record.externalId} (detectHexFromImage=${detectHexFromImage})`);
+        logItem(`${sourceLogPrefix} Skipping AI detection for ${record.externalId} (detectHexFromImage=${detectHexFromImage})`);
       }
     }
 
@@ -3845,7 +3846,7 @@ async function materializePreparedHoloTacoRecord(
   const finishResolution = resolveIngestedShadeFinishResolution(normalized, finishCatalog);
   const ingestedFinishes = finishResolution.finishes;
 
-  console.log(`${sourceLogPrefix} Processing record: externalId=${record.externalId}, name=${holo.name}`);
+  logItem(`${sourceLogPrefix} Processing record: externalId=${record.externalId}, name=${holo.name}`);
 
   const brandName = resolveHoloTacoBrandName(holo, sourceOptions.sourceName);
   if (!brandName) {
@@ -4038,7 +4039,7 @@ async function materializePreparedHoloTacoRecord(
   let detectedFinishes = preparedImage.detectedFinishes || null;
   const detectedHexProvenance = preparedImage.detectedHexProvenance ?? EMPTY_DETECTED_HEX_PROVENANCE;
   const nameHex = holo.nameHex;
-  console.log(
+  logItem(
     `${sourceLogPrefix} Shade color update: shadeId=${shadeId}, vendorHex=${vendorHex}, detectedHex=${detectedHex}, nameHex=${nameHex}, confidence=${detectedHexProvenance.confidence}, method=${detectedHexProvenance.method}, model=${detectedHexProvenance.model}, promptVersion=${detectedHexProvenance.promptVersion}`
   );
 
@@ -4212,7 +4213,7 @@ async function materializePreparedHoloTacoRecord(
   let galleryLinked = preparedImage.imageSetComplete;
 
   if (preparedImage.storageUrl && preparedImage.checksumSha256) {
-    console.log(`${sourceLogPrefix} Processing swatch for shade ${shadeId}: checksum=${preparedImage.checksumSha256}`);
+    logItem(`${sourceLogPrefix} Processing swatch for shade ${shadeId}: checksum=${preparedImage.checksumSha256}`);
     const existingImage = await client.query<{ imageId: number }>(
       `SELECT image_id AS "imageId"
        FROM image_asset
@@ -4226,7 +4227,7 @@ async function materializePreparedHoloTacoRecord(
     let imageId: number;
     if (existingImage.rows.length > 0) {
       imageId = existingImage.rows[0].imageId;
-      console.log(`${sourceLogPrefix} Found existing image ${imageId}`);
+      logItem(`${sourceLogPrefix} Found existing image ${imageId}`);
       await storeImageFingerprint(client, imageId, preparedImage.fingerprint);
     } else {
       imageId = await insertSourceImageAsset(
@@ -4236,7 +4237,7 @@ async function materializePreparedHoloTacoRecord(
         preparedImage.checksumSha256,
         preparedImage.fingerprint
       );
-      console.log(`${sourceLogPrefix} Inserted new image ${imageId}`);
+      logItem(`${sourceLogPrefix} Inserted new image ${imageId}`);
     }
     currentImageIds.push(imageId);
     if (preparedImage.sourceUrl) {
@@ -4260,16 +4261,16 @@ async function materializePreparedHoloTacoRecord(
       );
 
       if (existingSwatch.rows.length === 0) {
-        console.log(`${sourceLogPrefix} Inserting new swatch for shade ${shadeId} with image ${imageId}`);
+        logItem(`${sourceLogPrefix} Inserting new swatch for shade ${shadeId} with image ${imageId}`);
         await client.query(
           `INSERT INTO swatch (shade_id, image_id_original, swatch_type, lighting, background, quality_score)
            VALUES ($1, $2, 'source_product', 'unknown', 'transparent', 80.0)`,
           [shadeId, imageId]
         );
         delta.swatchesLinked += 1;
-        console.log(`${sourceLogPrefix} Inserted swatch successfully`);
+        logItem(`${sourceLogPrefix} Inserted swatch successfully`);
       } else if (existingSwatch.rows[0].imageIdOriginal !== imageId) {
-        console.log(`${sourceLogPrefix} Updating swatch ${existingSwatch.rows[0].swatchId} with new image ${imageId}`);
+        logItem(`${sourceLogPrefix} Updating swatch ${existingSwatch.rows[0].swatchId} with new image ${imageId}`);
         await client.query(
           `UPDATE swatch
            SET image_id_original = $2
@@ -4278,7 +4279,7 @@ async function materializePreparedHoloTacoRecord(
           [existingSwatch.rows[0].swatchId, imageId]
         );
         delta.swatchesLinked += 1;
-        console.log(`${sourceLogPrefix} Updated swatch successfully`);
+        logItem(`${sourceLogPrefix} Updated swatch successfully`);
       }
 
       // A gallery swatch on the primary image duplicates the product swatch, e.g. after the
@@ -4333,7 +4334,7 @@ async function materializePreparedHoloTacoRecord(
           addImg.checksumSha256,
           addImg.fingerprint
         );
-        console.log(
+        logItem(
           `${sourceLogPrefix} Stored additional image for ${record.externalId}: checksum=${addImg.checksumSha256}`
         );
       } else {
@@ -4375,7 +4376,7 @@ async function materializePreparedHoloTacoRecord(
               [shadeId, galleryImageId]
             );
         delta.gallerySwatchesPruned += unlinked.rows.length;
-        console.log(
+        logItem(
           `${sourceLogPrefix} Not linking additional image ${galleryImageId} to shade ${shadeId}: ${
             decision.reason === "near_duplicate"
               ? `near-duplicate of checksum=${decision.duplicateOfKey}`
@@ -4401,7 +4402,7 @@ async function materializePreparedHoloTacoRecord(
           [shadeId, galleryImageId]
         );
         delta.swatchesLinked += 1;
-        console.log(
+        logItem(
           `${sourceLogPrefix} Linked additional image to shade ${shadeId}: imageId=${galleryImageId}`
         );
       }
@@ -4429,7 +4430,7 @@ async function materializePreparedHoloTacoRecord(
         `${sourceLogPrefix} Unlinked ${pruned.deleted} stale gallery image(s) from shade ${shadeId}`
       );
     } else if (pruned.skippedSharedShade) {
-      console.log(
+      logItem(
         `${sourceLogPrefix} Gallery prune skipped for shade ${shadeId}: another product of this source maps to it`
       );
     }

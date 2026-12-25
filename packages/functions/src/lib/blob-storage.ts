@@ -12,6 +12,7 @@ import {
 } from "./image-variants";
 import { blobStorageRetry, blobStorageTransport, getBlobStorageDispatcher } from "./storage-http";
 import { SourceImageUploadError, type SourceImageUploadStep } from "./image-store-error";
+import { logItem } from "./console-log";
 
 const AZURE_STORAGE_API_VERSION = "2023-11-03";
 const DEFAULT_SOURCE_IMAGE_CONTAINER = "source-images";
@@ -931,7 +932,7 @@ async function atUploadStep<T>(step: SourceImageUploadStep, host: string | null,
 export async function uploadSourceImageToBlob(
   params: UploadSourceImageOptions & { skipContainerEnsure?: boolean }
 ): Promise<UploadedBlobImage> {
-  console.log(`[blob-storage] Downloading image from ${params.sourceImageUrl}`);
+  logItem(`[blob-storage] Downloading image from ${params.sourceImageUrl}`);
   const sourceHost = urlHost(params.sourceImageUrl);
   const limits = resolveSourceImageLimits();
   let sourceType = "";
@@ -981,7 +982,7 @@ export async function uploadSourceImageToBlob(
   );
   const cleanBytes = normalized.bytes;
   if (normalized.resized || normalized.reencoded) {
-    console.log(
+    logItem(
       `[blob-storage] Normalized oversize image for ${params.source}:${params.externalId}: ${formatMb(bytes.length)}MB ${sourceType} → ${formatMb(cleanBytes.length)}MB ${contentType}${normalized.resized ? ` (long edge capped at ${limits.maxEdgePx}px)` : ""}`
     );
   }
@@ -1016,13 +1017,13 @@ export async function uploadSourceImageToBlob(
   const extension = inferExtension(contentType, params.sourceImageUrl);
   const blobName = buildBlobName(params.source, params.externalId, checksumSha256, extension);
 
-  console.log(
+  logItem(
     `[blob-storage] Image downloaded: ${bytes.length} bytes (${cleanBytes.length} after metadata strip), checksum=${checksumSha256}, extension=${extension}`
   );
 
   const containerUrl = new URL(`${config.blobEndpoint}/${containerName}`);
   if (!params.skipContainerEnsure) {
-    console.log(`[blob-storage] Ensuring container exists: ${containerName}`);
+    logItem(`[blob-storage] Ensuring container exists: ${containerName}`);
     await atUploadStep("blob_put", containerUrl.host, () => ensureContainer(connectionString, containerName));
   }
 
@@ -1032,7 +1033,7 @@ export async function uploadSourceImageToBlob(
   // (re-ingesting an unchanged catalog). A failed check just falls through to the upload.
   const alreadyStored = await blobExists(connectionString, containerName, blobName).catch(() => false);
   if (alreadyStored) {
-    console.log(`[blob-storage] Blob already stored, skipping upload: ${blobName}`);
+    logItem(`[blob-storage] Blob already stored, skipping upload: ${blobName}`);
     // Re-ingesting an unchanged image also fills in thumbnails it is missing (e.g. stored before
     // variants existed), so a catalog re-sync doubles as a variant backfill.
     await ensureImageVariantsSafely({ connectionString, containerName, blobName, bytes: cleanBytes });
@@ -1046,7 +1047,7 @@ export async function uploadSourceImageToBlob(
     };
   }
 
-  console.log(`[blob-storage] Uploading blob: ${blobName}`);
+  logItem(`[blob-storage] Uploading blob: ${blobName}`);
   await atUploadStep("blob_put", blobUrl.host, async () => {
     const uploadResponse = await sendStorageRequest(
       config,
@@ -1065,7 +1066,7 @@ export async function uploadSourceImageToBlob(
     }
   });
 
-  console.log(`[blob-storage] Blob uploaded successfully: ${blobUrl.toString()}`);
+  logItem(`[blob-storage] Blob uploaded successfully: ${blobUrl.toString()}`);
   await ensureImageVariantsSafely({ connectionString, containerName, blobName, bytes: cleanBytes });
 
   return {
@@ -1166,7 +1167,7 @@ async function ensureImageVariantsSafely(params: {
   try {
     const { written } = await ensureImageVariants(params);
     if (written.length > 0) {
-      console.log(`[blob-storage] Stored ${written.join("/")}px variants of ${params.blobName}`);
+      logItem(`[blob-storage] Stored ${written.join("/")}px variants of ${params.blobName}`);
     }
   } catch (error) {
     console.warn(`[blob-storage] Failed to store variants of ${params.blobName}:`, error);

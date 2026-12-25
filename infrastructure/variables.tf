@@ -352,6 +352,12 @@ variable "alerts_enabled" {
   default     = null
 }
 
+variable "telemetry_alerts_enabled" {
+  description = "Create the action group and the two alerts that report telemetry itself stopping (daily cap reached; nothing received for 30 minutes), even where alerts_enabled is false. About $1/month per environment (#644)."
+  type        = bool
+  default     = true
+}
+
 variable "alert_email" {
   description = "Address the alert action group emails. Set through the ALERT_EMAIL GitHub environment secret/variable; never commit it in tfvars. Empty = alert rules still fire in the portal but nobody is emailed."
   type        = string

@@ -1128,7 +1128,7 @@ image AI when a job runs with `detectHexOnSuspiciousOnly`:
   default 0.02) unless the shade name or tags contain a gray/silver/black/white/nude/chrome-type word, and **web-palette**
   hexes (an exact `COMMON_COLORS` value such as `#FF69B4` hot pink) when the shade name/tags do not carry that color word
   or its base word (`pink`). The verdict's `reason` (`missing`, `malformed`, `placeholder`, `template-default`,
-  `near-grayscale`, `web-palette`) and `detail` are logged per record to the console, the "Image upload started" job-log
+  `near-grayscale`, `web-palette`) and `detail` are logged per record to the console of a local run (`logItem()`, never in Azure, #644), the "Image upload started" job-log
   line carries the run's template defaults, and a separate job-log line names them when `detectHexOnSuspiciousOnly` is on.
 
 Both the batch-candidate estimate (sync vs. batch mode) and the per-record decision use the same context, so a
@@ -1585,10 +1585,10 @@ node-pg-migrate tracks applied migrations in a `pgmigrations` table and refuses 
 - AI hex detection diagnostics are logged under the `[ai-color-detection]` prefix, including retry attempts, delay timings, upstream status codes, and Azure request IDs (`x-request-id`/`apim-request-id`) for failed calls.
 - If Azure OpenAI returns `400 content_filter` for the primary vision prompt, the detector automatically retries once with a safer prompt. If still filtered, ingestion continues and leaves `detected_hex` empty for that record.
 - AI image detection uses URL payloads (image-proxy or source URL fallback). If no usable image URL is available for a record, detection is skipped and a warning is logged to the Admin Jobs stream.
-- On successful AI hex detection, ingestion logs a structured success entry with `brand`, `colorName`, and `hex` to the console (App Insights traces); the job log gets the per-chunk summary instead (see [Ingestion job logs](#ingestion-job-logs)).
+- On successful AI hex detection, ingestion logs a structured success entry with `brand`, `colorName`, and `hex` to the console of a local run only (`logItem()` in `lib/console-log.ts`: per-item lines filled the telemetry daily cap, #644). In Azure the result is on the shade itself (detected hex, confidence, method, model, prompt version), and the job log gets the per-chunk summary instead (see [Ingestion job logs](#ingestion-job-logs)).
 - Sync and batch hex detection logs now include Azure token usage when present, and those totals are persisted in ingestion job metrics for cost tracking.
 - When `APPLICATIONINSIGHTS_CONNECTION_STRING` is configured, token usage is also emitted as custom metrics: `hex_detection.sync.{prompt_tokens|completion_tokens|total_tokens}` and `hex_detection.batch.{rows_with_token_usage|prompt_tokens|completion_tokens|total_tokens}`.
-- For ingestion runs, AI **warnings and errors** are mirrored into the job `metrics.logs` stream shown on `/admin/jobs` (info-level diagnostics stay in the console/App Insights); poller events (batch status changes and apply results, prefixed `[poller]`) are appended to that same stream.
+- For ingestion runs, AI **warnings and errors** are mirrored into the job `metrics.logs` stream shown on `/admin/jobs` (info-level per-item diagnostics print on a local run only); poller events (batch status changes and apply results, prefixed `[poller]`) are appended to that same stream.
 
 ## Ingestion job logs
 
@@ -1602,7 +1602,8 @@ poller run. Two rules keep it readable and bounded:
   `Records 11–20 of 250 on page 3: 10 shades (2 new), 8 hex detected, 0 upload failures, 41.0s`. Every per-record
   **warning and error** (image upload failures, records without an image or shade name, AI detection failures and AI
   client warnings) is logged too. Step-by-step per-record lines (image selection, token usage, detection success, shade /
-  inventory / swatch writes) are console-only, so they reach App Insights traces but not the job log. The poller logs a
+  inventory / swatch writes) go through `logItem()`: the console of a local run only, neither App Insights nor the job log
+  (#644). The poller logs a
   pending batch only when its status changes, not on every one-minute poll.
 - **Bounded, never silently truncated** (`src/lib/job-log.ts`, used by `JobLogger` and the poller): the log holds at most
   `INGESTION_JOB_LOG_MAX_ENTRIES` entries (default 500). It keeps the first 20% (the request, config and early

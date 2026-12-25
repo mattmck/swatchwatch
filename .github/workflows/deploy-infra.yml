@@ -193,6 +193,8 @@ jobs:
       # as an environment secret (masked in logs) or variable.
       TF_VAR_alerts_enabled: ${{ vars.ALERTS_ENABLED || (inputs.environment == 'prod' && 'true' || 'false') }}
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL || vars.ALERT_EMAIL || '' }}
+      # Daily cap + telemetry stopped alerts, in every environment (#644).
+      TF_VAR_telemetry_alerts_enabled: ${{ vars.TELEMETRY_ALERTS_ENABLED || 'true' }}
 
     steps:
       - uses: actions/checkout@v6

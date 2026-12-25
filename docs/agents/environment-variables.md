@@ -101,8 +101,9 @@ Every flag below is read through `isFeatureEnabled()` in `src/lib/feature-flags.
 
 ## Infra (GitHub environment settings read by `.github/workflows/deploy-infra.yml`, exported as `TF_VAR_*`; see `infrastructure/README.md`)
 
-- `ALERT_EMAIL` — address the prod alert action group emails (`TF_VAR_alert_email`). Set it as an environment **secret** so it is masked in logs (a variable also works); never commit it to tfvars.
+- `ALERT_EMAIL` — address the alert action group emails (`TF_VAR_alert_email`). Set it as an environment **secret** so it is masked in logs (a variable also works); never commit it to tfvars.
 - `ALERTS_ENABLED` — optional override for `TF_VAR_alerts_enabled` (default `true` for `prod`, `false` otherwise).
+- `TELEMETRY_ALERTS_ENABLED` — `false` removes the daily cap and telemetry stopped alerts where `ALERTS_ENABLED` is off (`TF_VAR_telemetry_alerts_enabled`, default `true` in every environment, #644).
 - `SHAREABLE_WISHLIST_ENABLED`, `SHAREABLE_LOOKS_ENABLED`, `BOTTLE_CAPTURE_ENABLED`, `HEX_DETECTION_BATCH_ENABLED`, `HEX_DETECTION_SNAP_ENABLED`, `CATALOG_REFRESH_ENABLED`, `INGESTION_STRANDED_SWEEP_ENABLED` — feature flags exported to the matching Terraform variables (default `false`).
 - `ENABLE_DOCUMENT_INTELLIGENCE` — `true` provisions the Document Intelligence account (`TF_VAR_enable_document_intelligence`, default `false`), which sets the Function App's `AZURE_DOCUMENT_INTELLIGENCE_*` settings and turns on label OCR; without it label frames are stored but never read.
 - `BLOB_STORAGE_MAX_CONNECTIONS` — exported as `TF_VAR_blob_storage_max_connections` (default `16`), set on the Function App by Terraform.

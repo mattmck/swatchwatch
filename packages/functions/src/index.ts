@@ -2,6 +2,9 @@
 // etc. are loaded so their dependency calls are auto-instrumented and correlated
 // with the host's request (operation_Id).
 import './lib/telemetry';
+import { printConsoleObjectsOnOneLine } from './lib/console-log';
+
+printConsoleObjectsOnOneLine();
 
 export * from './functions/auth';
 export * from './functions/admin-users';
