@@ -76,6 +76,7 @@ locals {
     try(var.appinsights_daily_cap_gb_defaults[var.environment], var.appinsights_daily_cap_gb_defaults["dev"], 0.5)
   )
   alerts_enabled                       = coalesce(var.alerts_enabled, var.environment == "prod")
+  telemetry_alerts_enabled             = local.alerts_enabled || var.telemetry_alerts_enabled
   backup_vault_enabled                 = coalesce(var.backup_vault_enabled, var.environment == "prod")
   nail_photo_vault_backup_enabled      = local.backup_vault_enabled && var.nail_photo_vault_backup_enabled
   delete_locks_enabled                 = coalesce(var.delete_locks_enabled, var.environment == "prod")
@@ -677,7 +678,10 @@ resource "azurerm_application_insights" "main" {
 }
 
 # ── Alerts + availability (observability Phase 3, #281) ────────
-# Prod only by default (D16). Everything here is gated by local.alerts_enabled.
+# Prod only by default (D16), gated by local.alerts_enabled. Exception: the
+# action group and the two alerts that say telemetry itself has stopped
+# (daily_cap, telemetry_stopped) exist everywhere (telemetry_alerts_enabled,
+# #644): the exception and ingestion alerts read logs, so they go quiet with it.
 
 locals {
   availability_tests = {
@@ -694,13 +698,13 @@ locals {
 
 check "alert_email_configuration" {
   assert {
-    condition     = !local.alerts_enabled || local.alert_email != ""
-    error_message = "alerts_enabled is true but alert_email is empty: alerts will fire in the portal but nobody is emailed. Set the ALERT_EMAIL GitHub environment secret (or variable)."
+    condition     = !local.telemetry_alerts_enabled || local.alert_email != ""
+    error_message = "Alerts are enabled but alert_email is empty: alerts will fire in the portal but nobody is emailed. Set the ALERT_EMAIL GitHub environment secret (or variable)."
   }
 }
 
 resource "azurerm_monitor_action_group" "main" {
-  count               = local.alerts_enabled ? 1 : 0
+  count               = local.telemetry_alerts_enabled ? 1 : 0
   name                = "${local.resource_prefix}-ag-${local.unique_suffix}"
   resource_group_name = azurerm_resource_group.main.name
   short_name          = substr("sw-${var.environment}", 0, 12)
@@ -833,24 +837,71 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "ingestion_failed" {
 }
 
 # The workspace logs "OverQuota" to _LogOperation (exempt from the cap) when its
-# daily cap stops ingestion (D15). App Insights uses the same cap value.
+# daily cap stops ingestion (D15), and "RespectQuota" when the cap resets. The
+# query reads the latest of the two over a day, so the alert stays open for as
+# long as telemetry is stopped (#644). App Insights uses the same cap value, but
+# the workspace also counts Azure OpenAI diagnostics, so it always stops first.
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "daily_cap" {
-  count                = local.alerts_enabled ? 1 : 0
+  count                = local.telemetry_alerts_enabled ? 1 : 0
   name                 = "${local.resource_prefix}-alert-daily-cap-${local.unique_suffix}"
   display_name         = "${local.resource_prefix} telemetry daily cap reached"
-  description          = "Log Analytics daily cap (${local.appinsights_daily_cap_gb} GB) reached: telemetry is dropped until the cap resets. Raise appinsights_daily_cap_gb if this is real traffic."
+  description          = "Log Analytics daily cap (${local.appinsights_daily_cap_gb} GB) reached: telemetry is dropped, and the exception and ingestion alerts stay silent, until the cap resets. Queries to find what filled it: docs/telemetry-cap-2026-12.md. Raise appinsights_daily_cap_gb if this is real traffic."
   resource_group_name  = azurerm_resource_group.main.name
   location             = azurerm_log_analytics_workspace.main.location
   scopes               = [azurerm_log_analytics_workspace.main.id]
   severity             = 2
   evaluation_frequency = "PT15M"
-  window_duration      = "PT1H"
+  window_duration      = "P1D"
 
   criteria {
     query                   = <<-KQL
       _LogOperation
       | where Category =~ "Ingestion"
-      | where Detail contains "OverQuota"
+      | where Detail has "Ingestion status"
+      | summarize arg_max(TimeGenerated, Detail)
+      | where Detail has "OverQuota"
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  auto_mitigation_enabled = true
+
+  action {
+    action_groups = [azurerm_monitor_action_group.main[0].id]
+  }
+}
+
+# Dead man's switch (#644): nothing from the Function App for 30 minutes, for any
+# reason (cap hit, app down, telemetry misconfigured). The AI batch poller runs
+# every minute, so a healthy app is never this quiet: 30 days of data had no
+# empty half hour outside a cap gap. If that timer ever stops being minutely, an
+# idle app can go quiet and this needs a longer window.
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "telemetry_stopped" {
+  count                = local.telemetry_alerts_enabled ? 1 : 0
+  name                 = "${local.resource_prefix}-alert-telemetry-stopped-${local.unique_suffix}"
+  display_name         = "${local.resource_prefix} telemetry stopped"
+  description          = "No requests or log lines from the Function App for 30 minutes: either telemetry is not being recorded (check the daily cap) or the app is not running. The exception and ingestion alerts cannot fire until it resumes."
+  resource_group_name  = azurerm_resource_group.main.name
+  location             = azurerm_log_analytics_workspace.main.location
+  scopes               = [azurerm_log_analytics_workspace.main.id]
+  severity             = 2
+  evaluation_frequency = "PT15M"
+  window_duration      = "PT30M"
+
+  criteria {
+    # summarize without "by" returns one row (0) when nothing matches.
+    query                   = <<-KQL
+      union AppRequests, AppTraces
+      | where AppRoleName =~ "${azurerm_linux_function_app.main.name}"
+      | summarize Records = count()
+      | where Records == 0
     KQL
     time_aggregation_method = "Count"
     operator                = "GreaterThan"
