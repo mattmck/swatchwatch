@@ -89,6 +89,39 @@ export function readAiBatchesFromMetrics(
 }
 
 /**
+ * Batches the job is waiting on. Jobs list them in `aiBatches`; jobs paused by an older
+ * worker carry a single `aiBatch`, which is handled as a list of one. Shared by the AI batch poller
+ * and the stranded-job sweep.
+ */
+export function readJobAiBatches(metrics: Record<string, unknown>): {
+  entries: IngestionAiBatchEntry[];
+  tracked: boolean;
+} {
+  const tracked = readAiBatchesFromMetrics(metrics);
+  if (tracked.length > 0) {
+    return { entries: tracked, tracked: true };
+  }
+
+  const aiBatch = isRecord(metrics.aiBatch) ? metrics.aiBatch : {};
+  const batchId = typeof aiBatch.batchId === "string" ? aiBatch.batchId.trim() : "";
+  if (!batchId) {
+    return { entries: [], tracked: false };
+  }
+  return {
+    entries: [
+      {
+        ...aiBatch,
+        batchId,
+        // A legacy job only reaches the poller while its single batch is outstanding.
+        status: aiBatch.status === "completed" ? "submitted" : String(aiBatch.status ?? "submitted"),
+        overwriteDetectedHex: aiBatch.overwriteDetectedHex === true,
+      },
+    ],
+    tracked: false,
+  };
+}
+
+/**
  * Cap on batches a job may have pending at once. Each batch enqueues its prompt tokens
  * against the batch deployment's enqueued-token quota; at ~3K tokens per image and 50
  * images per batch, 20 batches stay well under a 5M-token quota. Once a job reaches the cap

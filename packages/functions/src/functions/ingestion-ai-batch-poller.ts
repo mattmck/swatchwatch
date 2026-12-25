@@ -27,7 +27,7 @@ import {
   enqueueIngestionContinuation,
   IngestionAiBatchEntry,
   isAiBatchPending,
-  readAiBatchesFromMetrics,
+  readJobAiBatches,
   readResumeMessageFromMetrics,
   RESUME_MESSAGE_METRICS_KEY,
 } from "../lib/ingestion-continuation";
@@ -100,38 +100,6 @@ function appendJobLog(
   return {
     ...metrics,
     logs: appendJobLogEntries(metrics.logs, [createJobLogEntry(level, `[poller] ${msg}`, data)]),
-  };
-}
-
-/**
- * Batches the job is waiting on. Jobs list them in `aiBatches`; jobs paused by an older
- * worker carry a single `aiBatch`, which is handled as a list of one.
- */
-function readJobAiBatches(metrics: Record<string, unknown>): {
-  entries: IngestionAiBatchEntry[];
-  tracked: boolean;
-} {
-  const tracked = readAiBatchesFromMetrics(metrics);
-  if (tracked.length > 0) {
-    return { entries: tracked, tracked: true };
-  }
-
-  const aiBatch = toRecord(metrics.aiBatch);
-  const batchId = typeof aiBatch.batchId === "string" ? aiBatch.batchId.trim() : "";
-  if (!batchId) {
-    return { entries: [], tracked: false };
-  }
-  return {
-    entries: [
-      {
-        ...aiBatch,
-        batchId,
-        // A legacy job only reaches the poller while its single batch is outstanding.
-        status: aiBatch.status === "completed" ? "submitted" : String(aiBatch.status ?? "submitted"),
-        overwriteDetectedHex: aiBatch.overwriteDetectedHex === true,
-      },
-    ],
-    tracked: false,
   };
 }
 

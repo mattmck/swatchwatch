@@ -23,6 +23,7 @@ import {
   getDataSourceByName,
   getGlobalSettings,
   getIngestionJobById,
+  getIngestionJobForClaim,
   listDataSources,
   listDataSourcesWithSettings,
   admitIngestionJob,
@@ -77,6 +78,7 @@ import {
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
   DEFAULT_SEARCH_TERM,
+  JOB_REQUEST_METRICS_KEY,
   JOB_TYPE_CONNECTOR_VERIFY,
   MAX_PAGE_SIZE,
   withPipelineMetrics,
@@ -541,7 +543,9 @@ async function finishStoreClosedJob(
       workerCompletedAt: storeClosed.detectedAt,
       storeClosed,
     }));
-    await markIngestionJobStoreClosed(payload.jobId, storeClosedEventDetails(error), logger.getMetricsWithLogs());
+    await logger.write((metrics) =>
+      markIngestionJobStoreClosed(payload.jobId, storeClosedEventDetails(error), metrics)
+    );
   } catch (markError) {
     logger.error("Failed to record the store-closed outcome", {
       originalError: error.message,
@@ -560,11 +564,18 @@ export async function processIngestionJobQueueMessage(
   // continuation message so the Consumption plan's hard timeout never kills the job.
   const invocationStartedAt = Date.now();
   const timeBudgetMs = getWorkerTimeBudgetMs();
-  const requestedMetrics = payload.requestedMetrics || buildRequestedMetrics(payload.request, payload.userId);
+  const requestedMetrics = {
+    ...(payload.requestedMetrics || buildRequestedMetrics(payload.request, payload.userId)),
+    // The whole request, so the stranded-job sweep can rebuild this job's queue message (#630).
+    [JOB_REQUEST_METRICS_KEY]: payload.request,
+  };
   const hexBatchConfig = getHexBatchRuntimeConfig();
   let stage = "worker_started";
+  // True once this invocation has marked the job running. Until then the row may belong to a
+  // finished run, the AI batch poller or a newer continuation, so nothing here may write to it.
+  let ownsJobRow = false;
 
-  // Initialize logger with base metrics - flushes every 3s automatically
+  // Periodic flushes start only when the row is ours (`startPeriodicFlush` below).
   const logger = new JobLogger({
     jobId: payload.jobId,
     context,
@@ -588,13 +599,14 @@ export async function processIngestionJobQueueMessage(
 
     // Messages that are ignored never write to the job row: it belongs to someone else
     // (a finished job, the AI batch poller, or a newer continuation).
-    const existingJob = await getIngestionJobById(payload.jobId);
-    if (!existingJob) {
+    const claimable = await getIngestionJobForClaim(payload.jobId);
+    if (!claimable) {
       logger.warn(`Job ${payload.jobId} not found in database, ignoring queue message`);
       await logger.dispose({ flush: false });
       return;
     }
 
+    const { job: existingJob, fingerprint } = claimable;
     if (existingJob.status === "succeeded" || existingJob.status === "cancelled") {
       logger.info(`Job ${payload.jobId} already ${existingJob.status}, ignoring queue message`);
       await logger.dispose({ flush: false });
@@ -653,7 +665,15 @@ export async function processIngestionJobQueueMessage(
       });
     }
 
-    await markIngestionJobRunning(payload.jobId, logger.getMetricsWithLogs());
+    const claimed = await logger.write((metrics) => markIngestionJobRunning(payload.jobId, metrics, fingerprint));
+    if (!claimed) {
+      // The row changed since it was read: the sweep recovered the job, it was cancelled, or a
+      // killed invocation's last write arrived. Redelivery decides again from the new row, so this
+      // is not a silent return: in the last case no other message would finish the job.
+      throw new Error(`Job ${payload.jobId} changed before it could be claimed; the message is redelivered`);
+    }
+    ownsJobRow = true;
+    logger.startPeriodicFlush();
 
     // Source lookup
     stage = "source_lookup";
@@ -810,10 +830,11 @@ export async function processIngestionJobQueueMessage(
         resumeAt: resumeMessage?.checkpoint ?? null,
       });
 
-      // Stop periodic flushes before the final write: once the poller owns the job, a late
-      // flush from here could overwrite its continuation_queued state with awaiting_ai.
+      // Stop periodic flushes before the final write, and wait for one in flight: a flush that
+      // landed after it would put the earlier stage back, and the poller only reads awaiting_ai
+      // jobs, so the job would stay `running` for good (#630).
       await logger.dispose({ flush: false });
-      await updateIngestionJobMetrics(payload.jobId, logger.getMetricsWithLogs());
+      await logger.write((metrics) => updateIngestionJobMetrics(payload.jobId, metrics));
     };
 
     const persistPageRecords = async (
@@ -1056,7 +1077,7 @@ export async function processIngestionJobQueueMessage(
         [WORKER_TOTALS_METRICS_KEY]: buildWorkerTotals(),
       }));
       try {
-        await updateIngestionJobMetrics(payload.jobId, logger.getMetricsWithLogs());
+        await logger.write((metrics) => updateIngestionJobMetrics(payload.jobId, metrics));
       } catch (error) {
         // Not fatal: a restart would redo work since the last saved checkpoint.
         logger.warn(`Failed to save ingestion checkpoint`, { error: getErrorMessage(error) });
@@ -1086,7 +1107,7 @@ export async function processIngestionJobQueueMessage(
       // Stop periodic flushes first: once the continuation is enqueued the next invocation
       // owns the row, and a late flush from here would overwrite its progress.
       await logger.dispose({ flush: false });
-      await updateIngestionJobMetrics(payload.jobId, logger.getMetricsWithLogs());
+      await logger.write((metrics) => updateIngestionJobMetrics(payload.jobId, metrics));
 
       stage = CONTINUATION_ENQUEUE_STAGE;
       await enqueueIngestionContinuation({ ...payload, checkpoint: continuationCheckpoint });
@@ -1373,7 +1394,7 @@ export async function processIngestionJobQueueMessage(
     }));
     logger.info(`Job ${payload.jobId} completed successfully`);
 
-    await markIngestionJobSucceeded(payload.jobId, logger.getMetricsWithLogs());
+    await logger.write((metrics) => markIngestionJobSucceeded(payload.jobId, metrics));
     await logger.dispose();
   } catch (error: unknown) {
     if (isStoreClosedError(error)) {
@@ -1387,20 +1408,35 @@ export async function processIngestionJobQueueMessage(
     const errorData = error instanceof Error ? { stack: error.stack } : undefined;
     logger.error(`Job ${payload.jobId} failed: ${message}`, errorData);
 
+    if (!ownsJobRow) {
+      // The job was never claimed (the row could not be read or marked running), so its state is
+      // unknown: leave it alone and let the queue redeliver. After the last delivery the poison
+      // handler decides from the row.
+      await logger.dispose({ flush: false });
+      throw error;
+    }
+
+    let failureRecorded = true;
     try {
       logger.updateBaseMetrics(withPipelineMetrics(requestedMetrics, "failed", stage, {
         queuedAt: payload.queuedAt,
         failedAt: new Date().toISOString(),
         failedStage: stage,
       }));
-      await markIngestionJobFailed(payload.jobId, message, logger.getMetricsWithLogs());
+      await logger.write((metrics) => markIngestionJobFailed(payload.jobId, message, metrics));
     } catch (markFailedError) {
+      failureRecorded = false;
       logger.error("Failed to update job failure status", {
         originalError: message,
         markError: getErrorMessage(markFailedError),
       });
     }
     await logger.dispose();
+    if (!failureRecorded) {
+      // Completing the message here would leave the job `running` with nothing left to finish it
+      // (#548, #630). Throw so the queue redelivers it: the run resumes from its checkpoint.
+      throw error;
+    }
   }
 }
 

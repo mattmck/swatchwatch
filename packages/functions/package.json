@@ -23,6 +23,7 @@
     "backfill:barcodes": "node scripts/backfill-barcodes.cjs",
     "roster:polish-pickup": "node scripts/polish-pickup-roster.cjs",
     "backfill:capture-sessions": "node scripts/backfill-capture-sessions.cjs",
+    "backfill:stranded-jobs": "node scripts/backfill-stranded-jobs.cjs",
     "backfill:imported-wishlist": "node scripts/backfill-imported-wishlist.cjs",
     "backfill:product-category": "node scripts/backfill-product-category.cjs",
     "backfill:product-text": "npm run build --workspace=swatchwatch-shared && npm run build && node dist/scripts/backfill-product-text.js",
