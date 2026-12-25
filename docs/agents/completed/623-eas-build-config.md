@@ -1,0 +1,1 @@
+- ✅ EAS build config for TestFlight (#623, 2026-12-24) — `apps/mobile/eas.json` preview (dev) and production (prod) profiles with their `EXPO_PUBLIC_*` values, EAS-managed build numbers, the export-compliance declaration, clearer camera and photo permission texts, and the owner's steps in `apps/mobile/README.md`; no build has been run yet.

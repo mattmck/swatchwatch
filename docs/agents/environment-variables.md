@@ -90,9 +90,10 @@ Every flag below is read through `isFeatureEnabled()` in `src/lib/feature-flags.
 
 - `EXPO_PUBLIC_API_URL` — Functions API base URL (default `http://localhost:7071/api`; `localhost` becomes `10.0.2.2` on the Android emulator).
 - `EXPO_PUBLIC_WEB_URL` — origin of the web site whose `/privacy/` and `/terms/` pages Profile opens; unset or not a plain http(s) origin → both entries are hidden.
-- `EXPO_PUBLIC_CONTACT_EMAIL` — address Profile's "Send feedback" writes to, same rules as `NEXT_PUBLIC_CONTACT_EMAIL` (shared `parseContactEmail`); unset → the entry is hidden. Set both in the preview and production build profiles.
+- `EXPO_PUBLIC_CONTACT_EMAIL` — address Profile's "Send feedback" writes to, same rules as `NEXT_PUBLIC_CONTACT_EMAIL` (shared `parseContactEmail`); unset → the entry is hidden. No address is chosen yet, so `eas.json` leaves it out.
 - `EXPO_PUBLIC_AUTH_DEV_BYPASS` / `EXPO_PUBLIC_AUTH_DEV_USER_ID` — dev bypass (`Bearer dev:<id>`, default user `1`); unset = on in development builds without Entra settings, `false` = off.
 - `EXPO_PUBLIC_B2C_TENANT`, `EXPO_PUBLIC_B2C_TENANT_ID`, `EXPO_PUBLIC_B2C_CLIENT_ID`, `EXPO_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY`, `EXPO_PUBLIC_B2C_API_SCOPE` — same tenant/app registration as the web's `NEXT_PUBLIC_B2C_*`; native sign-in needs the redirect URI `swatchwatch://auth` registered on the app registration's "Mobile and desktop applications" platform.
+- EAS builds do not read `.env.local`: `apps/mobile/eas.json` sets these per profile (`preview` = dev, `production` = prod, dev bypass `false`). A new mobile variable goes into both profiles. A build fails early while a value still contains `REPLACE_WITH_`.
 
 ## Infra (GitHub environment settings read by `.github/workflows/deploy-infra.yml`, exported as `TF_VAR_*`; see `infrastructure/README.md`)
 
