@@ -14,7 +14,7 @@ npm run test:e2e --workspace=apps/web   # Browser smoke test (below)
 
 ### Browser smoke test
 
-`e2e/rapid-add.spec.ts` (Playwright, config in `playwright.config.ts`, #534) drives Rapid Add in Chromium at 375 px: camera refused, two photos uploaded, `matched` verdict, "Add to collection", then the polish under My Collection on `/polishes`. CI's "API E2E" job runs it on every PR.
+`e2e/rapid-add.spec.ts` (Playwright, config in `playwright.config.ts`, #534) drives Rapid Add in Chromium at 375 px: camera refused, two photos uploaded, `matched` verdict, "Add to collection", the shelf entry still there after a reload, then the polish under My Collection on `/polishes`. CI's "API E2E" job runs it on every PR.
 
 - **Host:** a Functions host on port 7071 started as for the capture tests (`AUTH_DEV_BYPASS=true`, `BOTTLE_CAPTURE_ENABLED=true`, `AI_REPLAY_MODE=replay` and the placeholder Azure settings; see `packages/functions/README.md`, Testing), a built `packages/functions/dist`, and its Postgres (`DATABASE_URL`, else `PG*`, else `local.settings.json`). Install the browser once: `cd apps/web && npx playwright install --only-shell chromium`.
 - **Web server:** a server already on port 3000 is reused (it must run with `NEXT_PUBLIC_AUTH_DEV_BYPASS=true`); otherwise the test builds the static export into `out/` with dev bypass on and serves it with `python3 -m http.server`. Do not deploy that `out/`.

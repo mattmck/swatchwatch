@@ -83,6 +83,13 @@ test("two photos of a bottle find it, Add puts it in the collection", async ({ p
   await expect(page.getByText("You don't own this yet")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
 
+  // The scan is on the shelf, and still there after a reload.
+  const shelfEntry = page.getByRole("listitem").filter({ hasText: SHADE.name });
+  await expect(shelfEntry).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+  await expect(shelfEntry).toBeVisible();
+
   // The list also shows catalog shades nobody owns, so look in My Collection and at the status.
   await page.goto("/polishes/");
   await page.getByRole("button", { name: "My Collection" }).click();
