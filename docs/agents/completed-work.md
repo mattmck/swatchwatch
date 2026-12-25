@@ -2,6 +2,8 @@
 
 Covers what has shipped so far (the M0 list and later milestones), moved from CLAUDE.md's Known State & TODOs.
 
+**This list is closed: do not add lines here.** Two open PRs that both append to one file always conflict, and GitHub ignores `merge=union` from `.gitattributes` when it merges a PR (tested in #607). Record a shipped feature as a new file `docs/agents/completed/<issue#>-<slug>.md` holding the one entry, in the same form as the lines below: `- ✅ Title (#issue, YYYY-MM-DD) — what shipped`. To read everything: `cat docs/agents/completed-work.md docs/agents/completed/*.md`.
+
 **Completed (M0):**
 - ✅ JWT validation in `packages/functions/src/lib/auth.ts` — Full JWKS-based validation with dev bypass mode, user auto-creation on first login
 - ✅ Web app B2C auth wiring — MSAL integration with graceful dev bypass fallback, auth guards on `(app)` routes, real user display in sidebar
