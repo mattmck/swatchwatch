@@ -40,7 +40,7 @@ import {
   CaptureSessionStateError,
   isValidUuid,
   captureOutcomeForStatus,
-  findCreatedShade,
+  findSavedShade,
   lockCaptureSession,
   markCaptureSessionCreatedShade,
   recordCaptureOutcome,
@@ -1312,13 +1312,13 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     const { shadeId, alreadySaved } = await transaction(async (client) => {
       let session: LockedCaptureSession | null = null;
       if (captureId) {
-        // First, before any other row (`lockCaptureSession`): a second create for the scan waits
-        // here and then answers with the polish the first one saved.
+        // First, before any other row (`lockCaptureSession`): a create that finds the scan
+        // saved, by another create or by finalize or an answer, returns that polish.
         session = await lockCaptureSession(client, { userId, captureId });
         if (!session) throw new CaptureSessionNotFoundError();
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
-        const savedShadeId = await findCreatedShade(client, session, userId);
+        const savedShadeId = await findSavedShade(client, session, userId);
         if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
       }
 

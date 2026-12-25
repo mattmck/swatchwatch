@@ -196,30 +196,30 @@ export function isScanSaved(session: Pick<LockedCaptureSession, "status" | "outc
   return session.status === "matched" || session.outcome === "added";
 }
 
-/** $1 shade id, $2 user id. The caller's saved polish; a shade an admin merged gives its target. */
-export const SELECT_CREATED_SHADE_SQL = `SELECT ui.shade_id AS "shadeId"
+/** $1 accepted entity id, $2 user id, $3 its type. The caller's saved polish; a shade an admin merged gives its target. */
+export const SELECT_SAVED_SHADE_SQL = `SELECT ui.shade_id AS "shadeId"
 FROM shade s
 JOIN user_inventory_item ui
   ON ui.shade_id = COALESCE(s.merged_into_shade_id, s.shade_id)
  AND ui.user_id = $2
-WHERE s.shade_id = $1`;
+WHERE s.shade_id = CASE WHEN $3::text = 'sku' THEN (SELECT shade_id FROM sku WHERE sku_id = $1::bigint) ELSE $1::bigint END`;
 
 /**
- * The shade an earlier create saved for this locked session, or null when there was none or the
- * caller has deleted the polish since. One scan is one bottle, so a repeat gets this shade also when
- * the card's name was edited in between.
+ * The shade that finalize, an answer or an earlier create saved for this locked session. One scan is
+ * one bottle, so a create gets this shade also when its own name differs (the card was edited in
+ * between). Null when nothing was saved, when the caller has deleted the polish since, and for a SKU
+ * without a shade.
  */
-export async function findCreatedShade(
+export async function findSavedShade(
   client: OutcomeClient,
   session: LockedCaptureSession,
   userId: number
 ): Promise<number | null> {
-  const resolver = session.metadata?.resolver as { step?: unknown } | null | undefined;
-  if (session.status !== "matched" || session.acceptedEntityType !== "shade") return null;
-  if (resolver?.step !== "created_from_capture") return null;
-  const { rows } = await client.query<{ shadeId: number | string }>(SELECT_CREATED_SHADE_SQL, [
+  if (session.status !== "matched" || !session.acceptedEntityId) return null;
+  const { rows } = await client.query<{ shadeId: number | string }>(SELECT_SAVED_SHADE_SQL, [
     session.acceptedEntityId,
     userId,
+    session.acceptedEntityType,
   ]);
   return rows[0] ? Number(rows[0].shadeId) : null;
 }
@@ -234,8 +234,8 @@ function metadataString(metadata: Record<string, unknown> | null, ...keys: strin
 
 /**
  * Inside the caller's transaction, on the session it locked (`lockCaptureSession`): mark it matched
- * with the shade just created, whatever its state (processing, needs_question, unmatched, or already
- * matched by a legacy finalize). Returns the session's scanned GTIN (`metadata.gtin`, else the
+ * with the shade just created, whatever its state (processing, needs_question, unmatched, or matched
+ * with a polish the caller has deleted). Returns the session's scanned GTIN (`metadata.gtin`, else the
  * newest frame's), normalized, or null.
  */
 export async function markCaptureSessionCreatedShade(

@@ -82,7 +82,7 @@ require("../dist/functions/polishes");
 const {
   MARK_SESSION_CREATED_SHADE_SQL,
   LOCK_CAPTURE_SESSION_SQL,
-  SELECT_CREATED_SHADE_SQL,
+  SELECT_SAVED_SHADE_SQL,
   SELECT_SESSION_FRAME_GTIN_SQL,
 } = require("../dist/lib/capture-session");
 
@@ -127,7 +127,7 @@ function mockPool() {
 /**
  * Transaction client recording every statement. `session` is what the locked-session query
  * returns (null = no row for this caller); `frameGtin` the newest frame's decoded GTIN;
- * `savedShadeId` the polish an earlier create of the session saved, if the caller still has it.
+ * `savedShadeId` the polish saved for the session, if the caller still has it.
  * A throw inside the callback skips the "committed" event, like the real transaction().
  */
 function mockTransaction({ session, frameGtin = null, savedShadeId = null } = {}) {
@@ -140,7 +140,7 @@ function mockTransaction({ session, frameGtin = null, savedShadeId = null } = {}
         if (/INSERT INTO shade\b/.test(text)) return { rows: [{ shade_id: 9 }] };
         if (/INSERT INTO user_inventory_item/.test(text)) return { rows: [{ inventoryItemId: "42" }] };
         if (text === LOCK_CAPTURE_SESSION_SQL) return { rows: session ? [session] : [] };
-        if (text === SELECT_CREATED_SHADE_SQL) return { rows: savedShadeId ? [{ shadeId: String(savedShadeId) }] : [] };
+        if (text === SELECT_SAVED_SHADE_SQL) return { rows: savedShadeId ? [{ shadeId: String(savedShadeId) }] : [] };
         if (text === SELECT_SESSION_FRAME_GTIN_SQL) return { rows: frameGtin ? [{ gtin: frameGtin, format: null }] : [] };
         return { rows: [] };
       },
@@ -255,7 +255,7 @@ describe("functions/polishes — create with a captureId", () => {
     assert.equal(queries.length, 0);
   });
 
-  it("re-marks a session a legacy finalize already matched", async () => {
+  it("re-marks a matched session that names no saved polish", async () => {
     const { res, tx } = await post(
       { ...NEW_SHADE, captureId: CAPTURE_ID },
       { session: { id: SESSION_ID, status: "matched", metadata: { inventoryItemId: 5 } } }
@@ -279,7 +279,7 @@ describe("functions/polishes — create with a captureId", () => {
       const first = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: { id: SESSION_ID, status: "processing", metadata: {} } });
       const { res, tx, queries } = await post({ ...body, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: 9 });
       assert.deepEqual([res.status, res.jsonBody], [first.res.status, first.res.jsonBody]);
-      assert.deepEqual(tx.find((c) => c.text === SELECT_CREATED_SHADE_SQL).params, ["9", 1]);
+      assert.deepEqual(tx.find((c) => c.text === SELECT_SAVED_SHADE_SQL).params, ["9", 1, "shade"]);
       assert.deepEqual(tx.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text)), []);
       assert.deepEqual(queries.find((c) => /WHERE s\.shade_id = \$2/.test(c.text)).params, [1, 9]);
     }

@@ -309,6 +309,21 @@ dbTest("two creates make one private shade, and the second answers with the firs
   assert.equal((await submittedShades(name)).length, 1);
 });
 
+dbTest("a create on a scan that finalize saved returns that polish and makes no shade", async () => {
+  const { shadeId, captureId } = await scannedSession("Finalized");
+  const name = `After finalize ${RUN_ID}`;
+  const body = { brand: BRAND, name, color: "red", status: "owned", quantity: 1, captureId };
+  const [finalized, created] = await overlap(sessionRow(captureId), [() => finalize(captureId), () => create(body)]);
+  assert.equal(finalized.body.status, "matched");
+  assert.deepEqual([created.status, String(created.body.id)], [201, String(shadeId)], JSON.stringify(created));
+  assert.deepEqual(await submittedShades(name), []);
+  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+
+  // Deleted since: nothing is saved for the scan any more, so it creates.
+  await db.query(`DELETE FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+  assert.equal((await create(body)).body.name, name);
+});
+
 dbTest("an Add and a finalize on one scan add one bottle and do not deadlock", async () => {
   const { shadeId, captureId } = await scannedSession("Add");
   await db.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 0, 'wishlist')`, [

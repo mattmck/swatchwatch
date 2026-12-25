@@ -142,7 +142,7 @@ test("the create never answers: Try again sends it again and shows the polish th
       suggestedShade: { brandName: "E2E Smoke", brandSource: "hint", shadeName: "Edited since", hex: "#FF7F6A", finish: null, gtin: null },
     },
     // One scan saves one bottle (#648): a repeat gets the first try's polish, whatever it sends.
-    create: { id: "9", brand: "E2E Smoke", name: "First try", status: "wishlist", quantity: 0, inventoryItemId: "90" },
+    create: { id: "9", brand: "E2E Smoke", name: "First try", detectedHex: "#112233", status: "wishlist", quantity: 0, inventoryItemId: "90" },
   });
   await uploadFront(page);
   await page.getByRole("button", { name: /^Add/ }).click();
@@ -154,6 +154,7 @@ test("the create never answers: Try again sends it again and shows the polish th
 
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("E2E Smoke — First try").first()).toBeVisible();
+  await expect(page.locator('[style*="rgb(17, 34, 51)"]').first()).toBeVisible();
   await expect(alert(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("create-recovered.png"), fullPage: true });
   expect(api.count("create")).toBe(2);

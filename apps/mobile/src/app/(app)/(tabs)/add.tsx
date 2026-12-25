@@ -23,6 +23,7 @@ import {
   type CreateCardEdits,
   type CreateCardModel,
   type StickyHints,
+  resolveDisplayHex,
 } from "swatchwatch-shared";
 import {
   addCaptureFrame,
@@ -509,7 +510,7 @@ export default function RapidAddScreen() {
       notifyCollectionChanged();
       if (!current()) return;
       const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
-      setVerdict({ kind: "added", candidate: createdCandidate(created, saved, edits.hex), status: saved, quantity });
+      setVerdict({ kind: "added", candidate: createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex), status: saved, quantity });
       markActed(saved === "owned" ? "added" : "wishlisted", quantity);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {

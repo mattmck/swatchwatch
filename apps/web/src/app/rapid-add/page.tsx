@@ -26,6 +26,7 @@ import {
   type CreateCardEdits,
   type FinishName,
   type StickyHints,
+  resolveDisplayHex,
 } from "swatchwatch-shared";
 import { AlertCircle, CircleCheck, Loader2, Search } from "lucide-react";
 import {
@@ -986,7 +987,12 @@ export default function RapidAddPage() {
       );
       // Show what was saved: after a timeout this can be the first try's polish, from before the
       // card was edited.
-      edits = { ...edits, brand: created.brand, shadeName: created.name };
+      edits = {
+        ...edits,
+        brand: created.brand,
+        shadeName: created.name,
+        hex: resolveDisplayHex(created) ?? edits.hex,
+      };
       status = created.status === "wishlist" ? "wishlist" : "owned";
       void loadSnapshot();
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
