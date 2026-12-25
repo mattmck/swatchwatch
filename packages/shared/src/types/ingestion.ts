@@ -127,6 +127,8 @@ export interface BulkIngestionResponse {
   jobs: IngestionJobRecord[];
   /** Sources not queued because a job of theirs is still queued or running (#532). */
   skipped?: Array<{ source: string; reason: "already_running"; jobId: string }>;
+  /** Sources whose job could not be put on the queue; their jobs are marked failed. */
+  failed?: string[];
 }
 
 export interface IngestionJobRecord {
