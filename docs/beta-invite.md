@@ -99,7 +99,7 @@ Next time you are in a shop, try this before you pay. Nothing is added until you
 - Color search and harmonies.
 - Downloading your collection, with **Export** on the Polishes page.
 
-Your photos and your collection are private to your account, and you can delete the account at any time from the account menu (the round button at the top right); the details are at https://www.swatchwatch.app/privacy.
+Your photos and your collection are private to your account, and you can delete the account at any time from the account menu (the round button at the top right); the details are at https://www.swatchwatch.app/privacy. Deleting the account removes your collection and photos but not your sign-in, so signing in again starts a new, empty account.
 
 ### What does not work yet
 
