@@ -43,6 +43,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pgConfig, linkCatalogBarcode } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const OWNER = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}` };
@@ -122,41 +123,6 @@ async function bottleFlowSkipReason({ needsReplay }) {
   return null;
 }
 
-/**
- * Postgres connection settings for the barcode seed: PG* / DATABASE_URL from the environment,
- * missing PG* values filled from local.settings.json (what the local host itself reads).
- */
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
-}
-
-/** Links CATALOG_GTIN to the shade as a catalog `barcode` row (idempotent), or throws. */
-async function linkCatalogBarcode(client, shadeId) {
-  const { upsertShadeBarcodes, normalizeGtin } = require("../dist/lib/barcodes");
-  const gtin = normalizeGtin(CATALOG_GTIN, "ean_13");
-  const result = await upsertShadeBarcodes(client, { shadeId, gtins: [gtin], source: "admin" });
-  assert.deepEqual(
-    result.conflicts,
-    [],
-    `GTIN ${CATALOG_GTIN} already belongs to another shade: ${JSON.stringify(result.conflicts)}`
-  );
-}
-
 /** A barcode frame as the app sends it after decoding the code on the device. */
 async function scanBarcode(captureId, gtin, headers) {
   const frame = await api(`/capture/${captureId}/frame`, {
@@ -203,7 +169,7 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
     return;
   }
   try {
-    await linkCatalogBarcode(db, Number(shadeId));
+    await linkCatalogBarcode(db, Number(shadeId), CATALOG_GTIN);
   } finally {
     await db.end().catch(() => {});
   }

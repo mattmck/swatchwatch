@@ -53,6 +53,8 @@ apps/mobile/dist/
 
 # Testing
 coverage/
+apps/web/test-results/
+apps/web/playwright-report/
 
 # Misc
 *.tsbuildinfo
