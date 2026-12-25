@@ -206,7 +206,11 @@ export interface Shade {
 }
 
 export interface PolishCreateRequest {
-  /** Capture session this add came from (bottle recognition); it must be the caller's own. */
+  /**
+   * Rapid Add capture session this add came from; it must be the caller's own (404 otherwise,
+   * nothing saved). The session's outcome is recorded from `status`: `owned` → `added`,
+   * `wishlist` → `wishlisted`. A create also marks the session matched with the shade.
+   */
   captureId?: string;
   /**
    * Optional shade id when attaching an existing catalog entry to a user's collection.

@@ -38,7 +38,9 @@ import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
   isValidUuid,
+  captureOutcomeForStatus,
   markCaptureSessionCreatedShade,
+  recordCaptureOutcome,
 } from "../lib/capture-session";
 import {
   cacheDelete,
@@ -1337,6 +1339,10 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         const marked = await markCaptureSessionCreatedShade(client, { userId, captureId, shadeId: resolvedShadeId });
         captureSessionId = marked.sessionId;
         sessionGtin = marked.gtin;
+        const outcome = captureOutcomeForStatus(
+          inventoryFields.status ?? defaultStatusForNewItem(body.quantity === undefined ? null : Number(body.quantity))
+        );
+        if (outcome) await recordCaptureOutcome(client, { userId, captureId, outcome });
       }
       // A barcode in the body wins over the one the session scanned; one INSERT either way.
       const learnedGtin = scannedBarcode ?? sessionGtin;
@@ -1422,6 +1428,14 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       }
       throw error;
     }
+    // Rapid Add's Add / wishlist on a verdict sends the scan's session along, so its outcome is
+    // saved with the inventory row it is about.
+    const captureId = body.captureId || null;
+    if (captureId !== null && (typeof captureId !== "string" || !isValidUuid(captureId))) {
+      return { status: 400, jsonBody: { error: "captureId must be a valid UUID" } };
+    }
+    const captureOutcome = captureId ? captureOutcomeForStatus(inventoryFields.status) : null;
+
     const finishUpdate = requestCarriesFinishData(body)
       ? resolveRequestedFinishes(body, await loadFinishCatalog())
       : undefined;
@@ -1488,6 +1502,11 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       }
       // wear_count / last_worn_at are derived from the mani log (#269); tried_at is left as sent.
       await recomputeWearStats(client, userId, [targetShadeId], { fillTriedAt: false });
+      if (captureId && captureOutcome) {
+        const recorded = await recordCaptureOutcome(client, { userId, captureId, outcome: captureOutcome });
+        // Not the caller's session: roll the whole update back, as create does.
+        if (!recorded) throw new CaptureSessionNotFoundError();
+      }
 
       return targetShadeId;
       });
@@ -1520,6 +1539,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
 
     return { status: 200, jsonBody: withReadableSwatchUrl(fullResult.rows[0], request.url) };
   } catch (error: any) {
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     return internalServerError(context, error, "Failed to update polish", "polishes.update");
   }
 }

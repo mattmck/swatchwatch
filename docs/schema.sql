@@ -933,7 +933,13 @@ CREATE TABLE capture_session (
   accepted_entity_id BIGINT,
   metadata JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  outcome TEXT,                               -- how it ended: abandoned|dismissed|wishlisted|added; NULL = open (#606)
+  ended_at TIMESTAMPTZ,                       -- set with outcome
+  CONSTRAINT chk_capture_session_outcome CHECK (
+    (outcome IS NULL AND ended_at IS NULL)
+    OR (outcome IS NOT NULL AND outcome IN ('abandoned', 'dismissed', 'wishlisted', 'added') AND ended_at IS NOT NULL)
+  )
 );
 
 CREATE TABLE capture_frame (
@@ -993,6 +999,7 @@ CREATE TABLE capture_frame_attempt (
 CREATE INDEX idx_capture_frame_attempt_user_created ON capture_frame_attempt(user_id, created_at DESC);
 
 CREATE INDEX idx_capture_session_user_status ON capture_session(user_id, status, created_at DESC);
+CREATE INDEX idx_capture_session_open ON capture_session(capture_session_id) WHERE outcome IS NULL;
 CREATE INDEX idx_capture_frame_session_type ON capture_frame(capture_session_id, frame_type);
 CREATE INDEX idx_capture_question_session_status ON capture_question(capture_session_id, status);
 CREATE INDEX idx_capture_answer_question ON capture_answer(capture_question_id, created_at DESC);

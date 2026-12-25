@@ -541,15 +541,18 @@ describe("the ledger sweep", () => {
     ledger.push({ userId: USER, at: now - 25 * HOUR_MS }, { userId: OTHER, at: now - 49 * HOUR_MS }, { userId: USER, at: now - 2 * HOUR_MS }, { userId: OTHER, at: now - MINUTE_MS });
     await sweepTimer.runCaptureFrameSweep({}, context());
     assert.deepEqual(ledger.map((row) => row.userId), [USER, OTHER], "the two rows younger than a day stay");
-    assert.deepEqual(metrics, [{ name: "capture_frame_sweep.attemptsPruned", value: 2 }]);
+    assert.deepEqual(metrics, [
+      { name: "capture_frame_sweep.attemptsPruned", value: 2 },
+      { name: "capture_frame_sweep.sessionsClosed", value: 0 },
+    ]);
     assert.ok(events.some((e) => e.name === "capture_frame_sweep.skipped"), "the blob sweep then runs its own course");
   });
 
-  it("a failed prune is reported and does not stop the blob sweep", async () => {
+  it("a failed prune is reported and does not stop the steps after it", async () => {
     pruneFault = new Error('relation "capture_frame_attempt" does not exist');
     await sweepTimer.runCaptureFrameSweep({}, context());
     assert.deepEqual(exceptions.map((e) => e.properties), [{ area: "capture-frame-sweep", stage: "attempts" }]);
-    assert.equal(metrics.length, 0);
+    assert.deepEqual(metrics.map((m) => m.name), ["capture_frame_sweep.sessionsClosed"]);
     assert.ok(events.some((e) => e.name === "capture_frame_sweep.skipped"));
   });
 });

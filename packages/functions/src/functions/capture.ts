@@ -9,6 +9,7 @@ import {
   CaptureBrandRef,
   CaptureCheckCandidate,
   CaptureCheckResponse,
+  CaptureDismissResponse,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameRequestSpec,
@@ -36,7 +37,7 @@ import {
   userMediaContainer,
   validateImageUpload,
 } from "../lib/blob-storage";
-import { isValidUuid } from "../lib/capture-session";
+import { isValidUuid, recordCaptureOutcome } from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
@@ -2142,6 +2143,7 @@ async function finalizeCapture(
             inventoryItemId,
           ]
         );
+        await recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: "added" });
       });
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
@@ -2468,6 +2470,41 @@ async function checkCapture(
   }
 }
 
+/**
+ * POST /api/capture/{captureId}/dismiss — the user moved on from the scan without saving it.
+ * Adds and wishlists are recorded by the routes that perform them, so this is the only ending a
+ * client reports; it never replaces one of those, whichever request lands first.
+ */
+async function dismissCapture(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number
+): Promise<HttpResponseInit> {
+  context.log("POST /api/capture/{captureId}/dismiss");
+
+  const captureId = request.params.captureId;
+  if (!captureId) {
+    return { status: 400, jsonBody: { error: "Capture id is required" } };
+  }
+  if (!isValidUuid(captureId)) {
+    return { status: 400, jsonBody: { error: "Capture id must be a valid UUID" } };
+  }
+
+  try {
+    const session = await getCaptureSession(captureId, userId);
+    const outcome = session
+      ? await recordCaptureOutcome({ query }, { userId, captureId: session.captureId, outcome: "dismissed" })
+      : null;
+    if (!session || !outcome) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    const response: CaptureDismissResponse = { captureId: session.captureId, outcome };
+    return { status: 200, jsonBody: response };
+  } catch (error: any) {
+    return internalServerError(context, error, "Failed to dismiss capture", "capture.dismiss");
+  }
+}
+
 async function getCaptureStatus(
   request: HttpRequest,
   context: InvocationContext,
@@ -2676,6 +2713,7 @@ async function answerCaptureQuestion(
            WHERE capture_session_id = $1`,
           [session.id, selectedShadeId, openQuestion.key, answerJson, inventoryItemId]
         );
+        await recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: "added" });
 
         await client.query(
           `UPDATE capture_question
@@ -2763,6 +2801,7 @@ async function answerCaptureQuestion(
                WHERE capture_session_id = $1`,
               [refreshedSession.id, outcome.confidence, outcome.entityType, outcome.entityId, metadataPatch, inventoryItemId]
             );
+            await recordCaptureOutcome(client, { userId, captureId: refreshedSession.captureId, outcome: "added" });
           });
           // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
           await invalidatePolishCachesForUser(userId);
@@ -2849,6 +2888,13 @@ app.http("capture-check", {
   authLevel: "anonymous",
   route: "capture/{captureId}/check",
   handler: withCors(withAuth(checkCapture)),
+});
+
+app.http("capture-dismiss", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "capture/{captureId}/dismiss",
+  handler: withCors(withAuth(dismissCapture)),
 });
 
 app.http("capture-status", {

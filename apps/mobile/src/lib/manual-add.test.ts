@@ -54,6 +54,14 @@ describe("manual add route params", () => {
     assert.deepEqual(manualAddRoute({ format: "upc_a", name: "Ballet Slippers" }).params, { name: "Ballet Slippers" });
   });
 
+  it("carries the capture session to the create request, dropping one that is not a UUID", () => {
+    const captureId = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
+    const prefill = manualAddPrefillFromParams(manualAddRoute({ brand: "Essie", name: "Bordeaux", captureId }).params);
+    assert.equal(prefill.captureId, captureId);
+    assert.equal(buildCreateRequest(initialManualAddForm(prefill), prefill).captureId, captureId);
+    assert.equal(manualAddPrefillFromParams({ capture: "nope" }).captureId, undefined);
+  });
+
   it("round-trips through the prefill reader", () => {
     const route = manualAddRoute({ gtin: "036000291452", format: "upc_a", brand: "Essie", name: "Bordeaux" });
     assert.deepEqual(manualAddPrefillFromParams(route.params), {

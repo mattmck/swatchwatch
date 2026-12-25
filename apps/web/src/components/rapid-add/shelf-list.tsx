@@ -172,7 +172,7 @@ export function ShelfList(props: ShelfListProps) {
                           className="pointer-coarse:h-11"
                           onClick={() => props.onManualAdd(entry)}
                         >
-                          <Link href={manualAddHref({ gtin: entry.gtin, format: entry.format, brand: entry.brand, shadeName: entry.shadeName })}>
+                          <Link href={manualAddHref({ gtin: entry.gtin, format: entry.format, brand: entry.brand, shadeName: entry.shadeName, captureId: entry.captureId })}>
                             Add manually
                           </Link>
                         </Button>

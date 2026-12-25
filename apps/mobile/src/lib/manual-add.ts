@@ -37,6 +37,8 @@ export interface ManualAddPrefill {
   barcodeFormat?: string;
   brand?: string;
   name?: string;
+  /** Rapid Add session the form was opened from, recorded as added / wishlisted on save. */
+  captureId?: string;
 }
 
 type Param = string | string[] | undefined | null;
@@ -52,6 +54,7 @@ export function manualAddPrefillFromParams(params: {
   barcodeFormat?: Param;
   brand?: Param;
   name?: Param;
+  capture?: Param;
 }): ManualAddPrefill {
   const prefill: ManualAddPrefill = {};
   const barcode = firstParam(params.barcode);
@@ -64,6 +67,8 @@ export function manualAddPrefillFromParams(params: {
   if (brand) prefill.brand = brand.slice(0, MAX_NAME_LENGTH);
   const name = firstParam(params.name);
   if (name) prefill.name = name.slice(0, MAX_NAME_LENGTH);
+  const captureId = firstParam(params.capture);
+  if (captureId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(captureId)) prefill.captureId = captureId;
   return prefill;
 }
 
@@ -71,7 +76,13 @@ export function manualAddPrefillFromParams(params: {
  * Route to the form, carrying what is known (web: `manualAddHref`). The barcode is sent with
  * the new polish so the next scan of the bottle matches (remembered for this user only).
  */
-export function manualAddRoute(evidence: { gtin?: string; format?: string; brand?: string; name?: string }): {
+export function manualAddRoute(evidence: {
+  gtin?: string;
+  format?: string;
+  brand?: string;
+  name?: string;
+  captureId?: string | null;
+}): {
   pathname: typeof MANUAL_ADD_PATHNAME;
   params: Record<string, string>;
 } {
@@ -82,6 +93,7 @@ export function manualAddRoute(evidence: { gtin?: string; format?: string; brand
   if (brand) params.brand = brand;
   const name = evidence.name?.trim();
   if (name) params.name = name;
+  if (evidence.captureId) params.capture = evidence.captureId;
   return { pathname: MANUAL_ADD_PATHNAME, params };
 }
 
@@ -192,6 +204,7 @@ export function buildCreateRequest(form: ManualAddForm, prefill: ManualAddPrefil
   if (form.status === "owned") request.quantity = clampQuantity(form.quantity);
   if (form.rating > 0) request.rating = form.rating;
   if (notes) request.notes = notes;
+  if (prefill.captureId) request.captureId = prefill.captureId;
   if (prefill.barcode) {
     request.barcode = prefill.barcode;
     if (prefill.barcodeFormat) request.barcodeFormat = prefill.barcodeFormat;

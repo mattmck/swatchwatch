@@ -460,8 +460,12 @@ test("access control e2e: users cannot access or modify each other's data", asyn
         await api(`/capture/${captureId}/answer`, { method: "POST", headers: ATTACKER, body: { answer: "skip" } }),
         "attacker answer"
       );
+      assertRejected(
+        await api(`/capture/${captureId}/dismiss`, { method: "POST", headers: ATTACKER }),
+        "attacker dismiss"
+      );
 
-      for (const path of [`/capture/${captureId}/status`, `/capture/${captureId}/finalize`]) {
+      for (const path of [`/capture/${captureId}/status`, `/capture/${captureId}/finalize`, `/capture/${captureId}/dismiss`]) {
         const res = await api(path, { method: path.endsWith("status") ? "GET" : "POST", body: path.endsWith("status") ? undefined : {} });
         assert.equal(res.status, 401, `${path} without auth → ${res.status}`);
       }

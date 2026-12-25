@@ -26,6 +26,8 @@ import { detailHref } from "@/lib/detail-href";
 
 export interface VerdictCardProps {
   verdict: CaptureVerdict;
+  /** The scan's capture session, carried to the manual add form. */
+  captureId?: string | null;
   /** The owned-verdict quantity bump has been undone. */
   quantityRestored: boolean;
   undoing: boolean;
@@ -227,7 +229,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         ),
         actions: (
           <Button asChild variant="outline">
-            <Link href={manualAddHref(verdict.evidence)}>Add manually</Link>
+            <Link href={manualAddHref({ ...verdict.evidence, captureId: props.captureId })}>Add manually</Link>
           </Button>
         ),
       };
@@ -351,7 +353,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
               <Camera aria-hidden /> Photograph the label
             </Button>
             <Button asChild variant="outline">
-              <Link href={manualAddHref({ gtin: verdict.gtin, format: verdict.format })}>Add manually</Link>
+              <Link href={manualAddHref({ gtin: verdict.gtin, format: verdict.format, captureId: props.captureId })}>Add manually</Link>
             </Button>
           </>
         ),

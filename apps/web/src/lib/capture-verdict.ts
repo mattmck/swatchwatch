@@ -420,9 +420,11 @@ export function verdictFromBottleCheck(
 
 /**
  * The manual add form, prefilled with what the scan learned. `barcode` is sent with the new
- * polish so the next scan of the bottle matches (remembered for this user only).
+ * polish so the next scan of the bottle matches (remembered for this user only), `capture` so the
+ * scan's session is recorded as added.
  */
 export function manualAddHref(evidence: {
+  captureId?: string | null;
   gtin?: string;
   format?: string;
   brand?: string;
@@ -433,6 +435,7 @@ export function manualAddHref(evidence: {
   if (evidence.gtin && evidence.format) params.set("barcodeFormat", evidence.format);
   if (evidence.brand) params.set("brand", evidence.brand);
   if (evidence.shadeName) params.set("name", evidence.shadeName);
+  if (evidence.captureId) params.set("capture", evidence.captureId);
   const query = params.toString();
   return query ? `/polishes/new?${query}` : "/polishes/new";
 }
@@ -443,8 +446,9 @@ export function scanPrefillFromParams(params: URLSearchParams): {
   barcodeFormat?: string;
   brand?: string;
   name?: string;
+  captureId?: string;
 } {
-  const prefill: { barcode?: string; barcodeFormat?: string; brand?: string; name?: string } = {};
+  const prefill: ReturnType<typeof scanPrefillFromParams> = {};
   const barcode = params.get("barcode")?.trim();
   if (barcode && /^\d{8,14}$/.test(barcode)) {
     prefill.barcode = barcode;
@@ -455,6 +459,8 @@ export function scanPrefillFromParams(params: URLSearchParams): {
   if (brand) prefill.brand = brand.slice(0, 200);
   const name = params.get("name")?.trim();
   if (name) prefill.name = name.slice(0, 200);
+  const captureId = params.get("capture")?.trim();
+  if (captureId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(captureId)) prefill.captureId = captureId;
   return prefill;
 }
 
