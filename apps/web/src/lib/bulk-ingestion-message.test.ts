@@ -16,6 +16,13 @@ describe("bulkRunSuccessMessage", () => {
       "2 jobs queued. Skipped (a job is already queued or running): AShopify."
     );
   });
+
+  it("names the sources whose job could not be queued", () => {
+    assert.equal(
+      bulkRunSuccessMessage({ enqueued: 1, failed: ["BShopify"] }),
+      "1 job queued. Could not be queued (marked failed): BShopify."
+    );
+  });
 });
 
 describe("bulkRunErrorMessage", () => {

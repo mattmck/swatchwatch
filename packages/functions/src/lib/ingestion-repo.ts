@@ -1,4 +1,5 @@
 import { query, transaction } from "./db";
+import { CONTINUATION_QUEUED_STAGE } from "./ingestion-continuation";
 import { ConnectorProductRecord } from "./connectors/types";
 import { SUPPORTED_SOURCES } from "./connectors/types";
 import { isShopifyProductsSource } from "./connectors/registry";
@@ -2646,19 +2647,24 @@ export async function updateRunningIngestionJobMetrics(
   return (result.rowCount ?? 0) > 0;
 }
 
-/** Sets a job to `succeeded` with its final metrics. */
+/**
+ * Sets a job to `succeeded` with its final metrics. Only an unfinished job is written, so a run
+ * that ends after an admin cancelled it leaves it cancelled (#668). Returns whether it wrote.
+ */
 export async function markIngestionJobSucceeded(
   jobId: number,
   metrics: Record<string, unknown>
-): Promise<void> {
-  await query(
+): Promise<boolean> {
+  const result = await query(
     `UPDATE ingestion_job
      SET status = 'succeeded',
          finished_at = now(),
          metrics_json = $2::jsonb
-     WHERE ingestion_job_id = $1`,
+     WHERE ingestion_job_id = $1
+       AND status IN ('queued', 'running')`,
     [jobId, withHexDetectionTotals(metrics)]
   );
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -2671,8 +2677,9 @@ export async function markIngestionJobStoreClosed(
   closed: StoreClosedEventDetails,
   metrics: Record<string, unknown>
 ): Promise<void> {
-  await markIngestionJobSucceeded(jobId, metrics);
-  trackIngestionStoreClosed(jobId, closed);
+  if (await markIngestionJobSucceeded(jobId, metrics)) {
+    trackIngestionStoreClosed(jobId, closed);
+  }
 }
 
 export interface StoreClosedEventDetails {
@@ -2696,23 +2703,32 @@ export function trackIngestionStoreClosed(jobId: number, closed: StoreClosedEven
   });
 }
 
-/** Sets a job to `failed` with its error and metrics, and emits `ingestion.job_failed` for the alert. */
+/**
+ * Sets a job to `failed` with its error and metrics, and emits `ingestion.job_failed` for the
+ * alert. Only an unfinished job is written (see {@link markIngestionJobSucceeded}); returns
+ * whether it wrote.
+ */
 export async function markIngestionJobFailed(
   jobId: number,
   errorMessage: string,
   metrics: Record<string, unknown>
-): Promise<void> {
-  await query(
+): Promise<boolean> {
+  const result = await query(
     `UPDATE ingestion_job
      SET status = 'failed',
          finished_at = now(),
          error = $2,
          metrics_json = $3::jsonb
-     WHERE ingestion_job_id = $1`,
+     WHERE ingestion_job_id = $1
+       AND status IN ('queued', 'running')`,
     [jobId, errorMessage, withHexDetectionTotals(metrics)]
   );
+  if ((result.rowCount ?? 0) === 0) {
+    return false;
+  }
   // Signal for the prod "ingestion job failed" alert (infrastructure/main.tf).
   trackEvent("ingestion.job_failed", { jobId, error: errorMessage.slice(0, 500) });
+  return true;
 }
 
 /**
@@ -2770,8 +2786,8 @@ export async function failStrandedIngestionJob(
 export async function cancelIngestionJob(
   jobId: number,
   cancelReason: string
-): Promise<void> {
-  await query(
+): Promise<boolean> {
+  const result = await query(
     `UPDATE ingestion_job
      SET status = 'cancelled',
          finished_at = now(),
@@ -2780,6 +2796,27 @@ export async function cancelIngestionJob(
      AND status IN ('queued', 'running')`,
     [jobId, cancelReason]
   );
+  return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * Cancels every job whose next step is a queue message: the queued ones, and running ones waiting
+ * for their continuation. For the queue purge, which removes those messages (#668). A job waiting
+ * on an AI batch needs no message, and one being worked on sends its own when it gets there.
+ * Returns the cancelled job ids.
+ */
+export async function cancelIngestionJobsWaitingForMessage(cancelReason: string): Promise<number[]> {
+  const result = await query<{ jobId: number | string }>(
+    `UPDATE ingestion_job
+     SET status = 'cancelled',
+         finished_at = now(),
+         error = $1
+     WHERE status = 'queued'
+        OR (status = 'running' AND metrics_json -> 'pipeline' ->> 'stage' = $2)
+     RETURNING ingestion_job_id AS "jobId"`,
+    [cancelReason, CONTINUATION_QUEUED_STAGE]
+  );
+  return result.rows.map((row) => Number(row.jobId));
 }
 
 /** Inserts or updates the connector records as `external_product` rows of the data source, in one transaction. */
