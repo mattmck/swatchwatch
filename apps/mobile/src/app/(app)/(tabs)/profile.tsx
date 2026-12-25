@@ -4,7 +4,7 @@ import { ScrollView } from "react-native";
 import { useAuth } from "@/auth/auth-provider";
 import { AccountMenuCard } from "@/components/account-menu";
 import { ExportCollectionCard } from "@/components/export-collection";
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText, Button, Card, MIN_TOUCH_TARGET } from "@/components/ui";
 import { useTheme } from "@/theme/theme";
 
 const APP_VERSION = Constants.expoConfig?.version ?? "dev";
@@ -37,7 +37,7 @@ export default function ProfileScreen() {
           title="Import from CSV"
           variant="outline"
           onPress={() => router.push("/import")}
-          style={{ minHeight: 44 }}
+          style={{ minHeight: MIN_TOUCH_TARGET }}
           testID="profile-import"
         />
       </Card>

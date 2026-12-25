@@ -4,7 +4,8 @@ export type WebPage = "privacy" | "terms";
 
 /**
  * The web origin (`https://example.com`) from `EXPO_PUBLIC_WEB_URL`, or null when it is unset or is
- * anything but a plain http(s) origin. A trailing slash is dropped.
+ * anything but a plain http(s) origin. A trailing slash is dropped. On a device `URL` is the
+ * spec-compliant one Expo installs (`expo/src/winter`), not React Native's partial shim.
  */
 export function parseWebOrigin(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim().replace(/\/+$/, "");

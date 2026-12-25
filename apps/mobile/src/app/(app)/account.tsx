@@ -5,7 +5,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, ACCOUNT_DELETE_IDENTITY_NOTE } from "swatc
 import { deleteAccount } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { FormInput } from "@/components/polish-form-fields";
-import { AppText, Button, Card, CenteredState, ErrorBanner } from "@/components/ui";
+import { AppText, Button, Card, CenteredState, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import {
   accountDeletionReducer,
   canSubmitDeletion,
@@ -58,7 +58,7 @@ export default function DeleteAccountScreen() {
         title="Your account was deleted"
         message="We couldn't sign you out on this device. Please try again."
         action={
-          <Button title="Sign out" onPress={() => void signOutAfterDeletion({ signOut, dispatch })} style={{ minHeight: 44 }} />
+          <Button title="Sign out" onPress={() => void signOutAfterDeletion({ signOut, dispatch })} style={{ minHeight: MIN_TOUCH_TARGET }} />
         }
       />
     );
@@ -105,7 +105,7 @@ export default function DeleteAccountScreen() {
               variant="destructive"
               disabled={isAdmin}
               onPress={() => dispatch({ type: "continue", isAdmin })}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: MIN_TOUCH_TARGET }}
               testID="delete-account-continue"
             />
           </Card>
@@ -125,7 +125,7 @@ export default function DeleteAccountScreen() {
               autoFocus
               editable={!deleting}
               invalid={state.error !== null}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: MIN_TOUCH_TARGET }}
               testID="delete-account-input"
             />
             {state.error && <ErrorBanner message={state.error} />}
@@ -135,7 +135,7 @@ export default function DeleteAccountScreen() {
               loading={deleting}
               disabled={!canSubmitDeletion(state)}
               onPress={() => void submit()}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: MIN_TOUCH_TARGET }}
               testID="delete-account-submit"
             />
             <Button
@@ -143,7 +143,7 @@ export default function DeleteAccountScreen() {
               variant="outline"
               disabled={deleting}
               onPress={() => dispatch({ type: "cancel" })}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: MIN_TOUCH_TARGET }}
               testID="delete-account-cancel"
             />
           </Card>
