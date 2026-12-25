@@ -6,13 +6,16 @@
 --
 -- One row per active, unmerged shade, with the source, listing title and product type that made it:
 --   verdict  junk    the listing names no shade: classifyProductCategory
---                    (packages/functions/src/lib/product-category.ts) calls it an accessory, so
---                    connectors skip it. Clean up with the "Products a brand store no longer accepts"
---                    job (npm run backfill:brand-store-rejected), which keeps held shades.
+--                    (packages/functions/src/lib/product-category.ts) calls it an accessory.
+--                    When every listing is from a Shopify or Big Cartel brand store, clean up with the
+--                    "Products a brand store no longer accepts" job (npm run
+--                    backfill:brand-store-rejected), which keeps held shades. Any other row
+--                    (WooCommerce, sitemap, feed, HoloTaco protocol, retailer, no listing) stays active after
+--                    that job: set it by hand with PUT /api/shades-admin/{id}/product-category
+--                    (docs/agents/ingestion-sources.md, "Listings that name no shade").
 --            review  the name looks odd, but the listing may be a real polish: read the title, type
 --                    and description before doing anything. Known real ones: "(248)434-5508" (Loud
---                    Lacquer's dial-up shades), "1952", "7:20", "LE 419", Olive & June's two-letter
---                    names, "Mystery Mire", "Lucky Jelly".
+--                    Lacquer's dial-up shades), "1952", "7:20", "Mystery Mire".
 --   kind     what matched; retailer_code is a real polish named by its order code ("#NLFB002"):
 --                    fix the name with npm run backfill:retailer-code-names, never hide it.
 --   holders  users with the shade in their inventory in any status (wishlist included).
@@ -29,10 +32,12 @@ WITH listing AS (
     bool_or(lower(COALESCE(e.raw_json ->> 'title', e.normalized_json ->> 'name', '')) ~ '^\s*custom polish\M') AS custom_order,
     bool_or(EXISTS (
       SELECT 1
-      FROM jsonb_array_elements_text(
-        CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'array'
-             THEN COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags') ELSE '[]'::jsonb END) AS tag
-      WHERE lower(trim(tag)) ~ '^merch(andise)?$'
+      FROM (
+        SELECT t FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'array' THEN COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags') ELSE '[]'::jsonb END) AS t
+        UNION ALL
+        SELECT t FROM regexp_split_to_table(CASE WHEN jsonb_typeof(COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) = 'string' THEN (COALESCE(e.raw_json -> 'tags', e.normalized_json -> 'tags')) #>> '{}' ELSE '' END, ',') AS t
+      ) tag
+      WHERE lower(trim(tag.t)) ~ '^merch(andise)?$'
     )) AS merch_tag
   FROM shade_source_product ssp
   JOIN external_product e ON e.external_product_id = ssp.external_product_id
