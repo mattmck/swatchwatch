@@ -119,6 +119,20 @@ export function summarizeFrames(frames: readonly CaptureFrameEntry[]): FrameSumm
   );
 }
 
+/**
+ * The failed photos a new photo of `surface` replaces. Without this a few failed tries of one side
+ * fill the scan's `MAX_CAPTURE_FRAMES` with photos that were never sent.
+ */
+export function supersededFrames(
+  frames: readonly Pick<CaptureFrameEntry, "localId" | "status" | "quality">[],
+  surface: BottleSurface | null,
+): string[] {
+  if (!surface) return [];
+  return frames
+    .filter((frame) => frame.status === "failed" && parseBottleSurface(frame.quality.surface) === surface)
+    .map((frame) => frame.localId);
+}
+
 export function canAddFrame(frames: readonly CaptureFrameEntry[]): boolean {
   return frames.length < MAX_CAPTURE_FRAMES;
 }
@@ -538,6 +552,22 @@ export type RapidAddAction =
   | "undo"
   | "bought_another";
 
+/** A `fetch` that never reached the server: Chrome, Safari and Firefox each word it differently. */
+const BROWSER_NETWORK_ERROR = /failed to fetch|load failed|networkerror/i;
+
+/**
+ * Why a request failed, in words a user can act on: an expired sign-in, no connection (instead of
+ * the browser's own "Failed to fetch"), else the API's own message without its final stop.
+ */
+export function failureReason(error: unknown): string {
+  if ((error as { status?: unknown } | null)?.status === 401) {
+    return "your sign-in expired (reload the page to sign in again)";
+  }
+  const message = error instanceof Error ? error.message.trim().replace(/[.!]+$/, "") : "";
+  if (error instanceof TypeError && BROWSER_NETWORK_ERROR.test(message)) return "no connection";
+  return message || "network error";
+}
+
 const ACTION_FAILURE_COPY: Record<RapidAddAction, string> = {
   add: "Couldn't add it to your collection",
   create_owned: "Couldn't add it to your collection",
@@ -549,24 +579,25 @@ const ACTION_FAILURE_COPY: Record<RapidAddAction, string> = {
 };
 
 /**
- * What a failed action shows: what failed, why (the API's message, else "network error") and
- * "Try again". The action's own button stays enabled and the page offers the same retry.
+ * What a failed action shows: what failed, why (`failureReason`) and "Try again". The action's own button stays enabled and the page offers the same retry.
  */
 export function actionFailureMessage(action: RapidAddAction, error: unknown): string {
-  const reason =
-    error instanceof Error && error.message.trim() ? error.message.trim().replace(/[.!]+$/, "") : "network error";
-  return `${ACTION_FAILURE_COPY[action]}: ${reason}. Try again.`;
+  return `${ACTION_FAILURE_COPY[action]}: ${failureReason(error)}. Try again.`;
 }
 
 /**
- * What a failed request outside those actions shows. A timeout says what did not happen (`what`)
- * and what to tap (`next`); any other failure keeps the API's own message, else `fallback`.
+ * What a failed request outside those actions shows. A timeout, no connection or an expired
+ * sign-in says what did not happen (`what`) and what to tap (`next`); any other failure keeps the
+ * API's own message, else `fallback`.
  */
 export function requestFailureMessage(
   error: unknown,
   copy: { what: string; next: string; fallback: string },
 ): string {
-  if (error instanceof RequestTimeoutError) return `${copy.what}: ${error.message}. ${copy.next}`;
+  const reason = failureReason(error);
+  if (error instanceof RequestTimeoutError || reason === "no connection" || reason.startsWith("your sign-in expired")) {
+    return `${copy.what}: ${reason}. ${copy.next}`;
+  }
   return error instanceof Error && error.message ? error.message : copy.fallback;
 }
 
@@ -580,8 +611,8 @@ export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wai
  * What a failed photo upload shows. The capture API's per-user frame cap (HTTP 429 with `code`
  * `capture_rate_limited`, #568) answers with a whole sentence that says how long to wait, so it
  * is shown as it is. Any other 429 gets the fallback sentence: its message is whatever
- * `handleResponse` (`lib/api.ts`) could make of the body, down to "Unknown error". "Tap Retry"
- * would only fail again for either. Anything else keeps the "Couldn't upload a frame" wording.
+ * `handleResponse` (`lib/api.ts`) could make of the body, down to "Unknown error". Trying again at
+ * once would only fail for either. Anything else says the photo did not send and why.
  */
 export function frameUploadFailureMessage(error: unknown): string {
   const reason = error instanceof Error ? error.message.trim() : "";
@@ -590,7 +621,7 @@ export function frameUploadFailureMessage(error: unknown): string {
     const code = (failure.body as { code?: unknown } | null | undefined)?.code;
     return code === CAPTURE_RATE_LIMITED_CODE && reason ? reason : FRAME_LIMIT_FALLBACK_MESSAGE;
   }
-  return `Couldn't upload a frame: ${reason || "network error"}. Tap Retry on it.`;
+  return `Couldn't send that photo: ${failureReason(error)}. Tap Try again.`;
 }
 
 // ---------------------------------------------------------------------------

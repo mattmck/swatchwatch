@@ -123,6 +123,14 @@ export function useCameraStream(
     }
 
     streamRef.current = stream;
+    // The browser can end a stream itself (permission taken back, another app takes the camera),
+    // which would leave a frozen picture that looks live. `track.stop()` does not fire this.
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      if (token !== startTokenRef.current) return;
+      releaseStream();
+      setState({ phase: "error", kind: "stopped" });
+      onErrorRef.current?.("stopped");
+    });
     const video = videoRef.current;
     if (video) {
       video.srcObject = stream;
@@ -133,6 +141,8 @@ export function useCameraStream(
         // from a quick stop/start.
       }
     }
+    // Ended while it was starting: the handler above has said so.
+    if (streamRef.current !== stream) return;
     const settings = stream.getVideoTracks()[0]?.getSettings?.();
     setState({ phase: "live", facingMode: settings?.facingMode });
   }, [releaseStream, videoRef]);

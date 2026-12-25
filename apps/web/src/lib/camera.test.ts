@@ -39,7 +39,7 @@ describe("classifyCameraError", () => {
   });
 
   it("has copy for every kind", () => {
-    for (const kind of ["permission-denied", "no-camera", "camera-in-use", "insecure-context", "unsupported", "unknown"] as const) {
+    for (const kind of ["permission-denied", "no-camera", "camera-in-use", "stopped", "insecure-context", "unsupported", "unknown"] as const) {
       assert.ok(CAMERA_ERROR_COPY[kind].title.length > 0);
       assert.ok(CAMERA_ERROR_COPY[kind].description.length > 0);
     }

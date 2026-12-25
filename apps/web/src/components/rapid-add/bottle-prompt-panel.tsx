@@ -19,6 +19,8 @@ export interface BottlePromptPanelProps {
   reading?: boolean;
   captured: readonly BottleSurface[];
   skipped: readonly BottleSurface[];
+  /** No photo, barcode or hint to match on, so Find match is off. */
+  nothingToCheck?: boolean;
   /** Skipping is in flight, or a frame is still uploading. */
   disabled: boolean;
   onSelectSurface: (surface: BottleSurface) => void;
@@ -31,6 +33,7 @@ export function BottlePromptPanel({
   reading = false,
   captured,
   skipped,
+  nothingToCheck = false,
   disabled,
   onSelectSurface,
   onSkip,
@@ -55,6 +58,8 @@ export function BottlePromptPanel({
         </div>
       ) : reading ? (
         <p className="font-medium">Got the photos. Reading them now, this takes a few seconds…</p>
+      ) : nothingToCheck ? (
+        <p className="font-medium">No photos yet. Pick a side below to take one, or tap Start over.</p>
       ) : (
         <p className="font-medium">That&apos;s everything we need. Tap Find match, or pick a surface for another photo.</p>
       )}

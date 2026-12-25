@@ -1,0 +1,82 @@
+/**
+ * Rapid Add never leaves the user stuck (#673): a photo that does not send, a scan that went
+ * wrong, a camera that stops. The API is mocked in the browser.
+ */
+import { expect, test } from "@playwright/test";
+import { alerts, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+
+/** Long enough for the auto-shutter to have fired several times on a still picture. */
+const AUTO_SHUTTER_WINDOW_MS = 6_000;
+
+test("a scan that went wrong can be started over", async ({ page }) => {
+  const api = await mockRapidAddApi(page, {
+    // The server still wants the bottom, so the scan waits with one photo in it.
+    answers: {
+      frame: {
+        received: true,
+        frameId: "1",
+        status: "processing",
+        nextFrame: { surface: "bottom", frameType: "label", prompt: "Now the bottom", reason: "shade", optional: false },
+      },
+    },
+  });
+  await page.goto("/rapid-add/");
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
+
+  await uploadFrontPhoto(page);
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+  await page.getByRole("button", { name: "Start over" }).click();
+
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Photos taken" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Find match" })).toBeDisabled();
+  expect(api.count("frame")).toBe(1);
+});
+
+test("skipping every side with no photo says how to go on", async ({ page }) => {
+  await mockRapidAddApi(page);
+  await page.goto("/rapid-add/");
+  await page.getByRole("button", { name: "Can't see it" }).click();
+
+  await expect(page.getByText("No photos yet. Pick a side below to take one, or tap Start over.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Find match" })).toBeDisabled();
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+});
+
+test.describe("camera allowed", () => {
+  test.use({ permissions: ["camera"] });
+
+  test("with no connection the photo is tried once, and Try again sends it", async ({ page }, info) => {
+    const api = await mockRapidAddApi(page);
+    api.offline.add("frame");
+    // The camera shows the barcode photo (playwright.config.ts), so the first photo takes itself.
+    await page.goto("/rapid-add/");
+    await expect(alerts(page)).toContainText("Couldn't send that photo: no connection. Tap Try again.");
+    await page.waitForTimeout(AUTO_SHUTTER_WINDOW_MS);
+    expect(api.count("frame")).toBe(1);
+    await page.screenshot({ path: info.outputPath("offline.png") });
+
+    api.offline.clear();
+    await alerts(page).getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("You don't own this yet")).toBeVisible();
+    await expect(alerts(page)).toHaveCount(0);
+    expect(api.count("frame")).toBe(2);
+  });
+
+  test("a camera the browser stops says so and can be started again", async ({ page }) => {
+    await mockRapidAddApi(page);
+    await page.goto("/rapid-add/");
+    const video = page.getByLabel("Live camera preview");
+    await expect(video).toBeVisible();
+    // What the browser does when permission is taken back or another app takes the camera.
+    await video.evaluate((element) => {
+      const stream = (element as HTMLVideoElement).srcObject as MediaStream;
+      stream.getVideoTracks()[0].dispatchEvent(new Event("ended"));
+    });
+    await expect(page.getByText("The camera stopped")).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(video).toBeVisible();
+  });
+});

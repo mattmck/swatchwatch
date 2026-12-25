@@ -17,6 +17,7 @@ import {
   FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
   frameUploadFailureMessage,
+  failureReason,
   framesReducer,
   FRAME_UPLOAD_TIMEOUT_MS,
   INITIAL_SESSION_STATE,
@@ -40,6 +41,7 @@ import {
   type CaptureFrameEntry,
   type RapidAddSessionState,
   type SessionAction,
+  supersededFrames,
 } from "./rapid-add-flow";
 
 const barcode: ScannedBarcode = { gtin: "4006381333931", format: "ean_13", engine: "native" };
@@ -773,14 +775,63 @@ describe("frameUploadFailureMessage", () => {
     assert.equal(frameUploadFailureMessage(blank), FRAME_LIMIT_FALLBACK_MESSAGE);
   });
 
-  it("keeps the upload wording and the Retry hint for every other failure", () => {
+  it("says the photo did not send and to try again for every other failure", () => {
     assert.equal(
       frameUploadFailureMessage(apiError(500, { error: "Failed to save capture frame" })),
-      "Couldn't upload a frame: Failed to save capture frame. Tap Retry on it.",
+      "Couldn't send that photo: Failed to save capture frame. Tap Try again.",
     );
-    assert.equal(frameUploadFailureMessage(new Error("it took too long")), "Couldn't upload a frame: it took too long. Tap Retry on it.");
-    assert.equal(frameUploadFailureMessage("boom"), "Couldn't upload a frame: network error. Tap Retry on it.");
-    assert.equal(frameUploadFailureMessage(null), "Couldn't upload a frame: network error. Tap Retry on it.");
+    assert.equal(frameUploadFailureMessage(new Error("it took too long")), "Couldn't send that photo: it took too long. Tap Try again.");
+    assert.equal(frameUploadFailureMessage(new TypeError("Failed to fetch")), "Couldn't send that photo: no connection. Tap Try again.");
+    assert.equal(frameUploadFailureMessage(null), "Couldn't send that photo: network error. Tap Try again.");
+  });
+});
+
+describe("failureReason", () => {
+  it("never shows a browser's own words for a request that did not get through", () => {
+    // Chrome, Safari and Firefox.
+    for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+      assert.equal(failureReason(new TypeError(message)), "no connection");
+    }
+  });
+
+  it("says to sign in again when the sign-in has expired", () => {
+    const expired = Object.assign(new Error("Unauthorized"), { status: 401 });
+    assert.equal(failureReason(expired), "your sign-in expired (reload the page to sign in again)");
+  });
+
+  it("keeps the API's own message, else a network error", () => {
+    assert.equal(failureReason(new Error("Brand is required.")), "Brand is required");
+    assert.equal(failureReason(new TypeError("x is not a function")), "x is not a function");
+    assert.equal(failureReason("boom"), "network error");
+  });
+
+  it("is what a failed request outside the save actions shows too", () => {
+    const copy = { what: "Couldn't find a match", next: "Tap Find match.", fallback: "Matching failed. Try again." };
+    assert.equal(requestFailureMessage(new TypeError("Load failed"), copy), "Couldn't find a match: no connection. Tap Find match.");
+  });
+});
+
+describe("supersededFrames", () => {
+  const frame = (localId: string, surface: string | null, status: CaptureFrameEntry["status"]) => ({
+    localId,
+    status,
+    quality: surface ? { surface } : {},
+  });
+
+  it("drops the failed photos of the side being photographed again", () => {
+    const frames = [
+      frame("a", "front", "failed"),
+      frame("b", "front", "uploaded"),
+      frame("c", "bottom", "failed"),
+      frame("d", "front", "failed"),
+      frame("e", null, "failed"),
+    ];
+    assert.deepEqual(supersededFrames(frames, "front"), ["a", "d"]);
+    assert.deepEqual(supersededFrames(frames, "glass"), []);
+  });
+
+  it("drops nothing for a photo of no particular side", () => {
+    assert.deepEqual(supersededFrames([frame("e", null, "failed")], null), []);
   });
 });
 
