@@ -257,12 +257,12 @@ jobs:
           E2E_REQUIRE_HOST: 'true'
         run: npm run test:e2e --workspace=swatchwatch-functions
 
-      # Rapid Add in Chromium against the same host (#534): two fixture photos, a matched verdict,
-      # Add, and the polish in the collection. Playwright builds and serves the static export with
+      # Rapid Add in Chromium against the same host (#534): two uploaded photos, then a barcode on
+      # a fake camera; each gets a matched verdict, Add, and the polish in the collection. Playwright builds and serves the static export with
       # the dev-bypass sign-in (apps/web/playwright.config.ts).
       - name: Install Chromium
         working-directory: apps/web
-        run: npx playwright install --with-deps --only-shell chromium
+        run: npx playwright install --with-deps --no-shell chromium
 
       - name: Rapid Add browser smoke test
         run: npm run test:e2e --workspace=apps/web

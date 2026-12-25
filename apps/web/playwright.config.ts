@@ -1,6 +1,16 @@
+import { copyFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const WEB_URL = "http://localhost:3000";
+
+/**
+ * What Chromium's fake camera shows: the barcode photo. A JPEG is a one-frame MJPEG video, which
+ * Chromium plays in a loop; it only goes by the file extension.
+ */
+const cameraVideo = path.join(mkdtempSync(path.join(tmpdir(), "rapid-add-camera-")), "barcode.mjpeg");
+copyFileSync(path.join(__dirname, "e2e/fixtures/bottle-bottom-barcode.jpg"), cameraVideo);
 
 /**
  * Browser smoke tests (`npm run test:e2e --workspace=apps/web`) against a local Functions host.
@@ -19,6 +29,8 @@ export default defineConfig({
   use: {
     baseURL: WEB_URL,
     browserName: "chromium",
+    // Full Chromium in headless mode: the default headless shell has no camera support.
+    channel: "chromium",
     viewport: { width: 375, height: 812 },
     hasTouch: true,
     isMobile: true,
@@ -26,10 +38,12 @@ export default defineConfig({
     serviceWorkers: "block",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    launchOptions: {
+      args: ["--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${cameraVideo}`],
+    },
   },
   webServer: {
-    // http.server logs every request to stderr.
-    command: "npm run build && python3 -m http.server 3000 --directory out 2>/dev/null",
+    command: "npm run build && node e2e/serve-out.mjs",
     url: `${WEB_URL}/rapid-add/`,
     timeout: 300_000,
     stdout: "pipe",

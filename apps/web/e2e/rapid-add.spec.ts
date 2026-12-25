@@ -13,7 +13,7 @@
  */
 import { createRequire } from "node:module";
 import path from "node:path";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Response } from "@playwright/test";
 
 const { seedCatalogShade } = createRequire(__filename)(
   "../../../packages/functions/tests/helpers/catalog-barcode.cjs",
@@ -57,34 +57,18 @@ test.afterEach(async ({ request }) => {
   if (shadeId) await removeFromCollection(request, shadeId);
 });
 
-test("two photos of a bottle find it, Add puts it in the collection", async ({ page }) => {
-  // A user who refused the camera (headless Chromium answers with an error of its own, so the
-  // browser's refusal is stubbed): the page says so and photo upload still works.
-  await page.addInitScript(() => {
-    navigator.mediaDevices.getUserMedia = () =>
-      Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
-  });
-  await page.goto("/rapid-add/");
-  await page.getByRole("button", { name: "Start camera" }).click();
-  await expect(page.getByText("Camera access is blocked")).toBeVisible();
-
-  const checked = page.waitForResponse((res) => /\/capture\/[^/]+\/check$/.test(res.url()) && res.ok());
-  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
-  await uploadPhoto(page, "bottle-front.jpg");
-  await expect(page.getByText("Now the bottom")).toBeVisible();
-  await uploadPhoto(page, "bottle-bottom-barcode.jpg");
-
-  const check = await (await checked).json();
-  expect(check.outcome, JSON.stringify(check)).toBe("matched");
-  expect(String(check.match.shadeId)).toBe(shadeId);
+/** From a "not owned" verdict: Add, the shelf entry surviving a reload, and the collection. */
+async function addAndFindInCollection(page: Page) {
   await expect(page.getByText("You don't own this yet")).toBeVisible();
-
   await page.getByRole("button", { name: "Add to collection" }).click();
   await expect(page.getByText("You don't own this yet")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
 
   // The scan is on the shelf, and still there after a reload.
-  const shelfEntry = page.getByRole("listitem").filter({ hasText: SHADE.name });
+  const shelfEntry = page
+    .getByRole("region", { name: /This shelf/ })
+    .getByRole("listitem")
+    .filter({ hasText: SHADE.name });
   await expect(shelfEntry).toBeVisible();
   await page.reload();
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
@@ -99,4 +83,47 @@ test("two photos of a bottle find it, Add puts it in the collection", async ({ p
   await expect(card).toBeVisible();
   await expect(card).toContainText(SHADE.brand);
   await expect(card.getByText("Owned", { exact: true })).toBeVisible();
+}
+
+/** Waits for the page's read-only check and asserts it matched the test shade. */
+async function expectMatched(checked: Promise<Response>) {
+  const check = await (await checked).json();
+  expect(check.outcome, JSON.stringify(check)).toBe("matched");
+  expect(String(check.match.shadeId)).toBe(shadeId);
+}
+
+const nextCheck = (page: Page) =>
+  page.waitForResponse((res) => /\/capture\/[^/]+\/check$/.test(res.url()) && res.ok());
+
+test("camera refused: two uploaded photos find the bottle, Add puts it in the collection", async ({ page }) => {
+  // Playwright grants no permissions by default, so Chromium refuses the camera.
+  await page.goto("/rapid-add/");
+  await page.getByRole("button", { name: "Start camera" }).click();
+  await expect(page.getByText("Camera access is blocked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Upload photo" })).toBeEnabled();
+
+  const checked = nextCheck(page);
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+  await uploadPhoto(page, "bottle-front.jpg");
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+  await uploadPhoto(page, "bottle-bottom-barcode.jpg");
+  await expectMatched(checked);
+  await addAndFindInCollection(page);
+});
+
+test.describe("camera allowed", () => {
+  test.use({ permissions: ["camera"] });
+
+  test("a barcode held up to the camera finds the bottle, Add puts it in the collection", async ({ page }) => {
+    // Linux Chromium has no BarcodeDetector; without it everywhere, zxing does the reading.
+    await page.addInitScript(() => {
+      Reflect.deleteProperty(window, "BarcodeDetector");
+    });
+    const checked = nextCheck(page);
+    // With access already granted the page starts the camera itself. The camera shows
+    // bottle-bottom-barcode.jpg (playwright.config.ts).
+    await page.goto("/rapid-add/");
+    await expectMatched(checked);
+    await addAndFindInCollection(page);
+  });
 });
