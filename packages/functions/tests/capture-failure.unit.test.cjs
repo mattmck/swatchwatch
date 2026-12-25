@@ -117,6 +117,20 @@ describe("describeScan", () => {
     assert.deepEqual(pick(describeScan(noBrand)), ["unfinished", "brand_not_resolved", "Maker X"]);
   });
 
+  it("a provisional match with a required photo outstanding is unfinished, unless finalized or saved", async () => {
+    const options = { rows: [row(1, "Zq", 1)] };
+    const left = await resolved(NAMED, { ...options, lastNextFrame: pending("front", "need_name") });
+    assert.equal(left.resolver.step, "matched_by_name");
+    for (const outcome of ["dismissed", "abandoned"]) {
+      assert.deepEqual(pick(describeScan(left, outcome)), ["unfinished", "photos_unfinished", "Holo Taco"], outcome);
+    }
+    for (const outcome of ["added", "wishlisted"]) assert.equal(describeScan(left, outcome).verdict, "matched", outcome);
+    const finalized = { ...left, resolver: { ...left.resolver, finalizedAt: "2026-12-24T10:00:00Z" } };
+    assert.equal(describeScan(finalized, "dismissed").verdict, "matched");
+    const optional = { ...pending("glass", "need_color"), optional: true };
+    assert.equal(describeScan(await resolved(NAMED, { ...options, lastNextFrame: optional }), "dismissed").verdict, "matched");
+  });
+
   it("only an unknown barcode", async () => {
     const metadata = await resolved({ gtin: "0012345678905", surfaces: {} }, { lastNextFrame: pending("front", "need_brand") });
     assert.deepEqual(pick(describeScan(metadata)), ["unfinished", "barcode_not_found", null]);

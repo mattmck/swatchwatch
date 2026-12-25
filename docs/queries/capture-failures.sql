@@ -18,12 +18,12 @@
 --   verdict         what the photos came to, before the user did anything about it: a card created
 --                   or a name typed afterwards does not make a scan matched. Same rule as
 --                   `describeScan` in packages/functions/src/lib/capture-failure.ts.
---     matched         one shade, also when a further photo was still asked for
 --     ask             a pick list
 --     not_in_catalog  the create card
 --     unmatched       nothing to offer
 --     unfinished      the user left while a photo (other than the box or a second look at the
---                     glass) was still asked for
+--                     glass) was still asked for; a match counts here only while a required
+--                     photo was outstanding and the polish was not saved
 --     unknown         no usable verdict stored: the bottle flow was off, or the polish was saved
 --                     through the create route before #537 shipped (that save replaced the verdict)
 --   brand           the catalog brand, else the text the label reader produced. A typed brand the
@@ -52,7 +52,12 @@ WITH ended AS (
 scans AS (
   SELECT day, outcome,
     CASE
-      WHEN resolver->>'step' LIKE 'matched\_%' THEN 'matched'
+      WHEN resolver->>'step' LIKE 'matched\_%' THEN
+        CASE
+          WHEN pending->>'optional' = 'false' AND resolver->>'finalizedAt' IS NULL AND outcome NOT IN ('added', 'wishlisted')
+            THEN 'unfinished'
+          ELSE 'matched'
+        END
       WHEN pending->>'surface' <> 'box' AND pending->>'reason' <> 'tie_break' AND resolver->>'finalizedAt' IS NULL THEN 'unfinished'
       WHEN resolver->>'step' = 'needs_user_candidate_selection' THEN 'ask'
       WHEN resolver->>'step' = 'create_card' THEN 'not_in_catalog'

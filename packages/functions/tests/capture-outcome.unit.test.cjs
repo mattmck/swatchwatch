@@ -355,7 +355,8 @@ describe("closing stale capture sessions", () => {
     { id: "4", status: "matched", outcome: "added" },
     { id: "9", status: "processing", outcome: "abandoned" },
   ];
-  function fake(all, closedPerCall) {
+  /** `updated`: the rows the UPDATE closes (default: `closedPerCall` or all of the batch, without data). */
+  function fake(all, closedPerCall, updated) {
     const calls = [];
     return {
       calls,
@@ -365,7 +366,7 @@ describe("closing stale capture sessions", () => {
           return { rows: all.filter((r) => Number(r.id) > params[1]).slice(0, params[2]), rowCount: 0 };
         }
         const closed = closedPerCall ?? params[1].length;
-        return { rows: all.filter((row) => row.captureId).slice(0, closed), rowCount: closed };
+        return { rows: updated ?? [], rowCount: updated?.length ?? closed };
       },
     };
   }
@@ -417,11 +418,22 @@ describe("closing stale capture sessions", () => {
       { id: "4", captureId: "b", status: "matched", outcome: "added", endedAt: "2026-12-20T08:00:00Z", metadata: MATCHED },
     ];
     const options = { afterCaptureSessionId: 0, limit: 500 };
-    await close.closeStaleCaptureSessionsBatch(fake(stale), { ...options, dryRun: true });
+    await close.closeStaleCaptureSessionsBatch(fake(stale, undefined, stale), { ...options, dryRun: true });
     assert.deepEqual(failures, []);
-    await close.closeStaleCaptureSessionsBatch(fake(stale), { ...options, dryRun: false });
+    await close.closeStaleCaptureSessionsBatch(fake(stale, undefined, stale), { ...options, dryRun: false });
     assert.deepEqual(failures.map((f) => [f.captureId, f.outcome, f.endedAt]), [["a", "abandoned", "2026-12-20T08:00:00.000Z"]]);
     assert.match(close.CLOSE_STALE_CAPTURE_SESSIONS_SQL, /RETURNING cs\.capture_uuid/);
+  });
+
+  it("reports only the scans the write closed, not every stale one it found", async () => {
+    const stale = ["a", "b"].map((captureId, i) => ({
+      id: String(i + 1), captureId, status: "processing", outcome: "abandoned", endedAt: "2026-12-20T08:00:00Z", metadata: ASKED,
+    }));
+    // "a" ended or was used again between the scan and the write.
+    const deps = fake(stale, undefined, [stale[1]]);
+    const report = await close.closeStaleCaptureSessionsBatch(deps, { afterCaptureSessionId: 0, limit: 500, dryRun: false });
+    assert.deepEqual([report.scanned, report.closed], [2, 1]);
+    assert.deepEqual(failures.map((f) => f.captureId), ["b"]);
   });
 
   it("the timer pages until nothing is stale", async () => {

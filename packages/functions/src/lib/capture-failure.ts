@@ -78,14 +78,21 @@ export function keepPhotoVerdict(
   return { ...patch, resolver: { ...toRecord(patch.resolver), previous: stored.previous ?? stored } };
 }
 
-function verdictOf(resolver: Record<string, unknown>, metadata: Record<string, unknown>): ScanVerdict {
+function verdictOf(
+  resolver: Record<string, unknown>,
+  metadata: Record<string, unknown>,
+  outcome: CaptureSessionOutcome | null
+): ScanVerdict {
   const step = text(resolver.step) ?? "";
-  // A match counts as soon as the resolver has one, also with a photo still asked for: the client can
-  // compare early and add it, and no stage failed.
-  if (step.startsWith("matched_")) return "matched";
+  const pending = resolver.finalizedAt ? null : readLastNextFrame(metadata);
+  if (step.startsWith("matched_")) {
+    // With a required photo still to come the match was provisional and not shown yet. A saved one was
+    // shown: the clients can compare early, and the stored prompt stays.
+    const saved = outcome === "added" || outcome === "wishlisted";
+    return pending && !pending.optional && !saved ? "unfinished" : "matched";
+  }
   // The box and a second look at the glass are extras: clients compare without waiting for them.
-  const pending = readLastNextFrame(metadata);
-  if (pending && pending.surface !== "box" && pending.reason !== "tie_break" && !resolver.finalizedAt) return "unfinished";
+  if (pending && pending.surface !== "box" && pending.reason !== "tie_break") return "unfinished";
   if (step === "needs_user_candidate_selection") return "ask";
   if (step === "create_card") return "not_in_catalog";
   if (step === "needs_brand_and_shade" || step === "unmatched_after_resolver") return "unmatched";
@@ -141,7 +148,10 @@ function brandOf(resolver: Record<string, unknown>): Pick<ScanResult, "brand" | 
 }
 
 /** Pure: what a session's photos came to, or null when it took no photo or is a bottle-eval run. */
-export function describeScan(metadata: Record<string, unknown> | null): ScanResult | null {
+export function describeScan(
+  metadata: Record<string, unknown> | null,
+  outcome: CaptureSessionOutcome | null = null
+): ScanResult | null {
   const session = toRecord(metadata);
   if (session.source === EVAL_SOURCE) return null;
   const stored = toRecord(session.resolver);
@@ -149,7 +159,7 @@ export function describeScan(metadata: Record<string, unknown> | null): ScanResu
   const received = finite(toRecord(toRecord(session.pipeline).ingest).framesReceived) ?? 0;
   const frames = finite(toRecord(resolver.audit).frameCount) ?? received;
   if (frames === 0) return null;
-  const verdict = verdictOf(resolver, session);
+  const verdict = verdictOf(resolver, session, outcome);
   return { verdict, stage: verdict === "matched" ? null : stageOf(resolver, verdict), ...brandOf(resolver), frames };
 }
 
@@ -162,7 +172,7 @@ export function describeScan(metadata: Record<string, unknown> | null): ScanResu
 export function reportScanEnded(ended: EndedCaptureSession | null | undefined): void {
   if (!ended) return;
   try {
-    const scan = describeScan(ended.metadata);
+    const scan = describeScan(ended.metadata, ended.outcome);
     if (!scan?.stage) return;
     trackEvent("capture.stage_failed", {
       captureId: ended.captureId,
