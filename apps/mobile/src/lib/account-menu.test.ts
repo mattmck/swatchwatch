@@ -25,11 +25,13 @@ describe("accountMenuItems", () => {
 });
 
 describe("web pages", () => {
-  it("accepts a plain http(s) origin and drops trailing slashes", () => {
+  it("accepts a plain http(s) origin and drops a trailing slash", () => {
     assert.equal(parseWebOrigin(" https://www.example.com/ "), "https://www.example.com");
     assert.equal(parseWebOrigin("http://localhost:3000"), "http://localhost:3000");
-    assert.equal(parseWebOrigin("http://192.168.1.20:3000//"), "http://192.168.1.20:3000");
+    assert.equal(parseWebOrigin("http://192.168.1.20:3000/"), "http://192.168.1.20:3000");
     assert.equal(parseWebOrigin("http://[::1]:3000"), "http://[::1]:3000");
+    // Normalized, not refused: an upper-case host and the scheme's default port.
+    assert.equal(parseWebOrigin("https://Example.com:443/"), "https://example.com");
   });
 
   it("is null when unset or anything else", () => {
@@ -47,6 +49,16 @@ describe("web pages", () => {
       "https://example.com#x",
       "https://exa mple.com",
       "https://example.com:70000",
+      // `URL` normalizes these to a bare origin, so the raw value has to be checked.
+      "https://example.com/app/..",
+      "https://example.com?",
+      "https://example.com#",
+      "https://example.com/?",
+      "https://example.com/#",
+      "https://example.com//",
+      "https://example.com\\app\\..",
+      "https://@example.com",
+      "https:example.com",
     ]) {
       assert.equal(parseWebOrigin(value), null, String(value));
     }

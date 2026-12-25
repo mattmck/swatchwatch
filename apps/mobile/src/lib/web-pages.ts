@@ -2,19 +2,22 @@
 
 export type WebPage = "privacy" | "terms";
 
+/** Scheme and authority, then at most one slash: no credentials, path, query or fragment. */
+const ORIGIN_ONLY = /^https?:\/\/[^\s/\\?#@]+\/?$/i;
+
 /**
  * The web origin (`https://example.com`) from `EXPO_PUBLIC_WEB_URL`, or null when it is unset or is
- * anything but a plain http(s) origin. A trailing slash is dropped. On a device `URL` is the
- * spec-compliant one Expo installs (`expo/src/winter`), not React Native's partial shim.
+ * anything but a plain http(s) origin. One trailing slash is dropped.
+ *
+ * The shape is checked on the raw value, because `URL` normalizes `/app/..`, `?` and `#` away; `URL`
+ * then checks the host and port. On a device it is the spec-compliant one Expo installs
+ * (`expo/src/winter`), not React Native's partial shim.
  */
 export function parseWebOrigin(raw: string | null | undefined): string | null {
-  const trimmed = raw?.trim().replace(/\/+$/, "");
-  if (!trimmed) return null;
+  const value = raw?.trim() ?? "";
+  if (!ORIGIN_ONLY.test(value)) return null;
   try {
-    const url = new URL(trimmed);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
-    return url.origin;
+    return new URL(value).origin;
   } catch {
     return null;
   }
