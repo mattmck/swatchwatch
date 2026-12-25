@@ -16,7 +16,10 @@
  *                 magnetic polish `magnetic-wand`; ambiguous words such as jewels/foils/studs only when
  *                 the product has a product type that names no polish), a product type that names
  *                 nail art and no polish (stickers, tattoos, chrome powders), or an explicit accessory
- *                 type tag (`nail-tool`, `type:nail-tool`, `type:accessories`, ...);
+ *                 type tag (`nail-tool`, `type:nail-tool`, `type:accessories`, `merchandise`, ...);
+ *                 also a listing that names no shade (#622: mystery bag/polish/overpour, grab bag,
+ *                 "Donation $1 ...", a title that starts with "Custom Polish"), matched per field,
+ *                 not across the joined text;
  *                 also a multi-polish set or bundle (evidence `set`): set wording in the strong text
  *                 (bundle, duo, trio, quad, gift set, advent calendar, countdown box, full collection,
  *                 "3-pack", ...; ignored after "... Nail/Holographic Polish - ", where Dam names the release a single
@@ -63,21 +66,31 @@ export interface ProductCategoryInput {
 
 /** Accessory words that are unambiguous in a shade name, title or product type. */
 const ACCESSORY_REGEX =
-  /\b(?:stamp(?:ing|er|ers)?|plates?|buffers?|files?|brush(?:es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|mystery box|accessor(?:y|ies)|merch(?:andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (?:gloss|balm))\b/;
+  /\b(?:stamp(?:ing|er|ers)?|plates?|buffers?|files?|brush(?:es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|accessor(?:y|ies)|merch(?:andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (?:gloss|balms?|scrubs?))\b/;
 /**
  * Accessory words that also name polishes ("Crown Jewels", "Foil Finish", "Stud Muffin"). They count
  * only for a product that has a product type none of whose types names a polish.
  */
 const AMBIGUOUS_ACCESSORY_REGEX =
   /\b(?:jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\b/;
-/** Whole tags (after lower-casing) that declare the product type as a tool/accessory. */
-const ACCESSORY_TYPE_TAG_REGEX = /^(?:type:)?(?:nail[-_ ]?)?(?:tools?|accessor(?:y|ies))$/;
+/** Whole tags (after lower-casing) that declare the product type as a tool, accessory or merch. */
+const ACCESSORY_TYPE_TAG_REGEX = /^(?:(?:type:)?(?:nail[-_ ]?)?(?:tools?|accessor(?:y|ies))|merch(?:andise)?)$/;
+/**
+ * A listing that names no shade (#622): mystery bags/polishes/overpours, grab bags, donations, and
+ * made-to-order titles that START with "Custom Polish" ("Spice it Up (... Group Custom)" is a real
+ * shade). Matched inside ONE field, never across two: a shade named "Mystery" of type "Polish" is a
+ * polish. "Mystery" alone never counts ("Mystery Mire", "Mystery Crackle - Jan 2024").
+ */
+const NO_SHADE_REGEX =
+  /^\s*custom polish\b|\b(?:mystery (?:bags?|box(?:es)?|packs?|polish(?:es)?|overpours?|colou?rs|ppu|3d nail art)|(?:grab|surprise|blind) bags?|donation \$\d+)\b/;
+/** Phrases for products that are not polish (#622), matched inside one field like `NO_SHADE_REGEX`. */
+const OTHER_PRODUCT_REGEX = /\b(?:cuticle scissors|manicure candles?|nail tips|serum shadow|face primer)\b/;
 /**
  * Set/bundle wording that never names a single polish ("Heroes Bundle", "Laris' Trio", "Countdown
  * Box Overpours", "Buffer, 3 Pack"). "Bundle of ..." and "duo chrome" are polish names.
  */
 const SET_REGEX =
-  /\b(?:bundles?(?! of\b)|duos?(?![ -]?chrome)|trios?|quads?|(?:gift|box|mani(?:cure)?)[ -]?sets?|advent calendars?|countdown box(?:es)?|full collection|set of \d+|(?:[2-9]|[1-9]\d+)[ -]?(?:pcs?|pieces?|packs?|bottles))\b/;
+  /\b(?:bundles?(?! of\b)|duos?(?![ -]?chrome)|trios?|quads?|(?:gift|box|mani(?:cure)?)[ -]?sets?|advent calendars?|countdown box(?:es)?|full collection|color pass box(?:es)?|advent overpours?|buy \d+ get \d+|set of \d+|(?:[2-9]|[1-9]\d+)[ -]?(?:pcs?|pieces?|packs?|bottles))\b/;
 /**
  * Dam's single-shade titles: "<name> - <description> Nail Polish - <release set>" (or "Holographic
  * Polish"). Cut at the dash. Not "Gel Polish": Beyond Polish titles bundles "<brand> - Gel Polish -
@@ -120,6 +133,14 @@ function hasFinish(finishes: readonly string[] | null | undefined, name: string)
   return (finishes ?? []).some((finish) => typeof finish === "string" && finish.trim().toLowerCase() === name);
 }
 
+/**
+ * Whether one of the fields (a name, a title, a product type) says the listing names no shade
+ * (`NO_SHADE_REGEX`). The Shopify gate rejects such a product even when a store filter keeps it.
+ */
+export function namesNoShade(...fields: ReadonlyArray<string | null | undefined>): boolean {
+  return fields.some((field) => typeof field === "string" && NO_SHADE_REGEX.test(field.toLowerCase()));
+}
+
 /** Classify a shade from its names, finishes and linked source products. Pure. */
 export function classifyProductCategory(input: ProductCategoryInput): ProductCategoryResult {
   const products = input.products ?? [];
@@ -150,7 +171,13 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
     return { category: "accessory", evidence: "set" };
   }
 
-  if (ACCESSORY_REGEX.test(strongText)) return { category: "accessory", evidence: "text" };
+  if (
+    ACCESSORY_REGEX.test(strongText) ||
+    namesNoShade(...segments) ||
+    segments.some((segment) => typeof segment === "string" && OTHER_PRODUCT_REGEX.test(segment.toLowerCase()))
+  ) {
+    return { category: "accessory", evidence: "text" };
+  }
   if (typedNonPolish && (AMBIGUOUS_ACCESSORY_REGEX.test(strongText) || NAIL_ART_TYPE_REGEX.test(typeText))) {
     return { category: "accessory", evidence: "text" };
   }

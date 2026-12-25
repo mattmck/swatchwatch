@@ -53,10 +53,19 @@ Covers barcode resolution (#21, #325) and the guided bottle recognition flow (Bo
 - **The lock wait is bounded** (`SET LOCAL lock_timeout = '2s'` before the advisory lock), so a hung holder cannot block that user's later frames: they time out and fail open.
 - **The clock is read after the lock is held**, so a request that waited behind another of the same user is judged, and its `Retry-After` worked out, at the moment it runs.
 - **Old ledger rows are swept.** A user's own rows are dropped as they leave the window each time that user sends a frame; the hourly `capture-frame-sweep` timer removes whatever is older than a day (`pruneCaptureFrameAttempts`, metric `capture_frame_sweep.attemptsPruned`), so idle users leave nothing behind. That step runs even when no storage account is configured, and its failure does not stop the blob sweep.
-- **Admins are exempt** (`withAuth` passes the caller's `AuthResult` as the handler's fourth argument; only `addCaptureFrame` reads it), so `eval:bottle`, which sends about 500 frames an hour with an admin token, keeps running.
+- **Admins are exempt** (`withAuth` passes the caller's `AuthResult` as the handler's fourth argument; `addCaptureFrame` reads it for this, and `startCapture` / `addCaptureFrame` for the label deployment below), so `eval:bottle`, which sends about 500 frames an hour with an admin token, keeps running.
 - **Only frames are capped.** `start`, `check`, `finalize`, `status` and `answer` make no paid call (database work only), so a cap on session starts would not protect the spend; it would only add a second way to refuse a scan.
 - Each refusal is reported as `capture.rate_limited` (`userId`, `limit`, `windowSeconds`, `retryAfterSeconds`, `source`: `ledger`, or `fallback` when the in-process limiter decided).
 - **Clients tell the cap from any other 429 by the body's `code`.** The web shows the server's sentence in place of "Couldn't upload a frame … Tap Retry" only for `capture_rate_limited`; any other 429 gets its own fallback sentence (`frameUploadFailureMessage` in `apps/web/src/lib/rapid-add-flow.ts`). The Expo app does not auto-retry that 429 and shows the sentence without "Tap Retry on it" (`shouldRetryUpload` / `uploadFailureMessage` in `apps/mobile/src/lib/rapid-add.ts`); other 429s still retry after 1 s and 3 s.
+
+## Label deployment for an evaluation
+
+**An evaluation picks its own label reader (#625, `lib/label-deployment.ts`):** `POST /api/capture/start` takes a top-level `labelDeployment`, the Azure OpenAI deployment that reads this session's labels in place of the `AZURE_OPENAI_DEPLOYMENT_LABEL` chain, so comparing models needs no app-setting change. A session that does not send it is read as before.
+- **Admins only.** Anyone else gets the `withAdmin` answer, `403 { error: "Admin role required" }`, before the value is looked at, and no session is created.
+- **Closed set.** The value must be, exactly, one of the names in `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` (comma list, empty by default = the option is off); anything else is a 400 that does not list the allowed names. The accepted name is echoed as `labelDeployment` in the response.
+- **Server-owned.** It is stored as `metadata.labelReader.deployment`, written at `start` only; a `metadata.labelReader` from a client is always dropped there, and no other route writes it. `sessionLabelDeployment` reads it for an admin caller only.
+- **Every label read of the session uses it**, first photo, retry or later frame: the sticker read (`readStickerWithVision`) and the OCR text parse (`parseLabelText`). A new model call that reads a label must take `sessionLabelDeployment` too. The glass-color pick is not a label read and keeps its own deployment.
+- **What actually answered is recorded for every session**, with or without the option: `quality_json.ai.sticker.deployment` and `quality_json.ai.llmDeployment` on the frame (absent when the call failed; a parse that answered but found nothing keeps this audit without the OCR lines, which would be name evidence), and together as `metadata.resolver.labelDeployments`. `eval:bottle` copies that into each result row.
 
 ## Bottle recognition
 

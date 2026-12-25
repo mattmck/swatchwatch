@@ -25,6 +25,7 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 
 - `docs/admin-password-reset.md` — #45 password-reset decision record: sign-in method model, tested Entra behavior, rejected Graph options, open tenant issues
 - `docs/queries/m2-metrics.sql` — weekly read-only M2 success-metrics query (D19; definitions in `docs/observability-plan.md`)
+- `docs/queries/junk-catalog-names.sql` — read-only: active shades whose listing is not one polish (mystery bags, stickers, merch), and odd names to review (#622)
 - `docs/queries/capture-failures.sql` — read-only: Rapid Add match / ask / not in catalog / unmatched per day, and "not in catalog" and "brand not resolved" by brand (#537)
 - `docs/queries/capture-stage-failed.kql` — Application Insights: which resolver stage stops real scans, by brand (#537)
 - `docs/mvp-backlog.md` — epics, capabilities, stories, and milestone timeline

@@ -299,6 +299,12 @@ variable "enable_document_intelligence" {
   default     = false
 }
 
+variable "azure_openai_eval_label_deployments" {
+  description = "Comma list of Azure OpenAI deployment names an admin's evaluation run may choose as the label reader of its own capture sessions (AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS); empty turns the option off"
+  type        = string
+  default     = ""
+}
+
 variable "openai_label_deployment_name" {
   description = "Azure OpenAI deployment name used for label OCR structured extraction. Falls back to AZURE_OPENAI_DEPLOYMENT_HEX when empty."
   type        = string

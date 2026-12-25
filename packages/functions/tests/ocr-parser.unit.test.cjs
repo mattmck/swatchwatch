@@ -132,6 +132,24 @@ describe("lib/ocr-parser — parseLabelText", () => {
     assert.ok(capturedUrl.includes("label-deploy"), `expected label-deploy in URL, got: ${capturedUrl}`);
   });
 
+  it("calls options.deployment instead of the configured one, and reports which deployment answered (#625)", async () => {
+    process.env.AZURE_OPENAI_ENDPOINT = "https://oai.example.com/";
+    process.env.AZURE_OPENAI_KEY = "test-key";
+    process.env.AZURE_OPENAI_DEPLOYMENT_LABEL = "label-deploy";
+    const urls = [];
+    global.fetch = async (url) => {
+      urls.push(String(url));
+      return makeOkResponse();
+    };
+    const chosen = await parseLabelText("OPI Big Apple Red 15ml", undefined, { deployment: "eval-deploy" });
+    assert.equal(chosen.deployment, "eval-deploy");
+    for (const options of [undefined, {}, { deployment: null }]) {
+      assert.equal((await parseLabelText("OPI Big Apple Red 15ml", undefined, options)).deployment, "label-deploy");
+    }
+    assert.match(urls[0], /\/deployments\/eval-deploy\//);
+    for (const url of urls.slice(1)) assert.match(url, /\/deployments\/label-deploy\//);
+  });
+
   it("falls back to AZURE_OPENAI_DEPLOYMENT_HEX when LABEL is unset", async () => {
     process.env.AZURE_OPENAI_ENDPOINT = "https://oai.example.com/";
     process.env.AZURE_OPENAI_KEY = "test-key";

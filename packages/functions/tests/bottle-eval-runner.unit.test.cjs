@@ -18,8 +18,8 @@ function fakeApi(checkResponse, { failOn, nextFrame, frameResponses = [], status
   return {
     calls,
     baseUrl: "http://fake/api",
-    async start(meta) {
-      calls.push(["start", meta]);
+    async start(meta, labelDeployment) {
+      calls.push(["start", meta, labelDeployment]);
       if (failOn === "start") throw new Error("POST start → 500");
       return { captureId: "capture-1", nextFrame };
     },
@@ -173,6 +173,23 @@ describe("runSample adaptive replay", () => {
     assert.equal(result.error, undefined);
   });
 
+  it("passes the label deployment to start and records which deployments read the labels (#625)", async () => {
+    const status = { captureId: "capture-1", status: "processing", metadata: { resolver: { modelCalls: 2, labelDeployments: ["gpt-eval"] } } };
+    const api = fakeApi(MATCHED, { status });
+    const result = await runSample(api, sample(), readFrame, "gpt-eval");
+    assert.equal(api.calls[0][2], "gpt-eval");
+    assert.deepEqual(result.labelDeployments, ["gpt-eval"]);
+
+    const plain = fakeApi(MATCHED);
+    assert.deepEqual((await runSample(plain, sample(), readFrame)).labelDeployments, []);
+    assert.equal(plain.calls[0][2], null);
+  });
+
+  it("throws a refused label deployment instead of recording a failed sample", async () => {
+    const api = { ...fakeApi(MATCHED), start: async () => { throw new EvalConfigError("refused"); } };
+    await assert.rejects(runSample(api, sample(), readFrame, "gpt-eval"), EvalConfigError);
+  });
+
   it("flags a create card when the check carries a suggested shade for an external sample", async () => {
     const unmatched = { status: "processing", outcome: "unmatched", confidence: 0, candidates: [], suggestedShade: { brand: "Indie", shadeName: "Mystery" } };
     const result = await runSample(fakeApi(unmatched), sample({ shadeId: null, brand: "Indie", shadeName: "Mystery" }), readFrame);
@@ -221,6 +238,51 @@ describe("createCaptureApi / assertApiReachable", () => {
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe("createCaptureApi start with a label deployment (#625)", () => {
+  async function startAgainst(status, answer, labelDeployment) {
+    let body = null;
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(answer));
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const api = createCaptureApi(`http://127.0.0.1:${server.address().port}/api`, "dev:2");
+      const outcome = await api.start({ source: "bottle-eval" }, labelDeployment).then((value) => ({ value }), (error) => ({ error }));
+      return { body, ...outcome };
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  it("sends it beside the metadata and accepts the echo; sends nothing without one", async () => {
+    const chosen = await startAgainst(201, { captureId: "c", labelDeployment: "gpt-eval" }, "gpt-eval");
+    assert.deepEqual(chosen.body, { metadata: { source: "bottle-eval" }, labelDeployment: "gpt-eval" });
+    assert.equal(chosen.value.captureId, "c");
+    const plain = await startAgainst(201, { captureId: "c" }, null);
+    assert.deepEqual(plain.body, { metadata: { source: "bottle-eval" } });
+    assert.equal(plain.value.captureId, "c");
+  });
+
+  it("is a config error when the host refuses it or does not confirm it", async () => {
+    for (const status of [400, 403]) {
+      const { error } = await startAgainst(status, { error: "no" }, "gpt-eval");
+      assert.ok(error instanceof EvalConfigError);
+      assert.match(error.message, /refused --label-deployment gpt-eval/);
+    }
+    const old = await startAgainst(201, { captureId: "c" }, "gpt-eval");
+    assert.ok(old.error instanceof EvalConfigError);
+    assert.match(old.error.message, /did not confirm/);
+    // Any other failure stays a failure of that one sample.
+    assert.ok(!((await startAgainst(500, { error: "no" }, "gpt-eval")).error instanceof EvalConfigError));
   });
 });
 
@@ -378,19 +440,24 @@ describe("parseArgs and formatSummary", () => {
     assert.equal(args.limit, 3);
     assert.equal(args.only, "holo");
     assert.equal(args.verbose, true);
+    assert.equal(args.labelDeployment, null);
+    assert.equal(parseArgs(["--label-deployment", "gpt-eval"]).labelDeployment, "gpt-eval");
+    assert.throws(() => parseArgs(["--label-deployment"]), /requires a value/);
+    assert.throws(() => parseArgs(["--label-deployment", " "]), /requires a value/);
     assert.throws(() => parseArgs(["--limit", "0"]), /positive integer/);
     assert.throws(() => parseArgs(["--strategy", "x"]), /Unknown argument/);
   });
 
   it("prints rates, per-brand rows and the per-sample table when verbose", () => {
     const results = [
-      { sampleId: 1, brand: "Holo Taco", shadeName: "A", inCatalog: true, outcome: "matched_correct", status: "matched", topEntityId: 42, candidateIds: [42], frames: 2, ms: 120, finishFamily: "holo", modelCalls: 3, promptsFollowed: 2, adaptive: true, createCard: false },
+      { sampleId: 1, brand: "Holo Taco", shadeName: "A", inCatalog: true, outcome: "matched_correct", status: "matched", topEntityId: 42, candidateIds: [42], frames: 2, ms: 120, finishFamily: "holo", modelCalls: 3, labelDeployments: ["gpt-eval"], promptsFollowed: 2, adaptive: true, createCard: false },
     ];
     const text = formatSummary(summarize(results), results, true);
     assert.match(text, /Match rate:\s+100\.0%/);
     assert.match(text, /Holo Taco/);
     assert.match(text, /matched_correct/);
     assert.match(text, /Model calls per bottle: mean 3\.00 \/ median 3/);
+    assert.match(text, /Labels read by:\s+gpt-eval \(1 bottle\(s\)\)/);
     assert.match(text, /Median frames needed:\s+2/);
     assert.match(text, /Create card \(not in catalog\): 0\.0%/);
     assert.match(text, /finish family/);

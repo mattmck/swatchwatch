@@ -895,6 +895,39 @@ describe("functions/capture — nextFrame after a frame", () => {
     }
   });
 
+  it("a remote-URL label whose parse found nothing records which deployment read it, and adds no evidence (#625)", async () => {
+    const { collectCaptureEvidence } = require("../dist/lib/capture-evidence");
+    const refuse = blobStorageMock.checkStorageImageUrl;
+    blobStorageMock.checkStorageImageUrl = () => null; // an allowed storage URL
+    const imageBlobUrl = "https://swatchtest.blob.core.windows.net/c/a.jpg";
+    const nothing = { brand: null, shadeName: null, finish: null, collection: null, gtin: null, sizeMl: null, confidence: 0.2, rawFields: {} };
+    const storedAfter = async (parsed, quality = { surface: "bottom" }) => {
+      ocrImpl = async () => ({ rawText: "PARTY FOWL", lines: [{ text: "PARTY FOWL", confidence: 0 }], barcodes: [], confidence: 0, provider: "test" });
+      parseLabelImpl = async () => parsed;
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      const res = await frame({ frameType: "label", imageBlobUrl, quality });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      return handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+    };
+    try {
+      const read = await storedAfter({ ...nothing, deployment: "gpt-label" });
+      const unread = await storedAfter(null);
+      assert.equal(read.ai.llmDeployment, "gpt-label");
+      assert.equal(read.ai.ocrLines, undefined, "the lines would be name evidence");
+      assert.equal(read.extracted, undefined);
+      assert.equal(unread.ai, undefined, "no read, no audit");
+      const evidence = (quality) => collectCaptureEvidence({}, [{ frameType: "label", quality }]);
+      assert.deepEqual(evidence(read), evidence(unread), "the resolver sees the same frame either way");
+
+      const typed = await storedAfter({ ...nothing, deployment: "gpt-label" }, { surface: "bottom", extracted: { brand: "OPI" } });
+      assert.equal(typed.extracted.brand, "OPI", "the client's own evidence stays");
+      assert.equal(typed.extracted.source, "request_quality");
+    } finally {
+      blobStorageMock.checkStorageImageUrl = refuse;
+    }
+  });
+
   it("client evidence under quality.extracted is stored as request_quality, never as a pipeline read", async () => {
     useHintedSession([]);
     const res = await frame({ frameType: "other", quality: { surface: "front", extracted: { brand: "OPI" } } });

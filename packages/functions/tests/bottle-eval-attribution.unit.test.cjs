@@ -308,7 +308,7 @@ describe("runSample attribution", () => {
 });
 
 describe("failure stage summary and report", () => {
-  const base = { shadeName: "S", inCatalog: true, status: "needs_question", topEntityId: 9, candidateIds: [9], frames: 3, ms: 100, finishFamily: "solid", modelCalls: 2, promptsFollowed: 3, adaptive: true, createCard: false };
+  const base = { shadeName: "S", inCatalog: true, status: "needs_question", topEntityId: 9, candidateIds: [9], frames: 3, ms: 100, finishFamily: "solid", modelCalls: 2, labelDeployments: [], promptsFollowed: 3, adaptive: true, createCard: false };
   const results = [
     { ...base, sampleId: 1, brand: "Holo Taco", outcome: "matched_correct", failureStage: null },
     { ...base, sampleId: 2, brand: "Holo Taco", outcome: "asked_has_correct", failureStage: "name_ambiguous", failureDetail: "label #2" },
