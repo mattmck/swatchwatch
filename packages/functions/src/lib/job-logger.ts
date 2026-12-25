@@ -54,6 +54,11 @@ export class JobLogger {
   /** Bumped on every change to `entries`; compared with the version last flushed. */
   private version = 0;
   private flushedVersion = 0;
+  /** Tail of the row-write chain (see {@link write}); never rejects. */
+  private writes: Promise<unknown> = Promise.resolve();
+  private flushPending = false;
+  private flushesStopped = false;
+  private readonly flushIntervalMs: number;
 
   constructor(options: JobLoggerOptions) {
     this.jobId = options.jobId;
@@ -61,14 +66,39 @@ export class JobLogger {
     this.baseMetrics = options.baseMetrics || {};
     this.limits = resolveJobLogLimits(options.maxEntries);
 
-    const flushInterval =
+    this.flushIntervalMs =
       options.flushIntervalMs ??
       parseIntEnv(process.env.INGESTION_LOG_FLUSH_INTERVAL_MS, 10000, 1000, 120000);
-    if (flushInterval > 0) {
-      this.flushTimer = setInterval(() => {
-        void this.flush();
-      }, flushInterval);
+  }
+
+  /**
+   * Start writing the log to the job row periodically. Call it only once this invocation owns the
+   * row: before that a flush would replace another invocation's (or the AI batch poller's) metrics.
+   */
+  startPeriodicFlush(): void {
+    if (this.flushTimer || this.flushesStopped || this.flushIntervalMs <= 0) {
+      return;
     }
+    this.flushTimer = setInterval(() => {
+      void this.flush();
+    }, this.flushIntervalMs);
+  }
+
+  /**
+   * Run one write of the job row. Writes of this logger never overlap: each starts after the
+   * previous one has settled and reads the metrics at that moment, so a slow periodic flush can
+   * never land after, and undo, a later write such as the `awaiting_ai` hand-over (#630). Every
+   * write of the row by the worker must go through here.
+   */
+  write<T>(operation: (metrics: Record<string, unknown>) => Promise<T>): Promise<T> {
+    const run = this.writes.then(async () => {
+      const writingVersion = this.version;
+      const result = await operation(this.getMetricsWithLogs());
+      this.flushedVersion = writingVersion;
+      return result;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
   }
 
   private addEntry(level: LogLevel, msg: string, data?: Record<string, unknown>): void {
@@ -150,7 +180,8 @@ export class JobLogger {
   getMetricsWithLogs(): Record<string, unknown> {
     return {
       ...this.baseMetrics,
-      logs: this.entries,
+      // A copy: lines added while the write waits for a connection must not appear beside older metrics.
+      logs: [...this.entries],
     };
   }
 
@@ -158,23 +189,32 @@ export class JobLogger {
    * Flush logs to the database if there are new entries.
    */
   async flush(): Promise<void> {
-    if (this.version === this.flushedVersion) {
+    if (this.version === this.flushedVersion || this.flushPending) {
       return;
     }
 
-    const flushingVersion = this.version;
+    this.flushPending = true;
     try {
-      await updateIngestionJobMetrics(this.jobId, this.getMetricsWithLogs());
-      this.flushedVersion = flushingVersion;
+      await this.write(async (metrics) => {
+        // Re-checked when the flush's turn comes: an earlier write may have covered it, or this
+        // invocation may have given the row up meanwhile.
+        if (this.flushesStopped || this.version === this.flushedVersion) {
+          return;
+        }
+        await updateIngestionJobMetrics(this.jobId, metrics);
+      });
     } catch (err) {
       // Don't let flush errors break the job - just log to context
       this.context.warn("Failed to flush job logs:", err);
+    } finally {
+      this.flushPending = false;
     }
   }
 
   /**
    * Stop the flush timer and do a final flush. Pass `{ flush: false }` when this invocation
-   * must not write to the job row any more (e.g. another invocation now owns the job).
+   * must not write to the job row any more (e.g. another invocation now owns the job). Either
+   * way it resolves only after a write already in flight has settled.
    */
   async dispose(options?: { flush?: boolean }): Promise<void> {
     if (this.flushTimer) {
@@ -182,8 +222,12 @@ export class JobLogger {
       this.flushTimer = null;
     }
     if (options?.flush === false) {
+      this.flushesStopped = true;
+      await this.writes;
       return;
     }
+    // A flush already queued may predate the last lines: let it settle, then write the rest.
+    await this.writes;
     await this.flush();
   }
 }

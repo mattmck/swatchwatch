@@ -2586,6 +2586,9 @@ export async function createIngestionJob(
   return result.rows[0];
 }
 
+/** Changes with every write of an `ingestion_job` row's metrics (`j` is the table alias). */
+export const INGESTION_JOB_FINGERPRINT_SQL = "md5(coalesce(j.metrics_json::text, ''))";
+
 /** Sets a job to `running`, clearing its error, with the given metrics. */
 export async function markIngestionJobRunning(
   jobId: number,
@@ -2700,6 +2703,57 @@ export async function markIngestionJobFailed(
   );
   // Signal for the prod "ingestion job failed" alert (infrastructure/main.tf).
   trackEvent("ingestion.job_failed", { jobId, error: errorMessage.slice(0, 500) });
+}
+
+/**
+ * One write of the stranded-job sweep (#630). It applies only while the row is still `running`
+ * and byte for byte the one the sweep read (`fingerprint`, from {@link INGESTION_JOB_FINGERPRINT_SQL}):
+ * any progress write, cancel or other sweep in between changes the row, and then nothing is written.
+ * Returns the new fingerprint, or null when the row had moved on.
+ */
+export async function recoverStrandedIngestionJob(
+  jobId: number,
+  fingerprint: string,
+  metrics: Record<string, unknown>
+): Promise<string | null> {
+  const result = await query<{ fingerprint: string }>(
+    `UPDATE ingestion_job j
+     SET metrics_json = $3::jsonb
+     WHERE j.ingestion_job_id = $1
+       AND j.status = 'running'
+       AND ${INGESTION_JOB_FINGERPRINT_SQL} = $2
+     RETURNING ${INGESTION_JOB_FINGERPRINT_SQL} AS fingerprint`,
+    [jobId, fingerprint, withHexDetectionTotals(metrics)]
+  );
+  return result.rows[0]?.fingerprint ?? null;
+}
+
+/**
+ * `markIngestionJobFailed` for the stranded-job sweep, under the same re-check as
+ * {@link recoverStrandedIngestionJob}. Emits `ingestion.job_failed` only when it wrote.
+ */
+export async function failStrandedIngestionJob(
+  jobId: number,
+  fingerprint: string,
+  errorMessage: string,
+  metrics: Record<string, unknown>
+): Promise<boolean> {
+  const result = await query(
+    `UPDATE ingestion_job j
+     SET status = 'failed',
+         finished_at = now(),
+         error = $3,
+         metrics_json = $4::jsonb
+     WHERE j.ingestion_job_id = $1
+       AND j.status = 'running'
+       AND ${INGESTION_JOB_FINGERPRINT_SQL} = $2`,
+    [jobId, fingerprint, errorMessage, withHexDetectionTotals(metrics)]
+  );
+  if ((result.rowCount ?? 0) === 0) {
+    return false;
+  }
+  trackEvent("ingestion.job_failed", { jobId, error: errorMessage.slice(0, 500) });
+  return true;
 }
 
 /** Sets a job to `cancelled` with the reason. */
@@ -2833,7 +2887,11 @@ export interface AwaitingAiBatchJobRecord {
   startedAt: string;
 }
 
-/** Running jobs paused in `awaiting_ai` with a submitted AI batch, oldest first. */
+/**
+ * Running jobs paused in `awaiting_ai`, least recently polled first (every poll moves
+ * `pipeline.updatedAt`), so with more waiting jobs than one poll takes, each still gets its turn.
+ * A job without batch metadata is returned too: the poller fails it instead of never seeing it.
+ */
 export async function listIngestionJobsAwaitingAiBatch(
   limit = 20
 ): Promise<AwaitingAiBatchJobRecord[]> {
@@ -2856,8 +2914,7 @@ export async function listIngestionJobsAwaitingAiBatch(
      JOIN data_source s ON s.data_source_id = j.data_source_id
      WHERE j.status = 'running'
        AND j.metrics_json -> 'pipeline' ->> 'stage' = 'awaiting_ai'
-       AND COALESCE(j.metrics_json -> 'aiBatch' ->> 'batchId', '') <> ''
-     ORDER BY j.started_at ASC
+     ORDER BY j.metrics_json -> 'pipeline' ->> 'updatedAt' ASC NULLS FIRST, j.ingestion_job_id
      LIMIT $1`,
     [limit]
   );

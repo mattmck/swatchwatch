@@ -296,6 +296,37 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Close the capture sessions left open for more than a day?",
   },
   {
+    id: "stranded-jobs",
+    title: "Stranded ingestion jobs",
+    description:
+      "Recovers ingestion jobs left running with nothing to finish them, which keeps their source from ever refreshing again. A running job with no progress for 6 hours (INGESTION_STRANDED_AFTER_MINUTES) is handed to the AI batch poller when batches are pending, queued again from its checkpoint (at most 3 times), or marked failed. The dry run lists each job, its age and what would happen. The hourly timer applies the same rule when it is switched on.",
+    command: "npm run backfill:stranded-jobs --workspace=swatchwatch-functions -- --write",
+    path: "ingestion-admin/stranded-jobs/backfill",
+    cursorKey: "afterJobId",
+    nextKey: "nextAfterJobId",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 200,
+    metrics: [
+      { key: "scanned", label: "Older running jobs" },
+      { key: "handedToPoller", label: "Handed to the poller" },
+      { key: "requeued", label: "Queued again" },
+      { key: "failed", label: "Marked failed" },
+      { key: "movedOn", label: "Moved on meanwhile" },
+    ],
+    maps: [{ key: "byAction", label: "Planned action" }],
+    lists: [
+      {
+        key: "jobs",
+        label: "Stranded jobs",
+        format: (j) => `job ${j.jobId} ${j.source}: ${j.action}, no progress for ${j.minutesSinceProgress} min (${j.reason})`,
+      },
+      { key: "leftAlone", label: "Left alone", format: (j) => `job ${j.jobId} ${j.source}: ${j.reason}` },
+      { key: "errors", label: "Errors", format: (e) => `job ${e.jobId}: ${e.error}` },
+    ],
+    applyConfirm: "Recover the stranded ingestion jobs? They are handed to the batch poller, queued again or marked failed.",
+  },
+  {
     id: "makeupapi-dedupe",
     title: "MakeupAPI duplicates",
     description:

@@ -1003,6 +1003,7 @@ resource "azurerm_linux_function_app" "main" {
     SHAREABLE_LOOKS_ENABLED              = var.shareable_looks_enabled ? "true" : "false"    # saved-look share links; off until the owner turns them on
     BOTTLE_CAPTURE_ENABLED               = var.bottle_capture_enabled ? "true" : "false"     # guided bottle recognition flow; off until the owner turns it on
     CATALOG_REFRESH_ENABLED              = var.catalog_refresh_enabled ? "true" : "false"    # nightly catalog-refresh timer (#532); off until measured on dev
+    INGESTION_STRANDED_SWEEP_ENABLED     = var.ingestion_stranded_sweep_enabled ? "true" : "false"
     IMAGE_PROXY_SIGNING_KEY              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.image_proxy_signing_key.versionless_id})"
     CORS_ALLOWED_ORIGINS                 = join(",", local.function_cors_allowed_origins)
     # Entrypoint/import failures hard-fail host startup instead of surfacing as
@@ -1023,6 +1024,8 @@ resource "azurerm_linux_function_app" "main" {
     CATALOG_REFRESH_SCHEDULE              = var.catalog_refresh_schedule
     CATALOG_REFRESH_STAGGER_SECONDS       = tostring(var.catalog_refresh_stagger_seconds)
     CATALOG_REFRESH_MAX_SOURCES_PER_RUN   = tostring(var.catalog_refresh_max_sources_per_run)
+    INGESTION_STRANDED_SWEEP_SCHEDULE     = var.ingestion_stranded_sweep_schedule
+    INGESTION_STRANDED_AFTER_MINUTES      = tostring(var.ingestion_stranded_after_minutes)
     CORS_ALLOWED_METHODS                  = var.cors_allowed_methods
     CORS_ALLOWED_HEADERS                  = var.cors_allowed_headers
     CORS_SUPPORT_CREDENTIALS              = var.cors_support_credentials ? "true" : "false"

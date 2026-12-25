@@ -30,6 +30,8 @@ export * from './functions/bottle-eval-admin';
 export * from './functions/product-data-admin';
 export * from './functions/ingestion-worker';
 export * from './functions/ingestion-ai-batch-poller';
+export * from './functions/ingestion-jobs-admin';
+export * from './functions/ingestion-stranded-sweep';
 export * from './functions/ingestion';
 export * from './functions/nail-photos';
 export * from './functions/orphan-media-sweep';

@@ -212,6 +212,12 @@ variable "bottle_capture_enabled" {
   default     = false
 }
 
+variable "ingestion_stranded_sweep_enabled" {
+  description = "Enable the ingestion-stranded-sweep timer (INGESTION_STRANDED_SWEEP_ENABLED, #630): recovers ingestion jobs left running with nothing to finish them. Off by default; turn it on wherever catalog_refresh_enabled is on."
+  type        = bool
+  default     = false
+}
+
 variable "catalog_refresh_enabled" {
   description = "Enable the nightly catalog-refresh timer (CATALOG_REFRESH_ENABLED, #532): one ingestion job per enabled, unblocked catalog source each night. Off by default; measure one full pass on dev before prod."
   type        = bool
@@ -507,6 +513,23 @@ variable "capture_frames_per_hour" {
   validation {
     condition     = var.capture_frames_per_hour >= 0 && var.capture_frames_per_hour <= 100000 && floor(var.capture_frames_per_hour) == var.capture_frames_per_hour
     error_message = "capture_frames_per_hour must be a whole number between 0 and 100000."
+  }
+}
+
+variable "ingestion_stranded_sweep_schedule" {
+  description = "NCRONTAB schedule (UTC) of the ingestion-stranded-sweep timer (INGESTION_STRANDED_SWEEP_SCHEDULE)"
+  type        = string
+  default     = "0 45 * * * *"
+}
+
+variable "ingestion_stranded_after_minutes" {
+  description = "Minutes without any progress on its row after which a running ingestion job counts as stranded, 60-10080 (INGESTION_STRANDED_AFTER_MINUTES); must stay above the longest wait for a continuation behind a bulk run (36 minutes measured, about 4 hours worst case)"
+  type        = number
+  default     = 360
+
+  validation {
+    condition     = var.ingestion_stranded_after_minutes >= 60 && var.ingestion_stranded_after_minutes <= 10080 && floor(var.ingestion_stranded_after_minutes) == var.ingestion_stranded_after_minutes
+    error_message = "ingestion_stranded_after_minutes must be a whole number between 60 and 10080."
   }
 }
 

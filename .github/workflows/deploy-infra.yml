@@ -98,6 +98,7 @@ jobs:
       TF_VAR_shareable_looks_enabled: ${{ vars.SHAREABLE_LOOKS_ENABLED || 'false' }}
       TF_VAR_bottle_capture_enabled: ${{ vars.BOTTLE_CAPTURE_ENABLED || 'false' }}
       TF_VAR_catalog_refresh_enabled: ${{ vars.CATALOG_REFRESH_ENABLED || 'false' }}
+      TF_VAR_ingestion_stranded_sweep_enabled: ${{ vars.INGESTION_STRANDED_SWEEP_ENABLED || 'false' }}
       TF_VAR_nail_photo_vault_backup_enabled: ${{ vars.NAIL_PHOTO_VAULT_BACKUP_ENABLED || 'false' }}
       TF_VAR_azure_ad_b2c_tenant: ${{ vars.AZURE_AD_B2C_TENANT || vars.NEXT_PUBLIC_B2C_TENANT || 'to-be-added' }}
       TF_VAR_azure_ad_b2c_client_id: ${{ secrets.AZURE_AD_B2C_CLIENT_ID || 'to-be-added' }}
@@ -144,6 +145,8 @@ jobs:
       TF_VAR_catalog_refresh_schedule: ${{ vars.CATALOG_REFRESH_SCHEDULE || '0 30 7 * * *' }}
       TF_VAR_catalog_refresh_stagger_seconds: ${{ vars.CATALOG_REFRESH_STAGGER_SECONDS || '120' }}
       TF_VAR_catalog_refresh_max_sources_per_run: ${{ vars.CATALOG_REFRESH_MAX_SOURCES_PER_RUN || '0' }}
+      TF_VAR_ingestion_stranded_sweep_schedule: ${{ vars.INGESTION_STRANDED_SWEEP_SCHEDULE || '0 45 * * * *' }}
+      TF_VAR_ingestion_stranded_after_minutes: ${{ vars.INGESTION_STRANDED_AFTER_MINUTES || '360' }}
       TF_VAR_cors_allowed_methods: ${{ vars.CORS_ALLOWED_METHODS || 'GET,POST,PUT,PATCH,DELETE,OPTIONS' }}
       TF_VAR_cors_allowed_headers: ${{ vars.CORS_ALLOWED_HEADERS || 'Content-Type, Authorization, traceparent, tracestate, Request-Id, Request-Context' }}
       TF_VAR_cors_support_credentials: ${{ vars.CORS_SUPPORT_CREDENTIALS || 'false' }}
