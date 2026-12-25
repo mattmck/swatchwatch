@@ -111,3 +111,10 @@ describe("PATCH /api/account", () => {
     assert.equal(statements.length, 0);
   });
 });
+
+describe("any other method", () => {
+  it("is refused rather than treated as a deletion", async () => {
+    const res = await call("patch", { body: { confirm: "DELETE" } });
+    assert.equal(res.status, 405);
+  });
+});

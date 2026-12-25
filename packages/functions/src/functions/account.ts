@@ -252,7 +252,9 @@ async function updateProfile(
 async function account(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   if (request.method === "GET") return getProfile(context, userId);
   if (request.method === "PATCH") return updateProfile(request, context, userId);
-  return deleteAccount(request, context, userId);
+  // Deleting is never the fallback for a method this handler does not know.
+  if (request.method === "DELETE") return deleteAccount(request, context, userId);
+  return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
 
 app.http("account", {

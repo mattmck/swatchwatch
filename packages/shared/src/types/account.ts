@@ -57,6 +57,8 @@ export interface AccountProfileUpdateRequest {
   displayName: string;
 }
 
+const MAX_RAW_NAME_LENGTH = 1_000;
+
 // Control characters, and the bidirectional overrides that can reorder the text around a name.
 const UNSAFE_NAME_CHARACTERS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
 
@@ -66,7 +68,8 @@ const UNSAFE_NAME_CHARACTERS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
  * or "unknown" (what Entra stores when sign-up collected no name).
  */
 export function normalizeDisplayName(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+  // Checked before normalizing: NFC on a very long run of combining marks blocks for seconds.
+  if (typeof value !== "string" || value.length > MAX_RAW_NAME_LENGTH) return null;
   const name = value.normalize("NFC").replace(/\s+/g, " ").trim();
   if (!name || Array.from(name).length > DISPLAY_NAME_MAX_LENGTH) return null;
   if (UNSAFE_NAME_CHARACTERS.test(name) || !/[\p{L}\p{N}]/u.test(name)) return null;

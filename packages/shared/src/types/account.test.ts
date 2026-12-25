@@ -17,6 +17,12 @@ describe("normalizeDisplayName", () => {
     }
   });
 
+  it("refuses a huge value without normalizing it", () => {
+    const started = Date.now();
+    assert.equal(normalizeDisplayName("a" + "\u0301".repeat(100_000) + "\u0316".repeat(100_000)), null);
+    assert.ok(Date.now() - started < 500);
+  });
+
   it("refuses what is not a name", () => {
     const long = "a".repeat(DISPLAY_NAME_MAX_LENGTH + 1);
     for (const input of ["", "   ", "unknown", " Unknown ", "sam@example.com", "...", "💅", "a\u0000b", "a\u202Eb", long, 7, null, undefined]) {
