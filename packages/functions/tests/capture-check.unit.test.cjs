@@ -770,7 +770,7 @@ describe("functions/capture — finalize is unchanged by check", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("functions/capture — frame retention", () => {
-  const DATA_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBD";
+  const DATA_URL = "data:image/jpeg;base64,/9j/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCSABTv/9k=";
   const frameBody = { frameType: "other", imageBlobUrl: DATA_URL };
   const insertedAsset = () => handlerCalls().filter((c) => /INSERT\s+INTO\s+image_asset/i.test(c.sql));
 
@@ -858,7 +858,7 @@ describe("functions/capture — frame retention", () => {
   it("finalize → matched releases each blob frame and resets its row to the placeholder", async () => {
     process.env.BOTTLE_CAPTURE_ENABLED = "true";
     assert.equal((await addFrame(frameBody)).status, 201);
-    assert.equal((await addFrame({ ...frameBody, imageBlobUrl: `${DATA_URL}AAAA` })).status, 201);
+    assert.equal((await addFrame({ ...frameBody, imageBlobUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWMQiTohEnWCAUIBAB8mBNkEDXTkAAAAAElFTkSuQmCC" })).status, 201);
     const stored = state.assets.map((a) => a.storageUrl);
     assert.equal(stored.length, 2);
 
