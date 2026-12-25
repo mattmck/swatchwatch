@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { isSignInStartFailure } from "@/lib/auth-screen";
 
 const LINK_CLASS =
   "rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -19,6 +20,7 @@ export function SignInCard({ expired }: { expired: boolean }) {
   const signIn = () => {
     setFailed(false);
     login().catch((error) => {
+      if (!isSignInStartFailure(error)) return;
       console.warn("[Auth] sign-in could not start", error);
       setFailed(true);
     });

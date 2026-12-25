@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { guardScreen } from "./auth-screen";
+import { guardScreen, isSignInStartFailure } from "./auth-screen";
 
 const screen = (starting: boolean, hasAccount: boolean, hasApiToken: boolean) =>
   guardScreen({ starting, hasAccount, hasApiToken });
@@ -23,5 +23,18 @@ describe("guardScreen", () => {
 
   it("asks a visitor with no account to sign in, whatever the token store says", () => {
     assert.equal(screen(false, false, true), "sign-in");
+  });
+});
+
+describe("isSignInStartFailure", () => {
+  it("is quiet about Back and a second tap", () => {
+    assert.equal(isSignInStartFailure({ errorCode: "user_cancelled" }), false);
+    assert.equal(isSignInStartFailure({ errorCode: "interaction_in_progress" }), false);
+  });
+
+  it("reports everything else", () => {
+    assert.equal(isSignInStartFailure({ errorCode: "endpoints_resolution_error" }), true);
+    assert.equal(isSignInStartFailure(new TypeError("Failed to fetch")), true);
+    assert.equal(isSignInStartFailure(undefined), true);
   });
 });

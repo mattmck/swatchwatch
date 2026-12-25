@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { postSignInStartPage, useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
 import { buildMsalConfig } from "@/lib/msal-config";
+import { isSignInStartFailure } from "@/lib/auth-screen";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 const HAS_B2C_CONFIG = buildMsalConfig() !== null;
@@ -55,7 +56,9 @@ function B2CButton() {
       variant="brand"
       onClick={() => {
         // If the sign-in page cannot be opened, the dashboard's sign-in card says so (#681).
-        login({ redirectStartPage: postSignInStartPage() }).catch(() => window.location.assign(postSignInStartPage()));
+        login({ redirectStartPage: postSignInStartPage() }).catch((error) => {
+          if (isSignInStartFailure(error)) window.location.assign(postSignInStartPage());
+        });
       }}
     >
       Sign In

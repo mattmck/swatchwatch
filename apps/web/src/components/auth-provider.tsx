@@ -31,6 +31,7 @@ import { trackEvent } from "@/lib/telemetry";
 import { postSignInStartPage } from "@/hooks/use-auth";
 import { AuthErrorNotice } from "@/components/auth-error-notice";
 import { AuthLoading } from "@/components/auth-loading";
+import { isSignInStartFailure } from "@/lib/auth-screen";
 
 // Optional build-time contact address for the invited-beta notice; the notice reads fine without it.
 const CONTACT_EMAIL = contactEmailFrom(process.env.NEXT_PUBLIC_CONTACT_EMAIL);
@@ -272,7 +273,11 @@ function MsalAuthProvider({
         // From the landing page, land on the dashboard like its own Sign In button does (#525).
         ...(window.location.pathname === "/" ? { redirectStartPage: postSignInStartPage() } : {}),
       })
-      .catch((error) => console.warn("[Auth] sign-in retry failed", error));
+      .catch((error) => {
+        console.warn("[Auth] sign-in retry failed", error);
+        // The dashboard's sign-in card says when the sign-in page cannot be opened.
+        if (isSignInStartFailure(error)) window.location.assign(postSignInStartPage());
+      });
   };
 
   return (
