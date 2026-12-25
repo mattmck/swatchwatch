@@ -11,6 +11,7 @@ import type {
   CaptureAnswerRequest,
   CaptureAnswerResponse,
   CaptureCheckResponse,
+  CaptureDismissResponse,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameResponse,
@@ -353,6 +354,11 @@ export function finalizeCapture(captureId: string): Promise<CaptureFinalizeRespo
     method: "POST",
     timeoutMs: UPLOAD_TIMEOUT_MS,
   });
+}
+
+/** The user moved on from this scan; an add or wishlist the server already recorded is kept. */
+export function dismissCapture(captureId: string): Promise<CaptureDismissResponse> {
+  return apiRequest<CaptureDismissResponse>(`/capture/${encodeURIComponent(captureId)}/dismiss`, { method: "POST" });
 }
 
 export function getCaptureStatus(captureId: string): Promise<CaptureStatusResponse> {

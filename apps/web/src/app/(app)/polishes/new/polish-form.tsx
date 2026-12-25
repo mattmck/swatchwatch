@@ -207,6 +207,7 @@ export default function PolishForm() {
       tags: form.tags
         ? form.tags.split(",").map((t) => t.trim()).filter(Boolean)
         : undefined,
+      ...(!isEditing && scanPrefill.captureId ? { captureId: scanPrefill.captureId } : {}),
       ...(!isEditing && scanPrefill.barcode
         ? { barcode: scanPrefill.barcode, barcodeFormat: scanPrefill.barcodeFormat }
         : {}),

@@ -1045,6 +1045,12 @@ const USER_SCOPED_REQUESTS = [
     body: {},
   },
   {
+    route: "capture-dismiss",
+    method: "POST",
+    url: `http://localhost:7071/api/capture/${OWNER_CAPTURE_UUID}/dismiss`,
+    params: { captureId: OWNER_CAPTURE_UUID },
+  },
+  {
     route: "capture-status",
     method: "GET",
     url: `http://localhost:7071/api/capture/${OWNER_CAPTURE_UUID}/status`,

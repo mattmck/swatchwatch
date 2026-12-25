@@ -274,6 +274,28 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Delete the untouched imported wishlist rows?",
   },
   {
+    id: "capture-sessions",
+    title: "Open Rapid Add sessions",
+    description:
+      "Records how old Rapid Add scans ended. A session with no activity for 24 hours and no outcome is closed: matched ones as added or wishlisted (dismissed when the row is destash or archived now), the rest as abandoned. The hourly timer applies the same rule, so this only brings it forward. Inventory is never changed.",
+    command: "npm run backfill:capture-sessions --workspace=swatchwatch-functions -- --write",
+    path: "capture-admin/sessions/backfill",
+    cursorKey: "afterCaptureSessionId",
+    nextKey: "nextAfterCaptureSessionId",
+    dryRun: true,
+    defaultLimit: 500,
+    maxLimit: 2000,
+    metrics: [
+      { key: "scanned", label: "Stale sessions" },
+      { key: "closed", label: "Closed" },
+    ],
+    maps: [
+      { key: "byOutcome", label: "By outcome" },
+      { key: "byStatus", label: "By stored status" },
+    ],
+    applyConfirm: "Close the capture sessions left open for more than a day?",
+  },
+  {
     id: "makeupapi-dedupe",
     title: "MakeupAPI duplicates",
     description:

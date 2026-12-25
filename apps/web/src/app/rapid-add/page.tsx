@@ -33,6 +33,7 @@ import {
   answerCaptureQuestion,
   checkCapture,
   createPolish,
+  dismissCapture,
   finalizeCapture,
   getCaptureStatus,
   getCurrentUserId,
@@ -895,6 +896,7 @@ export default function RapidAddPage() {
       const updated = await updatePolish(verdict.shadeId, {
         status: "owned",
         quantity: bottleAddQuantity(verdict),
+        captureId: session.captureId ?? undefined,
       });
       void loadSnapshot();
       verdictFunnel.outcome(verdict, "added");
@@ -961,6 +963,23 @@ export default function RapidAddPage() {
   function handleSwitchBrand(read: CaptureBrandRef) {
     setStickyHints(switchBrand(stickyRef.current, read), true);
   }
+
+  /**
+   * Tell the server the user moved on from this scan. Sent whether or not something was saved:
+   * the server keeps an add or wishlist over it, whichever arrives first. Best effort, since the
+   * session is closed as abandoned after a day anyway.
+   */
+  const dismissSession = useCallback(() => {
+    void sessionPromiseRef.current?.then(dismissCapture).catch(() => undefined);
+  }, []);
+  // Leaving the page with a verdict up. Without one the scan was never answered: that is
+  // "abandoned", which the server works out.
+  useEffect(
+    () => () => {
+      if (sessionRef.current.verdict) dismissSession();
+    },
+    [dismissSession],
+  );
 
   /** The current scan is abandoned: a fresh session, photos and prompts for the next bottle. */
   function resetScan() {
@@ -1042,7 +1061,7 @@ export default function RapidAddPage() {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
-      await updatePolish(verdict.shadeId, { status: "wishlist" });
+      await updatePolish(verdict.shadeId, { status: "wishlist", captureId: session.captureId ?? undefined });
       verdictFunnel.outcome(verdict, "wishlisted");
       if (scanRef.current !== scan) return;
       dispatch({ type: "verdict_resolved", verdict: { ...checked, relationship: "wishlisted", wishlistedNow: true } });
@@ -1091,16 +1110,17 @@ export default function RapidAddPage() {
     setShelfPendingKey(entry.key);
     setShelfError(null);
     trackShelf(action, entry);
+    const captureId = entry.captureId ?? undefined;
     try {
       if (action === "wishlist" && entry.shadeId) {
-        await updatePolish(entry.shadeId, { status: "wishlist" });
+        await updatePolish(entry.shadeId, { status: "wishlist", captureId });
         dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
       } else if (action === "bought_another" && entry.shadeId) {
         const quantity = (entry.quantity ?? 1) + 1;
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity });
+        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity, captureId });
         dispatchShelf({ type: "acted", key: entry.key, acted: "bought_another", quantity: updated.quantity ?? quantity });
       } else if (action === "add" && entry.shadeId) {
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: 1 });
+        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: 1, captureId });
         dispatchShelf({ type: "acted", key: entry.key, acted: "added", quantity: updated.quantity ?? 1 });
       } else if (action === "add" && entry.captureId) {
         // A barcode SKU without a shade: only its capture session can add it.
@@ -1131,6 +1151,7 @@ export default function RapidAddPage() {
     // Moving on from a verdict with nothing saved. A save still on its way reports its own outcome.
     if (!isSavingVerdict(sessionRef.current.busy)) verdictFunnel.outcome(verdict, "skipped");
     dispatchShelf({ type: "scan_ended" });
+    dismissSession();
     resetScan();
   }
   useEffect(() => {
@@ -1249,6 +1270,7 @@ export default function RapidAddPage() {
         <div ref={verdictRef} className="scroll-mt-4">
         <VerdictCard
           verdict={session.verdict}
+          captureId={session.captureId}
           quantityRestored={session.quantityRestored}
           undoing={session.busy === "undoing"}
           busy={session.busy}

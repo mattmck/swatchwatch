@@ -9,6 +9,7 @@ import {
   CaptureBrandRef,
   CaptureCheckCandidate,
   CaptureCheckResponse,
+  CaptureDismissResponse,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameRequestSpec,
@@ -20,6 +21,7 @@ import {
   CaptureFrameType,
   CaptureStatus,
   CaptureStatusResponse,
+  PolishStatus,
   BOTTLE_SURFACES,
   frameQualityWarningsFromQuality,
   parseBottleSurface,
@@ -36,7 +38,7 @@ import {
   userMediaContainer,
   validateImageUpload,
 } from "../lib/blob-storage";
-import { isValidUuid } from "../lib/capture-session";
+import { captureOutcomeForStatus, isValidUuid, recordCaptureOutcome } from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
@@ -1462,7 +1464,7 @@ async function addToInventoryFromMatch(
   userId: number,
   entityType: "shade" | "sku",
   entityId: number
-): Promise<number> {
+): Promise<{ inventoryItemId: number; status: PolishStatus }> {
   if (entityType === "sku") {
     const skuResult = await client.query<{ shadeId: number | null }>(
       `SELECT shade_id AS "shadeId"
@@ -1484,23 +1486,24 @@ async function addToInventoryFromMatch(
     );
 
     if (existing.rows.length > 0) {
-      await client.query(
+      const bumped = await client.query<{ status: PolishStatus }>(
         `UPDATE user_inventory_item
          SET quantity = quantity + 1,
              sku_id = COALESCE(sku_id, $3),
              -- Capturing a bottle means the caller has it: a wishlist/archived row becomes owned.
              status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
              updated_at = now()
-         WHERE inventory_item_id = $1 AND user_id = $2`,
+         WHERE inventory_item_id = $1 AND user_id = $2
+         RETURNING status`,
         [existing.rows[0].id, userId, entityId]
       );
-      return existing.rows[0].id;
+      return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
     }
 
     // ON CONFLICT covers a concurrent finalize that inserted the same shade first. The predicate
     // makes the partial idx_user_inventory_unique_shade an arbiter too; without it the race
     // fails on that index instead of bumping.
-    const inserted = await client.query<{ id: number }>(
+    const inserted = await client.query<{ id: number; status: PolishStatus }>(
       `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, notes)
        VALUES ($1, $2, $3, 1, 'owned', $4)
        ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
@@ -1509,11 +1512,11 @@ async function addToInventoryFromMatch(
              status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                            ELSE user_inventory_item.status END,
              updated_at = now()
-       RETURNING inventory_item_id AS id`,
+       RETURNING inventory_item_id AS id, status`,
       [userId, entityId, shadeId, "Added via Rapid Add capture"]
     );
 
-    return inserted.rows[0].id;
+    return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
   }
 
   // The entity id can come from the client (candidate_select), so refuse shades the caller
@@ -1546,18 +1549,19 @@ async function addToInventoryFromMatch(
   );
 
   if (existing.rows.length > 0) {
-    await client.query(
+    const bumped = await client.query<{ status: PolishStatus }>(
       `UPDATE user_inventory_item
        SET quantity = quantity + 1,
            status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
            updated_at = now()
-       WHERE inventory_item_id = $1 AND user_id = $2`,
+       WHERE inventory_item_id = $1 AND user_id = $2
+       RETURNING status`,
       [existing.rows[0].id, userId]
     );
-    return existing.rows[0].id;
+    return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
   }
 
-  const inserted = await client.query<{ id: number }>(
+  const inserted = await client.query<{ id: number; status: PolishStatus }>(
     `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes)
      VALUES ($1, $2, 1, 'owned', $3)
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
@@ -1565,10 +1569,10 @@ async function addToInventoryFromMatch(
            status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                          ELSE user_inventory_item.status END,
            updated_at = now()
-     RETURNING inventory_item_id AS id`,
+     RETURNING inventory_item_id AS id, status`,
     [userId, entityId, "Added via Rapid Add capture"]
   );
-  return inserted.rows[0].id;
+  return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
 }
 
 async function getOpenQuestion(sessionId: number): Promise<CaptureQuestionRow | undefined> {
@@ -2098,7 +2102,7 @@ async function finalizeCapture(
 
     if (outcome.status === "matched") {
       await transaction(async (client) => {
-        const inventoryItemId = await addToInventoryFromMatch(
+        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
           userId,
           outcome.entityType,
@@ -2142,6 +2146,7 @@ async function finalizeCapture(
             inventoryItemId,
           ]
         );
+        await recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: captureOutcomeForStatus(savedStatus) });
       });
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
@@ -2468,6 +2473,44 @@ async function checkCapture(
   }
 }
 
+/**
+ * POST /api/capture/{captureId}/dismiss — the user moved on from the scan without saving it.
+ * Adds and wishlists are recorded by the routes that perform them, so this is the only ending a
+ * client reports; it never replaces one of those, whichever request lands first.
+ */
+async function dismissCapture(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number
+): Promise<HttpResponseInit> {
+  context.log("POST /api/capture/{captureId}/dismiss");
+
+  const captureId = request.params.captureId;
+  if (!captureId) {
+    return { status: 400, jsonBody: { error: "Capture id is required" } };
+  }
+  if (!isValidUuid(captureId)) {
+    return { status: 400, jsonBody: { error: "Capture id must be a valid UUID" } };
+  }
+
+  try {
+    const session = await getCaptureSession(captureId, userId);
+    const recorded = session
+      ? await recordCaptureOutcome({ query }, { userId, captureId: session.captureId, outcome: "dismissed" })
+      : null;
+    if (!session || !recorded) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    const response: CaptureDismissResponse = {
+      captureId: session.captureId,
+      outcome: recorded.outcome ?? "dismissed",
+    };
+    return { status: 200, jsonBody: response };
+  } catch (error: any) {
+    return internalServerError(context, error, "Failed to dismiss capture", "capture.dismiss");
+  }
+}
+
 async function getCaptureStatus(
   request: HttpRequest,
   context: InvocationContext,
@@ -2649,7 +2692,7 @@ async function answerCaptureQuestion(
 
       if (selectedShadeId && body.answer !== "skip") {
         updatedStatus = "matched";
-        const inventoryItemId = await addToInventoryFromMatch(
+        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
           userId,
           "shade",
@@ -2676,6 +2719,7 @@ async function answerCaptureQuestion(
            WHERE capture_session_id = $1`,
           [session.id, selectedShadeId, openQuestion.key, answerJson, inventoryItemId]
         );
+        await recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: captureOutcomeForStatus(savedStatus) });
 
         await client.query(
           `UPDATE capture_question
@@ -2733,7 +2777,7 @@ async function answerCaptureQuestion(
         if (outcome.status === "matched") {
           updatedStatus = "matched";
           await transaction(async (client) => {
-            const inventoryItemId = await addToInventoryFromMatch(
+            const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
               client,
               userId,
               outcome.entityType,
@@ -2763,6 +2807,7 @@ async function answerCaptureQuestion(
                WHERE capture_session_id = $1`,
               [refreshedSession.id, outcome.confidence, outcome.entityType, outcome.entityId, metadataPatch, inventoryItemId]
             );
+            await recordCaptureOutcome(client, { userId, captureId: refreshedSession.captureId, outcome: captureOutcomeForStatus(savedStatus) });
           });
           // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
           await invalidatePolishCachesForUser(userId);
@@ -2849,6 +2894,13 @@ app.http("capture-check", {
   authLevel: "anonymous",
   route: "capture/{captureId}/check",
   handler: withCors(withAuth(checkCapture)),
+});
+
+app.http("capture-dismiss", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "capture/{captureId}/dismiss",
+  handler: withCors(withAuth(dismissCapture)),
 });
 
 app.http("capture-status", {
