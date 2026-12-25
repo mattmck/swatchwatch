@@ -51,6 +51,13 @@ npm run backfill:product-price --workspace=swatchwatch-functions                
 **Important:** `dev`, `dev:web`, `dev:functions`, and `dev:shared` run a dependency preflight and
 print `npm run setup` if workspace dependencies are missing.
 
+**E2E suite isolation (#632):** `test:e2e` runs its suite files in parallel against one database, so an e2e suite
+only reads rows it created: never pick "the newest", "the first" or "any" row of a shared table, and never clean up by a
+filter that can match another suite's rows. Create what you need with a run id in its name (`createTestShade` /
+`deleteTestShades` in `packages/functions/tests/helpers/catalog-barcode.cjs`, under a `__TEST__…` brand) and look it up by
+its id. Named dev-seed shades may be read, not changed. The account-deletion suite's catalog fingerprint reads the whole
+catalog on purpose; it skips `__TEST__…` brands, so a catalog row committed under any other brand can break it.
+
 If you run web/functions separately without the watcher flow, build `packages/shared` first:
 ```bash
 npm run build:shared

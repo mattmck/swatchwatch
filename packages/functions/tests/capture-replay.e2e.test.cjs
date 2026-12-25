@@ -46,7 +46,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pgConfig, linkCatalogBarcode } = require("./helpers/catalog-barcode.cjs");
+const { pgConfig, linkCatalogBarcode, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const OWNER = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}` };
@@ -68,6 +68,7 @@ const SCAN_SHADE = "Teddy Girl";
 const SCAN_NOTE = "e2e:capture-replay:rapid-add";
 // Distinct from api.test.cjs / access-control.e2e.test.cjs test brands so cleanups never collide.
 const CREATE_BRAND = "__TEST__RAPID__";
+const HELD_BRAND = "__TEST__HELD__";
 
 function dataUrl(file) {
   return `data:image/png;base64,${fs.readFileSync(path.join(FIXTURES, file)).toString("base64")}`;
@@ -341,9 +342,9 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
 
   // One session per case, started through the API and then given the state the case needs.
   const sessions = {};
-  const heldRows = [];
+  const heldShades = [];
   t.after(async () => {
-    await db.query(`DELETE FROM user_inventory_item WHERE inventory_item_id = ANY($1::bigint[])`, [heldRows]).catch(() => {});
+    await deleteTestShades(db, heldShades).catch((error) => t.diagnostic(`cleanup failed: ${error.message}`));
     await db
       .query(`DELETE FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`, [Object.values(sessions)])
       .catch(() => {});
@@ -360,22 +361,23 @@ test("stale capture sessions are closed by the admin backfill, recent and ended 
   await age("recent", 23);
   await age("dismissed", 25, "outcome = 'dismissed', ended_at = now()");
   await age("finalized", 25, `status = 'matched', metadata = '{"inventoryItemId": 1}'`);
-  // Gives the caller an inventory row with this status, on a shade they do not hold yet.
+  const caller = await db.query(`SELECT user_id AS id FROM capture_session WHERE capture_uuid = $1::uuid`, [sessions.processing]);
+  // Gives the caller an inventory row with this status, on a private shade made for it: a shade
+  // picked from the table can be one another suite is counting holders of or deleting (#632).
   const holdShade = async (status) => {
+    const shadeId = await createTestShade(db, {
+      brand: HELD_BRAND,
+      name: `Held ${heldShades.length} ${RUN_ID}`,
+      status: "user_submitted",
+      createdByUserId: caller.rows[0].id,
+    });
+    heldShades.push(shadeId);
     const { rows } = await db.query(
-      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
-       SELECT cs.user_id, s.shade_id, 0, $2
-       FROM capture_session cs, shade s
-       WHERE cs.capture_uuid = $1::uuid
-         AND NOT EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.user_id = cs.user_id AND ui.shade_id = s.shade_id)
-       ORDER BY s.shade_id DESC
-       LIMIT 1
-       RETURNING inventory_item_id AS id, shade_id AS "shadeId"`,
-      [sessions.processing, status]
+      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 0, $3)
+       RETURNING inventory_item_id AS id`,
+      [caller.rows[0].id, shadeId, status]
     );
-    assert.ok(rows[0], "no shade left to hold");
-    heldRows.push(rows[0].id);
-    return { id: Number(rows[0].id), shadeId: Number(rows[0].shadeId) };
+    return { id: Number(rows[0].id), shadeId };
   };
   // The create card: the shade is on the wishlist, put away, or no longer held.
   const created = (shadeId, metadata = {}) =>

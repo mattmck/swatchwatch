@@ -100,7 +100,7 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   two throwaway brands, runs the two #552 repair jobs as a dry run and for real, and rolls everything back.
 - **E2E** (`npm run test:e2e`): `tests/api.test.cjs` + `tests/access-control.e2e.test.cjs` (+ `tests/account-deletion.e2e.test.cjs` and `tests/capture-replay.e2e.test.cjs`, below) against
   a live host at `http://localhost:7071/api` started with `AUTH_DEV_BYPASS=true` and migrated dev
-  data (seed users `dev:1` and `dev:2`). The access-control suite has user 2 attempt to read/modify
+  data (seed users `dev:1` and `dev:2`) and its Postgres. The access-control suite has user 2 attempt to read/modify
   user 1's polish and capture session (including spoofed `userId` bodies/query params and searching by
   user 1's private notes/tags, and exporting the collection as CSV/JSON), verifies user 1's data is unchanged, checks tampered image ids, and
   checks that user 1's nail photo routes are 404 for user 2 and the uploaded photo's `v3` URL is 403 for
