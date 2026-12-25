@@ -1,12 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { DEFAULT_VIBE } from "swatchwatch-shared";
 import {
   claimDeviceForAccount,
   DEVICE_ACCOUNT_KEY,
   forgetDeviceAccount,
   readDeviceAccount,
 } from "./device-account";
-import { SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
+import { isAccountDataKey } from "./account-deletion";
+import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const values = new Map(Object.entries(initial));
@@ -22,43 +24,91 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
   };
 }
 
+const look = (name: string) =>
+  JSON.stringify([
+    {
+      id: "tonal:-",
+      templateId: "tonal",
+      name,
+      savedAt: "2026-12-01T00:00:00.000Z",
+      vibe: DEFAULT_VIBE,
+      steps: [{ role: "base", label: "Base", hex: "#aa0000", source: "template" }],
+    },
+  ]);
+
+const pendingNames = (storage: Storage, account: string) =>
+  parseSavedLooks(storage.getItem(pendingLooksKey(account))).map((saved) => saved.name);
+
 const COPIES = {
-  [SAVED_LOOKS_PENDING_KEY]: "[1]",
   [SAVED_LOOKS_CACHE_KEY]: "[2]",
   "swatchwatch:api-cache:v1:account-a:polish:1": "{}",
   "swatchwatch-theme": "dark",
 };
 
+const keys = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).sort();
+
 describe("claimDeviceForAccount", () => {
   it("clears the previous account's copies when someone else signs in", () => {
     const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
     claimDeviceForAccount(storage, "account-b");
-    assert.equal(storage.getItem(SAVED_LOOKS_PENDING_KEY), null);
     assert.equal(storage.getItem(SAVED_LOOKS_CACHE_KEY), null);
     assert.equal(storage.getItem("swatchwatch:api-cache:v1:account-a:polish:1"), null);
     assert.equal(storage.getItem("swatchwatch-theme"), "dark", "device settings stay");
     assert.equal(readDeviceAccount(storage), "account-b");
   });
 
-  it("keeps everything for the same account, and when no account was recorded", () => {
-    const markers: Record<string, string>[] = [{ [DEVICE_ACCOUNT_KEY]: "account-a" }, {}];
-    for (const marker of markers) {
-      const storage = memoryStorage({ ...COPIES, ...marker });
-      claimDeviceForAccount(storage, "account-a");
-      assert.equal(storage.getItem(SAVED_LOOKS_PENDING_KEY), "[1]");
-      assert.equal(readDeviceAccount(storage), "account-a");
-    }
+  it("keeps everything for the same account", () => {
+    const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
+    claimDeviceForAccount(storage, "account-a");
+    assert.equal(storage.getItem(SAVED_LOOKS_CACHE_KEY), "[2]");
+    assert.equal(storage.getItem("swatchwatch:api-cache:v1:account-a:polish:1"), "{}");
+  });
+
+  it("drops only the server's copy when no account was recorded yet", () => {
+    const storage = memoryStorage(COPIES);
+    claimDeviceForAccount(storage, "account-a");
+    assert.equal(storage.getItem(SAVED_LOOKS_CACHE_KEY), null);
+    assert.equal(storage.getItem("swatchwatch:api-cache:v1:account-a:polish:1"), "{}");
+  });
+
+  it("moves unsent looks from before per-account storage under their owner", () => {
+    const fresh = memoryStorage({ [SAVED_LOOKS_PENDING_KEY]: look("Old") });
+    claimDeviceForAccount(fresh, "account-a");
+    assert.deepEqual(pendingNames(fresh, "account-a"), ["Old"]);
+    assert.equal(fresh.getItem(SAVED_LOOKS_PENDING_KEY), null);
+
+    const shared = memoryStorage({ [SAVED_LOOKS_PENDING_KEY]: look("Old"), [DEVICE_ACCOUNT_KEY]: "account-a" });
+    claimDeviceForAccount(shared, "account-b");
+    assert.deepEqual(pendingNames(shared, "account-a"), ["Old"]);
+    assert.deepEqual(pendingNames(shared, "account-b"), []);
+  });
+
+  it("clears again what a request wrote back after sign-out", () => {
+    const storage = memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" });
+    forgetDeviceAccount(storage);
+    storage.setItem(SAVED_LOOKS_CACHE_KEY, "[late]");
+    claimDeviceForAccount(storage, "account-b");
+    assert.equal(storage.getItem(SAVED_LOOKS_CACHE_KEY), null);
   });
 });
 
 describe("forgetDeviceAccount", () => {
-  it("leaves nothing of the account after sign-out", () => {
-    const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
+  it("removes the copies and keeps unsent looks under their own account", () => {
+    const storage = memoryStorage({
+      ...COPIES,
+      [pendingLooksKey("account-a")]: look("Unsent"),
+      [DEVICE_ACCOUNT_KEY]: "account-a",
+    });
     forgetDeviceAccount(storage);
-    assert.deepEqual(
-      Array.from({ length: storage.length }, (_, i) => storage.key(i)),
-      ["swatchwatch-theme"],
-    );
+    assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, "swatchwatch-theme", pendingLooksKey("account-a")].sort());
+
+    claimDeviceForAccount(storage, "account-b");
+    assert.deepEqual(pendingNames(storage, "account-b"), []);
+    assert.deepEqual(pendingNames(storage, "account-a"), ["Unsent"]);
+  });
+
+  it("leaves per-account looks to account deletion", () => {
+    assert.equal(isAccountDataKey(pendingLooksKey("account-a")), true);
   });
 
   it("never throws when storage is blocked", () => {

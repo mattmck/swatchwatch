@@ -1,17 +1,23 @@
 /**
- * Which account this browser's saved copies belong to (#682). Saved looks are not stored per
- * account, so without this the next person to sign in on a shared phone sees them, and pending
- * ones are uploaded into their account.
+ * Which account this browser's saved copies belong to (#682). Without this the next person to
+ * sign in on a shared phone sees the last one's saved looks and Rapid Add shelf.
  *
  * The value is MSAL's opaque account id, never an email. Other open tabs watch the key to notice
  * a sign-out or an account change (`auth-provider.tsx`).
  */
 import { clearApiCache, clearCache } from "./api-cache";
-import { SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
+import {
+  mergeSavedLooks,
+  parseSavedLooks,
+  pendingLooksKey,
+  SAVED_LOOKS_CACHE_KEY,
+  SAVED_LOOKS_PENDING_KEY,
+} from "./looks-saved";
 import { clearAllShelves } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
 
 export const DEVICE_ACCOUNT_KEY = "swatchwatch:device-account";
+const SIGNED_OUT = "signed-out";
 
 export function readDeviceAccount(storage: Storage | null | undefined): string | null {
   try {
@@ -22,9 +28,26 @@ export function readDeviceAccount(storage: Storage | null | undefined): string |
 }
 
 /**
- * Removes the copies that are not safe to show to someone else: saved looks, the Rapid Add shelf,
- * brand hints and saved API responses. Skin tone and the getting-started list are kept: they are
- * stored under the user's own id.
+ * Looks still waiting to upload from before they were stored per account move under the account
+ * this browser last belonged to, so nobody else receives them.
+ */
+function keepPendingLooks(storage: Storage | null | undefined, accountId: string): void {
+  try {
+    const unowned = storage?.getItem(SAVED_LOOKS_PENDING_KEY);
+    if (!storage || !unowned) return;
+    const key = pendingLooksKey(accountId);
+    const looks = mergeSavedLooks(parseSavedLooks(storage.getItem(key)), parseSavedLooks(unowned));
+    storage.setItem(key, JSON.stringify(looks));
+    storage.removeItem(SAVED_LOOKS_PENDING_KEY);
+  } catch {
+    // Blocked or full storage: the list stays where it was.
+  }
+}
+
+/**
+ * Removes the copies that are not safe to show to someone else: the saved-looks list, the Rapid
+ * Add shelf, brand hints and saved API responses. Unsent looks stay, under their own account's
+ * key; so do skin tone and the getting-started list, which are stored under the user's id.
  */
 function forgetCopies(storage: Storage | null | undefined): void {
   clearApiCache();
@@ -33,29 +56,41 @@ function forgetCopies(storage: Storage | null | undefined): void {
     clearCache(storage);
     clearAllShelves(storage);
     clearStickyHints(storage);
-    storage.removeItem(SAVED_LOOKS_PENDING_KEY);
     storage.removeItem(SAVED_LOOKS_CACHE_KEY);
   } catch {
     // Blocked storage holds nothing to clear.
   }
 }
 
+/** The account recorded in this browser, or null when it is signed out or nothing is recorded. */
+function lastAccount(marker: string | null): string | null {
+  return marker === SIGNED_OUT ? null : marker;
+}
+
 /** Call with the signed-in account before the app renders. */
 export function claimDeviceForAccount(storage: Storage | null | undefined, accountId: string): void {
-  const previous = readDeviceAccount(storage);
-  if (previous !== null && previous !== accountId) forgetCopies(storage);
+  const marker = readDeviceAccount(storage);
+  keepPendingLooks(storage, lastAccount(marker) ?? accountId);
   try {
+    // Nothing recorded (a session from before this marker): only the server's copy is dropped.
+    if (marker === null) storage?.removeItem(SAVED_LOOKS_CACHE_KEY);
+    else if (marker !== accountId) forgetCopies(storage);
     storage?.setItem(DEVICE_ACCOUNT_KEY, accountId);
   } catch {
     // Without storage there is nothing to carry over either.
   }
 }
 
-/** Sign-out. */
+/**
+ * Sign-out. The marker is kept as `signed-out`, so the next claim clears again whatever a request
+ * that was still in flight wrote back.
+ */
 export function forgetDeviceAccount(storage: Storage | null | undefined): void {
+  const previous = lastAccount(readDeviceAccount(storage));
+  if (previous) keepPendingLooks(storage, previous);
   forgetCopies(storage);
   try {
-    storage?.removeItem(DEVICE_ACCOUNT_KEY);
+    storage?.setItem(DEVICE_ACCOUNT_KEY, SIGNED_OUT);
   } catch {
     // Nothing more can be done.
   }

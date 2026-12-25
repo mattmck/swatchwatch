@@ -206,13 +206,6 @@ function MsalAuthProvider({
       // active, every silent renewal fails for it, and the app keeps bouncing through sign-in.
       if (response?.account) {
         msalInstance.setActiveAccount(response.account);
-        // One account at a time: an earlier one left in the cache would be picked up again after
-        // this one signs out (#682).
-        for (const other of msalInstance.getAllAccounts()) {
-          if (other.homeAccountId !== response.account.homeAccountId) {
-            await msalInstance.clearCache({ account: other }).catch(() => {});
-          }
-        }
       }
 
       // MSAL's silent renew loads its redirect URI in a hidden iframe. That is the bridge page
@@ -233,6 +226,13 @@ function MsalAuthProvider({
       // Saved copies of the collection belong to this account (opaque id, never the email).
       const activeAccount = msalInstance.getActiveAccount();
       if (activeAccount) {
+        // One account at a time: another one left in the cache would be picked up again after
+        // this one signs out (#682).
+        for (const other of msalInstance.getAllAccounts()) {
+          if (other.homeAccountId !== activeAccount.homeAccountId) {
+            await msalInstance.clearCache({ account: other }).catch(() => {});
+          }
+        }
         claimDeviceForAccount(safeLocalStorage(), activeAccount.homeAccountId);
         setApiCacheUser(activeAccount.homeAccountId);
       }
