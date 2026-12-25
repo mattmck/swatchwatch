@@ -23,6 +23,7 @@ import {
   getDataSourceByName,
   getGlobalSettings,
   getIngestionJobById,
+  getIngestionJobForClaim,
   listDataSources,
   listDataSourcesWithSettings,
   admitIngestionJob,
@@ -598,13 +599,14 @@ export async function processIngestionJobQueueMessage(
 
     // Messages that are ignored never write to the job row: it belongs to someone else
     // (a finished job, the AI batch poller, or a newer continuation).
-    const existingJob = await getIngestionJobById(payload.jobId);
-    if (!existingJob) {
+    const claimable = await getIngestionJobForClaim(payload.jobId);
+    if (!claimable) {
       logger.warn(`Job ${payload.jobId} not found in database, ignoring queue message`);
       await logger.dispose({ flush: false });
       return;
     }
 
+    const { job: existingJob, fingerprint } = claimable;
     if (existingJob.status === "succeeded" || existingJob.status === "cancelled") {
       logger.info(`Job ${payload.jobId} already ${existingJob.status}, ignoring queue message`);
       await logger.dispose({ flush: false });
@@ -663,7 +665,13 @@ export async function processIngestionJobQueueMessage(
       });
     }
 
-    await logger.write((metrics) => markIngestionJobRunning(payload.jobId, metrics));
+    const claimed = await logger.write((metrics) => markIngestionJobRunning(payload.jobId, metrics, fingerprint));
+    if (!claimed) {
+      // The row changed since it was read: the sweep recovered the job, it was cancelled, or a
+      // killed invocation's last write arrived. Redelivery decides again from the new row, so this
+      // is not a silent return: in the last case no other message would finish the job.
+      throw new Error(`Job ${payload.jobId} changed before it could be claimed; the message is redelivered`);
+    }
     ownsJobRow = true;
     logger.startPeriodicFlush();
 

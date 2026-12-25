@@ -4,8 +4,8 @@ import {
   CHECKPOINT_METRICS_KEY,
   CONTINUATION_QUEUED_STAGE,
   isAiBatchPending,
-  readAiBatchesFromMetrics,
   readCheckpointFromMetrics,
+  readJobAiBatches,
   RESUME_MESSAGE_METRICS_KEY,
   type IngestionCheckpoint,
   type IngestionJobQueueMessage,
@@ -33,7 +33,8 @@ import { appendJobLogEntries, createJobLogEntry, sanitizeJobLog } from "./job-lo
  * - AI batches are still pending → `hand_to_poller`: `awaiting_ai` with the message that resumes
  *   the pull, so the batch results are applied first;
  * - it can continue from its checkpoint → `requeue`;
- * - anything else, or a job already recovered {@link MAX_STRANDED_RECOVERIES} times → `fail`.
+ * - anything else, or a job already recovered {@link MAX_STRANDED_RECOVERIES} times → `fail`
+ *   (with batches pending at that point, the poller applies them and then fails the job).
  *
  * Recovering a job that was only waiting its turn does no harm: the new message carries the next
  * `continuationCount`, so the worker drops the old one as stale.
@@ -136,7 +137,7 @@ export function readLastProgress(startedAt: string | Date, metrics: Record<strin
     toRecord(metrics[CHECKPOINT_METRICS_KEY]).updatedAt,
     metrics.workerStartedAt,
     metrics.workerPausedAt,
-    ...readAiBatchesFromMetrics(metrics).flatMap((batch) => [batch.submittedAt, batch.lastPolledAt]),
+    ...readJobAiBatches(metrics).entries.flatMap((batch) => [batch.submittedAt, batch.lastPolledAt]),
     ...sanitizeJobLog(metrics.logs).map((entry) => entry.ts),
   ].flatMap((value) => toTime(value) ?? []);
   return new Date(Math.max(0, ...times));
@@ -271,19 +272,22 @@ export function planStrandedJob(
     const failure = readLoggedFailure(jobId, metrics);
     return plan("fail", `the run failed at ${stage} but the failure was not recorded${failure ? `: ${failure}` : ""}`);
   }
-  if (recoveries >= MAX_STRANDED_RECOVERIES) {
-    return plan("fail", `no progress since ${stage} after ${recoveries} recoveries`);
-  }
 
+  const capped = recoveries >= MAX_STRANDED_RECOVERIES;
   const { message, unavailable } = buildResumeMessage(jobId, row.source, metrics, now);
-  const pendingBatches = readAiBatchesFromMetrics(metrics).filter(isAiBatchPending).length;
+  const pendingBatches = readJobAiBatches(metrics).entries.filter(isAiBatchPending).length;
   if (pendingBatches > 0) {
     // A store found closed has nothing left to pull; the poller ends the job at store_closed.
     const storeClosed = Object.keys(toRecord(metrics.storeClosed)).length > 0;
+    // At the cap the results are still applied, but the pull is not resumed: the poller then fails the job.
+    const resumeUnavailable = capped ? `already recovered ${recoveries} times` : unavailable;
     return plan("hand_to_poller", `stopped at ${stage} with ${pendingBatches} AI batch(es) pending`, {
-      message: storeClosed ? null : message,
-      resumeUnavailable: storeClosed ? null : unavailable,
+      message: storeClosed || capped ? null : message,
+      resumeUnavailable: storeClosed ? null : resumeUnavailable,
     });
+  }
+  if (capped) {
+    return plan("fail", `no progress since ${stage} after ${recoveries} recoveries`);
   }
   if (message?.checkpoint) {
     const { nextPage, recordOffset } = message.checkpoint;
@@ -322,7 +326,7 @@ export function buildRecoveredMetrics(
     });
   }
   if (plan.action === "hand_to_poller") {
-    const batches = readAiBatchesFromMetrics(metrics);
+    const batches = readJobAiBatches(metrics).entries;
     return withPipelineMetrics(recovered, "running", AWAITING_AI_STAGE, {
       workerPausedAt: at,
       [AI_BATCHES_METRICS_KEY]: batches,

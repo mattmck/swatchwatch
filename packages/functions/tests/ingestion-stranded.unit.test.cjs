@@ -273,7 +273,25 @@ describe("planStrandedJob", () => {
     assert.equal(plan(lostContinuation(1, 400, recovered(3))).action, "fail");
     const batchJob = job325();
     batchJob.metrics.strandedRecovery = { count: 3 };
-    assert.equal(plan(batchJob).action, "fail");
+    // Batch results are still applied at the cap, but the pull is not resumed: the poller fails the job.
+    const handed = plan(batchJob);
+    assert.deepEqual([handed.action, handed.message, handed.resumeUnavailable], ["hand_to_poller", null, "already recovered 3 times"]);
+    assert.deepEqual(stranded.buildRecoveredMetrics(batchJob, handed, NOW).resumeMessage, { unavailable: "already recovered 3 times" });
+  });
+
+  it("hands over the single batch of a job paused by an older worker (aiBatch without aiBatches)", () => {
+    const job = lostContinuation(1, 400, {
+      jobRequest: undefined,
+      pipeline: { stage: "materialize_inventory", status: "running", updatedAt: minutesAgo(400) },
+      aiBatch: { batchId: "legacy-1", status: "submitted", overwriteDetectedHex: true },
+    });
+    const result = plan(job);
+    assert.equal(result.action, "hand_to_poller");
+    const metrics = stranded.buildRecoveredMetrics(job, result, NOW);
+    assert.equal(metrics.aiBatch.batchId, "legacy-1");
+    assert.deepEqual(metrics.aiBatches.map((b) => [b.batchId, b.status, b.overwriteDetectedHex]), [["legacy-1", "submitted", true]]);
+    job.metrics.aiBatch.lastPolledAt = minutesAgo(10);
+    assert.equal(plan(job).action, "none", "a recent poll of it is progress");
   });
 });
 
@@ -416,6 +434,21 @@ describe("recoverStrandedJobsBatch", () => {
     for (let id = 1; id <= 51; id += 1) addJob(lostContinuation(id));
     const report = await stranded.recoverStrandedJobs(strandedJobsDeps());
     assert.deepEqual([report.scanned, report.requeued, report.byAction.requeue], [51, 51, 51]);
+  });
+});
+
+describe("backfill-stranded-jobs script", () => {
+  it("rejects a --limit outside 1-200 before any request, and accepts --after 0", () => {
+    const { spawnSync } = require("node:child_process");
+    const script = path.resolve(__dirname, "../scripts/backfill-stranded-jobs.cjs");
+    const env = { ...process.env, ADMIN_BEARER_TOKEN: "x", API_BASE_URL: "http://127.0.0.1:1/api" };
+    const exec = (...args) => spawnSync(process.execPath, [script, ...args], { env, encoding: "utf8" });
+    for (const limit of ["0", "201"]) {
+      const result = exec("--limit", limit);
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /--limit must be between 1 and 200/);
+    }
+    assert.match(exec("--after", "0", "--limit", "200").stderr, /Resume with --after 0/, "reached the request");
   });
 });
 

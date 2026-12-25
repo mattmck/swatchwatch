@@ -34,13 +34,17 @@ if (!token) {
 }
 
 let afterJobId = intOption("after", 0);
+const limit = intOption("limit", 50);
+if (limit < 1 || limit > 200) {
+  console.error("--limit must be between 1 and 200");
+  process.exit(2);
+}
 
 function formatAge(minutes) {
   return minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} h` : `${Math.floor(minutes / 1440)} days`;
 }
 
 async function main() {
-  const limit = intOption("limit", 50);
   const totals = { scanned: 0, stranded: 0, handedToPoller: 0, requeued: 0, failed: 0, movedOn: 0, errors: 0 };
   console.log(write ? "Recovering stranded ingestion jobs." : "Dry run (pass --write to recover them).");
 

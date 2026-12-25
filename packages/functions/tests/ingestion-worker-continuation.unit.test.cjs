@@ -61,22 +61,34 @@ const JOB_ID = 7;
 // Set to make the job row unreadable, or its failure impossible to record (#630).
 let readJobError = null;
 let markFailedError = null;
+// Runs between the worker's read of the row and its claim.
+let beforeClaim = null;
+const rowFingerprint = () => JSON.stringify(job.metrics);
+function readJob(jobId) {
+  if (readJobError) throw readJobError;
+  return job && jobId === JOB_ID
+    ? { jobId: String(JOB_ID), source: "HoloTacoShopify", jobType: "x", status: job.status, metrics: clone(job.metrics) }
+    : null;
+}
 
 let materializeMock = async (records) => ({ processed: records.length, hexDetected: records.length });
 // data_source.metadata of the job's source (source kind, image permission, …).
 let sourceMetadata = {};
 let sourceEnabled = true;
 registerMock("ingestion-repo", {
-  getIngestionJobById: async (jobId) => {
-    if (readJobError) throw readJobError;
-    return job && jobId === JOB_ID
-      ? { jobId: String(JOB_ID), source: "HoloTacoShopify", jobType: "x", status: job.status, metrics: clone(job.metrics) }
-      : null;
+  getIngestionJobById: async (jobId) => readJob(jobId),
+  getIngestionJobForClaim: async (jobId) => {
+    const read = readJob(jobId);
+    return read && { job: read, fingerprint: rowFingerprint() };
   },
-  markIngestionJobRunning: async (_id, metrics) => {
+  // Same conditions as the UPDATE's WHERE clause (ingestion-repo-claim.unit.test.cjs).
+  markIngestionJobRunning: async (_id, metrics, fingerprint) => {
+    beforeClaim?.();
+    if (!["queued", "running"].includes(job.status) || rowFingerprint() !== fingerprint) return false;
     job.status = "running";
     job.metrics = clone(metrics);
     events.push({ type: "running", metrics: clone(metrics) });
+    return true;
   },
   updateIngestionJobMetrics: async (_id, metrics) => {
     job.metrics = clone(metrics);
@@ -240,6 +252,7 @@ beforeEach(() => {
   sendMessageMock = async () => {};
   readJobError = null;
   markFailedError = null;
+  beforeClaim = null;
   materializeMock = async (records) => ({ processed: records.length, hexDetected: records.length });
   sourceMetadata = {};
   sourceEnabled = true;
@@ -1417,6 +1430,49 @@ describe("processIngestionJobQueueMessage — a failure that cannot be recorded"
     };
     await processIngestionJobQueueMessage(makePayload(), context);
     assert.equal(job.status, "failed");
+  });
+});
+
+describe("processIngestionJobQueueMessage — the row changes between the read and the claim", () => {
+  const recovered = { count: 1 };
+  for (const [what, change] of [
+    ["the sweep re-queued the job", () => {
+      job.metrics = { ...job.metrics, strandedRecovery: recovered, checkpoint: checkpoint({ continuationCount: 4 }) };
+    }],
+    ["the sweep handed it to the poller", () => {
+      job.metrics = { ...job.metrics, strandedRecovery: recovered, pipeline: { status: "running", stage: "awaiting_ai" }, aiBatch: { batchId: "b" } };
+    }],
+    ["it was cancelled", () => { job.status = "cancelled"; }],
+  ]) {
+    it(`keeps the change when ${what}, and the redelivered message is ignored`, async () => {
+      job = { status: "running", metrics: { checkpoint: checkpoint({ continuationCount: 3 }) } };
+      const message = () => makePayload({ checkpoint: checkpoint({ continuationCount: 3 }) });
+      let changed = null;
+      beforeClaim = () => {
+        change();
+        changed = clone(job);
+        beforeClaim = null;
+      };
+      await assert.rejects(processIngestionJobQueueMessage(message(), context), /changed before it could be claimed/);
+      assert.deepEqual(job, changed);
+      await processIngestionJobQueueMessage(message(), context);
+      assert.deepEqual(job, changed);
+      assert.deepEqual(events, []);
+    });
+  }
+
+  it("a killed invocation's late write does not strand the job: the redelivery resumes it", async () => {
+    job = { status: "running", metrics: { checkpoint: checkpoint({ continuationCount: 3 }) } };
+    pages[2] = { records: makeRecords(2, 2), metadata: {} };
+    beforeClaim = () => {
+      job.metrics.checkpoint = checkpoint({ continuationCount: 3, nextPage: 2, pagesCompleted: 1 });
+      beforeClaim = null;
+    };
+    const message = () => makePayload({ request: { exhaustive: true }, checkpoint: checkpoint({ continuationCount: 3 }) });
+    await assert.rejects(processIngestionJobQueueMessage(message(), context), /changed before it could be claimed/);
+    await processIngestionJobQueueMessage(message(), context);
+    assert.equal(job.status, "succeeded");
+    assert.deepEqual(materializeCalls(), [["p2-0", "p2-1"]]);
   });
 });
 

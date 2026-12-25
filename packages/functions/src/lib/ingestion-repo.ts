@@ -2589,19 +2589,28 @@ export async function createIngestionJob(
 /** Changes with every write of an `ingestion_job` row's metrics (`j` is the table alias). */
 export const INGESTION_JOB_FINGERPRINT_SQL = "md5(coalesce(j.metrics_json::text, ''))";
 
-/** Sets a job to `running`, clearing its error, with the given metrics. */
+/**
+ * Claims a job for a worker: sets it to `running`, clearing its error, with the given metrics.
+ * Only while the row is unfinished and still the one the worker decided from (`fingerprint`, from
+ * {@link getIngestionJobForClaim}), so a recovery, hand-over or cancel that lands after that read is
+ * never overwritten (#630). Returns false, writing nothing, when the row had changed.
+ */
 export async function markIngestionJobRunning(
   jobId: number,
-  metrics: Record<string, unknown>
-): Promise<void> {
-  await query(
-    `UPDATE ingestion_job
+  metrics: Record<string, unknown>,
+  fingerprint: string
+): Promise<boolean> {
+  const result = await query(
+    `UPDATE ingestion_job j
      SET status = 'running',
          error = NULL,
          metrics_json = $2::jsonb
-     WHERE ingestion_job_id = $1`,
-    [jobId, withHexDetectionTotals(metrics)]
+     WHERE j.ingestion_job_id = $1
+       AND j.status IN ('queued', 'running')
+       AND ${INGESTION_JOB_FINGERPRINT_SQL} = $3`,
+    [jobId, withHexDetectionTotals(metrics), fingerprint]
   );
+  return (result.rowCount ?? 0) > 0;
 }
 
 /** Replaces a job's `metrics_json`. */
@@ -2834,7 +2843,15 @@ export async function upsertExternalProducts(
 
 /** One ingestion job with its source name, or null. */
 export async function getIngestionJobById(jobId: number): Promise<IngestionJobRecord | null> {
+  return (await getIngestionJobForClaim(jobId))?.job ?? null;
+}
+
+/** `getIngestionJobById` plus the row's fingerprint, read together, for `markIngestionJobRunning`. */
+export async function getIngestionJobForClaim(
+  jobId: number
+): Promise<{ job: IngestionJobRecord; fingerprint: string } | null> {
   const result = await query<{
+    fingerprint: string;
     jobId: string;
     source: string;
     jobType: string;
@@ -2852,7 +2869,8 @@ export async function getIngestionJobById(jobId: number): Promise<IngestionJobRe
        j.started_at::text AS "startedAt",
        j.finished_at::text AS "finishedAt",
        j.metrics_json AS metrics,
-       j.error
+       j.error,
+       ${INGESTION_JOB_FINGERPRINT_SQL} AS fingerprint
      FROM ingestion_job j
      JOIN data_source s ON s.data_source_id = j.data_source_id
      WHERE j.ingestion_job_id = $1
@@ -2866,14 +2884,17 @@ export async function getIngestionJobById(jobId: number): Promise<IngestionJobRe
   }
 
   return {
-    jobId: row.jobId,
-    source: row.source,
-    jobType: row.jobType,
-    status: row.status,
-    startedAt: row.startedAt,
-    finishedAt: row.finishedAt || undefined,
-    metrics: row.metrics ? withHexDetectionTotals(row.metrics) : undefined,
-    error: row.error || undefined,
+    fingerprint: row.fingerprint,
+    job: {
+      jobId: row.jobId,
+      source: row.source,
+      jobType: row.jobType,
+      status: row.status,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt || undefined,
+      metrics: row.metrics ? withHexDetectionTotals(row.metrics) : undefined,
+      error: row.error || undefined,
+    },
   };
 }
 

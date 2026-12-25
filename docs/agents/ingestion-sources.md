@@ -40,10 +40,11 @@ Covers the MakeupAPI cleanup, brand-store self-correction, buy-from-brand links 
 
 ## Stranded jobs
 
-**Stranded jobs (#630):** a job is stranded when it is `running` but no worker, queue message or batch poll will ever finish it; the same-source guard then skips its source for good. Three rules keep that from happening:
+**Stranded jobs (#630):** a job is stranded when it is `running` but no worker, queue message or batch poll will ever finish it; the same-source guard then skips its source for good. These rules keep that from happening:
 
 - **Every worker write of the job row goes through `JobLogger.write()`**, which runs the logger's writes one at a time. A direct `updateIngestionJobMetrics` beside the periodic log flush let an older flush land after the `awaiting_ai` write and undo it (dev job 325). `startPeriodicFlush()` is called only once the worker has marked the job running, so an ignored message never writes.
 - **A failure that cannot be recorded is thrown**, not swallowed, so the queue redelivers the message and the run resumes from its checkpoint (dev job 46, #548). A message whose row could not be read or claimed is thrown too, without touching the row.
+- **The claim re-checks the row** (`markIngestionJobRunning` with the fingerprint from `getIngestionJobForClaim`), so a recovery, hand-over or cancel that lands after the worker read the job is never overwritten; the message is redelivered and decides again.
 - **The poller reads every `awaiting_ai` job**, least recently polled first, and fails one without batch metadata.
 
 What is left (a crash between saving a checkpoint and enqueueing its continuation, in the worker or the poller; a purged queue; a message that exhausts its deliveries in the poison queue too; a store-closed outcome that could not be written) is recovered by one rule in `lib/ingestion-stranded.ts`, applied by the `ingestion-stranded-sweep` timer (`INGESTION_STRANDED_SWEEP_ENABLED`, default off, hourly) and by `POST /api/ingestion-admin/stranded-jobs/backfill` (dry run by default, `npm run backfill:stranded-jobs`, `/admin?tab=backfills`). A `running` job with nothing newer than `INGESTION_STRANDED_AFTER_MINUTES` (default 6 hours) on its row (stage, checkpoint, worker, batch and log times, all written by the server) is:
@@ -51,7 +52,7 @@ What is left (a crash between saving a checkpoint and enqueueing its continuatio
 - failed, when the row says the run failed and only the status is missing;
 - handed to the AI batch poller, when batches are pending: stage `awaiting_ai` with a `resumeMessage`, so the results are applied and then the pull continues. When the request cannot be rebuilt the poller applies the batches and then fails the job, never completing a run that may be cut short;
 - re-queued from its checkpoint with the next `continuationCount`, so a message of the old generation that still turns up is dropped as stale. That makes recovering a job that was only waiting harmless;
-- failed otherwise (`ingestion.job_failed`, stage `stranded`), and after 3 recoveries (`metrics.strandedRecovery.count`).
+- failed otherwise (`ingestion.job_failed`, stage `stranded`), and after 3 recoveries (`metrics.strandedRecovery.count`; with batches pending at that point the poller still applies them, then fails the job).
 
 `awaiting_ai` jobs are left to the poller for 48 hours (a batch ends within 24). Each write re-checks `status = 'running'` and an md5 of `metrics_json` against the scanned row, so a job that moved on is left alone and two sweeps never queue it twice. The worker stores the full request as `metrics.jobRequest` for this; older rows are rebuilt only when `requestedExhaustive` proves what they were. Jobs still `queued` are not swept: a refresh message may legitimately stay invisible for hours, and the row alone cannot tell a waiting message from a lost one.
 
