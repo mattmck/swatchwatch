@@ -671,4 +671,66 @@ test("account deletion e2e: one user's delete removes their data and nobody else
     const oldShade = await api(`/polishes/${leaverData.privateShadeId}`, { headers });
     assert.equal(oldShade.status, 404, "the old private shade does not exist for the new account");
   });
+
+  await t.test("an admin merge moves everything the duplicate account held (#705)", async (st) => {
+    const duplicate = await createUser(db, "duplicate");
+    const kept = await createUser(db, "kept");
+    createdUserIds.push(duplicate.id, kept.id);
+    const duplicateData = await seedUserData(db, duplicate, seedShadeId, st);
+    await seedUserData(db, kept, seedShadeId, st);
+    await db.query(`UPDATE app_user SET display_name = 'Dup Licate' WHERE user_id = $1`, [duplicate.id]);
+    // Both hold the catalog shade; only the duplicate keeps a photo of it.
+    await db.query(
+      `DELETE FROM inventory_nail_photo np USING user_inventory_item ui
+       WHERE ui.inventory_item_id = np.inventory_item_id AND ui.user_id = $1 AND ui.shade_id = $2`,
+      [kept.id, seedShadeId]
+    );
+    const annotate = (userId, notes, tags, price, currency) =>
+      db.query(
+        `UPDATE user_inventory_item SET notes = $3, tags = $4, purchase_price = $5, purchase_currency = $6
+         WHERE user_id = $1 AND shade_id = $2`,
+        [userId, seedShadeId, notes, tags, price, currency]
+      );
+    await annotate(duplicate.id, "from duplicate", ["a", "b"], 9.5, "EUR");
+    await annotate(kept.id, "from kept", ["b", "c"], null, null);
+    // A kept account without an external id takes the duplicate's.
+    await db.query(`UPDATE app_user SET external_id = NULL WHERE user_id = $1`, [kept.id]);
+    const before = counts(await userSnapshot(db, duplicate.id));
+    const keptBefore = counts(await userSnapshot(db, kept.id));
+
+    const merged = await api("/users-admin/merge", {
+      method: "POST",
+      headers: { Authorization: "Bearer dev:2" },
+      body: { sourceUserId: duplicate.id, targetUserId: kept.id },
+    });
+    assert.equal(merged.status, 200, merged.text);
+
+    const after = counts(await userSnapshot(db, kept.id));
+    for (const table of ["user_look", "user_shade_barcode", "polish_import_session", "manicure", "capture_session", "private_shades"]) {
+      assert.ok(before[table] > 0, `${table} was seeded`);
+      assert.equal(after[table], keptBefore[table] + before[table], `${table} moved`);
+    }
+    assert.equal(after.user_inventory_item, keptBefore.user_inventory_item + before.user_inventory_item - 1, "one shared shade");
+    assert.equal(after.look_share, keptBefore.look_share, "the duplicate's share links ended");
+    assert.equal(after.wishlist_share, 1);
+    const photo = await db.query(
+      `SELECT np.image_id::int AS id FROM inventory_nail_photo np JOIN user_inventory_item ui USING (inventory_item_id)
+       WHERE ui.user_id = $1 AND ui.shade_id = $2`,
+      [kept.id, seedShadeId]
+    );
+    assert.equal(photo.rows[0]?.id, duplicateData.mergedImageId, "the shared shade's photo moved");
+    const shared = await db.query(
+      `SELECT notes, tags, purchase_price::text AS price, purchase_currency AS currency
+       FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`,
+      [kept.id, seedShadeId]
+    );
+    assert.deepEqual(shared.rows, [
+      { notes: "from kept\nfrom duplicate", tags: ["a", "b", "c"], price: "9.50", currency: "EUR" },
+    ]);
+    const user = await db.query(
+      `SELECT display_name AS name, external_id AS "externalId" FROM app_user WHERE user_id = ANY($1::bigint[])`,
+      [[duplicate.id, kept.id]]
+    );
+    assert.deepEqual(user.rows, [{ name: "Dup Licate", externalId: duplicate.externalId }], "one account is left, with the name");
+  });
 });

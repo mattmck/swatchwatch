@@ -303,7 +303,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `User` | User entity (id, email, displayName, avatarUrl, authProvider, timestamps) |
 | `AuthProvider` | `"apple" \| "facebook" \| "google" \| "email"` |
 | `AuthConfig` | B2C configuration (authority, clientId, knownAuthorities, redirectUri, scopes) |
-| `AdminUserListItem` | Admin user-management table row (`userId`, role, `state`, `suspendedAt`, `lastSeenAt`, linked identities, and activity counts) |
+| `AdminUserListItem` | Admin user-management table row (`userId`, `displayName`, role, `state`, `suspendedAt`, `lastSeenAt`, linked identities, and activity counts) |
 | `AdminUserListResponse` | Admin user list payload wrapper (`users`, `total` matching the filters, `limit`, `offset`) |
 | `AdminUserListQuery` | `GET /api/users-admin` query: `q`, `role`, `state`, `sort`, `dir`, `limit`, `offset` (#45) |
 | `AdminUserState` / `ADMIN_USER_STATES` | `"active" \| "suspended"` (#45) |
@@ -313,7 +313,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `AdminUserUpdateRequest` | `PATCH /api/users-admin/{id}` body: `handle`, `suspended`, `suspendedReason`, `note` (role is not editable: assigned in Entra) |
 | `AdminAuditEvent` / `AdminAuditAction` | `admin_audit_event` row: actor, target, `user.update \| user.suspend \| user.unsuspend \| user.merge \| shade.vendor_hex_promote \| shade.vendor_hex_demote \| shade.catalog_merge \| shade.catalog_delete \| data_source.permission \| data_source.enable \| data_source.disable \| data_source.images \| brand.create \| brand.profile_update` (the `shade.*`, `data_source.*` and `brand.*` actions have no target user; the shade, source or brand id is in `changes`), `changes`, `note`, `createdAt` |
 | `AdminUserMergeRequest` | Admin payload for duplicate-account repair (`sourceUserId`, `targetUserId`) |
-| `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` + merge status/message) |
+| `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` and `mergedLookRows` + merge status/message) |
 
 ### `types/account.ts` (the caller's own account: profile #701, self-serve deletion #539)
 

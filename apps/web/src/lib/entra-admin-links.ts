@@ -1,11 +1,9 @@
 /**
  * Password reset hand-off to Microsoft Entra (issue #45).
  *
- * SwatchWatch stores no passwords. Each Entra External ID user has exactly one sign-in method
- * (Entra sends a second sign-up with the same email to the existing method), so a reset always
- * happens in that method's own flow: "Forgot password?" on the Entra sign-in page for email +
- * password accounts, or Google / Facebook for federated ones. Admins can additionally reset an
- * email + password account in the Entra admin center, which records it in Entra's audit log.
+ * SwatchWatch stores no passwords, and sign-in is email and password only: people use "Forgot
+ * password?" on the Entra sign-in page. An admin can also reset an account in the Entra admin
+ * center, which records it in Entra's audit log.
  */
 
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,7 +29,8 @@ export function configuredEntraTenantId(): string | undefined {
 export function passwordResetInstructions(): string {
   return [
     "To reset your SwatchWatch password:",
-    "• If you sign in with your email and a password: open SwatchWatch, choose Sign in, enter your email, then choose “Forgot password?”. Microsoft emails you a code; enter it and pick a new password.",
-    "• If you sign in with Google or Facebook: SwatchWatch has no password for you. Reset it with Google or Facebook, then sign in with the same button as before.",
+    "1. Open SwatchWatch and choose Sign In.",
+    "2. Enter your email address, then choose “Forgot password?”.",
+    "3. Microsoft emails you a code. Enter it and pick a new password.",
   ].join("\n");
 }

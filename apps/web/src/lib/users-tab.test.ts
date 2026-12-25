@@ -12,8 +12,10 @@ import {
   buildUserListQuery,
   DEFAULT_USER_TABLE_FILTERS,
   describePageRange,
+  describeUser,
   handleMergeAction,
   loadUsersState,
+  mergeConfirmation,
   USERS_PAGE_SIZE,
 } from "../app/(admin)/admin/reference-data/components/users-tab";
 import {
@@ -153,6 +155,37 @@ describe("UserDetailDialog helpers", () => {
 });
 
 describe("UsersTab merge", () => {
+  it("names both people in the merge confirmation", () => {
+    const text = mergeConfirmation(
+      buildUser({ userId: 10, displayName: "Ada", email: "ada@example.com", inventoryCount: 1 }),
+      buildUser({ userId: 20, email: "bo@example.com", inventoryCount: 12 })
+    );
+    assert.match(text, /DELETE: Ada \(ada@example\.com\), #10, 1 polish\n/);
+    assert.match(text, /KEEP: bo@example\.com, #20, 12 polishes\n/);
+    assert.equal(describeUser(buildUser({ userId: 5 })), "#5");
+  });
+
+  it("handleMergeAction merges nothing when a person cannot be looked up", async () => {
+    let mergeError: string | null = null;
+    await handleMergeAction({
+      sourceUserId: "10",
+      targetUserId: "20",
+      confirm: async () => {
+        throw new Error("User not found");
+      },
+      mergeUsers: async () => assert.fail("should not run"),
+      refreshUsers: async () => {},
+      setMergeError: (message) => {
+        mergeError = message;
+      },
+      setMergePending: () => {},
+      setLastMergeResult: () => {},
+      setSourceUserId: () => {},
+      setTargetUserId: () => {},
+    });
+    assert.equal(mergeError, "User not found");
+  });
+
   it("handleMergeAction rejects non-numeric IDs", async () => {
     let mergeError: string | null = null;
     let mergeCalled = false;
@@ -288,7 +321,8 @@ describe("UsersTab merge", () => {
     });
 
     assert.equal(mergeCalled, false);
-    assert.deepEqual(pendingStates, []);
+    // Pending while both people are looked up for the confirmation, then released.
+    assert.deepEqual(pendingStates, [true, false]);
   });
 
   it("handleMergeAction sets mergeError on merge failure and keeps inputs", async () => {

@@ -109,6 +109,7 @@ export function buildListFilter(parsed: Pick<ParsedListQuery, "q" | "role" | "st
     const p = `$${params.length}`;
     const matches = [
       `u.email ILIKE ${p} ESCAPE '\\'`,
+      `u.display_name ILIKE ${p} ESCAPE '\\'`,
       `u.handle ILIKE ${p} ESCAPE '\\'`,
       `u.external_id ILIKE ${p} ESCAPE '\\'`,
       `EXISTS (SELECT 1 FROM user_external_identities uei
@@ -154,6 +155,7 @@ export const ADMIN_USER_SELECT = `
   u.user_id AS "userId",
   COALESCE(u.role, 'user') AS role,
   u.email,
+  u.display_name AS "displayName",
   u.external_id AS "externalId",
   u.handle,
   u.created_at AS "createdAtTs",
@@ -187,6 +189,7 @@ export interface AdminUserRow {
   userId: number | string;
   role: string | null;
   email: string | null;
+  displayName: string | null;
   externalId: string | null;
   handle: string | null;
   createdAt: string;
@@ -209,6 +212,7 @@ export function toAdminUserListItem(row: AdminUserRow): AdminUserListItem {
     userId: Number(row.userId),
     role: row.role || "user",
     email: row.email || undefined,
+    displayName: row.displayName || undefined,
     externalId: row.externalId || undefined,
     linkedExternalIds,
     handle: row.handle || undefined,
