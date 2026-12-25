@@ -194,11 +194,6 @@ registerMock("../lib/ocr", { extractTextFromImage: async () => null });
 registerMock("../lib/ocr-parser", { parseLabelText: async () => null });
 const blobStorageMock = {
   checkStorageImageUrl: () => "not allowed",
-  stripImageMetadata: async (bytes) => {
-    imageWork += 1;
-    if (onImageWork) onImageWork();
-    return bytes;
-  },
   validateImageUpload: (contentType) => String(contentType || "").split(";")[0].trim().toLowerCase(),
 };
 let onImageWork = null;
@@ -207,6 +202,14 @@ for (const [id, exports] of Object.entries(mockModules)) {
   require.cache[id] = { id, filename: id, loaded: true, exports };
 }
 
+// Count every photo the handler decodes.
+const captureImage = require("../dist/lib/capture-image");
+const realReencode = captureImage.reencodeCapturePhoto;
+captureImage.reencodeCapturePhoto = async (bytes) => {
+  imageWork += 1;
+  if (onImageWork) onImageWork();
+  return realReencode(bytes);
+};
 require("../dist/functions/capture");
 const sweepTimer = require("../dist/functions/capture-frame-sweep");
 
@@ -768,5 +771,33 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
     seedSlots(USER, 59, Date.now());
     assert.equal((await sendFrame()).status, 201);
     assert.equal(slotsOf(USER), 60);
+  });
+});
+
+describe("capture routes — input limits (#672)", () => {
+  beforeEach(() => {
+    reset();
+    process.env.AUTH_DEV_BYPASS = "true";
+  });
+  afterEach(() => {
+    delete process.env.AUTH_DEV_BYPASS;
+  });
+
+  it("refuses a photo that cannot be decoded and stores nothing", async () => {
+    const res = await sendFrame({
+      body: { frameType: "other", imageBlobUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBD" },
+    });
+    assert.equal(res.status, 400, JSON.stringify(res.jsonBody));
+    assert.match(res.jsonBody.error, /could not be read/);
+    assert.equal(frameRows.length, 0);
+  });
+
+  it("refuses an oversized quality object", async () => {
+    const res = await sendFrame({
+      body: { frameType: "other", imageBlobUrl: PIXEL, quality: { note: "x".repeat(17 * 1024) } },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.jsonBody.error, "quality is too large");
+    assert.equal(frameRows.length, 0);
   });
 });

@@ -2471,7 +2471,7 @@ describe("functions/capture — addCaptureFrame", () => {
         params: { captureId: "11111111-1111-4111-8111-111111111111" },
         body: {
           frameType: "label",
-          imageBlobUrl: "data:image/png;base64,YWJj",
+          imageBlobUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWMQiTohEnWCAUIBAB8mBNkEDXTkAAAAAElFTkSuQmCC",
           quality: { blur: 0.1 },
         },
       }),
@@ -2488,19 +2488,18 @@ describe("functions/capture — addCaptureFrame", () => {
     assert.equal(frameInsertParams[0][3].blur, 0.1);
     assert.equal(frameInsertParams[0][3].ingestion.source, "data_url");
     assert.equal(frameInsertParams[0][3].ingestion.mimeType, "image/png");
-    assert.equal(frameInsertParams[0][3].ingestion.byteSize, 3);
+    assert.ok(frameInsertParams[0][3].ingestion.byteSize > 0);
   });
 
   it("strips EXIF from data URL frames before checksum, storage, and AI", async () => {
     process.env.AUTH_DEV_BYPASS = "true";
 
-    // Simulate metadata stripping: client sends bytes "abcdef", stripped to "abc".
-    const strippedBytes = Buffer.from("abc");
-    const stripCalls = [];
-    stripImageMetadataMock = async (bytes) => {
-      stripCalls.push(Buffer.from(bytes));
-      return strippedBytes;
-    };
+    const sharp = require("sharp");
+    const photo = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 200, g: 30, b: 60 } } })
+      .jpeg()
+      .withExif({ IFD0: { Copyright: "unit-secret" } })
+      .toBuffer();
+    assert.ok((await sharp(photo).metadata()).exif, "the upload carries EXIF");
     // Capture the payload forwarded to OCR to assert it is the stripped data URL.
     const ocrInputs = [];
     extractTextFromImageMock = async (input) => {
@@ -2548,29 +2547,25 @@ describe("functions/capture — addCaptureFrame", () => {
         params: { captureId: "11111111-1111-4111-8111-111111111111" },
         body: {
           frameType: "label",
-          // base64 of "abcdef" — 6 raw bytes, stripped down to 3.
-          imageBlobUrl: "data:image/png;base64,YWJjZGVm",
+          imageBlobUrl: `data:image/jpeg;base64,${photo.toString("base64")}`,
         },
       }),
       fakeContext()
     );
 
     assert.equal(res.status, 201);
-    // Strip ran on the raw decoded bytes.
-    assert.equal(stripCalls.length, 1);
-    assert.equal(stripCalls[0].toString(), "abcdef");
-
-    // Checksum + byteSize reflect the STRIPPED bytes, not the original upload.
-    const crypto = require("node:crypto");
-    const expectedChecksum = crypto.createHash("sha256").update(strippedBytes).digest("hex");
-    assert.equal(imageInsertParams[0][2], expectedChecksum);
-    assert.equal(frameInsertParams[0][3].ingestion.byteSize, 3);
-    assert.equal(frameInsertParams[0][3].ingestion.exifStripped, true);
-    assert.ok(imageInsertParams[0][1].endsWith(`${expectedChecksum}.png`));
-
-    // OCR received the stripped payload, never the original EXIF-bearing bytes.
+    // OCR received a re-encoded photo, never the original EXIF-bearing bytes.
     assert.equal(ocrInputs.length, 1);
-    assert.equal(ocrInputs[0], `data:image/png;base64,${strippedBytes.toString("base64")}`);
+    const sent = Buffer.from(ocrInputs[0].replace("data:image/jpeg;base64,", ""), "base64");
+    assert.equal((await sharp(sent).metadata()).exif, undefined);
+    assert.ok(!sent.includes("unit-secret"));
+
+    // Checksum + byteSize describe the stripped bytes, not the original upload.
+    const expectedChecksum = require("node:crypto").createHash("sha256").update(sent).digest("hex");
+    assert.equal(imageInsertParams[0][2], expectedChecksum);
+    assert.equal(frameInsertParams[0][3].ingestion.byteSize, sent.length);
+    assert.equal(frameInsertParams[0][3].ingestion.exifStripped, true);
+    assert.ok(imageInsertParams[0][1].endsWith(`${expectedChecksum}.jpg`));
   });
 
   it("normalizes request quality hints into quality.extracted", async () => {
