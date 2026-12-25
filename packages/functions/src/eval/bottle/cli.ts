@@ -30,6 +30,7 @@ import {
   fetchHostAiReplayMode,
   type CaptureApi,
 } from "./api-client";
+import { indexFramesDir, readLocalFrameDataUrl, samplesInFramesDir } from "./frames-dir";
 import { formatSummary, writeReportJson } from "./report";
 import { loadEvalSamples } from "./samples";
 import { attributeFailure, resolverTraceFromStatus } from "./attribution";
@@ -60,6 +61,8 @@ export interface CliArgs {
   resultsDir: string;
   /** Deployment that reads the labels of this run's sessions; null = the host's own. */
   labelDeployment: string | null;
+  /** Read the photos from this import folder instead of blob storage; null = blob storage. */
+  framesDir: string | null;
   help: boolean;
 }
 
@@ -75,6 +78,8 @@ Options:
   --label-deployment <name>  Azure OpenAI deployment that reads the labels in this run's sessions
                          only (one of the host's AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS; default:
                          the host's own label deployment)
+  --frames-dir <path>    Read the photos from this eval:bottle:import folder (its manifests name the
+                         frames) instead of blob storage, and run only the samples it holds
   --verbose              Also print the per-sample table
   --results-dir <path>   Where the report JSON is written (default: eval/bottle/results, gitignored)
   --help                 Show this help
@@ -84,6 +89,7 @@ Environment (local.settings.json values fill unset variables):
   ADMIN_BEARER_TOKEN         Admin bearer token (required; dev:<adminId> locally, e.g. dev:2)
   PG*                        Postgres the samples are read from
   AZURE_STORAGE_CONNECTION   Storage account holding the private frames
+                             (not needed with --frames-dir)
 `;
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -93,6 +99,7 @@ export function parseArgs(argv: string[]): CliArgs {
     verbose: false,
     resultsDir: DEFAULT_RESULTS_DIR,
     labelDeployment: null,
+    framesDir: null,
     help: false,
   };
   const next = (flag: string, index: number): string => {
@@ -121,6 +128,10 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       case "--results-dir":
         args.resultsDir = path.resolve(next(arg, i));
+        i += 1;
+        break;
+      case "--frames-dir":
+        args.framesDir = path.resolve(next(arg, i));
         i += 1;
         break;
       case "--label-deployment":
@@ -171,7 +182,7 @@ function pickFrameIndex(frames: EvalSample["frames"], sent: ReadonlySet<number>,
 export async function runSample(
   api: CaptureApi,
   sample: EvalSample,
-  readFrame: (storageUrl: string) => Promise<string> = readFrameDataUrl,
+  readFrame: (storageUrl: string, frameId: number) => Promise<string> = readFrameDataUrl,
   labelDeployment: string | null = null
 ): Promise<SampleResult> {
   const base = {
@@ -210,7 +221,7 @@ export async function runSample(
     const sendFrame = async (index: number) => {
       const frame = sample.frames[index];
       sentIndexes.add(index);
-      const imageBlobUrl = await readFrame(frame.storageUrl);
+      const imageBlobUrl = await readFrame(frame.storageUrl, frame.frameId);
       const response = await api.frame(captureId, {
         imageBlobUrl,
         frameType: frame.frameType,
@@ -296,12 +307,17 @@ export async function main(argv: string[]): Promise<number> {
 
   // Configuration, reachability and the admin token first: nothing is loaded or written when they fail.
   let api: CaptureApi;
+  let localFrames: Map<number, string> | null = null;
   try {
     api = createCaptureApi(process.env.API_BASE_URL?.trim() || DEFAULT_API_BASE_URL, process.env.ADMIN_BEARER_TOKEN ?? "");
-    if (!process.env.AZURE_STORAGE_CONNECTION?.trim()) {
-      throw new EvalConfigError("AZURE_STORAGE_CONNECTION is required to read the eval frames");
+    if (args.framesDir) {
+      localFrames = indexFramesDir(args.framesDir);
+    } else {
+      if (!process.env.AZURE_STORAGE_CONNECTION?.trim()) {
+        throw new EvalConfigError("AZURE_STORAGE_CONNECTION is required to read the eval frames");
+      }
+      userMediaContainer();
     }
-    userMediaContainer();
     await assertApiReachable(api);
     await assertAdminToken(api);
   } catch (error) {
@@ -312,8 +328,10 @@ export async function main(argv: string[]): Promise<number> {
   try {
     let samples: EvalSample[];
     try {
-      const loaded = await loadEvalSamples({ limit: args.limit, only: args.only });
-      samples = loaded.samples;
+      const loaded = await loadEvalSamples({ limit: localFrames ? null : args.limit, only: args.only });
+      samples = localFrames
+        ? samplesInFramesDir(loaded.samples, localFrames).slice(0, args.limit ?? undefined)
+        : loaded.samples;
       if (loaded.relabelled > 0 || loaded.ambiguous > 0) {
         console.error(
           `Text labels re-checked against the catalog: ${loaded.relabelled} now match one catalog shade` +
@@ -332,11 +350,15 @@ export async function main(argv: string[]): Promise<number> {
     console.error(`API: ${api.baseUrl} — ${samples.length} sample(s), host AI replay mode: ${aiReplayMode}`);
     console.error(`Label deployment: ${args.labelDeployment ?? "the host's own"}`);
 
+    const files = localFrames;
+    const readFrame = files
+      ? async (_storageUrl: string, frameId: number) => readLocalFrameDataUrl(files, frameId)
+      : readFrameDataUrl;
     const results: SampleResult[] = [];
     for (const [index, sample] of samples.entries()) {
       let result: SampleResult;
       try {
-        result = await runSample(api, sample, readFrameDataUrl, args.labelDeployment);
+        result = await runSample(api, sample, readFrame, args.labelDeployment);
       } catch (error) {
         console.error(`eval:bottle: ${errorMessage(error)}`);
         return 1;
