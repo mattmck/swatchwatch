@@ -102,6 +102,13 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 
 **One photo's time budget (server, #670):** `addCaptureFrame` gives its OCR and model reads one shared `AbortSignal` (`CAPTURE_READ_BUDGET_MS`, 25 s from the start of the request), so the answer is back before the web client's 45 s upload limit. A read that runs out yields nothing: the OCR poll and the model retries stop (a 429 `Retry-After` is not sat out), the frame is stored and answered, and the planner asks for what is still missing; `capture.read_timed_out` records it. A closed sticker pick that fails keeps the open read. A new OCR or model call on the frame path must take the signal.
 
+**Never stuck (web, #673):**
+
+- A photo that did not send stops the auto-shutter until it is sent again or removed. The error box has its own "Try again", which sends every failed photo, and a new photo of the same side replaces the failed one (`supersededFrames`). Without this, a phone with no connection took and sent photos until the frame cap.
+- "Start over" (under "Find match", once the scan has a photo, a skipped side or a session) drops the scan on the page. It does not call dismiss: an abandoned session is closed by the sweep.
+- A camera the browser takes back while live (permission revoked, another app) shows "The camera stopped" with "Try again" (the track's `ended` event).
+- Failure messages name the reason in plain words (`failureReason`): no connection, an expired sign-in (reload to sign in again), or the server's sentence; never the browser's "Failed to fetch" or "Load failed".
+
 **Reads run side by side (#671):** the sticker vision read never uses the text parse, so it runs beside OCR and the parse; with the brand known on any side but the front (`asksForName`) it does not wait for OCR either. The requests sent to the models are unchanged, so recorded eval answers still match. Each stored frame sends `capture.frame_timing` (`prepareMs`, `ocrMs`, `parseMs`, `stickerMs`, `glassMs`, `storeMs`, `saveMs`, `planMs`, `totalMs`; side-by-side stages overlap).
 
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.

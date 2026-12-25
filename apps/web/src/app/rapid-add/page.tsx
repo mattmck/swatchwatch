@@ -105,6 +105,7 @@ import {
   canCheck,
   canFinalize,
   dispatchWhileCurrent,
+  failureReason,
   frameCapMessage,
   framesReducer,
   INITIAL_SESSION_STATE,
@@ -119,6 +120,7 @@ import {
   scanBadge,
   sessionReducer,
   summarizeFrames,
+  supersededFrames,
   type CaptureFrameEntry,
   type QuestionAction,
   type RapidAddAction,
@@ -502,7 +504,7 @@ export default function RapidAddPage() {
             barcode,
           );
         },
-        failure: (error) => `Couldn't check that bottle: ${errorMessage(error, "network error")}. Tap Find match.`,
+        failure: (error) => `Couldn't check that bottle: ${failureReason(error)}. Tap Find match.`,
       }),
     [ensureSession, applyBottle, presentVerdict],
   );
@@ -520,7 +522,7 @@ export default function RapidAddPage() {
       } catch (error) {
         apply({
           type: "failed",
-          error: `Couldn't check that barcode: ${errorMessage(error, "network error")}. Tap Find match.`,
+          error: `Couldn't check that barcode: ${failureReason(error)}. Tap Find match.`,
         });
       }
     },
@@ -604,6 +606,15 @@ export default function RapidAddPage() {
     [uploadFrame],
   );
 
+  /** A retake of a side replaces its photos that never sent, and takes their message with them. */
+  const dropSupersededFrames = useCallback((surface: BottleSurface | null) => {
+    const stale = new Set(supersededFrames(framesRef.current, surface));
+    if (stale.size === 0) return;
+    framesRef.current = framesRef.current.filter((f) => !stale.has(f.localId));
+    for (const localId of stale) dispatchFrames({ type: "removed", localId });
+    if (!framesRef.current.some((f) => f.status === "failed")) dispatch({ type: "error_dismissed" });
+  }, []);
+
   const handleCapture = useCallback(
     (event: CameraCaptureEvent) => {
       // Flags still loading: which path this scan takes isn't known yet, so nothing starts.
@@ -677,6 +688,12 @@ export default function RapidAddPage() {
         }
         return;
       }
+      const target = stillFrameTarget(event, activeViewRef.current);
+      // An auto shot of a side whose photo is already waiting (a barcode read just supplied it).
+      if (bottleSequenceRef.current && event.trigger === "auto" && surfaceAlreadyPending(framesRef.current, target.surface)) {
+        return;
+      }
+      if (bottleSequenceRef.current) dropSupersededFrames(target.surface);
       if (!canAddFrame(framesRef.current)) {
         setCameraFlash({ tone: "info", text: frameCapMessage({ bottleSequence: bottleSequenceRef.current }) });
         return;
@@ -684,11 +701,6 @@ export default function RapidAddPage() {
       const warnings = assessFrameQuality(event.frame.metrics);
       setQualityHint(warnings.length ? FRAME_QUALITY_WARNING_COPY[warnings[0]] : null);
 
-      const target = stillFrameTarget(event, activeViewRef.current);
-      // An auto shot of a side whose photo is already waiting (a barcode read just supplied it).
-      if (bottleSequenceRef.current && event.trigger === "auto" && surfaceAlreadyPending(framesRef.current, target.surface)) {
-        return;
-      }
       const frame = {
         localId: newLocalId(),
         frameType: target.frameType,
@@ -741,6 +753,7 @@ export default function RapidAddPage() {
           regionMetrics: still.regionMetrics,
         })
       ) {
+        dropSupersededFrames(view.surface);
         const surfaceFrame = {
           localId: newLocalId(),
           frameType: view.frameType,
@@ -768,7 +781,7 @@ export default function RapidAddPage() {
         sendFrame(surfaceFrame, event.barcode ?? sessionRef.current.barcode);
       }
     },
-    [sendFrame, ensureSession, checkBarcode, scrollToVerdict],
+    [sendFrame, ensureSession, checkBarcode, scrollToVerdict, dropSupersededFrames],
   );
   useEffect(() => {
     handleCaptureRef.current = handleCapture;
@@ -780,6 +793,24 @@ export default function RapidAddPage() {
     dispatchFrames({ type: "upload_started", localId });
     dispatch({ type: "error_dismissed" });
     sendFrame(frame, session.barcode);
+  }
+
+  function handleRetryFailedFrames() {
+    dispatch({ type: "error_dismissed" });
+    for (const frame of frames.filter((f) => f.status === "failed")) {
+      dispatchFrames({ type: "upload_started", localId: frame.localId });
+      sendFrame(frame, session.barcode);
+    }
+  }
+
+  /**
+   * Leave a scan that has no result: a wrong photo, or one that is stuck. The server counts the
+   * session as abandoned, so nothing is sent.
+   */
+  function handleStartOver() {
+    dispatchShelf({ type: "scan_ended" });
+    resetScan();
+    cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   /** What a request of scan `scan` brings back is shown only while the user is still on that scan. */
@@ -1273,8 +1304,10 @@ export default function RapidAddPage() {
     (bottleSequence && session.busy === "checking");
   const showAddFrames = bottleSequence && session.verdict?.kind === "add";
   // One auto-shot per prompt: the key changes with every frame taken, so the next prompt re-arms it.
+  // Off while a photo has failed: the prompt goes back to that side, and the shutter would
+  // otherwise take it again and again while there is no connection.
   const autoCaptureKey =
-    phase !== "collecting" || captureBusy
+    phase !== "collecting" || captureBusy || frameSummary.failed > 0
       ? null
       : bottleSequence
         ? activeView
@@ -1316,6 +1349,19 @@ export default function RapidAddPage() {
           : null);
 
   const retryAction = failedAction && failedAction.message === session.error && !busy ? failedAction : null;
+  const canRetryFrames = phase === "collecting" && !busy && frameSummary.failed > 0;
+  const canStartOver =
+    phase !== "verdict" &&
+    (phase !== "collecting" ||
+      frames.length > 0 ||
+      session.barcode !== null ||
+      session.error !== null ||
+      bottle.skipped.length > 0);
+  const nothingToCheck = bottle.captured.length + pending.length === 0 && !session.barcode && !hasHints;
+  /** At the frame cap a retake still fits when it replaces a failed photo of the same side. */
+  const hasRoomForFrame = canAddFrame(
+    frames.filter((f) => !supersededFrames(frames, activeView?.surface ?? null).includes(f.localId)),
+  );
   const errorAlert = session.error ? (
     <div role="alert" className="flex flex-wrap items-start gap-2 text-sm text-destructive">
       <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -1334,6 +1380,10 @@ export default function RapidAddPage() {
             retryAction.retry();
           }}
         >
+          Try again
+        </Button>
+      ) : canRetryFrames ? (
+        <Button type="button" variant="outline" size="sm" onClick={handleRetryFailedFrames}>
           Try again
         </Button>
       ) : null}
@@ -1411,6 +1461,7 @@ export default function RapidAddPage() {
               reading={capturePlan.reading || matching}
               captured={[...bottle.captured, ...pending]}
               skipped={bottle.skipped}
+              nothingToCheck={nothingToCheck}
               disabled={busy || frameSummary.uploading > 0}
               onSelectSurface={(surface) => setManualSurface(surface)}
               onSkip={() => void handleSkipSurface()}
@@ -1423,7 +1474,7 @@ export default function RapidAddPage() {
               !captureMode.ready ||
               phase === "verdict" ||
               phase === "resolving" ||
-              !canAddFrame(frames) ||
+              !hasRoomForFrame ||
               (bottleSequence && (!activeView || captureBusy))
             }
             frameType={activeView?.frameType ?? frameType}
@@ -1520,6 +1571,17 @@ export default function RapidAddPage() {
                 ? "Nothing is added until you tap Add."
                 : "A match is added to your collection; if you already own it you can undo the extra bottle."}
           </p>
+          {canStartOver && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={handleStartOver}
+              disabled={session.busy === "finalizing"}
+            >
+              Start over
+            </Button>
+          )}
         </div>
       )}
 

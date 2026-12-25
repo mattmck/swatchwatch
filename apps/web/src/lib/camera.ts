@@ -37,6 +37,7 @@ export type CameraErrorKind =
   | "permission-denied"
   | "no-camera"
   | "camera-in-use"
+  | "stopped"
   | "insecure-context"
   | "unsupported"
   | "unknown";
@@ -81,6 +82,10 @@ export const CAMERA_ERROR_COPY: Record<CameraErrorKind, { title: string; descrip
   "camera-in-use": {
     title: "Camera is busy",
     description: "Another app or tab is using the camera. Close it and try again, or upload a photo.",
+  },
+  stopped: {
+    title: "The camera stopped",
+    description: "It was turned off, or another app took it. Try again, or upload a photo.",
   },
   "insecure-context": {
     title: "Camera needs a secure connection",
