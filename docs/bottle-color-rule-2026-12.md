@@ -74,6 +74,10 @@ Extra correct matches, and new wrong matches:
 | N | +4 | +5 | +7 | **1** | 2 | 258 and 286 matched wrongly |
 | **E (shipped)** | **+2** | **+2** | **+2** | **0** | **0** | all refused |
 
+The E row was replayed again with the final, stricter lead (every other shade's name counts) and did
+not change. Per run E gains 2, 2, 0, 2 and 2 with the current reader (after #583 both bottles had
+already matched) and 2, 2, 1 and 1 with the other readers.
+
 With the right shade taken out of the catalog (so any match is wrong), W, R, S and E still match
 nothing on the current reader; N matches one bottle wrongly in three of the five runs.
 
