@@ -853,3 +853,30 @@ describe("lib/sticker-read — brand on a closed-set read (v3)", () => {
     assert.equal(result.brandConfidence, null);
   });
 });
+
+describe("lib/sticker-read — a chosen deployment (#625)", () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it("sends the open and the closed call to it and reports it; without one the configured deployment is used", async () => {
+    aiColorDetection.requestAzureOpenAIChatCompletion = realRequest;
+    const urls = [];
+    global.fetch = async (url) => {
+      urls.push(String(url));
+      const content = '{"printedName":"unicrn","closestListed":"Unicorn Skin","brand":"Holo Taco","confidence":0.8}';
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+    };
+    const chosen = await readStickerWithVision(baseInput(), { ...quiet, deployment: "gpt-eval" });
+    assert.equal(chosen.modelCalls, 2);
+    assert.equal(chosen.deployment, "gpt-eval");
+    assert.equal(urls.length, 2);
+    for (const url of urls) assert.match(url, /\/deployments\/gpt-eval\//);
+
+    urls.length = 0;
+    const usual = await readStickerWithVision(baseInput({ shadeNames: [] }), quiet);
+    assert.equal(usual.deployment, "gpt-label");
+    assert.match(urls[0], /\/deployments\/gpt-label\//);
+  });
+});

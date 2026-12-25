@@ -9,7 +9,8 @@
  * Per sample: `POST capture/start` (metadata `{ source: "bottle-eval", sampleId }`), `POST
  * capture/{id}/frame` per frame (the private blob sent as a data URL, `frameType` from the frame,
  * `quality: { surface }`), the read-only `POST capture/{id}/check`, then `GET capture/{id}/status`
- * for the resolver's model-call count and stored audit (failure attribution). When the server
+ * for the resolver's model-call count, the deployment that read the labels and the stored audit
+ * (failure attribution). `--label-deployment` names that deployment for the run's own sessions. When the server
  * answers `start` with a `nextFrame` (bottle flow on) the frames are sent as it asks (see
  * `runSample`); otherwise all in shooting order.
  * `finalize` is never called, so nothing is added to the admin's collection. Prints the summary and
@@ -32,7 +33,7 @@ import {
 import { formatSummary, writeReportJson } from "./report";
 import { loadEvalSamples } from "./samples";
 import { attributeFailure, resolverTraceFromStatus } from "./attribution";
-import { candidateShadeId, classifyOutcome, modelCallsFromStatus, summarize } from "./scoring";
+import { candidateShadeId, classifyOutcome, labelDeploymentsFromStatus, modelCallsFromStatus, summarize } from "./scoring";
 import type { EvalSample, SampleResult } from "./types";
 
 /** One summary line for the host's AI record/replay mode. */
@@ -57,6 +58,8 @@ export interface CliArgs {
   only: string | null;
   verbose: boolean;
   resultsDir: string;
+  /** Deployment that reads the labels of this run's sessions; null = the host's own. */
+  labelDeployment: string | null;
   help: boolean;
 }
 
@@ -69,6 +72,9 @@ sends them.
 Options:
   --limit <n>            Only the newest n samples (after --only)
   --only <text>          Only samples whose brand or shade name contains <text>
+  --label-deployment <name>  Azure OpenAI deployment that reads the labels in this run's sessions
+                         only (one of the host's AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS; default:
+                         the host's own label deployment)
   --verbose              Also print the per-sample table
   --results-dir <path>   Where the report JSON is written (default: eval/bottle/results, gitignored)
   --help                 Show this help
@@ -81,7 +87,14 @@ Environment (local.settings.json values fill unset variables):
 `;
 
 export function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { limit: null, only: null, verbose: false, resultsDir: DEFAULT_RESULTS_DIR, help: false };
+  const args: CliArgs = {
+    limit: null,
+    only: null,
+    verbose: false,
+    resultsDir: DEFAULT_RESULTS_DIR,
+    labelDeployment: null,
+    help: false,
+  };
   const next = (flag: string, index: number): string => {
     const value = argv[index + 1];
     if (value === undefined || value.startsWith("--")) throw new Error(`${flag} requires a value`);
@@ -108,6 +121,11 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       case "--results-dir":
         args.resultsDir = path.resolve(next(arg, i));
+        i += 1;
+        break;
+      case "--label-deployment":
+        args.labelDeployment = next(arg, i).trim();
+        if (!args.labelDeployment) throw new Error(`${arg} requires a value`);
         i += 1;
         break;
       case "--help":
@@ -140,7 +158,8 @@ function pickFrameIndex(frames: EvalSample["frames"], sent: ReadonlySet<number>,
 
 /**
  * Run one sample through the capture API. A sample without frames is `skipped_no_frames` and makes
- * no API call; any API or blob failure is recorded as `error` (never thrown).
+ * no API call; any API or blob failure is recorded as `error`. Only a refused `labelDeployment` is
+ * thrown (`EvalConfigError`): it would fail every sample.
  *
  * Adaptive when `start` returns a `nextFrame`: send the sample's first unsent frame of the
  * requested surface (the next unsent frame when it has none of that surface), then follow each
@@ -152,7 +171,8 @@ function pickFrameIndex(frames: EvalSample["frames"], sent: ReadonlySet<number>,
 export async function runSample(
   api: CaptureApi,
   sample: EvalSample,
-  readFrame: (storageUrl: string) => Promise<string> = readFrameDataUrl
+  readFrame: (storageUrl: string) => Promise<string> = readFrameDataUrl,
+  labelDeployment: string | null = null
 ): Promise<SampleResult> {
   const base = {
     sampleId: sample.sampleId,
@@ -171,6 +191,7 @@ export async function runSample(
       frames: 0,
       ms: 0,
       modelCalls: null,
+      labelDeployments: [],
       promptsFollowed: 0,
       adaptive: false,
       createCard: false,
@@ -183,7 +204,7 @@ export async function runSample(
   let promptsFollowed = 0;
   let adaptive = false;
   try {
-    const started = await api.start({ source: "bottle-eval", sampleId: sample.sampleId });
+    const started = await api.start({ source: "bottle-eval", sampleId: sample.sampleId }, labelDeployment);
     const captureId = started.captureId;
     const sentIndexes = new Set<number>();
     const sendFrame = async (index: number) => {
@@ -228,6 +249,7 @@ export async function runSample(
       frames: sent,
       ms: Date.now() - startedAt,
       modelCalls,
+      labelDeployments: labelDeploymentsFromStatus(status),
       promptsFollowed,
       adaptive,
       createCard: check.suggestedShade !== undefined && check.suggestedShade !== null,
@@ -235,6 +257,7 @@ export async function runSample(
       ...(attribution ? { failureDetail: attribution.detail } : {}),
     };
   } catch (error) {
+    if (error instanceof EvalConfigError) throw error;
     return {
       ...base,
       outcome: "error",
@@ -244,6 +267,7 @@ export async function runSample(
       frames: sent,
       ms: Date.now() - startedAt,
       modelCalls: null,
+      labelDeployments: [],
       promptsFollowed,
       adaptive,
       createCard: false,
@@ -306,10 +330,17 @@ export async function main(argv: string[]): Promise<number> {
     }
     const aiReplayMode = await fetchHostAiReplayMode(api);
     console.error(`API: ${api.baseUrl} — ${samples.length} sample(s), host AI replay mode: ${aiReplayMode}`);
+    console.error(`Label deployment: ${args.labelDeployment ?? "the host's own"}`);
 
     const results: SampleResult[] = [];
     for (const [index, sample] of samples.entries()) {
-      const result = await runSample(api, sample);
+      let result: SampleResult;
+      try {
+        result = await runSample(api, sample, readFrameDataUrl, args.labelDeployment);
+      } catch (error) {
+        console.error(`eval:bottle: ${errorMessage(error)}`);
+        return 1;
+      }
       results.push(result);
       const label = `${sample.brand} — ${sample.shadeName}`;
       console.error(
@@ -322,7 +353,10 @@ export async function main(argv: string[]): Promise<number> {
     console.log("");
     console.log(formatSummary(summary, results, args.verbose));
     console.log(`AI calls (host AI_REPLAY_MODE): ${describeAiReplayMode(aiReplayMode)}`);
-    const written = writeReportJson(args.resultsDir, summary, results, { aiReplayMode });
+    const written = writeReportJson(args.resultsDir, summary, results, {
+      aiReplayMode,
+      requestedLabelDeployment: args.labelDeployment,
+    });
     console.log(`\nReport JSON: ${written}`);
     return summary.byOutcome.error > 0 ? 1 : 0;
   } finally {

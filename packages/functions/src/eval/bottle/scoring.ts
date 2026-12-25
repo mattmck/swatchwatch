@@ -80,6 +80,14 @@ export function modelCallsFromStatus(status: Pick<CaptureStatusResponse, "metada
   return typeof calls === "number" && Number.isFinite(calls) ? calls : null;
 }
 
+/** `metadata.resolver.labelDeployments` of a capture status read; empty when absent. */
+export function labelDeploymentsFromStatus(status: Pick<CaptureStatusResponse, "metadata"> | null): string[] {
+  const resolver = status?.metadata?.resolver;
+  if (typeof resolver !== "object" || resolver === null) return [];
+  const names = (resolver as { labelDeployments?: unknown }).labelDeployments;
+  return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : [];
+}
+
 /** A zero count for every outcome. */
 function emptyCounts(): Record<Outcome, number> {
   return Object.fromEntries(OUTCOMES.map((outcome) => [outcome, 0])) as Record<Outcome, number>;
@@ -118,6 +126,7 @@ export function summarize(results: SampleResult[]): EvalSummary {
   const scoredMs: number[] = [];
   const scoredFrames: number[] = [];
   const modelCalls: number[] = [];
+  const byLabelDeployment: Record<string, number> = {};
   const byFailureStage = emptyStageCounts();
   const byBrandFailureStage: Record<string, Record<FailureStage, number>> = {};
 
@@ -126,6 +135,7 @@ export function summarize(results: SampleResult[]): EvalSummary {
       byFailureStage[result.failureStage] += 1;
       (byBrandFailureStage[result.brand] ??= emptyStageCounts())[result.failureStage] += 1;
     }
+    for (const name of result.labelDeployments) byLabelDeployment[name] = (byLabelDeployment[name] ?? 0) + 1;
     byOutcome[result.outcome] += 1;
     const brandCounts = (byBrand[result.brand] ??= emptyCounts());
     brandCounts[result.outcome] += 1;
@@ -153,6 +163,7 @@ export function summarize(results: SampleResult[]): EvalSummary {
     byBrand,
     byFinishFamily,
     modelCalls: { mean: mean(modelCalls), median: median(modelCalls), samples: modelCalls.length },
+    byLabelDeployment,
     medianFramesNeeded: median(scoredFrames),
     createCardRate: externalScored === 0 ? 0 : externalCreateCards / externalScored,
     byFailureStage,

@@ -1,7 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { classifyOutcome, summarize, modelCallsFromStatus, OUTCOMES } = require("../dist/eval/bottle/scoring");
+const { classifyOutcome, summarize, labelDeploymentsFromStatus, modelCallsFromStatus, OUTCOMES } = require("../dist/eval/bottle/scoring");
 
 const CATALOG = { shadeId: 42 };
 const EXTERNAL = { shadeId: null };
@@ -37,6 +37,7 @@ function result(overrides = {}) {
     ms: 100,
     finishFamily: "solid",
     modelCalls: 2,
+    labelDeployments: [],
     promptsFollowed: 0,
     adaptive: false,
     createCard: false,
@@ -206,6 +207,19 @@ describe("summarize", () => {
     assert.equal(summary.createCardRate, 1);
     assert.equal(summarize([external({ createCard: true }), external({ createCard: false })]).createCardRate, 0.5);
     assert.equal(summarize([external({ createCard: true, outcome: "error", error: "x" })]).createCardRate, 0);
+  });
+});
+
+describe("label deployments", () => {
+  it("reads metadata.resolver.labelDeployments, empty when absent", () => {
+    assert.deepEqual(labelDeploymentsFromStatus({ metadata: { resolver: { labelDeployments: ["a", "b", 3] } } }), ["a", "b"]);
+    for (const status of [null, {}, { metadata: {} }, { metadata: { resolver: {} } }, { metadata: { resolver: { labelDeployments: "a" } } }]) {
+      assert.deepEqual(labelDeploymentsFromStatus(status), []);
+    }
+  });
+  it("counts the bottles each deployment read", () => {
+    const summary = summarize([result({ labelDeployments: ["a"] }), result({ labelDeployments: ["a", "b"] }), result({})]);
+    assert.deepEqual(summary.byLabelDeployment, { a: 2, b: 1 });
   });
 });
 

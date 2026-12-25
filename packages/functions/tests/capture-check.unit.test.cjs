@@ -17,9 +17,11 @@ const Module = require("node:module");
 
 const OWNER = 1;
 const OTHER = 2;
+const ADMIN = 99;
 const USERS = {
   [OWNER]: { user_id: OWNER, external_id: "ext-owner", email: "owner@test.dev", role: "user" },
   [OTHER]: { user_id: OTHER, external_id: "ext-other", email: "other@test.dev", role: "user" },
+  [ADMIN]: { user_id: ADMIN, external_id: "ext-admin", email: "admin@test.dev", role: "admin" },
 };
 
 const CAPTURE_UUID = "11111111-1111-4111-8111-111111111111";
@@ -1226,6 +1228,7 @@ describe("functions/capture — sticker vision read", () => {
         brandListedCount: 0,
         confidence: 0.82,
         modelCalls: 1,
+        deployment: "d",
         nameComplete: null,
         pickVerified: true,
         pickAgreement: 1,
@@ -1315,6 +1318,142 @@ describe("functions/capture — sticker vision read", () => {
     assert.doesNotMatch(JSON.stringify(chatRequests[0].buildPayload(false)), /KBShimmer/);
     assert.equal(quality.extracted.brand, undefined, "the brand the prompt named is no new evidence");
     assert.equal(quality.extracted.shadeNameListed, "Unicorn Skin");
+  });
+
+  // The deployment an evaluation chooses for its own session (#625).
+  describe("label deployment chosen at start", () => {
+    const EVAL_ENV = "AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS";
+    /** A session whose brand is known, so the sticker is read as well as the OCR text. */
+    const HINTED = { bottle: { brand: { brandId: "3", name: "Holo Taco", source: "hint", raw: "holo taco" }, prompts: {}, skipped: [] } };
+    let labelReads;
+    let parseReads;
+
+    beforeEach(() => {
+      process.env.BOTTLE_CAPTURE_ENABLED = "true";
+      process.env[EVAL_ENV] = "gpt-eval,gpt-other";
+      labelReads = [];
+      parseReads = [];
+      aiColorDetection.requestAzureOpenAIChatCompletion = async (request, options) => {
+        const deployment = options?.deployment ?? process.env.AZURE_OPENAI_DEPLOYMENT_LABEL;
+        labelReads.push(deployment);
+        return { provider: "azure-openai", content: '{"printedName":"unicrn","closestListed":"Unicorn Skin","confidence":0.4}', usage: null, deployment };
+      };
+      ocrImpl = async () => ({ rawText: "HOLO TACO", lines: [], barcodes: [], confidence: 0.9, provider: "unit" });
+      parseLabelImpl = async (_text, _hints, options) => {
+        const deployment = options?.deployment ?? process.env.AZURE_OPENAI_DEPLOYMENT_LABEL;
+        parseReads.push(deployment);
+        return {
+          brand: "Holo Taco", shadeName: null, finish: null, collection: null, gtin: null, sizeMl: null,
+          confidence: 0.9, deployment, rawFields: {},
+        };
+      };
+      state.brandShadeNames = ["Unicorn Skin", "Linear Holo"];
+      state.brandRow = { brandId: "3", name: "Holo Taco", score: 0.9 };
+    });
+    afterEach(() => {
+      delete process.env[EVAL_ENV];
+    });
+
+    const startSession = (userId, body) => invoke("capture-start", { userId, body });
+    const insertedMetadata = () => {
+      const inserts = handlerCalls().filter((c) => /INSERT INTO capture_session/i.test(c.sql));
+      return inserts.map((c) => c.params[2]);
+    };
+    /** Continue on the stored session of a start, as the database would return it. */
+    const adopt = (userId, metadata) => {
+      const session = state.sessions.get(CAPTURE_UUID);
+      session.userId = userId;
+      session.metadata = JSON.parse(JSON.stringify(metadata));
+      state.frames = [];
+      sqlCalls.length = 0;
+    };
+    const readPhoto = async (userId, surface) => {
+      sqlCalls.length = 0;
+      const res = await addFrame({ frameType: "label", imageBlobUrl: dataUrl, quality: { surface } }, { userId });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const quality = insertedFrame();
+      state.frames = [{ frameType: "label", quality }, ...state.frames];
+      return quality;
+    };
+
+    it("an admin's listed choice is stored, echoed and used by every label read, retry and later photo", async () => {
+      const res = await startSession(ADMIN, { metadata: { brand: "Holo Taco" }, labelDeployment: "gpt-eval" });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      assert.equal(res.jsonBody.labelDeployment, "gpt-eval");
+      const [metadata] = insertedMetadata();
+      assert.deepEqual(metadata.labelReader, { deployment: "gpt-eval" });
+
+      adopt(ADMIN, metadata);
+      for (const surface of ["bottom", "bottom", "box"]) {
+        const quality = await readPhoto(ADMIN, surface);
+        assert.equal(quality.ai.sticker.deployment, "gpt-eval");
+        assert.equal(quality.ai.llmDeployment, "gpt-eval");
+      }
+      assert.equal(labelReads.length, 6, "an open and a closed call per photo");
+      assert.deepEqual([...new Set(labelReads)], ["gpt-eval"]);
+      assert.deepEqual(parseReads, ["gpt-eval", "gpt-eval", "gpt-eval"]);
+
+      const patches = handlerCalls().filter((c) => /UPDATE capture_session/i.test(c.sql)).map((c) => c.params[1]);
+      const verdict = patches.find((patch) => patch.resolver);
+      assert.deepEqual(verdict.resolver.labelDeployments, ["gpt-eval"], "the resolver audit names the reader");
+      assert.ok(patches.every((patch) => !("labelReader" in patch)), "no later write touches the choice");
+    });
+
+    it("a frame request cannot name a deployment", async () => {
+      adopt(ADMIN, { ...HINTED, labelReader: { deployment: "gpt-eval" } });
+      const res = await addFrame(
+        {
+          frameType: "label",
+          imageBlobUrl: dataUrl,
+          labelDeployment: "gpt-other",
+          metadata: { labelReader: { deployment: "gpt-other" } },
+          quality: { surface: "bottom", labelReader: { deployment: "gpt-other" }, ai: { sticker: { deployment: "gpt-other" } } },
+        },
+        { userId: ADMIN }
+      );
+      assert.equal(res.status, 201);
+      assert.deepEqual([...new Set([...labelReads, ...parseReads])], ["gpt-eval"]);
+      assert.equal(insertedFrame().ai.sticker.deployment, "gpt-eval");
+    });
+
+    it("without the option nothing is stored or echoed, and the configured deployment reads and is recorded", async () => {
+      for (const userId of [OWNER, ADMIN]) {
+        const res = await startSession(userId, { metadata: { brand: "Holo Taco" } });
+        assert.equal(res.status, 201);
+        assert.equal("labelDeployment" in res.jsonBody, false);
+      }
+      const [metadata] = insertedMetadata();
+      assert.equal("labelReader" in metadata, false);
+      adopt(OWNER, metadata);
+      const quality = await readPhoto(OWNER, "bottom");
+      assert.equal(quality.ai.sticker.deployment, "gpt-label");
+      assert.deepEqual([...new Set([...labelReads, ...parseReads])], ["gpt-label"]);
+    });
+
+    it("a client-sent metadata.labelReader is dropped, also an admin's", async () => {
+      for (const userId of [OWNER, ADMIN]) {
+        await startSession(userId, { metadata: { labelReader: { deployment: "gpt-eval" } } });
+      }
+      for (const metadata of insertedMetadata()) assert.equal("labelReader" in metadata, false);
+      assert.equal(insertedMetadata().length, 2);
+    });
+
+    it("a stored choice never applies to a non-admin's session", async () => {
+      adopt(OWNER, { ...HINTED, labelReader: { deployment: "gpt-eval" } });
+      await readPhoto(OWNER, "bottom");
+      assert.ok(labelReads.length > 0 && parseReads.length > 0);
+      assert.deepEqual([...new Set([...labelReads, ...parseReads])], ["gpt-label"]);
+    });
+
+    it("an admin's unlisted choice is a 400 that names no deployment, and no session is created", async () => {
+      for (const [list, name] of [["gpt-eval,gpt-other", "gpt-nope"], ["", "gpt-eval"]]) {
+        process.env[EVAL_ENV] = list;
+        const res = await startSession(ADMIN, { labelDeployment: name });
+        assert.equal(res.status, 400);
+        assert.doesNotMatch(JSON.stringify(res.jsonBody), /gpt-/);
+      }
+      assert.equal(insertedMetadata().length, 0);
+    });
   });
 
   it("flag on, the model fails: the frame keeps its OCR evidence and records no call result", async () => {
