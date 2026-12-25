@@ -72,3 +72,12 @@ export function applyQueueItemChange<Q extends LabelQueueSlice>(queue: Q, next: 
     labeled: queue.items[position].label ? Math.max(0, queue.labeled - 1) : queue.labeled,
   };
 }
+
+/**
+ * The queue after a saved label: moves on only while the saved shade is still the one shown, so
+ * Next, Skip or a reload during the save never skips an extra shade.
+ */
+export function advancePastShade<Q extends LabelQueueSlice>(queue: Q, shadeId: string): Q {
+  if (queue.items[queue.index]?.shadeId !== shadeId || queue.index >= queue.items.length - 1) return queue;
+  return { ...queue, index: queue.index + 1 };
+}

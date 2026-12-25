@@ -80,6 +80,10 @@ describe("account ready marker", () => {
   it("is per account, and survives blocked storage", () => {
     const values = new Map<string, string>();
     const storage = {
+      get length() {
+        return values.size;
+      },
+      key: (index: number) => [...values.keys()][index] ?? null,
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => void values.set(key, value),
       removeItem: (key: string) => void values.delete(key),
@@ -89,6 +93,9 @@ describe("account ready marker", () => {
     assert.equal(readAccountReady(storage, "b"), false);
     markAccountReady(storage, "a", false);
     assert.equal(readAccountReady(storage, "a"), false);
+    values.set("swatchwatch:api-cache:v1:a:owned-list:", "{}");
+    assert.equal(readAccountReady(storage, "a"), true, "used here before the marker existed");
+    assert.equal(readAccountReady(storage, "b"), false);
     assert.equal(readAccountReady(null, "a"), false);
     assert.doesNotThrow(() => markAccountReady(null, "a", true));
   });

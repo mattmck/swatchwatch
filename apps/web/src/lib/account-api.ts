@@ -6,6 +6,9 @@ const TIMEOUT_MS = 15_000;
 
 async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
   const headers: Record<string, string> = await getAuthHeaders();
+  // No token could be renewed (the sign-in host is unreachable): sending the request anyway would
+  // come back as a refused account.
+  if (!headers.Authorization) throw new Error("No access token");
   if (init.body) headers["Content-Type"] = "application/json";
   const response = await fetch(`${API_BASE_URL}/account`, {
     ...init,
