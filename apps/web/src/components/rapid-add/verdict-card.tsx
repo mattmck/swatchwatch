@@ -21,6 +21,7 @@ import {
 import { pickRowView } from "@/lib/bottle-rapid-add";
 import { CreateShadeCard } from "@/components/rapid-add/create-shade-card";
 import type { RapidAddBusy } from "@/lib/rapid-add-flow";
+import { isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import { cn } from "@/lib/utils";
 import { detailHref } from "@/lib/detail-href";
 
@@ -168,6 +169,8 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
 function layoutFor(props: VerdictCardProps): VerdictLayout {
   const { verdict, quantityRestored, undoing, onUndoQuantity, busy } = props;
   const adding = busy === "finalizing" || busy === "resolving";
+  // One save at a time: Add and Wishlist tapped together would race, and the later one would win.
+  const saving = isSavingVerdict(busy ?? null) || undoing;
   switch (verdict.kind) {
     case "owned":
       return {
@@ -242,7 +245,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         </Button>
       ) : null;
       const addButton = (label: string, variant: "brand" | "outline" = "outline") => (
-        <Button type="button" variant={variant} onClick={props.onAddToCollection} disabled={adding}>
+        <Button type="button" variant={variant} onClick={props.onAddToCollection} disabled={saving}>
           {adding ? "Adding…" : label}
         </Button>
       );
@@ -300,7 +303,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                 type="button"
                 variant="outline"
                 onClick={() => props.onAddToWishlist?.(verdict)}
-                disabled={busy === "wishlisting"}
+                disabled={saving}
               >
                 <Heart aria-hidden /> {busy === "wishlisting" ? "Saving…" : "Add to wishlist"}
               </Button>
@@ -320,14 +323,14 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         body: <NearDupeList verdict={verdict} onLink={props.onNearDupeLink} />,
         actions: (
           <>
-            <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={adding}>
+            <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={saving}>
               {adding ? "Adding…" : "Add anyway"}
             </Button>
             <Button
               type="button"
               variant="outline"
               onClick={() => props.onAddToWishlist?.(verdict)}
-              disabled={busy === "wishlisting"}
+              disabled={saving}
             >
               <Heart aria-hidden /> {busy === "wishlisting" ? "Saving…" : "Wishlist instead"}
             </Button>

@@ -117,6 +117,15 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 
 **Reads run side by side (#671):** the sticker vision read never uses the text parse, so it runs beside OCR and the parse; with the brand known on any side but the front (`asksForName`) it does not wait for OCR either. The requests sent to the models are unchanged, so recorded eval answers still match. Each stored frame sends `capture.frame_timing` (`prepareMs`, `ocrMs`, `parseMs`, `stickerMs`, `glassMs`, `storeMs`, `saveMs`, `planMs`, `totalMs`; side-by-side stages overlap).
 
+**One tap per bottle (web, #675):**
+
+- **A save starts the next bottle.** After Add, "Add anyway", a wishlist save or the create card, the page shows "Added to your collection: …" with a View link above the camera (`savedNotice`) and resets for the next bottle; the shelf keeps the result. "Add another bottle" is the exception: its card stays, because "I didn't buy another" is on it. A saved scan is not dismissed.
+- **The bottle still in the hand is not a new scan.** After a save or "Scan next", live reads of the same barcode are ignored until it was out of view for `DONE_BARCODE_QUIET_MS` (4 s, `isDoneBottleInView`). A photo of it still works.
+- **Nothing is added without a tap.** The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
+- **One save at a time:** a card's Add and Wishlist are both off while either runs.
+- **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try.
+- **A photo answered with 400 or 413 asks for a retake** (`photoNeedsRetake`); sending the same bytes again cannot work.
+
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.
 
 - `FRAME_UPLOAD_TIMEOUT_MS` (45 s): each photo, which is where labels are read. `MATCH_REQUEST_TIMEOUT_MS` (45 s): check, finalize, answer, skip a photo. `QUICK_REQUEST_TIMEOUT_MS` (30 s): start, status, add, wishlist, create, undo, the ownership snapshot. The near-dupe lookup keeps its own 2 s and the flags their 15 s. Dismiss, shelf dupe hints and reference data have no limit, because nothing waits for them.

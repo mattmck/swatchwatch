@@ -45,6 +45,8 @@ export interface CaptureFrameEntry {
   attempts: number;
   frameId?: string;
   error?: string;
+  /** The server refused the photo itself: only a new one helps (`photoNeedsRetake`). */
+  retake?: boolean;
 }
 
 export type FramesAction =
@@ -54,7 +56,7 @@ export type FramesAction =
     }
   | { type: "upload_started"; localId: string }
   | { type: "upload_succeeded"; localId: string; frameId: string }
-  | { type: "upload_failed"; localId: string; error: string }
+  | { type: "upload_failed"; localId: string; error: string; retake?: boolean }
   | { type: "removed"; localId: string }
   | { type: "dropped"; localId: string }
   | { type: "reset" };
@@ -78,7 +80,7 @@ export function framesReducer(
     case "upload_started":
       return state.map((frame) =>
         frame.localId === action.localId && frame.status === "failed"
-          ? { ...frame, status: "uploading", attempts: frame.attempts + 1, error: undefined }
+          ? { ...frame, status: "uploading", attempts: frame.attempts + 1, error: undefined, retake: undefined }
           : frame,
       );
     case "upload_succeeded":
@@ -89,7 +91,9 @@ export function framesReducer(
       );
     case "upload_failed":
       return state.map((frame) =>
-        frame.localId === action.localId ? { ...frame, status: "failed", error: action.error } : frame,
+        frame.localId === action.localId
+          ? { ...frame, status: "failed", error: action.error, retake: action.retake || undefined }
+          : frame,
       );
     case "removed":
       return state.filter((frame) => !(frame.localId === action.localId && frame.status === "failed"));
@@ -501,6 +505,22 @@ export function planLiveBarcode(
   return "scan";
 }
 
+/** The barcode of a bottle just dealt with counts as still in view until it was not read for this long. */
+export const DONE_BARCODE_QUIET_MS = 4000;
+
+/**
+ * The live preview keeps reading the bottle the user has just added or passed on, until they put
+ * it down. That is not a new scan. (A read comes at most every `LIVE_BARCODE_REPEAT_MS`; the
+ * caller moves `at` along with each one.)
+ */
+export function isDoneBottleInView(
+  done: { gtin: string; at: number } | null,
+  gtin: string,
+  now: number,
+): boolean {
+  return done !== null && done.gtin === gtin && now - done.at < DONE_BARCODE_QUIET_MS;
+}
+
 /**
  * The "scanned ✓" pill: the barcode was read on the device, and whether the server is still
  * checking it. Null until a barcode is read.
@@ -607,6 +627,12 @@ export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
 /** Shown for a 429 that is not the frame cap's own (a proxy's, say) or carries no sentence. */
 export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
 
+/** The server refused the photo itself (unreadable, or too large): sending it again cannot work. */
+export function photoNeedsRetake(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 400 || status === 413;
+}
+
 /**
  * What a failed photo upload shows. The capture API's per-user frame cap (HTTP 429 with `code`
  * `capture_rate_limited`, #568) answers with a whole sentence that says how long to wait, so it
@@ -615,6 +641,7 @@ export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wai
  * once would only fail for either. Anything else says the photo did not send and why.
  */
 export function frameUploadFailureMessage(error: unknown): string {
+  if (photoNeedsRetake(error)) return "That photo couldn't be used. Take it again, or upload a different one.";
   const reason = error instanceof Error ? error.message.trim() : "";
   const failure = error as { status?: unknown; body?: unknown } | null;
   if (failure?.status === 429) {
@@ -631,10 +658,8 @@ export function frameUploadFailureMessage(error: unknown): string {
 export interface CaptureMode {
   /** Flags have loaded (or a session already fixed the mode): scanning and photos may start. */
   ready: boolean;
-  /** `BOTTLE_CAPTURE_ENABLED` as this scan uses it. */
+  /** `BOTTLE_CAPTURE_ENABLED` as this scan uses it: the guided bottle sequence, else label / barcode chips and finalize. */
   bottleCapture: boolean;
-  /** The guided bottle sequence runs (flag on and "More options" not chosen). */
-  bottleSequence: boolean;
 }
 
 /**
@@ -643,18 +668,16 @@ export interface CaptureMode {
  * the check-first bottle sequence mid-scan once the flags arrive. Nothing may start until the
  * flags have loaded (a failed or timed-out request loads as every flag off), and a started
  * session keeps the flag value it started with (`lockedBottleCapture`) until the next bottle.
- * "More options" stays a user switch between the two views at any time.
  */
 export function resolveCaptureMode(input: {
   flagsLoaded: boolean;
   bottleCaptureFlag: boolean;
-  moreOptions: boolean;
   /** The flag value fixed when this scan's capture session started, or null before that. */
   lockedBottleCapture: boolean | null;
 }): CaptureMode {
   const ready = input.flagsLoaded || input.lockedBottleCapture !== null;
   const bottleCapture = input.lockedBottleCapture ?? (input.flagsLoaded && input.bottleCaptureFlag);
-  return { ready, bottleCapture, bottleSequence: bottleCapture && !input.moreOptions };
+  return { ready, bottleCapture };
 }
 
 /**

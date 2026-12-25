@@ -193,3 +193,24 @@ export function echoMatchesBatch(hints: StickyHints, echo: CaptureBrandHintEcho)
 
 /** The panel's rows are shared with the Expo app (`packages/shared/src/capture/read-panel.ts`). */
 export { readPanelRows, type ReadPanelRow } from "swatchwatch-shared";
+
+export interface SavedNotice {
+  text: string;
+  display: string;
+  shadeId?: string;
+}
+
+/**
+ * What a save did, for the line that stays up while the next bottle is scanned. `null` when the
+ * card still has something to say or ask (an extra bottle that can be taken back).
+ */
+export function savedNotice(verdict: CaptureVerdict): SavedNotice | null {
+  const saved =
+    verdict.kind === "added"
+      ? "Added to your collection"
+      : verdict.kind === "checked" && verdict.relationship === "wishlisted" && verdict.wishlistedNow
+        ? "Saved to your wishlist"
+        : null;
+  if (!saved || (verdict.kind !== "added" && verdict.kind !== "checked")) return null;
+  return { text: saved, display: verdict.display, ...(verdict.shadeId ? { shadeId: verdict.shadeId } : {}) };
+}

@@ -8,6 +8,7 @@ import {
   bottleEvidence,
   echoMatchesBatch,
   pickRowView,
+  savedNotice,
   surfaceChipStatus,
   verdictAfterBottleAdd,
   verdictAfterCreate,
@@ -239,5 +240,26 @@ describe("echoMatchesBatch", () => {
   it("rejects an echo for a brand the batch no longer has", () => {
     assert.equal(echoMatchesBatch(hints, { raw: "OPI", brandId: "1", name: "OPI" }), false);
     assert.equal(echoMatchesBatch(EMPTY_STICKY_HINTS, { raw: "OPI", brandId: "1", name: "OPI" }), false);
+  });
+});
+
+describe("savedNotice (#675)", () => {
+  it("names what a save did, when the card has nothing left to ask", () => {
+    assert.deepEqual(
+      savedNotice({ kind: "added", display: "OPI — Red", shadeId: "1", priorOwnership: "none" }),
+      { text: "Added to your collection", display: "OPI — Red", shadeId: "1" },
+    );
+    assert.deepEqual(
+      savedNotice({ kind: "checked", relationship: "wishlisted", wishlistedNow: true, display: "OPI — Red", gtin: "" }),
+      { text: "Saved to your wishlist", display: "OPI — Red" },
+    );
+  });
+
+  it("is nothing for a card the user still has to read or answer", () => {
+    assert.equal(savedNotice({ kind: "checked", relationship: "wishlisted", display: "x", gtin: "" }), null);
+    assert.equal(
+      savedNotice({ kind: "owned", display: "x", inventoryItemId: "1", previousQuantity: 1, quantity: 2 }),
+      null,
+    );
   });
 });
