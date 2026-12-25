@@ -115,6 +115,8 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - **The shutter stays in view:** the preview is at most 44 % of the screen height, "Capture" is a full-width button under it, and an error (with its "Try again") sits between them. The batch brand form is below "Find match" until a brand is confirmed; the install hint is at the end of the page.
 - **Targets:** every button on the page is at least 44 px tall on a touch screen (`pointer-coarse:[&_button]:min-h-11` on the page).
 
+**Reads run side by side (#671):** the sticker vision read never uses the text parse, so it runs beside OCR and the parse; with the brand known on any side but the front (`asksForName`) it does not wait for OCR either. The requests sent to the models are unchanged, so recorded eval answers still match. Each stored frame sends `capture.frame_timing` (`prepareMs`, `ocrMs`, `parseMs`, `stickerMs`, `glassMs`, `storeMs`, `saveMs`, `planMs`, `totalMs`; side-by-side stages overlap).
+
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.
 
 - `FRAME_UPLOAD_TIMEOUT_MS` (45 s): each photo, which is where labels are read. `MATCH_REQUEST_TIMEOUT_MS` (45 s): check, finalize, answer, skip a photo. `QUICK_REQUEST_TIMEOUT_MS` (30 s): start, status, add, wishlist, create, undo, the ownership snapshot. The near-dupe lookup keeps its own 2 s and the flags their 15 s. Dismiss, shelf dupe hints and reference data have no limit, because nothing waits for them.

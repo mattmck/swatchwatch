@@ -139,7 +139,6 @@ describe("classifyAuthError: everything else is a generic failure", () => {
       ["invalid_request", "AADSTS900144: The request body must contain the following parameter", "900144"],
       ["login_required", "AADSTS50058: A silent sign-in request was sent but no user is signed in.", "50058"],
       ["invalid_grant", "AADSTS50126: Error validating credentials", "50126"],
-      ["invalid_grant", "AADSTS50057: The user account is disabled.", "50057"],
     ] as const) {
       assert.equal(classifyAuthError(serverError(error, description, errorNo)).kind, "failed", error);
     }
@@ -280,9 +279,9 @@ describe("authFailureCopy", () => {
     assert.ok(copy);
     assert.match(copy.title, /invited beta/);
     assert.match(copy.body, /limited to people who have been invited/);
-    // A Gmail invitee who pressed "Sign in with Google" is refused: the hint must say how to get in.
-    assert.match(copy.hint ?? "", /email address your invitation was sent to and your password/);
-    assert.match(copy.hint ?? "", /Don't use the Google or Facebook button/);
+    assert.match(copy.hint ?? "", /email address your invitation was sent to, and your password/);
+    // Sign-in is email and password only: no other button exists to warn about.
+    assert.doesNotMatch(JSON.stringify(copy), /Google|Facebook/);
     assert.ok(copy.contactLead);
     assert.equal(copy.contactEmail, "hello@example.com");
     assert.equal(copy.contactFallback, null);
@@ -299,6 +298,17 @@ describe("authFailureCopy", () => {
     assert.match(copy.contactFallback ?? "", /Reply to your invitation/);
   });
 
+  it("says a turned-off account is turned off, with someone to ask", () => {
+    const failure = classifyAuthError({ errorCode: "access_denied", errorNo: "50057" });
+    assert.equal(failure.kind, "disabled");
+    const copy = authFailureCopy(failure.kind, null);
+    assert.ok(copy);
+    assert.equal(copy.title, "This account is turned off");
+    assert.equal(copy.primaryAction, "dismiss");
+    assert.match(copy.contactFallback ?? "", /person who invited you/);
+    assert.equal(authFailureCopy("disabled", "hello@example.com")?.contactEmail, "hello@example.com");
+  });
+
   it("keeps other failures generic, with a retry and a way out", () => {
     const copy = authFailureCopy("failed", null);
     assert.ok(copy);
@@ -312,7 +322,7 @@ describe("authFailureCopy", () => {
   });
 
   it("never puts an error code or provider wording on screen", () => {
-    for (const kind of ["not_invited", "failed"] as const) {
+    for (const kind of ["not_invited", "disabled", "failed"] as const) {
       for (const email of ["hello@example.com", null]) {
         const copy = authFailureCopy(kind, email);
         const text = JSON.stringify({ ...copy, contactEmail: null });
