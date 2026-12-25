@@ -206,6 +206,25 @@ describe("aiReplayFetch", () => {
     assert.equal(real.calls.length, 2);
   });
 
+  it("AI_REPLAY_RECORD_MISSING_ONLY submits again when the stored submit has no stored poll", async () => {
+    const env = { AI_REPLAY_MODE: "record", AI_REPLAY_DIR: tempDir(), AI_REPLAY_RECORD_MISSING_ONLY: "true" };
+    const analyzeUrl = "https://di.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30";
+    const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base64Source: PNG_BYTES.toString("base64") }) };
+    const real = fakeFetch((url) =>
+      url === analyzeUrl
+        ? new Response(null, { status: 202, headers: { "Operation-Location": "https://di.cognitiveservices.azure.com/results/1" } })
+        : jsonResponse({ status: "succeeded" })
+    );
+    const call = (url, options) => aiReplayFetch(url, options, { env, fetchImpl: real.impl });
+    await call(analyzeUrl, init); // the poll never answered
+    const submit = await call(analyzeUrl, init);
+    assert.equal(real.calls.length, 2);
+    await call(submit.headers.get("operation-location"), { method: "GET" });
+    assert.equal(real.calls.length, 3);
+    await call(analyzeUrl, init); // complete now: reused
+    assert.equal(real.calls.length, 3);
+  });
+
   it("is forced off on a hosted instance even with replay requested", async (t) => {
     t.mock.method(console, "warn", () => undefined);
     const dir = tempDir();

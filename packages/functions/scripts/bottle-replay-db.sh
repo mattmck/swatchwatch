@@ -4,6 +4,7 @@
 #
 #   scripts/bottle-replay-db.sh snapshot <dir>   # read the catalog + eval labels into <dir>/*.csv
 #   scripts/bottle-replay-db.sh load <dir>       # (re)create the local replay database from them
+#   scripts/bottle-replay-db.sh seed             # (re)create it with only the migrations' dev seed (e2e fixtures)
 #
 # The sticker-read prompt lists the brand's catalog shades, so recorded answers only replay against
 # the catalog they were recorded with. The snapshot is therefore kept next to the recording.
@@ -18,7 +19,7 @@ set -euo pipefail
 FUNCTIONS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMMAND="${1:-}"
 DIR="${2:-}"
-if [ -z "$COMMAND" ] || [ -z "$DIR" ]; then sed -n '2,18p' "$0"; exit 1; fi
+if [ "$COMMAND" != seed ] && { [ -z "$COMMAND" ] || [ -z "$DIR" ]; }; then sed -n '2,19p' "$0"; exit 1; fi
 
 DB="${REPLAY_PGDATABASE:-swatchwatch_replay}"
 case "$DB" in swatchwatch_replay*) ;; *) echo "REPLAY_PGDATABASE must start with swatchwatch_replay" >&2; exit 1 ;; esac
@@ -26,6 +27,13 @@ case "$DB" in swatchwatch_replay*) ;; *) echo "REPLAY_PGDATABASE must start with
 local_env() {
   env -u DATABASE_URL PGHOST=localhost PGPORT="${REPLAY_PGPORT:-55432}" PGUSER=postgres \
     PGPASSWORD=swatchwatch_dev PGDATABASE="$DB" "$@"
+}
+
+recreate() {
+  local_env PGDATABASE=postgres psql -X -q -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
+  # node-pg-migrate directly: `npm run migrate` lets local.settings.json override PG*.
+  (cd "$FUNCTIONS_ROOT" && local_env npx --no-install node-pg-migrate up --migrations-dir migrations --decamelize > /dev/null)
 }
 
 PUBLIC_SHADE="(SELECT shade_id FROM shade WHERE status <> 'user_submitted')"
@@ -76,10 +84,7 @@ case "$COMMAND" in
     ;;
   load)
     for t in "${TABLES[@]}"; do [ -f "$DIR/$t.csv" ] || { echo "missing $DIR/$t.csv: run snapshot first" >&2; exit 1; }; done
-    local_env PGDATABASE=postgres psql -X -q -v ON_ERROR_STOP=1 \
-      -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" -c "CREATE DATABASE $DB"
-    # node-pg-migrate directly: `npm run migrate` lets local.settings.json override PG*.
-    (cd "$FUNCTIONS_ROOT" && local_env npx --no-install node-pg-migrate up --migrations-dir migrations --decamelize > /dev/null)
+    recreate
     {
       echo "SET client_min_messages = warning; BEGIN; SET LOCAL session_replication_role = replica;"
       echo "TRUNCATE $(IFS=,; echo "${TABLES[*]}"), image_asset CASCADE;"
@@ -97,5 +102,6 @@ case "$COMMAND" in
     } | local_env psql -X -q -v ON_ERROR_STOP=1
     echo "$DB: $(local_env psql -X -At -c "SELECT (SELECT count(*) FROM shade) || ' shades, ' || (SELECT count(*) FROM bottle_eval_sample) || ' labelled samples'")"
     ;;
-  *) sed -n '2,18p' "$0"; exit 1 ;;
+  seed) recreate ;;
+  *) sed -n '2,19p' "$0"; exit 1 ;;
 esac

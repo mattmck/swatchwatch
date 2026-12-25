@@ -3,7 +3,7 @@
  * Graceful degradation: returns null when credentials are not configured.
  */
 
-import { aiReplayFetch } from "./ai-replay";
+import { aiReplayFetch, resolveAiReplayMode } from "./ai-replay";
 import type { NormalizedBox } from "./frame-region";
 
 const LOG_PREFIX = "[ocr]";
@@ -207,7 +207,8 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   let result: AnalyzeResultBody | null = null;
 
   while (Date.now() < deadline) {
-    await sleep(POLL_INTERVAL_MS);
+    // A recorded poll is always the final one: nothing to wait for (never in Azure).
+    if (resolveAiReplayMode() !== "replay") await sleep(POLL_INTERVAL_MS);
 
     let pollResponse: Response;
     try {

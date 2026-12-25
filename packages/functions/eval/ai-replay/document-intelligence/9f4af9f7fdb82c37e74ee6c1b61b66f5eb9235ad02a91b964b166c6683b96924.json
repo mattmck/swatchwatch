@@ -2,7 +2,7 @@
   "version": 1,
   "key": "9f4af9f7fdb82c37e74ee6c1b61b66f5eb9235ad02a91b964b166c6683b96924",
   "service": "document-intelligence",
-  "recordedAt": "2026-11-07T05:35:06.739Z",
+  "recordedAt": "2026-12-25T07:07:32.296Z",
   "deployment": null,
   "model": null,
   "request": {
@@ -19,8 +19,8 @@
     },
     "bodyJson": {
       "status": "succeeded",
-      "createdDateTime": "2026-11-07T05:35:05Z",
-      "lastUpdatedDateTime": "2026-11-07T05:35:06Z",
+      "createdDateTime": "2026-12-25T07:07:31Z",
+      "lastUpdatedDateTime": "2026-12-25T07:07:31Z",
       "analyzeResult": {
         "apiVersion": "2024-11-30",
         "modelId": "prebuilt-read",
