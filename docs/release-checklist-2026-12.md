@@ -360,7 +360,7 @@ This costs money for AI color detection. On dev, 64 sources were queued together
 
 - [ ] Check the store list first: `/admin?tab=sources`. Run only sources that are already turned on. Do not turn on a pending one.
 - [ ] Start small. `/admin?tab=admin-jobs`, "Bulk Ingestion Run": pick two or three stores, with
-  - Materialize to inventory: **Yes** (this fills the catalog, not anyone's collection),
+  - Create catalog shades: **Yes** (this fills the catalog, not anyone's collection),
   - Detect hex from image: **Yes**,
   - Overwrite detected hex: **No**.
 - [ ] When those succeed, "Select all" and run. Sources already running are skipped.

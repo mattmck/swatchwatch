@@ -1,6 +1,7 @@
 import { gettingStartedStorageKey } from "swatchwatch-shared";
 import { clearApiCache, clearCache } from "./api-cache";
-import { SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
+import { readDeviceAccount } from "./device-account";
+import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { clearAllShelves } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
@@ -46,6 +47,8 @@ export function clearLocalAccountData(storage: (AccountDataStore & Storage) | nu
   try {
     clearAllShelves(storage);
     clearStickyHints(storage);
+    // Looks another account on this browser has not uploaded yet are not the deleted user's.
+    const ownPending = pendingLooksKey(readDeviceAccount(storage));
     // Forgets the in-memory cache owner and wipes the browser's saved API responses.
     clearApiCache();
     if (!storage) return 0;
@@ -53,7 +56,8 @@ export function clearLocalAccountData(storage: (AccountDataStore & Storage) | nu
     const keys: string[] = [];
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (key && isAccountDataKey(key)) keys.push(key);
+      const someoneElses = key?.startsWith(`${SAVED_LOOKS_PENDING_KEY}:`) && key !== ownPending;
+      if (key && isAccountDataKey(key) && !someoneElses) keys.push(key);
     }
     for (const key of keys) {
       storage.removeItem(key);

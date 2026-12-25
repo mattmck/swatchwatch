@@ -424,7 +424,7 @@ function ReferenceSection<T extends ReferenceRecord>({
                   </TableCell>
                 </TableRow>
               )}
-              {!loading && filteredRows.length === 0 && (
+              {!loading && !error && filteredRows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={showFamily ? 6 : 5} className="text-center text-muted-foreground">
                     No records found.
@@ -772,7 +772,7 @@ function FinishNormalizationsSection({
                   </TableCell>
                 </TableRow>
               )}
-              {!loading && filteredRows.length === 0 && (
+              {!loading && !error && filteredRows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="text-center text-muted-foreground">
                     No records found.

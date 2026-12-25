@@ -22,6 +22,8 @@ import {
   updatePolish,
 } from "@/lib/api";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
+import { readDeviceAccount } from "@/lib/device-account";
+import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { shadeGuardKey, wishlistInsteadUpdate } from "@/lib/add-guard";
@@ -43,7 +45,7 @@ import {
 } from "@/lib/looks";
 import {
   SAVED_LOOKS_CACHE_KEY,
-  SAVED_LOOKS_PENDING_KEY,
+  pendingLooksKey,
   addSavedLook,
   looksToUpload,
   mergeSavedLooks,
@@ -141,7 +143,13 @@ function LooksPageContent() {
   const [catalog, setCatalog] = useState<Record<string, Polish[]>>({});
   const [overrides, setOverrides] = useState<{ key: string; looks: Record<string, Look> }>({ key: "", looks: {} });
   // Read once on the client (empty during SSR); only rendered once `result` exists, so hydration matches.
-  const [saved, setSaved] = useState<SavedLook[]>(readSavedLooksForDisplay);
+  // The account this page was opened for: a save that finishes after sign-out stays with it (#682).
+  const [deviceAccount] = useState(() => readDeviceAccount(safeLocalStorage()));
+  const pendingKey = pendingLooksKey(deviceAccount);
+  // False once this account has signed out, here or in another tab: nothing more is written for it
+  // to the shared list, and nothing is uploaded.
+  const stillSameAccount = useCallback(() => readDeviceAccount(safeLocalStorage()) === deviceAccount, [deviceAccount]);
+  const [saved, setSaved] = useState<SavedLook[]>(() => readSavedLooksForDisplay(pendingKey));
   const [tab, setTab] = useState<"looks" | "saved">("looks");
   // Live share links by saved-look key; null while loading or when SHAREABLE_LOOKS_ENABLED is off
   // (then no Share link control is shown).
@@ -187,16 +195,19 @@ function LooksPageContent() {
       try {
         const server = await listSavedLooks();
         const uploaded: SavedLook[] = [];
-        for (const look of looksToUpload(readLookList(SAVED_LOOKS_PENDING_KEY), server)) {
+        for (const look of looksToUpload(readLookList(pendingKey), server)) {
+          // Signed out or switched meanwhile: the rest must not go up as someone else.
+          if (!stillSameAccount()) return;
           try {
             uploaded.push(await saveLookToServer(look));
           } catch {
             // Leave it pending for the next load.
           }
         }
+        if (!stillSameAccount()) return;
         const merged = mergeSavedLooks([...uploaded, ...server], []);
-        const stillPending = looksToUpload(readLookList(SAVED_LOOKS_PENDING_KEY), merged);
-        writeLookList(SAVED_LOOKS_PENDING_KEY, stillPending);
+        const stillPending = looksToUpload(readLookList(pendingKey), merged);
+        writeLookList(pendingKey, stillPending);
         writeLookList(SAVED_LOOKS_CACHE_KEY, merged);
         if (!cancelled) setSaved(mergeSavedLooks(merged, stillPending));
       } catch {
@@ -206,7 +217,7 @@ function LooksPageContent() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pendingKey, stillSameAccount]);
 
   useEffect(() => {
     if (!shareableLooks) return;
@@ -435,11 +446,13 @@ function LooksPageContent() {
     setSaved((current) => addSavedLook(current, entry));
     try {
       const stored = await saveLookToServer(entry);
-      writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      if (stillSameAccount()) {
+        writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      }
       toast.success(`Saved ${look.name}`);
     } catch {
       // Keep it on this device and upload it on the next visit.
-      const ok = writeLookList(SAVED_LOOKS_PENDING_KEY, addSavedLook(readLookList(SAVED_LOOKS_PENDING_KEY), entry));
+      const ok = writeLookList(pendingKey, addSavedLook(readLookList(pendingKey), entry));
       if (ok) toast.success(`Saved ${look.name} on this device`, { description: "It will sync to your account next time." });
       else toast.error("Couldn't save this look", { description: "Storage may be full or blocked." });
     }
@@ -456,7 +469,7 @@ function LooksPageContent() {
    * upload) or not saved at all is uploaded first, since the link needs the account's copy.
    */
   async function shareSavedLook(entry: SavedLook) {
-    const onServer = saved.some((s) => s.id === entry.id) && readLookList(SAVED_LOOKS_PENDING_KEY).every((p) => p.id !== entry.id);
+    const onServer = saved.some((s) => s.id === entry.id) && readLookList(pendingKey).every((p) => p.id !== entry.id);
     if (onServer) {
       setShareTarget({ lookKey: entry.id, name: entry.name });
       return;
@@ -464,8 +477,10 @@ function LooksPageContent() {
     try {
       const stored = await saveLookToServer(entry);
       setSaved((current) => addSavedLook(current, stored));
-      writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
-      writeLookList(SAVED_LOOKS_PENDING_KEY, removeSavedLook(readLookList(SAVED_LOOKS_PENDING_KEY), stored.id));
+      if (stillSameAccount()) {
+        writeLookList(SAVED_LOOKS_CACHE_KEY, addSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), stored));
+      }
+      writeLookList(pendingKey, removeSavedLook(readLookList(pendingKey), stored.id));
       setShareTarget({ lookKey: stored.id, name: stored.name });
     } catch {
       toast.error("Couldn't save this look to your account", { description: "A look needs to be saved before it can be shared." });
@@ -492,7 +507,7 @@ function LooksPageContent() {
       return;
     }
     writeLookList(SAVED_LOOKS_CACHE_KEY, removeSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), id));
-    writeLookList(SAVED_LOOKS_PENDING_KEY, removeSavedLook(readLookList(SAVED_LOOKS_PENDING_KEY), id));
+    writeLookList(pendingKey, removeSavedLook(readLookList(pendingKey), id));
     // Deleting the saved look deletes its share link on the server.
     if (shares?.has(id)) shareChanged({ lookKey: id, enabled: false, token: null, path: null, displayName: null, createdAt: null, revokedAt: null });
   }

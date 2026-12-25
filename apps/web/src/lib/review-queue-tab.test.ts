@@ -10,6 +10,7 @@ import {
   loadReviewQueueState,
   mergeConfirmationMessage,
   runReviewAction,
+  shownCandidates,
   validateApproveForm,
 } from "../app/(admin)/admin/reference-data/components/review-queue-tab";
 
@@ -213,5 +214,18 @@ describe("ReviewQueueTab helpers", () => {
       false
     );
     assert.deepEqual(errors, [null, "An active shade with the same brand and name already exists; merge instead"]);
+  });
+});
+
+describe("shownCandidates", () => {
+  const listed = [{ shadeId: "1" } as ShadeReviewMergeCandidate];
+  const found = [{ shadeId: "2" } as ShadeReviewMergeCandidate];
+
+  it("offers a search's results only for the submission it searched", () => {
+    const item = buildItem({ shadeId: "500", candidates: listed });
+    assert.deepEqual(shownCandidates(item, { shadeId: "500", candidates: found }), found);
+    assert.deepEqual(shownCandidates(item, { shadeId: "499", candidates: found }), listed);
+    assert.deepEqual(shownCandidates(item, null), listed);
+    assert.deepEqual(shownCandidates(null, { shadeId: "500", candidates: found }), []);
   });
 });
