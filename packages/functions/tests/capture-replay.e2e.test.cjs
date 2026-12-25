@@ -240,12 +240,14 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
 
   // 2. Add: what the app's Add button sends for a matched shade. Another user's session is refused
   // and nothing is saved.
-  const foreign = await api(`/polishes/${shadeId}`, {
-    method: "PUT",
-    headers: OWNER,
-    body: { status: "wishlist", captureId: first.captureId },
-  });
-  assert.equal(foreign.status, 404, foreign.text);
+  for (const body of [{ status: "wishlist" }, { quantity: 1 }]) {
+    const foreign = await api(`/polishes/${shadeId}`, {
+      method: "PUT",
+      headers: OWNER,
+      body: { ...body, captureId: first.captureId },
+    });
+    assert.equal(foreign.status, 404, foreign.text);
+  }
   const added = await api(`/polishes/${shadeId}`, {
     method: "PUT",
     headers: SCANNER,
@@ -275,7 +277,13 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
   assert.equal(again.match.ownership?.relationship, "owned", JSON.stringify(again));
   assert.equal(again.match.ownership.quantity, 1, JSON.stringify(again));
 
-  // 5. Moving on without adding records a dismissal.
+  // 5. An edit of the row ends no scan; moving on without adding records a dismissal.
+  const edited = await api(`/polishes/${shadeId}`, {
+    method: "PUT",
+    headers: SCANNER,
+    body: { notes: SCAN_NOTE, captureId: second.captureId },
+  });
+  assert.equal(edited.status, 200, edited.text);
   const dismissed = await api(`/capture/${second.captureId}/dismiss`, { method: "POST", headers: SCANNER });
   assert.equal(dismissed.status, 200, dismissed.text);
   assert.equal(dismissed.json.outcome, "dismissed", dismissed.text);

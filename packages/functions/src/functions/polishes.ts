@@ -569,7 +569,7 @@ export async function upsertInventoryItem(
   shadeId: number,
   body: PolishUpdateRequest,
   fields: InventoryFieldsUpdate
-): Promise<{ inventoryItemId: string; status: PolishStatus } | undefined> {
+): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   const quantity = body.quantity ?? null;
   const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
@@ -581,7 +581,7 @@ export async function upsertInventoryItem(
     );
     previousStatus = previous.rows[0]?.status ?? null;
   }
-  const result = await client.query<{ inventoryItemId: string; status: PolishStatus }>(
+  const result = await client.query<{ inventoryItemId: string; status: PolishStatus; inserted: boolean }>(
     `INSERT INTO user_inventory_item
        (user_id, shade_id, quantity, notes, purchase_date, expiration_date,
         rating, tags, size_display, status, tried_at, purchase_price, purchase_currency)
@@ -602,7 +602,8 @@ export async function upsertInventoryItem(
        purchase_price    = CASE WHEN 'purchasePrice' = ANY($14::text[]) THEN EXCLUDED.purchase_price ELSE user_inventory_item.purchase_price END,
        purchase_currency = CASE WHEN 'purchaseCurrency' = ANY($14::text[]) THEN EXCLUDED.purchase_currency ELSE user_inventory_item.purchase_currency END,
        updated_at        = now()
-     RETURNING inventory_item_id::text AS "inventoryItemId", status`,
+     -- xmax is 0 only on a row this statement inserted, not on one it updated.
+     RETURNING inventory_item_id::text AS "inventoryItemId", status, (xmax = 0) AS inserted`,
     [
       userId,
       shadeId,
@@ -1499,10 +1500,13 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       // wear_count / last_worn_at are derived from the mani log (#269); tried_at is left as sent.
       await recomputeWearStats(client, userId, [targetShadeId], { fillTriedAt: false });
       if (captureId) {
+        // An edit that neither sets the status nor adds the polish ends no scan; the session must
+        // still be the caller's.
+        const endsScan = inventoryFields.status !== undefined || saved.inserted;
         const recorded = await recordCaptureOutcome(client, {
           userId,
           captureId,
-          outcome: captureOutcomeForStatus(saved.status),
+          outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
         });
         // Not the caller's session: roll the whole update back, as create does.
         if (!recorded) throw new CaptureSessionNotFoundError();

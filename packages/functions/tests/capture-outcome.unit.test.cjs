@@ -43,7 +43,7 @@ async function run(sql, params = []) {
   if (/INSERT INTO user_inventory_item/i.test(text)) {
     db.inventoryWrites += 1;
     // $10: the status sent (NULL keeps the row's), $15: the status of a new row.
-    return { rows: [{ inventoryItemId: "42", id: 42, status: params[9] ?? db.rowStatus ?? params[14] }] };
+    return { rows: [{ inventoryItemId: "42", id: 42, status: params[9] ?? db.rowStatus ?? params[14], inserted: db.rowStatus === null }] };
   }
   if (/SELECT 1\s+FROM shade s/i.test(text)) return { rows: [{ ok: 1 }] };
   if (/FROM user_inventory_item/i.test(text) && !/FROM shade/i.test(text)) return { rows: [] };
@@ -151,23 +151,29 @@ describe("PUT /api/polishes/{id} with a captureId", () => {
     assert.equal(db.inventoryWrites, 0);
   });
 
-  it("without a status, records the one the row ends up with", async () => {
-    for (const [rowStatus, body, outcome] of [
-      [null, { quantity: 1 }, "added"],
-      [null, { quantity: 0 }, "wishlisted"],
-      ["wishlist", { notes: "x" }, "wishlisted"],
-      ["archived", { notes: "x" }, null],
-    ]) {
-      reset({ rowStatus });
+  it("without a status, records the status of a row it inserts", async () => {
+    for (const [body, outcome] of [[{ quantity: 1 }, "added"], [{ quantity: 0 }, "wishlisted"]]) {
+      reset();
       assert.equal((await put({ ...body, captureId: CAPTURE_ID })).status, 200);
-      assert.equal(db.session.outcome, outcome, JSON.stringify([rowStatus, body]));
+      assert.equal(db.session.outcome, outcome, JSON.stringify(body));
+    }
+  });
+
+  it("without a status, leaves the outcome alone when it edits an existing row", async () => {
+    for (const outcome of [null, "dismissed"]) {
+      reset({ rowStatus: "owned", outcome });
+      assert.equal((await put({ notes: "x", captureId: CAPTURE_ID })).status, 200);
+      assert.equal(db.session.outcome, outcome);
     }
   });
 
   it("refuses another user's session also when the save would record nothing", async () => {
-    reset({ owner: OTHER });
-    assert.equal((await put({ status: "destash", captureId: CAPTURE_ID })).status, 404);
-    assert.equal(db.committed, 0);
+    for (const body of [{ notes: "x" }, { quantity: 1 }, { status: "destash" }, { status: "archived" }]) {
+      reset({ owner: OTHER, rowStatus: "owned" });
+      assert.equal((await put({ ...body, captureId: CAPTURE_ID })).status, 404, JSON.stringify(body));
+      assert.equal(db.committed, 0, "the transaction must not commit");
+      assert.equal(db.session.outcome, null);
+    }
   });
 
   it("touches no session without a captureId", async () => {
