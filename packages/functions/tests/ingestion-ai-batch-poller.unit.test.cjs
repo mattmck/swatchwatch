@@ -393,6 +393,7 @@ describe("ingestion-ai-batch-poller completed batch", () => {
       promptTokens: 300,
       completionTokens: 30,
       totalTokens: 330,
+      failedRequests: 0,
     });
   });
 });
@@ -888,5 +889,106 @@ describe("ingestion-ai-batch-poller detected-hex snapping (HEX_DETECTION_SNAP_EN
     await runPoller();
     assert.deepEqual(downloadedFileIds, ["file-out-1"]);
     assert.equal(appliedDetections[0][0].provenance.method, "vision-direct");
+  });
+});
+
+describe("ingestion-ai-batch-poller passing errors (#677)", () => {
+  const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const boom = () => {
+    throw new Error("blob download failed");
+  };
+
+  it("keeps the job running after one failed apply, and remembers when it started failing", async () => {
+    seedJob(makeAwaitingMetrics({}));
+    onApply = boom;
+
+    await runPoller();
+
+    assert.equal(dbJob.status, "running");
+    assert.equal(dbJob.metrics.pipeline.stage, "awaiting_ai");
+    assert.ok(dbJob.metrics.aiBatchPollFailingSince);
+    assert.equal(dbJob.metrics.logs.filter((entry) => /blob download failed/.test(entry.msg)).length, 1);
+
+    const since = dbJob.metrics.aiBatchPollFailingSince;
+    await runPoller();
+    assert.equal(dbJob.metrics.aiBatchPollFailingSince, since);
+    assert.equal(
+      dbJob.metrics.logs.filter((entry) => /blob download failed/.test(entry.msg)).length,
+      1,
+      "a repeated error is logged once"
+    );
+  });
+
+  it("fails the job once it has been failing for an hour", async () => {
+    seedJob(makeAwaitingMetrics({ extra: { aiBatchPollFailingSince: minutesAgo(61) } }));
+    onApply = boom;
+
+    await runPoller();
+
+    assert.equal(dbJob.status, "failed");
+    assert.equal(calls.at(-1).error, "blob download failed");
+  });
+
+  it("forgets the failure once a poll succeeds", async () => {
+    seedJob(
+      makeAwaitingMetrics({
+        resumeMessage: makeResumeMessage(),
+        extra: { aiBatchPollFailingSince: minutesAgo(30) },
+      })
+    );
+
+    await runPoller();
+
+    assert.equal(dbJob.metrics.aiBatchPollFailingSince, undefined);
+  });
+
+  it("warns when a completed batch has failed requests", async () => {
+    seedJob(makeAwaitingMetrics({}));
+    batchStatus.requestCounts = { total: 500, completed: 460, failed: 40 };
+
+    await runPoller();
+
+    const warning = dbJob.metrics.logs.find((entry) => entry.level === "warn" && /40 of 500/.test(entry.msg));
+    assert.ok(warning, "a warning names the failed requests");
+    assert.equal(dbJob.metrics.aiBatchApplyTotals.failedRequests, 40);
+  });
+
+  it("gives up on a batch whose status has not been readable for six hours", async () => {
+    seedJob(
+      makeAwaitingMetrics({
+        extra: {
+          aiBatch: {
+            batchId: "batch-1",
+            overwriteDetectedHex: false,
+            status: "in_progress",
+            lookupFailingSince: minutesAgo(361),
+          },
+        },
+      })
+    );
+    batchStatus = new Error("404 batch not found");
+
+    await runPoller();
+
+    assert.equal(dbJob.status, "failed");
+    assert.match(calls.at(-1).error, /batch-1.*could not be read/);
+  });
+
+  it("logs a failing status lookup once and clears it when the lookup works again", async () => {
+    seedJob(makeAwaitingMetrics({}));
+    const completed = batchStatus;
+    batchStatus = new Error("timed out");
+
+    await runPoller();
+    await runPoller();
+
+    assert.equal(dbJob.status, "running");
+    assert.equal(dbJob.metrics.logs.filter((entry) => /status lookup failed/.test(entry.msg)).length, 1);
+    assert.ok(dbJob.metrics.aiBatch.lookupFailingSince);
+
+    batchStatus = { ...completed, status: "in_progress", outputFileId: null };
+    await runPoller();
+
+    assert.equal(dbJob.metrics.aiBatch.lookupFailingSince, undefined);
   });
 });
