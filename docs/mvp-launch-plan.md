@@ -439,3 +439,92 @@ Still asking: four Picture Polish bottles, two each of ILNP Liberty and Bee's Kn
 - GitHub variables set for `dev`: `INGESTION_STRANDED_SWEEP_ENABLED`, `INGESTION_STRANDED_SWEEP_SCHEDULE`,
   `INGESTION_STRANDED_AFTER_MINUTES`.
 - The D5 backfill closed 616 old capture sessions, the eval sessions among them.
+
+### 8.5 Readiness passes (2026-12-25)
+
+The owner asked for repeated audit-and-fix passes over the whole beta before the release. Each
+pass is four sessions, each with its own files, fixing through small PRs into `dev`; a
+coordinating session checks the reports against `dev` and writes this section. Pass 2 repeats the
+areas with fresh reviewers; a third pass runs only if pass 2 finds launch blockers.
+
+#### Pass 1 (four sessions, 22 PRs, #676 to #709)
+
+| Area | PRs | What changed | Not verified |
+|---|---|---|---|
+| Rapid Add, web | #690, #706, #708 | With no connection the camera stops after one failed photo and offers "Try again" instead of sending photos until "That's enough photos". "Start over" drops a scan gone wrong. A camera the browser stopped says so. The result is a sheet over the bottom of the screen and Capture sits under the picture, both on screen at 375 px. Saving moves on by itself, so found-and-add, add-as-new and near-duplicate each take 1 tap after the photos (was 2) and "which one is it" takes 2 (was 3). Add and Wishlist cannot both be saving; shelf buttons check the polish first; the bottle still in view is not scanned again for 4 seconds; "More options" no longer adds a bottle without asking | A real phone, iOS Safari, the installed app, real sign-in, the deployed site by hand. The "before" tap counts come from reading the code |
+| Rapid Add, API | #678, #687, #699 | All reads for one photo share a 25 s budget that starts when the capture handler starts (`functions/capture.ts:1868`); before, reads and their retries had no shared limit. The client's 45 s limit also covers sending the photo, so reads can still outlast it, and a retry then pays twice, when the upload takes more than 20 s. A photo sent a second time is read and paid for again (left open below). The sticker read runs beside OCR and text parsing, and every stored photo logs its stage times as `capture.frame_timing`. A photo that cannot be decoded gets 400 instead of being stored with its metadata; 50-megapixel and request-size caps | The "after" time per label photo (about 4 s, from 5 to 6 s) is calculated, not measured. **The bottle evaluation was not re-run**: the replay recording was not on that computer, and a read cut off at 25 s can change a result |
+| Sign-in, first run, account | #680, #686, #703, #704, #707, #709 | A failed lookup of Entra's sign-in metadata is no longer cached (one hiccup could refuse everybody until a restart); server faults answer 503, not 401. Sign-in screens show progress, explain a refusal, and offer Reload when the sign-in page cannot open. On a shared phone the next person no longer sees, or uploads, the last person's saved looks. A display name is stored: from Entra, else asked for before the app opens, editable on `/account` (migration `20261225222100000_app-user-display-name`). Merging a duplicate account keeps its looks, nail photos, private barcodes and shades, imports and notes; the merge names both people; an admin cannot be suspended by a merge or by a second admin acting at the same moment. Google and Facebook wording removed from the privacy page, invite, admin help and auth docs | Any real Entra account or phone. Most sign-in outcomes were checked by unit tests only |
+| Admin and jobs | #676, #679, #684, #688, #691, #693, #695, #697, #700, #702 | Cancelled ingestion jobs stay cancelled and a purged job is not left queued. One failed AI batch check no longer fails a job. The Jobs tab shows failures, polls less and asks before an overwrite. Ingestion settings are validated and admin reference changes are logged. Job Runs pages and filters. A failed queue message waits 30 s before redelivery instead of using all five tries at once. A category change no longer brings back a retired shade. The review queue can no longer approve or merge the wrong shade. Approving "opi" no longer creates a second OPI brand | No screen was clicked through in a signed-in browser. Timer overlap and missed-run behaviour come from Microsoft's documentation |
+
+Checked by the coordinating session: every PR's checks passed before it merged, and CI and Deploy
+Dev passed on the last merge commits; three earlier Deploy Dev runs failed at the Static Web App
+upload while merges followed each other within minutes (`dc184fdc`, `d40f2ece`, `83439cd4`; cause
+not looked into, and each later deploy ships the whole site); the read budget, the photo size cap
+and the queue delay are in the code as reported; a local test config that
+#706 merged by mistake was removed by #708; the merge handler's diff in #709 was read before it
+merged. The four reports are otherwise taken as written until pass 2 tests them.
+
+Stated by the sessions, not re-checked: all 61 admin routes are wrapped in `withAdmin` with
+`OPTIONS` and `withCors`; no ordinary signed-in route edits shared shades, reads another user's data
+or starts ingestion; the capture code gives one user no way to another's data.
+
+Measurements from pass 1 (dev):
+
+- **Cold start is the tester's longest wait.** Over 30 days the browser's wait on a new server
+  instance was 0.68 s at the median and 12.0 s at the 95th percentile (78 of 197 over 3 s), against
+  0.13 s and 0.71 s on a warm one. The first request after one deploy took 10.3 s.
+- **Time per photo before pass 1**, from 126 dev photos: bottom label 6.0 s median (6.7 s p95),
+  front label 5.0 s (6.3 s), glass colour 1.7 s (4.0 s). The sticker read was the largest stage
+  (2.9 s and 2.1 s).
+- **Model capacity is shared with ingestion.** Label parsing, sticker reads and glass colour all use
+  the `hex-detector` deployment (1,000 requests and 100K tokens a minute). It refused 272 calls in
+  one minute at 02:28 UTC on 2026-12-25 during bulk ingestion; a tester scanning then would have
+  been throttled.
+
+Left open by pass 1, given to pass 2:
+
+- Rapid Add: a 400 or 413 should offer a retake, not Retry; a warm-up call when the page opens;
+  Capture needs a scroll with the phone sideways; "Add manually" does not return to Rapid Add; the
+  answer route does not check that the chosen shade was one of those offered
+  (`functions/capture.ts`, near line 2865); an identical photo is read and paid for twice.
+- API: `functions/images.ts:266-276` answers 401 to server faults; `lib/db.ts` sets no statement
+  timeout; `lib/auth.ts` writes to the database on every call; `GET /api/auth/config` returns old
+  b2clogin values that nothing uses; HTTPS-only is not set on the Function App
+  (`infrastructure/main.tf`, near line 980).
+- Account merge: a merged mani photo does not show in the mani log and a merged nail photo cannot be
+  attached to a mani (`functions/manicures.ts:76`, `:179`); a merge past 30 saved looks loses the
+  oldest on the next save.
+- Admin, minor: leaving the Backfills tab stops a run without saying so; the Sources tab hides
+  polling errors; "Accessory" during a dry run does nothing for a held accessory; a poison-queue
+  handler that fails five times leaves its message unread.
+- `docs/release-checklist-2026-12.md` still says people can sign up with Google or Facebook.
+- GitHub reports 63 dependency alerts on `main`, one critical; dependency PRs #565 and #514 are open.
+
+For the owner, added by pass 1 (also see section 6):
+
+- **Run the bottle evaluation replay on the laptop that holds the recording** before the release;
+  expected 70 matched, 0 wrong, 78 of 78 refused.
+- Decide: a second model deployment for Rapid Add (`AZURE_OPENAI_DEPLOYMENT_LABEL`), billed per
+  token with no standing charge, so ingestion cannot throttle a scan. Until then, no bulk ingestion
+  while testers are active.
+- Decide, if first scans still feel slow after the warm-up call: Flex Consumption with one
+  always-ready instance, about $21 a month by the earlier estimate. Azure ends support for the
+  current plan on 2028-09-30.
+- Decide: an alert when a nightly timer fails (it is logged, but only failed ingestion jobs and
+  exception spikes alert today); it adds an alert rule's cost.
+- Decide: "Images allowed too" is on by default when recording a brand store's permission
+  (`sources/site-panel.tsx:77`) and can record an OK the store never gave; the session would turn
+  it off.
+- In the production Entra tenant before inviting: turn sign-up off on every user flow, the leftover
+  "QuickStart" ones included; create each tester with the invited email **and a Display name**;
+  check that "Forgot password?" sends a code (never confirmed in either tenant).
+- In the release: Deploy Infra must run for production so tokens carry the email; approve the
+  privacy wording, which now says the name is stored.
+- With a real account and phone: first sign-in with a created account; an uninvited address; add to
+  the home screen and sign in from the icon; sign out and in as a second person; leave Rapid Add
+  open for over an hour and scan; delete a test account and sign in again.
+- Before the production repair jobs: deploy code and infrastructure settings first; never run the
+  category job on code older than #634; the wishlist cleanup, same-name merges, MakeupAPI duplicates
+  and "Remove a source's images" can only be undone from a database backup; keep the Backfills tab
+  open during a run; do not deploy or purge the queue during ingestion, because a purge now cancels
+  the queued jobs.
