@@ -173,7 +173,7 @@ function inventoryQuery(text, params) {
         row.skuId = params[Number(skuFill[1].slice(1)) - 1];
       }
     }
-    return { rows: [], rowCount: rows.length };
+    return { rows: rows.map((row) => ({ status: row.status })), rowCount: rows.length };
   }
 
   if (/^\s*INSERT/i.test(text)) {
@@ -205,10 +205,10 @@ function inventoryQuery(text, params) {
       conflict.uncommitted = false;
       const skuFill = bumpRow(conflict, onConflict[2]);
       if (skuFill && (conflict.skuId === null || conflict.skuId === undefined)) conflict.skuId = candidate.skuId;
-      return { rows: [{ id: conflict.id }], rowCount: 1 };
+      return { rows: [{ id: conflict.id, status: conflict.status }], rowCount: 1 };
     }
     state.inventory.push(candidate);
-    return { rows: [{ id: candidate.id }], rowCount: 1 };
+    return { rows: [{ id: candidate.id, status: candidate.status }], rowCount: 1 };
   }
 
   throw new Error(`unexpected user_inventory_item statement: ${text}`);
@@ -346,6 +346,11 @@ function rowsOf(userId) {
       shadeId: shadeId === null ? null : Number(shadeId),
       quantity,
     }));
+}
+
+/** The outcomes finalize recorded on the session (#606). */
+function recordedOutcomes() {
+  return sqlCalls.filter((c) => /^UPDATE capture_session\nSET outcome/.test(c.sql)).map((c) => c.params[2]);
 }
 
 function statusesOf(userId) {
@@ -508,6 +513,7 @@ describe("capture finalize — inventory status (#291)", () => {
       resetState(metadata ? { metadata } : {});
       assertMatched(await finalize());
       assert.deepEqual(statusesOf(CALLER), ["owned"]);
+      assert.deepEqual(recordedOutcomes(), ["added"]);
       const insert = sqlCalls.find((c) => /^\s*INSERT\s+INTO\s+user_inventory_item/i.test(c.sql));
       assert.equal(insertedRow(insert.sql, insert.params).status, "owned");
     });
@@ -520,6 +526,7 @@ describe("capture finalize — inventory status (#291)", () => {
         });
         assertMatched(await finalize());
         assert.deepEqual(statusesOf(CALLER), ["owned"]);
+        assert.deepEqual(recordedOutcomes(), ["added"]);
         assert.equal(rowsOf(CALLER)[0].quantity, 1);
       });
 
@@ -542,6 +549,7 @@ describe("capture finalize — inventory status (#291)", () => {
       assertMatched(await finalize());
       assert.deepEqual(statusesOf(CALLER), ["destash"]);
       assert.equal(rowsOf(CALLER)[0].quantity, 2);
+      assert.deepEqual(recordedOutcomes(), ["dismissed"], "not an add: the row is not owned");
     });
   }
 

@@ -93,7 +93,8 @@ in `local.settings.json`. Native builds are not subject to CORS.
   dev:<id>` to `POST /api/auth/validate`; the session is stored and re-validated on launch.
   Needs the local Functions host with `AUTH_DEV_BYPASS=true` (never works against Azure).
 - **Entra External ID** — authorization code + PKCE with `expo-auth-session` against the same
-  tenant and app registration as the web (`https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0`,
+  tenant and app registration as the web (`https://<tenant>.ciamlogin.com/<tenant-id>/v2.0`: the
+  tenant name as the host, so the sign-in page and saved passwords match the web, never the GUID host;
   scopes `openid profile offline_access api://<client-id>/access_as_user`), so the access token
   has the web's shape. Tokens live in the Keychain / Keystore (`expo-secure-store`), the access
   token is refreshed a minute before it expires, and every new session is checked with
@@ -193,7 +194,9 @@ src/
     `/polishes/new` with the GTIN, its format and any typed brand/shade hints; the barcode is
     sent with `POST /api/polishes` so the next scan of the bottle matches, for this user only).
   Adding uses `PUT /api/polishes/{shadeId}`; a barcode (SKU) match with no catalog shade is
-  added through `POST /api/capture/{id}/finalize`.
+  added through `POST /api/capture/{id}/finalize`. The verdict card's saves and **Add manually**
+  send the scan's `captureId`, and "Scan next" calls `POST /api/capture/{id}/dismiss`, so the
+  session records how it ended (#606; an add already recorded is kept).
 - **Shelf mode** (`src/lib/shelf.ts`, `components/shelf-list.tsx`; web #426): every final verdict
   (own it / wishlist / near-dupe / new / not found; a pick waits for the choice) is appended to a
   shelf under the camera, newest first, with swatch, brand + shade, verdict chip and age. Entries

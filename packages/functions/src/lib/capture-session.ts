@@ -1,10 +1,12 @@
-import type { PoolClient } from "pg";
+import type { PoolClient, QueryResultRow } from "pg";
+import { CAPTURE_SESSION_OUTCOMES, type CaptureSessionOutcome, type PolishStatus } from "swatchwatch-shared";
 import { normalizeGtin, type NormalizedGtin } from "./barcodes";
 
 /**
- * Capture-session state changes made outside the capture endpoints. Today: one-tap create from the
- * bottle flow, where `POST /api/polishes` carries the session's `captureId` so the server marks the
- * session matched with the new shade (and the caller's scanned GTIN is learned for next time).
+ * Capture-session state shared by the capture endpoints and the polish endpoints: how a session
+ * ended (`recordCaptureOutcome`), and one-tap create from the bottle flow, where
+ * `POST /api/polishes` carries the session's `captureId` so the server marks the session matched
+ * with the new shade (and the caller's scanned GTIN is learned for next time).
  */
 
 const UUID_PATTERN =
@@ -63,6 +65,55 @@ export const EXPIRE_OPEN_QUESTIONS_SQL = `UPDATE capture_question
 SET status = 'expired'
 WHERE capture_session_id = $1
   AND status = 'open'`;
+
+/**
+ * The outcome a save gives its session, from the status the inventory row has after it. A row left
+ * as `destash` or `archived` is neither an add nor a wishlist, but the user did finish the scan, so
+ * it is `dismissed`: recorded with the save, never left for the timer to guess.
+ */
+export function captureOutcomeForStatus(status: PolishStatus | null | undefined): CaptureSessionOutcome | null {
+  if (status === "owned") return "added";
+  if (status === "wishlist") return "wishlisted";
+  if (status === "destash" || status === "archived") return "dismissed";
+  return null;
+}
+
+const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], outcome), 0) < array_position($4::text[], $3::text)`;
+
+/**
+ * $1 capture_uuid, $2 user_id, $3 outcome (NULL changes nothing), $4 outcomes weakest first. One
+ * statement, so an add and a "scan next" that arrive together end `added` in either order.
+ */
+export const RECORD_CAPTURE_OUTCOME_SQL = `UPDATE capture_session
+SET outcome = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN $3::text ELSE outcome END,
+    ended_at = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN now() ELSE ended_at END,
+    updated_at = now()
+WHERE capture_uuid = $1::uuid
+  AND user_id = $2
+RETURNING outcome`;
+
+interface OutcomeClient {
+  query<R extends QueryResultRow>(sql: string, params: unknown[]): Promise<{ rows: R[] }>;
+}
+
+/**
+ * Record how the caller's session ended. A stronger outcome already stored is kept
+ * (`CAPTURE_SESSION_OUTCOMES`), and a null `outcome` only checks the session is the caller's.
+ * Returns the stored outcome, or null when the caller has no such session (unknown, or another
+ * user's).
+ */
+export async function recordCaptureOutcome(
+  client: OutcomeClient,
+  input: { userId: number; captureId: string; outcome: CaptureSessionOutcome | null }
+): Promise<{ outcome: CaptureSessionOutcome | null } | null> {
+  const result = await client.query<{ outcome: CaptureSessionOutcome | null }>(RECORD_CAPTURE_OUTCOME_SQL, [
+    input.captureId,
+    input.userId,
+    input.outcome,
+    [...CAPTURE_SESSION_OUTCOMES],
+  ]);
+  return result.rows[0] ?? null;
+}
 
 interface LockedSessionRow {
   id: number | string;

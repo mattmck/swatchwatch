@@ -22,3 +22,14 @@ export function claimString(claims: Record<string, unknown> | null, ...keys: str
   }
   return undefined;
 }
+
+/**
+ * The person's name from ID token claims. Entra External ID stores the literal display name
+ * "unknown" for anyone who signed up through a user flow that does not ask for a name, and puts
+ * it in the `name` claim, so "unknown" counts as no name.
+ */
+export function nameClaim(claims: Record<string, unknown> | null): string | undefined {
+  const name = claimString(claims, "name");
+  if (name && name.toLowerCase() !== "unknown") return name;
+  return claimString(claims, "given_name");
+}

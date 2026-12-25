@@ -4,6 +4,7 @@ import {
   DELETE_ACCOUNT_ROUTE,
   PRIVACY_ROUTE,
   TERMS_ROUTE,
+  accountDisplayName,
   accountInitials,
   allAccountMenuItems,
   availableItems,
@@ -79,5 +80,24 @@ describe("accountInitials", () => {
   it("keeps characters outside the basic plane whole", () => {
     assert.equal(accountInitials("𠮷田 太郎"), "𠮷太");
     assert.equal(accountInitials("𠮷 𠮷 𠮷"), "𠮷𠮷");
+  });
+});
+
+describe("accountDisplayName", () => {
+  it("uses the name claim when it is a real name", () => {
+    assert.equal(accountDisplayName("Ada Lovelace", "ada@example.com"), "Ada Lovelace");
+    assert.equal(accountDisplayName("  Ada  ", undefined), "Ada");
+  });
+
+  it("treats Entra's placeholder name as no name and falls back to the sign-in address", () => {
+    assert.equal(accountDisplayName("unknown", "ada@example.com"), "ada@example.com");
+    assert.equal(accountDisplayName("Unknown", "ada@example.com"), "ada@example.com");
+    assert.equal(accountDisplayName(undefined, "ada@example.com"), "ada@example.com");
+    assert.equal(accountDisplayName("   ", "ada@example.com"), "ada@example.com");
+  });
+
+  it("falls back to User when there is neither", () => {
+    assert.equal(accountDisplayName("unknown", undefined), "User");
+    assert.equal(accountDisplayName(undefined, ""), "User");
   });
 });

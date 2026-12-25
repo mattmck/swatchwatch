@@ -26,6 +26,9 @@
  *   for ("Can't see it"), the check is `unmatched` with a create card, `POST /api/polishes` with
  *   `captureId` creates the shade, the session is `matched` with it, and the learned GTIN finds
  *   it (owned) on the next scan. Needs `BOTTLE_CAPTURE_ENABLED=true`.
+ * - Stale sessions: sessions aged on a direct Postgres connection are closed by
+ *   `POST /api/capture-admin/sessions/backfill`, called as the seed admin (`dev:2`). It closes any
+ *   other stale session in that database too, as the hourly timer does.
  * - Bottle read on recorded AI responses (needs `AI_REPLAY_MODE=replay` or `record`).
  *
  * Every case skips (not fails) when its host requirements are missing, unless
@@ -49,6 +52,8 @@ const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/
 const OWNER = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}` };
 // Rapid Add's "first scan" user: holds no seed inventory, so a seed shade starts as not owned.
 const SCANNER = { Authorization: `Bearer ${process.env.E2E_SCANNER_TOKEN || "dev:2"}` };
+// Migration 003 seeds user 2 as the admin.
+const ADMIN = { Authorization: `Bearer ${process.env.E2E_ADMIN_TOKEN || "dev:2"}` };
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 const FIXTURES = path.join(__dirname, "fixtures", "capture-replay");
 const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -199,14 +204,28 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
   assert.equal(check.match.display, `${SCAN_BRAND} — ${SCAN_SHADE}`, JSON.stringify(check));
   assert.equal(check.match.ownership?.relationship, "notOwned", JSON.stringify(check));
 
-  // 2. Add: what the app's Add button sends for a matched shade.
+  // 2. Add: what the app's Add button sends for a matched shade. Another user's session is refused
+  // and nothing is saved.
+  for (const body of [{ status: "wishlist" }, { quantity: 1 }]) {
+    const foreign = await api(`/polishes/${shadeId}`, {
+      method: "PUT",
+      headers: OWNER,
+      body: { ...body, captureId: first.captureId },
+    });
+    assert.equal(foreign.status, 404, foreign.text);
+  }
   const added = await api(`/polishes/${shadeId}`, {
     method: "PUT",
     headers: SCANNER,
-    body: { status: "owned", quantity: 1, notes: SCAN_NOTE },
+    body: { status: "owned", quantity: 1, notes: SCAN_NOTE, captureId: first.captureId },
   });
   assert.equal(added.status, 200, added.text);
   assert.equal(added.json.status, "owned", added.text);
+
+  // "Scan next" afterwards does not turn the add into a dismissal.
+  const afterAdd = await api(`/capture/${first.captureId}/dismiss`, { method: "POST", headers: SCANNER });
+  assert.equal(afterAdd.status, 200, afterAdd.text);
+  assert.equal(afterAdd.json.outcome, "added", afterAdd.text);
 
   // 3. The collection has it.
   const owned = await api(`/polishes?status=owned&search=${encodeURIComponent(SCAN_SHADE)}&pageSize=100`, {
@@ -223,6 +242,17 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
   assert.equal(String(again.match?.shadeId), shadeId, JSON.stringify(again));
   assert.equal(again.match.ownership?.relationship, "owned", JSON.stringify(again));
   assert.equal(again.match.ownership.quantity, 1, JSON.stringify(again));
+
+  // 5. An edit of the row ends no scan; moving on without adding records a dismissal.
+  const edited = await api(`/polishes/${shadeId}`, {
+    method: "PUT",
+    headers: SCANNER,
+    body: { notes: SCAN_NOTE, captureId: second.captureId },
+  });
+  assert.equal(edited.status, 200, edited.text);
+  const dismissed = await api(`/capture/${second.captureId}/dismiss`, { method: "POST", headers: SCANNER });
+  assert.equal(dismissed.status, 200, dismissed.text);
+  assert.equal(dismissed.json.outcome, "dismissed", dismissed.text);
 });
 
 test("Rapid Add: an unmatched bottle is created from the create card and the session is matched", async (t) => {
@@ -282,12 +312,128 @@ test("Rapid Add: an unmatched bottle is created from the create card and the ses
   assert.equal(status.json.acceptedEntityType, "shade", status.text);
   assert.equal(String(status.json.acceptedEntityId), createdShadeId, status.text);
 
+  // The create recorded the ending: a later dismissal keeps it.
+  const ended = await api(`/capture/${captureId}/dismiss`, { method: "POST" });
+  assert.equal(ended.json?.outcome, "added", ended.text);
+
   // 6. The scanned code was learned for this user: the next scan finds the new shade, owned.
   const rescan = await startCapture(OWNER);
   const again = await scanBarcode(rescan.captureId, gtin, OWNER);
   assert.equal(again.outcome, "matched", JSON.stringify(again));
   assert.equal(String(again.match?.shadeId), createdShadeId, JSON.stringify(again));
   assert.equal(again.match.ownership?.relationship, "owned", JSON.stringify(again));
+});
+
+test("stale capture sessions are closed by the admin backfill, recent and ended ones are left alone", async (t) => {
+  const flags = await readFlags();
+  if (typeof flags === "string") {
+    skipOrFail(t, flags);
+    return;
+  }
+  const { Client } = require("pg");
+  const db = new Client(pgConfig());
+  try {
+    await db.connect();
+  } catch (error) {
+    skipOrFail(t, `cannot reach the host's Postgres to age the sessions (${error.message}); set PG* or DATABASE_URL`);
+    return;
+  }
+
+  // One session per case, started through the API and then given the state the case needs.
+  const sessions = {};
+  const heldRows = [];
+  t.after(async () => {
+    await db.query(`DELETE FROM user_inventory_item WHERE inventory_item_id = ANY($1::bigint[])`, [heldRows]).catch(() => {});
+    await db
+      .query(`DELETE FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`, [Object.values(sessions)])
+      .catch(() => {});
+    await db.end().catch(() => {});
+  });
+  const age = async (name, hours, set = "status = status") => {
+    sessions[name] = (await startCapture(SCANNER)).captureId;
+    await db.query(
+      `UPDATE capture_session SET ${set}, updated_at = now() - make_interval(hours => $2) WHERE capture_uuid = $1::uuid`,
+      [sessions[name], hours]
+    );
+  };
+  await age("processing", 25);
+  await age("recent", 23);
+  await age("dismissed", 25, "outcome = 'dismissed', ended_at = now()");
+  await age("finalized", 25, `status = 'matched', metadata = '{"inventoryItemId": 1}'`);
+  // Gives the caller an inventory row with this status, on a shade they do not hold yet.
+  const holdShade = async (status) => {
+    const { rows } = await db.query(
+      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
+       SELECT cs.user_id, s.shade_id, 0, $2
+       FROM capture_session cs, shade s
+       WHERE cs.capture_uuid = $1::uuid
+         AND NOT EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.user_id = cs.user_id AND ui.shade_id = s.shade_id)
+       ORDER BY s.shade_id DESC
+       LIMIT 1
+       RETURNING inventory_item_id AS id, shade_id AS "shadeId"`,
+      [sessions.processing, status]
+    );
+    assert.ok(rows[0], "no shade left to hold");
+    heldRows.push(rows[0].id);
+    return { id: Number(rows[0].id), shadeId: Number(rows[0].shadeId) };
+  };
+  // The create card: the shade is on the wishlist, put away, or no longer held.
+  const created = (shadeId, metadata = {}) =>
+    `status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = ${shadeId},
+     metadata = '${JSON.stringify({ ...metadata, resolver: { step: "created_from_capture" } })}'`;
+  await age("created", 25, created(0));
+  await age("createdWishlist", 25, created((await holdShade("wishlist")).shadeId));
+  await age("createdArchived", 25, created((await holdShade("archived")).shadeId));
+  const destash = await holdShade("destash");
+  await age("finalizedDestash", 25, `status = 'matched', accepted_entity_type = 'sku', metadata = '{"inventoryItemId": ${destash.id}}'`);
+  // A client-sent key naming another row of the caller's never decides a create card's ending.
+  await age("createdSpoofed", 25, created((await holdShade("wishlist")).shadeId, { inventoryItemId: destash.id }));
+  // A client can put anything in the metadata it starts a session with.
+  await age("junkMetadata", 25, `status = 'matched', accepted_entity_type = 'sku', metadata = '{"inventoryItemId": "x y"}'`);
+  const outcomes = async () => {
+    const { rows } = await db.query(
+      `SELECT capture_uuid::text AS id, outcome, ended_at = updated_at AS "endedAtLastActivity"
+       FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`,
+      [Object.values(sessions)]
+    );
+    return Object.fromEntries(Object.entries(sessions).map(([name, id]) => [name, rows.find((r) => r.id === id)]));
+  };
+  const run = async (dryRun) => {
+    let after = 0;
+    let scanned = 0;
+    do {
+      const batch = await api("/capture-admin/sessions/backfill", {
+        method: "POST",
+        headers: ADMIN,
+        body: { afterCaptureSessionId: after, limit: 2, dryRun },
+      });
+      assert.equal(batch.status, 200, batch.text);
+      scanned += batch.json.scanned;
+      after = batch.json.nextAfterCaptureSessionId;
+    } while (after !== null);
+    return scanned;
+  };
+
+  assert.ok((await run(true)) >= 3);
+  assert.equal((await outcomes()).processing.outcome, null, "a dry run writes nothing");
+
+  await run(false);
+  const closed = await outcomes();
+  assert.equal(closed.processing.outcome, "abandoned");
+  assert.equal(closed.processing.endedAtLastActivity, true);
+  assert.equal(closed.recent.outcome, null);
+  assert.equal(closed.dismissed.outcome, "dismissed");
+  assert.equal(closed.finalized.outcome, "added");
+  assert.equal(closed.created.outcome, "added");
+  assert.equal(closed.createdWishlist.outcome, "wishlisted");
+  assert.equal(closed.createdArchived.outcome, "dismissed");
+  assert.equal(closed.finalizedDestash.outcome, "dismissed");
+  assert.equal(closed.createdSpoofed.outcome, "wishlisted");
+  assert.equal(closed.junkMetadata.outcome, "added");
+  assert.equal(await run(false), 0, "a second run finds nothing");
+
+  const refused = await api("/capture-admin/sessions/backfill", { method: "POST", headers: OWNER, body: {} });
+  assert.equal(refused.status, 403, refused.text);
 });
 
 // TODO(#526): the committed eval/ai-replay fixtures no longer match the requests the host sends

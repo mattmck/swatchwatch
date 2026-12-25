@@ -2,6 +2,7 @@ import { app, InvocationContext, Timer } from "@azure/functions";
 import { deleteBlobFromStorageUrl, userMediaContainer } from "../lib/blob-storage";
 import { getCaptureFrameSweepConfig, captureFrameSweepSchedule, sweepExpiredCaptureFrames } from "../lib/capture-frame-sweep";
 import { pruneCaptureFrameAttempts } from "../lib/capture-rate-limit";
+import { closeStaleCaptureSessions } from "../lib/capture-session-close";
 import { query } from "../lib/db";
 import { trackEvent, trackException, trackMetric } from "../lib/telemetry";
 
@@ -14,7 +15,9 @@ import { trackEvent, trackException, trackMetric } from "../lib/telemetry";
  *
  * It also clears the frame cap's ledger (#568): `capture_frame_attempt` rows older than a day,
  * left by users who have not scanned since (`capture_frame_sweep.attemptsPruned` metric). That
- * step needs no storage account and its failure does not stop the blob sweep.
+ * step needs no storage account and its failure does not stop the blob sweep. The same goes for
+ * closing the sessions nobody finished (#606, `lib/capture-session-close.ts`,
+ * `capture_frame_sweep.sessionsClosed` metric).
  */
 export async function runCaptureFrameSweep(_timer: Timer, context: InvocationContext): Promise<void> {
   try {
@@ -24,6 +27,15 @@ export async function runCaptureFrameSweep(_timer: Timer, context: InvocationCon
   } catch (error) {
     context.warn(`[capture-frame-sweep] could not prune capture_frame_attempt: ${error instanceof Error ? error.message : String(error)}`);
     trackException(error, { area: "capture-frame-sweep", stage: "attempts" });
+  }
+
+  try {
+    const closed = await closeStaleCaptureSessions({ query });
+    context.log(`[capture-frame-sweep] closed ${closed} capture_session row(s) without activity for a day`);
+    trackMetric("capture_frame_sweep.sessionsClosed", closed);
+  } catch (error) {
+    context.warn(`[capture-frame-sweep] could not close stale capture sessions: ${error instanceof Error ? error.message : String(error)}`);
+    trackException(error, { area: "capture-frame-sweep", stage: "sessions" });
   }
 
   const config = getCaptureFrameSweepConfig();

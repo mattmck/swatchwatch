@@ -52,6 +52,18 @@ export function availableItems(items: readonly AccountMenuItem[]): AccountMenuIt
 }
 
 /**
+ * The name to show for the signed-in account: the token's `name` claim, else the sign-in address,
+ * else "User". Entra External ID stores the literal display name "unknown" for anyone who signed
+ * up through a user flow that does not ask for a name (ours ask only for the email address), and
+ * puts it in the `name` claim, so "unknown" counts as no name.
+ */
+export function accountDisplayName(name: string | undefined, username: string | undefined): string {
+  const real = name?.trim();
+  if (real && real.toLowerCase() !== "unknown") return real;
+  return username?.trim() || "User";
+}
+
+/**
  * Up to two initials for the account badge ("Ada Lovelace" → "AL"). Takes whole code points, so a
  * character outside the basic plane ("𠮷") is never cut in half.
  */
