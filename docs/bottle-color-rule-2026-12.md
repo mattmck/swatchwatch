@@ -108,7 +108,8 @@ nothing on the current reader; N matches one bottle wrongly in three of the five
   this way, and "HERA" already matched by trigram on the bottom photo alone.
 - It needs a complete read that equals the verified pick, one owner of that name in the brand, and a
   lead of 0.4. The lead matters: 63 of the catalog's 364 names of 3 or 4 letters have a sibling one
-  letter away (Lila / Mila, No. 44 / No. 24), against 107 of 13,689 longer ones. Those keep today's
+  letter away (Lila / Mila, No. 44 / No. 24), against 107 of 13,689 longer ones. The guard also counts
+  names under 3 letters, label words and names two shades share, so 76 of the 364 keep today's
   behaviour.
 - The front's name still vetoes the match, and the walk still ends only once the front was seen.
 
@@ -118,7 +119,7 @@ nothing on the current reader; N matches one bottle wrongly in three of the five
 - **Estimated:** where the new rule ends a walk early. The replay cuts the stored photos at the point
   where the planner would stop, and assumes the earlier reads would have been the same.
 - The gain is two samples of two shades from one brand (a third sample, 317, only ends sooner). The
-  rule covers about 300 catalog names (2%), but how often it helps real users is unknown.
+  rule covers 288 catalog names (2%), but how often it helps real users is unknown.
 - The set has no bottle whose short name was misread as another real short name. The sibling guard
   comes from the catalog, not from an observed failure.
 - The twin pairs were filtered by hand to drop spelling variants of the same polish, and the 22% is

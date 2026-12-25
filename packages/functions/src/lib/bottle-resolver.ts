@@ -711,6 +711,17 @@ function spellsListedName(evidence: CaptureEvidence): boolean {
   return printed.length > 0 && printed === normalizeMatchText(evidence.shadeNameListed ?? "");
 }
 
+/**
+ * Lead of an exact short name over the closest name another shade carries. Unlike `decideName`'s
+ * lead it counts every name: those under 3 letters ("Jo" beside "Joy"), generic label words, and
+ * a name the matched shade shares with another shade.
+ */
+function shortNameLead(printed: string, shadeId: number, entries: readonly MatchListEntry[]): number {
+  const ranked = rankNames([printed], entries, { minChars: 1, stopNames: new Set() });
+  const other = ranked.find((row) => row.shadeIds.some((id) => id !== shadeId));
+  return 1 - (other?.similarity ?? 0);
+}
+
 export interface PoolNamePlan {
   lifts: Map<number, BottleNameLift>;
   /** Shades the front read names exactly and validly (R2), marked `frontNamed` (the front/bottom veto). */
@@ -781,7 +792,7 @@ export function planPoolNameLifts(
   const longEnough = printed !== null && normalizeMatchText(printed).length >= T.editMinChars;
   if (printed && !evidence.shadeNameIncomplete && (longEnough || spellsListedName(evidence))) {
     const decision = decideName(printedRanked, { minSimilarity: T.editMinSimilarity, minLead: T.editMinLead });
-    if (decision && (longEnough || (decision.rule === "exact" && decision.lead >= T.shortNameMinLead))) {
+    if (decision && (longEnough || (decision.rule === "exact" && shortNameLead(printed, decision.shadeId, entries) >= T.shortNameMinLead))) {
       const top = printedRanked.find((row) => row.shadeId === decision.shadeId && row.name === decision.name);
       audit.printed = { ...decision, shadeIds: top?.shadeIds ?? [decision.shadeId] };
       if (decision.rule === "exact") {

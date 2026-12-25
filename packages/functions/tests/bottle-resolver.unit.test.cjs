@@ -1169,6 +1169,15 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     const lila = { shadeName: "LILA", shadeNameListed: "Lila" };
     assert.deepEqual(await exactName([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Mila", trigram: 0.25 }], lila), ["matched", null]);
     assert.deepEqual(await exactName([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Opal", trigram: 0 }], lila), ["matched", "exact"]);
+    // Siblings the ranking itself leaves out: a two-letter name, a label word, a name both shades carry.
+    const joy = { shadeName: "JOY", shadeNameListed: "Joy" };
+    assert.deepEqual(await exactName([{ id: 1, name: "Joy", trigram: 1 }, { id: 2, name: "Jo", trigram: 0.4 }], joy), ["matched", null]);
+    const mimi = { shadeName: "MIMI", shadeNameListed: "Mimi" };
+    assert.deepEqual(await exactName([{ id: 1, name: "Mimi", trigram: 1 }, { id: 2, name: "Mini", trigram: 0.25 }], mimi), ["matched", null]);
+    assert.deepEqual(
+      await exactName([{ id: 1, name: "Lila", aliases: ["Lia"], trigram: 1 }, { id: 2, name: "Azure", aliases: ["Lia"], trigram: 0 }], lila),
+      ["matched", null]
+    );
   });
 
   it("color band: a question-band name whose glass color is outside 0.05 asks, however far the runner-up is", async () => {
