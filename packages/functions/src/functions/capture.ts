@@ -797,7 +797,8 @@ function buildStartCaptureMetadata(
         ...ingest,
         status: typeof ingest.status === "string" ? ingest.status : "awaiting_frames",
         createdAt: typeof ingest.createdAt === "string" ? ingest.createdAt : nowIso,
-        framesReceived: toNumber(ingest.framesReceived) ?? 0,
+        // Counted by the server only: the failure report takes it for photos received (#537).
+        framesReceived: 0,
         frameTypeCounts: toRecord(ingest.frameTypeCounts),
       },
     },

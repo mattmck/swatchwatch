@@ -90,14 +90,16 @@ const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], cs.outcome)
 /**
  * $1 capture_uuid, $2 user_id, $3 outcome (NULL changes nothing), $4 outcomes weakest first. One
  * statement, so an add and a "scan next" that arrive together end `added` in either order. `before`
- * locks the row first, so of two such requests exactly one sees `previousOutcome` NULL.
+ * locks the row first, so of two such requests exactly one sees `previousOutcome` NULL. The lock is
+ * the one the UPDATE takes anyway: a plain FOR UPDATE conflicts with the foreign-key lock of a frame
+ * being saved, and finalize, which already holds the row, could deadlock with it.
  */
 export const RECORD_CAPTURE_OUTCOME_SQL = `WITH before AS (
   SELECT capture_session_id, outcome
   FROM capture_session
   WHERE capture_uuid = $1::uuid
     AND user_id = $2
-  FOR UPDATE
+  FOR NO KEY UPDATE
 )
 UPDATE capture_session cs
 SET outcome = CASE WHEN ${OUTCOME_IS_STRONGER_SQL} THEN $3::text ELSE cs.outcome END,

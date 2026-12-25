@@ -18,6 +18,7 @@
 --   verdict         what the photos came to, before the user did anything about it: a card created
 --                   or a name typed afterwards does not make a scan matched. Same rule as
 --                   `describeScan` in packages/functions/src/lib/capture-failure.ts.
+--     matched         one shade, also when a further photo was still asked for
 --     ask             a pick list
 --     not_in_catalog  the create card
 --     unmatched       nothing to offer

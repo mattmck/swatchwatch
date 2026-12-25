@@ -30,7 +30,7 @@ async function run(sql, params = []) {
   if (/^UPDATE capture_session cs\nSET outcome/m.test(text)) {
     const [captureId, userId, outcome, order] = params;
     assert.deepEqual(order, RANK);
-    assert.match(text, /capture_uuid = \$1::uuid\s+AND user_id = \$2\s+FOR UPDATE/);
+    assert.match(text, /capture_uuid = \$1::uuid\s+AND user_id = \$2\s+FOR NO KEY UPDATE/);
     if (captureId !== CAPTURE_ID || userId !== db.session.owner) return { rows: [] };
     const previousOutcome = db.session.outcome;
     if (RANK.indexOf(outcome) > RANK.indexOf(previousOutcome)) db.session.outcome = outcome;
@@ -438,5 +438,18 @@ describe("closing stale capture sessions", () => {
     assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
     assert.equal(res.jsonBody.dryRun, true);
     assert.deepEqual(routes["capture-admin-sessions-backfill"].methods, ["POST", "OPTIONS"]);
+  });
+});
+
+describe("POST /api/capture/start", () => {
+  it("never keeps a client-sent resolver verdict or photo count (#537)", async () => {
+    const metadata = { resolver: { step: "create_card" }, pipeline: { ingest: { framesReceived: 5 } }, source: "x" };
+    await call("capture-start", { body: { metadata } });
+    const insert = db.calls.find((c) => /INSERT INTO capture_session/.test(c.text));
+    assert.ok(insert, "the session is inserted");
+    const kept = insert.params[2];
+    assert.equal(kept.resolver, undefined);
+    assert.equal(kept.pipeline.ingest.framesReceived, 0);
+    assert.equal(kept.source, "x");
   });
 });

@@ -80,6 +80,8 @@ export function keepPhotoVerdict(
 
 function verdictOf(resolver: Record<string, unknown>, metadata: Record<string, unknown>): ScanVerdict {
   const step = text(resolver.step) ?? "";
+  // A match counts as soon as the resolver has one, also with a photo still asked for: the client can
+  // compare early and add it, and no stage failed.
   if (step.startsWith("matched_")) return "matched";
   // The box and a second look at the glass are extras: clients compare without waiting for them.
   const pending = readLastNextFrame(metadata);
