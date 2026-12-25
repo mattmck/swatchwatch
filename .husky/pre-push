@@ -5,6 +5,9 @@
 # Get list of changed files in commits being pushed
 CHANGED_FILES=$(git diff --name-only @{push}..HEAD 2>/dev/null || git diff --name-only origin/$(git branch --show-current)..HEAD 2>/dev/null || git diff --name-only HEAD~1..HEAD)
 
+# The git call above wanted this repository; the builds below must not inherit it (see pre-commit).
+unset $(git rev-parse --local-env-vars) GIT_NAMESPACE
+
 if [ -z "$CHANGED_FILES" ]; then
   echo "No changes detected, skipping build verification"
   exit 0

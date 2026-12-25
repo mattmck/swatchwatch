@@ -5,8 +5,11 @@ This directory contains git hooks for SwatchWatch that enforce code quality and 
 ## Hooks
 
 - **pre-commit**: Runs `npm test` to ensure all tests pass before committing
+- **pre-push**: Builds the workspaces touched by the pushed commits
 - **commit-msg**: Validates commit messages follow Conventional Commits format via commitlint
 - **prepare-commit-msg**: Generates vibey commit message suggestions based on staged changes
+
+`pre-commit` and `pre-push` unset the repository variables git exports to hooks (`GIT_DIR`, `GIT_INDEX_FILE`, …) before they run npm, so a git command inside a test or build cannot act on this repository by accident (#656). A new hook that runs npm must do the same.
 
 ## AI-Powered Commit Messages
 
