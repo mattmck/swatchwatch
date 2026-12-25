@@ -265,6 +265,14 @@ interface StickerReadAudit {
   nameLocation?: string;
 }
 
+/**
+ * Time one photo's OCR and model reads may take together, counted from the start of the request
+ * (#670). The web client gives up on an upload after 45 s (`FRAME_UPLOAD_TIMEOUT_MS`, #643), and
+ * that clock also covers sending the photo and storing it. A read that runs out yields nothing: the
+ * frame is stored and answered, and the planner asks for what is still missing.
+ */
+export const CAPTURE_READ_BUDGET_MS = 25_000;
+
 /** What a label frame's vision read needs to know; present only when the bottle-capture flag is on and the frame is a data URL. */
 interface StickerReadContext {
   userId: number;
@@ -310,7 +318,8 @@ async function runStickerRead(
   imageInput: string,
   ocrResult: OcrResult | null,
   sticker: StickerReadContext,
-  labelDeployment: string | null
+  labelDeployment: string | null,
+  signal?: AbortSignal
 ): Promise<{ vision: StickerReadResult | null; audit: StickerReadAudit }> {
   const audit: StickerReadAudit = {
     promptVersion: STICKER_READ_PROMPT_VERSION,
@@ -356,6 +365,7 @@ async function runStickerRead(
     },
     {
       deployment: labelDeployment,
+      signal,
       onLog: (level, message) => console.warn(`[capture] sticker read (${level}): ${message}`),
       onModelCall: () => {
         audit.modelCalls += 1;
@@ -388,9 +398,13 @@ function glassMissAudit(reason: "no_candidates" | "remote_url"): GlassHexAudit {
  * showed (`quality.guideRegion`, else the default glass outline). Only a data-URL frame is
  * measured; `extracted` stays empty when nothing could be, so no hex evidence is claimed.
  */
-async function runGlassExtraction(imageInput: string, region: NormalizedRegion): Promise<FrameAiExtractionResult> {
+async function runGlassExtraction(
+  imageInput: string,
+  region: NormalizedRegion,
+  signal?: AbortSignal
+): Promise<FrameAiExtractionResult> {
   const bytes = decodeDataUri(imageInput);
-  const glass = bytes ? await measureGlassHex(bytes, { region }) : null;
+  const glass = bytes ? await measureGlassHex(bytes, { region, signal }) : null;
   if (!glass) {
     return { extracted: {}, glass: glassMissAudit(bytes ? "no_candidates" : "remote_url") };
   }
@@ -413,7 +427,8 @@ async function runGlassExtraction(imageInput: string, region: NormalizedRegion):
  * 3. Barcode GTIN extraction from OCR barcodes
  *
  * `labelDeployment` (an admin's evaluation session, #625) replaces the configured deployment in
- * both label reads: the OCR text parse and the sticker vision read.
+ * both label reads: the OCR text parse and the sticker vision read. `signal` is the frame's time
+ * budget (`CAPTURE_READ_BUDGET_MS`), shared by every read.
  *
  * Returns extracted fields for quality_json.extracted, or null if no AI services are configured.
  */
@@ -423,10 +438,13 @@ async function runFrameAiExtraction(
   hints?: { brand?: string; shadeName?: string; finish?: string },
   sticker?: StickerReadContext,
   quality?: Record<string, unknown>,
-  labelDeployment: string | null = null
+  labelDeployment: string | null = null,
+  signal?: AbortSignal
 ): Promise<FrameAiExtractionResult | null> {
   if (frameType === "color") {
-    return isFeatureEnabled("bottleCapture") ? runGlassExtraction(imageInput, guideRegionFor("glass", quality)) : null;
+    return isFeatureEnabled("bottleCapture")
+      ? runGlassExtraction(imageInput, guideRegionFor("glass", quality), signal)
+      : null;
   }
   if (frameType !== "label" && frameType !== "barcode") {
     return null;
@@ -434,7 +452,7 @@ async function runFrameAiExtraction(
 
   let ocrResult: OcrResult | null = null;
   try {
-    ocrResult = await extractTextFromImage(imageInput);
+    ocrResult = await extractTextFromImage(imageInput, { signal });
   } catch (error) {
     console.warn(
       `[capture] OCR extraction failed: ${error instanceof Error ? error.message : String(error)}`
@@ -495,7 +513,7 @@ async function runFrameAiExtraction(
   let llmResult: ParsedLabelFields | null = null;
   if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
     try {
-      llmResult = await parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment });
+      llmResult = await parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal });
     } catch (error) {
       console.warn(
         `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
@@ -517,7 +535,7 @@ async function runFrameAiExtraction(
   // and merge it with the OCR fields (the more confident read wins each field).
   let stickerAudit: StickerReadAudit | undefined;
   if (sticker && frameType === "label") {
-    const { vision, audit } = await runStickerRead(imageInput, ocrResult, sticker, labelDeployment);
+    const { vision, audit } = await runStickerRead(imageInput, ocrResult, sticker, labelDeployment, signal);
     stickerAudit = audit;
     labelFields = mergeLabelExtraction(
       llmResult ? { fields: labelFields, confidence: llmResult.confidence } : null,
@@ -1802,6 +1820,7 @@ async function addCaptureFrame(
   }
 
   const bottleOn = isFeatureEnabled("bottleCapture");
+  const readSignal = AbortSignal.timeout(CAPTURE_READ_BUDGET_MS);
   // Blob stored for this frame but not yet referenced by a committed row; removed on failure.
   let uploadedFrameUrl: string | null = null;
   try {
@@ -1941,8 +1960,13 @@ async function addCaptureFrame(
         },
         stickerContext,
         frameQuality,
-        sessionLabelDeployment(session.metadata, auth?.role)
+        sessionLabelDeployment(session.metadata, auth?.role),
+        readSignal
       );
+      if (readSignal.aborted) {
+        context.warn(`capture frame reads ran out of time (${CAPTURE_READ_BUDGET_MS} ms)`);
+        trackEvent("capture.read_timed_out", { captureId: session.captureId, frameType: body.frameType });
+      }
     }
 
     // Bottle capture keeps the EXIF-stripped bytes as a private blob until the session is
