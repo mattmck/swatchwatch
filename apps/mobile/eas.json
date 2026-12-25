@@ -1,0 +1,39 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "node": "22.23.3",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://swatchwatch-dev-func-j5jij0be.azurewebsites.net/api",
+        "EXPO_PUBLIC_WEB_URL": "https://dev.swatchwatch.app",
+        "EXPO_PUBLIC_AUTH_DEV_BYPASS": "false",
+        "EXPO_PUBLIC_B2C_TENANT": "devswatchwatch",
+        "EXPO_PUBLIC_B2C_TENANT_ID": "2bff1c8d-f022-45ed-91bf-7485529ba989",
+        "EXPO_PUBLIC_B2C_CLIENT_ID": "REPLACE_WITH_DEV_WEB_CLIENT_ID",
+        "EXPO_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY": "signupsignin"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "node": "22.23.3",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_PROD_FUNCTION_APP_HOST/api",
+        "EXPO_PUBLIC_WEB_URL": "https://www.swatchwatch.app",
+        "EXPO_PUBLIC_AUTH_DEV_BYPASS": "false",
+        "EXPO_PUBLIC_B2C_TENANT": "prodswatchwatch",
+        "EXPO_PUBLIC_B2C_TENANT_ID": "REPLACE_WITH_PROD_TENANT_ID",
+        "EXPO_PUBLIC_B2C_CLIENT_ID": "REPLACE_WITH_PROD_WEB_CLIENT_ID",
+        "EXPO_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY": "signupsignin"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

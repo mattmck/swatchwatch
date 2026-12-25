@@ -19,7 +19,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.swatchwatch.mobile"
+      "bundleIdentifier": "app.swatchwatch.mobile",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "app.swatchwatch.mobile",
@@ -42,15 +45,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "SwatchWatch uses the camera to scan polish barcodes and labels for Rapid Add.",
+          "cameraPermission": "SwatchWatch uses the camera for Rapid Add, to scan barcodes and read labels on your polish bottles, and to take photos of your nails or a color to match.",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "SwatchWatch reads a photo you pick to match its colors to your collection.",
-          "cameraPermission": "SwatchWatch uses the camera to photograph a look to match against your collection."
+          "photosPermission": "SwatchWatch uses the photos you pick to identify polish bottles in Rapid Add, match colors to your collection and add nail photos to your polishes and manis.",
+          "cameraPermission": "SwatchWatch uses the camera for Rapid Add, to scan barcodes and read labels on your polish bottles, and to take photos of your nails or a color to match."
         }
       ]
     ],
