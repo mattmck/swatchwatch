@@ -604,7 +604,11 @@ Everything else on the registration stays hand-managed: app roles (`admin`), API
 3. Rerun with `apply = true`.
 4. Sign in on the web (and on a phone, where the mobile app points at that tenant). Then check that the email arrives: the user's `app_user.email` is filled in after that sign-in.
 
-Not yet tried (2026-12-24): the apply itself with the deployer app's Cloud Application Administrator role, and whether an External ID tenant issues `xms_edov` for email-and-password and Google accounts. If `email` arrives without proof, the API logs `auth.email_link_skipped` and still stores nothing; the fix is then in `getOrCreateUser`, not here.
+**Dev is on (2026-12-24).** `MANAGE_CIAM_APP_REGISTRATION=true` is set in the `dev` environment and the apply went through with the deployer app's Cloud Application Administrator role: `3 imported, 1 added`, the registration changed, no redirect URI changed. Read back from the tenant, the two URLs and both claims are set and the `admin` role and API scopes are untouched. Prod is not on.
+
+**What the claims turned out to carry.** A fresh access token for an email-and-password account on dev has `email` and `xms_edov`, but `xms_edov` is `false`: the claim means the email's domain owner is verified (Microsoft and Google accounts, or sign-in by emailed code), not that the address was verified at sign-up. So the API (`isEmailVerifiedClaim`) still stores no email for email-and-password accounts. Google accounts were not tried. Any fix is in `getOrCreateUser`, not here.
+
+Plan-only runs: dispatch **Deploy Infrastructure** (`deploy-infra.yml`) itself with `apply = false`. The `Deploy Infrastructure Dev` and `Deploy Infrastructure Prod` wrappers pass `inputs.apply || true`, which is always true, so they apply even with the box unticked.
 
 To plan locally, use the service principal section's command with `-var manage_ciam_app_registration=true` and these targets in place of its one: `-target=azuread_application_registration.ciam_web -target=azuread_application_redirect_uris.ciam_web_spa -target=azuread_application_redirect_uris.ciam_web_public_client -target=azuread_application_optional_claims.ciam_web`.
 

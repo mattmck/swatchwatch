@@ -406,6 +406,7 @@ The PWA is the in-store path, so "My Collection" opens from the last loaded copy
 | OG Image | `public/og-image.png` | 1200x630 branded social preview |
 | OG Variants | `src/app/(app)/dashboard/opengraph-image.tsx`, `src/app/(app)/polishes/opengraph-image.tsx` | Route-specific social previews for dashboard and collection |
 | Manifest | `public/manifest.json` | PWA manifest with brand colors, PNG + maskable + SVG icons and a "Rapid Add" app shortcut. `start_url` is `/dashboard/` (signed out, `RequireAuth` shows "Sign in to SwatchWatch" there), `scope` is `/` (it would default to `/dashboard/`), and `id` stays `/`, the id installs got from the old `start_url`: never change it, or existing installs count as another app (`lib/manifest.test.ts`); `<InstallPrompt />` offers installing it on mobile web |
+| Publisher domain file | `public/.well-known/microsoft-identity-association.json` | Read by Entra to verify the sign-in app's publisher domain (app registration → Branding & properties → Update domain). Lists the dev and prod sign-in app client ids, so the same file works on both sites; `src/lib/publisher-domain.test.ts` checks its shape |
 | Brand SVGs | `public/brand/` | Monogram, wordmark, lockup, swatch, brush, app icon, sprite sheet |
 
 ## Environment Variables
