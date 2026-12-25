@@ -245,7 +245,7 @@ describe("MYSTERY_TITLE_REGEX", () => {
     for (const title of ["Mystery Bag", "mystery polish", "Halloween Grab Bag", "Surprise Bag", "BLIND BAG #3"]) {
       assert.match(title, MYSTERY_TITLE_REGEX, title);
     }
-    for (const title of ["Mystery Polishes", "Mystery Box", "Holiday Mystery Pack"]) {
+    for (const title of ["Mystery Polishes", "Mystery Box", "Holiday Mystery Pack", "-Single- Mystery PPU Bag"]) {
       assert.match(title, MYSTERY_TITLE_REGEX, title);
     }
     for (const title of ["Mysteryous Orchid", "Grab Bagel", "Blind Date", "Surprise Party", "Mystery", "Midnight Mystery"]) {
@@ -282,6 +282,11 @@ describe("Big Cartel gate: store filters and title parsers", () => {
     assert.equal(record.normalized.name, "Party Fowl");
     assert.equal(record.normalized.rawTitle, "Party Fowl (FINAL 3 BOTTLES)");
     assert.equal(record.normalized.brand, "Painted Polish");
+  });
+
+  it("Painted Polish: drops a mystery bag filed under Individual Shades (#622), keeps a named Mystery Crelly", () => {
+    assert.equal(gate(SOURCE, SETTINGS, bcProduct("-Single- Mystery PPU Bag", ["Individual Shades"])).accept, false);
+    assert.equal(gate(SOURCE, SETTINGS, bcProduct("Mystery Crelly Trente-deux (FINAL 15 BOTTLES)", ["Crellies", "Individual Shades"])).accept, true);
   });
 
   it("Painted Polish: drops Sets and the Imperfect Label Bottles listing; a product without either category goes to the generic gate", () => {

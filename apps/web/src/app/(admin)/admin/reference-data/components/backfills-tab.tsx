@@ -427,7 +427,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "brand-store-rejected",
     title: "Products a brand store no longer accepts",
     description:
-      "Re-runs each brand store's current product filter on the stored product of every listing and excludes the shades whose every listing it now rejects (gel and LED lines while includeGel is off, another vendor's items on the store). A retailer listing or one product still accepted keeps the shade. Held, user, approved and admin-edited shades are kept and listed. Each exclusion is logged in the category change log so it can be undone; listings stay, so turning a filter back on finds the same shade. Brands left without an active shade are listed, never deleted.",
+      "Re-runs each brand store's current product filter on the stored product of every listing and excludes the shades whose every listing it now rejects (gel and LED lines while includeGel is off, another vendor's items on the store, mystery bags, stickers and merch). Shopify and Big Cartel stores only. A retailer listing or one product still accepted keeps the shade. Held, user, approved and admin-edited shades are kept and listed. Each exclusion is logged in the category change log so it can be undone; listings stay, so turning a filter back on finds the same shade. Brands left without an active shade are listed, never deleted.",
     command: "npm run backfill:brand-store-rejected --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/brand-store-rejected/backfill",
     cursorKey: "afterShadeId",

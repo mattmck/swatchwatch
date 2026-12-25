@@ -4,7 +4,7 @@ import type { StoreFilterProduct } from "./types.js";
  * Alchemy Lacquers (alchemylacquers.com) product filter (brand sources plan, Phase C review I2).
  *
  * Alchemy Lacquers sells only its own polish, tools and merchandise, which the generic gate
- * classifies correctly, except for blind listings typed `Nail Lacquer` ("Mystery Overpours"):
+ * classifies correctly, except for some blind listings typed `Nail Lacquer` (samples, "pick N"):
  * the filter drops mystery, grab bag, sample and "pick N" listings and defers everything else to
  * the generic gate (null). First page on 2026-11-08: 228 products (Nail Lacquer 198, empty 30).
  *

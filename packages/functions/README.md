@@ -874,13 +874,14 @@ now drops (the connector filters it out, and a partial run is no evidence), so i
 with its listing; listing freshness (`missing_since`, `lib/listing-freshness.ts`) does not see it either, since
 the catalog ids it compares are taken before any filter. `POST /api/shades-admin/brand-store-rejected/backfill` (admin,
 `brand-store-rejected-admin.ts`, rules in `src/lib/brand-store-rejected.ts`) re-runs each brand store's
-current gate (`gateShopifyProduct` with the source's `data_source.metadata` settings) on the stored
+current gate (`gateShopifyProduct`, or `gateBigCartelProduct` for a Big Cartel store, with the source's
+`data_source.metadata` settings) on the stored
 `external_product.raw_json`: body `{ afterShadeId?: 0, limit?: 200 (≤ 1000), dryRun?: true, sources?:
 string[] }`, response `{ dryRun, runId, scannedShades, retired, retire[], held[], protectedShades[],
 partial[], unsupported[], brandsWithoutActiveShades[], nextAfterShadeId }`. An `active`, unmerged shade
 with a brand-kind listing is excluded (`status = 'excluded'`) only when every listing is a product of a
-brand-kind Shopify store whose gate rejects it (gel and LED lines while `includeGel` is off, another
-vendor's items); a retailer or feed listing or an accepted product keeps it (`partial`), another
+brand-kind Shopify or Big Cartel store whose gate rejects it (gel and LED lines while `includeGel` is
+off, another vendor's items, mystery bags, stickers and merch, #622); a retailer or feed listing or an accepted product keeps it (`partial`), another
 protocol or a missing payload keeps it (`unsupported`), and held, user, approved or admin-edited shades
 are kept and listed. Each exclusion is a `shade_category_change` row (`action = 'exclude'`, `source =
 'backfill'`, the admin, one `runId` per batch, the rejected products in `after`) so it can be undone;
