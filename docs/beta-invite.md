@@ -41,8 +41,8 @@ Have your phone and about five bottles near you, including one or two from small
 ### 1. Sign in
 
 1. Open https://www.swatchwatch.app in Safari on an iPhone, or in Chrome on Android.
-2. Tap **Sign In**. Use the email address you were invited with and the password you were sent. You may be asked to choose a new password.
-3. Please do not use the Google or Facebook buttons. Your invitation works with email and password only.
+2. Tap **Sign In** at the top. Use the email address you were invited with and the password you were sent. You may be asked to choose a new password.
+3. If you are asked "What should we call you?", type your name and tap **Continue**.
 
 You should land on the Dashboard.
 

@@ -52,20 +52,19 @@ export default function PrivacyPage() {
         <h3>Your sign-in</h3>
         <p>
           Sign-in is handled by Microsoft Entra External ID. You sign in with an email address and
-          password, or with a Google or Facebook account where that option is offered. We never see
-          or store your password.
+          password. We never see or store your password.
         </p>
         <p>From your sign-in we store:</p>
         <ul>
           <li>the account identifier Microsoft gives us for you;</li>
           <li>your email address, when your sign-in confirms it is verified;</li>
           <li>a handle, which starts out as your email address;</li>
+          <li>
+            your name: taken from your sign-in when it has one, otherwise the one you type, and you
+            can change it on the <Link href="/account">Account page</Link>;
+          </li>
           <li>your role (user or admin), when your account was created, and when each sign-in was last used.</li>
         </ul>
-        <p>
-          If your sign-in includes a name, the app shows it to you from your browser&rsquo;s sign-in
-          session. We do not store it in our database.
-        </p>
 
         <h3>Your collection</h3>
         <p>
@@ -141,10 +140,6 @@ export default function PrivacyPage() {
           the color of the polish. Azure OpenAI is set up so that Microsoft may process a request in
           a data center outside the United States. Nail photos, mani photos and Photo Match photos
           are not sent to these services.
-        </p>
-        <p>
-          <strong>Google or Facebook</strong> take part only if you choose to sign in with them:
-          that company confirms who you are to Microsoft, under its own privacy policy.
         </p>
         <p>
           We use no other analytics service and no advertising network. Fonts are served from our

@@ -1,21 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { ACCOUNT_DELETE_IDENTITY_NOTE } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DeleteAccountDialog } from "@/components/delete-account-dialog";
+import { NameForm } from "@/components/name-form";
 import { useAuth, useDevAuth } from "@/hooks/use-auth";
+import { getAccountProfile } from "@/lib/account-api";
 import { clearLocalAccountData } from "@/lib/account-deletion";
+import { accountProfileStore } from "@/lib/account-profile-store";
 import { deleteAccount } from "@/lib/api";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 
 /**
- * `/account` (#539): the signed-in user's name and email, and "Delete account". Not linked from
- * the navigation yet (the account menu is a later task); reached by URL.
+ * `/account` (#539, #701): the signed-in user's name (editable) and email, and "Delete account".
  */
 export default function AccountPage() {
   return IS_DEV_BYPASS ? <DevAccountPage /> : <B2CAccountPage />;
@@ -25,21 +28,19 @@ function DevAccountPage() {
   const { user } = useDevAuth();
   const router = useRouter();
   // No sign-in session to end under dev bypass: go straight to the landing page.
-  return <AccountView name={user?.name ?? "Dev"} email={user?.email} isAdmin={false} onSignOut={() => router.replace("/")} />;
+  return <AccountView email={user?.email} isAdmin={false} onSignOut={() => router.replace("/")} />;
 }
 
 function B2CAccountPage() {
   const { user, isAdmin, logout } = useAuth();
-  return <AccountView name={user?.name ?? ""} email={user?.email} isAdmin={isAdmin} onSignOut={logout} />;
+  return <AccountView email={user?.email} isAdmin={isAdmin} onSignOut={logout} />;
 }
 
 function AccountView({
-  name,
   email,
   isAdmin,
   onSignOut,
 }: {
-  name: string;
   email?: string;
   isAdmin: boolean;
   /** Ends the session and returns to the landing page. */
@@ -67,12 +68,11 @@ function AccountView({
       <Card>
         <CardHeader>
           <CardTitle>Profile</CardTitle>
-          <CardDescription>Your name and email come from your sign-in.</CardDescription>
+          <CardDescription>Your email comes from your sign-in. You can change your name.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <dl className="grid gap-3 text-sm sm:grid-cols-[6rem_1fr]">
-            <dt className="text-muted-foreground">Name</dt>
-            <dd className="min-w-0 break-words font-medium">{name || "Not provided"}</dd>
+        <CardContent className="space-y-4">
+          <ProfileName />
+          <dl className="grid gap-1 text-sm">
             <dt className="text-muted-foreground">Email</dt>
             <dd className="min-w-0 break-words font-medium">{email || "Not provided"}</dd>
           </dl>
@@ -116,5 +116,46 @@ function AccountView({
         }}
       />
     </div>
+  );
+}
+
+/** The stored name, editable once it has loaded, so an unread name is never overwritten. */
+function ProfileName() {
+  const [initial, setInitial] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAccountProfile()
+      .then((profile) => {
+        if (!cancelled) setInitial(profile.displayName ?? "");
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (failed) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        We couldn&apos;t load your name. Check your connection, then reload this page.
+      </p>
+    );
+  }
+  if (initial === null) {
+    return <p className="text-sm text-muted-foreground">Loading your name…</p>;
+  }
+  return (
+    <NameForm
+      initialName={initial}
+      submitLabel="Save"
+      onSaved={(profile) => {
+        accountProfileStore.set(profile);
+        toast.success("Name saved");
+      }}
+    />
   );
 }
