@@ -30,6 +30,7 @@ import {
 import { trackEvent } from "@/lib/telemetry";
 import { postSignInStartPage } from "@/hooks/use-auth";
 import { AuthErrorNotice } from "@/components/auth-error-notice";
+import { AuthLoading } from "@/components/auth-loading";
 
 // Optional build-time contact address for the invited-beta notice; the notice reads fine without it.
 const CONTACT_EMAIL = contactEmailFrom(process.env.NEXT_PUBLIC_CONTACT_EMAIL);
@@ -248,8 +249,11 @@ function MsalAuthProvider({
 
   // Inside MSAL's silent-renew iframe, render nothing (see init above).
   const inSilentRenewFrame = typeof window !== "undefined" && window.self !== window.top;
-  if (!isInitialized || inSilentRenewFrame) {
+  if (inSilentRenewFrame) {
     return null;
+  }
+  if (!isInitialized) {
+    return <AuthLoading />;
   }
 
   const failureCopy = redirectFailure ? authFailureCopy(redirectFailure.kind, CONTACT_EMAIL) : null;

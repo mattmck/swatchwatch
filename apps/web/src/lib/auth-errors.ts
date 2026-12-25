@@ -2,12 +2,13 @@
  * What a failed sign-in redirect means for the person looking at the screen (#578).
  *
  * `handleRedirectPromise` rejects with an MSAL error when Entra sends the browser back with
- * `error=…` instead of a code. This module turns that error into one of three outcomes and keeps
+ * `error=…` instead of a code. This module turns that error into one of four outcomes and keeps
  * MSAL out of the picture, so it can be unit-tested:
  *
  * - `cancelled`: the person backed out. Nothing is shown.
  * - `not_invited`: Entra refused the account (sign-up is off in the tenant and the account does
  *   not exist, or it may not use this app). The invited-beta message is shown.
+ * - `disabled`: the account exists but has been turned off in the directory.
  * - `failed`: anything else. A generic message with a retry is shown.
  *
  * Where the codes come from (Microsoft Learn, read 2026-12-24):
@@ -29,7 +30,7 @@
  */
 import { parseContactEmail } from "swatchwatch-shared";
 
-export type AuthFailureKind = "cancelled" | "not_invited" | "failed";
+export type AuthFailureKind = "cancelled" | "not_invited" | "disabled" | "failed";
 
 export interface AuthFailure {
   kind: AuthFailureKind;
@@ -71,6 +72,9 @@ export const NOT_INVITED_AADSTS: ReadonlySet<string> = new Set([
   "50105",
 ]);
 
+/** 50057 UserDisabled: the account is turned off in the directory. */
+export const DISABLED_AADSTS: ReadonlySet<string> = new Set(["50057"]);
+
 /** 65004 UserDeclinedConsent: the person declined the consent prompt. */
 export const CANCELLED_AADSTS: ReadonlySet<string> = new Set(["65004"]);
 
@@ -109,6 +113,7 @@ export function aadstsNumberOf(error: unknown): string | null {
  *    `error` is. Only listed numbers: an invited person stopped by something else (53003
  *    conditional access, 50158 external security challenge, …) must not be told they were not
  *    invited.
+ *    AADSTS50057 (a turned-off account) has its own message.
  * 3. `access_denied` with no AADSTS number is the documented cancelled-sign-in response. If a
  *    real refusal ever arrives in this shape it shows nothing; the runbook (step 7) says what to
  *    change then.
@@ -131,6 +136,9 @@ export function classifyAuthError(error: unknown): AuthFailure {
   }
   if (aadsts !== null && NOT_INVITED_AADSTS.has(aadsts)) {
     return { kind: "not_invited", ...base };
+  }
+  if (aadsts !== null && DISABLED_AADSTS.has(aadsts)) {
+    return { kind: "disabled", ...base };
   }
   if (errorCode === ACCESS_DENIED && aadsts === null) {
     return { kind: "cancelled", ...base };
@@ -192,12 +200,26 @@ export function authFailureCopy(
     return {
       title: "SwatchWatch is in an invited beta",
       body: "For now, sign-in is limited to people who have been invited, so we couldn't sign you in with that account.",
-      hint: "If you were invited, type the email address your invitation was sent to and your password on the sign-in page. Don't use the Google or Facebook button.",
+      hint: "If you were invited, enter the email address your invitation was sent to, and your password, on the sign-in page.",
       contactLead: contactEmail ? "Think this is a mistake, or want an invitation? Email" : null,
       contactEmail,
       contactFallback: contactEmail
         ? null
         : "Think this is a mistake? Reply to your invitation, or ask the person who invited you.",
+      primaryAction: "dismiss",
+      primaryLabel: "Back to sign-in",
+      secondaryLabel: null,
+    };
+  }
+
+  if (kind === "disabled") {
+    return {
+      title: "This account is turned off",
+      body: "Your SwatchWatch sign-in has been turned off, so we couldn't sign you in.",
+      hint: null,
+      contactLead: contactEmail ? "Think this is a mistake? Email" : null,
+      contactEmail,
+      contactFallback: contactEmail ? null : "Think this is a mistake? Ask the person who invited you.",
       primaryAction: "dismiss",
       primaryLabel: "Back to sign-in",
       secondaryLabel: null,

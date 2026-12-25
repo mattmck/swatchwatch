@@ -51,7 +51,13 @@ function B2CButton() {
 
   return (
     // Land on the dashboard after sign-in instead of back on the landing page (#525).
-    <Button variant="brand" onClick={() => login({ redirectStartPage: postSignInStartPage() })}>
+    <Button
+      variant="brand"
+      onClick={() => {
+        // If the sign-in page cannot be opened, the dashboard's sign-in card says so (#681).
+        login({ redirectStartPage: postSignInStartPage() }).catch(() => window.location.assign(postSignInStartPage()));
+      }}
+    >
       Sign In
     </Button>
   );
