@@ -1,8 +1,8 @@
 # Dev telemetry stopped on 2026-12-25 (#644)
 
 **What happened.** The dev workspace reached its 0.5 GB daily cap at 02:51 UTC, 77 minutes into a bulk
-ingestion of 64 sources, and dropped almost everything until the cap reset at 05:00 UTC. The app kept
-running. The cap alert existed only in prod, so nobody was told.
+ingestion of 64 sources. The cap lifted at 05:00 UTC, but nothing from the Function App had been
+recorded again by 05:35, when I last looked. The app kept running. The cap alert existed only in prod, so nobody was told.
 
 **Why.** Two kinds of log line made up 71% of the day, and neither was useful:
 
@@ -47,8 +47,11 @@ lines. The job log lines that the Job Runs screen shows cost 4 MB: they are stor
 
 2026-12-24 by calendar day is the 382 MB; the cap day above also includes the run that followed.
 
-After the 2026-11-25 cap, function telemetry came back about three hours after the reset (07:58 UTC
-for metrics, 08:52 for logs). I did not find out why.
+**Telemetry does not come back when the cap lifts.** After the 2026-11-25 cap it returned about three
+hours after the 05:00 reset (07:58 UTC for metrics, 08:52 for logs). On 2026-12-25 the workspace
+accepted other data from 05:02, and the app ran about once a minute, but none of its telemetry had
+arrived by 05:35, even after a deploy restarted it around 05:00. I did not find out why. So a cap hit
+costs hours more than the cap itself.
 
 ## Dev versus prod
 
@@ -98,7 +101,7 @@ Nothing reported "no telemetry is arriving".
 - **Console objects** print on one line, so one call is one row.
 - **Two alerts, in every environment** (`telemetry_alerts_enabled`): the cap alert, which now stays
   open until the cap resets, and "telemetry stopped", when the Function App has sent no request or log
-  line for 30 minutes. Both queries were run against real data: they match the gap on 2026-12-25, and
+  line for 30 minutes. The second one also covers the hours after the reset. Both queries were run against real data: they match the gap on 2026-12-25, and
   over 30 days the only empty half hours were the 2026-11-25 cap gap. This extends decision D16
   (alerts in prod only) to these two alerts.
 
@@ -130,11 +133,12 @@ account per month, $0.50 a month for a log alert checked every 15 minutes.
 **Recommendation:** ship this change, keep both caps, sampling and pricing tier as they are, and look
 at the daily volume again after the first nightly run in prod.
 
-After the deploy: check that dev's idle day falls to about 35 MB, and that `ALERT_EMAIL` gets the
+After the deploy: check that dev telemetry has resumed, that dev's idle day falls to about 35 MB, and that `ALERT_EMAIL` gets the
 action group's confirmation email for dev.
 
 ## Not determined
 
+- Why function telemetry returns hours after the cap lifts.
 - The size of a complete run: both runs were cut off by the cap.
 - Whether anyone received a built-in cap email.
 - Why Postgres dependency telemetry stopped in both environments on 2026-12-10 (dev 20:16 UTC, prod

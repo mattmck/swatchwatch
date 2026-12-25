@@ -838,8 +838,9 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "ingestion_failed" {
 
 # The workspace logs "OverQuota" to _LogOperation (exempt from the cap) when its
 # daily cap stops ingestion (D15), and "RespectQuota" when the cap resets. The
-# query reads the latest of the two over a day, so the alert stays open for as
-# long as telemetry is stopped (#644). App Insights uses the same cap value, but
+# query reads the latest of the two over a day, so the alert stays open until the
+# cap resets (#644). Function telemetry has returned hours after that, which
+# telemetry_stopped below covers. App Insights uses the same cap value, but
 # the workspace also counts Azure OpenAI diagnostics, so it always stops first.
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "daily_cap" {
   count                = local.telemetry_alerts_enabled ? 1 : 0

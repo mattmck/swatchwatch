@@ -90,7 +90,7 @@
 ## Phase 3 — Alerts + availability (PR 3) — implemented
 
 > **As built (differs from the original plan below):**
-> - **Gating:** `alerts_enabled` (null → `true` prod, `false` otherwise) gates the action group, every alert rule **and** the availability tests (standard tests are billed per run, so dev gets none). `deploy-infra.yml` passes `TF_VAR_alerts_enabled` (`ALERTS_ENABLED` variable, else prod-only) and `TF_VAR_alert_email` (`ALERT_EMAIL` secret, else variable). An empty email still creates the rules (they show in the portal) and a `check` block warns on plan.
+> - **Gating:** `alerts_enabled` (null → `true` prod, `false` otherwise) gates the alert rules **and** the availability tests (standard tests are billed per run, so dev gets none). Since #644 the action group and the two telemetry alerts (daily cap, telemetry stopped) are also created where `telemetry_alerts_enabled` (default `true`) is on. `deploy-infra.yml` passes `TF_VAR_alerts_enabled` (`ALERTS_ENABLED` variable, else prod-only) and `TF_VAR_alert_email` (`ALERT_EMAIL` secret, else variable). An empty email still creates the rules (they show in the portal) and a `check` block warns on plan.
 > - **API alert is 5xx-only:** `requests/failed` filtered to `request/resultCode` starting with `5`, > `alert_api_5xx_threshold` (5) in 5 min, evaluated every minute. Unfiltered `requests/failed` also counts 401/404s, which would page on normal traffic. Each 5xx code is its own series.
 > - **Exception spike** is one workspace-scoped log alert over `AppExceptions`: `ClientType == "Browser"` → browser, everything else → server, each with its own threshold (server > 10, browser > 25 in 15 min) and split by the `ClientKind` dimension.
 > - **Ingestion failures:** there was no ingestion telemetry to alert on, so `markIngestionJobFailed()` now emits an `ingestion.job_failed` custom event (`jobId`, error truncated to 500 chars). Every failure path (worker, AI batch poller, admin API) goes through it. Alert: any such event in 15 min.
@@ -100,7 +100,7 @@
 > - Severities: availability and API 5xx are sev 1; exceptions, ingestion and daily cap are sev 2. All alerts auto-resolve.
 > - **Owner to do:** set `ALERT_EMAIL` on the `prod` GitHub environment, then deploy infra; confirm the action group's confirmation email arrives.
 
-All in Terraform, gated by `var.alerts_enabled` (default `true` prod, `false` dev):
+All in Terraform, gated by `var.alerts_enabled` (default `true` prod, `false` dev), except the daily cap alert and the action group (see Gating above):
 
 | Alert | Resource | Signal |
 |---|---|---|
