@@ -49,7 +49,7 @@ let jose;
 let signingKey;
 let otherKey;
 let publicJwk;
-/** How the metadata endpoint answers: "ok", "network", or an HTTP status number. */
+/** How the metadata endpoint answers: "ok", "network", "dropped" (body never arrives) or a status. */
 let metadata = "ok";
 let jwksStatus = 200;
 let metadataCalls = 0;
@@ -60,6 +60,9 @@ async function fakeFetch(url) {
   if (href.includes("/.well-known/openid-configuration")) {
     metadataCalls += 1;
     if (metadata === "network") throw new TypeError("fetch failed");
+    if (metadata === "dropped") {
+      return new Response(new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) }));
+    }
     if (metadata !== "ok") return new Response("unavailable", { status: metadata });
     return Response.json({ issuer: ISSUER, jwks_uri: JWKS_URI });
   }
@@ -171,7 +174,7 @@ describe("lib/auth token validation", () => {
 
 describe("lib/auth server faults are 503, not a failed sign-in", () => {
   it("answers 503 auth_unavailable while the tenant metadata cannot be fetched, then recovers", async () => {
-    for (const failure of ["network", 500, 429]) {
+    for (const failure of ["network", "dropped", 500, 429]) {
       const auth = loadAuth();
       const token = await sign();
       metadata = failure;

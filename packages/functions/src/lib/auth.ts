@@ -198,10 +198,11 @@ async function discoverOidcConfig(
   }
 
   if (response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      issuer?: string;
-      jwks_uri?: string;
-    } | null;
+    // A body that is not JSON means "no metadata here"; a dropped or timed-out one is a failure.
+    const body = (await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    })) as { issuer?: string; jwks_uri?: string } | null;
     if (body?.issuer && body.jwks_uri) {
       context.log("Auth OIDC: using ciamlogin.com metadata");
       return { config: { issuer: body.issuer, jwksUri: body.jwks_uri }, cacheForMs: Infinity };
