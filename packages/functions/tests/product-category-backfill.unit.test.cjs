@@ -217,11 +217,12 @@ describe("lib/product-category-backfill — restore (#631)", () => {
       { dryRun: false, clearTopperDetectedHex: false, actorUserId: 7 }
     );
     assert.deepEqual(report.applied, { category: 1, exclude: 0, restore: 1, clearDetectedHex: 0 });
-    assert.equal(writes.length, 4);
+    assert.equal(writes.length, 5);
+    assert.match(writes[2].sql, /FROM shade WHERE shade_id = \$1 FOR UPDATE$/, "locks before it reads the last exclusion");
     assert.match(writes[0].sql, /SET product_category = \$2.*status <> 'user_submitted'/);
-    assert.match(writes[2].sql, /SET status = 'active'.*status = 'excluded'.*merged_into_shade_id IS NULL.*product_category <> 'accessory'.*product_category_source <> 'admin'/);
-    assert.match(writes[3].sql, /'exclude', '\{"status":"excluded"\}'::jsonb, '\{"status":"active"\}'::jsonb, 'backfill'/);
-    assert.deepEqual(writes[3].params, [rows[0].shadeId, 7, report.runId]);
+    assert.match(writes[3].sql, /SET status = 'active'.*status = 'excluded'.*merged_into_shade_id IS NULL.*product_category <> 'accessory'.*product_category_source <> 'admin'.*NOT \(c\.after \? 'reason'\)/);
+    assert.match(writes[4].sql, /'exclude', '\{"status":"excluded"\}'::jsonb, '\{"status":"active"\}'::jsonb, 'backfill'/);
+    assert.deepEqual(writes[4].params, [rows[0].shadeId, 7, report.runId]);
     assert.match(reads[0], /AND s\.status <> 'user_submitted'/, "private shades are never read");
     assert.match(reads[0], /NOT \(c\.after \? 'reason'\)/, "another job's exclusion is not this job's");
   });

@@ -440,6 +440,7 @@ describe("lib/product-category — real polishes read as accessories (#631)", ()
       "Laris' Trio", "Nail Polish 3-Pack", "Set of 3", "Heroes Bundle", "Mystery Packs, 10 bottles of nail polish",
       "Laris' Trio (FINAL 3 BOTTLES)", "Heroes Bundle - LAST 2 BOTTLES", "Mini 4-Piece (only 3 bottles left)",
       "Rain Collection (FINAL 5 BOTTLES)", "Last 3 Packs",
+      "Set of 3 bottles per order",
     ];
     for (const title of sets) {
       assert.deepEqual(classifyProductCategory(shade(title, "Nail Polish")), { category: "accessory", evidence: "set" }, title);
@@ -453,6 +454,7 @@ describe("lib/product-category — real polishes read as accessories (#631)", ()
       listed("Stamping Polish Remover", "Stamping Polish Remover", "Nail Polish"),
       listed("50th Anniversary Nail Art Charms", "50th Anniversary Nail Art Charms", ""),
       listed("Bow Charm", "Bow Charm", "Nail Art"),
+      listed("Holographic Nail Art Foil", "Holographic Nail Art Foil", "Nail Art - Holographic"),
       listed("Le Pro", "Le Pro - Professional Maxi Lamp", "Lamps"),
       listed("LED Lamp", "LED Lamp", "Nail Polish"),
       listed("Gift Box", "Gift Box", "Retired Colors", ["Retired Colors"]),

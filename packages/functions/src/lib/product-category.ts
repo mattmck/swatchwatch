@@ -100,10 +100,10 @@ const SET_REGEX =
 /**
  * A stock or purchase-limit note ("(FINAL 3 BOTTLES)", "only 3 pcs", "3 bottles left", "limit 2
  * bottles"), dropped before `SET_REGEX`: it says how many are left, not what is sold (#631). Packs
- * and sets are never dropped, so "Last 2 Packs" still reads as a set.
+ * and sets are never dropped, so "Last 2 Packs" and "Set of 3 bottles per order" still read as sets.
  */
 const STOCK_NOTE_REGEX =
-  /\b(?:(?:final|last|only|limit(?:ed to| to| of)?)\s+\d+\s+(?:bottles?|pcs?|pieces?)|\d+\s+(?:bottles?|pcs?|pieces?)\s+(?:left|remaining|available|in stock|per (?:customer|person|order)))\b/g;
+  /\b(?:(?:final|last|only|limit(?:ed to| to| of)?)\s+\d+\s+(?:bottles?|pcs?|pieces?)|(?<!\bset of )\d+\s+(?:bottles?|pcs?|pieces?)\s+(?:left|remaining|available|in stock|per (?:customer|person|order)))\b/g;
 /**
  * Dam's single-shade titles: "<name> - <description> Nail Polish - <release set>" (or "Holographic
  * Polish"). Cut at the dash. Not "Gel Polish": Beyond Polish titles bundles "<brand> - Gel Polish -
@@ -181,7 +181,10 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
   const allText = joinText([strongSpaced, tagText]);
 
   const typeText = joinText(products.map((product) => product.productType)).toLowerCase().replace(/[_-]+/g, " ");
-  const typedNonPolish = typeText !== "" && !POLISH_SIGNAL_REGEX.test(typeText) && !COLOR_TYPE_REGEX.test(typeText);
+  // A finish word does not turn a nail-art type into a polish ("Nail Art - Holographic" foils).
+  const typedNailArt = NAIL_ART_TYPE_REGEX.test(typeText);
+  const typedNonPolish =
+    typeText !== "" && !POLISH_SIGNAL_REGEX.test(typeText) && (typedNailArt || !COLOR_TYPE_REGEX.test(typeText));
 
   const segments = [input.shadeName, input.colorName, ...products.flatMap((product) => [product.title, product.productType])];
   const setText = joinText(
@@ -204,7 +207,7 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
   ) {
     return { category: "accessory", evidence: "text" };
   }
-  if (typedNonPolish && (AMBIGUOUS_ACCESSORY_REGEX.test(strongText) || NAIL_ART_TYPE_REGEX.test(typeText))) {
+  if (typedNonPolish && (AMBIGUOUS_ACCESSORY_REGEX.test(strongText) || typedNailArt)) {
     return { category: "accessory", evidence: "text" };
   }
   if (!NAMED_COAT_REGEX.test(strongSpaced) && tags.some(isAccessoryTypeTag)) {

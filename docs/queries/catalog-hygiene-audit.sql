@@ -160,7 +160,10 @@ base AS (
     -- product type and none of its types names a polish ("Crown Jewels", type Nail Polish, is a polish).
     -- Stores also type polishes "Nail Color", "Nail Paint", "Gel Color" or by finish ("Cremes", "Crellies").
     (COALESCE(btrim(st.type_text), '') <> ''
-      AND NOT (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\m((nail ?)?(polish(es)?|lacquers?|varnish(es)?|enamels?)|(nail|gel) (colou?rs?|paints?)|cr[eè]mes?|crell(y|ies)|jell(y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\M')
+      AND NOT (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\m(nail ?)?(polish(es)?|lacquers?|varnish(es)?|enamels?)\M')
+      -- A finish word does not turn a nail-art type into a polish ("Nail Art - Holographic" foils).
+      AND (lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) ~ '\mnail art\M'
+        OR lower(regexp_replace(st.type_text, '[_-]+', ' ', 'g')) !~ '\m((nail|gel) (colou?rs?|paints?)|cr[eè]mes?|crell(y|ies)|jell(y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\M')
     ) AS typed_non_polish,
     lower(regexp_replace(COALESCE(st.type_text, ''), '[_-]+', ' ', 'g')) AS type_haystack,
     -- strong: name, title and product type. all: strong plus tags (hyphens/underscores as spaces).
@@ -170,7 +173,7 @@ base AS (
       regexp_replace(lower(s.shade_name_canonical), '(\m(nail|holographic) polish\M[^-–]*) [-–] .*$', '\1'),
       regexp_replace(lower(s.color_name), '(\m(nail|holographic) polish\M[^-–]*) [-–] .*$', '\1'),
       st.set_text),
-      '\m((final|last|only|limit(ed to| to| of)?)\s+\d+\s+(bottles?|pcs?|pieces?)|\d+\s+(bottles?|pcs?|pieces?)\s+(left|remaining|available|in stock|per (customer|person|order)))\M', ' ', 'g') AS set_haystack,
+      '\m((final|last|only|limit(ed to| to| of)?)\s+\d+\s+(bottles?|pcs?|pieces?)|(?<!\mset of )\d+\s+(bottles?|pcs?|pieces?)\s+(left|remaining|available|in stock|per (customer|person|order)))\M', ' ', 'g') AS set_haystack,
     lower(regexp_replace(concat_ws(' ', s.shade_name_canonical, s.color_name, st.strong_text, st.tag_text), '[_-]+', ' ', 'g')) AS haystack
   FROM shade s
   JOIN brand b ON b.brand_id = s.brand_id
