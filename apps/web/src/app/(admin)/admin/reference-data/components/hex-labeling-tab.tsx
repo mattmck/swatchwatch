@@ -13,7 +13,7 @@ import { deleteHexLabel, getHexLabelQueue, saveHexLabel } from "@/lib/api";
 import { labelProgress, undoHexLabelSave } from "@/lib/hex-sampling";
 import { ShadeLabeler } from "@/components/shade-hex-labeler";
 import { applyPromotionResponse } from "@/lib/vendor-hex-promotion";
-import { applyQueueItemChange } from "@/lib/shade-classification";
+import { advancePastShade, applyQueueItemChange } from "@/lib/shade-classification";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -141,26 +141,21 @@ export function HexLabelingTab() {
     })();
   }, [filters, key, queue]);
 
+  const notifyQueueEnd = useCallback(() => {
+    toast.info("End of the queue", { description: "Change the filters or turn on “Show labeled” to review." });
+  }, []);
+
   const goTo = useCallback(
     (delta: 1 | -1) => {
-      if (delta === 1 && queue && queue.index >= queue.items.length - 1 && !queue.nextCursor) {
-        toast.info("End of the queue", { description: "Change the filters or turn on “Show labeled” to review." });
-      }
+      if (delta === 1 && queue && queue.index >= queue.items.length - 1 && !queue.nextCursor) notifyQueueEnd();
       setQueue((prev) => {
         if (!prev) return prev;
         const index = Math.min(prev.items.length - 1, Math.max(0, prev.index + delta));
         return index === prev.index ? prev : { ...prev, index };
       });
     },
-    [queue]
+    [notifyQueueEnd, queue]
   );
-
-  // The shade on screen, read after a save: Next or Skip may have moved on while it was in flight.
-  const shownShadeIdRef = useRef<string | null>(null);
-  const shownShadeId = queue?.items[queue.index]?.shadeId ?? null;
-  useEffect(() => {
-    shownShadeIdRef.current = shownShadeId;
-  }, [shownShadeId]);
 
   const handleNext = useCallback(() => goTo(1), [goTo]);
   const handlePrev = useCallback(() => goTo(-1), [goTo]);
@@ -202,14 +197,17 @@ export function HexLabelingTab() {
         toast.success(response.label.unreliable ? "Flagged as unreliable" : `Saved ${response.label.hex}`, {
           description: response.previous ? "Replaced the previous label." : undefined,
         });
-        if (shownShadeIdRef.current === response.label.shadeId) goTo(1);
+        const savedShadeId = response.label.shadeId;
+        const shown = queue?.items[queue.index]?.shadeId;
+        if (queue && shown === savedShadeId && queue.index >= queue.items.length - 1 && !queue.nextCursor) notifyQueueEnd();
+        setQueue((prev) => (prev ? advancePastShade(prev, savedShadeId) : prev));
       } catch (error) {
         toast.error("Failed to save label", { description: errorMessage(error, "Request failed") });
       } finally {
         setSaving(false);
       }
     },
-    [applyLabel, goTo]
+    [applyLabel, notifyQueueEnd, queue]
   );
 
   const handleUndo = useCallback(async () => {
