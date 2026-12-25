@@ -143,7 +143,7 @@ action group's confirmation email for dev.
 - Whether anyone received a built-in cap email.
 - Why Postgres dependency telemetry stopped in both environments on 2026-12-10 (dev 20:16 UTC, prod
   20:11). It is not a cap problem, but slow queries are no longer visible in Application Insights.
-- Why 1,958 color-name AI calls failed during the run (1,689 with "fetch failed").
+- Why 1,958 color-name AI calls failed during the run: since answered in `docs/color-name-failures-2026-12.md` (#654).
 
 ## Queries
 
