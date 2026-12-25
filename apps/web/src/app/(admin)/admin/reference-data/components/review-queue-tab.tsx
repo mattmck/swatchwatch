@@ -204,6 +204,21 @@ export async function loadReviewQueueState(params: {
   }
 }
 
+/** A candidate search's results, and the submission they were searched for. */
+export interface CandidateSearchResult {
+  shadeId: string;
+  candidates: ShadeReviewMergeCandidate[];
+}
+
+/** The merge candidates to offer for `item`: its own search results, else the ones listed with it. */
+export function shownCandidates(
+  item: ShadeReviewItem | null,
+  search: CandidateSearchResult | null
+): ShadeReviewMergeCandidate[] {
+  if (!item) return [];
+  return search?.shadeId === item.shadeId ? search.candidates : item.candidates;
+}
+
 /**
  * Run one review action: optional confirmation gate, pending/error state, then refresh.
  * Returns true when the action ran and succeeded.
@@ -278,7 +293,7 @@ export function ReviewQueueTab() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [candidateOverride, setCandidateOverride] = useState<ShadeReviewMergeCandidate[] | null>(null);
+  const [candidateOverride, setCandidateOverride] = useState<CandidateSearchResult | null>(null);
   const [candidateQuery, setCandidateQuery] = useState("");
   const [candidateLoading, setCandidateLoading] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
@@ -313,11 +328,27 @@ export function ReviewQueueTab() {
     () => items.find((item) => item.shadeId === selectedId) ?? items[0] ?? null,
     [items, selectedId]
   );
-  const candidates = candidateOverride ?? selected?.candidates ?? [];
+  const candidates = shownCandidates(selected, candidateOverride);
   const selectedCandidate =
     candidates.find((candidate) => candidate.shadeId === selectedCandidateId) ?? candidates[0] ?? null;
   const comparison = selected ? buildComparisonRows(selected, selectedCandidate) : [];
   const totalPages = response ? Math.max(1, Math.ceil(response.total / response.pageSize)) : 1;
+  // Acting on the only row of the last page leaves it empty: step back to the new last page.
+  if (response && !isLoading && page > totalPages) setPage(totalPages);
+
+  // The edit form, candidate search and reject note belong to one submission. A filter, page or
+  // refresh can show another one without a click, so they are cleared whenever it changes.
+  const selectedShadeId = selected?.shadeId ?? null;
+  const [detailShadeId, setDetailShadeId] = useState(selectedShadeId);
+  if (detailShadeId !== selectedShadeId) {
+    setDetailShadeId(selectedShadeId);
+    setCandidateOverride(null);
+    setCandidateQuery("");
+    setSelectedCandidateId(null);
+    setEditForm(null);
+    setRejectNote("");
+    setActionError(null);
+  }
 
   function selectItem(item: ShadeReviewItem) {
     setSelectedId(item.shadeId);
@@ -335,7 +366,7 @@ export function ReviewQueueTab() {
       setCandidateLoading(true);
       setActionError(null);
       const result = await getShadeReviewCandidates(selected.shadeId, { q: candidateQuery });
-      setCandidateOverride(result.candidates);
+      setCandidateOverride({ shadeId: selected.shadeId, candidates: result.candidates });
       setSelectedCandidateId(result.candidates[0]?.shadeId ?? null);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Failed to search candidates");
@@ -472,7 +503,7 @@ export function ReviewQueueTab() {
                     </TableCell>
                   </TableRow>
                 )}
-                {!isLoading && items.length === 0 && (
+                {!isLoading && !loadError && items.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center text-muted-foreground">
                       {queueState === "pending" ? "Nothing to review." : "No rejected submissions."}
@@ -558,6 +589,17 @@ export function ReviewQueueTab() {
                   key={selected.shadeId}
                   shadeId={selected.shadeId}
                   value={selected.productCategory ?? "color"}
+                  onChanged={(productCategory) =>
+                    setResponse(
+                      (current) =>
+                        current && {
+                          ...current,
+                          items: current.items.map((item) =>
+                            item.shadeId === selected.shadeId ? { ...item, productCategory } : item
+                          ),
+                        }
+                    )
+                  }
                 />
               </div>
               <div className="space-y-2 rounded-md border bg-muted/20 p-3">

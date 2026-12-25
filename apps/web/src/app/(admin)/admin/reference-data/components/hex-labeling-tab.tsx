@@ -155,6 +155,13 @@ export function HexLabelingTab() {
     [queue]
   );
 
+  // The shade on screen, read after a save: Next or Skip may have moved on while it was in flight.
+  const shownShadeIdRef = useRef<string | null>(null);
+  const shownShadeId = queue?.items[queue.index]?.shadeId ?? null;
+  useEffect(() => {
+    shownShadeIdRef.current = shownShadeId;
+  }, [shownShadeId]);
+
   const handleNext = useCallback(() => goTo(1), [goTo]);
   const handlePrev = useCallback(() => goTo(-1), [goTo]);
   const handleSkip = useCallback(() => {
@@ -195,7 +202,7 @@ export function HexLabelingTab() {
         toast.success(response.label.unreliable ? "Flagged as unreliable" : `Saved ${response.label.hex}`, {
           description: response.previous ? "Replaced the previous label." : undefined,
         });
-        goTo(1);
+        if (shownShadeIdRef.current === response.label.shadeId) goTo(1);
       } catch (error) {
         toast.error("Failed to save label", { description: errorMessage(error, "Request failed") });
       } finally {
