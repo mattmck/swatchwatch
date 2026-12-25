@@ -1169,6 +1169,10 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     const lila = { shadeName: "LILA", shadeNameListed: "Lila" };
     assert.deepEqual(await exactName([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Mila", trigram: 0.25 }], lila), ["matched", null]);
     assert.deepEqual(await exactName([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Opal", trigram: 0 }], lila), ["matched", "exact"]);
+    // The audit stores the lead the guard used, also over a name the ranking leaves out.
+    const audited = await resolveRead([{ id: 1, name: "Lila", trigram: 1 }, { id: 2, name: "Li", trigram: 0.4 }], lila, 0.9);
+    assert.equal(resolver(audited).audit.nameRules.printed.lead, 0.5);
+    assert.equal(resolver(audited).top5[0].editLead, 0.5);
     // Siblings the ranking itself leaves out: a two-letter name, a label word, a name both shades carry.
     const joy = { shadeName: "JOY", shadeNameListed: "Joy" };
     assert.deepEqual(await exactName([{ id: 1, name: "Joy", trigram: 1 }, { id: 2, name: "Jo", trigram: 0.4 }], joy), ["matched", null]);

@@ -791,8 +791,10 @@ export function planPoolNameLifts(
   const printedRanked = printed ? rankNames([printed], entries) : [];
   const longEnough = printed !== null && normalizeMatchText(printed).length >= T.editMinChars;
   if (printed && !evidence.shadeNameIncomplete && (longEnough || spellsListedName(evidence))) {
-    const decision = decideName(printedRanked, { minSimilarity: T.editMinSimilarity, minLead: T.editMinLead });
-    if (decision && (longEnough || (decision.rule === "exact" && shortNameLead(printed, decision.shadeId, entries) >= T.shortNameMinLead))) {
+    const ranked = decideName(printedRanked, { minSimilarity: T.editMinSimilarity, minLead: T.editMinLead });
+    // A short name is judged, and audited, by its lead over every other shade's name.
+    const decision = ranked && !longEnough ? { ...ranked, lead: shortNameLead(printed, ranked.shadeId, entries) } : ranked;
+    if (decision && (longEnough || (decision.rule === "exact" && decision.lead >= T.shortNameMinLead))) {
       const top = printedRanked.find((row) => row.shadeId === decision.shadeId && row.name === decision.name);
       audit.printed = { ...decision, shadeIds: top?.shadeIds ?? [decision.shadeId] };
       if (decision.rule === "exact") {
