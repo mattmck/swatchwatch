@@ -1286,3 +1286,96 @@ describe("functions/capture — flag off parity", () => {
     assert.equal(surfaceEvents().length, 0);
   });
 });
+
+describe("functions/capture — label reads run side by side (#671)", () => {
+  const aiColorDetection = require("../dist/lib/ai-color-detection");
+  const realRequest = aiColorDetection.requestAzureOpenAIChatCompletion;
+  const AOAI = {
+    AZURE_OPENAI_ENDPOINT: "https://unit.openai.azure.com/",
+    AZURE_OPENAI_KEY: "unit-key",
+    AZURE_OPENAI_DEPLOYMENT: "unit-deployment",
+  };
+  const ocrResult = { rawText: "Loud Lacquer", lines: [], barcodes: [], confidence: 0.99, provider: "unit" };
+  let saved;
+  let order;
+  let releaseOcr;
+  let releaseParse;
+
+  beforeEach(() => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+    saved = Object.fromEntries(Object.keys(AOAI).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, AOAI);
+    order = [];
+    ocrImpl = () => new Promise((resolve) => {
+      releaseOcr = () => {
+        order.push("ocr done");
+        resolve(ocrResult);
+      };
+    });
+    parseLabelImpl = () => new Promise((resolve) => {
+      order.push("parse sent");
+      releaseParse = () => {
+        order.push("parse done");
+        resolve(null);
+      };
+    });
+    aiColorDetection.requestAzureOpenAIChatCompletion = async () => {
+      order.push("sticker sent");
+      return { provider: "azure-openai", content: null, usage: null, deployment: "unit-deployment", reason: "empty_response" };
+    };
+    telemetry.trackEvent = (name, properties) => events.push({ name, properties });
+    events = [];
+  });
+
+  afterEach(() => {
+    aiColorDetection.requestAzureOpenAIChatCompletion = realRequest;
+    telemetry.trackEvent = realTrackEvent;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const until = async (entry) => {
+    for (let i = 0; i < 200 && !order.includes(entry); i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(order.includes(entry), `never saw "${entry}": ${order.join(", ")}`);
+  };
+
+  it("with the brand known, the sticker read does not wait for OCR, and both reads are timed", async () => {
+    useHintedSession([]);
+    const pending = frame({ frameType: "label", quality: { surface: "bottom" } });
+    await until("sticker sent");
+    assert.equal(order.includes("ocr done"), false);
+    releaseOcr();
+    await until("parse sent");
+    releaseParse();
+    const res = await pending;
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+
+    const timing = events.find((event) => event.name === "capture.frame_timing");
+    assert.equal(timing.properties.surface, "bottom");
+    for (const stage of ["prepareMs", "ocrMs", "parseMs", "stickerMs", "saveMs", "planMs", "totalMs"]) {
+      assert.equal(typeof timing.properties[stage], "number", `${stage} missing: ${JSON.stringify(timing.properties)}`);
+    }
+  });
+
+  it("when OCR decides whether to read, the sticker read waits for OCR but not for the parse", async () => {
+    useHintedSession([]);
+    // A low-confidence read sends both the parse and the sticker read.
+    ocrImpl = () => new Promise((resolve) => {
+      releaseOcr = () => {
+        order.push("ocr done");
+        resolve({ ...ocrResult, confidence: 0.1 });
+      };
+    });
+    const pending = frame({ frameType: "label", quality: { surface: "front" } });
+    for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(order.includes("sticker sent"), false);
+    releaseOcr();
+    await until("sticker sent");
+    assert.equal(order.includes("parse done"), false);
+    releaseParse();
+    const res = await pending;
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+  });
+});

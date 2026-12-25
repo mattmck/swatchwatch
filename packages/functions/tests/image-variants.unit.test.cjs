@@ -432,6 +432,7 @@ describe("functions/image-variants-admin — backfill", () => {
       complete: 1,
       variantsWritten: 4,
       skipped: 1,
+      failed: 0,
       failures: [],
       nextAfterImageId: 3,
     });
@@ -489,6 +490,7 @@ describe("functions/image-variants-admin — backfill", () => {
       complete: 0,
       variantsWritten: 4,
       skipped: 1,
+      failed: 0,
       failures: [],
       nextAfterImageId: 11,
     });
