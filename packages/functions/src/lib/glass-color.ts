@@ -165,6 +165,8 @@ export function buildGlassPalettePayload(
 // ── Measurement ──────────────────────────────────────────────────────────────
 
 export interface MeasureGlassHexOptions {
+  /** The caller's time budget for the model pick; without an answer the fallback chip is used. */
+  signal?: AbortSignal;
   finishCatalog?: FinishCatalog;
   imageDetail?: VisionImageDetail;
   onLog?: HexDetectionOptions["onLog"];
@@ -235,7 +237,7 @@ export async function measureGlassHex(
           usageMetricPrefix: "glass_color.palette_pick",
           logLabel: `glass-color composite ${composite.layout.width}x${composite.layout.height} (${candidates.length} chips)`,
         },
-        { onLog: options?.onLog }
+        { onLog: options?.onLog, signal: options?.signal }
       );
       // `none` means the call was never made (configuration vanished between check and call).
       if (response.provider === "none") audit.modelCalls = 0;

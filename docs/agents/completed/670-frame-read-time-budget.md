@@ -1,0 +1,1 @@
+- ✅ One time budget for a Rapid Add photo's reads (#670, 2026-12-25) — OCR and the model reads of a frame share a 25 s limit, under the app's 45 s upload limit; a read that runs out yields nothing instead of failing the upload, and a failed closed sticker pick keeps the open read.

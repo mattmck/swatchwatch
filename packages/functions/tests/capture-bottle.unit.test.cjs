@@ -966,6 +966,30 @@ describe("functions/capture — nextFrame after a frame", () => {
   });
 });
 
+describe("functions/capture — one time budget for a photo's reads (#670)", () => {
+  beforeEach(() => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+  });
+
+  it("gives OCR and the label parse the same abort signal", async () => {
+    useHintedSession([]);
+    const signals = [];
+    ocrImpl = async (_image, options) => {
+      signals.push(options?.signal);
+      return { rawText: "Big Apple Red", lines: [], barcodes: [], confidence: 0.99, provider: "unit" };
+    };
+    parseLabelImpl = async (_text, _hints, options) => {
+      signals.push(options?.signal);
+      return null;
+    };
+    const res = await frame({ frameType: "label", quality: { surface: "bottom" } });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(signals.length, 2);
+    assert.ok(signals[0] instanceof AbortSignal);
+    assert.equal(signals[1], signals[0]);
+  });
+});
+
 describe("functions/capture — the create card reaches the client", () => {
   beforeEach(() => {
     process.env.BOTTLE_CAPTURE_ENABLED = "true";
