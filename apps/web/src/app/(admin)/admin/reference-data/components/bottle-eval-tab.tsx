@@ -219,6 +219,10 @@ export function BottleEvalTab() {
 
   function handleFinish() {
     if (!finishEnabled) return;
+    const failed = state.shots.filter((shot) => shot.status === "failed").length;
+    if (failed > 0 && !window.confirm(`${failed} photo(s) did not upload and may be missing from the sample. Finish anyway?`)) {
+      return;
+    }
     dispatch({ type: "finished" });
     refreshList();
   }

@@ -155,7 +155,7 @@ export function ProductCategoryPanel() {
     if (
       !dryRun &&
       !window.confirm(
-        `Apply product categories to the catalog${clearTopperHex ? " and clear suspicious topper hexes" : ""}? Every change is logged and can be undone.`
+        `Apply product categories to the catalog${clearTopperHex ? " and clear suspicious topper hexes" : ""}? Every change is logged.`
       )
     ) {
       return;
@@ -197,6 +197,7 @@ export function ProductCategoryPanel() {
           <label className="flex items-center gap-2 text-sm">
             <Switch
               checked={clearTopperHex}
+              disabled={running}
               onCheckedChange={(next) => {
                 setClearTopperHex(next);
                 // Apply must always follow a dry run made with the same options.
@@ -362,7 +363,7 @@ export function ProductCategoryPanel() {
                 </TableCell>
               </TableRow>
             ))}
-            {!loading && items.length === 0 && (
+            {!loading && !listError && items.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
                   No shades.
