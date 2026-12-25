@@ -4,8 +4,10 @@ import {
   ACTIVE_JOB_POLL_MS,
   IDLE_JOB_POLL_MS,
   ingestionRunConfirmation,
+  JOB_RUNS_PAGE_SIZE,
   jobPollDelayMs,
   jobProblemSummary,
+  jobRunsPageCount,
   newActiveJobIds,
 } from "./admin-jobs";
 
@@ -71,5 +73,13 @@ describe("newActiveJobIds", () => {
       ),
       ["2"]
     );
+  });
+});
+
+describe("jobRunsPageCount", () => {
+  it("is at least one page", () => {
+    assert.equal(jobRunsPageCount(0), 1);
+    assert.equal(jobRunsPageCount(JOB_RUNS_PAGE_SIZE), 1);
+    assert.equal(jobRunsPageCount(JOB_RUNS_PAGE_SIZE + 1), 2);
   });
 });
