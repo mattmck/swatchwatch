@@ -1,1 +1,5 @@
+# Git exports GIT_DIR, GIT_INDEX_FILE, ... to hooks. Any git command a test runs would inherit them and act on this
+# repository instead of the test's own (#656), so drop every repository-specific variable first.
+unset $(git rev-parse --local-env-vars) GIT_NAMESPACE
+
 npm test

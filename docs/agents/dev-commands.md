@@ -59,6 +59,13 @@ filter that can match another suite's rows. Create what you need with a run id i
 its id. Named dev-seed shades may be read, not changed. The account-deletion suite's catalog fingerprint reads the whole
 catalog on purpose; it skips `__TEST__…` brands, so a catalog row committed under any other brand can break it.
 
+**Tests that run git (#656):** use `createScratchRepo(t)`, `git(cwd, …)` and `gitEnv()` from
+`packages/devtools/tests/helpers/git.cjs`, never `git` through `child_process`. The pre-commit hook runs the tests, and in
+a linked worktree git gives hooks a `GIT_DIR`: a child git that inherits it ignores its working directory and rewrites the
+real, shared `.git/config`. The helper drops every `GIT_*` variable and passes the commit identity in the environment, so
+do not write `user.name` / `user.email` with `git config`. `git-env.test.cjs` fails on a test that runs git directly. The
+`pre-commit` and `pre-push` hooks also unset those variables before they run npm.
+
 If you run web/functions separately without the watcher flow, build `packages/shared` first:
 ```bash
 npm run build:shared
