@@ -81,7 +81,7 @@ Working = ran end to end on dev. Code only = implemented and unit-tested, not ex
 
 | Feature | Status | Notes |
 |---|---|---|
-| Sign-in / sign-up (web) | Working | Open to anyone: "Create one", Google and Facebook on the sign-in page. No invite gate |
+| Sign-in / sign-up (web) | Working | Open to anyone: "Create one" on the sign-in page. Email and password only since 2026-12-25 (Google and Facebook removed from the user flow in both tenants). No invite gate |
 | Dashboard, collection list, filters, detail | Working | |
 | Manual add | Working | |
 | Rapid Add: guided bottle photos → verdict → add | Working | Not in the phone navigation; reached only from the manual add page. Verdict card's highlighted button is "Scan next", not "Add to collection" |
