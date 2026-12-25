@@ -12,6 +12,9 @@
  * dev-bypass mode, so it is safe to include in any test run; with E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job) it fails instead.
  *
+ * Needs the host's Postgres too (DATABASE_URL, else PG*, else local.settings.json), to create the one
+ * catalog shade the attacker does not hold.
+ *
  * Override with env vars: E2E_API_BASE, E2E_OWNER_TOKEN, E2E_ATTACKER_TOKEN, and E2E_OWNER_ID
  * (the owner's numeric app_user id; required for the userId-spoofing cases when E2E_OWNER_TOKEN is
  * not a `dev:<id>` token — without it those cases are skipped rather than spoofing a guessed id).
@@ -24,6 +27,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const { pgConfig, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const OWNER = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}` };
@@ -186,8 +190,16 @@ test("access control e2e: users cannot access or modify each other's data", asyn
 
   let shadeId = null;
   let captureId = null;
+  // An active catalog shade made for this run, which the attacker does not hold.
+  let unheldShadeId = null;
+  const { Client } = require("pg");
+  const db = new Client(pgConfig());
 
   t.after(async () => {
+    if (unheldShadeId) {
+      await deleteTestShades(db, [unheldShadeId]).catch((error) => t.diagnostic(`cleanup failed: ${error.message}`));
+    }
+    await db.end().catch(() => {});
     if (shadeId) {
       await api(`/polishes/${shadeId}`, { method: "DELETE", headers: OWNER }).catch(() => {});
       // The attacker's PUT may have created an inventory row of its own for the shade.
@@ -485,10 +497,13 @@ test("access control e2e: users cannot access or modify each other's data", asyn
         body: { brand: TEST_BRAND, name: `ACL Own ${RUN_ID}`, finish: "creme", status: "wishlist", quantity: 0, notes: "before" },
       });
       assert.equal(own.status, 201, own.text);
-      const catalog = await api("/polishes?pageSize=250", { headers: ATTACKER });
-      const unheld = catalog.body.polishes.find((p) => !p.inventoryItemId && p.brand !== TEST_BRAND);
-      assert.ok(unheld, "no catalog shade the attacker does not hold");
-      for (const id of [own.body.id, unheld.id]) {
+      // Made here, not picked from the catalog: the other suites add shades for this same user (#632).
+      await db.connect();
+      unheldShadeId = await createTestShade(db, { brand: TEST_BRAND, name: `ACL Unheld ${RUN_ID}` });
+      const unheld = await api(`/polishes/${unheldShadeId}`, { headers: ATTACKER });
+      assert.equal(unheld.status, 200, `the attacker sees the catalog shade → ${unheld.status} ${unheld.text}`);
+      assert.equal(unheld.body.inventoryItemId ?? null, null, "the attacker does not hold it");
+      for (const id of [own.body.id, unheldShadeId]) {
         const row = async () => {
           const { body: p } = await api(`/polishes/${id}`, { headers: ATTACKER });
           return [p.inventoryItemId ?? null, p.status ?? null, p.quantity ?? null, p.notes ?? null];
