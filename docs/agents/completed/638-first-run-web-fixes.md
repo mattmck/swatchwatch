@@ -1,0 +1,1 @@
+- ✅ First-run web fixes: one Import button, build id in feedback (#638, 2026-12-24) — the `/polishes` header leaves out its Import button while the empty My Collection shows its own; `deploy.yml` compiles in `NEXT_PUBLIC_BUILD_ID` (short commit SHA + build date), shown at the bottom of the account menu and sent in the feedback email.

@@ -70,6 +70,14 @@ describe("feedbackMailto", () => {
     assert.deepEqual(url.searchParams.get("body")?.split("\r\n"), ["", "", "Page: /dashboard/"]);
   });
 
+  it("adds the build as a line after the page, and leaves it out when there is none", () => {
+    const body = (buildId?: string) =>
+      new URL(feedbackMailto("hello@example.com", "/polishes/", buildId)).searchParams.get("body")?.split("\r\n");
+    assert.deepEqual(body("abc1234 (2026-12-25)"), ["", "", "Page: /polishes/", "Build: abc1234 (2026-12-25)"]);
+    assert.deepEqual(body(), ["", "", "Page: /polishes/"]);
+    assert.deepEqual(body(""), ["", "", "Page: /polishes/"]);
+  });
+
   it("keeps a plus-tagged address and cannot be given extra headers by the path", () => {
     const url = new URL(feedbackMailto("beta+web@example.com", "/a&bcc=x@example.com"));
     assert.equal(decodeURIComponent(url.pathname), "beta+web@example.com");

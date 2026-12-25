@@ -74,7 +74,7 @@ import { Pagination } from "@/components/pagination";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { PolishesEmptyState } from "@/components/polishes-empty-state";
-import { polishesEmptyStateKind, shouldFocusSearch } from "@/lib/onboarding";
+import { emptyStateOffersImport, polishesEmptyStateKind, shouldFocusSearch } from "@/lib/onboarding";
 import { buildFinishOptions, knownFinishNames } from "@/lib/finish-options";
 import { FinishBadges } from "@/components/finish-badges";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
@@ -645,6 +645,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const showEmptyState = hasLoaded && pageItems.length === 0;
+  const emptyStateKind = polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter });
+  // One Import button on the page: the header's, unless the empty state below has its own.
+  const showHeaderImport = !(showEmptyState && emptyStateOffersImport(emptyStateKind));
 
   // Full-page spinner only before the first result: unmounting the page on every refetch
   // would drop the search input (and its focus) mid-typing.
@@ -687,20 +690,24 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           <CollectionExportMenu disabled={offline} />
           {offline ? (
             <>
-              <Button variant="outline" disabled>
-                <Upload aria-hidden="true" />
-                Import
-              </Button>
+              {showHeaderImport && (
+                <Button variant="outline" disabled>
+                  <Upload aria-hidden="true" />
+                  Import
+                </Button>
+              )}
               <AddPolishMenu disabled />
             </>
           ) : (
             <>
-              <Button asChild variant="outline">
-                <Link href="/polishes/import">
-                  <Upload aria-hidden="true" />
-                  Import
-                </Link>
-              </Button>
+              {showHeaderImport && (
+                <Button asChild variant="outline">
+                  <Link href="/polishes/import">
+                    <Upload aria-hidden="true" />
+                    Import
+                  </Link>
+                </Button>
+              )}
               <AddPolishMenu />
             </>
           )}
@@ -783,7 +790,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
       {showEmptyState && (
         <PolishesEmptyState
-          kind={polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter })}
+          kind={emptyStateKind}
           onBrowseCatalog={browseCatalog}
           onClearFilters={clearAllFilters}
         />

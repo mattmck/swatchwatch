@@ -190,7 +190,10 @@ jobs:
       # Oryx runs npm install outside the workspace root and can't resolve
       # the swatchwatch-shared workspace package from the npm registry.
       - name: Build web app
-        run: npm run build --workspace=packages/shared && npm run build:web
+        run: |
+          # Which build this is, for feedback emails and the account menu: short commit and UTC date.
+          export NEXT_PUBLIC_BUILD_ID="${GITHUB_SHA::7} ($(date -u +%F))"
+          npm run build --workspace=packages/shared && npm run build:web
         env:
           NEXT_PUBLIC_API_URL: https://${{ needs.resolve-infra-outputs.outputs.function_app_hostname }}/api
           NEXT_PUBLIC_AUTH_DEV_BYPASS: ${{ vars.NEXT_PUBLIC_AUTH_DEV_BYPASS }}

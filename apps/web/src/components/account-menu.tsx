@@ -20,6 +20,7 @@ import {
   type AccountMenuItem,
   type AccountMenuItemId,
 } from "@/lib/account-menu";
+import { BUILD_ID } from "@/lib/build-id";
 import { configuredFeedbackEmail, feedbackMailto } from "@/lib/feedback";
 import { trackFeedbackOpened } from "@/lib/metrics-events";
 import { cn } from "@/lib/utils";
@@ -35,8 +36,8 @@ const ITEM_ICONS: Record<AccountMenuItemId, LucideIcon> = {
 const FEEDBACK_EMAIL = configuredFeedbackEmail();
 
 /**
- * The header's account button and its menu, at every width: the user's name, Send feedback and Sign
- * out. `onSignOut` is omitted where there is no session to end (dev bypass).
+ * The header's account button and its menu, at every width: the user's name, Send feedback, Sign out
+ * and, at the bottom, the build a tester can read out. `onSignOut` is omitted where there is no session to end (dev bypass).
  */
 export function AccountMenu({
   name,
@@ -79,7 +80,7 @@ export function AccountMenu({
           onSelect={() => trackFeedbackOpened({ page: pathname })}
           asChild
         >
-          <a href={feedbackMailto(FEEDBACK_EMAIL, pathname)}>{content}</a>
+          <a href={feedbackMailto(FEEDBACK_EMAIL, pathname, BUILD_ID)}>{content}</a>
         </DropdownMenuItem>
       );
     }
@@ -114,6 +115,8 @@ export function AccountMenu({
         </DropdownMenuLabel>
         {items.length > 0 && <DropdownMenuSeparator />}
         {items.map(renderItem)}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Build {BUILD_ID}</DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>
   );

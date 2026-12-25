@@ -1346,6 +1346,8 @@ API_BASE_URL=http://localhost:7071/api ADMIN_BEARER_TOKEN=dev:2 \
 npm run eval:bottle --workspace=swatchwatch-functions -- --only "holo taco" --limit 10
 ```
 
+On a Mac, put `caffeinate -is` in front of `npm` for a long run. If the computer sleeps, the requests in progress are cut off and recorded as timeouts or "fetch failed" (`docs/scan-timeouts-2026-12.md`, #640).
+
 Per sample (newest first, all admins' samples): `POST /api/capture/start` with metadata `{ source: "bottle-eval", sampleId }` (so the sessions are recognizable in `capture_session`), one `POST /api/capture/{id}/frame` per frame in shooting order (the private blob is read from `USER_MEDIA_CONTAINER` and sent as a `data:` URL, with the frame's stored `frameType` and `quality: { surface }`), then the read-only `POST /api/capture/{id}/check` and `GET /api/capture/{id}/status`. `finalize` is never called, so nothing is added to the admin's collection and the sessions stay `processing`. Each run therefore creates `capture_session` and `capture_frame` rows (plus `inline://` `image_asset` rows, which hold no bytes) under the runner's admin account and leaves the sessions open, and the frames of every admin's samples are replayed under that one token. A sample without frames is recorded as `skipped_no_frames` without any API call.
 
 Outcomes (`classifyOutcome` in `scoring.ts`, from the check's `outcome` and the shades its `match` / `candidates` resolve to, so a SKU of the right shade counts as right):
