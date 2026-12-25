@@ -6,6 +6,7 @@
  * `NEXT_PUBLIC_CONTACT_EMAIL`. When the variable is unset (or is not a plain email address) the
  * sentence falls back to wording with no address, so the pages never show a broken `mailto:` link.
  */
+import { parseContactEmail } from "swatchwatch-shared";
 
 /** ISO date (`YYYY-MM-DD`) of the last change to the text of either legal page. */
 export const LEGAL_LAST_UPDATED = "2026-12-24";
@@ -47,25 +48,7 @@ export function formatLegalDate(isoDate: string): string | null {
   return `${MONTHS[month - 1]} ${day}, ${year}`;
 }
 
-const MAX_EMAIL_LENGTH = 254;
-
-// One address, nothing else: no spaces, no second "@", and none of the characters that would let a
-// value add `mailto:` headers (`?`, `&`, `,`, `;`, `%`) or break out of the link (`<`, `>`, quotes).
-// Every domain label starts and ends with a letter or digit (hyphens only inside), as SMTP requires.
-const DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
-const PLAIN_EMAIL = new RegExp(`^[A-Za-z0-9._+-]+@${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`);
-
-/**
- * The contact address from `NEXT_PUBLIC_CONTACT_EMAIL`, or null when it is unset, blank or not a
- * single plain email address. A `mailto:` prefix is accepted and dropped.
- */
-export function parseContactEmail(raw: string | null | undefined): string | null {
-  const trimmed = raw?.trim().replace(/^mailto:/i, "").trim();
-  if (!trimmed || trimmed.length > MAX_EMAIL_LENGTH) return null;
-  if (!PLAIN_EMAIL.test(trimmed)) return null;
-  if (trimmed.includes("..") || trimmed.startsWith(".") || trimmed.includes(".@")) return null;
-  return trimmed;
-}
+export { parseContactEmail };
 
 /**
  * A contact sentence in three parts, so the page can render the address as a link:

@@ -3,48 +3,51 @@
  * (same routes, same `swatchwatch-shared` request/response types, same `ApiError`).
  * Only the endpoints the app uses are here; add more by copying the web function.
  */
-import type {
-  PolishImportCommitResponse,
-  PolishImportCreateRequest,
-  PolishImportDecision,
-  PolishImportSession,
-  CaptureAnswerRequest,
-  CaptureAnswerResponse,
-  CaptureCheckResponse,
-  CaptureDismissResponse,
-  CaptureFinalizeResponse,
-  CaptureFrameRequest,
-  CaptureFrameResponse,
-  CaptureStartRequest,
-  CaptureStartResponse,
-  CaptureStatusResponse,
-  CatalogSearchResponse,
-  CatalogShadeDetail,
-  CollectionExportFormat,
-  CollectionStatsResponse,
-  ColorFamily,
-  FeatureFlagsResponse,
-  FinishTypeListResponse,
-  ManicureCreateRequest,
-  ManicureDeleteResponse,
-  ManicureFilters,
-  ManicureListResponse,
-  ManicureMutationResponse,
-  ManicurePhotoResponse,
-  NailPhotoResponse,
-  NailPhotoUploadRequest,
-  Polish,
-  PolishCreateRequest,
-  PolishDupesResponse,
-  PolishFilters,
-  PolishImageMatchRequest,
-  PolishImageMatchResponse,
-  PolishListResponse,
-  PolishStatus,
-  PolishUpdateRequest,
-  SavedLook,
-  SavedLookInput,
-  SavedLookListResponse,
+import {
+  ACCOUNT_DELETE_CONFIRMATION,
+  type DeleteAccountRequest,
+  type DeleteAccountResponse,
+  type PolishImportCommitResponse,
+  type PolishImportCreateRequest,
+  type PolishImportDecision,
+  type PolishImportSession,
+  type CaptureAnswerRequest,
+  type CaptureAnswerResponse,
+  type CaptureCheckResponse,
+  type CaptureDismissResponse,
+  type CaptureFinalizeResponse,
+  type CaptureFrameRequest,
+  type CaptureFrameResponse,
+  type CaptureStartRequest,
+  type CaptureStartResponse,
+  type CaptureStatusResponse,
+  type CatalogSearchResponse,
+  type CatalogShadeDetail,
+  type CollectionExportFormat,
+  type CollectionStatsResponse,
+  type ColorFamily,
+  type FeatureFlagsResponse,
+  type FinishTypeListResponse,
+  type ManicureCreateRequest,
+  type ManicureDeleteResponse,
+  type ManicureFilters,
+  type ManicureListResponse,
+  type ManicureMutationResponse,
+  type ManicurePhotoResponse,
+  type NailPhotoResponse,
+  type NailPhotoUploadRequest,
+  type Polish,
+  type PolishCreateRequest,
+  type PolishDupesResponse,
+  type PolishFilters,
+  type PolishImageMatchRequest,
+  type PolishImageMatchResponse,
+  type PolishListResponse,
+  type PolishStatus,
+  type PolishUpdateRequest,
+  type SavedLook,
+  type SavedLookInput,
+  type SavedLookListResponse,
 } from "swatchwatch-shared";
 import { API_BASE_URL } from "@/config/env";
 import { getAuthorizationHeader, notifySessionExpired } from "@/auth/auth-token";
@@ -160,6 +163,20 @@ export async function validateAuth(authorization: string): Promise<AuthValidateR
     }
     throw error;
   }
+}
+
+// ── Account ─────────────────────────────────────────────────────────────────
+
+/**
+ * `DELETE /api/account` (#539): deletes everything the signed-in user owns. Only the delete-account
+ * screen calls this, after its two confirmations. The longer timeout covers removing the photos.
+ */
+export function deleteAccount(): Promise<DeleteAccountResponse> {
+  return apiRequest<DeleteAccountResponse>("/account", {
+    method: "DELETE",
+    body: { confirm: ACCOUNT_DELETE_CONFIRMATION } satisfies DeleteAccountRequest,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
 }
 
 // ── Polishes ────────────────────────────────────────────────────────────────

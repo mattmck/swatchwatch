@@ -20,6 +20,8 @@ export * from "./capture/create-card";
 export * from "./constants/product-categories";
 export * from "./types/user";
 export * from "./types/account";
+export * from "./account-deletion";
+export * from "./contact-email";
 export * from "./types/voice";
 export * from "./types/capture";
 export * from "./types/palette";

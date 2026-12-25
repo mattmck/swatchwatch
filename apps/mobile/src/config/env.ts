@@ -1,5 +1,7 @@
 import { Platform } from "react-native";
+import { parseContactEmail } from "swatchwatch-shared";
 import { isLegacyB2CPolicy } from "@/auth/entra-authority";
+import { parseWebOrigin } from "@/lib/web-pages";
 
 /**
  * Runtime configuration from `EXPO_PUBLIC_*` variables (`apps/mobile/.env.local`, see
@@ -17,14 +19,23 @@ function clean(value: string | undefined): string | undefined {
  * simulator shares the host's network, so localhost works there as-is.
  */
 export function resolveApiBaseUrl(raw: string | undefined, os: string = Platform.OS): string {
-  const url = (clean(raw) ?? "http://localhost:7071/api").replace(/\/+$/, "");
-  if (os === "android") {
-    return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)(?=[:/]|$)/, "$110.0.2.2");
-  }
-  return url;
+  return emulatorHost((clean(raw) ?? "http://localhost:7071/api").replace(/\/+$/, ""), os);
+}
+
+function emulatorHost(url: string, os: string): string {
+  if (os !== "android") return url;
+  return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)(?=[:/]|$)/, "$110.0.2.2");
 }
 
 export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_URL);
+
+const webOrigin = parseWebOrigin(process.env.EXPO_PUBLIC_WEB_URL);
+
+/** The web site whose Privacy and Terms pages the app opens; null (entries hidden) when not set. */
+export const WEB_ORIGIN = webOrigin && emulatorHost(webOrigin, Platform.OS);
+
+/** Where "Send feedback" goes; null (entry hidden) when not set. Same rules as the web's address. */
+export const CONTACT_EMAIL = parseContactEmail(process.env.EXPO_PUBLIC_CONTACT_EMAIL);
 
 /** Entra External ID (CIAM) or legacy Azure AD B2C settings, mirroring `NEXT_PUBLIC_B2C_*`. */
 export interface EntraSettings {

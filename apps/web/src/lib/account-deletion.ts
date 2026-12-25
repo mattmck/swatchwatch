@@ -1,4 +1,4 @@
-import { ACCOUNT_DELETE_CONFIRMATION, gettingStartedStorageKey, type DeleteAccountErrorCode } from "swatchwatch-shared";
+import { gettingStartedStorageKey } from "swatchwatch-shared";
 import { clearApiCache, clearCache } from "./api-cache";
 import { SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
@@ -14,34 +14,13 @@ import { clearStickyHints } from "./sticky-hints-store";
  * page clears them with `clearLocalAccountData` once the server has confirmed the delete.
  */
 
-/** True when the typed text is the confirmation word. Case and outer spaces are forgiven: phone keyboards capitalise only the first letter. */
-export function isDeleteConfirmationTyped(input: string): boolean {
-  return input.trim().toUpperCase() === ACCOUNT_DELETE_CONFIRMATION;
-}
-
-/** Shown only when the API itself said the delete was rolled back (500 `delete_failed`). */
-export const ACCOUNT_NOT_DELETED_MESSAGE = "We couldn't delete your account. Nothing was removed. Please try again.";
-
-/**
- * Shown when the request failed without the API saying what happened: no answer (the connection
- * dropped, possibly after the delete went through) or an error page from something in between.
- */
-export const ACCOUNT_DELETE_UNCONFIRMED_MESSAGE =
-  "We couldn't confirm that your account was deleted. Please try again.";
-
-/**
- * What to show when the delete request fails. A refusal (4xx) carries a message written for users
- * and is shown as it is. "Nothing was removed" is said only for the API's own `delete_failed`
- * answer; any other failure leaves the result unknown, and trying again is safe either way.
- */
-export function accountDeleteErrorMessage(error: unknown): string {
-  const status = (error as { status?: unknown } | null)?.status;
-  const message = error instanceof Error ? error.message.trim() : "";
-  if (typeof status === "number" && status >= 400 && status < 500 && message) return message;
-  const code = (error as { body?: { code?: unknown } | null } | null)?.body?.code;
-  const rolledBack: DeleteAccountErrorCode = "delete_failed";
-  return code === rolledBack ? ACCOUNT_NOT_DELETED_MESSAGE : ACCOUNT_DELETE_UNCONFIRMED_MESSAGE;
-}
+// The confirmation check and the failure messages are shared with the mobile app.
+export {
+  ACCOUNT_DELETE_UNCONFIRMED_MESSAGE,
+  ACCOUNT_NOT_DELETED_MESSAGE,
+  accountDeleteErrorMessage,
+  isDeleteConfirmationTyped,
+} from "swatchwatch-shared";
 
 type AccountDataStore = Pick<Storage, "length" | "key" | "removeItem">;
 

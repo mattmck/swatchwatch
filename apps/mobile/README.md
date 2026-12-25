@@ -72,6 +72,8 @@ public and must never hold secrets. Restart the bundler after changing them.
 | Variable | Default | Meaning |
 |---|---|---|
 | `EXPO_PUBLIC_API_URL` | `http://localhost:7071/api` | Functions API base URL. On the Android emulator `localhost` is rewritten to `10.0.2.2`; on a phone use your computer's LAN address. |
+| `EXPO_PUBLIC_WEB_URL` | — | Origin of the web site (`https://…`, no path) whose `/privacy/` and `/terms/` pages Profile opens. Unset, or not a plain http(s) origin = both entries are hidden. `localhost` is rewritten on the Android emulator like the API's. |
+| `EXPO_PUBLIC_CONTACT_EMAIL` | — | Address "Send feedback" on Profile writes to (same rules as the web's `NEXT_PUBLIC_CONTACT_EMAIL`). Unset, or not one plain address = the entry is hidden. |
 | `EXPO_PUBLIC_AUTH_DEV_BYPASS` | unset | `true` = dev bypass (`Bearer dev:<id>`). Unset = dev bypass in development builds that have no Entra settings. `false` = off. |
 | `EXPO_PUBLIC_AUTH_DEV_USER_ID` | `1` | User id for the dev-bypass token. |
 | `EXPO_PUBLIC_B2C_TENANT` | — | Tenant subdomain (same value as the web's `NEXT_PUBLIC_B2C_TENANT`). |
@@ -124,7 +126,7 @@ src/
   app/                    Expo Router routes (mirror the web's route groups)
     _layout.tsx           providers + Stack.Protected: (app) when signed in, sign-in otherwise (each guard sets `redirectTo`: the default fallback is `/auth`, which redirects into `(app)` and looped)
     sign-in.tsx
-    (app)/_layout.tsx     stack over the tabs (detail, add a polish, match, looks, gaps, insights, import)
+    (app)/_layout.tsx     stack over the tabs (detail, add a polish, match, looks, gaps, insights, import, account)
     (app)/(tabs)/         Collection (index), Search, Add (Rapid Add), Profile
     (app)/polishes/[id].tsx   polish detail (web /polishes/detail?id=); owned polishes show `WearHistory` (newest 5 manis, "See all" → Manis tab with `?shade=<id>`; thumbnails via the in-memory private image loader only); "My details" card (rating, notes, "Paid $12.00 · 2026-03-04") with an **Edit details** sheet (`components/edit-details-sheet.tsx`, `lib/polish-edit.ts`: rating, notes, bottles for owned, price with locale-safe parsing + currency chips defaulting to the last used or device locale, validated `YYYY-MM-DD` date; optimistic `PUT /polishes/{id}` with rollback, brand/shade/finishes/color read-only because the catalog is shared, except for the caller's own private shade (`ownSubmitted` on the polish response, #224), where they are editable (a rename keeps the shade id on the server; a name another shade already has answers `409 shade_identity_taken`, shown under the name field with the draft kept) with the add form's finish chips and color picker (`FinishField`/`ColorField` in `components/polish-form-fields.tsx`); a saved rating or purchase date is cleared with a Clear button, sent as `null`)
     (app)/polishes/new.tsx    manual Add a polish (web /polishes/new)
@@ -133,6 +135,7 @@ src/
     (app)/gaps.tsx        Collection gaps heatmap (web /polishes/gaps)
     (app)/insights.tsx    Insights: collection stats + export (web /dashboard panels, /polishes Export)
     (app)/import.tsx      CSV import wizard (web /polishes/import)
+    (app)/account.tsx     Delete account (web /account and its dialog)
   api/client.ts           typed API client (mirrors apps/web/src/lib/api.ts)
   auth/                   auth provider, token holder, Entra config, secure storage
   components/             UI primitives, swatch, polish row, verdict card, frame strip,
@@ -145,6 +148,8 @@ src/
                           color search (By color), Goes with, brand list price line
                           for the buy link (`buy-price.ts`), import file reading (`read-import-file.ts`),
                           wishlist value (`use-wishlist-value.ts`), polish edit (`polish-edit.ts`),
+                          the Profile entries (`account-menu.ts`, `feedback.ts`, `web-pages.ts`),
+                          account deletion (`account-deletion.ts`),
                           feature flags (`feature-flags.ts`: `useFeatureFlags()` reads `bottleCapture`
                           and the share flags from `GET /api/config/flags` via `getFeatureFlags()` in
                           `src/api/client.ts`, fetched once per launch and cached in `api-cache`;
@@ -165,7 +170,8 @@ src/
 | `/looks` | Looks: vibe chips (occasion, mood, finish, Owned only, Include toppers), three looks from your owned polishes (`recommendLooks` from `swatchwatch-shared`, seeded; Shuffle changes the seed), steps marked Owned ✓ or Add with Add / ♡ behind the add guard, Save and a Saved tab, Wear this opens the mani sheet with the owned steps and roles; per-step Swap (owned alternatives), a Details sheet (application order, finish notes, owned and catalog substitutions), "Add missing items" (Buy from brand with the list price and as-of date, ♡ Wishlist behind the add guard, per-currency subtotals, Copy list) and Copy look (the web's share text, without the vibe/seed link) | `GET /polishes?status=owned`, `GET /polishes?family=&nearHex=` (catalog gaps), `GET/POST/DELETE /looks`, `PUT /polishes/{id}`, `POST /manicures` |
 | `/gaps` | Collection gaps (Home → "Collection gaps"): hue × lightness heatmap of the owned color polishes (touchable cells with count, swatch tint, missing = dashed, thin = amber), legend, and "What to add next" (missing cells, then the thinnest) with "Find in catalog"; a cell or next buy opens By color seeded with its representative hex (`/search?hex=`). Fewer than 5 owned colors: empty state with Browse the catalog / Import / Scan. Owned hexes cached per user (stale-while-revalidate) | `GET /polishes?category=color&status=owned` |
 | `/match` | Match a photo to your collection, wishlist or the catalog; Add / ♡ Wishlist on matches | `POST /polishes/match-image`, `PUT /polishes/{id}` |
-| `/profile` (tab) | Signed-in user, API URL, sign-in mode, **Import from CSV** (opens `/import`), **Export collection** (CSV or JSON, every status or one, via the share sheet), sign out | `GET /polishes/export?format=&status=` |
+| `/profile` (tab) | Signed-in user (name, email), **Import from CSV** (opens `/import`), **Export collection** (CSV or JSON, every status or one, via the share sheet), then the web account menu's entries in its order (`components/account-menu.tsx`, `src/lib/account-menu.ts`): **Send feedback** (prefilled email with the screen and app version; only with `EXPO_PUBLIC_CONTACT_EMAIL`), **Privacy** and **Terms** (the web pages in the in-app browser; only with `EXPO_PUBLIC_WEB_URL`), **Delete account** (opens `/account`), **Sign out**; one "Version" line | `GET /polishes/export?format=&status=` |
+| `/account` | Delete account (web: `/account` and its dialog, #539; `src/lib/account-deletion.ts`): what is deleted → Continue → type `DELETE` → Delete my account. Admins see why they can't and Continue is off. On success the user is signed out, which clears the tokens, cached lists, shelf and private photos. A refusal shows the API's message and any other failure the web's wording, still signed in (except a 401, which ends the session as on every request); going back is blocked while the request runs | `DELETE /account` |
 | `/import` | CSV import wizard (web: `/polishes/import`, #263): pick a `.csv`/`.tsv`/`.txt` with the document picker, map columns (auto-detected header, tap a column to change its field), review Matched / Needs review / Not in catalog / Can't import (candidate picker, add as private shade, skip, bulk actions), choose wishlist or used up for quantity-0 rows (D5), commit, summary (added / updated / skipped) | `POST /polish-imports`, `POST /polish-imports/{id}/commit` |
 
 ## Rapid Add (Add tab)

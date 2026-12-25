@@ -27,6 +27,7 @@
  * instead. The numbers below were NOT confirmed against a real refused sign-up; the runbook in
  * `docs/agents/auth-telemetry-backups.md` has the owner check them on the dev tenant.
  */
+import { parseContactEmail } from "swatchwatch-shared";
 
 export type AuthFailureKind = "cancelled" | "not_invited" | "failed";
 
@@ -154,28 +155,12 @@ export function authFailureTelemetry(failure: AuthFailure): Record<string, strin
   };
 }
 
-const MAX_EMAIL_LENGTH = 254;
-
-// One address, nothing else: no spaces, no second "@", and none of the characters that would let a
-// value add `mailto:` headers (`?`, `&`, `,`, `;`, `%`) or break out of the link (`<`, `>`, quotes).
-// Every domain label starts and ends with a letter or digit (hyphens only inside).
-const DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?";
-const PLAIN_EMAIL = new RegExp(`^[A-Za-z0-9._+-]+@${DOMAIN_LABEL}(?:\\.${DOMAIN_LABEL})+$`);
-
 /**
  * The build-time contact address (`NEXT_PUBLIC_CONTACT_EMAIL`), or null when it is unset, blank or
  * not a single plain email address. A `mailto:` prefix is accepted and dropped. Optional: every
  * message below still reads properly without it.
- *
- * Same rules as `parseContactEmail` in `lib/legal.ts` (#539); share one parser once both are merged.
  */
-export function contactEmailFrom(raw: string | null | undefined): string | null {
-  const trimmed = raw?.trim().replace(/^mailto:/i, "").trim();
-  if (!trimmed || trimmed.length > MAX_EMAIL_LENGTH) return null;
-  if (!PLAIN_EMAIL.test(trimmed)) return null;
-  if (trimmed.includes("..") || trimmed.startsWith(".") || trimmed.includes(".@")) return null;
-  return trimmed;
-}
+export const contactEmailFrom = parseContactEmail;
 
 export interface AuthFailureCopy {
   title: string;
