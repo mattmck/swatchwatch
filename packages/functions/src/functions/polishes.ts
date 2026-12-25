@@ -34,6 +34,7 @@ import {
   userMediaContainer,
 } from "../lib/blob-storage";
 import { releaseCaptureFrames } from "../lib/capture-frame-store";
+import { reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
 import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
@@ -1304,6 +1305,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
 
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
+    let endedScan: EndedCaptureSession | null = null;
     const { shadeId } = await transaction(async (client) => {
       const resolvedShadeId =
         shadeIdFromBody ??
@@ -1340,7 +1342,12 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         const marked = await markCaptureSessionCreatedShade(client, { userId, captureId, shadeId: resolvedShadeId });
         captureSessionId = marked.sessionId;
         sessionGtin = marked.gtin;
-        await recordCaptureOutcome(client, { userId, captureId, outcome: captureOutcomeForStatus(saved?.status) });
+        const recorded = await recordCaptureOutcome(client, {
+          userId,
+          captureId,
+          outcome: captureOutcomeForStatus(saved?.status),
+        });
+        endedScan = recorded?.ended ?? null;
       }
       // A barcode in the body wins over the one the session scanned; one INSERT either way.
       const learnedGtin = scannedBarcode ?? sessionGtin;
@@ -1358,6 +1365,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       return { shadeId: resolvedShadeId };
     });
 
+    reportScanEnded(endedScan);
     if (captureId && capturedSessionId !== null) {
       await releaseCreatedCaptureFrames(context, { sessionId: capturedSessionId, userId, captureId });
       trackEvent("capture.shade_created", { captureId, shadeId, hadBarcode: Boolean(capturedGtin) });
@@ -1462,6 +1470,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     const resolveByIdentity = targetShade === null;
 
     let updatedShadeId: number;
+    let endedScan: EndedCaptureSession | null = null;
     try {
       updatedShadeId = await transaction(async (client) => {
       let targetShadeId = shadeId;
@@ -1510,6 +1519,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         });
         // Not the caller's session: roll the whole update back, as create does.
         if (!recorded) throw new CaptureSessionNotFoundError();
+        endedScan = recorded.ended;
       }
 
       return targetShadeId;
@@ -1525,6 +1535,8 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       }
       throw error;
     }
+
+    reportScanEnded(endedScan);
 
     const fullResult = await query<Polish>(
       `${POLISH_SELECT}

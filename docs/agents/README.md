@@ -24,6 +24,8 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 
 - `docs/admin-password-reset.md` — #45 password-reset decision record: sign-in method model, tested Entra behavior, rejected Graph options, open tenant issues
 - `docs/queries/m2-metrics.sql` — weekly read-only M2 success-metrics query (D19; definitions in `docs/observability-plan.md`)
+- `docs/queries/capture-failures.sql` — read-only: Rapid Add match / ask / not in catalog / unmatched per day, and "not in catalog" and "brand not resolved" by brand (#537)
+- `docs/queries/capture-stage-failed.kql` — Application Insights: which resolver stage stops real scans, by brand (#537)
 - `docs/mvp-backlog.md` — epics, capabilities, stories, and milestone timeline
 - `docs/indie-sources-2026-10.md` — #273/#328 indie Shopify store survey: per-store products.json, polish-filter counts, terms/robots findings, recommended order and the `data_source.metadata.notes` text for each
 - `docs/brand-sources-evaluation-2026-11.md` — November 2026 evaluation of the brands not ingested yet (majors, boutique indies, the Polish Pickup maker roster, multi-brand retailers, affiliate feeds, open data) with a 113-domain storefront probe, measured retailer catalogs (Beyond Polish, Harlow & Co, Hypnotic Polish) and the ingestion strategies S1–S8, recommended order and owner decisions
