@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isStoreClosedIngestionJob, type IngestionJob } from "swatchwatch-shared";
+import { JOB_RUNS_PAGE_SIZE, jobRunsPageCount } from "@/lib/admin-jobs";
 import { listAdminJobs } from "@/lib/api";
 import { ingestionJobStatusLabel, STORE_CLOSED_BADGE_CLASS, STORE_CLOSED_TITLE } from "@/lib/ingestion-job-status";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +51,7 @@ function statusBadgeClass(status: IngestionJob["status"]): string {
 }
 
 export function JobsTab() {
-  const isMountedRef = useRef(true);
+  const latestRequestRef = useRef(0);
   const [jobs, setJobs] = useState<IngestionJob[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -60,37 +61,37 @@ export function JobsTab() {
   const [sourceFilter, setSourceFilter] = useState("");
   const [jobTypeFilter, setJobTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("all");
+  const [page, setPage] = useState(1);
 
   const [selectedErrorJob, setSelectedErrorJob] = useState<IngestionJob | null>(null);
 
+  // The API filters by status and pages; the text filters below narrow the loaded page.
   const loadJobs = useCallback(async () => {
+    const request = ++latestRequestRef.current;
+    setIsLoading(true);
+    setError(null);
     try {
-      if (isMountedRef.current) {
-        setIsLoading(true);
-        setError(null);
-      }
-      const response = await listAdminJobs({ page: 1, pageSize: 200 });
-      if (isMountedRef.current) {
-        setJobs(response.jobs);
-        setTotal(response.total);
-      }
+      const response = await listAdminJobs({
+        page,
+        pageSize: JOB_RUNS_PAGE_SIZE,
+        status: statusFilter === "all" ? undefined : statusFilter,
+      });
+      // A slower answer for an earlier page or status must not replace the current one.
+      if (request !== latestRequestRef.current) return;
+      setJobs(response.jobs);
+      setTotal(response.total);
     } catch (loadError: unknown) {
-      if (isMountedRef.current) {
-        setError(loadError instanceof Error ? loadError.message : "Failed to load admin jobs");
-      }
+      if (request !== latestRequestRef.current) return;
+      setJobs([]);
+      setTotal(0);
+      setError(loadError instanceof Error ? loadError.message : "Failed to load admin jobs");
     } finally {
-      if (isMountedRef.current) {
-        setIsLoading(false);
-      }
+      if (request === latestRequestRef.current) setIsLoading(false);
     }
-  }, []);
+  }, [page, statusFilter]);
 
   useEffect(() => {
-    isMountedRef.current = true;
     void loadJobs();
-    return () => {
-      isMountedRef.current = false;
-    };
   }, [loadJobs]);
 
   const filteredJobs = useMemo(() => {
@@ -99,8 +100,6 @@ export function JobsTab() {
     const normalizedJobType = jobTypeFilter.trim().toLowerCase();
 
     return jobs.filter((job) => {
-      if (statusFilter !== "all" && job.status !== statusFilter) return false;
-
       if (normalizedSource.length > 0) {
         const sourceText = `${job.dataSourceName ?? ""} ${job.dataSourceId}`.toLowerCase();
         if (!sourceText.includes(normalizedSource)) return false;
@@ -129,12 +128,16 @@ export function JobsTab() {
 
       return true;
     });
-  }, [jobs, query, sourceFilter, jobTypeFilter, statusFilter]);
+  }, [jobs, query, sourceFilter, jobTypeFilter]);
+
+  const pageCount = jobRunsPageCount(total);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge variant="outline">{filteredJobs.length} shown / {total} total</Badge>
+        <Badge variant="outline" className="tabular-nums">
+          {filteredJobs.length} shown / {total} {statusFilter === "all" ? "total" : statusFilter}
+        </Badge>
         <Button variant="outline" onClick={() => void loadJobs()} disabled={isLoading}>
           {isLoading ? "Refreshing…" : "Refresh"}
         </Button>
@@ -142,22 +145,31 @@ export function JobsTab() {
 
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
         <Input
-          placeholder="Search jobs"
+          aria-label="Search jobs on this page"
+          placeholder="Search this page…"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         <Input
-          placeholder="Filter data source"
+          aria-label="Filter data source on this page"
+          placeholder="Filter data source…"
           value={sourceFilter}
           onChange={(event) => setSourceFilter(event.target.value)}
         />
         <Input
-          placeholder="Filter job type"
+          aria-label="Filter job type on this page"
+          placeholder="Filter job type…"
           value={jobTypeFilter}
           onChange={(event) => setJobTypeFilter(event.target.value)}
         />
-        <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as JobStatusFilter)}>
-          <SelectTrigger>
+        <Select
+          value={statusFilter}
+          onValueChange={(value) => {
+            setStatusFilter(value as JobStatusFilter);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger aria-label="Status">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
@@ -172,7 +184,7 @@ export function JobsTab() {
       </div>
 
       {error && (
-        <p className="text-sm text-destructive">{error}</p>
+        <p role="alert" className="text-sm text-destructive">{error}</p>
       )}
 
       <div className="rounded-md border">
@@ -189,7 +201,7 @@ export function JobsTab() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filteredJobs.length === 0 && !isLoading && (
+            {filteredJobs.length === 0 && !isLoading && !error && (
               <TableRow>
                 <TableCell colSpan={7} className="text-center text-muted-foreground">
                   No jobs found.
@@ -239,6 +251,25 @@ export function JobsTab() {
         </Table>
       </div>
 
+      {pageCount > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <span className="text-sm tabular-nums text-muted-foreground">
+            Page {page} of {pageCount}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={isLoading || page <= 1}>
+            Newer
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setPage(page + 1)}
+            disabled={isLoading || page >= pageCount}
+          >
+            Older
+          </Button>
+        </div>
+      )}
+
       {selectedErrorJob && (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -249,7 +280,7 @@ export function JobsTab() {
               Close
             </Button>
           </div>
-          <p className="text-sm text-destructive">{selectedErrorJob.errorSummary}</p>
+          <p className="whitespace-pre-wrap break-words text-sm text-destructive">{selectedErrorJob.errorSummary}</p>
         </div>
       )}
     </div>

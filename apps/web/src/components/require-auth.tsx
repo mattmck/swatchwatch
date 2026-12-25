@@ -1,15 +1,13 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
+import { InteractionStatus } from "@azure/msal-browser";
 import { useIsAuthenticated, useMsal } from "@azure/msal-react";
-import {
-  buildApiTokenScopes,
-  buildLoginRequestScopes,
-  buildMsalConfig,
-  buildPolicyQueryParameters,
-} from "@/lib/msal-config";
+import { buildApiTokenScopes, buildMsalConfig } from "@/lib/msal-config";
 import { hasUsableAccessToken, subscribeAccessToken } from "@/lib/auth-token";
-import { Button } from "@/components/ui/button";
+import { guardScreen } from "@/lib/auth-screen";
+import { AuthLoading } from "@/components/auth-loading";
+import { SignInCard } from "@/components/sign-in-card";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 
@@ -52,7 +50,7 @@ function UnconfiguredNotice() {
  */
 function B2CGuard({ children }: { children: ReactNode }) {
   const isAuthenticated = useIsAuthenticated();
-  const { instance } = useMsal();
+  const { inProgress } = useMsal();
 
   // An account can exist while the silent API token failed (for example the
   // renew iframe timed out). Without a token every API call 401s, so ask the
@@ -62,30 +60,14 @@ function B2CGuard({ children }: { children: ReactNode }) {
   // app so saved copies show read-only; renewal resumes on the next API call once online.
   // Subscribed, not read once: a token stored after this guard's last render must re-render it.
   const hasStoredToken = useSyncExternalStore(subscribeAccessToken, hasUsableAccessToken, () => false);
-  const hasApiToken = !needsApiToken || hasStoredToken;
 
-  if (isAuthenticated && hasApiToken) {
-    return <>{children}</>;
-  }
+  const screen = guardScreen({
+    starting: inProgress === InteractionStatus.Startup || inProgress === InteractionStatus.HandleRedirect,
+    hasAccount: isAuthenticated,
+    hasApiToken: !needsApiToken || hasStoredToken,
+  });
 
-  return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="space-y-4 text-center">
-        <h1 className="text-2xl font-bold">Sign in to SwatchWatch</h1>
-        <p className="text-muted-foreground">
-          You need to sign in to access your collection.
-        </p>
-        <Button
-          variant="brand"
-          onClick={() =>
-            instance.loginRedirect({
-              scopes: buildLoginRequestScopes(),
-              extraQueryParameters: buildPolicyQueryParameters(),
-            })}
-        >
-          Sign In
-        </Button>
-      </div>
-    </div>
-  );
+  if (screen === "app") return <>{children}</>;
+  if (screen === "loading") return <AuthLoading />;
+  return <SignInCard expired={screen === "sign-in-again"} />;
 }

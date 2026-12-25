@@ -22,6 +22,7 @@ import {
 import { withAdmin } from "../lib/auth";
 import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
+import { trackEvent } from "../lib/telemetry";
 import { cacheDelete, cacheDeleteByPrefix } from "../lib/cache";
 import { normalizeFinishKey, resetFinishAliasCache } from "../lib/finishes";
 import { FINISH_FAMILY_INVALID_MESSAGE, parseFinishFamilyField, toFinishFamily } from "../lib/finish-family";
@@ -1536,32 +1537,51 @@ async function adminFinishNormalizationsItemHandler(
   return { status: 405, jsonBody: { error: "Method not allowed" } };
 }
 
+/** Records each successful change to shared reference data: who, what and which row. */
+function withChangeEvent(
+  resource: string,
+  handler: (request: HttpRequest, context: InvocationContext, userId: number) => Promise<HttpResponseInit>
+) {
+  return async (request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> => {
+    const response = await handler(request, context, userId);
+    const method = request.method?.toUpperCase();
+    if (method !== "GET" && (response.status ?? 200) < 300) {
+      // A create has no id in the route; the row it answers with carries it.
+      const created = (response.jsonBody ?? {}) as Record<string, unknown>;
+      const id =
+        request.params.id ?? created.finishTypeId ?? created.harmonyTypeId ?? created.finishNormalizationId;
+      trackEvent("reference_admin.changed", { adminUserId: userId, resource, method, id });
+    }
+    return response;
+  };
+}
+
 app.http("admin-finishes", {
   methods: ["GET", "POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "reference-admin/finishes",
-  handler: withCors(withAdmin(adminFinishesCollectionHandler)),
+  handler: withCors(withAdmin(withChangeEvent("finishes", adminFinishesCollectionHandler))),
 });
 
 app.http("admin-finish-item", {
   methods: ["PUT", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "reference-admin/finishes/{id}",
-  handler: withCors(withAdmin(adminFinishesItemHandler)),
+  handler: withCors(withAdmin(withChangeEvent("finishes", adminFinishesItemHandler))),
 });
 
 app.http("admin-harmonies", {
   methods: ["GET", "POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "reference-admin/harmonies",
-  handler: withCors(withAdmin(adminHarmoniesCollectionHandler)),
+  handler: withCors(withAdmin(withChangeEvent("harmonies", adminHarmoniesCollectionHandler))),
 });
 
 app.http("admin-harmony-item", {
   methods: ["PUT", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "reference-admin/harmonies/{id}",
-  handler: withCors(withAdmin(adminHarmoniesItemHandler)),
+  handler: withCors(withAdmin(withChangeEvent("harmonies", adminHarmoniesItemHandler))),
 });
 
 app.http("admin-jobs", {
@@ -1575,12 +1595,12 @@ app.http("admin-finish-normalizations", {
   methods: ["GET", "POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "reference-admin/finish-normalizations",
-  handler: withCors(withAdmin(adminFinishNormalizationsCollectionHandler)),
+  handler: withCors(withAdmin(withChangeEvent("finish-normalizations", adminFinishNormalizationsCollectionHandler))),
 });
 
 app.http("admin-finish-normalization-item", {
   methods: ["PUT", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "reference-admin/finish-normalizations/{id}",
-  handler: withCors(withAdmin(adminFinishNormalizationsItemHandler)),
+  handler: withCors(withAdmin(withChangeEvent("finish-normalizations", adminFinishNormalizationsItemHandler))),
 });

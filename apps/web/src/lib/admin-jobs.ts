@@ -5,6 +5,13 @@ export const ACTIVE_JOB_POLL_MS = 5_000;
 /** Poll interval when nothing is in progress (a scheduled run can still appear). */
 export const IDLE_JOB_POLL_MS = 30_000;
 
+/** Runs per page of the Job Runs tab: the most `GET reference-admin/jobs` returns. */
+export const JOB_RUNS_PAGE_SIZE = 100;
+
+export function jobRunsPageCount(total: number): number {
+  return Math.max(1, Math.ceil(total / JOB_RUNS_PAGE_SIZE));
+}
+
 interface JobState {
   status: string;
 }

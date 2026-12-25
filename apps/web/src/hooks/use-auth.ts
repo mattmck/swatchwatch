@@ -21,7 +21,8 @@ export interface UseAuthReturn {
   user: AuthUser | null;
   role: "admin" | "user" | null;
   isAdmin: boolean;
-  login: (options?: LoginOptions) => void;
+  /** Leaves for the sign-in page. Rejects when that cannot start, so callers must say so. */
+  login: (options?: LoginOptions) => Promise<void>;
   logout: () => void;
 }
 
@@ -65,13 +66,12 @@ export function useAuth(): UseAuthReturn {
       }
     : null;
 
-  const login = (options?: LoginOptions) => {
+  const login = (options?: LoginOptions) =>
     instance.loginRedirect({
       scopes: buildLoginRequestScopes(),
       extraQueryParameters: buildPolicyQueryParameters(),
       ...(options?.redirectStartPage ? { redirectStartPage: options.redirectStartPage } : {}),
     });
-  };
 
   // The one sign-out: the account menu and the sidebar's user card both call it.
   const logout = () => {
@@ -120,7 +120,7 @@ export function useUnconfiguredAuth(): UseAuthReturn {
     user: null,
     role: null,
     isAdmin: false,
-    login: () => {
+    login: async () => {
       console.warn("[Auth] Cannot login: B2C is not configured");
     },
     logout: () => {},
@@ -137,7 +137,7 @@ export function useDevAuth(): UseAuthReturn {
     user: { name: "Dev User", email: "dev@swatchwatch.app" },
     role: "admin",
     isAdmin: true,
-    login: () => {},
+    login: async () => {},
     logout: () => {},
   };
 }
