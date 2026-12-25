@@ -94,6 +94,17 @@ export function captureOutcomeForStatus(status: PolishStatus | null | undefined)
   return null;
 }
 
+/**
+ * $1 capture_uuid, $2 user_id, $3 shade id. An Add through `PUT /api/polishes/{id}` leaves `status`
+ * alone, so this is what tells a later create which polish the scan saved (`findSavedShade`).
+ */
+export const RECORD_ADDED_SHADE_SQL = `UPDATE capture_session
+SET accepted_entity_type = 'shade',
+    accepted_entity_id = $3
+WHERE capture_uuid = $1::uuid
+  AND user_id = $2
+  AND status <> 'matched'`;
+
 const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], cs.outcome), 0) < array_position($4::text[], $3::text)`;
 
 /**
@@ -205,17 +216,18 @@ JOIN user_inventory_item ui
 WHERE s.shade_id = CASE WHEN $3::text = 'sku' THEN (SELECT shade_id FROM sku WHERE sku_id = $1::bigint) ELSE $1::bigint END`;
 
 /**
- * The shade that finalize, an answer or an earlier create saved for this locked session. One scan is
- * one bottle, so a create gets this shade also when its own name differs (the card was edited in
- * between). Null when nothing was saved, when the caller has deleted the polish since, and for a SKU
- * without a shade.
+ * The shade that any route saved for this locked session: finalize, an answer, an earlier create or
+ * an Add (`PUT`). One scan is one bottle, so a create gets this shade also when its own name differs.
+ * Null when nothing was saved, for a SKU without a shade, and when the caller has deleted the polish
+ * since, whichever route saved it: there is no second bottle to prevent then, and no polish to
+ * answer with.
  */
 export async function findSavedShade(
   client: OutcomeClient,
   session: LockedCaptureSession,
   userId: number
 ): Promise<number | null> {
-  if (session.status !== "matched" || !session.acceptedEntityId) return null;
+  if (!isScanSaved(session) || !session.acceptedEntityId) return null;
   const { rows } = await client.query<{ shadeId: number | string }>(SELECT_SAVED_SHADE_SQL, [
     session.acceptedEntityId,
     userId,

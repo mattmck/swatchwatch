@@ -112,8 +112,8 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - **Saved** means `status = 'matched'` or `outcome = 'added'` (`isScanSaved`; the guided Add leaves `status` alone). A wishlisted, dismissed or abandoned scan can still be added.
 - **`finalize`** searches before it takes the lock and writes through `writeScanResult`: nothing is written when a bottle is saved by then, or when another request already reached a result or asked a question. The answer is the session's status and open question.
 - **`answer`** to a closed question gives the scan's current result, not a 404. A typed answer is stored first and searched for after; a repeat that finds that search unfinished runs it too, and the first to end saves. Send `questionId`: without it a late repeat is taken as the answer to whatever question is open.
-- **`POST /api/polishes`** returns the polish that an earlier create, finalize or answer saved for the session, with the same `201`, even when the name or status in the body differs (`findSavedShade`, from the session's accepted entity). It creates only if there is none, the caller has deleted it, or the save was a guided Add (`PUT`), which records no accepted entity.
-- **`PUT /api/polishes/{id}`** sets the row and never counts up, so a repeat needs no special answer.
+- **`POST /api/polishes`** returns the polish any of these routes saved for the session, with the same `201`, even when the name or status in the body differs (`findSavedShade`, from the session's accepted entity). If the caller has deleted that polish it creates, whichever route saved it: there is no second bottle to prevent and no polish to return.
+- **`PUT /api/polishes/{id}`** sets the row and never counts up, so a repeat needs no special answer. An owned save records the shade as the session's accepted entity and leaves `status` alone.
 - A photo that is still being read when the scan is saved does not overwrite the `metadata.resolver` the save wrote (`advanceBottleFlow`).
 - Tests: `tests/capture-overlap.e2e.test.cjs` forces each overlap on a real Postgres (no Functions host needed).
 

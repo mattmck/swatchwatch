@@ -43,6 +43,7 @@ import {
   findSavedShade,
   lockCaptureSession,
   markCaptureSessionCreatedShade,
+  RECORD_ADDED_SHADE_SQL,
   recordCaptureOutcome,
   type LockedCaptureSession,
 } from "../lib/capture-session";
@@ -1313,7 +1314,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       let session: LockedCaptureSession | null = null;
       if (captureId) {
         // First, before any other row (`lockCaptureSession`): a create that finds the scan
-        // saved, by another create or by finalize or an answer, returns that polish.
+        // saved, by any route, returns that polish.
         session = await lockCaptureSession(client, { userId, captureId });
         if (!session) throw new CaptureSessionNotFoundError();
         if (session.status === "cancelled") throw new CaptureSessionStateError();
@@ -1537,6 +1538,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
           outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
         });
         endedScan = recorded?.ended ?? null;
+        if (endsScan && saved.status === "owned") {
+          await client.query(RECORD_ADDED_SHADE_SQL, [captureId, userId, targetShadeId]);
+        }
       }
 
       return targetShadeId;

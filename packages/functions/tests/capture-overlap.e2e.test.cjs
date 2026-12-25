@@ -309,20 +309,49 @@ dbTest("two creates make one private shade, and the second answers with the firs
   assert.equal((await submittedShades(name)).length, 1);
 });
 
-dbTest("a create on a scan that finalize saved returns that polish and makes no shade", async () => {
-  const { shadeId, captureId } = await scannedSession("Finalized");
-  const name = `After finalize ${RUN_ID}`;
-  const body = { brand: BRAND, name, color: "red", status: "owned", quantity: 1, captureId };
-  const [finalized, created] = await overlap(sessionRow(captureId), [() => finalize(captureId), () => create(body)]);
-  assert.equal(finalized.body.status, "matched");
-  assert.deepEqual([created.status, String(created.body.id)], [201, String(shadeId)], JSON.stringify(created));
-  assert.deepEqual(await submittedShades(name), []);
-  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+// The create card's name differs from the shade the other route saves, so a create that does not see
+// that save makes a second bottle.
+for (const saver of ["finalize", "answer", "PUT"]) {
+  dbTest(`a create and a save by ${saver} on one scan save one bottle, whichever is first`, async () => {
+    for (const createFirst of [false, true]) {
+      const { shadeId, captureId } = await scannedSession(`Mixed ${saver} ${createFirst}`);
+      const name = `Mixed create ${saver} ${createFirst} ${RUN_ID}`;
+      const body = { brand: BRAND, name, color: "red", status: "owned", quantity: 1, captureId };
+      if (saver === "answer") {
+        await db.query(
+          `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type, options_json, status)
+           SELECT capture_session_id, 'candidate_select', '?', 'single_select', '[]', 'open'
+           FROM capture_session WHERE capture_uuid = $1::uuid`,
+          [captureId]
+        );
+      }
+      const questionId = await openQuestionId(captureId);
+      const saves = {
+        finalize: () => finalize(captureId),
+        answer: () => answer(captureId, { questionId, answer: `${shadeId}:x` }),
+        PUT: () => put(shadeId, { status: "owned", quantity: 1, captureId }),
+      };
+      // A PUT names the shade it saves and does as told, so only a create after it is a repeat.
+      if (saver === "PUT" && createFirst) continue;
+      const order = createFirst ? [() => create(body), saves[saver]] : [saves[saver], () => create(body)];
+      const answers = await overlap(sessionRow(captureId), order);
+      const [saved, created] = createFirst ? [answers[1], answers[0]] : answers;
+      assert.deepEqual([saved.status, created.status], [200, 201], JSON.stringify(answers));
+      if (saver !== "PUT") assert.equal(saved.body.status, "matched");
 
-  // Deleted since: nothing is saved for the scan any more, so it creates.
-  await db.query(`DELETE FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
-  assert.equal((await create(body)).body.name, name);
-});
+      const made = await submittedShades(name);
+      assert.equal(made.length, createFirst ? 1 : 0, `shades made: ${made}`);
+      const kept = createFirst ? made[0] : shadeId;
+      assert.equal(String(created.body.id), String(kept));
+      assert.deepEqual(await inventory([shadeId, ...made]), [{ shadeId: kept, quantity: 1, status: "owned" }]);
+
+      if (createFirst) continue;
+      // Deleted since: nothing is saved for the scan any more, so a create goes ahead.
+      await db.query(`DELETE FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+      assert.equal((await create(body)).body.name, name);
+    }
+  });
+}
 
 dbTest("an Add and a finalize on one scan add one bottle and do not deadlock", async () => {
   const { shadeId, captureId } = await scannedSession("Add");
@@ -361,7 +390,10 @@ dbTest("a photo being saved, a dismissal and the hourly sweep do not deadlock wi
   await db.query(`UPDATE capture_session SET updated_at = now() - interval '25 hours' WHERE capture_uuid = $1::uuid`, [captureId]);
   const { rows } = await db.query(`SELECT capture_session_id AS id FROM capture_session WHERE capture_uuid = $1::uuid`, [captureId]);
   const frame = new Client(pgConfig());
+  frame.on("error", () => {});
   await frame.connect();
+  // If a finalize ever waits for the photo again, Postgres ends this transaction and the test fails.
+  await frame.query("SET idle_in_transaction_session_timeout = '10s'");
   try {
     // What the frame route's transaction does, stopped half way: the insert holds the foreign-key
     // lock on the session, and the update comes last.
