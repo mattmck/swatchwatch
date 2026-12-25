@@ -44,6 +44,7 @@ export function MarkAccessoryButton({
   if (resolveProductCategory(productCategory) === "accessory") return null;
 
   async function mark() {
+    if (!window.confirm("Mark this shade as an accessory? A shade nobody holds is hidden from the catalog.")) return;
     setSaving(true);
     try {
       const result = await setShadeProductCategory(shadeId, "accessory");

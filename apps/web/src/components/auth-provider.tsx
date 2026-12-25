@@ -18,6 +18,8 @@ import {
 } from "@/lib/auth-token";
 import { clearApiCache, setApiCacheUser } from "@/lib/api-cache";
 import { isOfflineRenewalFailure } from "@/lib/offline";
+import { claimDeviceForAccount, DEVICE_ACCOUNT_KEY, readDeviceAccount } from "@/lib/device-account";
+import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { claimTokenRedirect, createAccessTokenProvider } from "@/lib/token-renewal";
 import {
   AUTH_SIGN_IN_FAILED_EVENT,
@@ -32,6 +34,8 @@ import { postSignInStartPage } from "@/hooks/use-auth";
 import { AuthErrorNotice } from "@/components/auth-error-notice";
 import { AuthLoading } from "@/components/auth-loading";
 import { isSignInStartFailure } from "@/lib/auth-screen";
+
+const OTHER_TAB_RELOAD_DELAY_MS = 1000;
 
 // Optional build-time contact address for the invited-beta notice; the notice reads fine without it.
 const CONTACT_EMAIL = contactEmailFrom(process.env.NEXT_PUBLIC_CONTACT_EMAIL);
@@ -76,6 +80,37 @@ function MsalAuthProvider({
   // back to sign-in. Cleared when a token is obtained, and when the notice is dismissed or retried,
   // so automatic re-sign-in works again without a reload.
   const redirectFailed = useRef(false);
+  // The account this page was started for; undefined until startup has read it.
+  const deviceAccountSeen = useRef<string | null | undefined>(undefined);
+
+  // Signed out, or signed in as someone else, in another tab: this page may be showing the previous
+  // account's screens, so start it again (#682). Checked again on return to the foreground, for an
+  // installed app or a tab restored from memory, which get no storage event.
+  useEffect(() => {
+    let reload: number | undefined;
+    const check = () => {
+      const seen = deviceAccountSeen.current;
+      if (seen === undefined || reload !== undefined) return;
+      if (readDeviceAccount(safeLocalStorage()) === seen) return;
+      // Sign-out records itself just before MSAL forgets the account: give it that moment.
+      reload = window.setTimeout(() => window.location.reload(), OTHER_TAB_RELOAD_DELAY_MS);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === DEVICE_ACCOUNT_KEY || event.key === null) check();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", check);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearTimeout(reload);
+    };
+  }, []);
 
   useEffect(() => {
     let redirecting = false;
@@ -191,8 +226,18 @@ function MsalAuthProvider({
       // Saved copies of the collection belong to this account (opaque id, never the email).
       const activeAccount = msalInstance.getActiveAccount();
       if (activeAccount) {
+        // One account at a time: another one left in the cache would be picked up again after
+        // this one signs out (#682).
+        for (const other of msalInstance.getAllAccounts()) {
+          if (other.homeAccountId !== activeAccount.homeAccountId) {
+            await msalInstance.clearCache({ account: other }).catch(() => {});
+          }
+        }
+        claimDeviceForAccount(safeLocalStorage(), activeAccount.homeAccountId);
         setApiCacheUser(activeAccount.homeAccountId);
       }
+      // What other tabs are compared against from here on.
+      deviceAccountSeen.current = readDeviceAccount(safeLocalStorage());
 
       setAccessTokenProvider(getToken);
       // Store the token before the app renders: the auth guard reads it on its first render, and

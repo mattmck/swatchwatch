@@ -34,7 +34,6 @@ import { withAuth, type AuthResult } from "../lib/auth";
 import {
   checkStorageImageUrl,
   deleteBlobFromStorageUrl,
-  stripImageMetadata,
   userMediaContainer,
   validateImageUpload,
 } from "../lib/blob-storage";
@@ -60,6 +59,15 @@ import {
 } from "../lib/brand-resolve";
 import { decodeDataUri } from "../lib/detection-image";
 import { createStageTimer, type StageTimer } from "../lib/capture-timing";
+import {
+  CAPTURE_MAX_ANSWER_CHARS,
+  CAPTURE_MAX_FRAME_BODY_BYTES,
+  CAPTURE_MAX_JSON_BODY_BYTES,
+  CAPTURE_MAX_OBJECT_CHARS,
+  declaredBodyTooLarge,
+  jsonTooLarge,
+  reencodeCapturePhoto,
+} from "../lib/capture-image";
 import { measureGlassHex, type GlassHexAudit } from "../lib/glass-color";
 import { guideRegionFor, parseGuideRegion, type NormalizedRegion } from "../lib/frame-region";
 import {
@@ -656,15 +664,17 @@ async function normalizeCaptureImageInput(
     }
 
     // Strip EXIF (and any other) metadata before the bytes are checksummed,
-    // referenced, or forwarded to third-party AI/OCR services. stripImageMetadata
-    // degrades gracefully to the original bytes if the payload can't be decoded.
-    const cleanBytes = await stripImageMetadata(bytes);
+    // referenced, or forwarded to third-party AI/OCR services. A photo that cannot be
+    // decoded is refused (#672).
+    const cleanBytes = await reencodeCapturePhoto(bytes);
+    if (!cleanBytes) {
+      throw new CaptureInputError("That photo could not be read. Take it again, or send it as a JPEG.");
+    }
     try {
       validateImageUpload(normalizedMimeType, cleanBytes.length);
     } catch (error) {
       throw new CaptureInputError(error instanceof Error ? error.message : "Invalid capture frame image");
     }
-    const exifStripped = cleanBytes !== bytes;
 
     const checksumSha256 = createHash("sha256").update(cleanBytes).digest("hex");
     const extension = getImageExtension(normalizedMimeType);
@@ -683,7 +693,7 @@ async function normalizeCaptureImageInput(
         mimeType: normalizedMimeType,
         byteSize: cleanBytes.length,
         checksumSha256,
-        exifStripped,
+        exifStripped: true,
       }),
     };
   }
@@ -1707,6 +1717,9 @@ async function startCapture(
   context.log("POST /api/capture/start");
 
   try {
+    if (declaredBodyTooLarge(request, CAPTURE_MAX_JSON_BODY_BYTES)) {
+      return { status: 413, jsonBody: { error: "Request body is too large" } };
+    }
     let body: CaptureStartRequest = {};
     try {
       body = ((await request.json()) ?? {}) as CaptureStartRequest;
@@ -1719,6 +1732,10 @@ async function startCapture(
     const labelReader = chooseLabelDeployment(body.labelDeployment, auth?.role);
     if (!labelReader.ok) {
       return { status: labelReader.status, jsonBody: { error: labelReader.error } };
+    }
+
+    if (jsonTooLarge(body.metadata, CAPTURE_MAX_OBJECT_CHARS)) {
+      return { status: 400, jsonBody: { error: "metadata is too large" } };
     }
 
     const captureId = randomUUID();
@@ -1853,6 +1870,9 @@ async function addCaptureFrame(
   // Blob stored for this frame but not yet referenced by a committed row; removed on failure.
   let uploadedFrameUrl: string | null = null;
   try {
+    if (declaredBodyTooLarge(request, CAPTURE_MAX_FRAME_BODY_BYTES)) {
+      return { status: 413, jsonBody: { error: "That photo is too large. Send one under 5 MB." } };
+    }
     let body: CaptureFrameRequest;
     try {
       body = (await request.json()) as CaptureFrameRequest;
@@ -1936,6 +1956,9 @@ async function addCaptureFrame(
     // evidence when it is a valid GTIN: no OCR, and the verdict goes back in this response.
     // The server owns `quality.ai` (model audits, read back as model calls and the sticker
     // read's confidence) and the vision-derived `extracted` fields; a client never sets them.
+    if (jsonTooLarge(body.quality, CAPTURE_MAX_OBJECT_CHARS)) {
+      return { status: 400, jsonBody: { error: "quality is too large" } };
+    }
     body.quality = stripServerOwnedQuality(body.quality);
     const frameQuality = toRecord(body.quality);
     const scannedBarcode =
@@ -2756,6 +2779,9 @@ async function answerCaptureQuestion(
   }
 
   try {
+    if (declaredBodyTooLarge(request, CAPTURE_MAX_JSON_BODY_BYTES)) {
+      return { status: 413, jsonBody: { error: "Request body is too large" } };
+    }
     let body: CaptureAnswerRequest;
     try {
       body = (await request.json()) as CaptureAnswerRequest;
@@ -2781,6 +2807,9 @@ async function answerCaptureQuestion(
     }
     if (body?.answer === undefined) {
       return { status: 400, jsonBody: { error: "answer is required" } };
+    }
+    if (jsonTooLarge(body.answer, CAPTURE_MAX_ANSWER_CHARS)) {
+      return { status: 400, jsonBody: { error: "answer is too long" } };
     }
     let requestedQuestionId: number | null = null;
     if (body.questionId !== undefined) {

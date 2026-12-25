@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { normalizeHexColor, type PolishStatus, type ShadeReviewApproveRequest } from "swatchwatch-shared";
 import { canonicalizeFinish, type FinishCatalog } from "./finishes";
+import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
 import { recomputeWearStats } from "./manicure";
 
 /**
@@ -652,6 +653,35 @@ export interface ApproveShadeOutcome {
 }
 
 /**
+ * The brand an admin typed, matched as ingestion matches one (any case, or a `brand_alias`), so
+ * approving "opi" does not add a second OPI; created only when nothing matches.
+ */
+async function findOrCreateBrand(client: PoolClient, name: string): Promise<number> {
+  const find = () =>
+    client.query<{ brandId: string | number | null }>(`SELECT ${INGESTED_BRAND_ID_SQL("$1")} AS "brandId"`, [name]);
+  let found = (await find()).rows[0]?.brandId;
+  if (found == null) {
+    await client.query(
+      `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
+      [name]
+    );
+    found = (await find()).rows[0]?.brandId;
+  } else {
+    // Retyping only the capitals corrects a brand that nothing in the catalog shows yet.
+    await client.query(
+      `UPDATE brand SET name_canonical = $2
+       WHERE brand_id = $1
+         AND name_canonical <> $2
+         AND lower(name_canonical) = lower($2)
+         AND NOT EXISTS (SELECT 1 FROM brand WHERE name_canonical = $2)
+         AND NOT EXISTS (SELECT 1 FROM shade WHERE brand_id = $1 AND status = 'active')`,
+      [found, name]
+    );
+  }
+  return Number(found);
+}
+
+/**
  * Approve a `user_submitted` shade: apply edits and promote it to `active`. Refuses (409) when
  * an active shade of the same brand already has the same name (case-insensitive) and primary
  * finish (`finishes[1]`, falling back to the legacy `finish`): that is a duplicate the admin
@@ -669,15 +699,7 @@ export async function approveShade(
 
   let brandId = shade.brandId;
   if (edits.brand !== undefined) {
-    await client.query(
-      `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
-      [edits.brand]
-    );
-    const brand = await client.query<{ brandId: string | number }>(
-      `SELECT brand_id AS "brandId" FROM brand WHERE name_canonical = $1`,
-      [edits.brand]
-    );
-    brandId = Number(brand.rows[0].brandId);
+    brandId = await findOrCreateBrand(client, edits.brand);
   }
   const name = edits.name ?? shade.name;
 
