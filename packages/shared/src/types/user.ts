@@ -36,6 +36,8 @@ export interface AdminUserListItem {
   userId: number;
   role: string;
   email?: string;
+  /** The account's stored name (#701); absent until the person has opened the web app. */
+  displayName?: string;
   externalId?: string;
   linkedExternalIds: string[];
   handle?: string;
@@ -62,7 +64,7 @@ export type AdminUserSort = "created" | "lastSeen" | "email" | "inventory";
 export const ADMIN_USER_SORTS: readonly AdminUserSort[] = ["created", "lastSeen", "email", "inventory"];
 
 /**
- * Query for `GET /api/users-admin` (issue #45). All fields optional; `q` matches email, handle,
+ * Query for `GET /api/users-admin` (issue #45). All fields optional; `q` matches name, email, handle,
  * external ids (case-insensitive substring) or an exact numeric user id.
  */
 export interface AdminUserListQuery {
@@ -183,5 +185,7 @@ export interface AdminUserMergeResponse {
   mergedInventoryDuplicateRows?: number;
   /** Mani-log manicures moved from the source account (issue #269). */
   mergedManicureRows?: number;
+  /** Saved looks moved from the source account (#705). */
+  mergedLookRows?: number;
   targetRole?: string;
 }

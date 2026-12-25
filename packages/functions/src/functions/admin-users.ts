@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import type {
   AdminUserDetailResponse,
@@ -42,6 +43,35 @@ function parsePositiveInteger(value: unknown): number | null {
   return value;
 }
 
+class UserUpdateConflict extends Error {
+  constructor(
+    readonly status: number,
+    readonly payload: { error: string; code?: string }
+  ) {
+    super(payload.error);
+  }
+}
+
+/**
+ * Lock the acting admin's row with the rows being changed, in id order so two admins acting on
+ * each other cannot deadlock, and refuse if the actor was suspended or removed since signing in.
+ * Without this, two admins suspending each other at once would leave no admin (#705).
+ */
+async function lockWithActor(client: Pick<PoolClient, "query">, actorUserId: number, userIds: number[]): Promise<void> {
+  const locked = await client.query<{ lockedUserId: number | string; isSuspended: boolean }>(
+    `SELECT user_id AS "lockedUserId", suspended_at IS NOT NULL AS "isSuspended"
+     FROM app_user
+     WHERE user_id = ANY($1::bigint[])
+     ORDER BY user_id ASC
+     FOR UPDATE`,
+    [[...new Set([actorUserId, ...userIds])]]
+  );
+  const actor = locked.rows.find((row) => Number(row.lockedUserId) === actorUserId);
+  if (!actor || actor.isSuspended) {
+    throw new UserUpdateConflict(403, { error: "Your account can no longer make this change", code: "account_suspended" });
+  }
+}
+
 async function mergeUsers(
   request: HttpRequest,
   context: InvocationContext,
@@ -82,10 +112,12 @@ async function mergeUsers(
 
   try {
     const result = await transaction<AdminUserMergeResponse>(async (client) => {
+      await lockWithActor(client, adminUserId, [sourceUserId, targetUserId]);
       const users = await client.query<{
         userId: number;
         role: string | null;
         email: string | null;
+        displayName: string | null;
         externalId: string | null;
         suspendedAt: string | null;
         suspendedReason: string | null;
@@ -95,6 +127,7 @@ async function mergeUsers(
            user_id AS "userId",
            COALESCE(role, 'user') AS role,
            email,
+           display_name AS "displayName",
            external_id AS "externalId",
            suspended_at AS "suspendedAt",
            suspended_reason AS "suspendedReason",
@@ -128,6 +161,14 @@ async function mergeUsers(
       const mergedTargetRole = targetUser.role === "admin" || sourceUser.role === "admin"
         ? "admin"
         : (targetUser.role || "user");
+
+      // A suspension on the source carries over to the target (below): never onto the admin acting.
+      if (sourceUser.suspendedAt !== null && targetUserId === adminUserId) {
+        throw new UserUpdateConflict(409, {
+          error: "That account is suspended, and merging it into your own would suspend you. Reactivate it first.",
+          code: "cannot_modify_self",
+        });
+      }
 
       const mergeDuplicateInventory = await client.query(
         `UPDATE user_inventory_item target
@@ -165,6 +206,23 @@ async function mergeUsers(
          WHERE source.user_id = $1
            AND source.shade_id IS NOT NULL
            AND ie.inventory_item_id = source.inventory_item_id`,
+        [sourceUserId, targetUserId]
+      );
+
+      // The nail photo of a shade both accounts hold would be deleted with the source's row. It
+      // moves unless the target has its own photo of that shade.
+      await client.query(
+        `UPDATE inventory_nail_photo np
+         SET inventory_item_id = target.inventory_item_id
+         FROM user_inventory_item source
+         JOIN user_inventory_item target
+           ON target.user_id = $2
+          AND target.shade_id = source.shade_id
+         WHERE source.user_id = $1
+           AND np.inventory_item_id = source.inventory_item_id
+           AND NOT EXISTS (
+             SELECT 1 FROM inventory_nail_photo kept WHERE kept.inventory_item_id = target.inventory_item_id
+           )`,
         [sourceUserId, targetUserId]
       );
 
@@ -245,6 +303,33 @@ async function mergeUsers(
         [targetUserId]
       );
 
+      // Share links do not move: a link's token is derived from its owner's id, so the target could
+      // neither show nor copy it. They stop working with the source account.
+      await client.query(`DELETE FROM look_share WHERE user_id = $1`, [sourceUserId]);
+      const movedLooks = await client.query(
+        `UPDATE user_look source
+         SET user_id = $1
+         WHERE source.user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM user_look kept WHERE kept.user_id = $1 AND kept.look_key = source.look_key)`,
+        [targetUserId, sourceUserId]
+      );
+      await client.query(
+        `UPDATE user_shade_barcode source
+         SET user_id = $1
+         WHERE source.user_id = $2
+           AND NOT EXISTS (SELECT 1 FROM user_shade_barcode kept WHERE kept.user_id = $1 AND kept.gtin = source.gtin)`,
+        [targetUserId, sourceUserId]
+      );
+      await client.query(`UPDATE polish_import_session SET user_id = $1 WHERE user_id = $2`, [
+        targetUserId,
+        sourceUserId,
+      ]);
+      // Private shades are visible to their creator; without one they would drop out of search.
+      await client.query(`UPDATE shade SET created_by_user_id = $1 WHERE created_by_user_id = $2`, [
+        targetUserId,
+        sourceUserId,
+      ]);
+
       const movedIdentities = await client.query(
         `INSERT INTO user_external_identities (user_id, external_id, email, last_seen_at)
          SELECT $1, external_id, email, last_seen_at
@@ -263,9 +348,10 @@ async function mergeUsers(
          SET
            role = $2,
            email = COALESCE(email, $3),
-           external_id = COALESCE(external_id, $4)
+           external_id = COALESCE(external_id, $4),
+           display_name = COALESCE(display_name, $5)
          WHERE user_id = $1`,
-        [targetUserId, mergedTargetRole, sourceUser.email, sourceUser.externalId]
+        [targetUserId, mergedTargetRole, sourceUser.email, sourceUser.externalId, sourceUser.displayName]
       );
 
       // The source's identities now sign in to the target, so a suspension on the source must
@@ -314,6 +400,7 @@ async function mergeUsers(
           mergedInventoryDuplicateRows: mergeDuplicateInventory.rowCount || 0,
           movedIdentityRows: movedIdentities.rowCount || 0,
           movedManicureRows: movedManicures.rowCount || 0,
+          movedLookRows: movedLooks.rowCount || 0,
           bottleEvalSamplesMoved: movedBottleEvalSamples.rowCount || 0,
           targetRole: { from: targetUser.role, to: mergedTargetRole },
           ...(carrySuspension
@@ -339,6 +426,7 @@ async function mergeUsers(
         message: `Merged user ${sourceUserId} into ${targetUserId}`,
         mergedInventoryDuplicateRows: mergeDuplicateInventory.rowCount || 0,
         mergedManicureRows: movedManicures.rowCount || 0,
+        mergedLookRows: movedLooks.rowCount || 0,
         targetRole: mergedTargetRole,
       };
     });
@@ -352,6 +440,9 @@ async function mergeUsers(
       jsonBody: result,
     };
   } catch (error: any) {
+    if (error instanceof UserUpdateConflict) {
+      return { status: error.status, jsonBody: error.payload };
+    }
     if (error?.code === "42P01") {
       return {
         status: 503,
@@ -441,15 +532,6 @@ async function getUser(
   }
 }
 
-class UserUpdateConflict extends Error {
-  constructor(
-    readonly status: number,
-    readonly payload: { error: string; code?: string }
-  ) {
-    super(payload.error);
-  }
-}
-
 /**
  * `PATCH /api/users-admin/{id}`: edit the handle and suspension state. The row is locked, the
  * change applied and its audit event written in one transaction; a no-op writes nothing.
@@ -483,6 +565,7 @@ async function updateUser(
 
   try {
     const outcome = await transaction(async (client) => {
+      await lockWithActor(client, adminUserId, [userId]);
       const current = await client.query<CurrentUserState>(
         `SELECT handle,
                 suspended_at::text AS "suspendedAt",

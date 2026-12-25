@@ -540,6 +540,7 @@ describe("functions/admin-users — merge validation", () => {
     transactionMock = async (cb) => cb({
       query: async (sql, params) => {
         txStatements.push({ sql, params });
+        if (sql.includes("lockedUserId")) return { rows: [{ lockedUserId: "2", isSuspended: false }] };
         if (sql.includes("FROM app_user") && sql.includes("WHERE user_id = ANY")) {
           return {
             rows: [

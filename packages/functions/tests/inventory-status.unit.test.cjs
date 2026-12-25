@@ -670,6 +670,7 @@ describe("functions/admin-users — merge inventory status", () => {
       cb({
         query: async (text) => {
           const sql = String(text);
+          if (/lockedUserId/.test(sql)) return { rows: [{ lockedUserId: "2", isSuspended: false }] };
           if (/FROM app_user/.test(sql) && /WHERE user_id = ANY/.test(sql)) {
             return {
               rows: [

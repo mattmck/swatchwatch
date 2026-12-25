@@ -112,6 +112,10 @@ export function describeAuditChanges(event: AdminAuditEvent): string {
     .join("; ");
 }
 
+function describeAccount(user: AdminUserDetailResponse["user"]): string {
+  return [user.displayName ?? "No name yet", user.email ?? "no verified email"].join(" · ");
+}
+
 export function formatDateTime(value: string | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
@@ -201,7 +205,7 @@ export function UserDetailDialog({
         <DialogHeader>
           <DialogTitle>User #{userId}</DialogTitle>
           <DialogDescription>
-            {detail ? (detail.user.email ?? detail.user.handle ?? "No email on file") : "Loading…"}
+            {detail ? describeAccount(detail.user) : "Loading…"}
           </DialogDescription>
         </DialogHeader>
 
@@ -233,7 +237,7 @@ export function UserDetailDialog({
                 {detail.user.externalId ? "Subject linked" : "No subject"} · {detail.identities.length} linked{" "}
                 {detail.identities.length === 1 ? "identity" : "identities"}
               </dd>
-              <dt className="text-muted-foreground">Created</dt>
+              <dt className="text-muted-foreground">First sign-in</dt>
               <dd>{formatDateTime(detail.user.createdAt)}</dd>
               <dt className="text-muted-foreground">Last seen</dt>
               <dd>{formatDateTime(detail.user.lastSeenAt)}</dd>
@@ -290,17 +294,16 @@ export function UserDetailDialog({
             <section className="space-y-2">
               <h4 className="font-medium">Password</h4>
               <p className="text-xs text-muted-foreground">
-                SwatchWatch doesn’t store passwords. Each sign-in uses one method and that method’s own reset: email +
-                password accounts use “Forgot password?” on the Microsoft sign-in page (Microsoft emails a code); Google
-                and Facebook accounts reset with Google or Facebook. To lock someone out, use Suspend.
+                SwatchWatch doesn’t store passwords. People reset their own with “Forgot password?” on the Microsoft
+                sign-in page (Microsoft emails a code). To lock someone out, use Suspend.
               </p>
               <Button type="button" variant="outline" size="sm" onClick={() => void copyResetInstructions()}>
                 Copy reset instructions for the user
               </Button>
               <p className="text-xs text-muted-foreground">
-                To reset an email + password account yourself, open it in the Entra admin center and choose Reset
-                password: Entra creates a temporary password for you to pass on, and records the reset in its own audit
-                log (not the SwatchWatch history below). Google and Facebook sign-ins have nothing to reset there.
+                To reset it yourself, open the account in the Entra admin center and choose Reset password: Entra creates
+                a temporary password for you to pass on, and records the reset in its own audit log (not the SwatchWatch
+                history below).
               </p>
             </section>
 

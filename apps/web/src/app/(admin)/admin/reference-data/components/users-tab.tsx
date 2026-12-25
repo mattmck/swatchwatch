@@ -9,7 +9,7 @@ import type {
   AdminUserSort,
   AdminUserState,
 } from "swatchwatch-shared";
-import { getCurrentUserId, listAdminUsers, mergeAdminUsers } from "@/lib/api";
+import { getAdminUser, getCurrentUserId, listAdminUsers, mergeAdminUsers } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,12 +158,30 @@ export async function loadUsersState(params: {
   }
 }
 
+/** "Ada Lovelace (ada@example.com), #12" for lists and confirmations. */
+export function describeUser(user: Pick<AdminUserListItem, "userId" | "displayName" | "email" | "handle">): string {
+  const address = user.email ?? user.handle;
+  const who = user.displayName ? (address ? `${user.displayName} (${address})` : user.displayName) : address;
+  return who ? `${who}, #${user.userId}` : `#${user.userId}`;
+}
+
+/** What an admin confirms before a merge: which person goes and which stays, by name (#705). */
+export function mergeConfirmation(source: AdminUserListItem, target: AdminUserListItem): string {
+  const polishes = (count: number) => `${count} ${count === 1 ? "polish" : "polishes"}`;
+  return [
+    "Merge these accounts?",
+    `DELETE: ${describeUser(source)}, ${polishes(source.inventoryCount)}`,
+    `KEEP: ${describeUser(target)}, ${polishes(target.inventoryCount)}`,
+    "The deleted account's collection and sign-in move to the one you keep. Its share links stop working. This cannot be undone.",
+  ].join("\n\n");
+}
+
 /**
  * Validate, confirm, and execute an admin merge operation.
  *
  * @param params.sourceUserId Raw source ID input.
  * @param params.targetUserId Raw target ID input.
- * @param params.confirm Confirmation gate callback (e.g. window.confirm).
+ * @param params.confirm Confirmation gate, given both ids; a rejection is shown as the merge error.
  * @param params.mergeUsers API call to execute merge.
  * @param params.refreshUsers Callback to refresh the users table.
  * @param params.setMergeError Setter for merge error state.
@@ -175,7 +193,7 @@ export async function loadUsersState(params: {
 export async function handleMergeAction(params: {
   sourceUserId: string;
   targetUserId: string;
-  confirm: () => boolean;
+  confirm: (ids: { source: number; target: number }) => boolean | Promise<boolean>;
   mergeUsers: typeof mergeAdminUsers;
   refreshUsers: () => Promise<void>;
   setMergeError: (message: string | null) => void;
@@ -190,13 +208,10 @@ export async function handleMergeAction(params: {
     return;
   }
 
-  if (!params.confirm()) {
-    return;
-  }
-
   try {
     params.setMergePending(true);
     params.setMergeError(null);
+    if (!(await params.confirm(parsed))) return;
     const response = await params.mergeUsers({
       sourceUserId: parsed.source,
       targetUserId: parsed.target,
@@ -291,9 +306,10 @@ export function UsersTab() {
     await handleMergeAction({
       sourceUserId,
       targetUserId,
-      confirm: () => window.confirm(
-        `Merge user ${sourceUserId.trim() || "?"} into ${targetUserId.trim() || "?"}? This cannot be undone.`
-      ),
+      confirm: async ({ source, target }) => {
+        const [from, into] = await Promise.all([getAdminUser(source), getAdminUser(target)]);
+        return window.confirm(mergeConfirmation(from.user, into.user));
+      },
       mergeUsers: mergeAdminUsers,
       refreshUsers: loadUsers,
       setMergeError,
@@ -316,12 +332,15 @@ export function UsersTab() {
             {isLoading ? "Refreshing…" : "Refresh"}
           </Button>
         </div>
+        <p className="text-sm text-muted-foreground">
+          People appear here after their first sign-in. Someone you invited who is not listed has not signed in yet.
+        </p>
 
         <div className="grid gap-2 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
           <Input
             type="search"
             aria-label="Search users"
-            placeholder="Search by email, handle, user id, or external id"
+            placeholder="Search by name, email, handle, user id, or external id"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
           />
@@ -350,7 +369,7 @@ export function UsersTab() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="created">Created</SelectItem>
+              <SelectItem value="created">First sign-in</SelectItem>
               <SelectItem value="lastSeen">Last seen</SelectItem>
               <SelectItem value="email">Email</SelectItem>
               <SelectItem value="inventory">Inventory size</SelectItem>
@@ -378,7 +397,7 @@ export function UsersTab() {
                 <TableHead>Linked identities</TableHead>
                 <TableHead className="text-right">Inventory</TableHead>
                 <TableHead>Last seen</TableHead>
-                <TableHead>Created</TableHead>
+                <TableHead>First sign-in</TableHead>
                 <TableHead className="sr-only">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -404,10 +423,13 @@ export function UsersTab() {
                   onClick={() => setSelectedUserId(user.userId)}
                 >
                   <TableCell>
-                    <div className="font-medium">#{user.userId}</div>
-                    {user.handle && <div className="text-xs text-muted-foreground">{user.handle}</div>}
+                    <div className="font-medium">{user.displayName ?? "No name yet"}</div>
+                    <div className="text-xs text-muted-foreground">
+                      #{user.userId}
+                      {user.handle && user.handle !== user.email ? ` · ${user.handle}` : ""}
+                    </div>
                   </TableCell>
-                  <TableCell>{user.email ?? "—"}</TableCell>
+                  <TableCell>{user.email ?? "No verified email"}</TableCell>
                   <TableCell>
                     <Badge variant="outline">{user.role}</Badge>
                   </TableCell>
@@ -469,7 +491,8 @@ export function UsersTab() {
         <div>
           <h3 className="font-medium">Merge duplicate accounts</h3>
           <p className="text-sm text-muted-foreground">
-            Moves inventory, identities, captures and the mani log from the source account to the target, then deletes the source.
+            Moves the collection, photos, looks, mani log, scans and sign-in from the source account to the target, then
+            deletes the source. Its share links stop working.
           </p>
         </div>
         <div className="grid gap-2 md:grid-cols-3">
