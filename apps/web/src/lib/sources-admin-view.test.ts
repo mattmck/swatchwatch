@@ -8,6 +8,7 @@ import {
   filterBrands,
   filterSites,
   historyDetail,
+  refreshRead,
   sortBrands,
   sortSites,
 } from "./sources-admin-view";
@@ -164,5 +165,29 @@ describe("createReadGuard", () => {
     guard.invalidate();
     assert.equal(before(), false);
     assert.equal(guard.beginRead()(), true);
+  });
+});
+
+describe("refreshRead", () => {
+  const seen: string[] = [];
+  const handlers = {
+    onData: (data: string) => seen.push(`data ${data}`),
+    onError: (error: unknown) => seen.push(`error ${(error as Error).message}`),
+  };
+
+  it("reports a failed refresh and never throws, then the next result", async () => {
+    seen.length = 0;
+    const guard = createReadGuard();
+    await refreshRead(guard, async () => { throw new Error("offline"); }, handlers);
+    await refreshRead(guard, async () => "fresh", handlers);
+    assert.deepEqual(seen, ["error offline", "data fresh"]);
+  });
+
+  it("drops a result and an error that a write overtook", async () => {
+    seen.length = 0;
+    const guard = createReadGuard();
+    await refreshRead(guard, async () => { guard.invalidate(); return "stale"; }, handlers);
+    await refreshRead(guard, async () => { guard.invalidate(); throw new Error("stale"); }, handlers);
+    assert.deepEqual(seen, []);
   });
 });

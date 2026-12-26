@@ -1,0 +1,1 @@
+- ✅ Leaving the admin console mid-backfill says that the run stopped (#734, 2026-12-26) — a notice stays on the page the admin went to until closed, with the id to resume from; closing the browser tab still asks first. `apps/web/src/app/(admin)/admin/reference-data/components/backfills-tab.tsx`, `apps/web/src/lib/admin-backfills.ts`.

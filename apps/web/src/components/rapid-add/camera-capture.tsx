@@ -579,7 +579,8 @@ export function CameraCapture({
       : GUIDE_MANUAL_HINT[guide];
 
   return (
-    <div className="space-y-3">
+    // A phone held sideways: the shutter goes beside the picture, where there is room for it (#717).
+    <div className={cn("space-y-3", isLive && "landscape:[@media(max-height:500px)]:grid landscape:[@media(max-height:500px)]:grid-cols-[minmax(0,1fr)_7rem] landscape:[@media(max-height:500px)]:gap-x-3")}>
       <div
         className={cn(
           "relative overflow-hidden rounded-xl border border-border/60 bg-black",
@@ -692,18 +693,21 @@ export function CameraCapture({
         )}
       </div>
 
-      {notice}
-
-      {localError && (
-        <p role="alert" className="text-sm text-destructive">
-          {localError}
-        </p>
+      {(notice || localError) && (
+        <div className="space-y-3 landscape:[@media(max-height:500px)]:col-span-2">
+          {notice}
+          {localError && (
+            <p role="alert" className="text-sm text-destructive">
+              {localError}
+            </p>
+          )}
+        </div>
       )}
 
       {isLive && (
         <Button
           type="button"
-          className="h-12 w-full text-base"
+          className="h-12 w-full text-base landscape:[@media(max-height:500px)]:col-start-2 landscape:[@media(max-height:500px)]:row-start-1 landscape:[@media(max-height:500px)]:h-auto"
           onClick={() => void handleShutter()}
           disabled={captureDisabled || processing}
         >
@@ -711,7 +715,7 @@ export function CameraCapture({
         </Button>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 landscape:[@media(max-height:500px)]:col-span-2">
         {!hideFrameTypeOptions && (
           <div role="radiogroup" aria-label="Frame type" className="inline-flex rounded-lg border border-border/70 p-0.5">
             {FRAME_TYPE_OPTIONS.map((option) => (
@@ -774,7 +778,7 @@ export function CameraCapture({
       </div>
 
       {scannerFailed && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground landscape:[@media(max-height:500px)]:col-span-2">
           <ScanBarcode className="size-3.5 shrink-0" aria-hidden />
           This browser can&apos;t read barcodes. Photos of the bottle are all we need.
         </p>

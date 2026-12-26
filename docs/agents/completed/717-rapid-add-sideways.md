@@ -1,0 +1,1 @@
+- ✅ Rapid Add with the phone sideways (#717, 2026-12-25) — Capture was at y = 540 on a 375 px high screen; on a short landscape screen (up to 500 px high) it now sits beside the picture and the prompt moves below, so both are on screen. Covered by `apps/web/e2e/rapid-add-phone.spec.ts`.

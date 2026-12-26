@@ -264,7 +264,12 @@ dbTest("two finalizes of a SKU without a shade make one inventory row", async ()
 
 dbTest("two answers picking a candidate add one bottle and answer the same", async () => {
   const shadeId = await catalogShade("Pick");
-  const captureId = await newSession({}, { status: "needs_question", question: { key: "candidate_select" } });
+  const question = { key: "candidate_select", options: [`${shadeId}: Pick`, "skip"] };
+  const captureId = await newSession({}, { status: "needs_question", question });
+  const notOffered = await catalogShade("Not offered");
+  const wrong = await answer(captureId, { questionId: await openQuestionId(captureId), answer: String(notOffered) });
+  assert.equal(wrong.status, 400, "a shade the scan did not offer (#712)");
+  assert.deepEqual(await inventory(notOffered), []);
   const pick = { questionId: await openQuestionId(captureId), answer: `${shadeId}:Pick` };
   const [first, second] = await overlap(sessionRow(captureId), [() => answer(captureId, pick), () => answer(captureId, pick)]);
   assert.equal(first.status, 200, JSON.stringify(first));
@@ -320,9 +325,9 @@ for (const saver of ["finalize", "answer", "PUT"]) {
       if (saver === "answer") {
         await db.query(
           `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type, options_json, status)
-           SELECT capture_session_id, 'candidate_select', '?', 'single_select', '[]', 'open'
+           SELECT capture_session_id, 'candidate_select', '?', 'single_select', $2::jsonb, 'open'
            FROM capture_session WHERE capture_uuid = $1::uuid`,
-          [captureId]
+          [captureId, JSON.stringify([`${shadeId}: x`, "skip"])]
         );
       }
       const questionId = await openQuestionId(captureId);

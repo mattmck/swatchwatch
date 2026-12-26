@@ -1386,3 +1386,102 @@ describe("functions/capture — label reads run side by side (#671)", () => {
     assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
   });
 });
+
+describe("functions/capture — the same photo sent again (#713)", () => {
+  const OTHER_CAPTURE = "33333333-3333-4333-8333-333333333333";
+  const LABEL = { frameType: "label", quality: { surface: "bottom", source: "web-camera" } };
+  let reads;
+
+  beforeEach(() => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+    useHintedSession([]);
+    reads = 0;
+    ocrImpl = async () => {
+      reads += 1;
+      return { rawText: "BIG APPLE RED", lines: [], barcodes: [], confidence: 0.9, provider: "unit" };
+    };
+    parseLabelImpl = async () => ({ shadeName: "Big Apple Red", confidence: 0.9, deployment: "unit" });
+  });
+
+  const inserts = () => handlerCalls().filter((c) => /INSERT INTO capture_frame/i.test(c.sql));
+  /** What the last INSERT stored, as the session's frames would now read. */
+  const keepStored = (frameId = "77") => {
+    const [, , frameType, quality] = inserts().at(-1).params;
+    state.frames.push({ frameId, frameType, quality });
+  };
+
+  it("answers with the stored frame, reads nothing and writes nothing", async () => {
+    const first = await frame(LABEL);
+    keepStored();
+    sqlCalls = [];
+    const again = await frame(LABEL);
+    assert.deepEqual([first.status, again.status], [201, 201], JSON.stringify(again.jsonBody));
+    assert.equal(again.jsonBody.frameId, first.jsonBody.frameId);
+    assert.equal(reads, 1);
+    assert.deepEqual(handlerCalls().filter((c) => isMutation(c.sql)).map(describeCall), []);
+    assert.equal(blobUploads.length, 1);
+    assert.equal(again.jsonBody.nextFrame.surface, "glass", "the name was read, so the next side");
+    assert.equal(again.jsonBody.readSoFar.shadeName, "Big Apple Red");
+    assert.deepEqual(events.filter((e) => e.name === "capture.frame_repeated").map((e) => e.properties.stillReading), [false]);
+  });
+
+  it("waits for the first request's answer while that one is still reading", async () => {
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    const read = ocrImpl;
+    ocrImpl = async (...args) => {
+      const result = await read(...args);
+      await gate;
+      return result;
+    };
+    const both = [frame(LABEL), frame(LABEL)];
+    setTimeout(release, 50);
+    const [first, second] = await Promise.all(both);
+    assert.equal(reads, 1);
+    assert.equal(inserts().length, 1);
+    assert.deepEqual(second.jsonBody, first.jsonBody);
+  });
+
+  it("a repeat reads the photo itself when the first request fails", async () => {
+    state.failFrameInsert = true;
+    const read = ocrImpl;
+    ocrImpl = async (...args) => {
+      const result = await read(...args);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      if (reads === 2) state.failFrameInsert = false;
+      return result;
+    };
+    const statuses = (await Promise.all([frame(LABEL), frame(LABEL)])).map((res) => res.status);
+    assert.deepEqual(statuses.sort(), [201, 500]);
+    assert.equal(reads, 2);
+  });
+
+  it("another surface, frame type or session is another photo", async () => {
+    await frame(LABEL);
+    keepStored();
+    await frame({ ...LABEL, quality: { ...LABEL.quality, surface: "box" } });
+    await frame({ ...LABEL, frameType: "barcode" });
+    assert.equal(reads, 3);
+    state.sessions.set(OTHER_CAPTURE, { ...state.sessions.get(CAPTURE_UUID), id: SESSION_ID + 1, captureId: OTHER_CAPTURE });
+    await frame(LABEL, { captureId: OTHER_CAPTURE });
+    assert.equal(reads, 4);
+    assert.equal(inserts().length, 4);
+  });
+
+  it("a photo whose read found nothing is read again", async () => {
+    parseLabelImpl = async () => null;
+    await frame(LABEL);
+    assert.equal(inserts().at(-1).params[3].ingestion.photoKey, undefined);
+    keepStored();
+    await frame(LABEL);
+    assert.equal(reads, 2);
+  });
+
+  it("another user gets 404 for the session, repeat or not", async () => {
+    await frame(LABEL);
+    keepStored();
+    const res = await frame(LABEL, { userId: 2 });
+    assert.equal(res.status, 404);
+    assert.equal(reads, 1);
+  });
+});

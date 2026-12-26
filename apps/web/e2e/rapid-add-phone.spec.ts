@@ -45,3 +45,26 @@ test.describe("camera allowed", () => {
     await expect(alerts(page).getByRole("button", { name: "Try again" })).toBeInViewport({ ratio: 1 });
   });
 });
+
+// Sideways: an iPhone SE and a larger iPhone, the browser's toolbars showing (#717).
+for (const viewport of [
+  { width: 667, height: 331 },
+  { width: 812, height: 375 },
+]) {
+  test.describe(`sideways, ${viewport.width} x ${viewport.height}`, () => {
+    test.use({ viewport, permissions: ["camera"] });
+
+    test("the picture and the shutter are on screen, for the next photo too", async ({ page }, info) => {
+      await mockRapidAddApi(page, {
+        answers: { frame: { received: true, frameId: "1", status: "processing", nextFrame: BOTTOM } },
+      });
+      await page.goto("/rapid-add/");
+      const capture = page.getByRole("button", { name: "Capture", exact: true });
+      await expect(capture).toBeInViewport({ ratio: 1 });
+      await expect(page.getByLabel("Live camera preview")).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath("sideways.png") });
+      await expect(page.getByText("Now the bottom")).toBeVisible();
+      await expect(capture).toBeInViewport({ ratio: 1 });
+    });
+  });
+}

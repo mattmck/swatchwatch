@@ -7,6 +7,7 @@ import {
   readCheckpointFromMetrics,
 } from "../lib/ingestion-continuation";
 import { parseNormalizedRequest, parsePositiveInt } from "../lib/ingestion-job-request";
+import { trackEvent, trackException } from "../lib/telemetry";
 import {
   getPipelineStage,
   INGESTION_JOB_QUEUE_NAME,
@@ -20,6 +21,8 @@ const INVALID_QUEUE_PAYLOAD_STAGE = "queue_payload_validation";
 /** The Functions runtime moves a message here after `maxDequeueCount` failed deliveries. */
 export const INGESTION_JOB_POISON_QUEUE_NAME = `${INGESTION_JOB_QUEUE_NAME}-poison`;
 export const QUEUE_POISONED_STAGE = "queue_poisoned";
+/** `extensions.queues.maxDequeueCount` in host.json: the poison handler's last try too. */
+const MAX_DELIVERIES = 5;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
@@ -190,7 +193,33 @@ export function planPoisonedIngestionMessage(
   return { action: "fail", reason: "the job's current queue message exhausted its deliveries" };
 }
 
+/**
+ * Nothing is left to finish a job whose poison message fails too, so the last try reports it
+ * without the database: `ingestion.job_failed` trips the same alert as a failed job, and the admin
+ * cancels the job by hand (a job left `queued` is not swept, `lib/ingestion-stranded.ts`).
+ */
 async function ingestionJobPoisonHandler(
+  queueEntry: unknown,
+  context: InvocationContext
+): Promise<void> {
+  try {
+    await failPoisonedJob(queueEntry, context);
+  } catch (error) {
+    const jobId = parsePositiveInt(parseQueuePayload(queueEntry)?.jobId);
+    const deliveries = Number(context.triggerMetadata?.dequeueCount);
+    context.error(`Could not record the poisoned ingestion message of job ${jobId} (try ${deliveries})`, error);
+    trackException(error, { area: "ingestion-poison", jobId, deliveries });
+    if (deliveries >= MAX_DELIVERIES) {
+      trackEvent("ingestion.job_failed", {
+        jobId,
+        error: `Its queue message failed every delivery and the job could not be marked failed; cancel job ${jobId} in Admin Jobs`,
+      });
+    }
+    throw error;
+  }
+}
+
+async function failPoisonedJob(
   queueEntry: unknown,
   context: InvocationContext
 ): Promise<void> {

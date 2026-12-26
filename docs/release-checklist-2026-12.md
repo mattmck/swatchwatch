@@ -65,7 +65,7 @@ For the owner. Work from top to bottom and tick each line.
 
 | Decision | If you do nothing | If you choose otherwise |
 |---|---|---|
-| **Who can sign up** | Anyone can create an account, with email, Google or Facebook | Turn sign-up off in the tenant (steps below) |
+| **Who can sign up** | Anyone can create an account with an email address and a password (Google and Facebook were removed from the sign-in flow on 2026-12-25) | Turn sign-up off in the tenant (steps below) and create each invited person's account yourself |
 | **Feedback address** | Send feedback is hidden. Privacy and terms say to reply to the invitation | Set `NEXT_PUBLIC_CONTACT_EMAIL` before the deploy |
 | **Label reader model** | Production keeps `gpt-4o-mini`. This is also the plan's current advice: measure again first | A better model needs a Terraform-managed deployment first, then `OPENAI_LABEL_DEPLOYMENT_NAME`. Production has no such deployment today. Not part of this release |
 | **Duplicate-shade repair** (two jobs) | Existing duplicates stay. New ones are mostly prevented | Read the dry-run report, then apply (section 6, steps 7 and 8) |
@@ -86,7 +86,8 @@ For the owner. Work from top to bottom and tick each line.
   ```
 
 - [ ] **Worked when:** the list in step 4 ends in `false` on **every** line, the Quickstart flows included. An existing account can still sign in. A new address cannot.
-- [ ] Not known yet: exactly what a refused Google or Facebook user sees. Step 6 of the runbook finds out.
+- [ ] Create an email-and-password account for each invited person in the production tenant, as in step 5 of the runbook. They cannot sign up themselves, and there is no Google or Facebook sign-in.
+- [ ] Not known yet: exactly what a refused person sees. Step 6 of the runbook finds out.
 
 ## 3. Production configuration to create first
 
@@ -550,7 +551,7 @@ Nobody has verified these. Watch them first.
 **Accounts**
 
 - [ ] Deleting a real account on a deployed site. It is tested in CI, where photo storage is not included.
-- [ ] What a refused person sees, by email, Google or Facebook.
+- [ ] What a person without an account sees when they try to sign in.
 - [ ] Whether a new invited person must change the password at first sign-in, and whether "Forgot password?" works.
 - [ ] People with an email-and-password account have no email stored in the app. Admin search by email will not find them, even with the Terraform setting on.
 - [ ] A device that is still signed in after its account was deleted continues in a new, empty account.

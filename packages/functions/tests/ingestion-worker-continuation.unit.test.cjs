@@ -138,6 +138,13 @@ registerMock("ingestion-repo", {
   updateGlobalSettings: async () => ({}),
 });
 
+let tracked = [];
+registerMock("lib/telemetry", {
+  trackEvent: (name, properties) => tracked.push({ name, properties }),
+  trackMetric: () => {},
+  trackException: () => {},
+});
+
 // Connector pages keyed by page number.
 let pages = {};
 class FakeConnector {
@@ -960,6 +967,26 @@ describe("ingestion-job-poison handler", () => {
 
     assert.equal(job.status, "running");
     assert.equal(events.filter((e) => e.type === "failed").length, 0);
+  });
+
+  it("reports the job on the last try when it cannot be marked failed, and only then", async () => {
+    job = { status: "queued", metrics: {} };
+    tracked = [];
+    markFailedError = new Error("database is down");
+    try {
+      const deliver = (dequeueCount) =>
+        assert.rejects(
+          poisonHandler().handler(makePayload(), { ...context, triggerMetadata: { dequeueCount } }),
+          /database is down/
+        );
+      await deliver(4);
+      assert.deepEqual(tracked, []);
+      await deliver(require("../host.json").extensions.queues.maxDequeueCount);
+      assert.deepEqual(tracked.map((event) => [event.name, event.properties.jobId]), [["ingestion.job_failed", JOB_ID]]);
+      assert.match(tracked[0].properties.error, /cancel job 7/);
+    } finally {
+      markFailedError = null;
+    }
   });
 
   it("leaves a job awaiting AI batches to the poller", async () => {

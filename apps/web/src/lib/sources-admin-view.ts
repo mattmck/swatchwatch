@@ -176,3 +176,20 @@ export function createReadGuard(): { beginRead: () => () => boolean; invalidate:
     },
   };
 }
+
+/** One background refresh: hands over the result or the error, unless a write overtook the read. */
+export async function refreshRead<T>(
+  guard: Pick<ReturnType<typeof createReadGuard>, "beginRead">,
+  load: () => Promise<T>,
+  handlers: { onData: (data: T) => void; onError: (error: unknown) => void }
+): Promise<void> {
+  const isCurrent = guard.beginRead();
+  let data: T;
+  try {
+    data = await load();
+  } catch (error) {
+    if (isCurrent()) handlers.onError(error);
+    return;
+  }
+  if (isCurrent()) handlers.onData(data);
+}

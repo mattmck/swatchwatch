@@ -9,7 +9,7 @@
  * - lib/image-proxy v3 (#227): owner-scoped ids for non-catalog URLs, scope errors at mint time,
  *   and rejection of every tampered/transplanted/non-canonical v3 envelope.
  * - functions/images: forged/unsigned ids → 403, valid signed ids → 200, missing key → 500;
- *   owner-scoped v3 ids need the owner's bearer token (401/403 otherwise), may only read
+ *   owner-scoped v3 ids need the owner's bearer token (401/403 otherwise, 503 when it cannot be checked), may only read
  *   USER_MEDIA_CONTAINER, and are served `Cache-Control: private` with `Vary: Authorization`.
  */
 const { describe, it, beforeEach, afterEach, after } = require("node:test");
@@ -54,6 +54,7 @@ for (const [id, exports] of Object.entries(mockModules)) {
 // Replace lib/db by its resolved path so no pg pool is ever created; every statement is recorded.
 const dbCalls = [];
 let dbFailure = null;
+let suspendedUser = false;
 const DB_MODULE_PATH = path.resolve(__dirname, "../dist/lib/db.js");
 require.cache[DB_MODULE_PATH] = {
   id: DB_MODULE_PATH,
@@ -65,7 +66,7 @@ require.cache[DB_MODULE_PATH] = {
       if (dbFailure) throw dbFailure;
       if (/FROM\s+app_user/i.test(sql)) {
         const userId = Number(params[0]);
-        return { rows: [{ user_id: userId, external_id: `ext-${userId}`, email: null, role: "user" }] };
+        return { rows: [{ user_id: userId, external_id: `ext-${userId}`, email: null, role: "user", suspended: suspendedUser }] };
       }
       return { rows: [] };
     },
@@ -191,6 +192,7 @@ function mockBlobFetch({ body = Buffer.from("fake-image-bytes"), headers = {} } 
 beforeEach(() => {
   dbCalls.length = 0;
   dbFailure = null;
+  suspendedUser = false;
   savedEnv = {};
   for (const key of ENV_KEYS) {
     savedEnv[key] = process.env[key];
@@ -810,15 +812,42 @@ describe("functions/images — owner-scoped v3 ids (#227)", () => {
     assert.equal(calls.length, 0);
   });
 
-  it("turns an unexpected auth failure into 401, never 500", async () => {
+  it("answers 503, not 401, when the sign-in could not be checked (#711)", async () => {
     const calls = mockBlobFetch();
     // The user lookup itself blows up (not an AuthError), e.g. the database is unreachable.
     dbFailure = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
     const id = imageProxy.encodeImageProxyId(PRIVATE_URL, { ownerUserId: OWNER });
     const res = await handler()(fakeRequest(id, undefined, asUser(OWNER)), fakeContext());
-    assert.equal(res.status, 401);
-    assert.deepEqual(res.jsonBody, { error: "Unauthorized" });
+    assert.equal(res.status, 503);
+    assert.equal(res.jsonBody.code, "auth_unavailable");
+    assert.equal(res.headers.get("Cache-Control"), "no-store");
     assert.equal(dbCalls.length, 1, "the failure came from the auth lookup");
+    assert.equal(calls.length, 0);
+  });
+
+  it("answers 503 when the identity provider cannot be reached, though the token may be fine (#711)", async () => {
+    process.env.AUTH_DEV_BYPASS = "false";
+    process.env.AZURE_AD_B2C_TENANT = "swatchtest-down";
+    process.env.AZURE_AD_B2C_CLIENT_ID = "client-id";
+    const urls = [];
+    globalThis.fetch = async (url) => {
+      urls.push(String(url));
+      return new Response("busy", { status: 503 });
+    };
+    const id = imageProxy.encodeImageProxyId(PRIVATE_URL, { ownerUserId: OWNER });
+    const res = await handler()(fakeRequest(id, undefined, { authorization: "Bearer a.b.c" }), fakeContext());
+    assert.equal(res.status, 503);
+    assert.equal(res.jsonBody.code, "auth_unavailable");
+    assert.ok(!urls.includes(PRIVATE_URL), "no blob read");
+  });
+
+  it("answers a suspended owner 403 account_suspended, like every other route (#711)", async () => {
+    const calls = mockBlobFetch();
+    suspendedUser = true;
+    const id = imageProxy.encodeImageProxyId(PRIVATE_URL, { ownerUserId: OWNER });
+    const res = await handler()(fakeRequest(id, undefined, asUser(OWNER)), fakeContext());
+    assert.equal(res.status, 403);
+    assert.equal(res.jsonBody.code, "account_suspended");
     assert.equal(calls.length, 0);
   });
 
@@ -918,7 +947,7 @@ describe("functions/images — owner-scoped v3 ids (#227)", () => {
     const context = { log: () => {}, warn: () => {}, error: (...args) => logged.push(args) };
     const id = imageProxy.encodeImageProxyId(PRIVATE_URL, { ownerUserId: OWNER });
     const res = await handler()(fakeRequest(id, undefined, asUser(OWNER)), context);
-    assert.equal(res.status, 401);
+    assert.equal(res.status, 503);
     assert.equal(logged.length, 1);
   });
 

@@ -574,6 +574,26 @@ describe("approve / reject", () => {
     assert.ok(lookup, "the brand is looked up with the ingestion rule");
   });
 
+  it("approving without edits moves a submission off its own \"opi\" onto the catalog's OPI", async () => {
+    state.knownBrandId = "7";
+    await approveShade(client, OTHER_PENDING, {}, ADMIN);
+    const shade = state.shades.get(OTHER_PENDING);
+    assert.match(shade.lastApproveSql, /brand_id = \$\d+/);
+    assert.ok(shade.lastApproveParams.includes(7));
+    assert.deepEqual(state.brandsInserted, []);
+  });
+
+  it("refuses (409) an unedited duplicate that differs only in the brand's case", async () => {
+    state.shades.get(TARGET).brandId = 7;
+    state.shades.get(SOURCE).name = "Big Apple Red";
+    state.knownBrandId = "7";
+    await assert.rejects(
+      approveShade(client, SOURCE, {}, ADMIN),
+      (e) => e instanceof ShadeReviewError && e.status === 409 && e.details.conflictShadeId === String(TARGET)
+    );
+    assert.equal(state.shades.get(SOURCE).status, "user_submitted");
+  });
+
   it("creates a brand only when none matches", async () => {
     await approveShade(client, SOURCE, { brand: "Brand New Co" }, ADMIN);
     assert.deepEqual(state.brandsInserted, ["Brand New Co"]);
