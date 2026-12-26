@@ -116,7 +116,7 @@ export function MarketingColorShowcase() {
 
         <div className="relative grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
           <div>
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand-purple/20 bg-background/70 px-3 py-1 text-xs font-medium text-brand-purple">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand-purple/20 bg-background/70 px-3 py-1 text-xs font-medium text-brand-purple dark:text-brand-lilac">
               <WandSparkles className="size-3.5" />
               Try it
             </div>
@@ -200,7 +200,7 @@ export function MarketingColorShowcase() {
                     )}
                   >
                     <p className="text-sm font-semibold text-foreground">{preset.label}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{preset.description}</p>
+                    <p className="mt-1 text-xs text-foreground/80">{preset.description}</p>
                     <p className="mt-2 text-xs font-medium text-brand-purple dark:text-brand-lilac">
                       {HARMONY_LABELS[preset.harmony]}
                     </p>
