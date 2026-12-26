@@ -79,7 +79,7 @@ import {
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
-import { catalogBrandName, findCatalogShadeByName } from "../lib/manual-add";
+import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
@@ -1381,6 +1381,13 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
 
       const resolvedShadeId =
         shadeIdFromBody ??
+        (await findHeldShadeByName(
+          client,
+          userId,
+          body.brand!,
+          body.name!,
+          finishUpdate?.values ?? [normalizeFinish(body.finish)].filter((finish) => finish !== null)
+        )) ??
         (await findOrCreateShade(
           client,
           userId,
@@ -1405,7 +1412,10 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
+      const add = adoptingExistingShade
+        ? { body, fields: inventoryFields }
+        : await asAnotherBottle(client, userId, resolvedShadeId, body, inventoryFields);
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, add.body, add.fields);
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
       let sessionGtin: NormalizedGtin | null = null;
