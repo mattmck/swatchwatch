@@ -98,9 +98,10 @@ needs the owner's yes**.
    so merging it creates nothing. The timers and queue functions start left out of the new app. The connection check
    counts both apps and every scale group. **Done in #885.** To create the app, with the owner's yes: set the GitHub
    `dev` variables `FUNCTION_APP_SCALE_LIMIT=2` and `FUNCTION_APP_FLEX_ENABLED=true`, then run Deploy Infrastructure Dev.
-2. **Deploy code to both.** `deploy.yml` gets a second deploy target when the variable is on.
-   `check-function-app-settings.sh` and the smoke check learn the second app. Confirm in the `functions-action`
-   documentation what it needs for Flex; that was not checked for this plan.
+2. **Deploy code to both.** `deploy.yml` puts the same package on the new app once it exists, after the current one, and
+   then checks that it answers and refuses a `dev:1` token (`smoke-check-flex-app.sh`).
+   `check-function-app-settings.sh` compares both apps with the Terraform state. **Done in #894.** The Azure deploy action
+   recognizes a Flex app by itself with our sign-in method, according to its documentation; not tried yet.
 3. **Test the new app directly**, before any user reaches it (checks below).
 4. **Switch.** In one deploy: move the timers and queue to the new app (`FUNCTION_APP_FLEX_BACKGROUND_ENABLED=true`,
    with `FUNCTION_APP_SCALE_LIMIT=1` and `PG_POOL_MAX=5` for the old one), point

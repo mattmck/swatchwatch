@@ -1,0 +1,1 @@
+- ✅ The app deploy covers the Flex Consumption app once it exists (#894) — `deploy.yml` deploys the same package to it after the current app and runs `.github/scripts/smoke-check-flex-app.sh`; `check-function-app-settings.sh` compares both apps with the Terraform state. Skipped while the Flex app is off.
