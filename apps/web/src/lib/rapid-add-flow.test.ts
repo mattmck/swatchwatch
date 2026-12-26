@@ -44,6 +44,7 @@ import {
   supersededFrames,
   photoNeedsRetake,
   isDoneBottleInView,
+  lateFailureMessage,
   DONE_BARCODE_QUIET_MS,
 } from "./rapid-add-flow";
 
@@ -719,6 +720,15 @@ describe("resolveCaptureMode", () => {
     assert.deepEqual(
       resolveCaptureMode({ ...base, flagsLoaded: false, bottleCaptureFlag: false, lockedBottleCapture: true }),
       { ready: true, bottleCapture: true },
+    );
+  });
+});
+
+describe("lateFailureMessage", () => {
+  it("names the bottle the user has left, and where to look", () => {
+    assert.equal(
+      lateFailureMessage("add", "OPI — Big Apple Red", new RequestTimeoutError("it took too long")),
+      "Couldn't add OPI — Big Apple Red to your collection: it took too long. Check it on the shelf below.",
     );
   });
 });
