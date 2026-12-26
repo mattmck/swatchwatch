@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const sharp = require("sharp");
 
 const {
-  CAPTURE_MAX_FRAME_BODY_BYTES,
-  declaredBodyTooLarge,
+  CaptureBodyTooLargeError,
   jsonTooLarge,
+  readCaptureJson,
   reencodeCapturePhoto,
 } = require("../dist/lib/capture-image");
 
@@ -37,11 +37,42 @@ describe("lib/capture-image (#672)", () => {
     assert.equal(jsonTooLarge({ note: "x".repeat(100) }, 50), true);
   });
 
-  it("refuses a declared body over the limit and lets an undeclared one through", () => {
-    const request = (length) => ({ headers: { get: () => length } });
-    assert.equal(declaredBodyTooLarge(request(String(CAPTURE_MAX_FRAME_BODY_BYTES + 1)), CAPTURE_MAX_FRAME_BODY_BYTES), true);
-    assert.equal(declaredBodyTooLarge(request("100"), CAPTURE_MAX_FRAME_BODY_BYTES), false);
-    assert.equal(declaredBodyTooLarge(request(null), CAPTURE_MAX_FRAME_BODY_BYTES), false);
-    assert.equal(declaredBodyTooLarge({}, CAPTURE_MAX_FRAME_BODY_BYTES), false);
+  /** A real streamed request; `pulled` counts the chunks the reader took. */
+  const streamed = (chunks, headers = {}) => {
+    const seen = { pulled: 0 };
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          if (seen.pulled === chunks.length) return controller.close();
+          controller.enqueue(Buffer.from(chunks[seen.pulled]));
+          seen.pulled += 1;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    return { seen, request: new Request("http://localhost/api/capture/start", { method: "POST", headers, body, duplex: "half" }) };
+  };
+
+  it("refuses a body declared over the limit without reading it (#759)", async () => {
+    const { request, seen } = streamed(["{}"], { "content-length": "101" });
+    await assert.rejects(readCaptureJson(request, 100), CaptureBodyTooLargeError);
+    assert.equal(seen.pulled, 0);
+  });
+
+  it("stops reading at the limit when the length is missing or false (#759)", async () => {
+    for (const headers of [{}, { "content-length": "2" }]) {
+      const { request, seen } = streamed(Array.from({ length: 50 }, () => "x".repeat(40)), headers);
+      await assert.rejects(readCaptureJson(request, 100), CaptureBodyTooLargeError);
+      assert.ok(seen.pulled <= 4, `read ${seen.pulled} chunks of 50`);
+    }
+  });
+
+  it("parses a body within the limit as request.json() would, split characters and BOM included", async () => {
+    const bytes = Buffer.from("\uFEFF" + JSON.stringify({ note: "caf\u00e9" }));
+    const cut = bytes.length - 3;
+    const { request } = streamed([bytes.subarray(0, cut), bytes.subarray(cut)]);
+    assert.deepEqual(await readCaptureJson(request, bytes.length), { note: "caf\u00e9" });
+    await assert.rejects(readCaptureJson(streamed(["{no"]).request, 100), SyntaxError);
+    await assert.rejects(readCaptureJson(new Request("http://localhost/", { method: "POST" }), 100), SyntaxError);
   });
 });

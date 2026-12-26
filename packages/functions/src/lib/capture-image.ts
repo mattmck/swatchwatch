@@ -6,6 +6,10 @@
  * cannot be decoded are refused, never passed on as they came.
  */
 
+import type { HttpRequest } from "@azure/functions";
+import { NailPhotoInputError } from "./nail-photo-image";
+import { readBodyCapped } from "./nail-photo-upload";
+
 /** Decoded-pixel cap (memory and decompression-bomb guard); covers a 48 MP phone original. */
 export const CAPTURE_MAX_INPUT_PIXELS = 50_000_000;
 
@@ -37,13 +41,32 @@ export function jsonTooLarge(value: unknown, maxChars: number): boolean {
   return value !== undefined && (JSON.stringify(value)?.length ?? 0) > maxChars;
 }
 
+/** The request body is over the route's limit: answered 413. */
+export class CaptureBodyTooLargeError extends Error {
+  constructor() {
+    super("Request body is too large");
+    this.name = "CaptureBodyTooLargeError";
+  }
+}
+
 /**
- * Whether the request says its body is over `maxBytes`, so it can be refused before it is parsed.
- * A request without `Content-Length` is let through to the checks on the parsed values.
+ * The request's JSON body, at most `maxBytes` of it (#759). A `Content-Length` over the limit is
+ * refused unread; without one, or with a false one, the read stops at the limit. The Functions host
+ * holds the whole body before a handler runs (its own cap applies there), so this bounds what the
+ * worker copies and parses, not what the host receives. Core Tools hands over no body at all for a
+ * chunked request, so there it is the invalid JSON of an empty one.
+ *
+ * @throws CaptureBodyTooLargeError over the limit; a SyntaxError when the body is not JSON.
  */
-export function declaredBodyTooLarge(
-  request: { headers?: { get(name: string): string | null } },
-  maxBytes: number
-): boolean {
-  return Number(request.headers?.get("content-length") ?? 0) > maxBytes;
+export async function readCaptureJson(request: HttpRequest, maxBytes: number): Promise<unknown> {
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) throw new CaptureBodyTooLargeError();
+  if (!request.body) return request.json();
+  let bytes: Buffer;
+  try {
+    bytes = await readBodyCapped(request, maxBytes);
+  } catch (error) {
+    if (error instanceof NailPhotoInputError && error.status === 413) throw new CaptureBodyTooLargeError();
+    throw error;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
 }

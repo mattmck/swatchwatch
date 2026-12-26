@@ -65,8 +65,9 @@ import {
   CAPTURE_MAX_FRAME_BODY_BYTES,
   CAPTURE_MAX_JSON_BODY_BYTES,
   CAPTURE_MAX_OBJECT_CHARS,
-  declaredBodyTooLarge,
+  CaptureBodyTooLargeError,
   jsonTooLarge,
+  readCaptureJson,
   reencodeCapturePhoto,
 } from "../lib/capture-image";
 import { measureGlassHex, type GlassHexAudit } from "../lib/glass-color";
@@ -1729,13 +1730,11 @@ async function startCapture(
   context.log("POST /api/capture/start");
 
   try {
-    if (declaredBodyTooLarge(request, CAPTURE_MAX_JSON_BODY_BYTES)) {
-      return { status: 413, jsonBody: { error: "Request body is too large" } };
-    }
     let body: CaptureStartRequest = {};
     try {
-      body = ((await request.json()) ?? {}) as CaptureStartRequest;
-    } catch {
+      body = ((await readCaptureJson(request, CAPTURE_MAX_JSON_BODY_BYTES)) ?? {}) as CaptureStartRequest;
+    } catch (error) {
+      if (error instanceof CaptureBodyTooLargeError) return { status: 413, jsonBody: { error: error.message } };
       body = {};
     }
 
@@ -1927,13 +1926,13 @@ async function addCaptureFrame(
   // Set while this request is the one reading its photo; called with the answer, or null.
   let finishPhoto: ((answer: HttpResponseInit | null) => void) | null = null;
   try {
-    if (declaredBodyTooLarge(request, CAPTURE_MAX_FRAME_BODY_BYTES)) {
-      return { status: 413, jsonBody: { error: "That photo is too large. Send one under 5 MB." } };
-    }
     let body: CaptureFrameRequest;
     try {
-      body = (await request.json()) as CaptureFrameRequest;
-    } catch {
+      body = (await readCaptureJson(request, CAPTURE_MAX_FRAME_BODY_BYTES)) as CaptureFrameRequest;
+    } catch (error) {
+      if (error instanceof CaptureBodyTooLargeError) {
+        return { status: 413, jsonBody: { error: "That photo is too large. Send one under 5 MB." } };
+      }
       return { status: 400, jsonBody: { error: "Invalid JSON body" } };
     }
 
@@ -2877,13 +2876,11 @@ async function answerCaptureQuestion(
   }
 
   try {
-    if (declaredBodyTooLarge(request, CAPTURE_MAX_JSON_BODY_BYTES)) {
-      return { status: 413, jsonBody: { error: "Request body is too large" } };
-    }
     let body: CaptureAnswerRequest;
     try {
-      body = (await request.json()) as CaptureAnswerRequest;
-    } catch {
+      body = (await readCaptureJson(request, CAPTURE_MAX_JSON_BODY_BYTES)) as CaptureAnswerRequest;
+    } catch (error) {
+      if (error instanceof CaptureBodyTooLargeError) return { status: 413, jsonBody: { error: error.message } };
       return { status: 400, jsonBody: { error: "Invalid JSON body" } };
     }
     if (body?.skipSurface !== undefined) {

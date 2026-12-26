@@ -1,0 +1,1 @@
+- ✅ Capture size cap holds for the bytes read (#759, 2026-12-25) — a capture request without a `Content-Length`, or with a false one, stops being read at the limit and gets 413 (`readCaptureJson`, `lib/capture-image.ts`).
