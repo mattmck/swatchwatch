@@ -540,6 +540,18 @@ describe("functions/sources-admin", () => {
     assert.equal(res.jsonBody.sources[0].onWithoutOk, true);
   });
 
+  it("GET list names a brand's own store as the catalog does", async () => {
+    queryMock = authedQuery(async (sql) => {
+      if (/FROM data_source ds/.test(sql)) {
+        return { rows: [sourceRow({ dataSourceId: "5", name: "CndShopify" }), sourceRow({ dataSourceId: "6", metadata: { kind: "retailer" } })] };
+      }
+      if (/FROM brand b/.test(sql)) return { rows: [{ brandId: "1", name: "CND", aliases: [], ownDataSourceId: null }] };
+      return { rows: [] };
+    });
+    const res = await call("sources-admin-list");
+    assert.deepEqual(res.jsonBody.sources.map((s) => s.brandName), ["CND", null]);
+  });
+
   it("GET item returns notes and history; unknown id is 404, bad id 400", async () => {
     queryMock = authedQuery(async (sql, params) => {
       if (/FROM data_source ds/.test(sql)) return { rows: params[0] === 5 ? [sourceRow()] : [] };

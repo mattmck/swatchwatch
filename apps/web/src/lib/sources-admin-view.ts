@@ -6,6 +6,7 @@ import {
   type BrandIngestProfile,
   type BrandPlatform,
 } from "swatchwatch-shared";
+import { SOURCE_GROUPS, sourceGroup, sourceLabel, sourceTypeLabel } from "./source-groups";
 import type { BrandSortKey, SiteSortKey, SourcesAdminState } from "./sources-admin-url";
 
 type Dir = "asc" | "desc";
@@ -18,10 +19,10 @@ function includesText(haystack: Array<string | null>, q: string): boolean {
 
 export function filterSites(items: AdminSourceListItem[], s: SourcesAdminState): AdminSourceListItem[] {
   return items.filter((it) => {
-    if (s.kind && it.kind !== s.kind) return false;
+    if (s.kind && sourceGroup(it) !== s.kind) return false;
     if (s.enabled && it.enabled !== (s.enabled === "on")) return false;
     if (s.permission.length > 0 && !s.permission.includes(it.permission.status)) return false;
-    return includesText([it.displayName, it.name, it.baseUrl], s.q);
+    return includesText([it.brandName, it.displayName, it.name, it.baseUrl], s.q);
   });
 }
 
@@ -61,9 +62,9 @@ function time(iso: string | null | undefined): number | null {
 export function sortSites(items: AdminSourceListItem[], sort: SiteSortKey, dir: Dir): AdminSourceListItem[] {
   const key = (it: AdminSourceListItem): Key => {
     switch (sort) {
-      case "site": return it.displayName.toLowerCase();
-      case "kind": return it.kind;
-      case "connector": return it.connector;
+      case "site": return sourceLabel(it).toLowerCase();
+      case "kind": return SOURCE_GROUPS.indexOf(sourceGroup(it));
+      case "connector": return sourceTypeLabel(it);
       case "enabled": return it.enabled ? 0 : 1;
       case "permission": return SOURCE_PERMISSION_STATUSES.indexOf(it.permission.status);
       case "lastJob": return time(it.lastJob?.startedAt);
@@ -71,7 +72,7 @@ export function sortSites(items: AdminSourceListItem[], sort: SiteSortKey, dir: 
       case "shades": return it.shades;
     }
   };
-  return sortByKey(items, dir, key, (it) => it.displayName.toLowerCase());
+  return sortByKey(items, dir, key, (it) => sourceLabel(it).toLowerCase());
 }
 
 export function sortBrands(items: AdminBrandListItem[], sort: BrandSortKey, dir: Dir): AdminBrandListItem[] {

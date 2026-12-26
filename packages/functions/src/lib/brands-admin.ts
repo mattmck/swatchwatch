@@ -8,8 +8,8 @@ import {
   type BrandIngestProfile,
   type BrandPlatform,
 } from "swatchwatch-shared";
-import { materializesShadeProductsByName } from "./connectors/registry";
-import { isFetchableSource, isoUtcSql, needsStoreOk, sourceListName } from "./sources-admin";
+import { materializesShadeProductsByName, protocolOfName } from "./connectors/registry";
+import { isoUtcSql, needsStoreOk, sourceListName } from "./sources-admin";
 import { sourceKindFromMetadata } from "./source-settings";
 
 const MAX_URL_LENGTH = 500;
@@ -125,6 +125,11 @@ const LINK_STRENGTH: Record<AdminBrandSourceRef["link"], number> = {
   listings: 3,
 };
 
+/** A brand's own store by kind: not a retailer or feed, and its products are polishes (open data is not). */
+function isBrandStore(source: Pick<SourceRow, "name" | "metadata">): boolean {
+  return sourceKindFromMetadata(source.metadata ?? {}) === "brand" && needsStoreOk(source.name);
+}
+
 export function buildBrandList(rows: {
   brands: BrandRow[];
   sources: SourceRow[];
@@ -134,13 +139,7 @@ export function buildBrandList(rows: {
   const brandKindSources: SourceRow[] = [];
   for (const source of rows.sources) {
     sourcesById.set(Number(source.dataSourceId), source);
-    if (
-      sourceKindFromMetadata(source.metadata ?? {}) === "brand" &&
-      isFetchableSource(source.name) &&
-      materializesShadeProductsByName(source.name)
-    ) {
-      brandKindSources.push(source);
-    }
+    if (isBrandStore(source)) brandKindSources.push(source);
   }
 
   const linksByBrand = new Map<number, Set<number>>();
@@ -156,6 +155,7 @@ export function buildBrandList(rows: {
     return {
       dataSourceId: Number(source.dataSourceId),
       displayName: sourceListName(source.name, metadata),
+      connector: protocolOfName(source.name),
       kind: sourceKindFromMetadata(metadata),
       enabled: source.enabled,
       permissionStatus: deriveSourcePermission({
@@ -230,6 +230,77 @@ export function buildBrandList(rows: {
       latestIngestAt: row.latestIngestAt,
     };
   });
+}
+
+/** Brand names, aliases and own-store links: what `sourceBrandNames` matches stores by. */
+export const BRAND_NAMES_SQL = `SELECT b.brand_id AS "brandId",
+       b.name_canonical AS name,
+       COALESCE((SELECT array_agg(ba.alias) FROM brand_alias ba WHERE ba.brand_id = b.brand_id), '{}') AS aliases,
+       bip.own_data_source_id AS "ownDataSourceId"
+     FROM brand b
+     LEFT JOIN brand_ingest_profile bip ON bip.brand_id = b.brand_id
+     ORDER BY b.name_canonical ASC`;
+
+/** The brand more than half of a source's live catalog shades are filed under; `$1` = one source id, or null for all. */
+export const SOURCE_MAIN_BRAND_SQL = `SELECT t."dataSourceId", t."brandId"
+     FROM (
+       SELECT ep.data_source_id AS "dataSourceId",
+              s.brand_id AS "brandId",
+              count(DISTINCT s.shade_id) AS shades,
+              sum(count(DISTINCT s.shade_id)) OVER (PARTITION BY ep.data_source_id) AS total
+       FROM external_product ep
+       JOIN shade_source_product ssp ON ssp.external_product_id = ep.external_product_id
+       JOIN shade s ON s.shade_id = ssp.shade_id
+       WHERE s.status = 'active' AND s.merged_into_shade_id IS NULL
+         AND ep.missing_since IS NULL
+         AND ($1::bigint IS NULL OR ep.data_source_id = $1)
+       GROUP BY ep.data_source_id, s.brand_id
+     ) t
+     WHERE t.shades * 2 > t.total`;
+
+/**
+ * Data source id → catalog name of the brand whose own store it is. Matched like `buildBrandList`
+ * (the admin's link, `metadata.brand`, the source's name), else by the brand most of its shades are
+ * filed under. Retailers, feeds and open-data sources are left out.
+ */
+export function sourceBrandNames(rows: {
+  brands: Array<Pick<BrandRow, "brandId" | "name" | "aliases" | "ownDataSourceId">>;
+  sources: SourceRow[];
+  mostlyBrand: BrandSourceLinkRow[];
+}): Map<number, string> {
+  const brands = rows.brands.map(
+    (row): BrandRow => ({
+      ...row,
+      colorShades: null,
+      otherShades: null,
+      latestIngestAt: null,
+      hasProfile: false,
+      websiteUrl: null,
+      platform: null,
+      blocker: null,
+      notes: null,
+      profileUpdatedAt: null,
+    })
+  );
+  const matched = new Map<number, { name: string; strength: number }>();
+  for (const brand of buildBrandList({ brands, sources: rows.sources, links: [] })) {
+    for (const store of brand.ownStores) {
+      const strength = LINK_STRENGTH[store.link];
+      const existing = matched.get(store.dataSourceId);
+      if (!existing || strength < existing.strength) matched.set(store.dataSourceId, { name: brand.name, strength });
+    }
+  }
+  const brandNames = new Map(rows.brands.map((brand) => [Number(brand.brandId), brand.name]));
+  const mostly = new Map(rows.mostlyBrand.map((row) => [Number(row.dataSourceId), brandNames.get(Number(row.brandId))]));
+
+  const names = new Map<number, string>();
+  for (const source of rows.sources) {
+    if (!isBrandStore(source)) continue;
+    const id = Number(source.dataSourceId);
+    const name = matched.get(id)?.name ?? mostly.get(id);
+    if (name) names.set(id, name);
+  }
+  return names;
 }
 
 /** Brands with catalog shade counts, aliases and the ingest profile; one brand when `byId`. */

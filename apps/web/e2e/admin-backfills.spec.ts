@@ -207,7 +207,7 @@ test.describe("the downloaded report and Resume", () => {
 test.describe("the data source field", () => {
   test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
 
-  const source = (name: string, displayName: string, kind: string) => ({ name, displayName, kind, enabled: true });
+  const source = (name: string, displayName: string, kind: string) => ({ name, displayName, kind, brandName: null, connector: "Shopify", fetchable: true, needsStoreOk: true, enabled: true });
 
   test("suggests stores by name and fills in the source name", async ({ page }) => {
     const bodies: Record<string, unknown>[] = [];

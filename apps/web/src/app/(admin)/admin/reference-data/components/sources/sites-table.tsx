@@ -1,31 +1,21 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Clock, Loader2, Lock, XCircle } from "lucide-react";
-import { isStoreClosedIngestionJob, type AdminSourceKind, type AdminSourceLastJob, type AdminSourceListItem, type SourcePermission } from "swatchwatch-shared";
+import { isStoreClosedIngestionJob, type AdminSourceLastJob, type AdminSourceListItem, type SourcePermission } from "swatchwatch-shared";
 import { STORE_CLOSED_LABEL, STORE_CLOSED_TITLE } from "@/lib/ingestion-job-status";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import {
+  BRAND_STORES_TITLE,
+  OTHER_SOURCES_TITLE,
+  SOURCE_GROUP_LABELS,
+  groupByBrand,
+  sourceGroup,
+  sourceLabel,
+  sourceTypeLabel,
+} from "@/lib/source-groups";
 import type { SiteSortKey } from "@/lib/sources-admin-url";
-
-export const KIND_LABELS: Record<AdminSourceKind, string> = {
-  brand: "Brand store",
-  retailer: "Retailer",
-  feed: "Feed",
-};
-
-export const CONNECTOR_LABELS: Record<string, string> = {
-  HoloTaco: "Holo Taco",
-  Shopify: "Shopify",
-  OpenBeautyFacts: "OpenBeautyFacts",
-  MakeupAPI: "MakeupAPI",
-  GS1: "GS1",
-  ProductFeed: "Product feed",
-  SitemapJsonLd: "Sitemap + JSON-LD",
-  WooCommerce: "WooCommerce",
-  BigCartel: "Big Cartel",
-  Custom: "Custom",
-};
 
 /** `2026-11-08` -> `11-08`. */
 export function shortDate(value: string | undefined): string {
@@ -106,16 +96,18 @@ function host(url: string | null): string {
   }
 }
 
-const COLUMNS: Array<{ key: SiteSortKey; label: string; numeric?: boolean }> = [
-  { key: "site", label: "Site" },
-  { key: "kind", label: "Kind" },
-  { key: "connector", label: "Connector" },
+type Column = { key: SiteSortKey; label: string; numeric?: boolean };
+
+const SHARED_COLUMNS: Column[] = [
+  { key: "connector", label: "Type" },
   { key: "enabled", label: "On" },
   { key: "permission", label: "Permission" },
   { key: "lastJob", label: "Last job" },
   { key: "listings", label: "Listings", numeric: true },
   { key: "shades", label: "Shades", numeric: true },
 ];
+const BRAND_COLUMNS: Column[] = [{ key: "site", label: "Brand" }, ...SHARED_COLUMNS];
+const OTHER_COLUMNS: Column[] = [{ key: "site", label: "Source" }, { key: "kind", label: "Kind" }, ...SHARED_COLUMNS];
 
 export function SortableHead({
   label,
@@ -140,72 +132,112 @@ export function SortableHead({
   );
 }
 
-export function SitesTable({
-  sites,
-  sort,
-  dir,
-  openId,
-  onSort,
-  onOpen,
-}: {
+interface SitesTableProps {
   sites: AdminSourceListItem[];
   sort: SiteSortKey;
   dir: "asc" | "desc";
   openId: number | null;
   onSort: (key: SiteSortKey) => void;
   onOpen: (id: number) => void;
+}
+
+/** The brands' own stores, one brand per name, then the sources that are no single brand's store. */
+export function SitesTable({ sites, ...table }: SitesTableProps) {
+  const { brandStores, others } = groupByBrand(sites);
+  if (sites.length === 0) {
+    return <p className="py-8 text-center text-sm text-muted-foreground">No sites match these filters.</p>;
+  }
+  return (
+    <div className="space-y-6">
+      {brandStores.length > 0 && (
+        <SourceSection
+          title={BRAND_STORES_TITLE}
+          columns={BRAND_COLUMNS}
+          rows={brandStores.flatMap(({ sources }) => sources.map((source, index) => ({ source, sameBrand: index > 0 })))}
+          {...table}
+        />
+      )}
+      {others.length > 0 && (
+        <SourceSection
+          title={OTHER_SOURCES_TITLE}
+          columns={OTHER_COLUMNS}
+          rows={others.map((source) => ({ source, sameBrand: false }))}
+          {...table}
+        />
+      )}
+    </div>
+  );
+}
+
+function SourceSection({
+  title,
+  columns,
+  rows,
+  sort,
+  dir,
+  openId,
+  onSort,
+  onOpen,
+}: Omit<SitesTableProps, "sites"> & {
+  title: string;
+  columns: Column[];
+  /** `sameBrand`: another store of the brand named in the row above. */
+  rows: Array<{ source: AdminSourceListItem; sameBrand: boolean }>;
 }) {
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          {COLUMNS.map((c) => (
-            <SortableHead key={c.key} label={c.label} numeric={c.numeric} active={sort === c.key} dir={dir} onClick={() => onSort(c.key)} />
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {sites.length === 0 && (
+    <section className="space-y-1" aria-label={title}>
+      <h3 className="text-sm font-semibold">
+        {title} <span className="font-normal text-muted-foreground">({rows.length})</span>
+      </h3>
+      <Table>
+        <TableHeader>
           <TableRow>
-            <TableCell colSpan={COLUMNS.length} className="py-8 text-center text-muted-foreground">No sites match these filters.</TableCell>
+            {columns.map((c) => (
+              <SortableHead key={c.key} label={c.label} numeric={c.numeric} active={sort === c.key} dir={dir} onClick={() => onSort(c.key)} />
+            ))}
           </TableRow>
-        )}
-        {sites.map((s) => (
-          <TableRow
-            key={s.dataSourceId}
-            data-state={openId === s.dataSourceId ? "selected" : undefined}
-            className="cursor-pointer"
-            tabIndex={0}
-            onClick={() => onOpen(s.dataSourceId)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onOpen(s.dataSourceId);
-              }
-            }}
-          >
-            <TableCell>
-              <div className="font-medium">{s.displayName}</div>
-              <div className="text-xs text-muted-foreground">{host(s.baseUrl)}</div>
-            </TableCell>
-            <TableCell>{s.kind === "brand" ? KIND_LABELS.brand : <Chip tone="blue">{KIND_LABELS[s.kind]}</Chip>}</TableCell>
-            <TableCell>{CONNECTOR_LABELS[s.connector] ?? s.connector}</TableCell>
-            <TableCell>{s.fetchable ? (s.enabled ? "✓" : "–") : <span className="text-muted-foreground">n/a</span>}</TableCell>
-            <TableCell>
-              <div className="flex flex-wrap items-center gap-1">
-                <PermissionChip permission={s.permission} />
-                {s.permission.status === "granted" && !s.imagesPermitted && <span className="text-xs text-muted-foreground">no images</span>}
-                {s.onWithoutOk && (
-                  <Chip tone="amber"><AlertTriangle aria-hidden />On, no OK recorded</Chip>
-                )}
-              </div>
-            </TableCell>
-            <TableCell><LastJob job={s.lastJob} /></TableCell>
-            <TableCell className="text-right tabular-nums">{s.liveListings.toLocaleString()}</TableCell>
-            <TableCell className="text-right tabular-nums">{s.shades.toLocaleString()}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {rows.map(({ source: s, sameBrand }) => (
+            <TableRow
+              key={s.dataSourceId}
+              data-state={openId === s.dataSourceId ? "selected" : undefined}
+              className="cursor-pointer"
+              tabIndex={0}
+              onClick={() => onOpen(s.dataSourceId)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpen(s.dataSourceId);
+                }
+              }}
+            >
+              <TableCell>
+                <div className={sameBrand ? "sr-only" : "font-medium"}>{sourceLabel(s)}</div>
+                <div className={cn("text-xs text-muted-foreground", sameBrand && "pl-3")}>
+                  {sameBrand && <span aria-hidden>↳ </span>}
+                  {host(s.baseUrl)}
+                </div>
+              </TableCell>
+              {columns === OTHER_COLUMNS && <TableCell><Chip tone="blue">{SOURCE_GROUP_LABELS[sourceGroup(s)]}</Chip></TableCell>}
+              <TableCell>{sourceTypeLabel(s)}</TableCell>
+              <TableCell>{s.fetchable ? (s.enabled ? "✓" : "–") : <span className="text-muted-foreground">n/a</span>}</TableCell>
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-1">
+                  <PermissionChip permission={s.permission} />
+                  {s.permission.status === "granted" && !s.imagesPermitted && <span className="text-xs text-muted-foreground">no images</span>}
+                  {s.onWithoutOk && (
+                    <Chip tone="amber"><AlertTriangle aria-hidden />On, no OK recorded</Chip>
+                  )}
+                </div>
+              </TableCell>
+              <TableCell><LastJob job={s.lastJob} /></TableCell>
+              <TableCell className="text-right tabular-nums">{s.liveListings.toLocaleString()}</TableCell>
+              <TableCell className="text-right tabular-nums">{s.shades.toLocaleString()}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </section>
   );
 }

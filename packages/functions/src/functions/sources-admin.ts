@@ -7,6 +7,13 @@ import { internalServerError } from "../lib/errors";
 import { trackEvent } from "../lib/telemetry";
 import { recordAdminAuditEvent } from "../lib/admin-users";
 import {
+  BRAND_NAMES_SQL,
+  SOURCE_MAIN_BRAND_SQL,
+  sourceBrandNames,
+  type BrandRow,
+  type BrandSourceLinkRow,
+} from "../lib/brands-admin";
+import {
   SOURCES_ADMIN_LIST_SQL,
   isoUtcSql,
   parsePermissionRequest,
@@ -34,6 +41,15 @@ function parseSourceId(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value)) return null;
   const id = Number(value);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** Brand names of the given sources' stores, by data source id (`id`: only that source's shades are read). */
+async function loadBrandNames(sources: SourceAdminRow[], id: number | null = null): Promise<Map<number, string>> {
+  const [brands, mostlyBrand] = await Promise.all([
+    query<Pick<BrandRow, "brandId" | "name" | "aliases" | "ownDataSourceId">>(BRAND_NAMES_SQL, []),
+    query<BrandSourceLinkRow>(SOURCE_MAIN_BRAND_SQL, [id]),
+  ]);
+  return sourceBrandNames({ brands: brands.rows, sources, mostlyBrand: mostlyBrand.rows });
 }
 
 async function loadDetail(id: number): Promise<AdminSourceDetailResponse | null> {
@@ -66,9 +82,10 @@ async function loadDetail(id: number): Promise<AdminSourceDetailResponse | null>
      LIMIT $2`,
     [id, HISTORY_LIMIT]
   );
+  const brandNames = await loadBrandNames([row], id);
   const notes = row.metadata && typeof row.metadata.notes === "string" ? row.metadata.notes : null;
   return {
-    source: toAdminSourceListItem(row),
+    source: toAdminSourceListItem(row, brandNames.get(id) ?? null),
     notes,
     history: audit.rows.map(
       (event): AdminAuditEvent => ({
@@ -89,7 +106,10 @@ async function listSources(context: InvocationContext): Promise<HttpResponseInit
   context.log("GET /api/sources-admin");
   try {
     const result = await query<SourceAdminRow>(SOURCES_ADMIN_LIST_SQL, []);
-    const body: AdminSourceListResponse = { sources: result.rows.map(toAdminSourceListItem) };
+    const brandNames = await loadBrandNames(result.rows);
+    const body: AdminSourceListResponse = {
+      sources: result.rows.map((row) => toAdminSourceListItem(row, brandNames.get(Number(row.dataSourceId)) ?? null)),
+    };
     return { status: 200, jsonBody: body };
   } catch (error) {
     return internalServerError(context, error, "Failed to list sources", "sources-admin.list");

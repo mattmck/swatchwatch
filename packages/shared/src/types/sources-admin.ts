@@ -42,6 +42,8 @@ export interface AdminSourceListItem {
   dataSourceId: number;
   name: string;
   displayName: string;
+  /** Catalog name of the brand whose own store this is; null for other sources and unmatched stores. */
+  brandName: string | null;
   baseUrl: string | null;
   kind: AdminSourceKind;
   connector: ConnectorProtocol;
@@ -122,6 +124,7 @@ export interface BrandIngestProfile {
 export interface AdminBrandSourceRef {
   dataSourceId: number;
   displayName: string;
+  connector: ConnectorProtocol;
   kind: AdminSourceKind;
   enabled: boolean;
   permissionStatus: SourcePermissionStatus;

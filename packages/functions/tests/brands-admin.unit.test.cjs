@@ -41,6 +41,7 @@ const {
   buildBrandList,
   normalizeBrandName,
   parseBrandProfileRequest,
+  sourceBrandNames,
 } = require("../dist/lib/brands-admin");
 require("../dist/functions/brands-admin");
 
@@ -202,6 +203,46 @@ describe("buildBrandList", () => {
     assert.equal(item.otherShades, 3);
     assert.equal(item.latestIngestAt, "2026-11-10");
     assert.equal(item.profile.platform, "custom");
+  });
+});
+
+describe("sourceBrandNames", () => {
+  const brands = (...rows) => rows.map((row, i) => ({ brandId: String(i + 1), aliases: [], ownDataSourceId: null, ...row }));
+
+  it("uses the catalog's spelling of the brand a store belongs to", () => {
+    const names = sourceBrandNames({
+      brands: brands({ name: "CND" }, { name: "Côte", aliases: ["Cote"] }, { name: "Potion Polish" }),
+      sources: [
+        brandSource(1, "CndShopify"),
+        brandSource(2, "CoteShopify"),
+        brandSource(3, "PotionPolishShopify"),
+        brandSource(4, "PotionPolishBigCartel", { brand: "Potion Polish" }),
+      ],
+      mostlyBrand: [],
+    });
+    assert.deepEqual([...names], [[1, "CND"], [2, "Côte"], [3, "Potion Polish"], [4, "Potion Polish"]]);
+  });
+
+  it("falls back to the brand most of a store's shades are filed under", () => {
+    const names = sourceBrandNames({
+      brands: brands({ name: "Olive & June" }),
+      sources: [brandSource(1, "OliveAndJuneShopify"), brandSource(2, "MavalaShopify")],
+      mostlyBrand: [{ dataSourceId: "1", brandId: "1" }],
+    });
+    assert.deepEqual([...names], [[1, "Olive & June"]]);
+  });
+
+  it("the admin's own-store link wins, and only stores that list polish get a brand", () => {
+    const names = sourceBrandNames({
+      brands: brands({ name: "Orly" }, { name: "Orly Beauty", ownDataSourceId: "1" }),
+      sources: [
+        brandSource(1, "OrlyShopify"),
+        brandSource(2, "BeyondPolishShopify", { kind: "retailer" }),
+        brandSource(3, "MakeupAPI"),
+      ],
+      mostlyBrand: [{ dataSourceId: "2", brandId: "1" }, { dataSourceId: "3", brandId: "1" }],
+    });
+    assert.deepEqual([...names], [[1, "Orly Beauty"]]);
   });
 });
 
