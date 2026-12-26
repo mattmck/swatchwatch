@@ -15,9 +15,18 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { buildFinishOptions } from "@/lib/finish-options";
+import { cn } from "@/lib/utils";
 
 const NO_FINISH = "__none__";
 const FALLBACK_HEX = "#cccccc";
+
+/**
+ * On a phone held sideways the form is taller than the screen: its buttons stay at the bottom while
+ * the fields scroll under them, as on the other results (`STICKY_FOOTER_CLASS` in `verdict-card.tsx`).
+ * Upright the whole form fits, and pinned buttons would sit over it when the keyboard is up.
+ */
+const SIDEWAYS_STICKY_FOOTER_CLASS =
+  "phone:landscape:sticky phone:landscape:bottom-0 phone:landscape:z-[1] phone:landscape:-mx-4 phone:landscape:-mb-4 phone:landscape:rounded-b-[10px] phone:landscape:border-t phone:landscape:bg-background phone:landscape:px-4 phone:landscape:pt-2 phone:landscape:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:phone:landscape:-mx-5 md:phone:landscape:-mb-5 md:phone:landscape:px-5";
 
 export interface CreateShadeCardProps {
   card: CreateCardModel;
@@ -60,7 +69,8 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
   }
 
   return (
-    <div className="space-y-3 text-foreground">
+    // Sideways a field reached with the keyboard stops above the pinned buttons, not behind them.
+    <div className="space-y-3 text-foreground phone:landscape:[&_:is(input,button)]:scroll-mb-20">
       <div className="space-y-1">
         <label htmlFor="create-card-brand" className="text-xs font-medium text-muted-foreground">
           Brand
@@ -150,7 +160,7 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className={cn("flex flex-wrap gap-2", SIDEWAYS_STICKY_FOOTER_CLASS)}>
         <Button type="button" variant="brand" disabled={!submittable || creating} onClick={() => onCreate(edits, "owned")}>
           {creating ? "Adding…" : "Add"}
         </Button>

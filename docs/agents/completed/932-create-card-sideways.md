@@ -1,0 +1,1 @@
+- ✅ Rapid Add's "Add it as new" form keeps its buttons on screen sideways (#932, 2026-12-26); upright it is unchanged. Covered by `apps/web/e2e/rapid-add-phone.spec.ts`.
