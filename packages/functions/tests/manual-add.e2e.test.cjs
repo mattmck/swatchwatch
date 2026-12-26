@@ -13,7 +13,7 @@ const path = require("node:path");
 process.env.REDIS_URL = "";
 const { undertone } = require("swatchwatch-shared");
 const { findOrCreateShade } = require("../dist/functions/polishes");
-const { catalogBrandName } = require("../dist/lib/manual-add");
+const { asAnotherBottle, catalogBrandName } = require("../dist/lib/manual-add");
 const { TONE_SQL } = require("../dist/lib/tone-filter");
 
 async function connect(t) {
@@ -116,6 +116,28 @@ test("a manual add takes the catalog's polish instead of making a private copy",
       [otherBrand, other]
     );
     assert.equal(await catalogBrandName(client, me, `${tag} private`), `${tag} private`);
+
+    // A brand of the user's own, left by an earlier add, does not hide the catalog's.
+    const ownBrand = await id(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id AS id`, [tag.toLowerCase()]);
+    await client.query(
+      `INSERT INTO shade (brand_id, shade_name_canonical, status, created_by_user_id) VALUES ($1, 'Old Copy', 'user_submitted', $2)`,
+      [ownBrand, me]
+    );
+    assert.equal(await catalogBrandName(client, me, tag.toLowerCase()), tag);
+
+    // Already owned: another bottle, and nothing written on it is lost.
+    await client.query(
+      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes, rating) VALUES ($1, $2, 2, 'owned', 'Three coats', 5)`,
+      [me, red]
+    );
+    const again = (body, fields = {}) => asAnotherBottle(client, me, red, body, fields);
+    assert.deepEqual(await again({ quantity: 1, notes: "new", size: "15ml", rating: 1 }, { rating: 1, status: "owned" }), {
+      body: { quantity: 3, size: "15ml" },
+      fields: {},
+    });
+    assert.deepEqual(await again({ quantity: 1 }, { status: "wishlist" }), { body: { quantity: 2 }, fields: {} });
+    const untouched = { body: { quantity: 1, notes: "x" }, fields: { status: "wishlist" } };
+    assert.deepEqual(await asAnotherBottle(client, me, unknown, untouched.body, untouched.fields), untouched);
 
     // The CSV import's "add as new" is the user's decision.
     assert.equal(await isMine(await add(tag, "Big Apple Red", ["creme"], {})), true);

@@ -124,3 +124,14 @@ test("someone looking for a name is sent to the search box", async ({ page }) =>
   await page.getByRole("link", { name: "search by name" }).click();
   await expect(page.getByRole("textbox", { name: "Search polishes" })).toBeFocused();
 });
+
+test("owned polishes still loading are not called missing", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) =>
+    new URL(route.request().url()).searchParams.has("nearHex")
+      ? route.fulfill({ json: { polishes: [PINK], total: 1, page: 1, pageSize: 120 } })
+      : undefined
+  );
+  await page.goto("/polishes/search/?color=c2185b&avail=owned");
+  await expect(page.getByText("Loading your collection…")).toBeVisible();
+  await expect(page.getByText("Nothing fits these filters.")).toHaveCount(0);
+});

@@ -165,3 +165,13 @@ test("rating stars and color presets are finger sized", async ({ page }) => {
     expect(Math.min(box?.width ?? 0, box?.height ?? 0), name).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("leaving a stuck edit for Add Polish gives an empty form, not the edit's spinner", async ({ page }) => {
+  await page.route("**/api/polishes/7", () => {}); // never answered
+  await page.goto("/polishes/new/?id=7");
+  await expect(page.getByText("Loading polish…")).toBeVisible();
+  // As the "+ Add Polish" menu does: the same page without the id.
+  await page.evaluate(() => (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push("/polishes/new"));
+  await expect(page.getByRole("heading", { level: 1, name: "Add Polish" })).toBeVisible();
+  await expect(page.getByLabel(/^Brand/)).toHaveValue("");
+});

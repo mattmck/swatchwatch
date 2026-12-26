@@ -213,6 +213,19 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.equal(cleared.body.collection, "");
   });
 
+  it("POST /api/polishes for a polish already owned adds a bottle and keeps its notes", async () => {
+    const name = `Twice ${Date.now()}`;
+    const first = await postJson("/polishes", { brand: TEST_BRAND, name, quantity: 2, notes: "Three coats" });
+    createdIds.push(first.body.id);
+    const second = await postJson("/polishes", { brand: TEST_BRAND, name, quantity: 1, notes: "Typed again", status: "owned" });
+    assert.equal(second.body.id, first.body.id);
+    assert.equal(second.body.quantity, 3);
+    assert.equal(second.body.notes, "Three coats");
+    const wished = await postJson("/polishes", { brand: TEST_BRAND, name, quantity: 1, status: "wishlist" });
+    assert.equal(wished.body.status, "owned");
+    assert.equal(wished.body.quantity, 3);
+  });
+
   it("GET /api/polishes?tone= answers 400 for a tone that does not exist", async () => {
     const res = await fetch(`${BASE}/polishes?tone=chilly`, { headers: AUTH_HEADERS });
     assert.equal(res.status, 400);
