@@ -111,7 +111,7 @@ function AdminTabs() {
       <TabsPrimitive.List
         ref={listRef}
         aria-label="Admin sections"
-        className="flex h-11 max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-muted-foreground xl:inline-flex"
+        className="flex h-11 max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-foreground/75 xl:inline-flex"
       >
         {ADMIN_TABS.map((tab) => (
           <TabsPrimitive.Trigger
