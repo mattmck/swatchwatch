@@ -1,1 +1,0 @@
-- ✅ Dev deploys run one at a time (2026-12-26) — a newer merge replaces the waiting deploy, and the infra check covers every commit since the last successful Deploy Dev (`deploy-dev.yml`, `.github/scripts/detect-dev-infra-changes.sh`).

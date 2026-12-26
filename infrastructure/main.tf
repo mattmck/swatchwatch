@@ -202,10 +202,12 @@ locals {
     )
   )
   # Read from the resource when Terraform manages it, so the app setting is
-  # written only after the deployment exists.
+  # written only after the deployment exists. The workflow's refresh-only step
+  # runs before the first apply, when the resource is not in state yet: `try`
+  # keeps the index from failing there.
   openai_label_deployment_name_value = (
     local.openai_label_deployment_managed
-    ? azurerm_cognitive_deployment.openai_label[local.openai_primary_region_key].name
+    ? try(azurerm_cognitive_deployment.openai_label[local.openai_primary_region_key].name, local.openai_label_deployment_name_trimmed)
     : local.openai_label_deployment_name_trimmed
   )
   openai_key_secret_value = (
