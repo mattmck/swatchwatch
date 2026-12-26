@@ -37,6 +37,10 @@
  *   "Nail Lacquer" beside "Infinite Shine"). When the survivor has no line (or no hex) to decide,
  *   copies that disagree with each other all stay, like copies with differing codes. A wrong merge
  *   tells a user they own a polish they do not, so every doubt keeps the copy.
+ * - `approvedPairs` (an admin compared the pictures): the run plans those pairs of shades and nothing
+ *   else, and the color rules above do not hold for them; a merge they let through is flagged
+ *   `color_approved`. Every other rule still holds, the group still picks the survivor, and a pair
+ *   that is no copy and survivor of one group is handed back in `unmatchedPairs`.
  * - A copy also stays when one user has a nail photo on both shades (`nail_photos_on_both`, found
  *   by the batch step): an inventory row holds one photo, so the two rows cannot be combined
  *   without losing one.
@@ -76,6 +80,8 @@ import { isBrandSourceSql } from "./source-settings";
 
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 100;
+/** Pairs of one run, which reads at most two brands per pair and so is always one batch. */
+const MAX_APPROVED_PAIRS = 100;
 const MERGE_NOTE = "Name-key dedupe (#552)";
 
 /**
@@ -86,6 +92,9 @@ const MERGE_NOTE = "Name-key dedupe (#552)";
  * planned merge so a person can look at those between 0.05 and 0.10 before a real run.
  */
 export const MERGE_MAX_HEX_DISTANCE = MEDIUM_CONFIDENCE_MAX_DISTANCE;
+
+/** Two shade ids, in any order, an admin says are one polish. */
+export type ApprovedShadePair = readonly [number, number];
 
 export type CatalogAuthority = "brand_store" | "retailer";
 
@@ -167,6 +176,7 @@ export interface PlannedNameDuplicateMerge {
  * - `owned`: a user owns one of the two shades (their collection changes);
  * - `no_store_listing`: the copy is marked `brand_store` but no brand source lists it (an older
  *   shade; the group was skipped before this was read);
+ * - `color_approved`: the color check would have kept the copy; the admin approved the pair;
  * - `finish_copied`: the survivor has no finishes and takes the copy's;
  * - `finishes_disagree`: the survivor has no finishes and its copies give different ones, so it
  *   gets none;
@@ -182,6 +192,7 @@ export type NameDuplicateReviewFlag =
   | "store_sku_match"
   | "owned"
   | "no_store_listing"
+  | "color_approved"
   | "finish_copied"
   | "finishes_disagree"
   | "no_brand_store_shade";
@@ -302,13 +313,25 @@ function protectedReason(row: NameDuplicateShadeRow): NameDuplicateKeepReason | 
   return null;
 }
 
-/** Which same-key shades merge into which. Pure; `rows` are the eligible shades of whole brands. */
-export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]): {
+/** One key for a pair, whatever its order. */
+function pairKey(a: number, b: number): string {
+  return a < b ? `${a}-${b}` : `${b}-${a}`;
+}
+
+/**
+ * Which same-key shades merge into which. Pure; `rows` are the eligible shades of whole brands.
+ * With `approvedPairs` only those pairs are planned or reported, without the color rules.
+ */
+export function planNameDuplicateMerges(
+  rows: readonly NameDuplicateShadeRow[],
+  approvedPairs: readonly ApprovedShadePair[] = []
+): {
   groups: number;
   merges: PlannedNameDuplicateMerge[];
   kept: KeptNameDuplicate[];
   skipped: SkippedNameDuplicateGroup[];
 } {
+  const approved = new Set(approvedPairs.map(([a, b]) => pairKey(a, b)));
   const byKey = new Map<string, NameDuplicateShadeRow[]>();
   for (const row of rows) {
     if (!row.nameKey) continue;
@@ -324,6 +347,10 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
   const skipped: SkippedNameDuplicateGroup[] = [];
   for (const unsorted of byKey.values()) {
     if (unsorted.length < 2) continue;
+    if (approved.size > 0) {
+      const ids = new Set(unsorted.map((row) => row.shadeId));
+      if (!approvedPairs.some(([a, b]) => ids.has(a) && ids.has(b))) continue;
+    }
     groups += 1;
     const group = [...unsorted].sort((a, b) => a.shadeId - b.shadeId);
     const { brand, nameKey: key } = group[0];
@@ -350,6 +377,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
     const hasTargetSku = (codes: ReadonlySet<string>) => [...codes].some((code) => targetSkus.has(code));
     const targetWords = shadeNameWords(target.name);
 
+    const isApproved = (row: NameDuplicateShadeRow) => approved.has(pairKey(row.shadeId, target.shadeId));
     const keep = (row: NameDuplicateShadeRow, why: NameDuplicateKeepReason) =>
       kept.push({ brand, key, shadeId: row.shadeId, name: row.name, targetShadeId: target.shadeId, reason: why });
 
@@ -360,6 +388,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
     const mergeable: Array<{ row: NameDuplicateShadeRow; codes: Set<string> }> = [];
     for (const row of group) {
       if (row.shadeId === target.shadeId) continue;
+      if (approved.size > 0 && !isApproved(row)) continue;
       const guarded = protectedReason(row);
       if (guarded) {
         keep(row, guarded);
@@ -378,7 +407,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
         continue;
       }
       const distance = hexDistance(row, target);
-      if (distance !== null && distance > MERGE_MAX_HEX_DISTANCE) {
+      if (distance !== null && distance > MERGE_MAX_HEX_DISTANCE && !isApproved(row)) {
         keep(row, "color_differs");
         continue;
       }
@@ -410,13 +439,16 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
         keep(row, "product_line_differs");
         continue;
       }
-      if (
-        detectedHexOf(target) === null &&
-        others.some((other) => (hexDistance(row, other.row) ?? 0) > MERGE_MAX_HEX_DISTANCE)
-      ) {
+      const colorDiffers =
+        detectedHexOf(target) === null
+          ? others.some((other) => (hexDistance(row, other.row) ?? 0) > MERGE_MAX_HEX_DISTANCE)
+          : (hexDistance(row, target) ?? 0) > MERGE_MAX_HEX_DISTANCE;
+      if (colorDiffers && !isApproved(row)) {
         keep(row, "color_differs");
         continue;
       }
+      const review = reviewFlags(row, target, reason, storeSkuMatch);
+      if (colorDiffers) review.push("color_approved");
       groupMerges.push({
         brand,
         key,
@@ -429,7 +461,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
         target: shadeFacts(target),
         hexDistance: reportedDistance(hexDistance(row, target)),
         copiedFinishes: null,
-        review: reviewFlags(row, target, reason, storeSkuMatch),
+        review,
       });
     }
     planCopiedFinishes(target, groupMerges);
@@ -446,6 +478,8 @@ export interface NameDuplicateOptions {
   limit: number;
   dryRun: boolean;
   adminUserId: number;
+  /** Only these pairs, without the color rules; the run ignores the cursor and is one batch. */
+  approvedPairs?: readonly ApprovedShadePair[];
 }
 
 export interface NameDuplicateReport {
@@ -468,6 +502,8 @@ export interface NameDuplicateReport {
   merges: PlannedNameDuplicateMerge[];
   keptShades: KeptNameDuplicate[];
   skippedGroups: SkippedNameDuplicateGroup[];
+  /** Approved pairs that are not a copy and the survivor of one duplicate group; nothing was done. */
+  unmatchedPairs: { shadeIds: number[] }[];
   /** Pass as `afterBrandId` for the next batch; null when the scan is finished. */
   nextAfterBrandId: number | null;
 }
@@ -499,7 +535,18 @@ export function parseNameDuplicateBody(raw: unknown): Omit<NameDuplicateOptions,
   if (typeof dryRun !== "boolean") {
     return "dryRun must be a boolean";
   }
-  return { afterBrandId, limit, dryRun };
+  if (body.approvedPairs === undefined) return { afterBrandId, limit, dryRun };
+  const isShadeId = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+  const pairs = body.approvedPairs;
+  if (
+    !Array.isArray(pairs) ||
+    pairs.length < 1 ||
+    pairs.length > MAX_APPROVED_PAIRS ||
+    !pairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(isShadeId) && pair[0] !== pair[1])
+  ) {
+    return `approvedPairs must be 1 to ${MAX_APPROVED_PAIRS} pairs of two different shade ids`;
+  }
+  return { afterBrandId, limit, dryRun, approvedPairs: pairs as [number, number][] };
 }
 
 class DryRunRollback extends Error {
@@ -619,7 +666,21 @@ export async function runNameDuplicateBatch(
     merges: [],
     keptShades: [],
     skippedGroups: [],
+    unmatchedPairs: [],
     nextAfterBrandId: null,
+  };
+  const approvedPairs = options.approvedPairs ?? [];
+  const onlyPairs = approvedPairs.length > 0;
+  /** Everything not merged, kept or skipped below. */
+  const unmatched = () => {
+    const seen = new Set([
+      ...report.merges.map((merge) => pairKey(merge.sourceShadeId, merge.targetShadeId)),
+      ...report.keptShades.map((shade) => pairKey(shade.shadeId, shade.targetShadeId)),
+    ]);
+    const skipped = report.skippedGroups.map((group) => new Set(group.shadeIds));
+    return approvedPairs
+      .filter(([a, b]) => !seen.has(pairKey(a, b)) && !skipped.some((ids) => ids.has(a) && ids.has(b)))
+      .map((pair) => ({ shadeIds: [...pair] }));
   };
   const nothing = { changedShadeIds: [] as number[], affectedUserIds: [] as number[] };
 
@@ -631,18 +692,19 @@ export async function runNameDuplicateBatch(
        FROM shade s
        WHERE s.brand_id > $1
          AND ${eligibleSql("s")}
+         AND ($3::bigint[] IS NULL OR s.brand_id IN (SELECT p.brand_id FROM shade p WHERE p.shade_id = ANY($3::bigint[])))
        GROUP BY s.brand_id, s.name_key
        HAVING count(*) > 1
      ) d
      GROUP BY d.brand_id
      ORDER BY d.brand_id
      LIMIT $2`,
-    [options.afterBrandId, options.limit]
+    onlyPairs ? [0, MAX_APPROVED_PAIRS * 2, approvedPairs.flat()] : [options.afterBrandId, options.limit, null]
   );
   const brandIds = brands.rows.map((row) => Number(row.brandId));
   report.scannedBrands = brandIds.length;
-  report.nextAfterBrandId = brandIds.length === options.limit ? brandIds[brandIds.length - 1] : null;
-  if (brandIds.length === 0) return { ...report, ...nothing };
+  report.nextAfterBrandId = !onlyPairs && brandIds.length === options.limit ? brandIds[brandIds.length - 1] : null;
+  if (brandIds.length === 0) return { ...report, unmatchedPairs: unmatched(), ...nothing };
 
   const apply = async (client: QueryClient) => {
     // Locked for the batch (`FOR UPDATE`): the plan reads each shade's protection, and an admin edit
@@ -736,7 +798,7 @@ export async function runNameDuplicateBatch(
       productLines: row.productLines ?? [],
     }));
 
-    const plan = planNameDuplicateMerges(rows);
+    const plan = planNameDuplicateMerges(rows, approvedPairs);
     report.duplicateGroups = plan.groups;
     const merges: PlannedNameDuplicateMerge[] = [];
     report.merges = merges;
@@ -804,6 +866,7 @@ export async function runNameDuplicateBatch(
             mergeChainsRepointed,
             hexDistance: merge.hexDistance,
             copiedFinishes: merge.copiedFinishes,
+            colorApproved: merge.review.includes("color_approved"),
           }),
           MERGE_NOTE,
         ]
@@ -820,6 +883,7 @@ export async function runNameDuplicateBatch(
       for (const userId of outcome.affectedUserIds) users.add(userId);
     }
     report.keptShades.sort((a, b) => a.shadeId - b.shadeId);
+    report.unmatchedPairs = unmatched();
     return {
       changedShadeIds: [...changed].sort((a, b) => a - b),
       affectedUserIds: [...users].sort((a, b) => a - b),

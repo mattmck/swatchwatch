@@ -632,6 +632,30 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     const rerun = await runNameDuplicateBatch(db, { ...dedupeOptions, dryRun: false });
     assert.equal(rerun.merged, 0, "idempotent");
 
+    // An admin approves one pair the color check kept apart: only that pair is touched, wherever the
+    // cursor stands, and a pair that is no duplicate is handed back.
+    const pairOptions = { ...dedupeOptions, afterBrandId: 999999999, approvedPairs: [[farCopy, farStore], [merrittStore, farStore]] };
+    const dryPair = await runNameDuplicateBatch(db, { ...pairOptions, dryRun: true });
+    assert.equal((await shadeRow(farCopy)).mergedInto, null, "a dry run changes nothing");
+    const pairRun = await runNameDuplicateBatch(db, { ...pairOptions, dryRun: false });
+    assert.deepEqual(dryPair.merges, pairRun.merges);
+    assert.deepEqual(
+      pairRun.merges.map(({ sourceShadeId, targetShadeId, review }) => [sourceShadeId, targetShadeId, review.includes("color_approved")]),
+      [[farCopy, farStore, true]]
+    );
+    assert.deepEqual([pairRun.keptShades, pairRun.skippedGroups, pairRun.nextAfterBrandId], [[], [], null]);
+    assert.deepEqual(pairRun.unmatchedPairs, [{ shadeIds: [merrittStore, farStore] }]);
+    assert.equal((await shadeRow(farCopy)).mergedInto, String(farStore));
+    assert.equal((await shadeRow(cherryCopy)).mergedInto, null, "no other pair is touched");
+    assert.equal((await shadeRow(merrittCode)).mergedInto, null, "nor another brand's duplicates");
+    const pairAudit = await one(
+      client,
+      `SELECT changes FROM admin_audit_event WHERE actor_user_id = $1 AND action = 'shade.catalog_merge' ORDER BY admin_audit_event_id DESC LIMIT 1`,
+      [adminUserId]
+    );
+    assert.equal(pairAudit.changes.colorApproved, true);
+    assert.equal(mergeAudits.rows.some((row) => row.changes.colorApproved), false);
+
     // The repaired Zzqa shade is now a plain same-key duplicate of the brand store's shade.
     const zoyaDedupe = await runNameDuplicateBatch(db, { afterBrandId: zoya - 1, limit: 1, adminUserId, dryRun: false });
     assert.deepEqual(

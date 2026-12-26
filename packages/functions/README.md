@@ -802,12 +802,15 @@ then job 1, then job 2.
    `shade.catalog_correct`. `npm run backfill:retailer-code-names` loops it (`--write`, `--after`, `--limit`, `--out`;
    the report is written after every batch, and a run resumed from its `resumeAfter` cursor with the same `--out` file adds to it).
 2. `POST /api/shades-admin/name-duplicates/backfill` (rules in `src/lib/name-duplicates.ts`): body
-   `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true }`, response
-   `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
+   `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true,
+   approvedPairs?: [shadeId, shadeId][] (1 to 100) }`, response `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
    inventoryRowsCombined, mergeChainsRepointed, listingsMoved, evalSamplesMoved, merges[] ({ brand, key,
    sourceShadeId, sourceName, targetShadeId, targetName, reason, source, target ({ detectedHex, finishes,
    holders, owners, productLines } each), hexDistance, copiedFinishes, review[] }), keptShades[] ({ brand, key, shadeId, name, targetShadeId, reason }),
-   skippedGroups[] ({ brand, key, shadeIds, reason }), nextAfterBrandId }`. A group is a brand's `active`,
+   skippedGroups[] ({ brand, key, shadeIds, reason }), unmatchedPairs[] ({ shadeIds }), nextAfterBrandId }`.
+   With `approvedPairs` (copies an admin compared by picture, ids in any order) the run plans only those pairs, in
+   one batch whatever the cursor, and the color rules do not hold for them (`color_approved`, `colorApproved` in the
+   audit); every other rule does. A pair that is not a copy and the survivor of one group is in `unmatchedPairs`. A group is a brand's `active`,
    unmerged shades without a product line that share a non-empty `name_key`. The survivor is the group's
    one `brand_store` shade (`reason: "brand_store_shade"`); with none, one retailer copy: a protected one,
    then the most holders, then the lowest id (`"retailer_copy"`). Several `brand_store` shades: only those a
