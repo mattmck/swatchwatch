@@ -1,6 +1,10 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { withAuth } from "../lib/auth";
 import { withCors } from "../lib/http";
+import { RequestBodyError, readBytesCapped } from "../lib/request-body";
+
+/** Largest accepted recording. */
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
 interface ParsedPolishDetails {
   brand: string | null;
@@ -32,7 +36,7 @@ async function processVoiceInput(
 
   try {
     // Read the raw audio data from the request body
-    const audioData = await request.arrayBuffer();
+    const audioData = await readBytesCapped(request, MAX_AUDIO_BYTES);
 
     if (!audioData || audioData.byteLength === 0) {
       return {
@@ -69,7 +73,10 @@ async function processVoiceInput(
         parsedDetails,
       },
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestBodyError) {
+      return { status: error.status, jsonBody: { error: error.message } };
+    }
     context.error("Failed to process voice input");
     return {
       status: 500,
