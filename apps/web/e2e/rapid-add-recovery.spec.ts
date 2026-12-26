@@ -88,8 +88,33 @@ test("Add manually leads back to Rapid Add, by Cancel and after a save", async (
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
 });
 
+test("removing a photo that did not send takes its message with it", async ({ page }) => {
+  const api = await mockRapidAddApi(page);
+  api.offline.add("frame");
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await expect(alerts(page)).toContainText("Couldn't send that photo");
+  await page.getByRole("button", { name: "Remove photo" }).click();
+  await expect(alerts(page)).toHaveCount(0);
+});
+
 test.describe("camera allowed", () => {
   test.use({ permissions: ["camera"] });
+
+  test("a new photo replaces a barcode snapshot the server refused", async ({ page }) => {
+    const refuses: Record<string, { status: number; error: string }> = { frame: { status: 413, error: "Too large" } };
+    const api = await mockRapidAddApi(page, { refuses });
+    await page.goto("/rapid-add/");
+    // The camera shows a barcode, whose live read sends the first frame.
+    await expect(alerts(page)).toContainText("That photo couldn't be used.");
+    expect(api.sent.find((c) => c.call === "frame")?.body?.frameType).toBe("barcode");
+
+    delete refuses.frame;
+    await page.getByRole("button", { name: "Capture", exact: true }).click();
+    await expect(alerts(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove photo" })).toHaveCount(0);
+  });
 
   test("with no connection the photo is tried once, and Try again sends it", async ({ page }, info) => {
     const api = await mockRapidAddApi(page);

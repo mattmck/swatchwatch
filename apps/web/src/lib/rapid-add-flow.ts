@@ -124,16 +124,20 @@ export function summarizeFrames(frames: readonly CaptureFrameEntry[]): FrameSumm
 }
 
 /**
- * The failed photos a new photo of `surface` replaces. Without this a few failed tries of one side
+ * The failed photos a new photo of `surface` replaces: those of the same side, and any the server
+ * refused, since a new photo is the only way on from those (#719). Without this a few failed tries of one side
  * fill the scan's `MAX_CAPTURE_FRAMES` with photos that were never sent.
  */
 export function supersededFrames(
-  frames: readonly Pick<CaptureFrameEntry, "localId" | "status" | "quality">[],
+  frames: readonly Pick<CaptureFrameEntry, "localId" | "status" | "quality" | "retake">[],
   surface: BottleSurface | null,
 ): string[] {
-  if (!surface) return [];
   return frames
-    .filter((frame) => frame.status === "failed" && parseBottleSurface(frame.quality.surface) === surface)
+    .filter(
+      (frame) =>
+        frame.status === "failed" &&
+        (frame.retake || (surface !== null && parseBottleSurface(frame.quality.surface) === surface)),
+    )
     .map((frame) => frame.localId);
 }
 

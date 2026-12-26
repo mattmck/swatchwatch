@@ -825,6 +825,12 @@ describe("supersededFrames", () => {
     assert.deepEqual(supersededFrames(frames, "glass"), []);
   });
 
+  it("drops a photo the server refused, whatever side is photographed next", () => {
+    const frames = [{ ...frame("a", null, "failed"), retake: true }, frame("b", "bottom", "failed")];
+    assert.deepEqual(supersededFrames(frames, "front"), ["a"]);
+    assert.deepEqual(supersededFrames(frames, null), ["a"]);
+  });
+
   it("drops nothing for a photo of no particular side", () => {
     assert.deepEqual(supersededFrames([frame("e", null, "failed")], null), []);
   });
