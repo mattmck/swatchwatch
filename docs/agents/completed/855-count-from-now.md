@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a card counts from the collection as it is now (#855, 2026-12-26) — "Add another bottle" counted from when the card appeared, so a bottle added from the shelf meanwhile was lost; "Add to collection" could lower a count and "Add to wishlist" could take an owned polish out of the collection the same way. Covered by `apps/web/e2e/rapid-add-one-tap.spec.ts`.
