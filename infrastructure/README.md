@@ -376,9 +376,12 @@ Nothing is geo-redundant (intentional). Redis (cache), App Insights (logs), and 
     --name <server>-restore --restore-time "2026-10-18T13:00:00Z"
   ```
 - **Postgres, from the vault** (server gone, or older than 35 days): Portal → Backup vault → Backup instances → the server → Restore → *Restore as files* → container `pg-restores`. Load the dump files into a new flexible server with `pg_restore --no-owner`. Errors about `azure_pg_admin`/`azuresu` roles are expected and safe to ignore; any other error is not. Compare the row counts of `shade` and `user_inventory_item` with the source before using the server.
-  A dump made before migration `restorable-color-functions` (2026-12-26) loses every row of `shade` that way (`function hex_to_oklab(text) does not exist`). Load such a dump in three steps, with the Up section of that migration in between:
+  A dump made before migration `restorable-color-functions` (2026-12-26) loses every row of `shade` that way (`function hex_to_oklab(text) does not exist`). Load such a dump in steps, with the Up section of that migration after the first. Run them one by one and read the errors of each: `pg_restore` ends with exit code 1 after the expected role errors too.
   ```bash
-  pg_restore --no-owner --section=pre-data -d "$NEW_DB" dump && psql "$NEW_DB" -v ON_ERROR_STOP=1 -f restorable-color-functions-up.sql && pg_restore --no-owner --section=data -d "$NEW_DB" dump && pg_restore --no-owner --section=post-data -d "$NEW_DB" dump
+  pg_restore --no-owner --section=pre-data -d "$NEW_DB" dump
+  psql "$NEW_DB" -v ON_ERROR_STOP=1 -f restorable-color-functions-up.sql
+  pg_restore --no-owner --section=data -d "$NEW_DB" dump
+  pg_restore --no-owner --section=post-data -d "$NEW_DB" dump
   ```
 - **A deleted or overwritten blob** (nail photo, swatch): Portal → container → *Show deleted blobs* → Undelete, or the blob → *Versions* → make a previous version current. CLI: `az storage blob undelete --account-name <acct> -c nail-photos -n <blob> --auth-mode login`.
 - **A deleted container**: `az storage container restore --account-name <acct> --name nail-photos --deleted-version <version>` (find it with `az storage container list --include-deleted`).

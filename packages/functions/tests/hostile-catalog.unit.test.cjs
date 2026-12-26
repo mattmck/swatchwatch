@@ -6,7 +6,7 @@ const { gateShopifyProduct } = require("../dist/lib/connectors/shopify-generic")
 const { parseBrandStoreTitle, parseRetailerTitle } = require("../dist/lib/connectors/retailer-title");
 const { stripRetailerExclusiveSuffix } = require("../dist/lib/connectors/shopify-title");
 const { classifyIngestedProduct, MAX_PRODUCT_TITLE_LENGTH } = require("../dist/lib/product-category");
-const { withoutNul } = require("../dist/lib/ingestion-repo");
+const { storableJson } = require("../dist/lib/ingestion-repo");
 
 describe("over-long titles", () => {
   // Digits made the size pattern take 10 s at 4,000 characters, spaces the PPU one 16 s at 100,000.
@@ -32,15 +32,15 @@ describe("over-long titles", () => {
   });
 });
 
-describe("withoutNul", () => {
-  it("takes NUL characters out of every string and leaves the rest alone", () => {
-    const dirty = { name: "Fo\u0000xy", tags: ["a\u0000"], nested: { n: 1, none: null }, text: "C:\\u0000 written out" };
-    assert.deepEqual(withoutNul(dirty), { name: "Foxy", tags: ["a"], nested: { n: 1, none: null }, text: "C:\\u0000 written out" });
+describe("storableJson", () => {
+  it("takes NUL characters and half surrogate pairs out of every string and leaves the rest alone", () => {
+    const dirty = { name: "Fo\u0000xy", tags: ["a\u0000", "b\uD83D", "\uD83D\uDC85"], nested: { n: 1, none: null }, text: "C:\\u0000 written out" };
+    assert.deepEqual(storableJson(dirty), { name: "Foxy", tags: ["a", "b", "\uD83D\uDC85"], nested: { n: 1, none: null }, text: "C:\\u0000 written out" });
   });
 
   it("returns a clean value as it is", () => {
     const clean = { name: "Foxy" };
-    assert.equal(withoutNul(clean), clean);
-    assert.equal(withoutNul(undefined), undefined);
+    assert.equal(storableJson(clean), clean);
+    assert.equal(storableJson(undefined), undefined);
   });
 });

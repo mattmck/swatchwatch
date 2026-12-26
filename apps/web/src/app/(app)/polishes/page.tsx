@@ -5,8 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
-import { deletePolish, getPolishDupes, listAllPolishes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
-import { undertone, type Undertone } from "@/lib/color-utils";
+import { deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
+import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,6 +62,7 @@ import { trackEvent } from "@/lib/telemetry";
 import { currentCacheContext, ownedListCacheQuery, readOwnedList, writeOwnedList } from "@/lib/api-cache";
 import { claimOfflineShown, isApiUnreachable, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
 import { trackCollectionOfflineShown } from "@/lib/metrics-events";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
 import { SavedCopyBanner } from "@/components/saved-copy-banner";
 import { DUPE_GRADE_META, dupeHintLabel, dupeHintTitle, dupeHref } from "@/lib/dupes";
@@ -319,8 +320,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         return ctx && cacheQuery ? readOwnedList(ctx, cacheQuery) : null;
       };
       try {
+        // A message on screen stays until the retry has an answer: the empty list behind it is not one.
         setLoading(true);
-        setError(null);
 
         const warm = hasLoadedRef.current ? null : readSaved();
         if (warm) {
@@ -332,27 +333,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
         const baseFilters = toApiFilters(listState);
 
-        if (toneFilter !== "all") {
-          const allRows = await listAllPolishes(baseFilters);
-          const toneRows = allRows.filter((polish) => {
-            const hex = resolveDisplayHex(polish);
-            return hex ? undertone(hex) === toneFilter : false;
-          });
-          const nextTotal = toneRows.length;
-          const totalPagesForTone = Math.ceil(nextTotal / pageSize);
-          const safePage = totalPagesForTone > 0 ? Math.min(page, totalPagesForTone) : 1;
-          const pagedRows = toneRows.slice((safePage - 1) * pageSize, safePage * pageSize);
-
-          if (!cancelled) {
-            setPolishes(pagedRows);
-            setTotal(nextTotal);
-            if (safePage !== page) {
-              setPage(safePage);
-            }
-          }
-          return;
-        }
-
         const response = await listPolishes({
           ...baseFilters,
           page,
@@ -362,6 +342,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         if (!cancelled) {
           setPolishes(response.polishes);
           setTotal(response.total);
+          setError(null);
           setSavedAt(null);
           const ctx = cacheQuery ? currentCacheContext() : null;
           if (ctx && cacheQuery) writeOwnedList(ctx, cacheQuery, response);
@@ -373,6 +354,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           if (saved) {
             setPolishes(saved.data.polishes);
             setTotal(saved.data.total);
+            setError(null);
             setSavedAt(saved.savedAt);
           } else {
             setSavedAt(null);
@@ -393,7 +375,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [listState, page, pageSize, toneFilter, retryTick, refreshTick]);
+  }, [listState, page, pageSize, retryTick, refreshTick]);
 
   // Once per saved copy shown (a retry that fails again keeps the same copy).
   useEffect(() => {
@@ -698,7 +680,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     requestAnimationFrame(() => searchInputRef.current?.focus());
   };
 
-  const showEmptyState = hasLoaded && pageItems.length === 0;
+  const isWide = useMediaQuery("(min-width: 1024px)");
+  const showEmptyState = hasLoaded && !error && pageItems.length === 0;
   const emptyStateKind = polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
   // One Import button on the page: the header's, unless the empty state below has its own.
   const showHeaderImport = !(showEmptyState && emptyStateOffersImport(emptyStateKind));
@@ -712,10 +695,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         <BrandSpinner label="Loading polishes…" />
       </div>
     );
-  }
-
-  if (error) {
-    return <ErrorState message={error} onRetry={() => window.location.reload()} />;
   }
 
   // Row actions shared by the desktop table and the mobile cards, so both layouts use the same
@@ -740,7 +719,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         <div className="min-w-0">
           <h1 className="heading-page">{LIST_TITLES[statusPreset]}</h1>
           <p className="text-muted-foreground tabular-nums">
-            {total.toLocaleString()} {total === 1 ? "polish" : "polishes"}
+            {error ? "Not loaded" : `${total.toLocaleString()} ${total === 1 ? "polish" : "polishes"}`}
           </p>
         </div>
         <PolishesPageActions offline={offline} showImport={showHeaderImport} />
@@ -836,6 +815,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       {/* What the wishlist adds up to (brand list prices, per currency; all wishlist rows, not the page). */}
       {statusPreset === "wishlist" && <WishlistValue refreshKey={total} />}
 
+      {/* In place of the list: the search box and the filters stay, with what was typed in them. */}
+      {error && <ErrorState message={error} onRetry={retryNow} />}
+
       {showEmptyState && (
         <PolishesEmptyState
           kind={emptyStateKind}
@@ -849,15 +831,17 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       <div
         className={`relative overflow-hidden rounded-lg border transition-opacity ${
           loading ? "opacity-60" : ""
-        } ${showEmptyState ? "hidden" : ""}`}
+        } ${showEmptyState || error ? "hidden" : ""}`}
         aria-busy={loading}
       >
         <span
           aria-hidden
           className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
         />
-        {/* Narrow screens: one card per polish with its actions inline (below lg). */}
-        <div className="lg:hidden">
+        {/* Narrow screens: one card per polish with its actions inline (below lg). Only one of the two
+            layouts is rendered: both would double the work of every filter, page and quick action. */}
+        {!isWide && (
+        <div>
           <div className="flex items-center gap-2 border-b border-border/60 py-2 pl-4 pr-3">
             <span className="text-xs font-medium text-muted-foreground">Sort</span>
             <Select value={sortKey} onValueChange={(v) => setSortKey(v as SortKey)}>
@@ -892,22 +876,16 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 const isTopper = showsTopperSwatch(polish.productCategory);
                 return (
                   <li key={polish.id} className="space-y-2 py-3 pl-4 pr-3" data-testid="polish-card">
-                    <div className="flex items-start gap-3">
+                    {/* Tapping anywhere up here opens the polish: the name's link covers it. */}
+                    <div className="relative flex items-start gap-3">
                       {polish.swatchImageUrl ? (
-                        <a
-                          href={polish.swatchImageUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Open ${polish.brand} ${polish.name} swatch image in new tab`}
-                          className="shrink-0"
-                        >
-                          <SwatchThumbnail
-                            src={polish.swatchImageUrl}
-                            displaySize={48}
-                            alt={`${polish.brand} ${polish.name} swatch`}
-                            className="h-12 w-12 rounded-md border object-cover"
-                          />
-                        </a>
+                        <SwatchThumbnail
+                          src={polish.swatchImageUrl}
+                          displaySize={48}
+                          alt=""
+                          fallbackHex={isTopper ? null : displayHex}
+                          className="size-12 shrink-0 rounded-md border object-cover"
+                        />
                       ) : isTopper ? (
                         <TopperSwatch size="lg" className="size-12 rounded-md" />
                       ) : (
@@ -920,7 +898,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         <p className="truncate text-xs text-muted-foreground">{polish.brand}</p>
                         <Link
                           href={`/polishes/detail?id=${polish.id}&returnTo=${encodeURIComponent(returnToHref)}`}
-                          className="break-words font-medium text-primary hover:underline"
+                          className="break-words font-medium text-primary outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
                         >
                           {polish.name}
                         </Link>
@@ -931,7 +909,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           <FinishBadges polish={polish} finishTypes={finishTypes} max={2} />
                         </div>
                         {(polish.buyUrl || (dupeLabel && dupeHint?.best)) && (
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 [&_a]:relative [&_a]:z-10 [&_a]:after:absolute [&_a]:after:-inset-x-1 [&_a]:after:-bottom-2 [&_a]:after:-top-3">
+                            {/* Above the name's link, with room around the small text for a finger. */}
                             <BuyFromBrandLink
                               url={polish.buyUrl}
                               brand={polish.brand}
@@ -1004,8 +983,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           )}
         </div>
 
+        )}
+
         {/* lg and up: the full sortable table. */}
-        <div className="hidden lg:block">
+        {isWide && (
+        <div>
         <Table>
           <TableHeader className="sticky top-0 z-10">
             <TableRow className="glass border-b border-border/60">
@@ -1093,28 +1075,24 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                     </TableCell>
                     <TableCell>
                       {polish.swatchImageUrl ? (
-                        <a
-                          href={polish.swatchImageUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Open ${polish.brand} ${polish.name} swatch image in new tab`}
-                          className="inline-block"
-                        >
+                        <Link href={detailHref(polish.id, returnToHref)} tabIndex={-1} aria-hidden="true" className="inline-block">
+                          {/* The name beside it is the same link, so this one is for the mouse only. */}
                           <SwatchThumbnail
                             src={polish.swatchImageUrl}
                             displaySize={40}
-                            alt={`${polish.brand} ${polish.name} swatch`}
+                            alt=""
+                            fallbackHex={showsTopperSwatch(polish.productCategory) ? null : resolveDisplayHex(polish)}
                             className="h-10 w-10 rounded-md border object-cover transition-opacity hover:opacity-85"
                           />
-                        </a>
+                        </Link>
                       ) : (
                         <div className="h-10 w-10 rounded-md border bg-muted/40" />
                       )}
                     </TableCell>
                     <TableCell className="font-medium">{polish.brand}</TableCell>
                     <TableCell className="whitespace-normal">
-                      {/* Name block (name + buy link) on the left, descriptor pills right-aligned (#350). DOM order stays name -> buy link -> pills. */}
-                      <div className="flex items-start gap-2">
+                      {/* Name block (name + buy link), then the pills: right-aligned beside it where there is room (#350), below it otherwise, so a name is not broken word by word. */}
+                      <div className="flex min-w-44 flex-col gap-1 2xl:flex-row 2xl:items-start 2xl:gap-2">
                         <div className="min-w-0 flex-1">
                           <Link
                             href={detailHref(polish.id, returnToHref)}
@@ -1132,7 +1110,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           />
                         </div>
                         {dupeLabel && dupeHint?.best && (
-                          <div className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
+                          <div className="flex shrink-0 flex-wrap gap-1 2xl:ml-auto 2xl:justify-end">
                             <Link
                               href={dupeHref(dupeHint.best, returnToHref)}
                               title={dupeHintTitle(dupeHint) ?? undefined}
@@ -1214,11 +1192,13 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           </TableBody>
         </Table>
         </div>
+        )}
       </div>
 
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={returnToHref} />
 
       {/* Pagination */}
+      {total > 0 && !error && (
       <Pagination
         currentPage={page}
         totalPages={totalPages}
@@ -1234,6 +1214,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           setPage(1); // Reset to first page when page size changes
         }}
       />
+      )}
     </div>
   );
 }

@@ -4,13 +4,14 @@ const assert = require("node:assert/strict");
 const { markExternalProductsMissing } = require("../dist/lib/listing-freshness");
 const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
 
-function fakeClient(rowCounts = [], listings = { live: 10, gone: 3 }) {
+function fakeClient(rowCounts = [], listings = { live: 10, gone: 3 }, previous = []) {
   const calls = [];
   return {
     calls,
     async query(sql, params) {
       calls.push({ sql, params });
       if (/^\s*SELECT count/.test(sql)) return { rows: [listings], rowCount: 1 };
+      if (/FROM ingestion_job/.test(sql)) return { rows: previous, rowCount: previous.length };
       return { rows: [], rowCount: rowCounts.shift() ?? 0 };
     },
   };
@@ -60,6 +61,12 @@ describe("lib/listing-freshness — markExternalProductsMissing", () => {
       refused: { wouldMark: 201, live: 400 },
     });
     assert.ok(lost.calls.every(({ sql }) => !/UPDATE/.test(sql)));
+    // The next run is believed; one after an ordinary run is not.
+    const again = fakeClient([201, 0], { live: 400, gone: 201 }, [{ refused: true }]);
+    assert.equal((await markExternalProductsMissing(again, 7, catalog, { jobId: 12 })).marked, 201);
+    assert.deepEqual(again.calls.find(({ sql }) => /FROM ingestion_job/.test(sql)).params, [7, 12]);
+    const ordinary = fakeClient([], { live: 400, gone: 201 }, [{ refused: false }]);
+    assert.equal((await markExternalProductsMissing(ordinary, 7, catalog)).skipped, true);
     // Exactly half, and a small store that replaced everything, are believed.
     for (const listings of [{ live: 400, gone: 200 }, { live: 39, gone: 39 }]) {
       assert.equal((await markExternalProductsMissing(fakeClient([5, 0], listings), 7, catalog)).marked, 5);

@@ -7,7 +7,7 @@ const PAGES = ["/dashboard/", "/polishes/", "/polishes/new/", "/polishes/import/
 test("the phone navigation names every page and has 44 px targets", async ({ page }) => {
   await page.goto("/polishes/");
   const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
-  for (const name of ["Dashboard", "Polishes", "Search", "Rapid Add"]) {
+  for (const name of ["Dashboard", "Polishes", "Color Search", "Rapid Add"]) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toBeInViewport({ ratio: 1 });
     const box = await link.boundingBox();

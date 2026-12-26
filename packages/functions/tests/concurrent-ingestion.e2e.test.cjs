@@ -38,7 +38,11 @@ test("two jobs that meet on a new polish create one shade", async (t) => {
   const sources = [];
   try {
     // The brand exists: creating it would make the second job wait on its unique name and hide the race.
-    await query(`INSERT INTO brand (name_canonical) VALUES ($1)`, [brand]);
+    await query(
+      `WITH made AS (INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id)
+       INSERT INTO brand_alias (brand_id, alias) SELECT brand_id, $2 FROM made`,
+      [brand, `${tag} by another name`]
+    );
     for (const kind of ["one", "two", "three"]) {
       const source = await query(
         `INSERT INTO data_source (name, source_type, metadata) VALUES ($1, 'api', '{"kind": "retailer"}') RETURNING data_source_id::int AS id`,
@@ -50,7 +54,8 @@ test("two jobs that meet on a new polish create one shade", async (t) => {
       externalId: `${tag}-${name}-${source}`,
       gtin: null,
       raw: { title: name },
-      normalized: { source: "Race", brand, name, rawTitle: name, productType: "Nail Polish", productCategory: "color", tags: [], finishes: [], collections: [], images: [], imageUrls: [] },
+      // One source knows the brand by its alias: the jobs still have to meet.
+      normalized: { source: "Race", brand: source === sources[0] ? `${tag} by another name` : brand, name, rawTitle: name, productType: "Nail Polish", productCategory: "color", tags: [], finishes: [], collections: [], images: [], imageUrls: [] },
     });
     for (let round = 0; round < 8; round += 1) {
       const name = `New Polish ${"abcdefgh"[round]}`;
@@ -74,6 +79,7 @@ test("two jobs that meet on a new polish create one shade", async (t) => {
     await query(`DELETE FROM shade WHERE brand_id IN (SELECT brand_id FROM brand WHERE name_canonical = $1)`, [brand]).catch(() => {});
     await query(`DELETE FROM external_product WHERE data_source_id = ANY($1::int[])`, [sources]).catch(() => {});
     await query(`DELETE FROM data_source WHERE data_source_id = ANY($1::int[])`, [sources]).catch(() => {});
+    await query(`DELETE FROM brand_alias WHERE alias = $1`, [`${tag} by another name`]).catch(() => {});
     await query(`DELETE FROM brand WHERE name_canonical = $1`, [brand]).catch(() => {});
     await closePool().catch(() => {});
   }

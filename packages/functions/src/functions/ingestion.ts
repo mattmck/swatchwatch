@@ -1239,13 +1239,14 @@ export async function processIngestionJobQueueMessage(
         listingFreshnessDone = true;
         try {
           const freshness = await transaction((client) =>
-            markExternalProductsMissing(client, source.dataSourceId, pageResult.catalog!)
+            markExternalProductsMissing(client, source.dataSourceId, pageResult.catalog!, { jobId: payload.jobId })
           );
           persistenceMetricsAggregate.listingsMarkedMissing = freshness.marked;
           persistenceMetricsAggregate.listingsCleared = freshness.cleared;
           if (freshness.refused) {
+            persistenceMetricsAggregate.listingsRefused = freshness.refused.wouldMark;
             logger.warn(
-              `Listing freshness refused: ${freshness.refused.wouldMark} of ${freshness.refused.live} live listings are not in this catalog. If the store really dropped them, mark them by hand`,
+              `Listing freshness refused: ${freshness.refused.wouldMark} of ${freshness.refused.live} live listings are not in this catalog. If the store really dropped them, run it again: the next run accepts it`,
               { ...freshness }
             );
           }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Droplets, Search, PlusCircle, ShieldCheck, Grid2x2, ImageUp, CalendarHeart, ScanBarcode, WandSparkles } from "lucide-react";
+import { LayoutDashboard, Droplets, Palette, PlusCircle, ShieldCheck, Grid2x2, ImageUp, CalendarHeart, ScanBarcode, WandSparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SwatchWatchWordmark } from "@/components/brand/swatchwatch-brand";
@@ -19,7 +19,7 @@ const NAV_ICONS: Record<AppNavId, LucideIcon> = {
   polishes: Droplets,
   "rapid-add": ScanBarcode,
   looks: WandSparkles,
-  search: Search,
+  search: Palette,
   match: ImageUp,
   gaps: Grid2x2,
   manis: CalendarHeart,

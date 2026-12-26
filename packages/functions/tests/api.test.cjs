@@ -201,6 +201,24 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.deepEqual([cleared.notes, cleared.size, cleared.tags, cleared.quantity], [null, null, null, 2]);
   });
 
+  it("PUT /api/polishes/:id saves and clears the collection name of the user's own polish", async () => {
+    const own = { brand: TEST_BRAND, name: `Collection ${Date.now()}` };
+    const created = await postJson("/polishes", { ...own, collection: "Spring 2026" });
+    createdIds.push(created.body.id);
+    const renamed = await putJson(`/polishes/${created.body.id}`, { ...own, collection: "Fall 2026" });
+    assert.equal(renamed.body.collection, "Fall 2026");
+    const untouched = await putJson(`/polishes/${created.body.id}`, { quantity: 2 });
+    assert.equal(untouched.body.collection, "Fall 2026", "left out, it stays");
+    const cleared = await putJson(`/polishes/${created.body.id}`, { ...own, collection: "" });
+    assert.equal(cleared.body.collection, "");
+  });
+
+  it("GET /api/polishes?tone= answers 400 for a tone that does not exist", async () => {
+    const res = await fetch(`${BASE}/polishes?tone=chilly`, { headers: AUTH_HEADERS });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /warm, cool, neutral/);
+  });
+
   it("GET /api/polishes paginates when items exceed page size", async () => {
     // Seed enough polishes to guarantee pagination with pageSize=5
     const PAGE_SIZE = 5;

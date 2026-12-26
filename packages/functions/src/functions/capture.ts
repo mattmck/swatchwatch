@@ -336,13 +336,6 @@ function asksForName(sticker: StickerReadContext): boolean {
 }
 
 /**
- * Closed-set vision read of the sticker, when needed (known brand, or unusable OCR). A brand
- * with more shades than the prompt list holds is read open: a partial list would force wrong
- * picks. The front is read for its brand only, so it is read (open) only when OCR is unusable.
- * Without a known brand the catalog's brand names are listed so the brand comes back in its
- * catalog spelling (`brandListed`). Never throws.
- */
-/**
  * A model call that failed while the photo's text was still read: the person sees an unread label, so
  * without this event an outage looks like bad photos. A read cut short by the time budget reports
  * `capture.read_timed_out` instead.
@@ -351,6 +344,13 @@ function reportReadFailure(read: "parse" | "sticker", signal: AbortSignal | unde
   if (!signal?.aborted) trackEvent("capture.read_failed", { frameType: "label", read });
 }
 
+/**
+ * Closed-set vision read of the sticker, when needed (known brand, or unusable OCR). A brand
+ * with more shades than the prompt list holds is read open: a partial list would force wrong
+ * picks. The front is read for its brand only, so it is read (open) only when OCR is unusable.
+ * Without a known brand the catalog's brand names are listed so the brand comes back in its
+ * catalog spelling (`brandListed`). Never throws.
+ */
 async function runStickerRead(
   imageInput: string,
   ocrResult: OcrResult | null,

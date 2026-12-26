@@ -4,7 +4,8 @@
  * rows that are in it are live again. An incomplete or empty fetch changes nothing, so a
  * truncated download can never retire listings. Neither does a fetch that would take away more than
  * half of the source's live listings: a store that answers with a sliver of its catalog looks complete,
- * and every polish would lose its buy link until the next good run.
+ * and every polish would lose its buy link until the next good run. The run after a refused one is
+ * believed: a store that really dropped its range, or moved to other product ids, still says so then.
  */
 import type { PoolClient } from "pg";
 
@@ -26,10 +27,30 @@ export interface ListingFreshnessResult {
 /** A small source may well replace most of its catalog; a larger one that loses over half is a bad fetch. */
 const GUARDED_LIVE_LISTINGS = 40;
 
+/** Whether the source's last run that looked at its listings (not this job) refused to retire them. */
+async function previousRunWasRefused(
+  client: Pick<PoolClient, "query">,
+  dataSourceId: number,
+  jobId: number | undefined
+): Promise<boolean> {
+  const previous = await client.query<{ refused: boolean | null }>(
+    `SELECT metrics_json ? 'listingsRefused' AS refused
+     FROM ingestion_job
+     WHERE data_source_id = $1
+       AND ingestion_job_id <> $2
+       AND metrics_json ? 'listingsMarkedMissing'
+     ORDER BY ingestion_job_id DESC
+     LIMIT 1`,
+    [dataSourceId, jobId ?? 0]
+  );
+  return previous.rows[0]?.refused === true;
+}
+
 export async function markExternalProductsMissing(
   client: Pick<PoolClient, "query">,
   dataSourceId: number,
-  catalog: ConnectorCatalogIds
+  catalog: ConnectorCatalogIds,
+  options: { jobId?: number } = {}
 ): Promise<ListingFreshnessResult> {
   if (!catalog.complete || catalog.externalIds.length === 0) {
     return { marked: 0, cleared: 0, skipped: true };
@@ -45,7 +66,8 @@ export async function markExternalProductsMissing(
     [dataSourceId, catalog.externalIds]
   );
   const { live = 0, gone = 0 } = counts.rows?.[0] ?? {};
-  if (live >= GUARDED_LIVE_LISTINGS && gone * 2 > live) {
+  const suspicious = live >= GUARDED_LIVE_LISTINGS && gone * 2 > live;
+  if (suspicious && !(await previousRunWasRefused(client, dataSourceId, options.jobId))) {
     return { marked: 0, cleared: 0, skipped: true, refused: { wouldMark: gone, live } };
   }
 

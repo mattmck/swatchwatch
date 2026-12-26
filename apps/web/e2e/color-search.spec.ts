@@ -83,3 +83,44 @@ test("a color guessed from the name is not one the user has (#929)", async ({ pa
   await page.getByRole("button", { name: "Expand harmonies panel" }).click();
   await expect(page.getByRole("button", { name: /^Complementary Have 0%/ })).toBeVisible();
 });
+
+test("a tone is ranked over the whole catalog, not over the rows of another tone", async ({ page }) => {
+  const COOL = shade(5, "Cool Berry", "#7A2CC0", null);
+  await page.route("**/api/polishes?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const polishes = query.get("tone") === "cool" ? [COOL] : query.has("nearHex") ? [shade(6, "Warm Red", "#C41E1E", null)] : [];
+    return route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 120 } });
+  });
+  await page.goto("/polishes/search/?color=c41e1e");
+  await expect(names(page).first()).toContainText("Warm Red");
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("combobox", { name: "Undertone" }).click();
+  await page.getByRole("option", { name: "Cool" }).click();
+  await expect(names(page)).toHaveCount(1);
+  await expect(names(page)).toContainText("Cool Berry");
+});
+
+test("picking a color shows a result at once, before the collection is in, and leads to the list", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) =>
+    // The collection never answers.
+    new URL(route.request().url()).searchParams.has("nearHex")
+      ? route.fulfill({ json: { polishes: [PINK, GREEN], total: 2, page: 1, pageSize: 120 } })
+      : undefined
+  );
+  await page.goto("/polishes/search/");
+  await page.getByLabel("Color", { exact: true }).fill("#c2185b");
+  const closest = page.getByRole("button", { name: /^Closest: Hot Pink/ });
+  await expect(closest).toBeInViewport({ ratio: 1 });
+  await closest.click();
+  await expect(names(page).first()).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "My Collection" }).click();
+  await expect(page.getByText("Loading your collection…")).toBeVisible();
+  await expect(page.getByText("Nothing fits these filters.")).toHaveCount(0);
+});
+
+test("someone looking for a name is sent to the search box", async ({ page }) => {
+  await mockShades(page);
+  await page.goto("/polishes/search/");
+  await page.getByRole("link", { name: "search by name" }).click();
+  await expect(page.getByRole("textbox", { name: "Search polishes" })).toBeFocused();
+});
