@@ -376,13 +376,13 @@ export interface BottleDecisionContext {
    */
   brandlessShared?: boolean;
   /**
-   * Without a brand pool: true when the pipeline read brand text (any confidence, unscored
-   * included) that did not resolve to a catalog brand. The bottle may come from a brand the
-   * catalog lacks, so a shade of another brand matches only when the measured glass color
-   * confirms it within `colorHigh`; otherwise it is a candidate (bottle eval 2026-11-11: such
-   * reads are mostly not-in-catalog makers; once a collection name read as the brand).
+   * Without a brand pool: true when the user typed no brand either, so whatever was read (nothing,
+   * or text that is no catalog brand) the bottle may come from a brand the catalog lacks. Such a
+   * bottle's name belongs to exactly one *other* brand 6% (two words or more) to 19% of the time
+   * (`docs/bottle-brand-reads-2026-12.md`), so a shade matches only when the measured glass color
+   * confirms it within `colorHigh`; otherwise it is a candidate (#798; bottle eval 2026-11-11).
    */
-  brandlessReadConflict?: boolean;
+  brandUnknown?: boolean;
   /**
    * The one pool shade a vendor code printed on the bottle names (R4). A match on another shade
    * contradicts it: the user is asked, with both among the candidates.
@@ -418,7 +418,8 @@ export function isDistinctiveBrandlessName(name: string | null | undefined): boo
  * another shade (the user is asked, with the front-named shade among the candidates) or clearly
  * disagrees with it (`frontDisagrees`, also when the catalog lacks that name), and without a brand pool neither does a name-only
  * match (method `name`, no confirming color) on a printed name that is not
- * `isDistinctiveBrandlessName`.
+ * `isDistinctiveBrandlessName`, nor, with no typed brand, any match the color does not confirm
+ * (`brandUnknown`).
  */
 export function decideBottleResolution(
   scored: readonly ScoredBottleCandidate[],
@@ -438,12 +439,12 @@ export function decideBottleResolution(
     decision.method === "name" &&
     (!isDistinctiveBrandlessName(ctx.brandlessName) || ctx.brandlessShared === true);
   const colorConfirmed = !ctx.colorGuessed && top.colorDistance !== null && top.colorDistance <= BOTTLE_RESOLVER_THRESHOLDS.colorHigh;
-  const readConflictVeto = ctx.brandlessName !== undefined && ctx.brandlessReadConflict === true && !colorConfirmed;
+  const brandUnknownVeto = ctx.brandlessName !== undefined && ctx.brandUnknown === true && !colorConfirmed;
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
   const nameIncomplete = ctx.nameIncomplete && ctx.ocrShadeId !== top.shadeId;
   const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
-  if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
+  if (!nameVeto && !brandlessVeto && !brandUnknownVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
   const T = BOTTLE_RESOLVER_THRESHOLDS;
@@ -1504,8 +1505,7 @@ async function resolveWithPlan(
       ? {
           brandlessName: evidence.shadeName ?? null,
           brandlessShared,
-          brandlessReadConflict:
-            plan.brand === null && evidence.brandRead?.source === "pipeline" && evidence.brandRead.text.trim().length > 0,
+          brandUnknown: plan.brand === null,
         }
       : {}),
     codeShadeId,

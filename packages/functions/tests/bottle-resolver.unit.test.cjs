@@ -568,7 +568,8 @@ describe("lib/bottle-resolver — resolveBottle", () => {
     assert.equal(asked.candidates[0].shadeId, 41, "still offered as a candidate");
 
     const breathe = { entityType: "shade", entityId: 42, shadeId: 42, display: "Orly — Just Breathe", confidence: 1 };
-    const matched = await resolveBottle(baseEvidence({ shadeName: "JUST BREATHE" }), ctx(), recorder({ global: [breathe] }).deps);
+    const read = baseEvidence({ shadeName: "JUST BREATHE", glassHex: "#B4004E" });
+    const matched = await resolveBottle(read, ctx(), recorder({ global: [breathe], distances: { 42: 0.03 } }).deps);
     assert.equal(matched.status, "matched");
     assert.equal(matched.entityId, 42);
   });
@@ -1751,10 +1752,17 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.equal(far.status, "needs_question");
   });
 
-  it("R3: with no brand text at all a unique distinctive exact name matches (v1 plus the filter fix)", async () => {
+  it("R3: with no brand text at all a unique distinctive exact name asks too, unless the measured color confirms it (#798)", async () => {
     const global = [g(1, "Bee's Knees Lacquer", "The Gift of Divinity", 1)];
-    const decision = await resolveBottle(baseEvidence({ shadeName: "The Gift of Divinity" }), ctx(), recorder({ global }).deps);
-    assert.equal(decision.status, "matched");
+    const run = (over, distances, hintBrand = null) =>
+      resolveBottle(baseEvidence({ shadeName: "The Gift of Divinity", ...over }), ctx({ hintBrand }), recorder({ global, distances }).deps);
+    const asked = await run();
+    assert.equal(asked.status, "needs_question");
+    assert.equal(asked.candidates[0].shadeId, 1);
+    assert.equal((await run({ glassHex: "#B4004E" }, { 1: 0.38 })).status, "needs_question");
+    assert.equal((await run({ glassHex: "#B4004E" }, { 1: 0.03 })).status, "matched");
+    const typed = { brandId: null, name: "Bee's Knees Lacquer", source: "hint" };
+    assert.equal((await run({ brand: typed.name, brandSource: "hint" }, {}, typed)).status, "matched", "the candidates are the typed brand's");
   });
 
   it("R3: a brand read that did not resolve is not a filter; a typed brand is", async () => {
@@ -1890,7 +1898,7 @@ describe("lib/bottle-resolver — the front's name against the match (#582)", ()
       entityType: "shade", entityId: 1, shadeId: 1, display: "Zoya — Just Breathe", confidence: 1, shadeName: "Just Breathe", collection: "Camelot Nights",
     };
     const at = (frontShadeName) =>
-      resolveBottle(baseEvidence({ shadeName: "Just Breathe", frontShadeName }), ctx(), recorder({ global: [shade] }).deps);
+      resolveBottle(baseEvidence({ shadeName: "Just Breathe", frontShadeName, glassHex: "#B4004E" }), ctx(), recorder({ global: [shade], distances: { 1: 0.03 } }).deps);
     assert.equal((await at("Camelot Nights")).status, "matched");
     assert.equal((await at("Eventide")).status, "needs_question");
     shade.aliases = ["Eventide"];
