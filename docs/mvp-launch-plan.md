@@ -885,7 +885,7 @@ Checked by the coordinating session:
   stopped by the OpenAI guard, so the old code never deploys. Its report gives the rollback that
   works: re-run the two code jobs of the last good production deploy.
 
-For the owner, in this order:
+For the owner, in this order (pass 5 below adds to it and puts one fix first):
 
 1. Read and merge #921, then let dev deploy. Do not Apply "Products a brand store no longer
    accepts" anywhere before that, and refresh Orly on dev afterwards.
@@ -899,6 +899,37 @@ For the owner, in this order:
    blocks automated reads (from the second laptop it answers with a bot check, which nobody should
    work around); the Flex test's result; the first-load and phone checks listed in every part above.
 
-Pass 5 began at 10:05 UTC in the same three sessions, since no new session could be started while
-the owner was away: sign-in, first run and the account; the collection pages and their API; and a
-fix for the infrastructure workflow. Same rules: drafts only, nothing merged.
+#### Pass 5 (2026-12-26, 10:05 to 10:30 UTC, in the pass 4 sessions)
+
+No new session could be started while the owner was away, so pass 5 ran in the three sessions of
+pass 4, each on a new branch with a second draft PR. It covered what pass 4 had not: sign-in, first
+run and the account; the collection pages and their API. **Nothing was merged.**
+
+| Piece | PR | Found and fixed | Left, or not verified |
+|---|---|---|---|
+| Collection pages and API | #939 (draft) | **Tapping "Polishes" while another view of the list is open (Wishlist, All, a search, a filter, page 2) makes the page reload without end** (#937): the page's two address effects undo each other, and the list is asked for again each time. The page is the same on `main`, so production has it. After a polish left the list, the next page skipped one (#927). A search could open on a later page (#928). Notes, size or tags emptied on the edit page came back (#924). Colour, finish and name edits of a catalog polish were not saved or made a second polish (#925). Color Search's Wishlist filter looked at 120 shades only (#926), and its "Have" marks counted guessed colours (#929) | #925 removes brand, name, colour, finishes and collection from the edit form of a shared catalog polish, as on mobile: the owner's decision. A manual add with a finish can make a private copy of a catalog polish. Polish-name links and palette rows are under 44 px. A real phone and a collection of several hundred |
+| Sign-in, first run, account | #938 (draft) | No blocker. A refused name now says why (#934); sign-out also clears the one Rapid Add line that could reach the next person in the same tab (#935); account deletion gives up after 60 s where it could hang for ever (#936). 24 sign-in paths were run with the real sign-in library against a made-up tenant and API | A real Entra account, a real phone, Safari. The owner's trouble with the name screen was not reproduced; #934 is a guess at its cause. The report ends with 12 steps to try by hand before sending invites |
+| Rapid Add leftovers | #919 (draft, grown) | Hint fields stop at 200 characters; the new-shade form's buttons stay on screen sideways; the full-scan message names the button that exists | The two small capture input checks, again left alone |
+| Infrastructure workflow | #930 (draft) | Unticking "apply" in "Deploy Infrastructure Prod" and "Dev" now gives a plan-only run (#922); both applied whatever the checkbox said | Neither workflow has been run with the fix |
+
+Checked by the coordinating session:
+
+- Both reports were read in full. The reload loop was reproduced independently: with `dev`'s
+  `polishes/page.tsx` the four new browser tests count 57 to 65 address changes in half a second
+  after one tap on "Polishes"; with the fix, at most 2. Mocked API, Chromium; not tried on the live
+  site, which needs a sign-in.
+- At 10:30 UTC all six draft PRs (#918, #919, #921, #930, #938, #939) were mergeable with their
+  checks green or still running and none failed. A trial merge onto `dev` in the order #921, #939,
+  #919, #938, #918 has no conflict; #930 then conflicts with #918 in one checklist file, where both
+  changes are to be kept. No PR was merged between 09:41 and 10:30 UTC; `dev` is at `a2836d00`.
+
+For the owner, replacing the order above:
+
+1. **#939 first, and into the next release.** Until it is live, a tester who taps "Polishes" from
+   the wishlist or a search gets a page that never settles and an API that is asked about a hundred
+   times a second; reloading or leaving the page stops it. Decide on #925's narrower edit form
+   while reading it.
+2. #921, then let dev deploy and refresh Orly on dev. Then #919, #938, #918 and #930.
+3. The three steps before merging #908, as in pass 4.
+4. After the release: the 12 hand checks in the sign-in report, with a throwaway tester account and
+   an iPhone, before any invite goes out.
