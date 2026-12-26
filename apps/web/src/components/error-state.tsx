@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, RefreshCw } from "lucide-react";
@@ -6,6 +7,8 @@ type ErrorStateProps = {
   title?: string;
   message: string;
   onRetry?: () => void;
+  /** Another way on, e.g. back to the list, for a problem that trying again cannot solve. */
+  action?: ReactNode;
   className?: string;
 };
 
@@ -13,6 +16,7 @@ export function ErrorState({
   title = "Something went wrong",
   message,
   onRetry,
+  action,
   className,
 }: ErrorStateProps) {
   return (
@@ -35,6 +39,7 @@ export function ErrorState({
             Try again
           </Button>
         )}
+        {action && <div className="mt-4">{action}</div>}
       </div>
     </div>
   );

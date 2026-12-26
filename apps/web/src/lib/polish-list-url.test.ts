@@ -60,7 +60,7 @@ describe("parsePolishesListState / buildPolishesListQueryString", () => {
   });
 
   it("round-trips every field", () => {
-    const query = "q=red&status=owned%2Cdestash&untried=1&tone=warm&finish=shimmer&family=red%2Cpink&category=color%2Ctopper&sort=status&dir=desc&page=3&pageSize=25";
+    const query = "q=red&status=owned%2Cdestash&untried=1&tone=warm&finish=shimmer&family=red%2Cpink&category=color%2Ctopper&sort=status&dir=desc&page=3&pageSize=50";
     const state = parsePolishesListState(qs(query));
     assert.deepEqual(state, {
       search: "red",
@@ -73,7 +73,7 @@ describe("parsePolishesListState / buildPolishesListQueryString", () => {
       sortKey: "status",
       sortDirection: "desc",
       page: 3,
-      pageSize: 25,
+      pageSize: 50,
     });
     assert.equal(buildPolishesListQueryString(state), query);
   });
@@ -89,7 +89,7 @@ describe("parsePolishesListState / buildPolishesListQueryString", () => {
     assert.equal(state.toneFilter, "all");
     assert.equal(state.sortKey, "name");
     assert.equal(state.page, 1);
-    assert.equal(state.pageSize, 10);
+    assert.equal(state.pageSize, 25);
     assert.equal(state.finishFilter, "all");
   });
 
@@ -169,6 +169,11 @@ describe("toApiFilters", () => {
     assert.equal(filters.search, undefined);
     assert.equal(filters.finish, undefined);
     assert.equal("families" in filters, false);
+  });
+
+  it("sends the undertone to the API, and only a chosen one", () => {
+    assert.equal(toApiFilters(parsePolishesListState(qs("tone=cool"))).tone, "cool");
+    assert.equal("tone" in toApiFilters(DEFAULT_LIST_STATE), false);
   });
 
   it("sends the product category filter (#349) as categories, canonical and deduped", () => {

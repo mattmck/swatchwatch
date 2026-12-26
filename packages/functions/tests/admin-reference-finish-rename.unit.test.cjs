@@ -377,6 +377,16 @@ describe("PUT /api/reference-admin/finishes/{id} — rename cascade", () => {
     assert.match(FINISH_RENAME_ALIAS_SQL, /ON CONFLICT \(source_value\) DO NOTHING/i);
   });
 
+  it("refuses a loose id and an over-long name or description before any write", async () => {
+    for (const id of ["2abc", "2.5", "1e1", "-2"]) assert.equal((await putFinishType(id, { displayName: "X" })).status, 400, id);
+    for (const body of [{ name: "x".repeat(201) }, { displayName: "x".repeat(201) }, { description: "x".repeat(2001) }]) {
+      const res = await putFinishType(2, body);
+      assert.equal(res.status, 400);
+      assert.match(res.jsonBody.error, /at most (200|2000) characters/);
+    }
+    assert.deepEqual(writes(), []);
+  });
+
   it("returns 409 FINISH_TYPE_NAME_TAKEN when another finish type has the name, and changes nothing", async () => {
     const before = JSON.stringify(state);
     const res = await putFinishType(2, { name: "glitter" });

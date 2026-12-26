@@ -45,6 +45,7 @@ import {
   supersededFrames,
   photoNeedsRetake,
   isDoneBottleInView,
+  isOwnBarcodeWhileCollecting,
   lateFailureMessage,
   DONE_BARCODE_QUIET_MS,
 } from "./rapid-add-flow";
@@ -1064,6 +1065,16 @@ describe("a photo the server cannot use (#675)", () => {
     assert.equal(frames[0].retake, true);
     frames = framesReducer(frames, { type: "upload_started", localId: "a" });
     assert.equal(frames[0].retake, undefined);
+  });
+});
+
+describe("isOwnBarcodeWhileCollecting", () => {
+  const scanned = { ...INITIAL_SESSION_STATE, barcode: { gtin: "1", format: "ean_13" as const, engine: "native" as const } };
+  it("is the scan's own code, until there is a result", () => {
+    assert.equal(isOwnBarcodeWhileCollecting(scanned, "1"), true);
+    assert.equal(isOwnBarcodeWhileCollecting(scanned, "2"), false);
+    assert.equal(isOwnBarcodeWhileCollecting(INITIAL_SESSION_STATE, "1"), false);
+    assert.equal(isOwnBarcodeWhileCollecting({ ...scanned, verdict: { kind: "add", evidence: {} } }, "1"), false);
   });
 });
 

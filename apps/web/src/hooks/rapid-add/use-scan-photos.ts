@@ -18,6 +18,7 @@ import {
   FRAME_UPLOAD_TIMEOUT_MS,
   frameUploadFailureMessage,
   isDoneBottleInView,
+  isOwnBarcodeWhileCollecting,
   photoNeedsRetake,
   scanIsFull,
   surfaceAlreadyPending,
@@ -109,6 +110,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
         );
         // The scan was abandoned (Scan next) while this photo was being read: it belongs to no scan now.
         if (scanRef.current !== scan) return;
+        // The ref too: what waits behind this photo (a skip) runs before the next render.
+        framesRef.current = framesRef.current.map((f) => (f.localId === frame.localId ? { ...f, status: "uploaded" } : f));
         dispatchFrames({ type: "upload_succeeded", localId: frame.localId, frameId: res.frameId });
         if (res.readSoFar && scanRef.current === scan) setReadSoFar(res.readSoFar);
         if (checking && barcode) {
@@ -132,6 +135,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       } catch (error) {
         // A failure of an abandoned scan's photo must not land on the next scan.
         if (scanRef.current !== scan) return;
+        framesRef.current = framesRef.current.map((f) => (f.localId === frame.localId ? { ...f, status: "failed" } : f));
         dispatchFrames({
           type: "upload_failed",
           localId: frame.localId,
@@ -192,6 +196,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           setCameraFlash({ tone: "info", text: "Done with this one. Show the next bottle." });
           return;
         }
+        // The bottle's own code is in view for most of its photos: the picture keeps saying how they go.
+        if (bottleSequenceRef.current && isOwnBarcodeWhileCollecting(sessionRef.current, gtin)) return;
         const action = planLiveBarcode(sessionRef.current, gtin);
         switch (action) {
           case "repeat":

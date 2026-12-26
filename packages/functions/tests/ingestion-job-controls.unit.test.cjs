@@ -223,6 +223,8 @@ describe("DELETE ingestion/jobs/{id}/cancel", () => {
     jobs.set(4, { source: "HoloTacoShopify", status: "running" });
     cancelWrites = false;
 
+    const loose = await call("ingestion-job-cancel", { method: "DELETE", params: { id: "4abc" }, body: {} });
+    assert.equal(loose.status, 400, "a loose id cancels nothing");
     const response = await call("ingestion-job-cancel", { method: "DELETE", params: { id: "4" }, body: {} });
 
     assert.equal(response.status, 409);

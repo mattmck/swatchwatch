@@ -83,9 +83,9 @@ export function PolishesEmptyState({
               ? "Nothing of yours fits. It may still be in the catalog."
               : "Nothing in the catalog fits. Check the spelling, or clear the filters."
           }
-          secondaryAction={onSearchCatalog && { label: "Search the whole catalog", onClick: onSearchCatalog }}
-          actionLabel="Clear filters"
-          onAction={onClearFilters}
+          actionLabel={onSearchCatalog ? "Search the whole catalog" : "Clear filters"}
+          onAction={onSearchCatalog ?? onClearFilters}
+          secondaryAction={onSearchCatalog && { label: "Clear filters", onClick: onClearFilters }}
         />
       );
     case "catalog":

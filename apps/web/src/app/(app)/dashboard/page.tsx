@@ -82,7 +82,7 @@ function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
   return {
     ...card,
     value: count.toLocaleString(),
-    subText: (count > 0 ? value?.summary : null) ?? (count === 1 ? "Polish you want next" : "Polishes you want next"),
+    subText: (count > 0 ? value?.amounts : null) ?? (count === 1 ? "Polish you want next" : "Polishes you want next"),
     linkLabel: `Wishlist: ${count.toLocaleString()} ${count === 1 ? "polish" : "polishes"}. View wishlist`,
   };
 }

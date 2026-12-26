@@ -15,6 +15,7 @@ import {
   rankNames,
 } from "swatchwatch-shared";
 import type { MatchListEntry, NameDecision } from "swatchwatch-shared";
+import { normalizeGtin } from "./barcodes";
 import type { ResolvedBrand } from "./brand-resolve";
 import { BOTTLE_POOL_CATEGORY_SQL, stripReaderNotes, toBrandRef } from "./brand-resolve";
 import type {
@@ -542,7 +543,9 @@ function suggestedShadeWithName(
     shadeName,
     hex: evidence.glassHex ?? null,
     finish: evidence.finish ?? null,
-    gtin: evidence.gtin ?? null,
+    // A label read can take a batch or phone number for a barcode, and the save refuses what is none (400).
+    // A wrong check digit is a misread code: not worth remembering for this bottle.
+    gtin: normalizeGtin(evidence.gtin, evidence.gtinFormat)?.checkDigitValid ? (evidence.gtin ?? null) : null,
   };
 }
 

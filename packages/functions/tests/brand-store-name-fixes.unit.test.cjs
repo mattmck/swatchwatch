@@ -341,3 +341,13 @@ describe(`migration ${MIGRATION_FILE} (vendor aliases)`, () => {
     assert.equal(updates(UP).length, Object.keys(EXPECTED).length);
   });
 });
+
+describe("Olive Ave Polish", () => {
+  it("files both vendor spellings of the store under the brand's name", async () => {
+    const records = await pull("OliveAvePolishShopify", [
+      product("Oliveavepolish", "Olive Branch", "Nail Polish"),
+      product("Olive Ave Polish", "The Trendsetter", "Nail Polish"),
+    ]);
+    assert.deepEqual(records.map((record) => record.normalized.brand), ["Olive Ave Polish", "Olive Ave Polish"]);
+  });
+});

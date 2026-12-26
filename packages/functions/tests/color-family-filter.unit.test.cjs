@@ -133,6 +133,19 @@ describe("GET /api/polishes?family=", () => {
     assert.equal(params[Number(limit[2]) - 1], 0);
   });
 
+  it("filters on ?tone= in the WHERE clause, beside nearHex, and rejects an unknown tone", async () => {
+    process.env.AUTH_DEV_BYPASS = "true";
+    const calls = recordListQueries();
+    const list = (qs) =>
+      registeredRoutes["polishes-list"].handler(fakeRequest(`http://localhost:7071/api/polishes?${qs}`, AUTH), fakeContext());
+    assert.equal((await list("tone=Cool&nearHex=C2185B")).status, 200);
+    const { text } = calls[0];
+    assert.match(text, /s\.oklab_b \+ s\.oklab_a \* 0\.5\) < -0\.015/);
+    assert.ok(text.indexOf("s.oklab_b + s.oklab_a") < text.lastIndexOf("LIMIT $"), "inside the paged, counted query");
+    assert.equal((await list("tone=chilly")).status, 400);
+    assert.equal(calls.length, 1);
+  });
+
   it("filters on ?category= and shows accessories/excluded shades only to holders (#349, #347)", async () => {
     process.env.AUTH_DEV_BYPASS = "true";
     const calls = recordListQueries([

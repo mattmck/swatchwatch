@@ -123,10 +123,27 @@ test("a mini links to its polish, and the same-name job merges the ones stored a
     const sapphireMini = await shade("You're On Sapphire Breathable 11mL", { hex: "#2A3F9E" });
     await listing(sapphireMini, "You're On Sapphire Breathable 11mL");
     await client.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'owned')`, [holder, sapphireMini]);
+    const both = await user("both", "user");
+    await client.query(
+      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes)
+       VALUES ($1, $2, 1, 'owned', 'mini'), ($1, $3, 2, 'owned', 'regular')`,
+      [both, sapphireMini, sapphire]
+    );
+    const wished = await user("wished", "user");
+    await client.query(
+      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'wishlist'), ($1, $3, 1, 'owned')`,
+      [wished, sapphireMini, sapphire]
+    );
+    const miniSku = await insertId(client, `INSERT INTO sku (brand_id, shade_id) VALUES ($1, $2) RETURNING sku_id AS id`, [brandId, sapphireMini]);
     const topper = await shade("Star Fire", { category: "topper" });
     await listing(topper, "Star Fire");
     const topperMini = await shade("Star Fire 11ml", { hex: "#FFFFFF" });
     await listing(topperMini, "Star Fire 11ml");
+    // The store sells only the mini; a retailer has the regular bottle, and a user owns it.
+    const campMini = await shade("Happy Camper 11mL");
+    await listing(campMini, "Happy Camper 11mL");
+    const camp = await shade("Happy Camper", { authority: "retailer" });
+    await client.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'owned')`, [holder, camp]);
     const onlyMini = await shade("Dynamism 11mL");
     await listing(onlyMini, "Dynamism 11mL");
 
@@ -135,6 +152,7 @@ test("a mini links to its polish, and the same-name job merges the ones stored a
     const expected = [
       [sapphireMini, sapphire, true],
       [topperMini, topper, true],
+      [campMini, camp, true],
     ];
     const dry = await run(true);
     assert.deepEqual(planned(dry), expected);
@@ -142,6 +160,19 @@ test("a mini links to its polish, and the same-name job merges the ones stored a
     const applied = await run(false);
     assert.deepEqual(planned(applied), expected);
     assert.equal(applied.inventoryRowsMoved, 1);
+    // One user keeps one row per polish: two owned bottles add up, a wish for the mini adds none.
+    const rows = await client.query(
+      `SELECT user_id::int AS "userId", quantity::int, status, notes FROM user_inventory_item WHERE shade_id = $1 ORDER BY user_id`,
+      [sapphire]
+    );
+    assert.deepEqual(rows.rows, [
+      { userId: holder, quantity: 1, status: "owned", notes: null },
+      { userId: both, quantity: 3, status: "owned", notes: "regular\n\nmini" },
+      { userId: wished, quantity: 1, status: "owned", notes: null },
+    ]);
+    assert.equal(applied.inventoryRowsCombined, 2);
+    assert.equal(Number((await one(client, `SELECT shade_id AS id FROM sku WHERE sku_id = $1`, [miniSku])).id), sapphire, "its barcodes move along");
+    assert.equal((await one(client, `SELECT count(*)::int AS n FROM shade_source_product WHERE shade_id = $1`, [sapphire])).n, 2);
     const kept = await one(client, `SELECT shade_name_canonical AS name, detected_hex AS hex FROM shade WHERE shade_id = $1`, [sapphire]);
     assert.deepEqual([kept.name, kept.hex], ["You’re On Sapphire", "#06195C"]);
     const alias = await client.query(`SELECT 1 FROM shade_alias WHERE shade_id = $1 AND alias = 'You''re On Sapphire Breathable 11mL'`, [sapphire]);

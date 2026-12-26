@@ -15,7 +15,7 @@ import { parseProductCategoryParam } from "@/lib/product-category-filter";
  * the product category chips (#349) as `category`.
  */
 
-export const DEFAULT_PAGE_SIZE = 10;
+export const DEFAULT_PAGE_SIZE = 25;
 export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 
 export type SortKey = "status" | "brand" | "name" | "finish" | "collection";
@@ -266,12 +266,12 @@ export function countActiveFilters(
 }
 
 /**
- * API filters for the state (without page/pageSize/tone, which the page applies itself).
+ * API filters for the state (without page/pageSize, which the page adds).
  * Only `status` and `untried` are sent for ownership; the server ANDs them with the rest.
  */
 export function toApiFilters(
   state: PolishesListState
-): Omit<PolishFilters, "page" | "pageSize" | "tone"> {
+): Omit<PolishFilters, "page" | "pageSize"> {
   const statuses = normalizeStatuses(state.statuses);
   const families = parseColorFamilyParam(state.familyFilter);
   const categories = parseProductCategoryParam(state.categoryFilter);
@@ -282,6 +282,7 @@ export function toApiFilters(
     untried: state.untried || undefined,
     sortBy: state.sortKey,
     sortOrder: state.sortDirection,
+    ...(state.toneFilter !== "all" ? { tone: state.toneFilter } : {}),
     ...(families.length > 0 ? { families } : {}),
     ...(categories.length > 0 ? { categories } : {}),
   };

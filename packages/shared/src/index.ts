@@ -60,6 +60,7 @@ export {
 export * from "./branding/swatchwatch-brand";
 export * from "./color/oklab";
 export * from "./color/gamut";
+export * from "./color/undertone";
 export * from "./color/thresholds";
 export * from "./color/hex-reconciliation";
 export * from "./color/estimated-hex";
