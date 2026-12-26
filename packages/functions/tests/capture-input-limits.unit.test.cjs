@@ -27,6 +27,30 @@ describe("lib/capture-image (#672)", () => {
     assert.equal(await reencodeCapturePhoto(Buffer.from("not a photo, with a GPS position inside")), null);
   });
 
+  it("takes every raster format the upload allows, with the bytes re-encoding alone gives (#867)", async () => {
+    for (const format of ["jpeg", "png", "webp", "gif", "avif"]) {
+      const photo = await square(16).toFormat(format).toBuffer();
+      const expected = await sharp(photo, { failOn: "none" }).rotate().toBuffer();
+      assert.ok((await reencodeCapturePhoto(photo))?.equals(expected), format);
+    }
+  });
+
+  it("refuses a file that is not a photo, whatever its first bytes claim (#867)", async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>`;
+    const tiff = await square(4).tiff().toBuffer();
+    for (const file of [svg, `  ${svg}`, `<!--ftyp-->${svg}`, `GIF8${svg}`, tiff, ""]) {
+      assert.equal(await reencodeCapturePhoto(Buffer.from(file)), null, String(file).slice(0, 20));
+    }
+  });
+
+  it("decodes photos sent together, each its own (#867)", async () => {
+    const photos = await Promise.all([3, 4, 5, 6, 7].map((edge) => square(edge).png().toBuffer()));
+    const widths = await Promise.all(
+      photos.map(async (photo) => (await sharp(await reencodeCapturePhoto(photo)).metadata()).width)
+    );
+    assert.deepEqual(widths, [3, 4, 5, 6, 7]);
+  });
+
   it("refuses a photo over the pixel cap", async () => {
     const photo = await square(20).png().toBuffer();
     assert.equal(await reencodeCapturePhoto(photo, 100), null);
