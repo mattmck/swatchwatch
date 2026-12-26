@@ -8,7 +8,7 @@ import { compareColorSearchRank, isEstimatedDisplayHex, polishHasFinish, resolve
 import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
-import { ArrowLeft, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
 import { getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
 import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
@@ -56,6 +56,7 @@ import {
   type ColorSearchUrlState,
 } from "@/lib/color-search-url";
 import { returnToLabel } from "@/lib/detail-href";
+import { loadErrorMessage } from "@/lib/offline";
 import {
   LatestLoader,
   contextNearbyTargets,
@@ -100,7 +101,7 @@ const AVAILABILITY_MATCH_THRESHOLD = 0.075;
 const AVAILABILITY_META: Record<ColorAvailability, { label: string; color: string }> = {
   have: { label: "Have", color: "#22C55E" },
   buy: { label: "Buy", color: "#F59E0B" },
-  virtual: { label: "Virtual", color: "#6B7280" },
+  virtual: { label: "No match", color: "#6B7280" },
 };
 const AVAILABILITY_ICON: Record<ColorAvailability, IconType> = {
   have: GiPerfumeBottle,
@@ -248,7 +249,12 @@ function ColorSearchPageContent() {
   const [externalHoverHex, setExternalHoverHex] = useState<string | null>(null);
   const [focusedTargetHex, setFocusedTargetHex] = useState<string | null>(initialUrlState.target);
   const [wheelPanelCollapsed, setWheelPanelCollapsed] = useState(false);
-  const [harmoniesPanelCollapsed, setHarmoniesPanelCollapsed] = useState(false);
+  // Phones: folded unless the link asks for a harmony, so the results are near the wheel. The page
+  // renders a spinner first, so reading the width here cannot mismatch the static HTML.
+  const [harmoniesPanelCollapsed, setHarmoniesPanelCollapsed] = useState(
+    () => initialUrlState.harmony === "similar" && typeof window !== "undefined" && window.innerWidth < 768
+  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [activeRecommendedPaletteId, setActiveRecommendedPaletteId] = useState<string | null>(
     initialUrlState.paletteId
   );
@@ -346,7 +352,10 @@ function ColorSearchPageContent() {
           setOwnedPolishes(rows);
         }
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        // The catalog part still works; say why "My Collection" is empty.
+        if (!cancelled) toast.error(loadErrorMessage(err, "Your collection could not be loaded."));
+      })
       .finally(() => {
         if (!cancelled) {
           setLoading(false);
@@ -362,7 +371,7 @@ function ColorSearchPageContent() {
   const activeHex = previewHex ?? selectedHex;
   const isSimilarMode = !includeAllHarmonies && harmonyType === "similar";
   const recommendationHarmonyFilter: "all" | HarmonyType =
-    includeAllHarmonies ? "all" : harmonyType;
+    includeAllHarmonies || isSimilarMode ? "all" : harmonyType;
 
   // Polishes that have a display hex (vendor, detected, or name)
   const colorPolishes: ColorPolish[] = useMemo(
@@ -738,6 +747,9 @@ function ColorSearchPageContent() {
   );
 
   const handleSelect = useCallback((hex: string, hsl: HSL) => {
+    // Touch screens send no mouse-leave: without this the list would stay on the tapped color
+    // while the lightness slider moves the selected one.
+    setPreviewHex(null);
     setSelectedHsl(hsl);
     setLightness(hsl.l);
     setActiveRecommendedPaletteId(null);
@@ -755,16 +767,16 @@ function ColorSearchPageContent() {
 
   const addPaletteAnchorHex = useCallback((hex: string | null) => {
     if (!hex) {
-      setAnchorFeedback("No focused color");
+      setAnchorFeedback("Pick a color first");
       return;
     }
     const canonical = hex.toUpperCase();
     setPaletteAnchors((prev) => {
       if (prev.includes(canonical)) {
-        setAnchorFeedback(`Already focused ${canonical}`);
+        setAnchorFeedback(`${canonical} is already in your palette`);
         return prev;
       }
-      setAnchorFeedback(`Focused ${canonical}`);
+      setAnchorFeedback(`Added ${canonical}`);
       return [...prev, canonical].slice(-8);
     });
   }, []);
@@ -776,16 +788,16 @@ function ColorSearchPageContent() {
   const handleRemoveSelectedPaletteColor = useCallback(() => {
     const hex = (focusedTargetHex ?? selectedHex)?.toUpperCase();
     if (!hex) {
-      setAnchorFeedback("No focused color to remove");
+      setAnchorFeedback("Tap the color to remove first");
       return;
     }
     setPaletteAnchors((prev) => {
       const next = prev.filter((c) => c !== hex);
       if (next.length === prev.length) {
-        setAnchorFeedback(`${hex} is not in focused colors`);
+        setAnchorFeedback(`${hex} is not in your palette`);
         return prev;
       }
-      setAnchorFeedback(`Unfocused ${hex}`);
+      setAnchorFeedback(`Removed ${hex}`);
       return next;
     });
   }, [focusedTargetHex, selectedHex]);
@@ -875,6 +887,7 @@ function ColorSearchPageContent() {
         })
         .catch(() => {
           upsertPolish(original);
+          toast.error(`Couldn’t update ${original.brand} ${original.name}`);
         });
     },
     [upsertPolish]
@@ -930,17 +943,18 @@ function ColorSearchPageContent() {
     setHarmonyType(candidate.harmony);
     setSelectedHsl(sourceHsl);
     setLightness(sourceHsl.l);
-    setAnchorFeedback(`Applied ${harmonyLabel} palette to search results`);
+    setAnchorFeedback(`The list now shows polishes for this ${harmonyLabel} palette`);
   }, [harmonyLabelByValue, setLockedTarget]);
 
+  const filterCount = [toneFilter, brandFilter, finishFilter, availabilityFilter].filter((v) => v !== "all").length;
   const layoutCols = "xl:grid-cols-[minmax(360px,_460px)_minmax(0,_1fr)]";
 
   if (loading) {
-    return <BrandSpinner label="Loading color inventory…" />;
+    return <BrandSpinner label="Loading your colors…" />;
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <div>
         {openedFrom ? (
           <Link
@@ -953,32 +967,28 @@ function ColorSearchPageContent() {
         ) : null}
         <h1 className="heading-page">Color Search</h1>
         <p className="text-muted-foreground">
-          Explore your collection by color. Pick a color to see its closest matches.
+          Pick a color to see the polishes closest to it.
         </p>
       </div>
 
-      <div className={`grid gap-6 ${layoutCols}`}>
-        <div className="space-y-6 xl:col-start-1">
-          <Card className="relative overflow-hidden">
+      <div className={`grid gap-4 sm:gap-6 ${layoutCols}`}>
+        <div className="min-w-0 space-y-4 sm:space-y-6 xl:col-start-1">
+          <Card className="relative gap-3 overflow-hidden py-4 sm:py-6">
             <span
               aria-hidden
               className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
             />
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-2">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <CardTitle>Pick a Color</CardTitle>
-                  <CardDescription>
-                    {selectedHex
-                      ? "Pick another color to update focus."
-                      : "Use the wheel, harmony swatches, or table dots to focus a color."}
-                  </CardDescription>
+                  <CardTitle>Pick a color</CardTitle>
                 </div>
                 <Button
                   type="button"
                   size="icon-sm"
                   variant="ghost"
                   onClick={() => setWheelPanelCollapsed((prev) => !prev)}
+                  aria-expanded={!wheelPanelCollapsed}
                   aria-label={wheelPanelCollapsed ? "Expand color wheel panel" : "Collapse color wheel panel"}
                 >
                   {wheelPanelCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
@@ -988,7 +998,7 @@ function ColorSearchPageContent() {
             {wheelPanelCollapsed ? (
               <CardContent className="pt-0">
                 <p className="text-xs text-muted-foreground">
-                  Focus is set to <span className="font-mono">{selectedHex ?? "--"}</span>. Expand to adjust.
+                  {selectedHex ? <>Showing <span className="font-mono">{selectedHex}</span>.</> : "No color picked yet."}
                 </p>
               </CardContent>
             ) : (
@@ -1013,7 +1023,7 @@ function ColorSearchPageContent() {
                   </div>
 
                   <div className="flex h-[292px] flex-col items-center justify-between rounded-xl border bg-muted/35 px-2 py-3">
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Light</span>
+                    <span className="text-xs text-muted-foreground">Light</span>
                     <div className="flex items-center justify-center">
                       <input
                         type="range"
@@ -1021,7 +1031,10 @@ function ColorSearchPageContent() {
                         max={1}
                         step={0.01}
                         value={lightness}
-                        onChange={(e) => setLightness(parseFloat(e.target.value))}
+                        onChange={(e) => {
+                          setPreviewHex(null);
+                          setLightness(parseFloat(e.target.value));
+                        }}
                         className="h-[200px] w-8 accent-primary"
                         aria-label="Lightness"
                         aria-orientation="vertical"
@@ -1035,101 +1048,86 @@ function ColorSearchPageContent() {
                         }}
                       />
                     </div>
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Dark</span>
+                    <span className="text-xs text-muted-foreground">Dark</span>
                   </div>
                 </div>
 
-                <div className="grid w-full gap-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
-                  <div className="flex justify-start">
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-7 rounded-full px-2.5 text-[11px] font-medium pointer-coarse:h-9"
-                      variant={wheelMode === "snap" ? "default" : "outline"}
-                      onClick={() => setWheelMode((prev) => (prev === "snap" ? "free" : "snap"))}
-                      title={wheelMode === "snap" ? "Turn Mine mode off" : "Turn Mine mode on"}
-                    >
-                      ◎ Mine
-                    </Button>
-                  </div>
-
-                  <div className="flex justify-center">
-                    <div className="flex w-fit items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs">
-                      <span
-                        className={`inline-block h-4 w-4 rounded-full border ${
-                          selectedHex ? "shadow-glow-brand ring-1 ring-brand-purple/35" : ""
-                        }`}
-                        style={{ backgroundColor: selectedHex ?? "transparent" }}
-                      />
-                      <span className="text-muted-foreground">Focused</span>
-                      <span className="font-mono">{selectedHex ?? "--"}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
-                    <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">Focus</span>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="secondary"
-                        className="h-6 w-6 rounded-full pointer-coarse:size-9"
-                        onClick={() => addPaletteAnchorHex(selectedHex)}
-                        disabled={!selectedHex}
-                        aria-label="Add focused color"
-                        title="Add focused color"
-                      >
-                        <BsPlusLg className="h-3 w-3" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* A real color input: the way in without a mouse or finger, and it shows the pick. */}
+                  <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border bg-background px-3 text-xs focus-within:ring-2 focus-within:ring-ring pointer-coarse:min-h-11">
+                    <input
+                      type="color"
+                      aria-label="Color"
+                      value={(selectedHex ?? "#ffffff").toLowerCase()}
+                      onChange={(e) => handleSelect(e.target.value, hexToHsl(e.target.value))}
+                      className="size-5 cursor-pointer appearance-none overflow-hidden rounded-full border bg-transparent p-0 outline-none [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-0"
+                    />
+                    <span className={selectedHex ? "font-mono" : "text-muted-foreground"}>
+                      {selectedHex ?? "No color yet"}
+                    </span>
+                  </label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={wheelMode === "snap" ? "default" : "outline"}
+                    aria-pressed={wheelMode === "snap"}
+                    onClick={() => setWheelMode((prev) => (prev === "snap" ? "free" : "snap"))}
+                    title="Show your polishes on the wheel and pick only from them"
+                  >
+                    My colors only
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      addPaletteAnchorHex(selectedHex);
+                      setHarmoniesPanelCollapsed(false);
+                    }}
+                    disabled={!selectedHex}
+                  >
+                    <BsPlusLg className="size-3" aria-hidden="true" />
+                    Add to palette
+                  </Button>
                 </div>
               </CardContent>
             )}
           </Card>
 
-          <Card className="relative overflow-hidden">
+          <Card className="relative gap-3 overflow-hidden py-4 sm:py-6">
             <span
               aria-hidden
               className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-lilac via-brand-pink-soft to-brand-purple"
             />
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-2">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <CardTitle>Harmonies</CardTitle>
-                  <CardDescription>
-                    Build focused colors and explore top palette recommendations.
-                  </CardDescription>
+                  <CardDescription className="mt-1">Colors that go well together.</CardDescription>
                 </div>
                 <Button
                   type="button"
                   size="icon-sm"
                   variant="ghost"
                   onClick={() => setHarmoniesPanelCollapsed((prev) => !prev)}
+                  aria-expanded={!harmoniesPanelCollapsed}
                   aria-label={harmoniesPanelCollapsed ? "Expand harmonies panel" : "Collapse harmonies panel"}
                 >
                   {harmoniesPanelCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
                 </Button>
               </div>
             </CardHeader>
-            {harmoniesPanelCollapsed ? (
-              <CardContent className="pt-0">
-                <p className="text-xs text-muted-foreground">
-                  Harmonies hidden while you refine selection. Expand when ready to build focus palettes.
-                </p>
-              </CardContent>
-            ) : (
+            {!harmoniesPanelCollapsed && (
               <CardContent className="space-y-4">
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Harmony Type</p>
-                <div className="grid grid-cols-4 gap-1 rounded-lg border bg-muted/60 p-1 sm:grid-cols-7">
+                <p id="harmony-type" className="text-xs text-muted-foreground">Kind of harmony</p>
+                <div role="group" aria-labelledby="harmony-type" className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
                     size="sm"
-                    variant={includeAllHarmonies ? "default" : "ghost"}
-                    className="h-7 w-full rounded-md px-0 pointer-coarse:h-9"
-                    title="All harmony types"
-                    aria-label="Set harmony type to all"
+                    variant={includeAllHarmonies ? "default" : "outline"}
+                    aria-pressed={includeAllHarmonies}
+                    className="font-medium"
                     onClick={() => {
                       setIncludeAllHarmonies(true);
                       setActiveRecommendedPaletteId(null);
@@ -1137,17 +1135,17 @@ function ColorSearchPageContent() {
                       setFocusedTargetHex(null);
                     }}
                   >
-                    <span className="text-sm leading-none">{ALL_HARMONY_SYMBOL}</span>
+                    <span aria-hidden="true">{ALL_HARMONY_SYMBOL}</span>
+                    All
                   </Button>
                   {selectableHarmonyTypeOptions.map((h) => (
                     <Button
                       key={h.value}
                       type="button"
                       size="sm"
-                      variant={!includeAllHarmonies && harmonyType === h.value ? "default" : "ghost"}
-                      className="h-7 w-full rounded-md px-0 pointer-coarse:h-9"
-                      title={h.label}
-                      aria-label={`Set harmony type to ${h.label}`}
+                      variant={!includeAllHarmonies && harmonyType === h.value ? "default" : "outline"}
+                      aria-pressed={!includeAllHarmonies && harmonyType === h.value}
+                      className="font-medium"
                       onClick={() => {
                         setIncludeAllHarmonies(false);
                         setHarmonyType(h.value);
@@ -1156,45 +1154,49 @@ function ColorSearchPageContent() {
                         setFocusedTargetHex(null);
                       }}
                     >
-                      <span className="text-sm leading-none">{HARMONY_SYMBOLS[h.value]}</span>
+                      <span aria-hidden="true">{HARMONY_SYMBOLS[h.value]}</span>
+                      {h.label}
                     </Button>
                   ))}
                 </div>
               </div>
 
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Harmony Color Set</p>
-                <div className="flex w-full rounded-lg border bg-muted p-1">
+                <p id="harmony-set" className="text-xs text-muted-foreground">Build palettes from</p>
+                <div role="group" aria-labelledby="harmony-set" className="flex w-full rounded-lg border bg-muted p-1">
                   <Button
                     variant={harmonyColorSet === "any" ? "default" : "ghost"}
+                    aria-pressed={harmonyColorSet === "any"}
                     size="sm"
-                    className="flex-1"
+                    className="flex-1 px-2"
                     onClick={() => setHarmonyColorSet("any")}
                   >
-                    Any
+                    Any color
                   </Button>
                   <Button
                     variant={harmonyColorSet === "all" ? "default" : "ghost"}
+                    aria-pressed={harmonyColorSet === "all"}
                     size="sm"
-                    className="flex-1"
+                    className="flex-1 px-2"
                     onClick={() => setHarmonyColorSet("all")}
                   >
-                    All
+                    The catalog
                   </Button>
                   <Button
                     variant={harmonyColorSet === "collection" ? "default" : "ghost"}
+                    aria-pressed={harmonyColorSet === "collection"}
                     size="sm"
-                    className="flex-1"
+                    className="flex-1 px-2"
                     onClick={() => setHarmonyColorSet("collection")}
                   >
-                    Mine
+                    My polishes
                   </Button>
                 </div>
               </div>
 
               <div className="space-y-2 rounded-md border p-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">Focus</p>
+                  <p className="text-sm font-medium">Your palette</p>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground">
                       {paletteAnchors.length} color{paletteAnchors.length === 1 ? "" : "s"}
@@ -1204,10 +1206,10 @@ function ColorSearchPageContent() {
                         type="button"
                         size="icon-xs"
                         variant="outline"
-                        className="h-6 w-6 border-brand-lilac/60 text-muted-foreground hover:border-brand-purple/60 hover:text-foreground"
+                        className="h-6 w-6 pointer-coarse:size-11 border-brand-lilac/60 text-muted-foreground hover:border-brand-purple/60 hover:text-foreground"
                         onClick={handleClearPaletteAnchors}
-                        aria-label="Clear focused colors"
-                        title="Clear focused colors"
+                        aria-label="Clear your palette"
+                        title="Clear your palette"
                       >
                         <BsTrash3Fill className="h-3.5 w-3.5" aria-hidden="true" />
                       </Button>
@@ -1215,14 +1217,14 @@ function ColorSearchPageContent() {
                   </div>
                 </div>
                 {anchorFeedback && (
-                  <p className="text-xs text-muted-foreground">{anchorFeedback}</p>
+                  <p className="text-xs text-muted-foreground" role="status">{anchorFeedback}</p>
                 )}
                 <div className="flex items-stretch gap-2">
-                  <div className="flex h-10 flex-1 overflow-hidden rounded-md border">
+                  <div className="flex min-h-11 flex-1 overflow-hidden rounded-md border">
                     {wantedColorStatuses.length === 0 ? (
-                      <div className="flex w-full items-center justify-center text-xs text-muted-foreground">
-                        Add focused colors from wheel, table, or palette suggestions
-                      </div>
+                      <p className="self-center px-3 py-1.5 text-xs text-muted-foreground">
+                        Add the colors you want to combine.
+                      </p>
                     ) : (
                       wantedColorStatuses.map(({ hex, availability }) => {
                         const status = availability.status;
@@ -1237,7 +1239,8 @@ function ColorSearchPageContent() {
                               : "hover:opacity-90 hover:scale-[1.01]"
                           }`}
                           style={{ backgroundColor: hex }}
-                          title={`${hex} • ${AVAILABILITY_META[status].label}`}
+                          title={`${hex}: ${AVAILABILITY_META[status].label}`}
+                          aria-label={`${hex}: ${AVAILABILITY_META[status].label}`}
                           onMouseEnter={() => handleSwatchHover(hex)}
                           onMouseLeave={handleSwatchLeave}
                             onClick={() => {
@@ -1264,8 +1267,8 @@ function ColorSearchPageContent() {
                       className="h-10 w-10"
                       onClick={handleAddFocusedPaletteAnchor}
                       disabled={!focusedTargetHex && !selectedHex}
-                      aria-label="Add focused color"
-                      title="Add focused color"
+                      aria-label="Add the picked color to your palette"
+                      title="Add the picked color to your palette"
                     >
                       <BsPlusLg className="h-4 w-4" aria-hidden="true" />
                     </Button>
@@ -1276,8 +1279,8 @@ function ColorSearchPageContent() {
                       className="h-10 w-10"
                       onClick={handleRemoveSelectedPaletteColor}
                       disabled={paletteAnchors.length === 0 || (!focusedTargetHex && !selectedHex)}
-                      aria-label="Remove focused color"
-                      title="Remove focused color"
+                      aria-label="Remove the picked color from your palette"
+                      title="Remove the picked color from your palette"
                     >
                       <BsTrash3Fill className="h-4 w-4" aria-hidden="true" />
                     </Button>
@@ -1288,15 +1291,15 @@ function ColorSearchPageContent() {
               <div className="space-y-2 rounded-md border bg-muted/30 p-2">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-medium">Recommended Palettes</p>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {recommendationHarmonyFilter === "all"
-                      ? "Top 12 by Have %, then Buy %"
+                      ? "Most owned first"
                       : `Showing ${harmonyLabelByValue.get(recommendationHarmonyFilter) ?? "selected"} only`}
                   </p>
                 </div>
                 {recommendedPalettes.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Add focused colors or pick a source color to generate recommendations.
+                    Pick a color on the wheel to see palettes for it.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1312,22 +1315,27 @@ function ColorSearchPageContent() {
                           }`}
                           onClick={() => handleApplyRecommendedPalette(candidate)}
                         >
-                          <div className="mb-1 flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2">
+                          {/* A button for the keyboard; its click is handled by the card around it. */}
+                          <button
+                            type="button"
+                            aria-pressed={activeRecommendedPalette?.id === candidate.id}
+                            className="mb-1 flex min-h-8 w-full items-center justify-between gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
                               <span
                                 className="inline-flex h-5 w-5 items-center justify-center rounded border text-xs"
-                                title={harmonyName}
+                                aria-hidden="true"
                               >
                                 {HARMONY_SYMBOLS[candidate.harmony]}
                               </span>
-                              <p className="truncate text-xs font-medium">{harmonyName}</p>
-                            </div>
-                            <p className="text-[10px] text-muted-foreground">
-                              {(candidate.haveCoverage * 100).toFixed(0)}% Have •{" "}
-                              {(candidate.buyCoverage * 100).toFixed(0)}% Buy
-                            </p>
-                          </div>
-                          <div className="flex h-10 overflow-hidden rounded-md border">
+                              <span className="truncate text-xs font-medium">{harmonyName}</span>
+                            </span>
+                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                              Have {(candidate.haveCoverage * 100).toFixed(0)}%, buy{" "}
+                              {(candidate.buyCoverage * 100).toFixed(0)}%
+                            </span>
+                          </button>
+                          <div className="flex h-10 overflow-hidden rounded-md border pointer-coarse:h-11">
                             {candidate.slotHexes.map((hex, index) => {
                               const status = candidate.slotStatuses[index]?.status ?? "virtual";
                               const Icon = AVAILABILITY_ICON[status];
@@ -1341,7 +1349,8 @@ function ColorSearchPageContent() {
                                       : "hover:opacity-90 hover:scale-[1.01]"
                                   }`}
                                   style={{ backgroundColor: hex }}
-                                  title={`${hex} • ${AVAILABILITY_META[status].label}`}
+                                  title={`${hex}: ${AVAILABILITY_META[status].label}`}
+                                  aria-label={`${hex}: ${AVAILABILITY_META[status].label}`}
                                   onMouseEnter={() => handleSwatchHover(hex)}
                                   onMouseLeave={handleSwatchLeave}
                                   onClick={(event) => {
@@ -1370,28 +1379,36 @@ function ColorSearchPageContent() {
           </Card>
         </div>
 
-        <Card className="relative overflow-hidden xl:col-start-2">
+        <Card className="relative min-w-0 gap-4 overflow-hidden py-4 sm:py-6 xl:col-start-2">
           <span
             aria-hidden
             className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
           />
           <CardHeader>
-            <CardTitle>
-              {isSimilarMode ? "Similar Colors" : "Harmony Matches"}
-              {resultsScope === "collection" && " — My Collection"}
-            </CardTitle>
-            <CardDescription>
-              {activeHex
-                ? `Polishes sorted by ${
-                    isSimilarMode ? "similarity to" : "best harmony for"
-                  } your selection`
-                : "Pick a color on the wheel to see matches"}
-            </CardDescription>
+            <CardTitle>{isSimilarMode ? "Closest polishes" : "Polishes for this harmony"}</CardTitle>
+            {!isSimilarMode && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto justify-self-start px-0"
+                onClick={() => {
+                  setIncludeAllHarmonies(false);
+                  setHarmonyType("similar");
+                  setActiveRecommendedPaletteId(null);
+                  setLockedTarget(null);
+                  setFocusedTargetHex(null);
+                }}
+              >
+                Back to the closest polishes
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-lg border bg-muted p-1">
+              <div role="group" aria-label="Show" className="flex rounded-lg border bg-muted p-1">
                 <Button
+                  aria-pressed={resultsScope === "all"}
                   variant={resultsScope === "all" ? "default" : "ghost"}
                   size="sm"
                   onClick={() => setResultsScope("all")}
@@ -1399,6 +1416,7 @@ function ColorSearchPageContent() {
                   All
                 </Button>
                 <Button
+                  aria-pressed={resultsScope === "collection"}
                   variant={resultsScope === "collection" ? "default" : "ghost"}
                   size="sm"
                   onClick={() => setResultsScope("collection")}
@@ -1406,15 +1424,32 @@ function ColorSearchPageContent() {
                   My Collection
                 </Button>
               </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={filterCount > 0 ? "secondary" : "outline"}
+                className="md:hidden"
+                aria-expanded={filtersOpen}
+                aria-controls="color-search-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                Filters
+                {filterCount > 0 && <span className="tabular-nums">({filterCount})</span>}
+              </Button>
+              <div
+                id="color-search-filters"
+                className={`flex flex-wrap items-center gap-2 max-md:basis-full ${filtersOpen ? "" : "max-md:hidden"}`}
+              >
               <Select
                 value={toneFilter}
                 onValueChange={(v) => setToneFilter(v as Undertone | "all")}
               >
-                <SelectTrigger className="h-8 w-[140px]">
-                  <SelectValue placeholder="Tone" />
+                <SelectTrigger size="sm" className="w-[140px] max-md:flex-1" aria-label="Undertone">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Tones</SelectItem>
+                  <SelectItem value="all">Any tone</SelectItem>
                   <SelectItem value="warm">Warm</SelectItem>
                   <SelectItem value="cool">Cool</SelectItem>
                   <SelectItem value="neutral">Neutral</SelectItem>
@@ -1424,11 +1459,11 @@ function ColorSearchPageContent() {
                 value={brandFilter}
                 onValueChange={setBrandFilter}
               >
-                <SelectTrigger className="h-8 w-[180px]">
-                  <SelectValue placeholder="Brand" />
+                <SelectTrigger size="sm" className="w-[180px] max-md:flex-1" aria-label="Brand">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Brands</SelectItem>
+                  <SelectItem value="all">Any brand</SelectItem>
                   {brandOptions.map((brand) => (
                     <SelectItem key={brand} value={brand}>
                       {brand}
@@ -1440,11 +1475,11 @@ function ColorSearchPageContent() {
                 value={finishFilter}
                 onValueChange={setFinishFilter}
               >
-                <SelectTrigger className="h-8 w-[160px]">
-                  <SelectValue placeholder="Finish" />
+                <SelectTrigger size="sm" className="w-[160px] max-md:flex-1" aria-label="Finish">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Finishes</SelectItem>
+                  <SelectItem value="all">Any finish</SelectItem>
                   {finishOptions.map((finish) => (
                     <SelectItem key={finish.value} value={finish.value}>
                       {finish.label}
@@ -1456,30 +1491,31 @@ function ColorSearchPageContent() {
                 value={availabilityFilter}
                 onValueChange={(v) => setAvailabilityFilter(v as "all" | "owned" | "wishlist")}
               >
-                <SelectTrigger className="h-8 w-[170px]">
-                  <SelectValue placeholder="Availability" />
+                <SelectTrigger size="sm" className="w-[170px] max-md:flex-1" aria-label="Status">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Items</SelectItem>
-                  <SelectItem value="owned">In Collection</SelectItem>
+                  <SelectItem value="all">Any status</SelectItem>
+                  <SelectItem value="owned">Owned</SelectItem>
                   <SelectItem value="wishlist">Wishlist</SelectItem>
                 </SelectContent>
               </Select>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="text-xs text-muted-foreground"
-                onClick={() => {
-                  setResultsScope("all");
-                  setToneFilter("all");
-                  setBrandFilter("all");
-                  setFinishFilter("all");
-                  setAvailabilityFilter("all");
-                }}
-              >
-                Clear filters
-              </Button>
+              {filterCount > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setToneFilter("all");
+                    setBrandFilter("all");
+                    setFinishFilter("all");
+                    setAvailabilityFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              )}
+              </div>
             </div>
 
             {activeHex && targetColors.length > 0 ? (
@@ -1522,12 +1558,9 @@ function ColorSearchPageContent() {
               />
               </>
             ) : (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <span className="text-4xl">🎨</span>
-                <p className="mt-3 text-sm text-muted-foreground">
-                  Pick a color on the wheel to see matches
-                </p>
-              </div>
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Tap a color on the wheel. The polishes closest to it show up here.
+              </p>
             )}
           </CardContent>
         </Card>
