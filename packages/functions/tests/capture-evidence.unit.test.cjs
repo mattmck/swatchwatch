@@ -99,6 +99,9 @@ describe("collectCaptureEvidence", () => {
       labelFrame({ extracted: { brand: "Older", brandConfidence: 0.99 } }),
     ]);
     assert.deepEqual(evidence.brandRead, { text: "Newest", confidence: 0.7, source: "pipeline" });
+    assert.deepEqual(evidence.olderBrandReads, [{ text: "Older", confidence: 0.99 }], "kept to compare (#796)");
+    const same = collectCaptureEvidence({}, [labelFrame({ extracted: { brand: "O.P.I." } }), labelFrame({ extracted: { brand: "OPI" } })]);
+    assert.equal(same.olderBrandReads, undefined);
   });
 
   it("accepts a glass hex only from a frame the pipeline marked source glass", () => {

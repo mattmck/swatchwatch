@@ -7,6 +7,7 @@ import {
   CaptureReadField,
   CaptureReadSummary,
   CaptureSuggestedShade,
+  normalizeMatchText,
   parseBottleSurface,
 } from "swatchwatch-shared";
 import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
@@ -51,6 +52,8 @@ export interface CaptureEvidence {
    * brand counts as typed; a `pipeline` one was read off the bottle. `confidence` is 0 when unscored.
    */
   brandRead?: { text: string; confidence: number; source: FrameExtraction["source"] };
+  /** Brands the pipeline read off older photos that `brandRead` does not say (#796); absent when there is none. */
+  olderBrandReads?: Array<{ text: string; confidence: number }>;
   /** Shade name the model picked from a closed list of catalog names, verified by the printed name. */
   shadeNameListed?: string;
   /** A closed-list pick the printed name did not verify: a candidate, never a match on its own. */
@@ -374,6 +377,11 @@ export function collectCaptureEvidence(
     }
     if (!evidence.brandRead && extracted.brand) {
       evidence.brandRead = { text: extracted.brand, confidence: extracted.brandConfidence ?? 0, source: extracted.source };
+    } else if (
+      extracted.brand && evidence.brandRead && extracted.source === "pipeline" &&
+      normalizeMatchText(extracted.brand) !== normalizeMatchText(evidence.brandRead.text)
+    ) {
+      (evidence.olderBrandReads ??= []).push({ text: extracted.brand, confidence: extracted.brandConfidence ?? 0 });
     }
     if (surfaceReadsShadeName(surface)) {
       if (extracted.shadeName) {
