@@ -14,6 +14,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const Module = require("node:module");
 const { Client } = require("pg");
+const sharp = require("sharp");
 const { pgConfig, createTestShade, deleteTestShades, linkCatalogBarcode } = require("./helpers/catalog-barcode.cjs");
 
 const BRAND = "__TEST__OVERLAP__";
@@ -121,6 +122,18 @@ const finalize = (captureId, user) => call("capture-finalize", { user, params: {
 const answer = (captureId, body, user) => call("capture-answer", { user, params: { captureId }, body });
 const create = (body, user) => call("polishes-create", { user, body });
 const put = (id, body, user) => call("polishes-mutate", { user, method: "PUT", params: { id: String(id) }, body });
+const remove = (id) => call("polishes-mutate", { method: "DELETE", params: { id: String(id) } });
+const skip = (captureId, surface) => answer(captureId, { skipSurface: surface });
+/** A photo whose barcode the phone decoded, so nothing has to read it. `shade` makes each a different picture. */
+async function photo(captureId, shade, quality) {
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: { r: shade, g: 60, b: 90 } } }).png().toBuffer();
+  const body = {
+    frameType: "barcode",
+    imageBlobUrl: `data:image/png;base64,${png.toString("base64")}`,
+    quality: { gtin: nextGtin(), barcodeFormat: "ean_13", ...quality },
+  };
+  return () => call("capture-frame", { params: { captureId }, body });
+}
 const dismiss = (captureId) => call("capture-dismiss", { params: { captureId } });
 
 async function catalogShade(name) {
@@ -262,6 +275,22 @@ dbTest("two finalizes of a SKU without a shade make one inventory row", async ()
   assert.deepEqual(saved.rows, [{ quantity: 1 }]);
 });
 
+dbTest("a skip sent again asks for the same photo, however often (#827)", async () => {
+  process.env.BOTTLE_CAPTURE_ENABLED = "true";
+  try {
+    const captureId = await newSession();
+    const answers = await overlap(sessionRow(captureId), [() => skip(captureId, "front"), () => skip(captureId, "front")]);
+    answers.push(await skip(captureId, "front"), await skip(captureId, "front"));
+    assert.deepEqual(answers.map((a) => a.status), [200, 200, 200, 200], JSON.stringify(answers));
+    const asked = answers.map((a) => a.body.nextFrame?.surface);
+    assert.deepEqual(asked, Array(4).fill(asked[0]));
+    const { metadata } = await storedSession(captureId);
+    assert.deepEqual(Object.values(metadata.bottle.prompts), [1], "one ask is counted once");
+  } finally {
+    delete process.env.BOTTLE_CAPTURE_ENABLED;
+  }
+});
+
 dbTest("two answers picking a candidate add one bottle and answer the same", async () => {
   const shadeId = await catalogShade("Pick");
   const question = { key: "candidate_select", options: [`${shadeId}: Pick`, "skip"] };
@@ -390,6 +419,36 @@ dbTest("two Adds and two renaming saves through PUT stay one bottle and one shad
   assert.equal((await submittedShades(name)).length, 1);
 });
 
+dbTest("a photo's slot being taken does not deadlock with deleting the account (#828)", async () => {
+  const { rows } = await db.query(`INSERT INTO app_user (external_id) VALUES ($1) RETURNING user_id AS id`, [`overlap-gone-${RUN_ID}`]);
+  users.gone = Number(rows[0].id);
+  // Older than the window, so taking a slot also removes it.
+  await db.query(`INSERT INTO capture_frame_attempt (user_id, created_at) VALUES ($1, now() - interval '2 hours')`, [users.gone]);
+  const { transaction } = require("../dist/lib/db");
+  const { reserveCaptureFrame } = require("../dist/lib/capture-rate-limit");
+  const { deleteAccountRows, LOCK_ACCOUNT_SQL } = require("../dist/lib/account-deletion");
+  const deletion = new Client(pgConfig());
+  await deletion.connect();
+  let slot;
+  try {
+    await deletion.query("BEGIN");
+    await deletion.query("SET LOCAL deadlock_timeout = '50ms'");
+    await deletion.query(LOCK_ACCOUNT_SQL, [users.gone]);
+    const { rows: self } = await deletion.query("SELECT pg_backend_pid() AS pid");
+    slot = reserveCaptureFrame({ userId: users.gone }, { transaction }).then(() => "taken", () => "refused");
+    const deadline = Date.now() + 1500;
+    while ((await db.query(WAITING_SQL, [self[0].pid])).rows[0].n < 1) {
+      assert.ok(Date.now() < deadline, "the reservation never waited: they did not overlap");
+    }
+    assert.equal((await deleteAccountRows(deletion, users.gone)).status, "deleted");
+    await deletion.query("COMMIT");
+    assert.equal(await slot, "refused", "there is no account to take a slot for");
+  } finally {
+    await deletion.end();
+    await slot;
+  }
+});
+
 dbTest("a photo being saved, a dismissal and the hourly sweep do not deadlock with a finalize", async () => {
   const { shadeId, captureId } = await scannedSession("Photo");
   await db.query(`UPDATE capture_session SET updated_at = now() - interval '25 hours' WHERE capture_uuid = $1::uuid`, [captureId]);
@@ -453,6 +512,60 @@ dbTest("a dismissal and a save do not deadlock when the session has just changed
     }
     assert.equal((await storedSession(captureId)).outcome, "added");
     assert.equal((await inventory(shadeId))[0].quantity, 1);
+  }
+});
+
+dbTest("a photo and a skip, or two photos, that overlap both count (#807)", async () => {
+  // The guided flow, and only for this test.
+  process.env.BOTTLE_CAPTURE_ENABLED = "true";
+  try {
+    for (const photoFirst of [true, false]) {
+      const captureId = await newSession({ bottle: { brand: { id: null, name: BRAND }, prompts: {}, skipped: [] } });
+      const requests = [await photo(captureId, 10, { surface: "bottom" }), () => skip(captureId, "glass")];
+      // Both have read the session by the time the first of them may change it.
+      const answers = await overlap(sessionRow(captureId), photoFirst ? requests : requests.reverse());
+      assert.deepEqual(answers.map((a) => a.status).sort(), [200, 201], JSON.stringify(answers));
+      const { metadata } = await storedSession(captureId);
+      assert.deepEqual(metadata.bottle.skipped, ["glass"], `the skip is kept (photo first: ${photoFirst})`);
+      assert.equal(metadata.bottle.brand.name, BRAND);
+      assert.equal(metadata.pipeline.ingest.framesReceived, 1);
+    }
+
+    const captureId = await newSession();
+    const photos = [await photo(captureId, 20), await photo(captureId, 200)];
+    const answers = await overlap(sessionRow(captureId), photos);
+    assert.deepEqual(answers.map((a) => a.status), [201, 201], JSON.stringify(answers));
+    const { metadata } = await storedSession(captureId);
+    assert.equal(metadata.pipeline.ingest.framesReceived, 2);
+    assert.equal(metadata.pipeline.ingest.frameTypeCounts.barcode, 2);
+  } finally {
+    delete process.env.BOTTLE_CAPTURE_ENABLED;
+  }
+});
+
+dbTest("a save that meets a delete of the same polish leaves the bottle in the collection (#815)", async () => {
+  for (const saver of ["finalize", "answer"]) {
+    const { shadeId, captureId } = await scannedSession(`Deleted ${saver}`);
+    await db.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'archived')`, [
+      users.owner,
+      shadeId,
+    ]);
+    await db.query(
+      `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type, options_json, status)
+       SELECT capture_session_id, 'candidate_select', '?', 'single_select', $2::jsonb, 'open'
+       FROM capture_session WHERE capture_uuid = $1::uuid`,
+      [captureId, JSON.stringify([`${shadeId}: x`, "skip"])]
+    );
+    const questionId = await openQuestionId(captureId);
+    const save = saver === "finalize" ? () => finalize(captureId) : () => answer(captureId, { questionId, answer: `${shadeId}:x` });
+    const answers = await overlap(
+      { sql: `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`, params: [users.owner, shadeId] },
+      [() => remove(shadeId), save]
+    );
+    assert.deepEqual(answers.map((a) => a.status), [200, 200], JSON.stringify(answers));
+    assert.equal(answers[1].body.status, "matched");
+    assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }], saver);
+    assert.equal((await storedSession(captureId)).outcome, "added");
   }
 });
 

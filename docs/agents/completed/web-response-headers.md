@@ -1,0 +1,1 @@
+- ✅ The web app sends framing and permission headers (2026-12-25) — only our own pages may frame the site, plugins and a foreign `<base>` are blocked, and the camera is the only device permission (`globalHeaders` in `apps/web/public/staticwebapp.config.json`).

@@ -13,6 +13,7 @@ import { withAuth } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { trackEvent } from "../lib/telemetry";
+import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import { loadFinishCatalog, type FinishCatalog } from "../lib/finishes";
 import {
   DupesInputError,
@@ -132,9 +133,10 @@ export async function batchPolishDupes(
 ): Promise<HttpResponseInit> {
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
-    return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
+    body = await readJsonObject(request);
+  } catch (error) {
+    if (!(error instanceof RequestBodyError)) throw error;
+    return { status: error.status, jsonBody: { error: error.message } };
   }
 
   let shadeIds: number[];

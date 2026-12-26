@@ -61,6 +61,7 @@ let onLockGranted;
 let pruneFault;
 
 const limiter = require("../dist/lib/capture-rate-limit");
+const { LOCK_SCAN_OWNER_SQL } = require("../dist/lib/capture-session");
 
 /** What Postgres does for RESERVE_CAPTURE_FRAME_SQL over `ledger`. */
 function answerReservation(params) {
@@ -133,6 +134,10 @@ async function fakeTransaction(callback) {
         assert.equal(params[0], limiter.CAPTURE_FRAME_LOCK_NAMESPACE);
         tx.lockedUserId = params[1];
         if (onLockGranted) onLockGranted();
+        return { rows: [], rowCount: 1 };
+      }
+      if (text === LOCK_SCAN_OWNER_SQL && tx.statements.includes("timeout")) {
+        tx.statements.push("user");
         return { rows: [], rowCount: 1 };
       }
       if (text === limiter.RESERVE_CAPTURE_FRAME_SQL) {
@@ -296,7 +301,7 @@ describe("reserveCaptureFrame", () => {
     assert.equal(slotsOf(USER), 4);
     assert.ok(ledger.some((row) => row.userId === USER && row.at === NOW), "the slot is stamped with now");
     assert.equal(transactions.length, 1);
-    assert.deepEqual(transactions[0].statements, ["timeout", "lock", "reserve"]);
+    assert.deepEqual(transactions[0].statements, ["timeout", "lock", "user", "reserve"]);
     assert.equal(transactions[0].lockedUserId, USER);
   });
 

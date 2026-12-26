@@ -439,6 +439,29 @@ describe("findDupes", () => {
 // Request parsing
 // ═══════════════════════════════════════════════════════════════════════════
 
+describe("findDupes — colors guessed from the name (#803)", () => {
+  const shade = (shadeId, hexes) => ({ shadeId, brand: "B", name: `Shade ${shadeId}`, finishes: ["creme"], ...hexes });
+  const GUESS = "#6A7BA8";
+  const pool = prepareDupeCandidates([
+    shade("guessed", { nameHex: GUESS }),
+    shade("vendor", { vendorHex: GUESS }),
+    shade("detected", { detectedHex: GUESS, nameHex: "#FF0000" }),
+  ]);
+
+  it("never reports an owned shade whose color is only a guess", () => {
+    const target = prepareDupeShade(shade("target", { vendorHex: GUESS }));
+    const { dupes, candidateCount } = findDupes(target, pool);
+    assert.deepEqual(dupes.map((dupe) => dupe.shadeId).sort(), ["detected", "vendor"]);
+    assert.equal(candidateCount, 2);
+  });
+
+  it("finds no dupes for a target whose own color is only a guess, and says where the color is from", () => {
+    const target = prepareDupeShade(shade("target", { nameHex: GUESS }));
+    assert.equal(target.displayHexSource, "name");
+    assert.deepEqual(findDupes(target, pool), { dupes: [], candidateCount: 0 });
+  });
+});
+
 describe("findDupes — product categories (#349, D-C)", () => {
   // A near-white creme, a clear-based near-white topper, another near-white topper, a near-white
   // top coat and base coat, all within the HIGH threshold of each other.

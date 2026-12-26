@@ -528,3 +528,89 @@ For the owner, added by pass 1 (also see section 6):
   and "Remove a source's images" can only be undone from a database backup; keep the Backfills tab
   open during a run; do not deploy or purge the queue during ingestion, because a purge now cancels
   the queued jobs.
+
+#### Pass 2 (2026-12-26, five subagents on the audit laptop, 30 PRs, #728 to #774, and #725)
+
+Fresh reviewers read pass 1's diffs, tested its claims and fixed what it left open. Four agents took
+the four areas; a fifth clicked through every admin screen in a browser, which neither pass had done.
+
+| Area | PRs | What changed | Not verified |
+|---|---|---|---|
+| Rapid Add, web | #731, #733, #737, #749, #760, #764 | **Launch blocker (#731):** when the flags request failed or took over 15 s, Rapid Add fell back to its old flow, whose "Find match" adds a bottle without asking; it now offers "Try again". Capture sits beside the picture with the phone sideways. "Add manually" leads back to Rapid Add. A refused or removed photo leaves no stale error. Coming back after 5 minutes away wakes the server. On screens 768 px and wider a save no longer leaves the camera scrolled off the top | A real phone, a real camera, iOS Safari, the installed app, real sign-in, the deployed site. Checked in Chromium with a fake camera and a mocked API at 375 × 812, 375 × 667, 812 × 375 and 667 × 331 (26 mocked specs pass). The time the wake-up call saves is not measured |
+| Rapid Add, API | #736, #738, #739, #761, #762, #768 | **A failed read asks, never matches (#761):** when OCR failed on the photo the name came from, or nothing could read the front, the scan asks with the likely shade first; a glass colour whose model call failed no longer confirms a name. **Deadlock fixed (#768):** dismissing a scan and saving it at the same moment could each wait on the other and one got a 500, which could lose an Add; dismiss now takes the session's lock first. An answer must be a shade the scan offered, or a skip (#738). An identical photo in one session is read and paid for once; the key is a hash of the re-encoded bytes, the frame type and the client's quality value (#739). Private images answer 503 when sign-in cannot be checked and 403 when suspended, not 401 (#736). The size cap holds for the bytes read, not only `Content-Length` (#762) | A real OCR outage on a deployed host (tests simulate it). Azure's front end with a chunked request. How often the 25 s read budget is reached: `capture.read_timed_out` shows 0, but no photo has reached dev since that event shipped |
+| Sign-in, first run, account | #730, #735, #741, #743, #755, #756, #757, #767 | Signed-in calls write to the database only when the email or role changed, or hourly; suspension, merge and deletion are still read on every call ("last seen" can lag an hour). Each database statement is limited to 4 minutes (migrations excepted; dev's longest in 30 days took 33 s). A merged account's mani and nail photos show in the mani log and can be attached. A merge past 30 saved looks keeps them all; each new save then drops one at most. Skin tone, checklist state and silenced dupe warnings no longer reach the next person on a shared phone. The account check after sign-in waits 30 s, not 15 (dev's slowest took 20.5 s). The unused `GET /api/auth/config` is removed. A merge recomputes wear counts from the mani log instead of adding the two rows | Any real Entra sign-in, a real phone, a real photo file served after a merge, the deployed site. Accounts merged before #767 are not repaired; their counts correct when the polish, or a mani with it, is next saved |
+| Admin and jobs | #728, #732, #740, #747, #750, #753, #754 | Plain Approve joins the catalog's existing brand. A poison-queue handler that cannot handle its message raises the job-failed alert. Leaving the admin console mid-backfill says that it stopped and gives the resume id. The Sources tab shows refresh errors and no longer calls a queued run failed. A held accessory can be confirmed from a dry run. The release checklist no longer offers Google or Facebook sign-up. The Function App is HTTPS only | The poison-queue retry count comes from Microsoft's documentation. HTTPS-only is live on dev (plain HTTP answers 301); production gets it when Deploy Infra runs there |
+| Admin screens, clicked through locally | #772, #773, #774 | All nine admin tabs load and work against a local database: Configuration, Job Runs (251 runs, three pages, the status filter covers every page), Jobs, Sources, Backfills (dry runs), Review Queue, Product categories, Users, and partly Hex Labeling and Bottle Eval. Three defects fixed: a slow earlier user search could replace newer results; the Review Queue was cut off at 375 px; details opened from a long list appeared off screen | Native confirm dialogs (replaced by a script that recorded their text), the hex eyedropper on a real image, a source run that returns records, "Remove a source's images", "Catalog thumbnails" (no dry run). Nothing was clicked on the deployed dev site |
+
+Also merged: #725, a stranded-job test that aged only timestamps dated 24 or 25 December 2026 and so
+failed on every `Unit Tests` run from 2026-12-26 00:00 UTC, blocking every code PR into `dev`.
+
+Pass 1 claims that pass 2 found wrong:
+
+- "Nothing is added without a tap": false when the flags request failed (fixed, #731).
+- "A read that runs out yields nothing; the planner asks again": if only OCR failed, its disagreement
+  check was lost and a misread sticker could match without asking (fixed, #761).
+- "Approving 'opi' no longer creates a second OPI brand": held only when the brand had been edited
+  (fixed, #728).
+- "Add-as-new takes 1 tap": it takes 2 (Confirm, then Add) when the brand was read off the bottle
+  (`packages/shared/src/capture/create-card.ts:36`). Left as is; see the owner list.
+- Skin tone was not always stored per user (fixed, #756). Merged wear counts did not always match the
+  mani log (fixed, #767).
+- Two "left open" items were already done by #708: the retake on a 400 or 413, and waking the server
+  when the page opens. Switching admin tabs never stopped a backfill; leaving the console did.
+
+Checked by the coordinating session:
+
+- **The bottle evaluation replay, four times, on the laptop that holds the recording:** on `dev` at
+  `af35945b` (all of pass 1), at `d8afb302` (after #736, #738, #739), on PR #761's head `f73cf9f1`,
+  and at `a11c4bc6` (every Rapid Add fix of pass 2). Each was identical to the baseline for all 161
+  bottles: 70 matched, 12 asked with the right shade listed, 1 unmatched, 0 wrong, 78 of 78 refused,
+  and every call found a recorded answer. Recorded answers return at once, so the replay does not
+  exercise the 25 s read budget or a failed read.
+- The source diffs of #730, #735, #741, #743, #755, #756, #757, #767 and #754 were read before they
+  merged (user-data and infrastructure changes); the other agents merged their own PRs once
+  `Unit Tests` and `CodeQL` passed. CodeRabbit reviewed almost none of them: it is limited to one
+  review an hour.
+- CI and Deploy Dev passed on `dev` at `f30b3a84` and `0653bb8f`; the site and the API answered 200.
+
+Stated by the agents, not re-checked: no way was found for one user to reach another's capture
+session, frame or image; all 61 admin routes are `withAdmin` with `OPTIONS` and `withCors` (by
+script); the merge is one transaction and refuses ordinary users with 403; cancel, purge, the 30 s
+redelivery delay and the batch poll retries hold; the catalog write rule (#224), the `manual_label`
+rule and `planListingWrites` hold by reading.
+
+Measurement from pass 2 (dev, 7 days, all traffic from 2026-12-24): 14 of 3,428 label photos had a
+failed OCR read (0.4%). Failed glass calls were never logged before; `capture.read_failed` now counts
+OCR and glass failures.
+
+Left open after pass 2:
+
+- Rapid Add, web: after a manual save the user lands on the polish page, one tap from Rapid Add
+  (`polish-form.tsx:260`); that bottle's shelf entry still offers "Add manually"
+  (`rapid-add-shelf.ts:354`); a different barcode in view replaces an unanswered result, which stays
+  on the shelf (`rapid-add-flow.ts:506`). The last two were found by reading.
+- Rapid Add, API: a repeated photo that reaches another server instance mid-read is still paid for
+  twice (`lib/capture-frame-repeat.ts`); when the glass model answers but declines or picks the hand,
+  the fallback colour still confirms; when OCR succeeds on the front but its text parse fails, the
+  front-name check is skipped silently. HEIC and JPEGs over 50 megapixels are refused (the web camera
+  and the mobile code send JPEG). The read budget still starts at the handler, so reads can outlast
+  the client's 45 s limit when the upload takes more than 20 s.
+- Account: mobile trims its on-screen looks to 30 after a save, deleting nothing
+  (`apps/mobile/src/lib/looks.ts:109`); the nightly orphan-photo scan takes 22 to 27 s on dev.
+- Admin: confirming a held accessory does not refresh the category list below it
+  (`product-category-panel.tsx`); a `queued` job that lost its message blocks its source until
+  cancelled by hand (a documented choice, `docs/agents/ingestion-sources.md`, "Stranded jobs").
+- Dependency PRs #565 and #514 and the 63 alerts are untouched by this pass.
+
+Pass 2 found three defects of launch-blocker weight (#731, #761, #768), so by the rule at the top of
+this section a third pass is due.
+
+For the owner, added by pass 2:
+
+- Done: the replay on the laptop that holds the recording (pass 1's first item).
+- Decide: keep the brand Confirm tap when a new shade's brand was read off the bottle (2 taps), or
+  drop it (1 tap).
+- In the release: Deploy Infra must run for production for HTTPS-only (#754) as well as for the
+  email claim.
+- Still only yours: Rapid Add with a real camera on an iPhone and an Android phone, real sign-in and
+  sign-out, a merge and a deletion on a deployed site, and every decision listed under pass 1.

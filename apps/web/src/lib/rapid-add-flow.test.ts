@@ -44,6 +44,7 @@ import {
   supersededFrames,
   photoNeedsRetake,
   isDoneBottleInView,
+  lateFailureMessage,
   DONE_BARCODE_QUIET_MS,
 } from "./rapid-add-flow";
 
@@ -669,18 +670,21 @@ describe("planLiveBarcode", () => {
     assert.equal(planLiveBarcode({ ...read, verdict: checked }, barcode.gtin), "repeat");
   });
 
-  it("starts the next bottle on a new code while a verdict shows", () => {
-    assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: checked }, other), "next_scan");
+  it("starts the next bottle on a new code once the bottle was added", () => {
+    const added = { kind: "added" } as unknown as RapidAddSessionState["verdict"];
+    assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: added }, other), "next_scan");
     assert.equal(
       planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: checked, busy: "wishlisting" }, other),
       "wait",
     );
   });
 
-  it("only offers a new code mid-scan or while a pick list or create card waits", () => {
+  it("only offers a new code mid-scan or while a result waits for an answer", () => {
     assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode }, other), "finish_first");
-    for (const kind of ["pick", "create_card"]) {
+    for (const kind of ["checked", "near_dupe", "owned", "add", "unknown_barcode", "pick", "create_card"]) {
       const verdict = { kind } as unknown as RapidAddSessionState["verdict"];
+      assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict }, other), "finish_first");
+      // A result from photos alone: the code may well be the same bottle's.
       assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, verdict }, other), "finish_first");
     }
   });
@@ -716,6 +720,15 @@ describe("resolveCaptureMode", () => {
     assert.deepEqual(
       resolveCaptureMode({ ...base, flagsLoaded: false, bottleCaptureFlag: false, lockedBottleCapture: true }),
       { ready: true, bottleCapture: true },
+    );
+  });
+});
+
+describe("lateFailureMessage", () => {
+  it("names the bottle the user has left, and where to look", () => {
+    assert.equal(
+      lateFailureMessage("add", "OPI — Big Apple Red", new RequestTimeoutError("it took too long")),
+      "Couldn't add OPI — Big Apple Red to your collection: it took too long. Check it on the shelf below.",
     );
   });
 });

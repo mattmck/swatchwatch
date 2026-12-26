@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a result stays until it is answered (#785, 2026-12-25) — another barcode in view (often the same bottle's own, after photos alone) ended the scan and took "Add to collection" away before it was tapped; it is now only offered with "Scan it instead". Covered by `apps/web/e2e/rapid-add-recovery.spec.ts`.

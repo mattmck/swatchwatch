@@ -1,0 +1,1 @@
+- ✅ Sending a skip again no longer passes over the next photo (#827, 2026-12-26) — `POST /api/capture/{captureId}/answer` with a `skipSurface` already recorded answers with the current ask and counts nothing.

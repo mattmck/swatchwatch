@@ -487,10 +487,11 @@ export function canCheckBarcodeFromMetadata(
  * What a barcode read off the live preview should do, given the scan in progress:
  * - `scan`: nothing scanned yet, so this barcode starts (or joins) the scan;
  * - `repeat`: the barcode this scan already read, so just say so (no new frame);
- * - `next_scan`: a different barcode while a verdict is showing, so start the next bottle;
+ * - `next_scan`: another barcode while the result says the bottle was added, so start the next one;
  * - `wait`: a request is in flight, so ignore it for now;
- * - `finish_first`: a different barcode mid-scan (this one already has a barcode), or while a
- *   pick list or create card waits for the user, so it is only offered, never switched to.
+ * - `finish_first`: a different barcode mid-scan (this one already has a barcode), or any other
+ *   result on screen, so it is only offered, never switched to. A result waits for the user's
+ *   answer (#785), and after photos alone the barcode is often the same bottle's.
  */
 export type LiveBarcodeAction = "scan" | "repeat" | "next_scan" | "wait" | "finish_first";
 
@@ -501,10 +502,7 @@ export function planLiveBarcode(
   const phase = rapidAddPhase(session);
   if (session.barcode?.gtin === gtin) return session.busy ? "wait" : "repeat";
   if (session.busy || phase === "resolving") return "wait";
-  if (phase === "verdict") {
-    const kind = session.verdict?.kind;
-    return kind === "pick" || kind === "create_card" ? "finish_first" : "next_scan";
-  }
+  if (phase === "verdict") return session.verdict?.kind === "added" ? "next_scan" : "finish_first";
   if (session.barcode) return "finish_first";
   return "scan";
 }
@@ -607,6 +605,20 @@ const ACTION_FAILURE_COPY: Record<RapidAddAction, string> = {
  */
 export function actionFailureMessage(action: RapidAddAction, error: unknown): string {
   return `${ACTION_FAILURE_COPY[action]}: ${failureReason(error)}. Try again.`;
+}
+
+/**
+ * A save or undo that failed after the user went on to the next bottle (#789): its card is gone, so the
+ * message names the bottle and where to put it right. After a timeout it may have been saved
+ * all the same, so it does not say that it was not.
+ */
+export function lateFailureMessage(action: "add" | "wishlist" | "undo", display: string, error: unknown): string {
+  const what = {
+    add: `Couldn't add ${display} to your collection`,
+    wishlist: `Couldn't add ${display} to your wishlist`,
+    undo: `Couldn't take back the extra bottle of ${display}`,
+  }[action];
+  return `${what}: ${failureReason(error)}. Check it on the shelf below.`;
 }
 
 /**

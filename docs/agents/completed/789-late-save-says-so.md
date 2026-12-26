@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a save that fails after "Scan next" says so (#789, 2026-12-25) — an add, wishlist save or undo still on its way when the user went on failed without a word; the page now names the bottle, and one that lands shows on its shelf entry. Covered by `apps/web/e2e/rapid-add-slow-requests.spec.ts`.

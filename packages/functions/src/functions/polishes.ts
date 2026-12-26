@@ -79,6 +79,7 @@ import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
+import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
 import {
   ARCHIVE_EVENT_EDIT_WINDOW_HOURS,
@@ -100,6 +101,8 @@ import {
 } from "../lib/collection-export";
 import { PoolClient } from "pg";
 import { sourceKindRankSql } from "../lib/source-settings";
+import { parseIdText, parsePagingNumber, parsePolishBody, searchText } from "../lib/polish-request";
+import { RequestBodyError, readBytesCapped, readJsonObject } from "../lib/request-body";
 
 const FINISH_NORMALIZATION_MAP: Record<string, string> = {
   cream: "creme",
@@ -391,12 +394,14 @@ const POLISH_COLUMNS = `
     COALESCE(ui.created_at, s.created_at)        AS "createdAt",
     COALESCE(ui.updated_at, s.updated_at)        AS "updatedAt"`;
 
-const POLISH_FROM = `
-  FROM shade s
+/** What a list filters and sorts by: the shade (joined by the caller as `s`), its brand and the caller's row. */
+const POLISH_JOINS = `
   JOIN brand b ON s.brand_id = b.brand_id
   LEFT JOIN user_inventory_item ui
     ON ui.shade_id = s.shade_id
-   AND ui.user_id = $1
+   AND ui.user_id = $1`;
+
+const SWATCH_IMAGE_JOIN = `
   LEFT JOIN LATERAL (
     SELECT ia.storage_url
     FROM swatch sw
@@ -409,17 +414,31 @@ const POLISH_FROM = `
 const POLISH_SELECT = `
   SELECT
 ${POLISH_COLUMNS}
-${POLISH_FROM}`;
+  FROM shade s${POLISH_JOINS}${SWATCH_IMAGE_JOIN}`;
 
 /**
- * List variant of POLISH_SELECT: carries the filtered total as a window column so a page
- * and its total come from one scan instead of a separate COUNT(*) query per page.
+ * One page of the polish list. The inner query filters, counts (`totalCount`, so a page and its
+ * total come from one scan) and sorts on the shade, brand and inventory columns alone; the swatch
+ * photo is looked up only for the shades of the page, not for every shade that matches.
+ * `limitSql` holds the LIMIT / OFFSET placeholders. The outer query sorts the page again: a join
+ * does not keep the order of its input.
  */
-const POLISH_LIST_SELECT = `
+function buildPolishPageSql(parts: { where: string; orderBy: string; limitSql: string; distanceSql?: string }): string {
+  const distance = parts.distanceSql ? `, ${parts.distanceSql} AS "colorDistance"` : "";
+  return `
   SELECT
 ${POLISH_COLUMNS},
-    COUNT(*) OVER()                              AS "totalCount"
-${POLISH_FROM}`;
+    page."totalCount"${parts.distanceSql ? ',\n    page."colorDistance"' : ""}
+  FROM (
+    SELECT s.shade_id, COUNT(*) OVER() AS "totalCount"${distance}
+    FROM shade s${POLISH_JOINS}
+    WHERE ${parts.where}
+    ORDER BY ${parts.orderBy}
+    ${parts.limitSql}
+  ) AS page
+  JOIN shade s ON s.shade_id = page.shade_id${POLISH_JOINS}${SWATCH_IMAGE_JOIN}
+  ORDER BY ${parts.orderBy}`;
+}
 
 /**
  * Find or create a brand + shade, returning the shade_id.
@@ -911,8 +930,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
   // Single polish by shade id
   if (id) {
     try {
-      const shadeId = parseInt(id, 10);
-      if (Number.isNaN(shadeId) || shadeId <= 0) {
+      const shadeId = parseIdText(id);
+      if (shadeId === null) {
         return { status: 400, jsonBody: { error: "Invalid polish id" } };
       }
       const detailCacheKey = buildPolishDetailCacheKey(userId, shadeId, requestOrigin);
@@ -985,7 +1004,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
   try {
     const url = new URL(request.url);
 
-    const search = url.searchParams.get("search");
+    const search = searchText(url.searchParams.get("search"));
     const brandFilter = url.searchParams.get("brand");
     const finishFilter = url.searchParams.get("finish");
     const finishesParam = url.searchParams.get("finishes");
@@ -1005,8 +1024,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const tagsParam = url.searchParams.get("tags");
     const sortBy = url.searchParams.get("sortBy")?.trim() || "createdAt";
     const sortOrder = url.searchParams.get("sortOrder")?.toUpperCase() === "ASC" ? "ASC" : "DESC";
-    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10));
-    const pageSize = Math.min(250, Math.max(1, parseInt(url.searchParams.get("pageSize") || "50", 10)));
+    const page = parsePagingNumber(url.searchParams.get("page"), 1);
+    const pageSize = parsePagingNumber(url.searchParams.get("pageSize"), 50, 250);
     const offset = (page - 1) * pageSize;
     const normalizedSearch = normalizeFilterValue(search);
     const normalizedBrandFilter = normalizeFilterValue(brandFilter);
@@ -1058,24 +1077,16 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const params: Array<number | string | string[]> = [userId];
     let paramIndex = 2;
 
-    if (normalizedSearch) {
-      conditions.push(
-        `(b.name_canonical ILIKE $${paramIndex}
-          OR s.shade_name_canonical ILIKE $${paramIndex}
-          OR s.color_name ILIKE $${paramIndex}
-          OR s.collection ILIKE $${paramIndex}
-          OR ui.notes ILIKE $${paramIndex}
-          OR EXISTS (
-            SELECT 1 FROM unnest(COALESCE(ui.tags, ARRAY[]::text[])) AS tag
-            WHERE tag ILIKE $${paramIndex}
-          ))`
-      );
-      params.push(`%${normalizedSearch}%`);
-      paramIndex++;
+    const searchFilter = buildPolishSearchSql(normalizedSearch, paramIndex);
+    if (searchFilter) {
+      conditions.push(searchFilter.sql);
+      params.push(...searchFilter.params);
+      paramIndex += searchFilter.params.length;
     }
 
     if (normalizedBrandFilter) {
-      conditions.push(`b.name_canonical = $${paramIndex}`);
+      // The filter value is lower-cased, so the stored name ("ILNP") must be too (#801).
+      conditions.push(`LOWER(TRIM(b.name_canonical)) = $${paramIndex}`);
       params.push(normalizedBrandFilter);
       paramIndex++;
     }
@@ -1149,34 +1160,32 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       paramIndex++;
     }
 
-    const sortColumn = SORT_COLUMNS[sortBy] || SORT_COLUMNS.createdAt;
+    const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
     const whereClause = conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
 
     // `nearHex` replaces sortBy/sortOrder: shades with a measured hex (vendor/detected) first,
     // then estimated name-only hexes, then shades without a usable hex (NEAR_HEX_TIER_SQL); within
     // a tier nearest display hex first (OKLAB), shade id as the stable tiebreak, distance
     // returned as colorDistance.
-    let listSelect = POLISH_LIST_SELECT;
-    let orderBy = `${sortColumn} ${sortOrder} NULLS LAST`;
+    let distanceSql: string | undefined;
+    // The id settles ties, so a row is never on two pages or on none.
+    let orderBy = `${sortColumn} ${sortOrder} NULLS LAST, s.shade_id ${sortOrder}`;
     const distanceParams: number[] = [];
     if (nearHexFilter.targets.length > 0) {
       const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
-      listSelect = `
-  SELECT
-${POLISH_COLUMNS},
-    COUNT(*) OVER()                              AS "totalCount",
-    ${distance.sql} AS "colorDistance"
-${POLISH_FROM}`;
+      distanceSql = distance.sql;
       orderBy = `${NEAR_HEX_TIER_SQL} ASC, "colorDistance" ASC NULLS LAST, s.shade_id ASC`;
       distanceParams.push(...distance.params);
       paramIndex += distance.params.length;
     }
 
     const result = await query<Polish & { totalCount: string }>(
-      `${listSelect}
-       WHERE ${whereClause}
-       ORDER BY ${orderBy}
-       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+      buildPolishPageSql({
+        where: whereClause,
+        orderBy,
+        limitSql: `LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+        distanceSql,
+      }),
       [...params, ...distanceParams, pageSize, offset]
     );
 
@@ -1251,9 +1260,11 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
   context.log("POST /api/polishes");
 
   try {
-    const body = (await request.json()) as PolishCreateRequest;
+    const rawBody = await readJsonObject(request);
+    let body: PolishCreateRequest;
     let inventoryFields: InventoryFieldsUpdate;
     try {
+      body = parsePolishBody(rawBody);
       inventoryFields = parseInventoryFields(body);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
@@ -1267,8 +1278,8 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       return { status: 400, jsonBody: { error: "Either shadeId or brand + name are required" } };
     }
 
-    const shadeIdFromBody = adoptingExistingShade ? parseInt(body.shadeId!, 10) : null;
-    if (adoptingExistingShade && (shadeIdFromBody === null || Number.isNaN(shadeIdFromBody))) {
+    const shadeIdFromBody = adoptingExistingShade ? parseIdText(body.shadeId!.trim()) : null;
+    if (adoptingExistingShade && shadeIdFromBody === null) {
       return { status: 400, jsonBody: { error: "Invalid shadeId" } };
     }
 
@@ -1421,6 +1432,9 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     if (error instanceof CaptureSessionStateError) {
       return { status: 409, jsonBody: { error: "Capture session is cancelled" } };
     }
+    if (error instanceof RequestBodyError) {
+      return { status: error.status, jsonBody: { error: error.message } };
+    }
     return internalServerError(context, error, "Failed to create polish", "polishes.create");
   }
 }
@@ -1433,15 +1447,17 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     return { status: 400, jsonBody: { error: "Polish id is required" } };
   }
 
-  const shadeId = parseInt(id, 10);
-  if (Number.isNaN(shadeId) || shadeId <= 0) {
+  const shadeId = parseIdText(id);
+  if (shadeId === null) {
     return { status: 400, jsonBody: { error: "Invalid polish id" } };
   }
 
   try {
-    const body = (await request.json()) as PolishUpdateRequest;
+    const rawBody = await readJsonObject(request);
+    let body: PolishUpdateRequest;
     let inventoryFields: InventoryFieldsUpdate;
     try {
+      body = parsePolishBody(rawBody);
       inventoryFields = parseInventoryFields(body);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
@@ -1579,6 +1595,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    if (error instanceof RequestBodyError) {
+      return { status: error.status, jsonBody: { error: error.message } };
+    }
     return internalServerError(context, error, "Failed to update polish", "polishes.update");
   }
 }
@@ -1593,8 +1612,8 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
 
   try {
 
-    const shadeId = parseInt(id, 10);
-    if (Number.isNaN(shadeId) || shadeId <= 0) {
+    const shadeId = parseIdText(id);
+    if (shadeId === null) {
       return { status: 400, jsonBody: { error: "Invalid polish id" } };
     }
 
@@ -1644,8 +1663,8 @@ async function recalcHex(request: HttpRequest, context: InvocationContext, _user
     return { status: 400, jsonBody: { error: "Polish id is required" } };
   }
 
-  const shadeId = parseInt(id, 10);
-  if (Number.isNaN(shadeId) || shadeId <= 0) {
+  const shadeId = parseIdText(id);
+  if (shadeId === null) {
     return { status: 400, jsonBody: { error: "Invalid polish id" } };
   }
 
@@ -1885,19 +1904,13 @@ async function matchImage(
 ): Promise<HttpResponseInit> {
   context.log("POST /api/polishes/match-image");
 
-  const contentLength = parseInt(request.headers.get("content-length") || "", 10);
-  if (Number.isFinite(contentLength) && contentLength > MATCH_IMAGE_MAX_BODY_BYTES) {
-    return { status: 413, jsonBody: { error: "Image too large (max 5MB)" } };
-  }
-
   let body: unknown;
   try {
-    const raw = await request.arrayBuffer();
-    if (raw.byteLength > MATCH_IMAGE_MAX_BODY_BYTES) {
+    body = JSON.parse((await readBytesCapped(request, MATCH_IMAGE_MAX_BODY_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof RequestBodyError) {
       return { status: 413, jsonBody: { error: "Image too large (max 5MB)" } };
     }
-    body = JSON.parse(new TextDecoder().decode(raw));
-  } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
 

@@ -1334,42 +1334,47 @@ async function advanceBottleFlow(
   resolution?: SessionResolution | null
 ): Promise<{ nextFrame: CaptureFrameRequestSpec | null; readSoFar: CaptureReadSummary }> {
   const resolved = resolution ?? (await resolveCaptureSession(session, userId));
-  let state = readBottleFlowState(session.metadata);
+  const surface = step.kind === "skip" ? step.surface : parseBottleSurface(step.quality?.surface);
+  const frameType = step.kind === "skip" ? BOTTLE_SURFACE_FRAME_TYPE[step.surface] : step.frameType;
+  const extracted = step.kind === "frame" && evidenceAdded(step.priorEvidence, resolved.evidence);
 
-  let surface: BottleSurface | null;
-  let frameType: CaptureFrameType;
-  let extracted = false;
-  if (step.kind === "skip") {
-    surface = step.surface;
-    frameType = BOTTLE_SURFACE_FRAME_TYPE[surface];
-    state = recordSkip(state, surface);
-  } else {
-    surface = parseBottleSurface(step.quality?.surface);
-    frameType = step.frameType;
-    extracted = evidenceAdded(step.priorEvidence, resolved.evidence);
-    const warnings = frameQualityWarningsFromQuality(step.quality);
-    // A poor photo that added nothing is retried; one that read something is not.
-    state = recordRejected(state, surface && warnings.length > 0 && !extracted ? { surface, warning: warnings[0] } : null);
-  }
+  // `session` was read before the photo was: a skip or another photo can have changed the flow
+  // since (a client that gave up on this photo and moved on), so the counters are taken from the
+  // row as it is now, under the session's lock.
+  const nextFrame = await transaction(async (client) => {
+    const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+    // Saved while this photo was being read: keep the resolver step the save wrote, ask nothing.
+    if (!locked || isTerminalCaptureStatus(locked.status)) return null;
 
-  const nextFrame = planFromResolution(state, resolved);
-  if (nextFrame) state = recordPrompt(state, nextFrame);
+    let state = readBottleFlowState(locked.metadata);
+    if (step.kind === "skip") {
+      // The same skip again (its answer was lost): the current ask, not counted as shown once more,
+      // or a few retries would use up the asks for the next side and pass it over.
+      if (state.skipped.includes(step.surface)) return readLastNextFrame(locked.metadata);
+      state = recordSkip(state, step.surface);
+    } else {
+      const warnings = frameQualityWarningsFromQuality(step.quality);
+      // A poor photo that added nothing is retried; one that read something is not.
+      state = recordRejected(state, surface && warnings.length > 0 && !extracted ? { surface, warning: warnings[0] } : null);
+    }
+    const planned = planFromResolution(state, resolved);
+    if (planned) state = recordPrompt(state, planned);
 
-  await query(
-    `UPDATE capture_session
-     SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
-         updated_at = now()
-     WHERE capture_session_id = $1
-       -- Saved while this photo was being read: keep the resolver step the save wrote.
-       AND status NOT IN ('matched', 'unmatched', 'cancelled')`,
-    [
-      session.id,
-      {
-        ...bottleFlowMetadataPatch(state, nextFrame, toRecord(session.metadata?.bottle)),
-        resolver: resolved.metadataPatch.resolver,
-      },
-    ]
-  );
+    await client.query(
+      `UPDATE capture_session
+       SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
+           updated_at = now()
+       WHERE capture_session_id = $1`,
+      [
+        locked.id,
+        {
+          ...bottleFlowMetadataPatch(state, planned, toRecord(locked.metadata?.bottle)),
+          resolver: resolved.metadataPatch.resolver,
+        },
+      ]
+    );
+    return planned;
+  });
 
   if (surface) {
     trackEvent("capture.surface_captured", {
@@ -1578,12 +1583,15 @@ async function addToInventoryFromMatch(
 
     // A user has at most one row per shade, so the caller's row for the SKU's shade is the one
     // to bump, with or without a sku_id. A row already carrying this SKU wins over a shade row.
+    // Locked, so a delete that got there first gives no row here (and an insert below) instead of
+    // an update that changes nothing.
     const existing = await client.query<{ id: number }>(
       `SELECT inventory_item_id AS id
        FROM user_inventory_item
        WHERE user_id = $1 AND (sku_id = $2 OR shade_id = $3)
        ORDER BY (sku_id = $2) DESC NULLS LAST, created_at ASC
-       LIMIT 1`,
+       LIMIT 1
+       FOR NO KEY UPDATE`,
       [userId, entityId, shadeId]
     );
 
@@ -1641,12 +1649,14 @@ async function addToInventoryFromMatch(
     throw new CaptureShadeNotFoundError();
   }
 
+  // Locked for the same reason as a SKU's row above.
   const existing = await client.query<{ id: number }>(
     `SELECT inventory_item_id AS id
      FROM user_inventory_item
      WHERE user_id = $1 AND shade_id = $2
      ORDER BY created_at ASC
-     LIMIT 1`,
+     LIMIT 1
+     FOR NO KEY UPDATE`,
     [userId, entityId]
   );
 
@@ -2152,6 +2162,10 @@ async function addCaptureFrame(
     }
 
     const result = await timer.time("save", () => transaction(async (client) => {
+      // First, as for every write to a scan; its metadata is the session's as it is now, not as it
+      // was before the photo was read.
+      const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+      if (!locked) throw new CaptureSessionNotFoundError();
       let imageId = body.imageId ?? null;
       let qualityJson = preQualityJson;
       const hasAiExtracted = Boolean(aiExtraction && Object.keys(aiExtraction.extracted).length > 0);
@@ -2192,7 +2206,7 @@ async function addCaptureFrame(
         });
       }
       const ingestMetadataPatch = buildIngestMetadataPatch(
-        session.metadata,
+        locked.metadata,
         body.frameType,
         Boolean(normalizedExtraction || hasAiExtracted),
         hasAiExtracted ? "pipeline" : normalizedExtraction ? "request_quality" : "none"
@@ -2298,6 +2312,9 @@ async function addCaptureFrame(
     }
     if (error instanceof CaptureInputError) {
       return { status: 400, jsonBody: { error: error.message } };
+    }
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
     return internalServerError(context, error, "Failed to save capture frame", "capture.frame");
   } finally {

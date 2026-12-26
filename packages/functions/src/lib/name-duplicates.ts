@@ -61,7 +61,7 @@ import {
   shadeNameWords,
 } from "swatchwatch-shared";
 import { storeSkuKeys, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
-import { mergeShadeInto, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
+import { mergeShadeInto, nailPhotosOnBoth, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 100;
@@ -534,36 +534,6 @@ async function keepSurvivorProductImage(
     [movedProductSwatchIds, targetShadeId]
   );
   return demoted.rowCount ?? 0;
-}
-
-/**
- * True when some user holds both shades and has a nail photo on each inventory row. An inventory
- * row has one photo (`inventory_nail_photo.inventory_item_id` is its primary key), so combining
- * the two rows cannot keep both: the copy stays until someone decides which photo to keep.
- *
- * The inventory rows of both shades are locked first, in the merge's own transaction: a photo
- * upload locks its row too, so none can land between this check and the merge.
- */
-async function nailPhotosOnBoth(client: QueryClient, sourceShadeId: number, targetShadeId: number): Promise<boolean> {
-  await client.query(
-    `SELECT inventory_item_id
-     FROM user_inventory_item
-     WHERE shade_id IN ($1, $2)
-     ORDER BY inventory_item_id
-     FOR UPDATE`,
-    [sourceShadeId, targetShadeId]
-  );
-  const both = await client.query(
-    `SELECT 1
-     FROM user_inventory_item s
-     JOIN user_inventory_item t ON t.user_id = s.user_id AND t.shade_id = $2
-     JOIN inventory_nail_photo sp ON sp.inventory_item_id = s.inventory_item_id
-     JOIN inventory_nail_photo tp ON tp.inventory_item_id = t.inventory_item_id
-     WHERE s.shade_id = $1
-     LIMIT 1`,
-    [sourceShadeId, targetShadeId]
-  );
-  return both.rows.length > 0;
 }
 
 export async function runNameDuplicateBatch(

@@ -1,0 +1,1 @@
+- ✅ Photo match ranks guessed colors last (#848, 2026-12-26) — `POST /api/polishes/match-image` puts a shade whose only color is the guess from its name (`name_hex`) after every measured one and never grades it above `low`, the rule color search uses (`packages/shared/src/color/estimated-hex.ts`). It used to list such guesses first as a "Close match".

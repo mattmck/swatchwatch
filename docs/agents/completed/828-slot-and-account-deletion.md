@@ -1,0 +1,1 @@
+- ✅ A photo sent while its account is being deleted cannot fail the deletion (#828, 2026-12-26) — taking a slot of the hourly photo cap locks the user before the ledger rows, the order account deletion and the account merge use, so the two cannot deadlock.

@@ -117,6 +117,7 @@ import {
   failureReason,
   frameCapMessage,
   framesReducer,
+  lateFailureMessage,
   INITIAL_SESSION_STATE,
   MATCH_REQUEST_TIMEOUT_MS,
   planLiveBarcode,
@@ -139,6 +140,7 @@ import { guideRegionForFrame } from "@/lib/guide-region";
 import { assessFrameQuality, FRAME_QUALITY_WARNING_COPY } from "@/lib/camera";
 import {
   EMPTY_SHELF,
+  manualSaveNotice,
   readShelf,
   safeShelfStorage,
   shelfActionEvent,
@@ -149,7 +151,9 @@ import {
   shelfReducer,
   shelfStartsEntry,
   shelfStorageKey,
+  takeManualSave,
   writeShelf,
+  type ShelfActed,
   type ShelfEntry,
   type ShelfQuickAction,
   type ShelfTelemetryAction,
@@ -282,6 +286,8 @@ export default function RapidAddPage() {
   /** The result of a save after which the next bottle starts by itself. */
   const advanceRef = useRef<CaptureVerdict | null>(null);
   const [notice, setNotice] = useState<SavedNotice | null>(null);
+  /** A save that failed after the user went on to the next bottle (#789). */
+  const [lateFailure, setLateFailure] = useState<string | null>(null);
   /** Bottle count a shelf action is setting, by entry: a retry sets the same one, never one more. */
   const shelfTargetRef = useRef(new Map<string, number>());
   /** The pick list the user has already answered (a candidate, or "None of these"). */
@@ -366,6 +372,12 @@ export default function RapidAddPage() {
         const user = userId === null ? null : String(userId);
         const key = shelfStorageKey(user);
         dispatchShelf({ type: "hydrated", entries: readShelf(safeShelfStorage(), key) });
+        // Back from the manual form: say what it saved, and put it on the shelf (#786).
+        const saved = takeManualSave(safeSessionStorage());
+        if (saved) {
+          dispatchShelf({ type: "manual_saved", save: saved });
+          setNotice(manualSaveNotice(saved));
+        }
         setShelfKey(key);
         stickyUserRef.current = user;
         setStickyHints(readStickyHints(safeLocalStorage(), user), false);
@@ -552,11 +564,15 @@ export default function RapidAddPage() {
   );
 
   const uploadFrame = useCallback(
-    async (frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">, barcode: ScannedBarcode | null) => {
+    async (
+      frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">,
+      barcode: ScannedBarcode | null,
+      ahead = false,
+    ) => {
       const scan = scanRef.current;
       // Taken ahead of the server's answer, and that answer asked for nothing more (a barcode
       // matched, say): the photo is not needed, so it is dropped instead of read.
-      if (bottleSequenceRef.current && serverWantsNoMoreFrames(bottleRef.current)) {
+      if (ahead && serverWantsNoMoreFrames(bottleRef.current)) {
         framesRef.current = framesRef.current.filter((f) => f.localId !== frame.localId);
         dispatchFrames({ type: "dropped", localId: frame.localId });
         return;
@@ -621,9 +637,11 @@ export default function RapidAddPage() {
         return;
       }
       const scan = scanRef.current;
+      // A photo of a side picked by hand once the server wants nothing more is always sent (#787).
+      const ahead = !serverWantsNoMoreFrames(bottleRef.current);
       uploadChainRef.current = uploadChainRef.current.then(() =>
         // A photo of a scan that was abandoned meanwhile is never sent.
-        scanRef.current === scan ? uploadFrame(frame, barcode) : undefined,
+        scanRef.current === scan ? uploadFrame(frame, barcode, ahead) : undefined,
       );
     },
     [uploadFrame],
@@ -679,7 +697,8 @@ export default function RapidAddPage() {
           case "finish_first":
             setCameraFlash({
               tone: "warning",
-              text: `Different barcode (${gtin})`,
+              // With no barcode read for this bottle yet, the one in view can be its own.
+              text: sessionRef.current.barcode ? `Different barcode (${gtin})` : `Barcode in view (${gtin})`,
               action: {
                 label: "Scan it instead",
                 onClick: () => {
@@ -917,6 +936,7 @@ export default function RapidAddPage() {
 
   async function handleFinalize() {
     const scan = scanRef.current;
+    const shelfEntry = shelfRef.current.currentKey;
     // "Scan next" while this is on its way: the add is still saved and reported, but its result
     // (or its error) belongs to a bottle the user left and must not land on the next one.
     const apply = scanDispatch(scan);
@@ -929,7 +949,10 @@ export default function RapidAddPage() {
       const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
       answered = true;
       // A match is saved by finalize itself: the card's add counts even if loading its result fails.
-      if (res.status === "matched") verdictFunnel.outcome(verdict, "added");
+      if (res.status === "matched") {
+        verdictFunnel.outcome(verdict, "added");
+        if (verdict && scanRef.current !== scan) markLateSave(shelfEntry, "added");
+      }
       apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
         await resolveVerdict(captureId, scan, undefined, verdict);
@@ -938,6 +961,9 @@ export default function RapidAddPage() {
       // Add on a card, the user moved on or left by a link meanwhile, and it failed before
       // anything was saved (a verdict already counted as added keeps that outcome).
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
+      if (scanRef.current !== scan && verdict?.display && !answered) {
+        setLateFailure(lateFailureMessage("add", verdict.display, error));
+      }
       if (error instanceof RequestTimeoutError && verdict && !answered) {
         // Add on a verdict card: say so under the card, with its own Try again.
         if (scanRef.current === scan) failAction("add", error, () => void handleFinalize());
@@ -1015,23 +1041,33 @@ export default function RapidAddPage() {
     }
   }
 
+  /** The save of a bottle the user has left landed: its shelf entry shows it, its card is gone. */
+  function markLateSave(key: string | null, acted: ShelfActed | undefined, quantity?: number) {
+    if (key) dispatchShelf({ type: "acted", key, acted, quantity });
+  }
+
   async function handleBottleAdd(verdict: CheckedVerdict | NearDupeVerdict) {
     if (!verdict.shadeId) return;
     const scan = scanRef.current;
+    const shelfEntry = shelfRef.current.currentKey;
+    const quantity = bottleAddQuantity(verdict);
     dispatch({ type: "busy", busy: "finalizing" });
     try {
       // Safe to send again after a timeout: it sets the quantity, it does not count up.
       const updated = await withTimeout(
         updatePolish(verdict.shadeId, {
           status: "owned",
-          quantity: bottleAddQuantity(verdict),
+          quantity,
           captureId: session.captureId ?? undefined,
         }),
         QUICK_REQUEST_TIMEOUT_MS,
       );
       void loadSnapshot();
       verdictFunnel.outcome(verdict, "added");
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        markLateSave(shelfEntry, quantity > 1 ? "bought_another" : "added", updated.quantity ?? quantity);
+        return;
+      }
       const result = verdictAfterBottleAdd(verdict, updated.inventoryItemId);
       // "I didn't buy another" on the result card takes back this verdict's add.
       verdictFunnel.follows(result, verdict);
@@ -1040,7 +1076,10 @@ export default function RapidAddPage() {
       // The user had moved on, or left by a link, while the add was on its way, and it failed:
       // nothing was saved.
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        setLateFailure(lateFailureMessage("add", verdict.display, error));
+        return;
+      }
       failAction("add", error, () => void handleBottleAdd(verdict));
     }
   }
@@ -1206,6 +1245,7 @@ export default function RapidAddPage() {
     if (verdict.kind === "near_dupe") reportNearDupeOutcome(verdict, "wishlist", "button");
     const checked: CheckedVerdict = verdict.kind === "near_dupe" ? checkedFromNearDupe(verdict) : verdict;
     const scan = scanRef.current;
+    const shelfEntry = shelfRef.current.currentKey;
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
       await withTimeout(
@@ -1213,12 +1253,18 @@ export default function RapidAddPage() {
         QUICK_REQUEST_TIMEOUT_MS,
       );
       verdictFunnel.outcome(verdict, "wishlisted");
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        markLateSave(shelfEntry, "wishlisted");
+        return;
+      }
       const result: CheckedVerdict = { ...checked, relationship: "wishlisted", wishlistedNow: true };
       showSaved(result);
     } catch (error) {
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        setLateFailure(lateFailureMessage("wishlist", verdict.display, error));
+        return;
+      }
       failAction("wishlist", error, () => void handleAddToWishlist(verdict));
     }
   }
@@ -1232,6 +1278,7 @@ export default function RapidAddPage() {
     const verdict = session.verdict;
     if (verdict?.kind !== "owned" || !verdict.shadeId) return;
     const scan = scanRef.current;
+    const shelfEntry = shelfRef.current.currentKey;
     dispatch({ type: "busy", busy: "undoing" });
     try {
       await withTimeout(
@@ -1239,7 +1286,10 @@ export default function RapidAddPage() {
         QUICK_REQUEST_TIMEOUT_MS,
       );
       verdictFunnel.undone(verdict);
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        markLateSave(shelfEntry, undefined, verdict.previousQuantity);
+        return;
+      }
       dispatch({ type: "quantity_restored" });
       const snapshot = await snapshotRef.current;
       if (snapshot) {
@@ -1255,7 +1305,10 @@ export default function RapidAddPage() {
         );
       }
     } catch (error) {
-      if (scanRef.current !== scan) return;
+      if (scanRef.current !== scan) {
+        setLateFailure(lateFailureMessage("undo", verdict.display, error));
+        return;
+      }
       failAction("undo", error, () => void handleUndoQuantity());
     }
   }
@@ -1263,6 +1316,7 @@ export default function RapidAddPage() {
   async function handleShelfAction(entry: ShelfEntry, action: Exclude<ShelfQuickAction, "manual">) {
     setShelfPendingKey(entry.key);
     setShelfError(null);
+    setLateFailure(null);
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
     try {
@@ -1356,6 +1410,7 @@ export default function RapidAddPage() {
     if (!isSavingVerdict(sessionRef.current.busy)) verdictFunnel.outcome(verdict, "skipped");
     dismissSession();
     setNotice(null);
+    setLateFailure(null);
     leaveBottle(sessionRef.current.barcode);
   }
   useEffect(() => {
@@ -1583,6 +1638,13 @@ export default function RapidAddPage() {
               </p>
             )}
           </div>
+
+          {lateFailure && (
+            <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">{lateFailure}</span>
+            </p>
+          )}
 
           {bottleSequence && phase === "collecting" && (
             // Sideways the picture and the shutter come first; the hint on the picture says what to show.
