@@ -346,14 +346,14 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `SOURCE_PERMISSION_CHANNELS` / `SourcePermissionChannel` | How the OK was given: `email \| dm \| form \| phone \| other` |
 | `SourcePermission` | Stored `data_source.metadata.permission`: status, `askedAt`, `decidedAt`, `grantedBy`, `channel`, `summary`, `imagesGranted`, `recordedByUserId`, `recordedAt` |
 | `AdminSourceKind` | `brand \| retailer \| feed` (`sourceKindFromMetadata`) |
-| `AdminSourceLastJob` / `AdminSourceListItem` | One `data_source` row for `GET /api/sources-admin`: kind, connector, `needsStoreOk` (false for open-data sources), on/off, permission, verification summary, last job (with its pipeline `stage`), listing and shade counts |
+| `AdminSourceLastJob` / `AdminSourceListItem` | One `data_source` row for `GET /api/sources-admin`: `brandName` (the brand whose own store it is, else null), kind, connector, `needsStoreOk` (false for open-data sources), on/off, permission, verification summary, last job (with its pipeline `stage`), listing and shade counts |
 | `AdminSourceListResponse` / `AdminSourceDetailResponse` | List payload; one source with notes and its audit history (`GET /api/sources-admin/{id}`) |
 | `AdminSourcePermissionRequest` | `PUT /api/sources-admin/{id}/permission` body, discriminated by `action`: `asked`, `granted`, `declined` or `images` (toggle `imagesGranted` on a grant) |
 | `AdminSourceEnabledRequest` | `PUT /api/sources-admin/{id}/enabled` body: `enabled`, `override?` |
 | `BRAND_PLATFORMS` / `BrandPlatform` | `shopify \| woocommerce \| bigcartel \| custom \| feed \| none \| unknown` |
 | `BRAND_BLOCKER_PRESETS` | The three quick-pick blockers in the brand panel (custom site, Cloudflare, no official store) |
 | `BrandIngestProfile` | `brand_ingest_profile` row as the API returns it: `websiteUrl`, `platform`, `blocker`, `notes`, `ownDataSourceId`, `updatedAt` |
-| `AdminBrandSourceRef` | A store or retailer linked to a brand: `dataSourceId`, `displayName`, `kind`, `enabled`, `permissionStatus`, and `link` (how it was matched: own stores `explicit` (profile link), `metadata` (`metadata.brand`) or `name` (display name equals the brand or an alias, letters and digits only); retailers `listings`) |
+| `AdminBrandSourceRef` | A store or retailer linked to a brand: `dataSourceId`, `displayName`, `connector`, `kind`, `enabled`, `permissionStatus`, and `link` (how it was matched: own stores `explicit` (profile link), `metadata` (`metadata.brand`) or `name` (display name equals the brand or an alias, letters and digits only); retailers `listings`) |
 | `BrandSupply` | `own \| retailer \| both \| none` (the Supplied by filter) |
 | `AdminBrandListItem` / `AdminBrandListResponse` | Brand row for `GET /api/brands-admin`: color and other shade counts, own store, retailers, profile, latest ingest |
 | `AdminBrandProfileRequest` | `PUT /api/brands-admin/{id}/profile` body: `websiteUrl`, `platform`, `blocker`, `notes`, `ownDataSourceId`; a value sets it, `null` clears it, a missing key keeps it |

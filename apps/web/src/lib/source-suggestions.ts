@@ -1,7 +1,13 @@
 import type { AdminSourceListItem } from "swatchwatch-shared";
+import { pickableSources, splitSources, type PickableSource } from "./source-groups";
 
 /** Pure helpers of the comma-separated data source field (`SourceNamesInput`). */
-export type SourceOption = Pick<AdminSourceListItem, "name" | "displayName" | "kind" | "enabled">;
+export type SourceOption = PickableSource;
+
+/** Every source of the admin list as a suggestion. */
+export function sourceOptions(sources: readonly AdminSourceListItem[]): SourceOption[] {
+  return pickableSources(sources, sources);
+}
 
 /** The finished names before the last comma, and the one being typed. */
 function splitNames(text: string): { done: string[]; typing: string } {
@@ -10,18 +16,23 @@ function splitNames(text: string): { done: string[]; typing: string } {
   return { done: parts.filter(Boolean), typing };
 }
 
-/** Sources matching the name being typed: those that start with it first, already picked ones left out. */
+/**
+ * Sources matching the name being typed, brand stores first: in each group those that start with it
+ * lead, and already picked ones are left out.
+ */
 export function suggestSources(sources: readonly SourceOption[], text: string): SourceOption[] {
   const { done, typing } = splitNames(text);
   const needle = typing.toLowerCase();
   const rank = (source: SourceOption) => {
-    const names = [source.displayName.toLowerCase(), source.name.toLowerCase()];
+    const names = [source.label, source.name, source.details?.displayName ?? ""].map((name) => name.toLowerCase());
     if (names.some((name) => name.startsWith(needle))) return 0;
     return names.some((name) => name.includes(needle)) ? 1 : 2;
   };
-  return sources
-    .filter((source) => !done.includes(source.name) && rank(source) < 2)
-    .sort((a, b) => rank(a) - rank(b) || a.displayName.localeCompare(b.displayName));
+  const { brandStores, others } = splitSources(
+    sources.filter((source) => !done.includes(source.name) && rank(source) < 2)
+  );
+  const byRank = (group: SourceOption[]) => group.sort((a, b) => rank(a) - rank(b));
+  return [...byRank(brandStores), ...byRank(others)];
 }
 
 /** The field's text after picking `name`: it replaces the name being typed (`single`: the whole field). */

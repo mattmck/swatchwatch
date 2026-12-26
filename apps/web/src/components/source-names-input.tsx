@@ -1,11 +1,10 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { BRAND_STORES_TITLE, OTHER_SOURCES_TITLE } from "@/lib/source-groups";
 import { pickSourceName, suggestSources, unknownSourceNames, type SourceOption } from "@/lib/source-suggestions";
 import { cn } from "@/lib/utils";
-
-const KIND_LABELS: Record<SourceOption["kind"], string> = { brand: "Brand store", retailer: "Retailer", feed: "Feed" };
 
 /**
  * Comma-separated data source names with suggestions: type part of a store's name, then click it or
@@ -112,19 +111,29 @@ export function SourceNamesInput({
           onMouseDown={(event) => event.preventDefault()}
         >
           {options.map((source, index) => (
-            <li
-              key={source.name}
-              id={`${id}-${index}`}
-              role="option"
-              aria-selected={index === active}
-              className={cn("cursor-pointer rounded-sm px-2 py-1.5 hover:bg-accent", index === active && "bg-accent")}
-              onClick={() => pick(source.name)}
-            >
-              <span className="block text-sm">{source.displayName}</span>
-              <span className="block break-all text-muted-foreground">
-                {source.name} · {KIND_LABELS[source.kind]} · {source.enabled ? "on" : "off"}
-              </span>
-            </li>
+            <Fragment key={source.name}>
+              {index === 0 || (source.group === "brand") !== (options[index - 1].group === "brand") ? (
+                <li role="presentation" className="px-2 pb-1 pt-2 font-semibold text-muted-foreground">
+                  {source.group === "brand" ? BRAND_STORES_TITLE : OTHER_SOURCES_TITLE}
+                </li>
+              ) : null}
+              <li
+                id={`${id}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                className={cn("cursor-pointer rounded-sm px-2 py-1.5 hover:bg-accent", index === active && "bg-accent")}
+                onClick={() => pick(source.name)}
+              >
+                <span className="block text-sm">
+                  {source.label}
+                  <span className="text-xs text-muted-foreground"> · {source.type}</span>
+                </span>
+                <span className="block break-all text-muted-foreground">
+                  {source.name}
+                  {source.details && !source.details.enabled ? " · off" : ""}
+                </span>
+              </li>
+            </Fragment>
           ))}
         </ul>
       ) : null}

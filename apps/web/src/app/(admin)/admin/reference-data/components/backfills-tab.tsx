@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-admin-backfills";
 import { MAX_BACKFILL_LIST_ITEMS, parseShadePairs, parseSourceNames } from "@/lib/admin-backfills";
 import { listAdminSources } from "@/lib/api";
-import type { SourceOption } from "@/lib/source-suggestions";
+import { sourceOptions, type SourceOption } from "@/lib/source-suggestions";
 import { SourceNamesInput } from "@/components/source-names-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -997,7 +997,7 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
             label={definition.sourcesHint ?? "Data sources (comma-separated, empty = all)"}
             value={sourcesText}
             onChange={setSourcesText}
-            sources={definition.sourcesPick === "brand" ? (sources?.filter((s) => s.kind === "brand") ?? null) : sources}
+            sources={definition.sourcesPick === "brand" ? (sources?.filter((s) => s.group === "brand") ?? null) : sources}
             single={definition.sourcesPick === "one"}
             disabled={running}
           />
@@ -1153,7 +1153,7 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
     let cancelled = false;
     listAdminSources()
       .then((response) => {
-        if (!cancelled) setSources(response.sources);
+        if (!cancelled) setSources(sourceOptions(response.sources));
       })
       .catch(() => {});
     return () => {

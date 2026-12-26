@@ -2,11 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { pickSourceName, suggestSources, unknownSourceNames, type SourceOption } from "./source-suggestions";
 
-const option = (name: string, displayName: string, kind: SourceOption["kind"] = "brand"): SourceOption => ({
+const option = (name: string, label: string, group: SourceOption["group"] = "brand"): SourceOption => ({
   name,
-  displayName,
-  kind,
-  enabled: true,
+  label,
+  type: "Shopify",
+  group,
+  details: null,
 });
 const SOURCES = [
   option("BeyondPolishShopify", "Beyond Polish", "retailer"),
@@ -18,13 +19,18 @@ const names = (options: SourceOption[]) => options.map((source) => source.name);
 
 describe("suggestSources", () => {
   it("offers every source for an empty field", () => {
-    assert.deepEqual(names(suggestSources(SOURCES, "")), names(SOURCES));
+    assert.equal(suggestSources(SOURCES, "").length, SOURCES.length);
   });
 
   it("matches the store's name or its source name, names that start with the text first", () => {
     assert.deepEqual(names(suggestSources(SOURCES, "orly")), ["OrlyShopify"]);
     assert.deepEqual(names(suggestSources(SOURCES, "mini mac")), ["LeMiniMacaronShopify"]);
     assert.deepEqual(names(suggestSources(SOURCES, "polish")), ["PolishedForDaysShopify", "BeyondPolishShopify"]);
+  });
+
+  it("lists every brand store before the other sources", () => {
+    const sources = [option("BeyondPolishShopify", "Beyond Polish", "retailer"), option("ZoyaShopify", "Zoya")];
+    assert.deepEqual(names(suggestSources(sources, "")), ["ZoyaShopify", "BeyondPolishShopify"]);
   });
 
   it("completes only the name being typed and leaves out names already picked", () => {

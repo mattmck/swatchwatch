@@ -1,9 +1,9 @@
 import {
   SOURCE_PERMISSION_STATUSES,
-  type AdminSourceKind,
   type BrandSupply,
   type SourcePermissionStatus,
 } from "swatchwatch-shared";
+import { SOURCE_GROUPS, type SourceGroup } from "./source-groups";
 
 /** URL state for the admin Sources tab (`/admin?tab=sources`). Unknown values fall back to defaults. */
 
@@ -14,13 +14,12 @@ export type BrandSortKey = "brand" | "shades" | "ownStore" | "retailers" | "bloc
 export const SITE_SORT_KEYS: readonly SiteSortKey[] = ["site", "kind", "connector", "enabled", "permission", "lastJob", "listings", "shades"];
 export const BRAND_SORT_KEYS: readonly BrandSortKey[] = ["brand", "shades", "ownStore", "retailers", "blocker", "latestIngest"];
 
-const KINDS: readonly AdminSourceKind[] = ["brand", "retailer", "feed"];
 const SUPPLIES: readonly BrandSupply[] = ["own", "retailer", "both", "none"];
 
 export interface SourcesAdminState {
   view: SourcesAdminView;
   q: string;
-  kind: AdminSourceKind | null;
+  kind: SourceGroup | null;
   enabled: "on" | "off" | null;
   permission: SourcePermissionStatus[];
   supply: BrandSupply | null;
@@ -48,7 +47,7 @@ export const DEFAULT_SOURCES_ADMIN_STATE: SourcesAdminState = {
 export function parseSourcesAdminState(params: Pick<URLSearchParams, "get">): SourcesAdminState {
   const view: SourcesAdminView = params.get("view") === "brands" ? "brands" : "sites";
   const kindRaw = params.get("kind");
-  const kind = KINDS.find((k) => k === kindRaw) ?? null;
+  const kind = SOURCE_GROUPS.find((k) => k === kindRaw) ?? null;
   const enabledRaw = params.get("enabled");
   const enabled = enabledRaw === "on" || enabledRaw === "off" ? enabledRaw : null;
   const wanted = new Set((params.get("permission") ?? "").split(",").map((s) => s.trim()));

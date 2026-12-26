@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { sourceTypeLabel } from "@/lib/source-groups";
 import type { BrandSortKey } from "@/lib/sources-admin-url";
 import { Chip, SortableHead, relativeTime } from "./sites-table";
 
@@ -34,7 +35,7 @@ export function StoreChip({ store }: { store: AdminBrandSourceRef }) {
     : store.permissionStatus === "not_asked" ? "off, not asked" : `off, ${store.permissionStatus.replace("_", " ")}`;
   return (
     <span className="inline-flex items-center gap-1">
-      {store.displayName} <Chip tone={tone}>{label}</Chip>
+      <span title={store.displayName}>{sourceTypeLabel({ connector: store.connector, fetchable: true })}</span> <Chip tone={tone}>{label}</Chip>
     </span>
   );
 }

@@ -423,7 +423,7 @@ export function sourcesAdminSql(byId: boolean): string {
 
 export const SOURCES_ADMIN_LIST_SQL = sourcesAdminSql(false);
 
-export function toAdminSourceListItem(row: SourceAdminRow): AdminSourceListItem {
+export function toAdminSourceListItem(row: SourceAdminRow, brandName: string | null = null): AdminSourceListItem {
   const metadata = row.metadata ?? {};
   const kind = sourceKindFromMetadata(metadata);
   const fetchable = isFetchableSource(row.name);
@@ -439,6 +439,7 @@ export function toAdminSourceListItem(row: SourceAdminRow): AdminSourceListItem 
     dataSourceId: Number(row.dataSourceId),
     name: row.name,
     displayName: sourceListName(row.name, metadata),
+    brandName,
     baseUrl: row.baseUrl,
     kind,
     connector: protocolOfName(row.name),
