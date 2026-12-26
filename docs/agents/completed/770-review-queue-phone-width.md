@@ -1,0 +1,1 @@
+- ✅ The admin review queue fits a phone screen (#770, 2026-12-26) — the list and the details shrink to the screen and the candidate search wraps, so Next, Search and Reject are no longer cut off at 375 px. `apps/web/src/app/(admin)/admin/reference-data/components/review-queue-tab.tsx`.
