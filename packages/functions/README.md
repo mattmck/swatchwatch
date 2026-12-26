@@ -1645,6 +1645,8 @@ Set locally in `local.settings.json` (git-ignored; copy `local.settings.json.exa
 | `PG_QUERY_RETRY_BASE_MS` | `250` | Linear backoff base delay for those retries. |
 | `DATABASE_URL` | — | Migrations only (`migrate` and `migrate:down`). `npm run migrate` / `migrate:down` first copy every `local.settings.json` value into the environment, overriding exported or inline variables of the same name (`PG*` included); node-pg-migrate then prefers `DATABASE_URL` over `PG*`. An exported `DATABASE_URL` therefore works only while `local.settings.json` does not define one (the example does not; root `.env.example` has the local URL). The DB scripts (`eval:hex:populate`, `backfill:product-text`) read the `PG*` variables. |
 
+A single statement on this pool is cancelled after 4 minutes (`STATEMENT_TIMEOUT_MS`, SQLSTATE `57014`, not retried; #726). It is not a setting. One statement that needs longer sets `SET LOCAL statement_timeout` in its own transaction. Migrations use their own connection and are not limited.
+
 ### Auth (`src/lib/auth.ts`, `src/lib/runtime-env.ts`)
 
 | Variable | Default | Purpose |

@@ -4,6 +4,16 @@ let pool: Pool | null = null;
 const DEFAULT_POOL_MAX = 10;
 const DEFAULT_IDLE_TIMEOUT_MS = 30000;
 const DEFAULT_CONNECTION_TIMEOUT_MS = 15000;
+/**
+ * Postgres cancels a statement that runs longer than this (SQLSTATE 57014, not retried), so a stuck
+ * one cannot hold a pool connection for good (#726). Routes, timers, the ingestion worker and the
+ * backfill scripts all share this pool; migrations do not. Four minutes is just past the 230 s at
+ * which Azure gives up on an HTTP request, within the worker's 10-minute limit, and about seven
+ * times the longest statement measured on dev (33 s; the orphan-media scan takes about 25 s a
+ * night). It applies per statement, waiting for a lock included, never to a whole job or
+ * transaction. A statement that really needs longer: `SET LOCAL statement_timeout` in a transaction.
+ */
+const STATEMENT_TIMEOUT_MS = 240_000;
 const DEFAULT_QUERY_MAX_RETRIES = 2;
 const DEFAULT_QUERY_RETRY_BASE_MS = 250;
 
@@ -90,6 +100,7 @@ export function getPool(): Pool {
         1000,
         120000
       ),
+      statement_timeout: STATEMENT_TIMEOUT_MS,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10000,
     });
