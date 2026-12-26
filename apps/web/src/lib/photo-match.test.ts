@@ -189,3 +189,18 @@ describe("photo-match: response updates", () => {
     assert.equal(findPolishInResponse(next, "zzz"), null);
   });
 });
+
+describe("photo-match: colors guessed from a name", () => {
+  it("rank after every measured color, however close they look", () => {
+    const guessed = match("guess", RED, 0, "low");
+    guessed.polish.nameHex = RED;
+    const measured = match("measured", BLUE, 0.4, "low");
+    measured.polish.vendorHex = "#808080";
+    const groups: ColorMatchGroup[] = [
+      { hex: RED, matches: [guessed] },
+      { hex: BLUE, matches: [measured] },
+    ] as ColorMatchGroup[];
+    const flat = rankFlatMatches(groups, activePaletteColors(palette, DEFAULT_PALETTE_SELECTION), 10);
+    assert.deepEqual(flat.map((row) => row.polish.id), ["measured", "guess"]);
+  });
+});
