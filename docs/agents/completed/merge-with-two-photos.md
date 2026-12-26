@@ -1,0 +1,1 @@
+- ✅ Merging two shades never loses a nail photo or stops a run (2026-12-25) — while one user has a photo on both shades, a merge is refused before anything changes: the review queue says why, and the MakeupAPI dedupe and ingestion skip the pair (`NailPhotosOnBothError`, `lib/shade-review.ts`).
