@@ -402,6 +402,8 @@ async function serveImage(
       const headers = new Headers({
         "Content-Type": image.contentType,
         "Cache-Control": cacheControl,
+        // The browser must take the stored type as it is, never guess another from the bytes.
+        "X-Content-Type-Options": "nosniff",
       });
       // The response depends on the caller's token; no cache may reuse it across Authorization values.
       if (scope === "private") headers.set("Vary", "Authorization");
@@ -434,14 +436,17 @@ async function serveImage(
     });
 
     if (variantSize !== null && isTransformableContentType(blob.contentType)) {
-      const bytes = await renderImageVariant(blob.bytes, variantSize);
-      return respond({
-        bytes,
-        contentType: "image/webp",
-        transformed: true,
-        etag: `"${createHash("sha1").update(bytes).digest("hex")}"`,
-        blob,
-      });
+      // Null for a stored image over the source pixel limit: the plain resize below serves it.
+      const bytes = await renderImageVariant(blob.bytes, variantSize).catch(() => null);
+      if (bytes) {
+        return respond({
+          bytes,
+          contentType: "image/webp",
+          transformed: true,
+          etag: `"${createHash("sha1").update(bytes).digest("hex")}"`,
+          blob,
+        });
+      }
     }
 
     if (hasTransformRequest(transform) && isTransformableContentType(blob.contentType)) {

@@ -20,6 +20,7 @@ import { normalizeGtin } from "../barcodes.js";
 import { classifyIngestedProduct } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount, type ProductPrice } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
 import { resolveConnectorBrand } from "./shopify-generic.js";
@@ -642,7 +643,7 @@ export class ProductFeedConnector implements ProductConnector {
           }
           throw Object.assign(error, { noRetry: true });
         }
-        const body = await response.text();
+        const body = await readTextCapped(response, SOURCE_FEED_MAX_BYTES);
         const parsed = parseProductFeed(body, response.headers?.get("content-type"), this.feedUrl);
         if (parsed.items.length === 0) {
           throw Object.assign(new Error(`${this.source} feed has no items (${parsed.format})`), { noRetry: true });

@@ -13,6 +13,7 @@ import { createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish 
 import {
   dupesForNewShade,
   newShadeGuardKey,
+  safeSessionStorage,
   shadeGuardKey,
   type AddGuardIntent,
 } from "@/lib/add-guard";
@@ -43,7 +44,9 @@ import {
 } from "@/components/ui/card";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
+import { RAPID_ADD_HREF } from "@/lib/app-nav";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
+import { leaveManualSave } from "@/lib/rapid-add-shelf";
 
 const PRESET_SWATCHES = [
   "#F8D3E2",
@@ -269,7 +272,19 @@ export default function PolishForm() {
         );
       } else {
         const created = await createPolish(payload);
-        if (created?.id) {
+        if (created?.id && listHref === RAPID_ADD_HREF) {
+          // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
+          leaveManualSave(safeSessionStorage(), {
+            captureId: scanPrefill.captureId,
+            gtin: scanPrefill.barcode,
+            shadeId: String(created.id),
+            display: `${created.brand} — ${created.name}`,
+            hex: resolveDisplayHex(created),
+            status: created.status ?? undefined,
+            quantity: created.quantity,
+          });
+          router.replace(listHref);
+        } else if (created?.id) {
           router.push(
             detailHref(created.id, listHref)
           );

@@ -23,5 +23,10 @@
       "/*.webp",
       "/*.txt"
     ]
+  },
+  "globalHeaders": {
+    "content-security-policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+    "x-frame-options": "SAMEORIGIN",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
   }
 }

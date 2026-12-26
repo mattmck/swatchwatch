@@ -37,6 +37,8 @@ blobStorageRetry.baseDelayMs = 0;
 const defaultTransportFetch = blobStorageTransport.fetch;
 // Storage requests go to the stubbed global.fetch below (lib/storage-http's test seam).
 blobStorageTransport.fetch = (url, init) => global.fetch(url, init);
+// Store image downloads use lib/source-fetch's transport.
+require("../dist/lib/source-fetch").sourceFetchTransport.fetch = (url, init) => global.fetch(url, init);
 
 const CONNECTION = `DefaultEndpointsProtocol=https;AccountName=testacct;AccountKey=${Buffer.from(
   "test-key"
@@ -333,13 +335,12 @@ describe("lib/blob-storage — uploadSourceImageToBlob failure steps", () => {
   });
 
   it("names image processing when the downloaded image cannot be stored", async () => {
-    // Undecodable, so it cannot be downscaled, and over the 5 MB stored-size limit.
-    const oversize = Buffer.alloc(6 * 1024 * 1024, 1);
-    global.fetch = async () => new Response(oversize, { status: 200, headers: { "content-type": "image/png" } });
+    const undecodable = Buffer.alloc(1024, 1);
+    global.fetch = async () => new Response(undecodable, { status: 200, headers: { "content-type": "image/png" } });
     await assert.rejects(upload(), (error) => {
       assert.equal(error.step, "image_processing");
       assert.equal(error.host, null);
-      assert.match(error.message, /too large/i);
+      assert.match(error.message, /unsupported image format/i);
       return true;
     });
   });
