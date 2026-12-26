@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_BACKFILL_LIST_ITEMS, mergeBackfillTotals, parseSourceNames, readBackfillCursor } from "./admin-backfills";
+import { backfillLeftMessage, MAX_BACKFILL_LIST_ITEMS, mergeBackfillTotals, parseSourceNames, readBackfillCursor } from "./admin-backfills";
 
 describe("mergeBackfillTotals", () => {
   it("sums counters and count maps, skipping the cursor and flags", () => {
@@ -57,5 +57,14 @@ describe("parseSourceNames", () => {
   it("splits, trims and dedupes; empty means every source", () => {
     assert.deepEqual(parseSourceNames(" MakeupAPI, HoloTacoShopify ,MakeupAPI"), ["MakeupAPI", "HoloTacoShopify"]);
     assert.equal(parseSourceNames(" , "), null);
+  });
+});
+
+describe("backfillLeftMessage", () => {
+  it("says why the run stopped and the id to resume from", () => {
+    const left = backfillLeftMessage("Apply", 412);
+    assert.match(left, /you left the admin console/);
+    assert.match(left, /“Start after id” to 412 and choose Apply/);
+    assert.match(backfillLeftMessage("Dry run", 0, "timed out"), /^A batch failed \(timed out\)\. .* to 0 and choose Dry run/);
   });
 });

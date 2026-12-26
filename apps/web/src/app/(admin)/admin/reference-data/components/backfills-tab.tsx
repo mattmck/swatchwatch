@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { ApiError, runAdminBackfillBatch } from "@/lib/api";
 import {
+  backfillLeftMessage,
   type BackfillReport,
   MAX_BACKFILL_LIST_ITEMS,
   mergeBackfillTotals,
@@ -553,10 +555,13 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
     Object.fromEntries((definition.options ?? []).map((option) => [option.key, option.defaultValue]))
   );
   const stopRequested = useRef(false);
+  // The admin console was left (a link to another page): nothing here can be seen any more.
+  const left = useRef(false);
 
   const running = status === "running";
 
-  // Leaving the page drops the loop between batches; warn first.
+  // Closing or reloading the browser tab drops the loop; warn first. Following a link inside the
+  // app cannot be asked about: the run ends after its batch and `reportIfLeft` says where.
   useEffect(() => {
     if (!running) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -564,12 +569,21 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [running]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
       stopRequested.current = true;
-    },
-    []
-  );
+    };
+  }, []);
+
+  const reportIfLeft = (mode: string, resumeAfter: number, failure?: string) => {
+    if (!left.current) return;
+    toast.warning(`${definition.title} backfill stopped`, {
+      description: backfillLeftMessage(mode, resumeAfter, failure),
+      duration: Infinity,
+    });
+  };
 
   const limit = parseNonNegativeInt(limitText);
   const limitValid = limit !== null && limit >= 1 && limit <= definition.maxLimit;
@@ -581,6 +595,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
     const from = resume ? cursor : startAfter;
     if (from === null) return;
     const applying = !definition.dryRun || !runDryRun;
+    const mode = !definition.dryRun ? "Run" : runDryRun ? "Dry run" : "Apply";
     if (applying && !resume && !window.confirm(definition.applyConfirm)) return;
 
     stopRequested.current = false;
@@ -621,6 +636,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
         after = next;
         if (stopRequested.current) {
           setStatus("stopped");
+          reportIfLeft(mode, next);
           return;
         }
       }
@@ -628,19 +644,20 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       // A batch that stopped part-way (the removal job's source re-enabled mid-batch answers 409
       // with `result`) still did work: fold it in and resume from its cursor, not the batch start.
       const partial = partialBatchResult(err);
+      const message = err instanceof Error ? err.message : "Batch failed";
+      let resumeAfter = after;
       if (partial) {
         runTotals = mergeBackfillTotals(runTotals, partial, [definition.nextKey, "dryRun"], {
           uncapped: definition.uncappedLists,
         });
         setTotals(runTotals);
         setBatches(runBatches + 1);
-        const resumeAt = readBackfillCursor(partial, definition.nextKey);
-        setCursor(resumeAt ?? after);
-      } else {
-        setCursor(after);
+        resumeAfter = readBackfillCursor(partial, definition.nextKey) ?? after;
       }
-      setError(err instanceof Error ? err.message : "Batch failed");
+      setCursor(resumeAfter);
+      setError(message);
       setStatus("failed");
+      reportIfLeft(mode, resumeAfter, message);
     }
   };
 
@@ -846,8 +863,8 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Each backfill runs in batches from this browser tab and is safe to repeat. Keep the page open while one runs
-        (switching admin tabs is fine). Dry run reports what would change without writing anything.
+        Each backfill runs in batches from this browser tab and is safe to repeat. Keep the admin console open while
+        one runs (switching admin tabs is fine); leaving it stops the run after its current batch. Dry run reports what would change without writing anything.
         {onOpenProductCategories && (
           <>
             {" "}
