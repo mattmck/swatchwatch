@@ -36,7 +36,10 @@ export interface BackfillRequest {
   /** Approved shade pairs (`approvedPairs`): the run touches only these. */
   pairs?: ShadePair[] | null;
   settings: BackfillSettings;
-  /** Carry on with the earlier totals instead of starting over. */
+  /**
+   * Carry on with the earlier totals instead of starting over. Everything but `from` and `limit`
+   * then comes from the run being resumed, so a form edited since cannot widen it (#913).
+   */
   resume?: boolean;
 }
 
@@ -88,6 +91,8 @@ export const IDLE_BACKFILL_RUN: BackfillRun = {
 export function createBackfillRunStore(deps: BackfillRunDeps) {
   const runs = new Map<string, BackfillRun>();
   const active = new Map<string, { title: string; mode: string }>();
+  /** How each job's latest run was started, for Resume. */
+  const requests = new Map<string, BackfillRequest>();
   const listeners = new Set<() => void>();
   let watchers = 0;
 
@@ -118,8 +123,19 @@ export function createBackfillRunStore(deps: BackfillRunDeps) {
     });
   }
 
-  async function start(job: BackfillJob, request: BackfillRequest): Promise<void> {
+  async function start(job: BackfillJob, asked: BackfillRequest): Promise<void> {
     if (active.has(job.id)) return;
+    const earlier = asked.resume ? requests.get(job.id) : undefined;
+    const request: BackfillRequest = earlier
+      ? {
+          ...earlier,
+          from: asked.from,
+          limit: asked.limit,
+          settings: { ...earlier.settings, limitText: asked.settings.limitText },
+          resume: true,
+        }
+      : asked;
+    requests.set(job.id, request);
     active.set(job.id, { title: job.title, mode: request.mode });
     deps.setUnloadGuard(true);
     update(job.id, {
