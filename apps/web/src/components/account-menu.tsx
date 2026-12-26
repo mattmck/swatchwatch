@@ -23,6 +23,7 @@ import {
 import { BUILD_ID } from "@/lib/build-id";
 import { configuredFeedbackEmail, feedbackMailto } from "@/lib/feedback";
 import { trackFeedbackOpened } from "@/lib/metrics-events";
+import { ThemeMenuItems } from "@/components/marketing-theme-toggle";
 import { cn } from "@/lib/utils";
 
 const ITEM_ICONS: Record<AccountMenuItemId, LucideIcon> = {
@@ -115,6 +116,12 @@ export function AccountMenu({
         </DropdownMenuLabel>
         {items.length > 0 && <DropdownMenuSeparator />}
         {items.map(renderItem)}
+        {/* The sidebar has its own theme button; phones have no sidebar. */}
+        <div className="md:hidden">
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
+          <ThemeMenuItems />
+        </div>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Build {BUILD_ID}</DropdownMenuLabel>
       </DropdownMenuContent>
