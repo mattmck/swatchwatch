@@ -615,7 +615,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "name-duplicates",
     title: "Same-name duplicate shades",
     description:
-      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes, hexes and product picture never change. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, hexes and product picture never change. Its finishes stay too, unless it has none: then it takes the copy's, or none when the copies disagree. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
     command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/name-duplicates/backfill",
     cursorKey: "afterBrandId",
@@ -682,7 +682,9 @@ const BACKFILLS: BackfillDefinition[] = [
             return `hex ${side.detectedHex ?? "none"}, finishes ${list(side.finishes)}, ${side.holders ?? 0} holders (${side.owners ?? 0} own), lines ${list(side.productLines)}`;
           };
           const review = Array.isArray(m.review) && m.review.length > 0 ? m.review.join(", ") : "nothing flagged";
-          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"} · look at: ${review}`;
+          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"}${
+            Array.isArray(m.copiedFinishes) ? ` · survivor takes finish ${m.copiedFinishes.join("/")}` : ""
+          } · look at: ${review}`;
         },
       },
       {

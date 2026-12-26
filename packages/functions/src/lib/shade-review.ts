@@ -379,7 +379,8 @@ export function assertMergeableCatalogShade(shade: LockedShade | undefined): Loc
  *    (`shade_source_product`, so one shade keeps every vendor that sells it) and users' learned
  *    barcodes (`user_shade_barcode`) move. User-owned swatch images stay on the retired row so
  *    private media never surfaces on a shared shade.
- *    Target catalog data (name, finishes, hexes) is never modified.
+ *    Target catalog data (name, finishes, hexes) is never modified here. The name-duplicates job
+ *    alone fills finishes the target lacks, after this step (`copyFinishes`, lib/name-duplicates.ts).
  * 5. The source is retired: `review_status = 'merged'`, `merged_into_shade_id`, audit columns;
  *    a `catalog` source also becomes `excluded`.
  */

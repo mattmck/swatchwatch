@@ -47,8 +47,13 @@
  *   `merged` with `merged_into_shade_id`. The job also re-points eval-sample references
  *   (`bottle_eval_sample`, `color_training_sample`; a manual hex label only when the survivor has
  *   none) and shades merged into the copy earlier (`merged_into_shade_id` never points at a
- *   retired row). The survivor's name, finishes, hexes and category never change (#224), and no
- *   shade is ever deleted.
+ *   retired row). The survivor's name, hexes and category never change, nor do finishes it has
+ *   (#224), and no shade is ever deleted.
+ * - The one exception to #224, for this job only: a survivor with no finishes takes the copy's
+ *   (`copiedFinishes`, flagged `finish_copied`), or a holder of the copy would see the finish
+ *   disappear. It keeps `finishes_source = 'rule'`, so the brand store's own can still replace it.
+ *   Merged copies that disagree leave it empty (`finishes_disagree`), and so does a list an admin
+ *   left empty. `mergeShadeInto` itself never changes the target's catalog data.
  * - The survivor keeps its product image: when it already has a `source_product` swatch, the
  *   copy's product swatch arrives as a `source_gallery` swatch (dropped when the survivor already
  *   links that image), so a retailer's picture never replaces the brand store's and the retailer
@@ -111,6 +116,8 @@ export interface NameDuplicateShadeRow {
   detectedHex?: string | null;
   /** `shade.finishes`. */
   finishes?: readonly string[];
+  /** An admin set the finishes (`finishes_source`), maybe to none on purpose. */
+  finishesByAdmin?: boolean;
   /** Distinct `normalized_json.productLine` of the shade's listings. */
   productLines?: readonly string[];
 }
@@ -140,6 +147,8 @@ export interface PlannedNameDuplicateMerge {
   target: NameDuplicateShadeFacts;
   /** OKLAB distance between the two detected hexes; null when either shade has none. */
   hexDistance: number | null;
+  /** The copy's finishes, when the survivor has none and takes them; else null. */
+  copiedFinishes: string[] | null;
   /** What a person should look at before a real run; empty when nothing stands out. */
   review: NameDuplicateReviewFlag[];
 }
@@ -158,6 +167,9 @@ export interface PlannedNameDuplicateMerge {
  * - `owned`: a user owns one of the two shades (their collection changes);
  * - `no_store_listing`: the copy is marked `brand_store` but no brand source lists it (an older
  *   shade; the group was skipped before this was read);
+ * - `finish_copied`: the survivor has no finishes and takes the copy's;
+ * - `finishes_disagree`: the survivor has no finishes and its copies give different ones, so it
+ *   gets none;
  * - `no_brand_store_shade`: the brand store has no shade of the name, so a copy folds into a copy.
  */
 export type NameDuplicateReviewFlag =
@@ -170,6 +182,8 @@ export type NameDuplicateReviewFlag =
   | "store_sku_match"
   | "owned"
   | "no_store_listing"
+  | "finish_copied"
+  | "finishes_disagree"
   | "no_brand_store_shade";
 
 export type NameDuplicateKeepReason =
@@ -268,6 +282,20 @@ function reviewFlags(
   return flags;
 }
 
+/**
+ * Gives the finishes of a group's merged copies to a survivor that has none. The copies must name
+ * the same finishes (in any order); one with none has no say.
+ */
+function planCopiedFinishes(target: NameDuplicateShadeRow, merges: PlannedNameDuplicateMerge[]): void {
+  if ((target.finishes ?? []).length > 0 || target.finishesByAdmin) return;
+  const named = merges.filter((merge) => merge.source.finishes.length > 0);
+  const agree = new Set(named.map((merge) => [...merge.source.finishes].sort().join("\u0000"))).size === 1;
+  for (const merge of named) {
+    if (agree) merge.copiedFinishes = [...merge.source.finishes];
+    merge.review.push(agree ? "finish_copied" : "finishes_disagree");
+  }
+}
+
 function protectedReason(row: NameDuplicateShadeRow): NameDuplicateKeepReason | null {
   if (row.userShade) return "user_or_approved_shade";
   if (row.adminEdit) return "admin_edit";
@@ -362,6 +390,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
       mergeable.push({ row, codes });
     }
 
+    const groupMerges: PlannedNameDuplicateMerge[] = [];
     for (const { row, codes } of mergeable) {
       // The survivor has no code or store SKU in common with this copy to say which product it is,
       // and another copy (a protected one counts) carries a different code: two products share the
@@ -388,7 +417,7 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
         keep(row, "color_differs");
         continue;
       }
-      merges.push({
+      groupMerges.push({
         brand,
         key,
         sourceShadeId: row.shadeId,
@@ -399,9 +428,12 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
         source: shadeFacts(row),
         target: shadeFacts(target),
         hexDistance: reportedDistance(hexDistance(row, target)),
+        copiedFinishes: null,
         review: reviewFlags(row, target, reason, storeSkuMatch),
       });
     }
+    planCopiedFinishes(target, groupMerges);
+    merges.push(...groupMerges);
   }
   merges.sort((a, b) => a.targetShadeId - b.targetShadeId || a.sourceShadeId - b.sourceShadeId);
   kept.sort((a, b) => a.shadeId - b.shadeId);
@@ -510,6 +542,22 @@ async function moveEvalSamples(client: QueryClient, sourceShadeId: number, targe
   return (bottle.rowCount ?? 0) + (training.rowCount ?? 0);
 }
 
+/**
+ * Writes a copy's finishes to a survivor that still has none. False when it has some by now: an
+ * earlier copy of the group, which agrees with this one, already gave them.
+ */
+async function copyFinishes(client: QueryClient, targetShadeId: number, finishes: readonly string[]): Promise<boolean> {
+  const updated = await client.query(
+    `UPDATE shade
+     SET finishes = $2::text[], updated_at = now()
+     WHERE shade_id = $1
+       AND COALESCE(cardinality(finishes), 0) = 0
+       AND finishes_source <> 'admin'`,
+    [targetShadeId, finishes]
+  );
+  return (updated.rowCount ?? 0) > 0;
+}
+
 /** The `source_product` swatches of a shade (its product image; ingestion keeps one, the newest shows). */
 async function productSwatchIds(client: QueryClient, shadeId: number): Promise<number[]> {
   const swatches = await client.query<{ swatchId: string }>(
@@ -616,6 +664,7 @@ export async function runNameDuplicateBatch(
       storeSkus: string[] | null;
       detectedHex: string | null;
       finishes: string[] | null;
+      finishesByAdmin: boolean;
       productLines: string[] | null;
     }>(
       `SELECT s.shade_id::text AS "shadeId",
@@ -642,6 +691,7 @@ export async function runNameDuplicateBatch(
               ${storeSkusSql("s.shade_id")} AS "storeSkus",
               s.detected_hex AS "detectedHex",
               s.finishes,
+              (s.finishes_source = 'admin') AS "finishesByAdmin",
               ARRAY(
                 SELECT DISTINCT btrim(ep.normalized_json ->> 'productLine')
                 FROM shade_source_product ssp
@@ -682,6 +732,7 @@ export async function runNameDuplicateBatch(
       storeSkus: row.storeSkus ?? [],
       detectedHex: row.detectedHex ?? null,
       finishes: row.finishes ?? [],
+      finishesByAdmin: row.finishesByAdmin === true,
       productLines: row.productLines ?? [],
     }));
 
@@ -726,6 +777,10 @@ export async function runNameDuplicateBatch(
       ]);
       const mergeChainsRepointed = chained.rowCount ?? 0;
       const productImagesDemoted = await keepSurvivorProductImage(client, copyProductSwatchIds, merge.targetShadeId);
+      if (merge.copiedFinishes && !(await copyFinishes(client, merge.targetShadeId, merge.copiedFinishes))) {
+        merge.copiedFinishes = null;
+        merge.review = merge.review.filter((flag) => flag !== "finish_copied");
+      }
       const evalSamplesMoved = await moveEvalSamples(client, merge.sourceShadeId, merge.targetShadeId);
       await client.query(
         `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
@@ -748,6 +803,7 @@ export async function runNameDuplicateBatch(
             evalSamplesMoved,
             mergeChainsRepointed,
             hexDistance: merge.hexDistance,
+            copiedFinishes: merge.copiedFinishes,
           }),
           MERGE_NOTE,
         ]

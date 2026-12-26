@@ -13,7 +13,7 @@
  * planned merge is printed with both shades' detected hex, finishes, holders and listing product
  * lines, the distance between the hexes and the flags a person should look at (names_differ,
  * short_key, non_ascii_name, hex_distance, color_unchecked, product_line_unchecked, owned,
- * no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
+ * no_store_listing, finish_copied, finishes_disagree, no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
  * polish they do not.
  * Idempotent: a re-run finds nothing new. On an error it prints the --after value to resume from.
  */
@@ -85,6 +85,7 @@ async function main() {
       console.log(`  merge ${merge.brand} "${merge.sourceName}" ${merge.sourceShadeId} → ${merge.targetShadeId} "${merge.targetName}" (${merge.reason})`);
       console.log(`    copy:     ${facts(merge.source)}`);
       console.log(`    survivor: ${facts(merge.target)}`);
+      if (merge.copiedFinishes) console.log(`    survivor has no finish, takes ${merge.copiedFinishes.join("/")}`);
       console.log(
         `    hex distance ${merge.hexDistance ?? "not compared"}; look at: ${merge.review.length > 0 ? merge.review.join(", ") : "nothing flagged"}`
       );

@@ -61,6 +61,7 @@ describe("planNameDuplicateMerges", () => {
         source: { detectedHex: "#7C2230", finishes: ["shimmer"], holders: 3, owners: 2, productLines: [] },
         target: { detectedHex: "#7A1F2B", finishes: ["holographic"], holders: 0, owners: 0, productLines: ["Nail Polish"] },
         hexDistance: 0.009,
+        copiedFinishes: null,
         review: ["product_line_unchecked", "owned"],
       },
     ]);
@@ -349,6 +350,53 @@ describe("planNameDuplicateMerges", () => {
       [6, 1, "admin_edit"],
       [7, 1, "vendor_code_differs"],
     ]);
+  });
+
+  const finishPlan = (survivor, ...copies) => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Big Apple Red", { authority: "brand_store", ...survivor }),
+      ...copies.map((finishes, index) => row(index + 2, OPI, "Big Apple Red", { finishes })),
+    ]);
+    return plan.merges.map((merge) => [
+      merge.sourceShadeId,
+      merge.copiedFinishes,
+      merge.review.filter((flag) => flag.startsWith("finish")),
+    ]);
+  };
+
+  it("gives a survivor without finishes the copy's (Big Apple Red)", () => {
+    assert.deepEqual(finishPlan({ finishes: [] }, ["creme"]), [[2, ["creme"], ["finish_copied"]]]);
+    assert.deepEqual(finishPlan({}, [], ["shimmer", "holographic"]), [
+      [2, null, []],
+      [3, ["shimmer", "holographic"], ["finish_copied"]],
+    ]);
+  });
+
+  it("never changes the finishes a survivor has, nor a list an admin left empty", () => {
+    assert.deepEqual(finishPlan({ finishes: ["holographic"] }, ["creme"]), [[2, null, []]]);
+    assert.deepEqual(finishPlan({ finishes: [], finishesByAdmin: true }, ["creme"]), [[2, null, []]]);
+    assert.deepEqual(finishPlan({ finishes: [] }, []), [[2, null, []]]);
+  });
+
+  it("copies a finish the copies agree on in any order, and none when they disagree", () => {
+    assert.deepEqual(finishPlan({}, ["thermal", "shimmer"], ["shimmer", "thermal"]), [
+      [2, ["thermal", "shimmer"], ["finish_copied"]],
+      [3, ["shimmer", "thermal"], ["finish_copied"]],
+    ]);
+    assert.deepEqual(finishPlan({}, ["creme"], ["glitter"], []), [
+      [2, null, ["finishes_disagree"]],
+      [3, null, ["finishes_disagree"]],
+      [4, null, []],
+    ]);
+  });
+
+  it("a copy that stays has no say in the survivor's finishes", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Ruby Pumps", { authority: "brand_store" }),
+      row(2, OPI, "Ruby Pumps", { finishes: ["glitter"] }),
+      row(3, OPI, "Ruby Pumps", { finishes: ["creme"], userShade: true }),
+    ]);
+    assert.deepEqual(plan.merges.map((merge) => merge.copiedFinishes), [["glitter"]]);
   });
 
   it("a lone brand-store shade survives without a listing, as before", () => {
