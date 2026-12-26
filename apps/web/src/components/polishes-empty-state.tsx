@@ -18,11 +18,14 @@ export function PolishesEmptyState({
   kind,
   onBrowseCatalog,
   onClearFilters,
+  onSearchCatalog,
 }: {
   kind: PolishesEmptyStateKind;
   /** Switch to every polish (All) and focus the search box. */
   onBrowseCatalog: () => void;
   onClearFilters: () => void;
+  /** Same search and filters over every polish; given only while the list is limited to a status. */
+  onSearchCatalog?: () => void;
 }) {
   // Only the empty collection is an onboarding step (the user owns nothing there).
   const browse = () => {
@@ -75,7 +78,12 @@ export function PolishesEmptyState({
         <EmptyState
           icon={SearchX}
           title="No matches"
-          description="Nothing fits these filters. Clear them to see more."
+          description={
+            onSearchCatalog
+              ? "Nothing of yours fits. It may still be in the catalog."
+              : "Nothing in the catalog fits. Check the spelling, or clear the filters."
+          }
+          secondaryAction={onSearchCatalog && { label: "Search the whole catalog", onClick: onSearchCatalog }}
           actionLabel="Clear filters"
           onAction={onClearFilters}
         />

@@ -160,6 +160,8 @@ export interface CameraCaptureProps {
   frameType: CaptureFrameType;
   onFrameTypeChange: (frameType: CaptureFrameType) => void;
   onCapture: (event: CameraCaptureEvent) => void;
+  /** The scan photos are taken for. One still being read when it changes is dropped (#854). */
+  scanKey?: number;
   onCameraError?: (kind: CameraErrorKind) => void;
   /** Hide the Label/Barcode/Color chips when the caller sets the frame type itself (default false). */
   hideFrameTypeOptions?: boolean;
@@ -237,6 +239,7 @@ export function CameraCapture({
   frameType,
   onFrameTypeChange,
   onCapture,
+  scanKey,
   onCameraError,
   hideFrameTypeOptions = false,
   autoCaptureKey = null,
@@ -252,6 +255,7 @@ export function CameraCapture({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scannerRef = useRef<Promise<BarcodeScanner> | null>(null);
   const onCaptureRef = useRef(onCapture);
+  const scanKeyRef = useRef(scanKey);
   const [scannerFailed, setScannerFailed] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -285,7 +289,8 @@ export function CameraCapture({
   useEffect(() => {
     onCaptureRef.current = onCapture;
     onAutoShutterRef.current = onAutoShutter;
-  }, [onCapture, onAutoShutter]);
+    scanKeyRef.current = scanKey;
+  }, [onCapture, onAutoShutter, scanKey]);
 
   /**
    * Where the drawn outline lies in the video frame right now. The preview is `object-cover` and
@@ -517,6 +522,8 @@ export function CameraCapture({
       setShot({ text: GUIDE_SHOT_LABEL[guide], imageUrl: frame.dataUrl });
       navigator.vibrate?.(40);
       const barcode = await detectStill(frame);
+      // `scanKey` is the scan of the tap: this function belongs to that render.
+      if (scanKeyRef.current !== scanKey) return;
       if (barcode) lastReportedRef.current = { gtin: barcode.gtin, at: Date.now() };
       onCaptureRef.current({
         frame,
@@ -541,6 +548,7 @@ export function CameraCapture({
       const frame = await captureFrameFromFile(file);
       setShot({ text: "Photo added", imageUrl: frame.dataUrl });
       const barcode = await detectStill(frame);
+      if (scanKeyRef.current !== scanKey) return;
       onCaptureRef.current({
         frame,
         frameType: barcode ? "barcode" : frameType,

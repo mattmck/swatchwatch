@@ -31,6 +31,7 @@ import {
   localIsoDate,
   type CollectionAction,
 } from "@/lib/collection-actions";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { cn } from "@/lib/utils";
 
 /** Where an action came from (sent with the `collection.status_changed` telemetry event). */
@@ -116,7 +117,7 @@ export function CollectionQuickActions({
                   "quick-action"
                 )
               }
-              className={cn("pointer-coarse:size-9", wishlisted && "border-brand-pink/50 text-brand-pink")}
+              className={cn("pointer-coarse:size-11", wishlisted && "border-brand-pink/50 text-brand-pink")}
             >
               <Heart className={cn("size-3", wishlisted && "fill-current")} aria-hidden="true" />
             </Button>
@@ -125,7 +126,7 @@ export function CollectionQuickActions({
             type="button"
             variant="outline"
             size="xs"
-            className="pointer-coarse:h-9 pointer-coarse:px-3"
+            className="pointer-coarse:h-11 pointer-coarse:px-3"
             aria-label={`Mark ${label} as owned`}
             title="I own this"
             disabled={pending}
@@ -144,7 +145,7 @@ export function CollectionQuickActions({
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="pointer-coarse:size-9"
+            className="pointer-coarse:size-11"
             aria-label={`More actions for ${label}`}
             disabled={pending}
           >
@@ -171,7 +172,7 @@ export function CollectionQuickActions({
               Remove from wishlist
             </DropdownMenuItem>
           )}
-          {canMarkTried(polish) && (
+          {SHOW_NON_BETA_FEATURES && canMarkTried(polish) && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="font-normal text-muted-foreground">

@@ -319,6 +319,45 @@ describe("planNameDuplicateMerges", () => {
     assert.deepEqual(kept(plan), [[2, 1, "vendor_code_differs"]]);
   });
 
+  it("merges a copy whose code is the brand store's own SKU (Liquid Leather)", () => {
+    const store = (extra = {}) =>
+      row(10206, OPI, "Liquid Leather", { authority: "brand_store", aliases: ["70576"], storeSkus: ["41031"], ...extra });
+    const copy = (shadeId, code, extra = {}) => row(shadeId, OPI, "Liquid Leather", { aliases: [code], ...extra });
+    const plan = planNameDuplicateMerges([store(), copy(14238, "41031"), copy(14239, "70576"), copy(14240, "99999")]);
+    assert.deepEqual(pairs(plan), [
+      [14238, 10206, "brand_store_shade"],
+      [14239, 10206, "brand_store_shade"],
+    ]);
+    assert.deepEqual(kept(plan), [[14240, 10206, "vendor_code_differs"]]);
+    assert.deepEqual(plan.merges.map((merge) => merge.review.includes("store_sku_match")), [true, false]);
+    // A survivor without a code of its own: the SKU decides between copies that disagree.
+    const uncoded = planNameDuplicateMerges([store({ aliases: [] }), copy(14238, "41031"), copy(14240, "99999")]);
+    assert.deepEqual(pairs(uncoded), [[14238, 10206, "brand_store_shade"]]);
+    assert.deepEqual(kept(uncoded), [[14240, 10206, "vendor_code_differs"]]);
+  });
+
+  it("a store SKU that differs never keeps a copy apart", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Twin", { authority: "brand_store", storeSkus: ["INT-0001"] }),
+      row(2, OPI, "Twin", { aliases: ["NLN25"] }),
+    ]);
+    assert.deepEqual(pairs(plan), [[2, 1, "brand_store_shade"]]);
+    assert.equal(plan.merges[0].review.includes("store_sku_match"), false);
+  });
+
+  it("a matching store SKU overrides no other guard (Crushin' On Blue)", () => {
+    const store = (extra = {}) =>
+      row(10212, OPI, "Crushin' On Blue", { authority: "brand_store", aliases: ["80000"], storeSkus: ["38518"], ...extra });
+    const copy = (extra = {}) => row(14016, OPI, "Crushin' On Blue", { aliases: ["38518"], ...extra });
+    const reason = (a, b) => kept(planNameDuplicateMerges([a, b])).map(([, , why]) => why);
+    assert.deepEqual(reason(store({ detectedHex: "#1040B0" }), copy({ detectedHex: "#B01030" })), ["color_differs"]);
+    assert.deepEqual(reason(store(), copy({ productCategory: "top_coat" })), ["category_mismatch"]);
+    assert.deepEqual(reason(store({ productLines: ["Lacquer"] }), copy({ productLines: ["Gel"] })), ["product_line_differs"]);
+    assert.deepEqual(reason(store(), copy({ name: "Crush In On Blue" })), ["name_differs"]);
+    assert.deepEqual(reason(store(), copy({ adminEdit: true })), ["admin_edit"]);
+    assert.deepEqual(reason(store(), copy({ userShade: true })), ["user_or_approved_shade"]);
+  });
+
   it("merges neither copy when their codes differ and the survivor has no code to decide", () => {
     const plan = planNameDuplicateMerges([
       row(1, OPI, "Twin", { authority: "brand_store" }),
