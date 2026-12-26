@@ -92,7 +92,8 @@ function MsalAuthProvider({
   // False in the prerendered HTML, so the first render matches it; the script below covers that moment.
   const finishingSignIn = useSyncExternalStore(neverChanges, () => CAME_BACK_FROM_SIGN_IN, () => false);
   useLayoutEffect(() => {
-    // From here on <AuthLoading> covers the page instead.
+    // Kept until <AuthLoading> covers the page instead, which is one render after the first.
+    if (CAME_BACK_FROM_SIGN_IN && !finishingSignIn) return;
     document.documentElement.removeAttribute(FINISHING_SIGN_IN_ATTRIBUTE);
   }, [finishingSignIn]);
   // A sign-in redirect that came back with an error (#578). Shown as a full-page notice in place
