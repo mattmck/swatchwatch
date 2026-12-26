@@ -304,8 +304,8 @@ async function handleB2CToken(
  * no user yet is an `AuthError` (401).
  *
  * For hot read paths that only need "who is this" (the private image proxy, #270 follow-up from
- * #283 review): `authenticateRequest` runs `getOrCreateUser`, a write transaction, on every call,
- * so a page of N private photos would otherwise run N write transactions. Dev bypass is already
+ * #283 review): `authenticateRequest` runs `getOrCreateUser`, which writes at least once an hour, so
+ * a page of N private photos could otherwise run N write transactions. Dev bypass is already
  * a single read and is unchanged.
  */
 export async function authenticateRequestReadOnly(
@@ -399,7 +399,38 @@ interface ResolvedUser {
 }
 
 /**
- * Upsert a user by external_id. Returns the local user_id.
+ * The signed-in account when a call has nothing to write (#727): the identity is linked, its email and
+ * role are the ones in the token, and `last_seen_at` is under an hour old. Null otherwise, and the
+ * caller then runs the write transaction. Read from the database on every call, never remembered in
+ * memory: a suspended, merged or deleted account is seen on the very next request.
+ */
+async function findUnchangedUser(
+  externalId: string,
+  email: string | null,
+  role: EntraRole
+): Promise<ResolvedUser | null> {
+  const result = await query<ResolvedUser & { email: string | null; identityEmail: string | null; seenRecently: boolean }>(
+    `SELECT app_user.user_id AS "userId",
+            to_jsonb(app_user.*) ->> 'role' AS role,
+            (to_jsonb(app_user.*) ->> 'suspended_at') IS NOT NULL AS suspended,
+            app_user.email,
+            uei.email AS "identityEmail",
+            uei.last_seen_at > now() - interval '1 hour' AS "seenRecently"
+     FROM user_external_identities uei
+     INNER JOIN app_user ON app_user.user_id = uei.user_id
+     WHERE uei.external_id = $1`,
+    [externalId]
+  );
+  const user = result.rows[0];
+  if (!user || user.seenRecently !== true || user.role !== role) return null;
+  // A token without a proven email changes neither stored address.
+  if (email !== null && (user.email !== email || user.identityEmail !== email)) return null;
+  return { userId: user.userId, role: user.role, suspended: user.suspended === true };
+}
+
+/**
+ * Upsert a user by external_id. Returns the local user_id. Writes only when something changed or
+ * the account was last seen over an hour ago (`findUnchangedUser`).
  */
 export async function getOrCreateUser(
   externalId: string,
@@ -419,7 +450,8 @@ export async function getOrCreateUser(
 
   const user = await (async () => {
     try {
-      return await getOrCreateUserWithLinkedIdentities(externalId, normalizedEmail, role);
+      const unchanged = await findUnchangedUser(externalId, normalizedEmail, role);
+      return unchanged ?? (await getOrCreateUserWithLinkedIdentities(externalId, normalizedEmail, role));
     } catch (error: any) {
       // Backward-compatible fallback when the new table has not been migrated yet.
       if (error?.code === "42P01") {
