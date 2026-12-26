@@ -3,7 +3,7 @@
  * a count. The API is mocked in the browser.
  */
 import { expect, test } from "@playwright/test";
-import { alerts, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+import { alerts, MATCH, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
 
 test.use({ viewport: { width: 375, height: 667 } });
 
@@ -50,6 +50,42 @@ test("an extra bottle stays up, because it can be taken back", async ({ page }) 
   await page.goto("/rapid-add/");
   await uploadFrontPhoto(page);
   await page.getByRole("button", { name: "Add another bottle" }).click();
+  await expect(page.getByRole("button", { name: "I didn't buy another" })).toBeVisible();
+});
+
+test("a double tap on a pick row does not add the bottle", async ({ page }) => {
+  const shade = (id: string, name: string) => ({ ...MATCH, entityId: id, shadeId: id, display: `E2E Smoke — ${name}` });
+  const api = await mockRapidAddApi(page, {
+    answers: {
+      check: {
+        status: "processing",
+        outcome: "needs_question",
+        questionKey: "candidate_select",
+        confidence: 0.6,
+        // The owned one is last: its row is where the next card puts "Add another bottle".
+        candidates: [shade("8", "One"), shade("9", "Two"), { ...MATCH, ownership: { relationship: "owned", quantity: 1 } }],
+        nextFrame: null,
+      },
+    },
+  });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  const row = page.getByRole("list", { name: "Possible shades" }).getByRole("button", { name: /Test Coral/ });
+  await row.click({ trial: true });
+  const box = (await row.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(120);
+  await page.touchscreen.tap(x, y);
+
+  const another = page.getByRole("button", { name: "Add another bottle" });
+  await expect(another).toBeVisible();
+  const target = (await another.boundingBox())!;
+  expect(y > target.y && y < target.y + target.height, "the second tap was on the button").toBe(true);
+  await page.waitForTimeout(500);
+  expect(api.sent.filter((c) => c.method === "PUT")).toHaveLength(0);
+
+  await another.click();
   await expect(page.getByRole("button", { name: "I didn't buy another" })).toBeVisible();
 });
 
