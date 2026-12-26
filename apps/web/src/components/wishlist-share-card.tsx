@@ -5,6 +5,7 @@ import type { WishlistShareStatus } from "swatchwatch-shared";
 import { WISHLIST_SHARE_DISPLAY_NAME_MAX_LENGTH } from "swatchwatch-shared";
 import { Copy, Link2, Loader2, RefreshCw, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ function errorMessage(error: unknown, fallback: string): string {
  * when the status cannot be loaded.
  */
 export function WishlistShareCard() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { shareableWishlist } = useFeatureFlags();
   const [status, setStatus] = useState<WishlistShareStatus | null | undefined>(undefined);
   const [displayName, setDisplayName] = useState("");
@@ -125,6 +127,7 @@ export function WishlistShareCard() {
 
   return (
     <Card className="gap-4 border-brand-purple/20">
+      {confirmDialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Share2 className="size-4 text-brand-purple" aria-hidden />
@@ -173,8 +176,13 @@ export function WishlistShareCard() {
                 variant="outline"
                 size="sm"
                 disabled={busy !== null}
-                onClick={() => {
-                  if (!window.confirm("Replace the link? Anyone using the current link will lose access.")) return;
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: "Replace the link?",
+                    description: "You get a new link. Anyone using the current one loses access.",
+                    confirmLabel: "Replace link",
+                  });
+                  if (!confirmed) return;
                   void run("rotate", rotateWishlistShare, "New link created; the old one no longer works");
                 }}
               >
@@ -186,8 +194,14 @@ export function WishlistShareCard() {
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={busy !== null}
-                onClick={() => {
-                  if (!window.confirm("Turn off sharing? The link will stop working immediately.")) return;
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: "Turn off sharing?",
+                    description: "The link stops working straight away.",
+                    confirmLabel: "Turn off sharing",
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
                   void run("revoke", revokeWishlistShare, "Sharing turned off");
                 }}
               >

@@ -101,3 +101,13 @@ test("a new user's page waits until it knows the wishlist is empty too (#878)", 
   await expect(page.getByRole("heading", { name: "Build your collection" })).toBeVisible();
   await expect(page.getByText("In your collection")).toHaveCount(0);
 });
+
+test("the wishlist tile says what the wishlist adds up to, and nothing else", async ({ page }) => {
+  await mockCollection(page, [1, 2, 3, 4, 5].map((id) => polish(id)));
+  const byCurrency = [{ currency: "USD", total: 547.68, count: 46 }, { currency: "EUR", total: 20, count: 2 }];
+  await page.route("**/api/stats/**", (route) =>
+    route.fulfill({ json: { wishlist: { count: 50, listPrices: { byCurrency, unpricedCount: 2, latestSeenAt: null } } } })
+  );
+  await page.goto("/dashboard/");
+  await expect(page.getByText("$547.68 + €20.00", { exact: true })).toBeVisible();
+});

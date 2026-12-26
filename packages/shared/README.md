@@ -31,6 +31,7 @@ The package is automatically linked via npm workspaces — no publishing require
 | `Brand` | Canonical brand entity (`brand_id`, `name_canonical`) |
 | `Shade` | Canonical shade entity (`shade_id`, `brand_id`, `shade_name_canonical`, `finish`, `finishes`, `collection`, hex columns, `detected_hex_*` provenance, `hex_agreement`, etc.) |
 | `CatalogSearchResult` | Single search hit: shade with brand name, `finish`/`finishes`, `colorFamily`, similarity score, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
+| `CatalogStatsResponse` | Catalog totals for the landing page: `{ brands, shades }` |
 | `CatalogSearchResponse` | Search response: `{ results, query, total }` |
 | `CatalogShadeDetail` | Full shade detail with brand info, aliases, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
 
@@ -677,6 +678,7 @@ Pure, dependency-free OKLAB color math shared by the web app (`apps/web/src/lib/
 | `oklabToRgb(oklab)` | OKLAB → 0–255 sRGB `{ r, g, b }` (gamut-clipped per channel) |
 | `rgbToHexString(rgb)` | 0–255 sRGB `{ r, g, b }` → uppercase `#RRGGBB` |
 | `oklabToHex(oklab)` | OKLAB → uppercase `#RRGGBB` (gamut-clipped) |
+| `undertone(hex)`, `warmthScore(oklab)`, `UNDERTONES`, `UNDERTONE_LIMITS`, `Undertone` (`color/undertone.ts`) | Warm / cool / neutral lean of a color; the API's `?tone=` SQL is built from the same limits |
 | `clampOklchToSrgb(L, C, h)`, `clampChromaToSrgb`, `isOklchInSrgb` (`color/gamut.ts`) | Gamut mapping: binary-search chroma down at the same L and h until the color is inside sRGB, returns OKLAB. Use instead of `oklabToHex` clipping when generating hexes from OKLCH (clipping shifts hue, e.g. dark yellows toward orange) |
 
 Pinned-distance tests in `packages/functions/tests/color-match.unit.test.cjs` and `apps/web/src/lib/color-utils.test.ts` guard against numeric drift.

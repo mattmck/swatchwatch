@@ -1,0 +1,153 @@
+/**
+ * A manual add finds the catalog's polish (lib/manual-add.ts), the `?tone=` SQL (lib/tone-filter.ts)
+ * equals the shared `undertone()`, both against a real Postgres. Everything happens inside ONE
+ * transaction that is rolled back. Connection and skip rules as in name-duplicates.e2e.test.cjs.
+ *
+ * Run: node --test tests/manual-add.e2e.test.cjs (also part of npm run test:e2e).
+ */
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+process.env.REDIS_URL = "";
+const { undertone } = require("swatchwatch-shared");
+const { findOrCreateShade } = require("../dist/functions/polishes");
+const { catalogBrandName } = require("../dist/lib/manual-add");
+const { TONE_SQL } = require("../dist/lib/tone-filter");
+
+async function connect(t) {
+  const skipOrFail = (reason) => {
+    if (process.env.E2E_REQUIRE_HOST === "true") assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
+    t.skip(reason);
+  };
+  let values = {};
+  try {
+    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
+  } catch {
+    values = {};
+  }
+  const pick = (key) => process.env[key] || values[key] || undefined;
+  const { Client } = require("pg");
+  const client = new Client(
+    process.env.DATABASE_URL
+      ? { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 }
+      : {
+          host: pick("PGHOST"),
+          port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
+          database: pick("PGDATABASE"),
+          user: pick("PGUSER"),
+          password: pick("PGPASSWORD"),
+          connectionTimeoutMillis: 5000,
+        }
+  );
+  try {
+    await client.connect();
+    return client;
+  } catch (error) {
+    skipOrFail(`Postgres is not reachable (${error.message})`);
+    return null;
+  }
+}
+
+test("a manual add takes the catalog's polish instead of making a private copy", async (t) => {
+  const client = await connect(t);
+  if (!client) return;
+  try {
+    await client.query("BEGIN");
+    const tag = `Pass6 ${process.pid}-${Date.now()}`;
+    const id = async (sql, params) => Number((await client.query(sql, params)).rows[0].id);
+    const user = (handle) => id(`INSERT INTO app_user (handle) VALUES ($1) RETURNING user_id AS id`, [`${tag} ${handle}`]);
+    const me = await user("me");
+    const other = await user("other");
+    const brandId = await id(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id AS id`, [tag]);
+    await client.query(`INSERT INTO brand_alias (brand_id, alias) VALUES ($1, $2)`, [brandId, `${tag} Nails`]);
+    const shade = (name, finishes = [], extra = {}) =>
+      id(
+        `INSERT INTO shade (brand_id, shade_name_canonical, finishes, status, created_by_user_id, product_category)
+         VALUES ($1, $2, $3::text[], $4, $5, $6) RETURNING shade_id AS id`,
+        [brandId, name, finishes, extra.status ?? "active", extra.createdBy ?? null, extra.category ?? "color"]
+      );
+    const add = async (brand, name, finishes = [], options = { matchCatalogName: true }) =>
+      Number(
+        await findOrCreateShade(
+          client, me, await catalogBrandName(client, me, brand), name, finishes[0], undefined, undefined,
+          finishes.length ? { mode: "replace", values: finishes } : undefined, options
+        )
+      );
+    const isMine = async (shadeId) =>
+      (await client.query(`SELECT status = 'user_submitted' AND created_by_user_id = $2 AS mine FROM shade WHERE shade_id = $1`, [shadeId, me])).rows[0].mine;
+
+    // As store shades are: finishes known, the old single finish empty.
+    const red = await shade("Big Apple Red", ["creme"]);
+    const unknown = await shade("You’re A Doll");
+    assert.equal(await add(tag, "Big Apple Red", ["creme"]), red, "the same finish");
+    assert.equal(await add(tag, "Big Apple Red"), red, "no finish picked");
+    assert.equal(await add(tag.toLowerCase(), "big apple red", ["creme", "shimmer"]), red, "typed in lower case");
+    assert.equal(await add(`${tag} nails`, "Big Apple Red", ["creme"]), red, "another spelling of the brand");
+    assert.equal(await add(tag, "You're a doll", ["glitter"]), unknown, "the catalog knows no finish");
+
+    // A different finish is a different polish: the user's own.
+    const matte = await add(tag, "Big Apple Red", ["matte"]);
+    assert.notEqual(matte, red);
+    assert.equal(await isMine(matte), true);
+
+    // Two catalog polishes with the name: only a finish can say which.
+    await shade("Twin", ["creme"]);
+    const twinGlitter = await shade("Twin", ["glitter"]);
+    assert.equal(await add(tag, "twin", ["glitter"]), twinGlitter);
+    assert.equal(await isMine(await add(tag, "twin")), true);
+
+    // Never another user's private polish, an accessory or an excluded row.
+    const hidden = [
+      await shade("Secret", [], { status: "user_submitted", createdBy: other }),
+      await shade("Nail File", [], { category: "accessory" }),
+      await shade("Mystery Bag", [], { status: "excluded" }),
+    ];
+    for (const name of ["secret", "nail file", "mystery bag"]) {
+      const added = await add(tag, name);
+      assert.ok(!hidden.includes(added), name);
+      assert.equal(await isMine(added), true, name);
+    }
+    // A brand only another user's private polish made is not named either.
+    const otherBrand = await id(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id AS id`, [`${tag} Private`]);
+    await client.query(
+      `INSERT INTO shade (brand_id, shade_name_canonical, status, created_by_user_id) VALUES ($1, 'X', 'user_submitted', $2)`,
+      [otherBrand, other]
+    );
+    assert.equal(await catalogBrandName(client, me, `${tag} private`), `${tag} private`);
+
+    // The CSV import's "add as new" is the user's decision.
+    assert.equal(await isMine(await add(tag, "Big Apple Red", ["creme"], {})), true);
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    await client.end();
+  }
+});
+
+test("?tone= selects exactly the colors undertone() calls that", async (t) => {
+  const client = await connect(t);
+  if (!client) return;
+  try {
+    const hexes = [];
+    for (let r = 0; r < 256; r += 15) for (let g = 0; g < 256; g += 15) for (let b = 0; b < 256; b += 15) {
+      hexes.push(`#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`);
+    }
+    const { rows } = await client.query(
+      `SELECT hex, ${TONE_SQL.warm} AS warm, ${TONE_SQL.cool} AS cool, ${TONE_SQL.neutral} AS neutral
+       FROM (SELECT hex, lab[1] AS oklab_l, lab[2] AS oklab_a, lab[3] AS oklab_b
+             FROM (SELECT hex, hex_to_oklab(hex) AS lab FROM unnest($1::text[]) AS hex) x) s`,
+      [hexes]
+    );
+    assert.equal(rows.length, hexes.length);
+    const wrong = rows.filter((row) => ["warm", "cool", "neutral"].some((tone) => row[tone] !== (undertone(row.hex) === tone)));
+    assert.deepEqual(wrong, []);
+    const none = await client.query(
+      `SELECT (${TONE_SQL.warm}) IS TRUE AS warm, (${TONE_SQL.cool}) IS TRUE AS cool, (${TONE_SQL.neutral}) IS TRUE AS neutral
+       FROM (SELECT NULL::float8 AS oklab_l, NULL::float8 AS oklab_a, NULL::float8 AS oklab_b) s`
+    );
+    assert.deepEqual(none.rows[0], { warm: false, cool: false, neutral: false }, "a polish without a color has no tone");
+  } finally {
+    await client.end();
+  }
+});

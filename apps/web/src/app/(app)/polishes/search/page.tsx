@@ -8,7 +8,7 @@ import { compareColorSearchRank, isEstimatedDisplayHex, polishHasFinish, resolve
 import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
-import { ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
 import { getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
 import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
@@ -31,6 +31,7 @@ import {
 import { ColorWheel, type WheelMode, type SnapDot, type HarmonyDot } from "@/components/color-wheel";
 import { ColorSearchResults } from "@/components/color-search-results";
 import { Button } from "@/components/ui/button";
+import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import {
   Card,
@@ -56,6 +57,7 @@ import {
   type ColorSearchUrlState,
 } from "@/lib/color-search-url";
 import { returnToLabel } from "@/lib/detail-href";
+import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
 import { loadErrorMessage } from "@/lib/offline";
 import {
   LatestLoader,
@@ -224,7 +226,10 @@ function ColorSearchPageContent() {
     [listNearby.rows, contextNearby.rows]
   );
   const allPolishes = useMemo(() => mergePolishes(ownedPolishes, nearbyPolishes), [ownedPolishes, nearbyPolishes]);
-  const [loading, setLoading] = useState(true);
+  const [ownedLoading, setOwnedLoading] = useState(true);
+  /** Polishes changed here: the collection may still be loading then, and arrive as it was before. */
+  const changedRef = useRef(new Map<string, Polish>());
+  const resultsRef = useRef<HTMLDivElement>(null);
   const wheelSize = useWheelSize();
   const [harmonyType, setHarmonyType] = useState<HarmonyType>(
     initialUrlState.harmony === "all" ? "complementary" : initialUrlState.harmony
@@ -249,8 +254,8 @@ function ColorSearchPageContent() {
   const [externalHoverHex, setExternalHoverHex] = useState<string | null>(null);
   const [focusedTargetHex, setFocusedTargetHex] = useState<string | null>(initialUrlState.target);
   const [wheelPanelCollapsed, setWheelPanelCollapsed] = useState(false);
-  // Phones: folded unless the link asks for a harmony, so the results are near the wheel. The page
-  // renders a spinner first, so reading the width here cannot mismatch the static HTML.
+  // Phones: folded unless the link asks for a harmony, so the results are near the wheel. The static
+  // HTML holds only the Suspense fallback (`useSearchParams`), so reading the width cannot mismatch it.
   const [harmoniesPanelCollapsed, setHarmoniesPanelCollapsed] = useState(
     () => initialUrlState.harmony === "similar" && typeof window !== "undefined" && window.innerWidth < 768
   );
@@ -349,7 +354,8 @@ function ColorSearchPageContent() {
     listAllPolishes({ status: ["owned"], categories: ["color"] })
       .then((rows) => {
         if (!cancelled) {
-          setOwnedPolishes(rows);
+          const changed = changedRef.current;
+          setOwnedPolishes([...rows.filter((p) => !changed.has(p.id)), ...[...changed.values()].filter(isOwnedPolish)]);
         }
       })
       .catch((err: unknown) => {
@@ -358,7 +364,7 @@ function ColorSearchPageContent() {
       })
       .finally(() => {
         if (!cancelled) {
-          setLoading(false);
+          setOwnedLoading(false);
         }
       });
 
@@ -493,7 +499,7 @@ function ColorSearchPageContent() {
   );
 
   // Catalog rows nearest the colors the page matches against, ranked over the whole catalog by
-  // the API. Brand and finish filters, and Wishlist for the list, go to the server so a filtered
+  // the API. Brand and finish filters, and tone and Wishlist for the list, go to the server so a filtered
   // view is ranked over all its shades (#926). The list's own query follows what the list is ranked against (the hover color only in
   // Similar mode); the context query (focused colors, palette slots, harmony snapping) never
   // includes the hover color, so moving over the wheel in a harmony mode asks for nothing.
@@ -522,6 +528,7 @@ function ColorSearchPageContent() {
   );
   const brandQuery = brandFilter !== "all" ? brandFilter : undefined;
   const finishQuery = finishFilter !== "all" ? finishFilter : undefined;
+  const toneQuery = toneFilter !== "all" ? toneFilter : undefined;
   const listTargetsKey = listNearbyTargets(nearbyTargetsInput).join(",");
   const contextTargetsKey = contextNearbyTargets(nearbyTargetsInput).join(",");
   const listQuery = useMemo<NearbyQuery>(
@@ -529,9 +536,10 @@ function ColorSearchPageContent() {
       nearHex: listTargetsKey ? listTargetsKey.split(",") : [],
       brand: brandQuery,
       finish: finishQuery,
+      tone: toneQuery,
       wishlist: availabilityFilter === "wishlist",
     }),
-    [listTargetsKey, brandQuery, finishQuery, availabilityFilter]
+    [listTargetsKey, brandQuery, finishQuery, toneQuery, availabilityFilter]
   );
   const contextQuery = useMemo<NearbyQuery>(
     () => ({ nearHex: contextTargetsKey ? contextTargetsKey.split(",") : [], brand: brandQuery, finish: finishQuery }),
@@ -556,6 +564,7 @@ function ColorSearchPageContent() {
               nearHex: query.nearHex,
               brand: query.brand,
               finish: query.finish,
+              tone: query.tone,
               ...(query.wishlist ? { status: ["wishlist" as const] } : {}),
               pageSize: NEARBY_CATALOG_PAGE_SIZE,
             },
@@ -870,6 +879,7 @@ function ColorSearchPageContent() {
   // Put a changed row in both lists: replaced in the nearby rows, and in or out of the owned
   // collection by its new status.
   const upsertPolish = useCallback((next: Polish) => {
+    changedRef.current.set(next.id, next);
     const replaceRow = (prev: NearbyRows): NearbyRows => ({
       ...prev,
       rows: prev.rows.map((p) => (p.id === next.id ? next : p)),
@@ -955,12 +965,12 @@ function ColorSearchPageContent() {
     setAnchorFeedback(`The list now shows polishes for this ${harmonyLabel} palette`);
   }, [harmonyLabelByValue, setLockedTarget]);
 
+  // The closest measured polish: named under the wheel on phones, where the list is below the screen.
+  const closest = sortedPolishes[0];
+  const collectionLoading = ownedLoading && resultsScope === "collection";
+
   const filterCount = [toneFilter, brandFilter, finishFilter, availabilityFilter].filter((v) => v !== "all").length;
   const layoutCols = "xl:grid-cols-[minmax(360px,_460px)_minmax(0,_1fr)]";
-
-  if (loading) {
-    return <BrandSpinner label="Loading your colors…" />;
-  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -976,7 +986,11 @@ function ColorSearchPageContent() {
         ) : null}
         <h1 className="heading-page">Color Search</h1>
         <p className="text-muted-foreground">
-          Pick a color to see the polishes closest to it.
+          Pick a color to see the polishes closest to it, or{" "}
+          <Link href={CATALOG_SEARCH_HREF} className="text-primary underline underline-offset-4">
+            search by name
+          </Link>
+          .
         </p>
       </div>
 
@@ -1060,6 +1074,22 @@ function ColorSearchPageContent() {
                     <span className="text-xs text-muted-foreground">Dark</span>
                   </div>
                 </div>
+
+                {activeHex && closest && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full justify-start xl:hidden"
+                    onClick={() => resultsRef.current?.scrollIntoView()}
+                  >
+                    <ColorDot hex={closest.colorHex} size="sm" className="shrink-0" />
+                    <span className="min-w-0 truncate">
+                      {isSimilarMode ? "Closest" : "Best match"}: {closest.name}
+                    </span>
+                    <span className="sr-only">. Go to the list</span>
+                    <ArrowDown className="ml-auto" aria-hidden="true" />
+                  </Button>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                   {/* A real color input: the way in without a mouse or finger, and it shows the pick. */}
@@ -1328,7 +1358,7 @@ function ColorSearchPageContent() {
                           <button
                             type="button"
                             aria-pressed={activeRecommendedPalette?.id === candidate.id}
-                            className="mb-1 flex min-h-8 w-full items-center justify-between gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="mb-1 flex min-h-8 w-full items-center justify-between gap-2 rounded text-left pointer-coarse:min-h-11 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               <span
@@ -1388,7 +1418,7 @@ function ColorSearchPageContent() {
           </Card>
         </div>
 
-        <Card className="relative min-w-0 gap-4 overflow-hidden py-4 sm:py-6 xl:col-start-2">
+        <Card ref={resultsRef} className="relative min-w-0 scroll-mt-2 gap-4 overflow-hidden py-4 sm:py-6 xl:col-start-2">
           <span
             aria-hidden
             className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
@@ -1527,7 +1557,9 @@ function ColorSearchPageContent() {
               </div>
             </div>
 
-            {activeHex && targetColors.length > 0 ? (
+            {activeHex && targetColors.length > 0 && collectionLoading ? (
+              <BrandSpinner label="Loading your collection…" />
+            ) : activeHex && targetColors.length > 0 ? (
               <>
               <p
                 aria-live="polite"
@@ -1546,6 +1578,7 @@ function ColorSearchPageContent() {
               </p>
               <ColorSearchResults
                 polishes={sortedPolishes}
+                countLabel={resultsScope === "all" ? "Closest first" : undefined}
                 provisional={catalogPending}
                 harmonyColors={targetColors}
                 showMatchDots={!isSimilarMode}

@@ -84,7 +84,7 @@ async function mockCollection(page: Page, count: number) {
 
 test("a polish that leaves the list makes room, so the next page skips none (#927)", async ({ page }) => {
   await mockCollection(page, 12);
-  await page.goto("/polishes/?status=owned");
+  await page.goto("/polishes/?status=owned&pageSize=10");
   const cards = page.getByTestId("polish-card");
   await expect(cards).toHaveCount(10);
   await page.getByRole("button", { name: "More actions for OPI Shade 1", exact: true }).click();
@@ -99,7 +99,7 @@ test("a polish that leaves the list makes room, so the next page skips none (#92
 
 test("a new status moves a polish to its place in a list sorted by status (#927)", async ({ page }) => {
   await mockCollection(page, 12);
-  await page.goto("/polishes/?sort=status&dir=asc");
+  await page.goto("/polishes/?sort=status&dir=asc&pageSize=10");
   const cards = page.getByTestId("polish-card");
   await expect(cards).toHaveCount(10);
   await page.getByRole("button", { name: "More actions for OPI Shade 1", exact: true }).click();
@@ -114,7 +114,7 @@ test("a new status moves a polish to its place in a list sorted by status (#927)
 
 test("a search starts on its first page after the Polishes link was used on a later one (#928)", async ({ page }) => {
   await mockCollection(page, 45);
-  await page.goto("/polishes/?status=owned&page=3");
+  await page.goto("/polishes/?status=owned&page=3&pageSize=10");
   await expect(page.getByTestId("polish-card").first()).toContainText("Shade 21");
   await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Polishes" }).click();
   await expect(page.getByTestId("polish-card").first()).toContainText("Shade 1");
@@ -144,11 +144,59 @@ for (const from of ["status=wishlist", "", "status=owned&q=shade", "status=owned
 
 test("Back returns to the view before the Polishes link", async ({ page }) => {
   await mockCollection(page, 45);
-  await page.goto("/polishes/?status=owned&page=2");
+  await page.goto("/polishes/?status=owned&page=2&pageSize=10");
   await expect(page.getByTestId("polish-card").first()).toContainText("Shade 11");
   await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Polishes" }).click();
   await expect(page.getByTestId("polish-card").getByRole("link", { name: "Shade 1", exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/page=2/);
   await expect(page.getByTestId("polish-card").first()).toContainText("Shade 11");
+});
+
+test("tapping a polish's picture opens the polish, not the picture", async ({ page }) => {
+  await mockList(page, () => [{ ...polish(1), swatchImageUrl: "http://localhost:1/swatch.jpg" }]);
+  await page.goto("/polishes/?status=owned");
+  const card = page.getByTestId("polish-card");
+  await expect(card).toBeVisible();
+  const box = (await card.boundingBox())!;
+  await page.touchscreen.tap(box.x + 40, box.y + 36);
+  await expect(page).toHaveURL(/\/polishes\/detail\/?\?id=1&/);
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+test("a search that cannot be loaded keeps its words, and Try again asks again", async ({ page }) => {
+  let down = false;
+  await page.route("**/api/polishes?*", (route) =>
+    down
+      ? route.fulfill({ status: 500, json: { error: "Failed to fetch polishes" } })
+      : route.fulfill({ json: { polishes: [polish(1)], total: 1, page: 1, pageSize: 25 } })
+  );
+  await page.goto("/polishes/?status=owned");
+  await expect(page.getByTestId("polish-card")).toHaveCount(1);
+  down = true;
+  const search = page.getByRole("textbox", { name: "Search polishes" });
+  await search.fill("shade");
+  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong" })).toBeVisible();
+  await expect(search).toHaveValue("shade");
+  await expect(page.getByTestId("polish-card")).toBeHidden();
+  down = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("polish-card")).toBeVisible();
+  await expect(search).toHaveValue("shade");
+});
+
+test("the undertone filter is the API's: one page is asked for, not the whole catalog", async ({ page }) => {
+  const queries: URLSearchParams[] = [];
+  await page.route("**/api/polishes?*", (route) => {
+    queries.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: { polishes: [polish(1)], total: 7000, page: 1, pageSize: 25 } });
+  });
+  await page.goto("/polishes/?tone=cool");
+  await expect(page.getByTestId("polish-card")).toHaveCount(1);
+  expect(queries.length).toBeGreaterThan(0);
+  for (const query of queries) {
+    expect(query.get("tone")).toBe("cool");
+    expect(query.get("pageSize")).toBe("25");
+    expect(query.get("page")).toBe("1");
+  }
 });

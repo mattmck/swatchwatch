@@ -12,6 +12,7 @@ import { wishlistValueViewFromTotals, type WishlistValueView } from "@/lib/wishl
  */
 export function WishlistValue({ refreshKey }: { refreshKey?: number }) {
   const [view, setView] = useState<WishlistValueView | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -25,13 +26,17 @@ export function WishlistValue({ refreshKey }: { refreshKey?: number }) {
       .catch(() => {
         // The header is a nicety: the list itself reports load errors.
         if (!cancelled) setView(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [refreshKey]);
 
-  if (!view) return null;
+  // Its place is kept, so the list does not jump down when the totals arrive.
+  if (!view) return loading ? <div className="h-10 sm:h-5" aria-hidden="true" /> : null;
   return (
     <p className="text-sm text-muted-foreground tabular-nums" data-testid="wishlist-value">
       <span title="Brand list prices when SwatchWatch last checked each store. Not what you paid; currencies are not added together.">

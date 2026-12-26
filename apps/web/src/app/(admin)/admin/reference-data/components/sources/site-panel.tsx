@@ -19,13 +19,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { ingestionRunConfirmation } from "@/lib/admin-jobs";
 import { bringIntoView } from "@/lib/bring-into-view";
 import { createReadGuard, historyDetail, refreshRead } from "@/lib/sources-admin-view";
 import { SOURCE_GROUP_LABELS, sourceGroup, sourceLabel, sourceTypeLabel } from "@/lib/source-groups";
 import { PermissionChip, relativeTime, todayIso } from "./sites-table";
 
 type Mode = "asked" | "granted" | "declined" | "not_needed" | null;
-type Confirm = "turn-on" | "turn-off" | null;
+type Confirm = "turn-on" | "turn-off" | "run" | null;
 
 const CHANNEL_LABELS: Record<SourcePermissionChannel, string> = {
   email: "Email",
@@ -167,6 +168,7 @@ export function SitePanel({
   };
 
   const run = async () => {
+    setConfirm(null);
     setBusy(true);
     setError(null);
     try {
@@ -355,6 +357,9 @@ export function SitePanel({
 
             {mode === "declined" && (
               <div className="space-y-2">
+                <p className="text-muted-foreground">
+                  {source.enabled ? `This also turns ${name} off and stops the use of its pictures.` : "Its pictures are no longer used either."}
+                </p>
                 <label className="block space-y-1">
                   <span className="text-muted-foreground">Date</span>
                   <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -380,11 +385,11 @@ export function SitePanel({
                     onClick={() =>
                       savePermission(
                         { action: "declined", decidedAt: date, channel, ...(summary.trim() ? { summary: summary.trim() } : {}) },
-                        "Recorded the decline"
+                        source.enabled ? `Recorded the decline. ${name} is off` : "Recorded the decline"
                       )
                     }
                   >
-                    Record decline
+                    {source.enabled ? "Record decline & turn off" : "Record decline"}
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setMode(null)}>Cancel</Button>
                 </div>
@@ -407,7 +412,7 @@ export function SitePanel({
           <div className="flex flex-wrap gap-2 border-t pt-3">
             {source.enabled ? (
               <>
-                <Button size="sm" disabled={busy || isActive(source.lastJob?.status)} onClick={run}>
+                <Button size="sm" disabled={busy || isActive(source.lastJob?.status)} onClick={() => setConfirm("run")}>
                   {isActive(source.lastJob?.status) ? `Job ${source.lastJob?.status}…` : "Run ingestion"}
                 </Button>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm("turn-off")}>Turn off</Button>
@@ -464,6 +469,26 @@ export function SitePanel({
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
             <Button onClick={() => turnOn(true)}>Turn on anyway</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirm === "run"} onOpenChange={(open) => !open && setConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Run ingestion for {name}?</DialogTitle>
+            <DialogDescription>
+              {ingestionRunConfirmation({
+                sources: 1,
+                bulk: true,
+                detectHex: SOURCE_RUN_DEFAULTS.detectHexFromImage === true,
+                overwriteHex: SOURCE_RUN_DEFAULTS.overwriteDetectedHex === true,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button onClick={() => void run()}>Run ingestion</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

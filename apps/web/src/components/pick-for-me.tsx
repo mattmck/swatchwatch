@@ -153,7 +153,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
           <p className="sr-only">Your pick:</p>
           <Link
             href={detailHref(polish.id)}
-            className="block truncate text-lg font-semibold hover:underline"
+            className="block truncate text-lg font-semibold hover:underline pointer-coarse:-my-2 pointer-coarse:py-2"
           >
             {polish.name}
           </Link>

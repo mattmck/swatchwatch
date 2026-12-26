@@ -184,12 +184,13 @@ describe("UserDetailDialog helpers", () => {
 
 describe("UsersTab merge", () => {
   it("names both people in the merge confirmation", () => {
-    const text = mergeConfirmation(
+    const question = mergeConfirmation(
       buildUser({ userId: 10, displayName: "Ada", email: "ada@example.com", inventoryCount: 1 }),
       buildUser({ userId: 20, email: "bo@example.com", inventoryCount: 12 })
     );
-    assert.match(text, /DELETE: Ada \(ada@example\.com\), #10, 1 polish\n/);
-    assert.match(text, /KEEP: bo@example\.com, #20, 12 polishes\n/);
+    assert.equal(question.deleted, "Ada (ada@example.com), #10, 1 polish");
+    assert.equal(question.kept, "bo@example.com, #20, 12 polishes");
+    assert.match(question.description, /cannot be undone/);
     assert.equal(describeUser(buildUser({ userId: 5 })), "#5");
   });
 
@@ -236,7 +237,7 @@ describe("UsersTab merge", () => {
       setTargetUserId: () => {},
     });
 
-    assert.equal(mergeError, "Source and target user IDs must be numeric values.");
+    assert.equal(mergeError, "Enter both user IDs as numbers. The number is under each name in the list.");
     assert.equal(mergeCalled, false);
   });
 
@@ -278,8 +279,8 @@ describe("UsersTab merge", () => {
     });
 
     assert.deepEqual(errors, [
-      "Source and target user IDs must be positive numbers.",
-      "Source and target user IDs must be different.",
+      "User IDs must be positive numbers.",
+      "The two user IDs must be different.",
     ]);
   });
 

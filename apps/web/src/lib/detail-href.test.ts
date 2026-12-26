@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { currentReturnTo, detailHref, returnToLabel, safeReturnTo } from "./detail-href";
+import { DEFAULT_RETURN_TO, currentReturnTo, detailHref, returnToLabel, safeReturnTo } from "./detail-href";
 
 // Node has no `window`; the helper reads `window.location` when it exists.
 const g = globalThis as unknown as { window?: { location: Pick<Location, "pathname" | "search" | "origin"> } };
@@ -75,9 +75,9 @@ describe("safeReturnTo", () => {
   });
 
   it("falls back for missing values", () => {
-    assert.equal(safeReturnTo(null), "/polishes");
-    assert.equal(safeReturnTo(undefined), "/polishes");
-    assert.equal(safeReturnTo(""), "/polishes");
+    assert.equal(safeReturnTo(null), DEFAULT_RETURN_TO);
+    assert.equal(safeReturnTo(undefined), DEFAULT_RETURN_TO);
+    assert.equal(safeReturnTo(""), DEFAULT_RETURN_TO);
   });
 
   it("falls back for external or protocol-relative values", () => {
@@ -91,7 +91,7 @@ describe("safeReturnTo", () => {
       " /polishes",
       "/\tevil",
     ]) {
-      assert.equal(safeReturnTo(value), "/polishes", value);
+      assert.equal(safeReturnTo(value), DEFAULT_RETURN_TO, value);
     }
   });
 
