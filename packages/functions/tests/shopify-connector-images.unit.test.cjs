@@ -1,7 +1,6 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { HoloTacoShopifyConnector } = require("../dist/lib/connectors/holo-taco-shopify");
 const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
 
 const PRODUCT = {
@@ -54,7 +53,7 @@ describe("Shopify connectors keep image metadata on normalized records", () => {
   const pull = { searchTerm: "", page: 1, pageSize: 50, maxRecords: 50 };
 
   it("HoloTacoShopify: images carries url/alt/position while imageUrls and primaryImageUrl are unchanged", async () => {
-    const result = await new HoloTacoShopifyConnector("https://www.holotaco.com").pullProducts(pull);
+    const result = await new ShopifyGenericConnector("HoloTacoShopify", "https://www.holotaco.com").pullProducts(pull);
     assert.equal(result.records.length, 1);
     const normalized = result.records[0].normalized;
     assert.deepEqual(normalized.images, EXPECTED_IMAGES);
@@ -73,7 +72,7 @@ describe("Shopify connectors keep image metadata on normalized records", () => {
 
   it("products without images get empty images/imageUrls and a null primary", async () => {
     globalThis.fetch = fakeFetch([{ ...PRODUCT, images: null }]);
-    const result = await new HoloTacoShopifyConnector("https://www.holotaco.com").pullProducts(pull);
+    const result = await new ShopifyGenericConnector("HoloTacoShopify", "https://www.holotaco.com").pullProducts(pull);
     const normalized = result.records[0].normalized;
     assert.deepEqual(normalized.images, []);
     assert.deepEqual(normalized.imageUrls, []);

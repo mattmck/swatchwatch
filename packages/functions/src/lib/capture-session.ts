@@ -38,6 +38,14 @@ export class CaptureSessionStateError extends Error {
   }
 }
 
+/** The session already holds `CAPTURE_MAX_SESSION_FRAMES` photos. */
+export class CaptureSessionFullError extends Error {
+  constructor() {
+    super("This scan can't take any more photos. Start a new scan to keep going.");
+    this.name = "CaptureSessionFullError";
+  }
+}
+
 /** $1 user_id. The lock every insert of a row with this `user_id` takes anyway (foreign key). */
 export const LOCK_SCAN_OWNER_SQL = `SELECT 1 FROM app_user WHERE user_id = $1 FOR KEY SHARE`;
 
@@ -238,6 +246,28 @@ export async function findSavedShade(
     session.acceptedEntityType,
   ]);
   return rows[0] ? Number(rows[0].shadeId) : null;
+}
+
+/** $1 session id, $2 user id, $3 a number of photos less one. One row when the session holds that many. */
+export const SELECT_NTH_SESSION_FRAME_SQL = `SELECT 1
+FROM capture_frame cf
+JOIN capture_session cs ON cs.capture_session_id = cf.capture_session_id
+WHERE cf.capture_session_id = $1
+  AND cs.user_id = $2
+OFFSET $3
+LIMIT 1`;
+
+/**
+ * Throws `CaptureSessionFullError` when the caller's session holds `max` photos. Asked before any
+ * work on a photo, and again before its row is inserted, on the session locked by
+ * `lockCaptureSession`: only there can no other photo of the scan be saved in between.
+ */
+export async function assertSessionTakesFrame(
+  client: OutcomeClient,
+  input: { sessionId: number; userId: number; max: number }
+): Promise<void> {
+  const { rows } = await client.query(SELECT_NTH_SESSION_FRAME_SQL, [input.sessionId, input.userId, input.max - 1]);
+  if (rows.length > 0) throw new CaptureSessionFullError();
 }
 
 function metadataString(metadata: Record<string, unknown> | null, ...keys: string[]): string | undefined {

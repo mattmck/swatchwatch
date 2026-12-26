@@ -32,6 +32,7 @@ test("a catalog polish can be added from its own page", async ({ page }) => {
   await expect(main.getByText("Not added")).toBeVisible();
   // Nothing to remove, no bottles and no rating while it is not on the user's list.
   await expect(main.getByRole("button", { name: "Remove" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await expect(main.getByText("Bottles")).toHaveCount(0);
 
   await expect(main.getByRole("link", { name: /picture/ })).toHaveCount(6);
@@ -43,6 +44,7 @@ test("a catalog polish can be added from its own page", async ({ page }) => {
   expect(updates).toEqual([{ quantity: 1, status: "owned" }]);
   await expect(main.getByRole("button", { name: "Add to collection" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Remove" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Edit" })).toBeVisible();
 });
 
 test("similar colors ask for color polishes only, and a guessed color is not graded", async ({ page }) => {

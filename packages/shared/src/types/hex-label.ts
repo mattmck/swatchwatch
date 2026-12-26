@@ -86,6 +86,16 @@ export interface HexLabel {
   labeledAt: string;
 }
 
+/** What a store says about a shade: the text the labeler shows while an admin picks its finishes. */
+export interface HexLabelVendorText {
+  /** `data_source.name` the text came from, e.g. `OrlyShopify`. */
+  sourceName: string;
+  /** Product description as plain text. */
+  descriptionText: string | null;
+  /** Product type, options and tags as the store spells them, e.g. `Type_Shimmer`. */
+  descriptors: string[];
+}
+
 export interface HexLabelQueueItem {
   shadeId: string;
   brand: string;
@@ -107,6 +117,8 @@ export interface HexLabelQueueItem {
   flagged: boolean;
   /** Catalog images (primary first). Private user media is never included. */
   images: HexLabelImage[];
+  /** Product text of the shade's best listing that has any (brand store first); null when none has. */
+  vendorText: HexLabelVendorText | null;
   /** The shade's current manual label, if any. */
   label: HexLabel | null;
   /** Provenance of `vendorHex`; null = unknown / no vendor hex. */

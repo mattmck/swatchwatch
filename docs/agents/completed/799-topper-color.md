@@ -1,0 +1,1 @@
+- ✅ A topper's or coat's stored color no longer confirms a bottle whose brand is unknown (#799, 2026-12-25) — `loadColorDistances` leaves them without a distance, like the brand pool query.

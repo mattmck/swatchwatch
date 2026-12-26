@@ -388,25 +388,28 @@ function ColorSearchPageContent() {
     () => colorPolishes.filter(isOwnedPolish),
     [colorPolishes]
   );
-  const unownedColorPolishes = useMemo(
-    () => colorPolishes.filter((p) => !isOwnedPolish(p)),
+  // Have / Buy never rests on a color guessed from the name (#929), like the list's match % and the
+  // dupe check.
+  const measuredOwned = useMemo(() => ownedColorPolishes.filter((p) => !isEstimatedDisplayHex(p)), [ownedColorPolishes]);
+  const measuredUnowned = useMemo(
+    () => colorPolishes.filter((p) => !isOwnedPolish(p) && !isEstimatedDisplayHex(p)),
     [colorPolishes]
   );
   const getAvailabilityForHex = useCallback(
     (hex: string): ColorAvailabilityInfo => {
-      const ownedMatch = findClosestPolish(hex, ownedColorPolishes);
+      const ownedMatch = findClosestPolish(hex, measuredOwned);
       if (ownedMatch && ownedMatch.distance <= AVAILABILITY_MATCH_THRESHOLD) {
         return { status: "have", ownedMatch, purchaseMatch: null };
       }
 
-      const purchaseMatch = findClosestPolish(hex, unownedColorPolishes);
+      const purchaseMatch = findClosestPolish(hex, measuredUnowned);
       if (purchaseMatch && purchaseMatch.distance <= AVAILABILITY_MATCH_THRESHOLD) {
         return { status: "buy", ownedMatch: null, purchaseMatch };
       }
 
       return { status: "virtual", ownedMatch: null, purchaseMatch: null };
     },
-    [ownedColorPolishes, unownedColorPolishes],
+    [measuredOwned, measuredUnowned],
   );
 
   const scopedColorPolishes = useMemo(
@@ -490,8 +493,8 @@ function ColorSearchPageContent() {
   );
 
   // Catalog rows nearest the colors the page matches against, ranked over the whole catalog by
-  // the API. Brand and finish filters go to the server so a filtered view is ranked over all its
-  // shades. The list's own query follows what the list is ranked against (the hover color only in
+  // the API. Brand and finish filters, and Wishlist for the list, go to the server so a filtered
+  // view is ranked over all its shades (#926). The list's own query follows what the list is ranked against (the hover color only in
   // Similar mode); the context query (focused colors, palette slots, harmony snapping) never
   // includes the hover color, so moving over the wheel in a harmony mode asks for nothing.
   // The recommended palettes' slots before snapping (same seeds and harmonies as
@@ -522,8 +525,13 @@ function ColorSearchPageContent() {
   const listTargetsKey = listNearbyTargets(nearbyTargetsInput).join(",");
   const contextTargetsKey = contextNearbyTargets(nearbyTargetsInput).join(",");
   const listQuery = useMemo<NearbyQuery>(
-    () => ({ nearHex: listTargetsKey ? listTargetsKey.split(",") : [], brand: brandQuery, finish: finishQuery }),
-    [listTargetsKey, brandQuery, finishQuery]
+    () => ({
+      nearHex: listTargetsKey ? listTargetsKey.split(",") : [],
+      brand: brandQuery,
+      finish: finishQuery,
+      wishlist: availabilityFilter === "wishlist",
+    }),
+    [listTargetsKey, brandQuery, finishQuery, availabilityFilter]
   );
   const contextQuery = useMemo<NearbyQuery>(
     () => ({ nearHex: contextTargetsKey ? contextTargetsKey.split(",") : [], brand: brandQuery, finish: finishQuery }),
@@ -548,6 +556,7 @@ function ColorSearchPageContent() {
               nearHex: query.nearHex,
               brand: query.brand,
               finish: query.finish,
+              ...(query.wishlist ? { status: ["wishlist" as const] } : {}),
               pageSize: NEARBY_CATALOG_PAGE_SIZE,
             },
             { signal }

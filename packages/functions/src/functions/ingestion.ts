@@ -40,6 +40,7 @@ import {
   updateDataSourceSettings,
   updateIngestionJobMetrics,
   updateGlobalSettings,
+  loadStoredNameColors,
   upsertExternalProducts,
 } from "../lib/ingestion-repo";
 import {
@@ -1172,6 +1173,10 @@ export async function processIngestionJobQueueMessage(
           deadlineMs: invocationStartedAt + timeBudgetMs,
           // Events the connector logs as they happen (a crawl giving up on a page).
           log: (level, message, data) => (level === "warn" ? logger.warn(message, data) : logger.info(message, data)),
+          // An overwrite run asks the AI about every name again; any other reuses its stored answers.
+          ...(payload.request.overwriteDetectedHex
+            ? {}
+            : { loadStoredNameColors: (externalIds) => loadStoredNameColors(source.dataSourceId, externalIds) }),
         });
       } catch (pullError) {
         // A newer invocation saved the crawl checkpoint first: it owns the job. Stop like a

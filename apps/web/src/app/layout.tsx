@@ -8,7 +8,7 @@ import "./globals.css";
 const metadataBase =
   process.env.NEXT_PUBLIC_SITE_URL != null
     ? new URL(process.env.NEXT_PUBLIC_SITE_URL)
-    : new URL("https://swatchwatch.app");
+    : new URL("https://www.swatchwatch.app");
 
 const inter = Inter({
   variable: "--font-sans",

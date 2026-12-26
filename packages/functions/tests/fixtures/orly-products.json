@@ -1,0 +1,5630 @@
+{
+ "products": [
+  {
+   "id": 7938262335587,
+   "title": "Liquid Vinyl - Gel Nail Color - 0.3oz",
+   "handle": "liquid-vinyl-gel-nail-color1",
+   "vendor": "ORLY",
+   "product_type": "Gel Color",
+   "tags": [
+    "Color_Pink",
+    "Color_Rose Gold",
+    "Color_Silver",
+    "Formula_Gel",
+    "Gel Nail Color",
+    "GELFX",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "TPOFree",
+    "Type_Chrome",
+    "Type_Shimmer"
+   ],
+   "variants": [
+    {
+     "id": 43885857013859,
+     "title": "Default Title",
+     "sku": "3000484",
+     "price": "9.95",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7938262171747,
+   "title": "Rage - Gel Nail Color",
+   "handle": "rage-gel-nail-color",
+   "vendor": "ORLY",
+   "product_type": "Gel Color",
+   "tags": [
+    "Color_Pink",
+    "Color_Rose Gold",
+    "Color_Silver",
+    "Formula_Gel",
+    "Gel Nail Color",
+    "GELFX",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "TPOFree",
+    "Type_Chrome",
+    "Type_Shimmer"
+   ],
+   "variants": [
+    {
+     "id": 43885856358499,
+     "title": "Default Title",
+     "sku": "3000293",
+     "price": "9.95",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6785336115299,
+   "title": "Stop The Clock",
+   "handle": "stop-the-clock",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "2024 Pride",
+    "Color_Brown",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "SURREALIST",
+    "SURREALIST Lacquer",
+    "Type Shimmer",
+    "Type_Metallic",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39932237938787,
+     "title": "Default Title",
+     "sku": "2000213",
+     "price": "8.40",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6656633077859,
+   "title": "Awestruck",
+   "handle": "awestruck",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Pink",
+    "Color_Purple",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "MARCHSITEWIDE",
+    "Momentary Wonders Nail Lacquer",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type Shimmer",
+    "Type_Chrome"
+   ],
+   "variants": [
+    {
+     "id": 39623328432227,
+     "title": "Default Title",
+     "sku": "2000129",
+     "price": "8.40",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 15492282548323,
+   "title": "Manicure Essentials Bundle",
+   "handle": "manicure-essentials-bundle-2",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Bundles",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67964266905699,
+     "title": "Default Title",
+     "sku": null,
+     "price": "40.17",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15432200388707,
+   "title": "Everyday Nudes Duo",
+   "handle": "everyday-nudes-duo",
+   "vendor": "ORLY",
+   "product_type": "Press-On Nails",
+   "tags": [
+    "Bundles",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67710471635043,
+     "title": "Default Title",
+     "sku": "OWK-0552",
+     "price": "24.58",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6953658122339,
+   "title": "Supernova Girl Breathable 11mL",
+   "handle": "supernova-girl-1",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color Midi",
+   "tags": [
+    "breathable midi mix",
+    "midimix",
+    "PFCM 2024"
+   ],
+   "variants": [
+    {
+     "id": 40485368430691,
+     "title": "Default Title",
+     "sku": "2070034",
+     "price": "8.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6662051790947,
+   "title": "Hydration Heroes",
+   "handle": "hydration-hereos",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Holiday Gifting Bundles 2022",
+    "MARCHSITEWIDE",
+    "Nail Lacquer Virtual Kits",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 39638034579555,
+     "title": "Default Title",
+     "sku": "OWK-0026",
+     "price": "36.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15432203042915,
+   "title": "Red Hot Trio",
+   "handle": "red-hot-trio",
+   "vendor": "ORLY",
+   "product_type": "Press-On Nails",
+   "tags": [
+    "Bundles",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67710485528675,
+     "title": "Default Title",
+     "sku": "OWK-0553",
+     "price": "38.52",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15480537415779,
+   "title": "Builder In A Bottle - White Tips",
+   "handle": "builder-in-a-bottle-white-tips",
+   "vendor": "ORLY",
+   "product_type": "Builder Gel",
+   "tags": [
+    "Build and Extend",
+    "Builder In A Bottle",
+    "Builder_White",
+    "Color_White",
+    "Formula_Builder",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Sheer",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67903563497571,
+     "title": "Default Title",
+     "sku": "3430028",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7685068718179,
+   "title": "Builder In A Bottle - Light Pink",
+   "handle": "builder-in-a-bottle-light-pink",
+   "vendor": "ORLY",
+   "product_type": "Builder Gel",
+   "tags": [
+    "Build and Extend",
+    "Builder In A Bottle",
+    "Builder_Pink",
+    "Formula_Builder",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Sheer",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42966723887203,
+     "title": "Default Title",
+     "sku": "3430021",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473769218147,
+   "title": "Frosted & Fabulous Trio",
+   "handle": "frosted-fabulous-trio",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquer Bundle",
+   "tags": [
+    "2025 Gifting Trios",
+    "bfcmtrios_lb",
+    "no25bfcm",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67882621206627,
+     "title": "Default Title",
+     "sku": "OWK-0568",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473768923235,
+   "title": "Ice To Meet You Trio",
+   "handle": "ice-to-meet-you-trio",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquer Bundle",
+   "tags": [
+    "2025 Gifting Trios",
+    "bfcmtrios_lb",
+    "no25bfcm",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67882619863139,
+     "title": "Default Title",
+     "sku": "OWK-0567",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473767579747,
+   "title": "Little Bit Of Winter Magic Trio",
+   "handle": "little-bit-of-winter-magic-trio",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "2025 Gifting Trios",
+    "bfcmtrios_lb",
+    "no25bfcm",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67882615013475,
+     "title": "Default Title",
+     "sku": "OWK-0565",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7921392353379,
+   "title": "French Manicure Essentials Featuring Rose-Colored Glasses",
+   "handle": "french-manicure-essentials-featuring-rose-colored-glasses",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2025HolidayGifting",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43831877566563,
+     "title": "Default Title",
+     "sku": "OWK-0464",
+     "price": "41.74",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473764401251,
+   "title": "Complete Flash Season Gel Bundle",
+   "handle": "complete-flash-season-gel-bundle",
+   "vendor": "ORLY",
+   "product_type": "Gel Color",
+   "tags": [
+    "Bundles",
+    "FlashSeason",
+    "Formula_Gel",
+    "Gel Nail Color",
+    "GELFX",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67882601676899,
+     "title": "Default Title",
+     "sku": "OWK-0560",
+     "price": "39.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473764139107,
+   "title": "Festive Flash Gel Bundle",
+   "handle": "festive-flash-gel-bundle",
+   "vendor": "ORLY",
+   "product_type": "Gel Color",
+   "tags": [
+    "Bundles",
+    "FlashSeason",
+    "Formula_Gel",
+    "Gel Nail Color",
+    "GELFX",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67882601054307,
+     "title": "Default Title",
+     "sku": "OWK-0559",
+     "price": "22.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473762336867,
+   "title": "Complete Flash Season Lacquer Bundle",
+   "handle": "complete-flash-season-lacquer-bundle",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Bundles",
+    "FlashSeason",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67882596728931,
+     "title": "Default Title",
+     "sku": "OWK-0557",
+     "price": "48.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15473762271331,
+   "title": "Festive Flash Bundle",
+   "handle": "festive-flash-bundle",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Bundles",
+    "FlashSeason",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67882596630627,
+     "title": "Default Title",
+     "sku": "OWK-0556",
+     "price": "26.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15453819404387,
+   "title": "The Afterparty Eye Mask",
+   "handle": "the-afterparty-eye-mask",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "Accessories & Tools",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "TheAfterparty",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67822887927907,
+     "title": "Default Title",
+     "sku": "2300044",
+     "price": "19.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15455478612067,
+   "title": "Wrapped In Pink - Press-On Duos Gift Box",
+   "handle": "wrapped-in-pink-press-on-duos-gift-box",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "almond",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "short"
+   ],
+   "variants": [
+    {
+     "id": 67831221944419,
+     "title": "Default Title",
+     "sku": "2330034",
+     "price": "26.69",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15455476908131,
+   "title": "Twinkling Tips - Press-On Duos Gift Box",
+   "handle": "twinkling-tips-press-on-duos-gift-box",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "almond",
+    "cat eye",
+    "chrome",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "short"
+   ],
+   "variants": [
+    {
+     "id": 67831218569315,
+     "title": "Default Title",
+     "sku": "2330033",
+     "price": "26.69",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450989822051,
+   "title": "ORLY FX Magnetics Ultimate Bundle",
+   "handle": "orly-fx-magnetics-ultimate-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Bundles",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811997548643,
+     "title": "Default Title",
+     "sku": "OWK-0550",
+     "price": "96.49",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450948599907,
+   "title": "Eclipse 001 - FX Magnetic Nail Polish",
+   "handle": "eclipse-001-orly-fx-magnetic-nail-polish",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Color_Black",
+    "Color_Blue",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811920511075,
+     "title": "Default Title",
+     "sku": "2040012",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450931396707,
+   "title": "ORLY FX Magnetics Complete Bundle",
+   "handle": "orly-fx-magnetics-complete-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Bundles",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811885154403,
+     "title": "Default Title",
+     "sku": "OWK-0549",
+     "price": "89.49",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450920452195,
+   "title": "FX Velvety Cat Eye Magnet",
+   "handle": "orly-fx-cat-eye-magnet",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Accessories & Tools",
+    "Category Accessories & Tools",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "Pink Tools",
+    "price-change-job-active",
+    "Tools"
+   ],
+   "variants": [
+    {
+     "id": 67811857301603,
+     "title": "Default Title",
+     "sku": "2300046",
+     "price": "8.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450910589027,
+   "title": "Heliotrope 001 - ORLY FX Magnetic Nail Polish",
+   "handle": "heliotrope-001-orly-fx-magnetic-nail-polish",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Color_Black",
+    "Color_Purple",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811837149283,
+     "title": "Default Title",
+     "sku": "2040013",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450903642211,
+   "title": "Lyra 001 - ORLY FX Magnetic Nail Polish",
+   "handle": "lyra-001-orly-fx-magnetic-nail-polish",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Color_Purple",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811819651171,
+     "title": "Default Title",
+     "sku": "2040011",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450869334115,
+   "title": "Sunstone 001 - ORLY FX Magnetic Nail Polish",
+   "handle": "sunstone-001-orly-fx-magnetic-nail-polish",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Color_Purple",
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811745300579,
+     "title": "Default Title",
+     "sku": "2040010",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450816708707,
+   "title": "Iris 001 - ORLY FX Magnetic Nail Polish",
+   "handle": "iris-001-orly-fx-magnetic-nail-polish",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811639165027,
+     "title": "Default Title",
+     "sku": "2040008",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15450774700131,
+   "title": "Halcyon 001 - ORLY FX Magnetic Nail Polish",
+   "handle": "halcyon-001-orly-fx-magnetic-nail-polish",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "magnetic",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 67811542663267,
+     "title": "Default Title",
+     "sku": "2040007",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7925327528035,
+   "title": "Kiss The Bride - Solid - Press-Ons",
+   "handle": "kiss-the-bride-solid-on-set-press-on-nails",
+   "vendor": "ORLY",
+   "product_type": "Press-On Nails",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43846058016867,
+     "title": "Default Title",
+     "sku": "2330002",
+     "price": "14.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7925325693027,
+   "title": "First Kiss - French Tip - Press-Ons",
+   "handle": "first-kiss-french-tip-press-on-nails",
+   "vendor": "ORLY",
+   "product_type": "Press-On Nails",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43846051364963,
+     "title": "Default Title",
+     "sku": "2330001",
+     "price": "15.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15418744668259,
+   "title": "Lights On - ORLY FX Glow In The Dark Topper",
+   "handle": "lights-on-orly-fx-glow-in-the-dark-topper",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "glowinthedark",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67654622838883,
+     "title": "Default Title",
+     "sku": "2040003",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15396551524451,
+   "title": "Mani-Festo 6PIX",
+   "handle": "mani-festo-6pix",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "6PIX",
+    "allnaillacquer",
+    "Breathable",
+    "color-pass-eligible",
+    "Formula_Breathable",
+    "Mani-Festo",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67590665076835,
+     "title": "Default Title",
+     "sku": "2506025",
+     "price": "33.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 15396538777699,
+   "title": "This Ore That",
+   "handle": "this-ore-that",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "allnaillacquer",
+    "Breathable",
+    "color-pass-eligible",
+    "Color_Black",
+    "Color_Blue",
+    "Formula_Breathable",
+    "Mani-Festo",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type Shimmer",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 67590638239843,
+     "title": "Default Title",
+     "sku": "2060126",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8148882915427,
+   "title": "Tamron Hall Show Bundle",
+   "handle": "tamron-hall-show-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44629842559075,
+     "title": "Default Title",
+     "sku": "OWK-0547",
+     "price": "78.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8136979513443,
+   "title": "Harry Potter™ Complete Bundle",
+   "handle": "harry-potter™-complete-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44580114694243,
+     "title": "Default Title",
+     "sku": "OWK-0544",
+     "price": "138.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 8136979054691,
+   "title": "Harry Potter™ Colovaria Trio",
+   "handle": "harry-potter™-colovaria-trio",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44580113940579,
+     "title": "Default Title",
+     "sku": "OWK-0543",
+     "price": "37.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8136977875043,
+   "title": "Harry Potter™  Nox & Dark Arts Duo",
+   "handle": "harry-potter™-nox-dark-arts-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44580110663779,
+     "title": "Default Title",
+     "sku": "OWK-0542",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8136976728163,
+   "title": "Harry Potter™ Glow In The Dark Duo",
+   "handle": "harry-potter-glow-in-the-dark-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "glowinthedark",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44580106043491,
+     "title": "Default Title",
+     "sku": "OWK-0541",
+     "price": "25.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 8136975876195,
+   "title": "Harry Potter™ Magnetic Nail Polish Trio & Magnetic Wand",
+   "handle": "harry-potter™-magnetic-nail-polish-trio-magnetic-wand",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44580104503395,
+     "title": "Default Title",
+     "sku": "OWK-0540",
+     "price": "50.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133860720739,
+   "title": "Harry Potter™ Colovaria No. 3 Topper",
+   "handle": "harry-potter™-colovaria-no-3-topper",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44568127537251,
+     "title": "Default Title",
+     "sku": "2000519",
+     "price": "12.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133860229219,
+   "title": "Harry Potter™ Colovaria No. 2 Topper",
+   "handle": "harry-potter™-colovaria-no-2-topper",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44568126881891,
+     "title": "Default Title",
+     "sku": "2000518",
+     "price": "12.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133859246179,
+   "title": "Harry Potter™ Matte Black Polish - Nox",
+   "handle": "harry-potter™-matte-black-polish-nox",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44568119345251,
+     "title": "Default Title",
+     "sku": "2000521",
+     "price": "12.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133858754659,
+   "title": "Harry Potter™ Magnetic Wand",
+   "handle": "harry-potter-magnetic-wand",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Accessories & Tools",
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44568117444707,
+     "title": "Default Title",
+     "sku": "2300043",
+     "price": "5.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133858132067,
+   "title": "Harry Potter™ Magnetic Nail Polish - Aguamenti",
+   "handle": "harry-potter™-magnetic-nail-polish-aguamenti",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44568105091171,
+     "title": "Default Title",
+     "sku": "2000524",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133726666851,
+   "title": "Harry Potter™ Magnetic Nail Polish - Alohomora",
+   "handle": "harry-potter™-magnetic-nail-polish-alohomora",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44567973494883,
+     "title": "Default Title",
+     "sku": "2000523",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133725192291,
+   "title": "Harry Potter™ Magnetic Nail Polish - Orchideous",
+   "handle": "harry-potter™-magnetic-nail-polish-orchideous",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44567968350307,
+     "title": "Default Title",
+     "sku": "2000522",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8133722701923,
+   "title": "Harry Potter™ Expecto Patronum Glow In The Dark Topper",
+   "handle": "harry-potter™-expecto-patronum-glow-in-the-dark-topper",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Color_Glow In the Dark",
+    "glowinthedark",
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 44567953277027,
+     "title": "Default Title",
+     "sku": "2000520",
+     "price": "12.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495819583587,
+   "title": "FRENCH MANICURE KIT ROSE",
+   "handle": "french-manicure-kit-rose",
+   "vendor": "ORLY",
+   "product_type": "French Manicure",
+   "tags": [
+    "French Manicure",
+    "French Manicure Kits",
+    "Lacquer Kit",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954443186275,
+     "title": "Default Title",
+     "sku": "22040",
+     "price": "15.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 1495819681891,
+   "title": "FRENCH MANICURE KIT PINK",
+   "handle": "french-manicure-kit-pink",
+   "vendor": "ORLY",
+   "product_type": "French Manicure",
+   "tags": [
+    "French Manicure",
+    "French Manicure Kits",
+    "Lacquer Kit",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954443317347,
+     "title": "Default Title",
+     "sku": "22030",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8112924754019,
+   "title": "Moonstone Aura 11mL",
+   "handle": "moonstone-aura-11ml",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers Midi",
+   "tags": [
+    "bfcm-midi",
+    "JUL2025MM",
+    "midimix",
+    "PFCM 2024",
+    "PocketPolishParty2024",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 44489168158819,
+     "title": "Default Title",
+     "sku": "2020357",
+     "price": "8.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8112934289507,
+   "title": "Meet Cute 11mL",
+   "handle": "meet-cute-11ml",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers Midi",
+   "tags": [
+    "bfcm-midi",
+    "JUL2025MM",
+    "MARCHSITEWIDE",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 44489178480739,
+     "title": "Default Title",
+     "sku": "2020241",
+     "price": "8.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495806935139,
+   "title": "Polish Thinner",
+   "handle": "polish-thinner",
+   "vendor": "ORLY",
+   "product_type": "Removers & Cleansers",
+   "tags": [
+    "Category Removers & Thinners",
+    "Manicure Essentials",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954349273187,
+     "title": "Default Title",
+     "sku": "23135",
+     "price": "9.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6785334313059,
+   "title": "Elysian Fields",
+   "handle": "elysian-fields",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "Color_Green",
+    "Color_Neutral",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "PP24",
+    "price-change-job-active",
+    "SURREALIST",
+    "SURREALIST Lacquer",
+    "Type_Creme"
+   ],
+   "variants": [
+    {
+     "id": 39932234203235,
+     "title": "Default Title",
+     "sku": "2000214",
+     "price": "10.50",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 8060808659043,
+   "title": "Love in Full Bloom",
+   "handle": "love-in-full-bloom",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44344945770595,
+     "title": "Default Title",
+     "sku": "OWK-0526",
+     "price": "33.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8060780347491,
+   "title": "Say \"I Do\" to Blue",
+   "handle": "say-i-do-to-blue",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44344910938211,
+     "title": "Default Title",
+     "sku": "OWK-0525",
+     "price": "33.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8060756852835,
+   "title": "Ring-Ready Nails",
+   "handle": "ring-ready-nails",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44344883708003,
+     "title": "Default Title",
+     "sku": "OWK-0524",
+     "price": "33.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8040523202659,
+   "title": "Nail Curette",
+   "handle": "nail-curette",
+   "vendor": "ORLY",
+   "product_type": "Accessories & Tools",
+   "tags": [
+    "Accessories & Tools",
+    "Category Accessories & Tools",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Tools"
+   ],
+   "variants": [
+    {
+     "id": 44278573531235,
+     "title": "Default Title",
+     "sku": "33531",
+     "price": "13.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8029776347235,
+   "title": "Ultimate Performance Bundle",
+   "handle": "the-complete-nail-performance-and-protection-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Bundles",
+    "not-exclusion",
+    "NOTHP",
+    "performance bundle",
+    "performance bundles",
+    "price-change-job-active",
+    "strong game performance bundle",
+    "strong nails"
+   ],
+   "variants": [
+    {
+     "id": 44244442382435,
+     "title": "Default Title",
+     "sku": "OWK-0528",
+     "price": "48.79",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7962382237795,
+   "title": "ORLY Mystery Bag",
+   "handle": "orly-mystery-bag",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43999706873955,
+     "title": "Lacquer - Mystery Bag 1",
+     "sku": "OWK-0569",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8029776019555,
+   "title": "Perfected Performance Bundle",
+   "handle": "quick-nail-enhancement-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "performance bundle",
+    "performance bundles",
+    "PFCM 2024",
+    "price-change-job-active",
+    "strong game",
+    "strong game performance bundle",
+    "strong nails"
+   ],
+   "variants": [
+    {
+     "id": 44244439695459,
+     "title": "Default Title",
+     "sku": "OWK-0527",
+     "price": "26.49",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495831248995,
+   "title": "Cuticle Oil+",
+   "handle": "cuticle-oil-plus",
+   "vendor": "ORLY",
+   "product_type": "Cuticle Care",
+   "tags": [
+    "Category Cuticle Care",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "Nail Treatment",
+    "Nail Treatments",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954521075811,
+     "title": "Default Title",
+     "sku": "2400016",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8029775724643,
+   "title": "Bond Repair Serum GELFX Prep Starter Kit",
+   "handle": "bond-repair-serum-gelfx-prep-starter-kit",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44244437303395,
+     "title": "Default Title",
+     "sku": "OWK-0511",
+     "price": "35.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8029719461987,
+   "title": "Bond Repair Serum Lacquer Prep Starter Kit",
+   "handle": "bond-repair-serum-lacquer-prep-starter-kit",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44244123877475,
+     "title": "Default Title",
+     "sku": "OWK-0510",
+     "price": "29.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8027544354915,
+   "title": "Nail Rescue® Bond Repair Serum",
+   "handle": "nail-rescue®-bond-repair-serum",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Category Treatments",
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "Premium Treatment",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44234035789923,
+     "title": "Default Title",
+     "sku": "2400019",
+     "price": "16.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8020425703523,
+   "title": "Sprinkles",
+   "handle": "sprinkles",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "topper",
+    "Type_Confetti",
+    "Type_Sheer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 44216513265763,
+     "title": "Default Title",
+     "sku": "2000508",
+     "price": "12.50",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 8004706730083,
+   "title": "Golden Hour - Gel Nail Color",
+   "handle": "golden-hour-gel-nail-color",
+   "vendor": "ORLY",
+   "product_type": "Gel Color",
+   "tags": [
+    "clubtropicana",
+    "Color_Gold",
+    "Formula_Gel",
+    "Gel Nail Color",
+    "GELFX",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Topper",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 44147667173475,
+     "title": "Default Title",
+     "sku": "3000471",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8004702830691,
+   "title": "Golden Hour",
+   "handle": "golden-hour",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "clubtropicana",
+    "Color_Gold",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Type_Topper",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 44147649871971,
+     "title": "Default Title",
+     "sku": "2000471",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 8006043107427,
+   "title": "Glass Nail File",
+   "handle": "glass-nail-file",
+   "vendor": "ORLY",
+   "product_type": "Files",
+   "tags": [
+    "Accessories & Tools",
+    "Files",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 44158930747491,
+     "title": "Default Title",
+     "sku": "2300029",
+     "price": "10.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7774847860835,
+   "title": "Customizable Trio Box",
+   "handle": "customizable-trio-box",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "algolia-ignore",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43324148220003,
+     "title": "Default Title",
+     "sku": "OWK-0386",
+     "price": "3.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495822958691,
+   "title": "Nail Defense 4oz",
+   "handle": "nail-defense-4oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954463830115,
+     "title": "Default Title",
+     "sku": "24424",
+     "price": "31.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495822598243,
+   "title": "BONDER 4oz",
+   "handle": "bonder-4oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "basecoat",
+    "MARCHSITEWIDE",
+    "Nail Treatment",
+    "Nail Treatments",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954461339747,
+     "title": "Default Title",
+     "sku": "24114",
+     "price": "31.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7959677206627,
+   "title": "Nail Health Trio",
+   "handle": "nail-health-trio",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43986765185123,
+     "title": "Default Title",
+     "sku": null,
+     "price": "38.49",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6979089858659,
+   "title": "ORLY x Kelli Marissa Galaxy Trios Bundle",
+   "handle": "orly-x-kelli-marissa-galaxy-trios-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 40573767680099,
+     "title": "Default Title",
+     "sku": "OWK-0216",
+     "price": "60.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7957990146147,
+   "title": "Nail Retouch x 2",
+   "handle": "the-retouch-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43976449327203,
+     "title": "Default Title",
+     "sku": null,
+     "price": "26.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7957086732387,
+   "title": "Travel Pouch",
+   "handle": "travel-pouch",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "Accessories & Tools",
+    "Category Accessories & Tools",
+    "MomentsofBliss",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Tools"
+   ],
+   "variants": [
+    {
+     "id": 43973182095459,
+     "title": "Default Title",
+     "sku": "2300095",
+     "price": "9.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7956794867811,
+   "title": "GELFX TOP2BOTTOM Gel Base & Topcoat",
+   "handle": "gelfx-top2bottom-gel-base-topcoat",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "basecoat",
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "TPOFree"
+   ],
+   "variants": [
+    {
+     "id": 43970945417315,
+     "title": "Default Title",
+     "sku": "3400006",
+     "price": "23.94",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7924362084451,
+   "title": "GELFX No Cleanse Topcoat",
+   "handle": "gelfx-no-cleanse-topcoat-new-formula",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "TPOFree"
+   ],
+   "variants": [
+    {
+     "id": 43842779316323,
+     "title": "Default Title",
+     "sku": "3400004",
+     "price": "19.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495823122531,
+   "title": "Cuticle Oil+ 4oz",
+   "handle": "cuticle-oil-4oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954463993955,
+     "title": "Default Title",
+     "sku": "24554",
+     "price": "31.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7950523072611,
+   "title": "Be My Galentine Duo",
+   "handle": "be-my-galentine-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43942516555875,
+     "title": "Default Title",
+     "sku": "OWK-0474",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7889514397795,
+   "title": "Natural Nail Duo",
+   "handle": "natural-nail-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43745921433699,
+     "title": "Default Title",
+     "sku": null,
+     "price": "26.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7952117039203,
+   "title": "ORLY GELFX  Builder In A Bottle Intro Kit",
+   "handle": "orly-gelfx-builder-in-a-bottle-intro-kit",
+   "vendor": "ORLY",
+   "product_type": "Builder Gel",
+   "tags": [
+    "Builder Gel",
+    "Builder In A Bottle Essentials",
+    "clear builder",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43950202978403,
+     "title": "Default Title",
+     "sku": "3500110",
+     "price": "49.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6855856717923,
+   "title": "Fluidity",
+   "handle": "fluidity",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "adamxorly",
+    "allnaillacquer",
+    "bfcm_lc",
+    "Color_Silver",
+    "cuti-gwp",
+    "Futurism",
+    "Futurism Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer"
+   ],
+   "variants": [
+    {
+     "id": 40126923538531,
+     "title": "Default Title",
+     "sku": "2000221",
+     "price": "10.50",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 6953662578787,
+   "title": "You're On Sapphire Breathable 11mL",
+   "handle": "youre-on-sapphire",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color Midi",
+   "tags": [
+    "breathable midi mix",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40485404868707,
+     "title": "Default Title",
+     "sku": "2070062",
+     "price": "8.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7921392451683,
+   "title": "Builder in a Bottle - Beginner's Bundle",
+   "handle": "builder-in-a-bottle-beginners-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2025HolidayGifting",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43831878516835,
+     "title": "Default Title",
+     "sku": "OWK-0465",
+     "price": "102.70",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7921392156771,
+   "title": "50th Anniversary Topper Trio",
+   "handle": "50th-anniversary-topper-trio",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2025HolidayGifting",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43831877107811,
+     "title": "Default Title",
+     "sku": "OWK-0463",
+     "price": "30.75",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7921391698019,
+   "title": "Complete Nail Artist Essentials",
+   "handle": "complete-nail-artist-essentials",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2025HolidayGifting",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43831874486371,
+     "title": "Default Title",
+     "sku": "OWK-0460",
+     "price": "90.68",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7921392058467,
+   "title": "Nail Prep and Cleanse Essentials",
+   "handle": "nail-prep-and-cleanse-essentials",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2025HolidayGifting",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43831876485219,
+     "title": "Default Title",
+     "sku": "OWK-0462",
+     "price": "32.79",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7921390551139,
+   "title": "50th Anniversary Decades Lacquer 6PIX Collections Bundle",
+   "handle": "50th-anniversary-decades-lacquer-6pix-collections-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2025HolidayGifting",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43831870128227,
+     "title": "Default Title",
+     "sku": "OWK-0455",
+     "price": "236.16",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7916403949667,
+   "title": "Harry Potter™ Magnetic Nail Polish Bundle",
+   "handle": "harry-potter™-magnetic-nail-polish-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43819617747043,
+     "title": "Default Title",
+     "sku": "OWK-0451",
+     "price": "45.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7904775667811,
+   "title": "Circular Silicone Nail Art Mat",
+   "handle": "circular-silicone-nail-art-mat",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2000sCollection",
+    "Accessories & Tools",
+    "Category Accessories & Tools",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43791968796771,
+     "title": "Default Title",
+     "sku": "2300094",
+     "price": "10.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7904775438435,
+   "title": "2000s Nail Art Charms",
+   "handle": "2000s-nail-art-charms",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2000sCollection",
+    "MARCHSITEWIDE",
+    "Nail Art Charms",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43791968403555,
+     "title": "Default Title",
+     "sku": "2300091",
+     "price": "7.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7903995756643,
+   "title": "Warm and Cool Blush pH Perfectors Duo",
+   "handle": "warm-and-cool-blush-ph-perfectors-duo",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "pH perfectors",
+    "Premium Treatment",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43789479444579,
+     "title": "Default Title",
+     "sku": "OWK-0402",
+     "price": "30.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7903995592803,
+   "title": "pH Perfector - Cool Blush",
+   "handle": "ph-perfector-cool-blush",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "pH perfectors",
+    "Premium Treatment",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43789478756451,
+     "title": "Default Title",
+     "sku": "2400007",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7903994347619,
+   "title": "pH Perfector - Warm Blush",
+   "handle": "ph-perfector-warm-blush",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "pH perfectors",
+    "Premium Treatment",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43789477445731,
+     "title": "Default Title",
+     "sku": "2400006",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7901879140451,
+   "title": "Rudolph the Red-Tipped Manicure Trio",
+   "handle": "rudolph-the-red-tipped-manicure-trio",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "2025 Gifting Trios",
+    "bfcmtrios_lb",
+    "no25bfcm",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 43781073633379,
+     "title": "Default Title",
+     "sku": "OWK-0413",
+     "price": "25.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7893770633315,
+   "title": "Blue Light Special - ORLY FX Glow In The Dark Topper",
+   "handle": "blue-light-special-glow-in-the-dark-topper",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "glowinthedark",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43763170476131,
+     "title": "Default Title",
+     "sku": "2040004",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7891992346723,
+   "title": "Harry Potter™ Colovaria No. 1 Topper",
+   "handle": "harry-potter™-colovaria-no-1-topper",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754119135331,
+     "title": "Default Title",
+     "sku": "2000473",
+     "price": "12.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7891992182883,
+   "title": "Harry Potter™ Dark Arts Crackle Topper",
+   "handle": "harry-potter™-dark-arts-crackle-topper",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754118905955,
+     "title": "Default Title",
+     "sku": "2000472",
+     "price": "12.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7891989364835,
+   "title": "Harry Potter™ Magnetic Nail Polish - Cauldron Smoke",
+   "handle": "harry-potter™-magnetic-nail-polish-cauldron-smoke",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754113400931,
+     "title": "Default Title",
+     "sku": "2000461",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7891988775011,
+   "title": "Harry Potter™ Magnetic Nail Polish - Love Potion",
+   "handle": "harry-potter™-magnetic-nail-polish-love-potion",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754111500387,
+     "title": "Default Title",
+     "sku": "2000462",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7891987759203,
+   "title": "Harry Potter™ Magnetic Nail Polish - Polyjuice Potion™",
+   "handle": "harry-potter™-magnetic-nail-polish-polyjuice-potion™",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754108026979,
+     "title": "Default Title",
+     "sku": "2000463",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7891987595363,
+   "title": "Harry Potter™ Hufflepuff™ Prisma Nail Polish",
+   "handle": "harry-potter™-prisma-nail-polish-hufflepuff™",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754107699299,
+     "title": "Default Title",
+     "sku": "2000460",
+     "price": "12.50",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7891987333219,
+   "title": "Harry Potter™ Slytherin™ Prisma Nail Polish",
+   "handle": "harry-potter™-prisma-nail-polish-slytherin™",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754107109475,
+     "title": "Default Title",
+     "sku": "2000459",
+     "price": "12.50",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7891983401059,
+   "title": "Harry Potter™ Lumos Glow In The Dark Topper",
+   "handle": "harry-potter™-lumos-glow-in-the-dark-topper",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "glowinthedark",
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754085711971,
+     "title": "Default Title",
+     "sku": "2000464",
+     "price": "12.50",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7891980484707,
+   "title": "Harry Potter™  Cloak Of Invisibility - pH Reactive Nail Tint",
+   "handle": "orly®-x-harry-potter™-cloak-of-invisibility-ph-reactive-nail-tint",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43754078077027,
+     "title": "Default Title",
+     "sku": "2400004",
+     "price": "13.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7888821387363,
+   "title": "Ad Astra",
+   "handle": "ad-astra",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Color_White",
+    "NASA Lacquer",
+    "not-exclusion",
+    "NOTHP",
+    "ORLY x NASA",
+    "price-change-job-active",
+    "Type Shimmer",
+    "Type_Metallic",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43744440516707,
+     "title": "Default Title",
+     "sku": "2000108",
+     "price": "11.99",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7827569377379,
+   "title": "50th Anniversary Gold Nail Tool Kit",
+   "handle": "50th-anniversary-nail-tool-kit",
+   "vendor": "ORLY",
+   "product_type": "Nail Repair",
+   "tags": [
+    "Accessories & Tools",
+    "Category Cuticle Care",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43498537943139,
+     "title": "Default Title",
+     "sku": "2300025",
+     "price": "29.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7871536595043,
+   "title": "Nail Retouch",
+   "handle": "nail-retouch",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "basecoat",
+    "Color + Care",
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43652060872803,
+     "title": "Default Title",
+     "sku": "2400005",
+     "price": "13.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7827558531171,
+   "title": "50th Anniversary Tote Bag",
+   "handle": "50th-anniversary-tote-bag",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43498518151267,
+     "title": "Default Title",
+     "sku": "2300024",
+     "price": "12.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7842101264483,
+   "title": "1990s Nail Art Charms",
+   "handle": "1990s-nail-art-charms",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "1990sCollection",
+    "MARCHSITEWIDE",
+    "Nail Art Charms",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43542080192611,
+     "title": "Default Title",
+     "sku": "2300090",
+     "price": "7.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7842085142627,
+   "title": "1990s Lacquer 6PIX - Limited Edition",
+   "handle": "1990s-lacquer-6pix-limited-edition",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "1990sCollection",
+    "6PIX",
+    "Lacquer Kit",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43542038118499,
+     "title": "Default Title",
+     "sku": "2500084",
+     "price": "36.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4642290335843,
+   "title": "COLD SHOULDER",
+   "handle": "cold-shoulder-mini",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers Mini",
+   "tags": [
+    "algolia-ignore",
+    "bfcm mini",
+    "mini lacquer",
+    "minimix",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "web-only",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 32734924275811,
+     "title": "Default Title",
+     "sku": "2800034",
+     "price": "5.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6582961995875,
+   "title": "PENNY LEATHER",
+   "handle": "penny-leather-1",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers Mini",
+   "tags": [
+    "algolia-ignore",
+    "bfcm mini",
+    "mini lacquer",
+    "minimix",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "web-only",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39404817776739,
+     "title": "Default Title",
+     "sku": "28944",
+     "price": "5.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7812053762147,
+   "title": "A Pink Love Story - Gel Trio",
+   "handle": "a-pink-love-story-gel-trio-1",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43431019937891,
+     "title": "Default Title",
+     "sku": null,
+     "price": "43.49",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7793171923043,
+   "title": "1980s GELFX Bundle",
+   "handle": "1980s-gelfx-bundle",
+   "vendor": "ORLY",
+   "product_type": "Gel Kits",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43353590562915,
+     "title": "Default Title",
+     "sku": "OWK-0387",
+     "price": "48.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7799434608739,
+   "title": "Golden Ticket",
+   "handle": "orly-golden-ticket",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43378697732195,
+     "title": "Default Title",
+     "sku": "golden-virtual-ticket",
+     "price": "0.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7761585045603,
+   "title": "Essential Nail Art Tools Bundle",
+   "handle": "ultimate-nail-art-tools-bundle",
+   "vendor": "ORLY",
+   "product_type": "tools",
+   "tags": [
+    "Accessories & Tools",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43273772171363,
+     "title": "Default Title",
+     "sku": "OWK-0372",
+     "price": "40.49",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7761582227555,
+   "title": "Dry Brush",
+   "handle": "dry-brush",
+   "vendor": "ORLY",
+   "product_type": "tools",
+   "tags": [
+    "Accessories & Tools",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43273755656291,
+     "title": "Default Title",
+     "sku": "2360004",
+     "price": "10.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7771358232675,
+   "title": "1980s Lacquer 6PIX - Limited Edition",
+   "handle": "1980s-lacquer-6pix-limited-edition",
+   "vendor": "ORLY",
+   "product_type": "Lacquer Kits",
+   "tags": [
+    "6PIX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43311352316003,
+     "title": "Default Title",
+     "sku": "2500082",
+     "price": "36.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7761584717923,
+   "title": "Striper Brush",
+   "handle": "striper-brush",
+   "vendor": "ORLY",
+   "product_type": "tools",
+   "tags": [
+    "Accessories & Tools",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43273770270819,
+     "title": "Default Title",
+     "sku": "2360007",
+     "price": "13.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7761087266915,
+   "title": "Tide & Seek 6PIX",
+   "handle": "tide-seek-6pix",
+   "vendor": "ORLY",
+   "product_type": "Breathable Kits",
+   "tags": [
+    "6PIX",
+    "bfcm_lc",
+    "Breathable",
+    "Breathable 6pix",
+    "Formula_Breathable",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tide+Seek",
+    "type_crelly",
+    "Type_Creme",
+    "Type_Jelly"
+   ],
+   "variants": [
+    {
+     "id": 43272179679331,
+     "title": "Default Title",
+     "sku": "2506019",
+     "price": "33.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7761085235299,
+   "title": "Shore Thing",
+   "handle": "shore-thing",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "Breathable",
+    "Color_Blue",
+    "Formula_Breathable",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "polish party",
+    "PP24",
+    "price-change-job-active",
+    "Tide+Seek",
+    "type_crelly",
+    "Type_Creme",
+    "Type_Jelly",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43272166113379,
+     "title": "Default Title",
+     "sku": "2061007",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7728226369635,
+   "title": "Harry Potter™ BUTTERBEER™ Hydrating Cuticle Froth",
+   "handle": "harry-potter™-butterbeer™-hydrating-cuticle-froth",
+   "vendor": "ORLY",
+   "product_type": "Cuticle Care",
+   "tags": [
+    "Category Cuticle Care",
+    "HP Butterbeer",
+    "no-early-access",
+    "no25bfcm",
+    "ORLY x Harry Potter"
+   ],
+   "variants": [
+    {
+     "id": 43154950848611,
+     "title": "Default Title",
+     "sku": "2400003",
+     "price": "9.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7715710468195,
+   "title": "1970s Nail Art Charms",
+   "handle": "1970s-nail-art-charms",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "MARCHSITEWIDE",
+    "Nail Art Charms",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43085619265635,
+     "title": "Default Title",
+     "sku": "2300084",
+     "price": "7.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7715702407267,
+   "title": "1970s Lacquer 6PIX - Limited Edition",
+   "handle": "1970s-lacquer-6pix-limited-edition",
+   "vendor": "ORLY",
+   "product_type": "Lacquer Kits",
+   "tags": [
+    "allnaillacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 43085579944035,
+     "title": "Default Title",
+     "sku": "2500080",
+     "price": "36.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6741114126435,
+   "title": "Magnetic Manicure Kit",
+   "handle": "magnetic-manicure-kit",
+   "vendor": "ORLY",
+   "product_type": "Nail Repair",
+   "tags": [
+    "Accessories & Tools",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39834723188835,
+     "title": "Magnetic Mani Kit",
+     "sku": "2300007",
+     "price": "28.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7688000864355,
+   "title": "GELFX Dehydrator",
+   "handle": "gelfx-dehydrator",
+   "vendor": "ORLY",
+   "product_type": "Build and Extend",
+   "tags": [
+    "Build and Extend",
+    "Builder Tips",
+    "Category Essentials",
+    "Gel Essentials",
+    "gelfx essentials",
+    "MARCHSITEWIDE",
+    "Mastering Builder Tips",
+    "Nail Prep",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Service Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42980709302371,
+     "title": "Default Title",
+     "sku": "3423003",
+     "price": "19.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7685068849251,
+   "title": "Builder in a Bottle - The Ultimate Bundle",
+   "handle": "builder-in-a-bottle-the-ultimate-bundle",
+   "vendor": "ORLY",
+   "product_type": "Builder Gel",
+   "tags": [
+    "Build and Extend",
+    "Builder In A Bottle",
+    "Builder In A Bottle Essentials",
+    "Formula_Builder",
+    "MARCHSITEWIDE",
+    "Mastering Builder",
+    "Mastering Builder Tips",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42966724051043,
+     "title": "Default Title",
+     "sku": "OWK-0529",
+     "price": "192.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7685068423267,
+   "title": "GELFX Builder Tips - Natural Almond Medium (550 pc)",
+   "handle": "gelfx-builder-tips-natural-almond-medium-550-pc-1",
+   "vendor": "ORLY",
+   "product_type": "Build and Extend",
+   "tags": [
+    "Build and Extend",
+    "Builder Tips",
+    "MARCHSITEWIDE",
+    "Mastering Builder Tips",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42966723526755,
+     "title": "Default Title",
+     "sku": "3350028",
+     "price": "39.90",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7685068292195,
+   "title": "GELFX Builder Tips Starter Kit - Square Medium",
+   "handle": "gelfx-builder-tips-starter-kit-square-medium",
+   "vendor": "ORLY",
+   "product_type": "Build and Extend",
+   "tags": [
+    "Build and Extend",
+    "Builder Tips",
+    "Builder Tips Starter Kit",
+    "MARCHSITEWIDE",
+    "Mastering Builder Tips",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Sold As_Kit",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42966723362915,
+     "title": "Default Title",
+     "sku": "3500203",
+     "price": "198.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7685068030051,
+   "title": "GELFX Builder Tips - Natural Square Short (550 pc)",
+   "handle": "gelfx-builder-tips-natural-square-short-550-pc",
+   "vendor": "ORLY",
+   "product_type": "Build and Extend",
+   "tags": [
+    "Build and Extend",
+    "Builder Tips",
+    "MARCHSITEWIDE",
+    "Mastering Builder Tips",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42966723068003,
+     "title": "Default Title",
+     "sku": "3350029",
+     "price": "39.90",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 7685067669603,
+   "title": "GELFX Liquid Etch Primer",
+   "handle": "gelfx-liquid-etch-primer",
+   "vendor": "ORLY",
+   "product_type": "Build and Extend",
+   "tags": [
+    "Build and Extend",
+    "Builder Tips",
+    "Gel Essentials",
+    "MARCHSITEWIDE",
+    "Mastering Builder Tips",
+    "Nail Prep",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42966722150499,
+     "title": "Default Title",
+     "sku": "3423004",
+     "price": "19.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7647223447651,
+   "title": "Spooky Fall Gel Bundle",
+   "handle": "spooky-fall-gel-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 42813869621347,
+     "title": "Default Title",
+     "sku": "OWK-0298",
+     "price": "59.70",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6920868790371,
+   "title": "Breathable French Twist Bundle",
+   "handle": "french-twist-breathable",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Beauty Pro Pricing",
+    "Bundles",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "trendingtrios",
+    "trendingtriosbreathable",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40370940444771,
+     "title": "Default Title",
+     "sku": "OWK-0208",
+     "price": "33.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6901135409251,
+   "title": "Here Comes The Sunflowers Bundle",
+   "handle": "here-comes-the-sunflowers-bundle",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "2023 Spring Bundles",
+    "Beauty Pro Pricing",
+    "Bundles",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40303505309795,
+     "title": "Default Title",
+     "sku": "OWK-0195",
+     "price": "30.49",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7581686988899,
+   "title": "Terra Nova 6PIX",
+   "handle": "terra-nova-lacquer-6pix",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "bfcm_lc",
+    "cuti-gwp",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "Terra Nova Kits"
+   ],
+   "variants": [
+    {
+     "id": 42574034403427,
+     "title": "Default Title",
+     "sku": "2500071",
+     "price": "31.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7354044743779,
+   "title": "Cloudscape Nail Decals",
+   "handle": "cloudscape-nail-decals",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "bfcm_lc",
+    "cloudscape",
+    "MARCHSITEWIDE",
+    "naildecals",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 41767968112739,
+     "title": "Default Title",
+     "sku": "2300070",
+     "price": "6.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7219389792355,
+   "title": "Glass Act",
+   "handle": "glass-act",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "Breathable",
+    "Color_Blue",
+    "Formula_Breathable",
+    "MARCHSITEWIDE",
+    "Melting Point 2024",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "polish party",
+    "PP24",
+    "price-change-job-active",
+    "Type Shimmer",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41389391216739,
+     "title": "Default Title",
+     "sku": "2060100",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6721795096675,
+   "title": "Kwame x ORLY - Eggplant",
+   "handle": "eggplant",
+   "vendor": "ORLY",
+   "product_type": "Kwame x ORLY",
+   "tags": [
+    "Breathable",
+    "Color_Purple",
+    "Formula_Breathable",
+    "kwame",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39790548615267,
+     "title": "Default Title",
+     "sku": "2060065",
+     "price": "10.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7155567296611,
+   "title": "Sea Spray",
+   "handle": "sea-spray",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Aqua Aura Lacquer",
+    "Color_White",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41194891378787,
+     "title": "Default Title",
+     "sku": "2000318",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7155566444643,
+   "title": "Golden Waves",
+   "handle": "golden-waves",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "2024 Pride",
+    "allnaillacquer",
+    "Aqua Aura Lacquer",
+    "Color_Gold",
+    "Color_Orange",
+    "Color_Rose Gold",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41194884857955,
+     "title": "Default Title",
+     "sku": "2000317",
+     "price": "8.40",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7155565363299,
+   "title": "Wistful Water Lily",
+   "handle": "wistful-water-lily",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Aqua Aura Lacquer",
+    "Color_Pink",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41194879680611,
+     "title": "Default Title",
+     "sku": "2000316",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7155561791587,
+   "title": "Sea Blossom",
+   "handle": "sea-blossom",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Aqua Aura Lacquer",
+    "Color_Pink",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type Creme",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41194850680931,
+     "title": "Default Title",
+     "sku": "2000315",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7155560710243,
+   "title": "Ripple Effect",
+   "handle": "ripple-effect",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Aqua Aura Lacquer",
+    "Color_Blue",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41194842521699,
+     "title": "Default Title",
+     "sku": "2000314",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7155559465059,
+   "title": "Morning Dew",
+   "handle": "morning-dew",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Aqua Aura Lacquer",
+    "Color_Blue",
+    "Color_Teal",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 41194835476579,
+     "title": "Default Title",
+     "sku": "2000313",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6688964247651,
+   "title": "Manicure Keeper Kit",
+   "handle": "manicure-keeper-kit",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Lacquer Kit",
+    "Manicure Essentials",
+    "Nail Treatment",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39708008251491,
+     "title": "Default Title",
+     "sku": "2500042",
+     "price": "26.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7008557957219,
+   "title": "Kelli's Haunted House Advent Calendar",
+   "handle": "kelli-marissa-haunted-house-advent-calendar",
+   "vendor": "ORLY",
+   "product_type": "Kelli Marissa Collab",
+   "tags": [
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40703574933603,
+     "title": "Default Title",
+     "sku": "2530000",
+     "price": "49.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6981711396963,
+   "title": "Don't Be Suspicious",
+   "handle": "dont-be-suspicious",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "2024 Pride",
+    "80s-polish-party",
+    "allnaillacquer",
+    "Category Cremes",
+    "Color Nudes",
+    "Color_Brown",
+    "Color_Neutral",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "PlotTwistLacquer",
+    "polish party",
+    "PP24",
+    "price-change-job-active",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40587155701859,
+     "title": "Default Title",
+     "sku": "2000302",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6662051496035,
+   "title": "Polish Party Essentials",
+   "handle": "lacquer-application-essentials",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "2022 Valentines Bundles",
+    "2022Valentines",
+    "algolia-ignore",
+    "Bundles",
+    "MARCHSITEWIDE",
+    "Nail Lacquer Virtual Kits",
+    "not-exclusion",
+    "notexclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39638034251875,
+     "title": "Default Title",
+     "sku": "OWK-0025",
+     "price": "26.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6968436195427,
+   "title": "ORLY x Kelli Galaxy Remix Trio",
+   "handle": "orly-x-kelli-galaxy-remix-trio",
+   "vendor": "ORLY",
+   "product_type": "Kelli Marissa Collab",
+   "tags": [
+    "Bundles",
+    "KM Remix Kits",
+    "KM X ORLY",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40525128958051,
+     "title": "Default Title",
+     "sku": "2500034",
+     "price": "30.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6912950992995,
+   "title": "Embrace Danger",
+   "handle": "embrace-danger",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "80s-polish-party",
+    "allnaillacquer",
+    "Color_Coral",
+    "Color_Orange",
+    "Color_Red",
+    "cuti-gwp",
+    "Great Escape Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "polish party",
+    "PP24",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Types Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40346058850403,
+     "title": "Default Title",
+     "sku": "2000243",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6907453997155,
+   "title": "Breathable Treatments Bundle",
+   "handle": "breathable-treatments-bundle",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Bundles",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40330947264611,
+     "title": "Default Title",
+     "sku": "OWK-0202",
+     "price": "39.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6896143106147,
+   "title": "Artemis I Nail Stickers",
+   "handle": "artemis-i-nail-wraps",
+   "vendor": "ORLY",
+   "product_type": "ORLY x NASA",
+   "tags": [
+    "NASA Nail Wraps",
+    "not-exclusion",
+    "NOTHP",
+    "ORLY x NASA",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40280117706851,
+     "title": "Default Title",
+     "sku": "2300107",
+     "price": "11.99",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 6896142286947,
+   "title": "Voyager Nail Stickers",
+   "handle": "voyager-nail-wraps",
+   "vendor": "ORLY",
+   "product_type": "ORLY x NASA",
+   "tags": [
+    "NASA Nail Wraps",
+    "not-exclusion",
+    "NOTHP",
+    "ORLY x NASA",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40280113774691,
+     "title": "Default Title",
+     "sku": "2300105",
+     "price": "11.99",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6896142057571,
+   "title": "Golden Record",
+   "handle": "golden-record",
+   "vendor": "ORLY",
+   "product_type": "ORLY x NASA",
+   "tags": [
+    "allnaillacquer",
+    "Color_Gold",
+    "cuti-gwp",
+    "NASA Lacquer",
+    "not-exclusion",
+    "NOTHP",
+    "ORLY x NASA",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40280112529507,
+     "title": "Default Title",
+     "sku": "2000109",
+     "price": "11.99",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 6875652718691,
+   "title": "ORLY Cordless Gel Lamp LED 900FX",
+   "handle": "gelfx-led-900-fx-pro-lamp",
+   "vendor": "ORLY",
+   "product_type": "Accessories & Tools",
+   "tags": [
+    "Accessories & Tools",
+    "Bodyguard Basics Course",
+    "Gel Essentials",
+    "Gel Lamp",
+    "GELFX",
+    "Mastering Builder",
+    "Mastering GELFX Nail Color",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 40199342817379,
+     "title": "Pink",
+     "sku": "3350025",
+     "price": "199.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6795224121443,
+   "title": "Surrealist Gel Nail Color 6PIX",
+   "handle": "surrealist-gel-color-6pix",
+   "vendor": "ORLY",
+   "product_type": "Gel Color",
+   "tags": [
+    "6PIX",
+    "bfcm_lc",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "price-change-job-active",
+    "SURREALIST",
+    "surrealist kits",
+    "UV/LED"
+   ],
+   "variants": [
+    {
+     "id": 39954669305955,
+     "title": "Default Title",
+     "sku": "3500097",
+     "price": "29.85",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495823679587,
+   "title": "ORLY PRO Exfoliator for Hands & Feet 26.5oz",
+   "handle": "moisturizing-exfoliator-for-hands-feet-26-5oz",
+   "vendor": "ORLY",
+   "product_type": "Scrubs & Exfoliators",
+   "tags": [
+    "Category ORLY PRO",
+    "Category Scrubs",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954468417635,
+     "title": "Default Title",
+     "sku": "23037",
+     "price": "25.95",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 6765654245475,
+   "title": "Gentle Strength Remover - 16oz",
+   "handle": "gentle-strength-remover-16oz",
+   "vendor": "ORLY",
+   "product_type": "Removers & Cleansers",
+   "tags": [
+    "Category Cleansers & Removers",
+    "Category Removers & Thinners",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39888573431907,
+     "title": "Default Title",
+     "sku": "23209",
+     "price": "17.98",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495862935651,
+   "title": "Beautifully Bizarre",
+   "handle": "beautifully-bizarre",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Pink",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "PinkTrios",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954756120675,
+     "title": "Default Title",
+     "sku": "20866",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6540012945507,
+   "title": "Patterned 3PIX Sleeve",
+   "handle": "patterned-3pix-sleeve",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39262098227299,
+     "title": "Default Title",
+     "sku": "CHP2500005",
+     "price": "3.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6540014747747,
+   "title": "Black 3PIX Tray",
+   "handle": "black-3pix-tray",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39262100848739,
+     "title": "Default Title",
+     "sku": "CHP2500001",
+     "price": "3.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6761262547043,
+   "title": "Black 3PIX Sleeve",
+   "handle": "black-3pix-sleeve",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "algolia-ignore",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39881404121187,
+     "title": "Default Title",
+     "sku": "CHP2500002",
+     "price": "3.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6743992959075,
+   "title": "POP! Gel Nail Color 6PIX",
+   "handle": "pop-gelfx-6pix",
+   "vendor": "ORLY",
+   "product_type": "Gel Kits",
+   "tags": [
+    "bfcm_lc",
+    "Gel Kit",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "Pop!",
+    "Pop! Kits",
+    "price-change-job-active"
+   ],
+   "variants": [
+    {
+     "id": 39839247073379,
+     "title": "Default Title",
+     "sku": "3500096",
+     "price": "29.85",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6742208446563,
+   "title": "Don't Pop My Balloon",
+   "handle": "dont-pop-my-balloon",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Pink",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "PinkTrios",
+    "Pop!",
+    "Pop! Nail Lacquer",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39835829239907,
+     "title": "Default Title",
+     "sku": "2000188",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6729399631971,
+   "title": "Can't Jet Enough",
+   "handle": "cant-jet-enough",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "Breathable",
+    "Color_Pink",
+    "Formula_Breathable",
+    "Island Hopping",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "PinkTrios",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Type_Topper",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39807756140643,
+     "title": "Default Title",
+     "sku": "2060046",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6729397469283,
+   "title": "Citrus Got Real",
+   "handle": "citrus-got-real",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "80s-polish-party",
+    "Bestseller",
+    "Breathable",
+    "Color_Orange",
+    "Color_Peach",
+    "Formula_Breathable",
+    "Island Hopping",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "polish party",
+    "PP24",
+    "price-change-job-active",
+    "Type_Shimmer",
+    "Type_Topper",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39807754305635,
+     "title": "Default Title",
+     "sku": "2060045",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6696418705507,
+   "title": "Bleu Iris",
+   "handle": "blue-iris",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "2024 Pride",
+    "allnaillacquer",
+    "Color_Blue",
+    "Color_Lilac",
+    "Color_Purple",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "Impressions",
+    "Impressions Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39730185011299,
+     "title": "Default Title",
+     "sku": "2000160",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6696414707811,
+   "title": "Parcs & Parasols",
+   "handle": "parcs-parasols-1",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color Nudes",
+    "Color_Brown",
+    "Color_Neutral",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "Impressions",
+    "Impressions Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39730170560611,
+     "title": "Default Title",
+     "sku": "2000156",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 6656638255203,
+   "title": "Touch of Magic",
+   "handle": "touch-of-magic",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Bronze",
+    "Color_Gold",
+    "Color_Orange",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "Momentary Wonders Nail Lacquer",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type Shimmer",
+    "Type_Sheer",
+    "Type_Topper",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 39623341178979,
+     "title": "Default Title",
+     "sku": "2000131",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4780439634019,
+   "title": "Happy Camper",
+   "handle": "happy-camper",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Blue",
+    "Color_Mint",
+    "Color_Turquoise",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 33401091620963,
+     "title": "Default Title",
+     "sku": "2000096",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495827513443,
+   "title": "ORLY Gel Shade Shifter",
+   "handle": "shadeshifteropenstock",
+   "vendor": "ORLY",
+   "product_type": "Gel Color Specialty",
+   "tags": [
+    "Category Shade Shifter",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "ST",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954486407267,
+     "title": "Default Title",
+     "sku": "30030",
+     "price": "9.95",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4762707984483,
+   "title": "Breathable Protein Boost",
+   "handle": "breathable-protein-boost",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment",
+   "tags": [
+    "breathabletreatment",
+    "MARCHSITEWIDE",
+    "Nail Treatment",
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "Premium Treatment",
+    "price-change-job-active",
+    "strengthener",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 33348519657571,
+     "title": "Default Title",
+     "sku": "2460001",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4762707230819,
+   "title": "Breathable Calcium Boost",
+   "handle": "breathable-calcium-boost",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment",
+   "tags": [
+    "breathabletreatment",
+    "MARCHSITEWIDE",
+    "Nail Treatment",
+    "Nail Treatments",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "Premium Treatment",
+    "price-change-job-active",
+    "strengthener",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 33348517494883,
+     "title": "Default Title",
+     "sku": "2460002",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4693641396323,
+   "title": "In The Moonlight",
+   "handle": "in-the-moonlight",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "2024 Pride",
+    "adamxorly",
+    "allnaillacquer",
+    "Color_Black",
+    "Color_Gunmetal",
+    "Color_Silver",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Glitter",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 33010192908387,
+     "title": "Default Title",
+     "sku": "2000068",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4670259298403,
+   "title": "Red Rock",
+   "handle": "red-rock",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "2024 Pride",
+    "allnaillacquer",
+    "Color_Red",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 32875580194915,
+     "title": "Default Title",
+     "sku": "2000060",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4545995931747,
+   "title": "Mini Buffer File Duo",
+   "handle": "mini-buffer-file-duo",
+   "vendor": "ORLY",
+   "product_type": "Files",
+   "tags": [
+    "Files",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 32383812042851,
+     "title": "Default Title",
+     "sku": "MIC3350008",
+     "price": "2.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 4510046584931,
+   "title": "ORLY Gel Fast Forms 120pc kit",
+   "handle": "orly-gelfx-fast-forms-120pc-kit",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "Builder Gel",
+    "Builder In A Bottle Essentials",
+    "Builder In A Bottle Forms",
+    "Forms",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 32241433706595,
+     "title": "Default Title",
+     "sku": "3350023",
+     "price": "20.25",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4384260259939,
+   "title": "Premium Black Gift Packaging Tube",
+   "handle": "copy-of-premium-black-gift-packaging-tube",
+   "vendor": "ORLY",
+   "product_type": "",
+   "tags": [
+    "algolia-ignore",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "notexclusion",
+    "NOTHP",
+    "Packaging",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 33123586113635,
+     "title": "Default Title",
+     "sku": "UCT2000001",
+     "price": "5.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 3868173336675,
+   "title": "Dotter Duo",
+   "handle": "dotter-duo-1",
+   "vendor": "ORLY",
+   "product_type": "tools",
+   "tags": [
+    "Accessories & Tools",
+    "bfcm_lc",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools"
+   ],
+   "variants": [
+    {
+     "id": 29234435981411,
+     "title": "Default Title",
+     "sku": "33529",
+     "price": "12.00",
+     "available": false
+    }
+   ]
+  },
+  {
+   "id": 3517669900387,
+   "title": "It's Brittney, Beach",
+   "handle": "its-brittney-beach",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Blue",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 28045718618211,
+     "title": "Default Title",
+     "sku": "2000018",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495822827619,
+   "title": "Cutique Cuticle Remover 4oz",
+   "handle": "cutique-cuticle-remover-4oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Category Cuticle Care",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954463699043,
+     "title": "Default Title",
+     "sku": "24514",
+     "price": "29.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1499488485475,
+   "title": "Retrograde",
+   "handle": "retrograde",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "80s-polish-party",
+    "allnaillacquer",
+    "Color_Blue",
+    "Color_Green",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "polish party",
+    "PP24",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Chrome",
+    "Type_Shimmer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12970312335459,
+     "title": "Default Title",
+     "sku": "2000011",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1499487633507,
+   "title": "Buffer File Duo - 180 Grit / 100 Grit (5pcs)",
+   "handle": "buffer-file-duo-180-grit-110-grit-5pcs",
+   "vendor": "ORLY",
+   "product_type": "Files",
+   "tags": [
+    "Accessories & Tools",
+    "Category Accessories & Tools",
+    "Files",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12970310336611,
+     "title": "Default Title",
+     "sku": "3350002",
+     "price": "17.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1499487469667,
+   "title": "Perfect Fit Forms - 300 pcs (Dispensing Box)",
+   "handle": "perfect-fit-forms-300-pcs-dispensing-box",
+   "vendor": "ORLY",
+   "product_type": "Builder Gel",
+   "tags": [
+    "Builder Gel",
+    "Builder In A Bottle Essentials",
+    "Builder In A Bottle Forms",
+    "Forms",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12970310172771,
+     "title": "Default Title",
+     "sku": "3350005",
+     "price": "31.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495876730979,
+   "title": "Genius Remover - 8oz",
+   "handle": "genius-remover-8oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Category Removers & Thinners",
+    "Gel Essentials",
+    "Manicure Essentials",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Remover",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954873462883,
+     "title": "Default Title",
+     "sku": "23116",
+     "price": "12.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495807393891,
+   "title": "Haute Red",
+   "handle": "haute-red",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Red",
+    "cuti-gwp",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Specialty Lacquer",
+    "tottrios",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954353959011,
+     "title": "Default Title",
+     "sku": "20001",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495807492195,
+   "title": "Naughty",
+   "handle": "naughty",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Brown",
+    "Color_Purple",
+    "Color_Red",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954354581603,
+     "title": "Default Title",
+     "sku": "20006",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495807131747,
+   "title": "Kiss The Bride",
+   "handle": "kiss-the-bride",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Pink",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954351566947,
+     "title": "Default Title",
+     "sku": "20016",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495871389795,
+   "title": "Gel Topcoat - 0.6oz",
+   "handle": "gelfx-topcoat-0-6oz",
+   "vendor": "ORLY",
+   "product_type": "Gel Essentials",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954824278115,
+     "title": "Default Title",
+     "sku": "34214",
+     "price": "19.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495871422563,
+   "title": "Easy-Off Gel Basecoat - 0.6 oz",
+   "handle": "gelfx-easy-off-basecoat-0-6oz",
+   "vendor": "ORLY",
+   "product_type": "Gel Essentials",
+   "tags": [
+    "basecoat",
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954824310883,
+     "title": "Default Title",
+     "sku": "34704",
+     "price": "29.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495866736739,
+   "title": "Treatment + Shine",
+   "handle": "treatment-shine",
+   "vendor": "ORLY",
+   "product_type": "Breathable Treatment + Color",
+   "tags": [
+    "Breathable",
+    "Color Clear",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954785710179,
+     "title": "Default Title",
+     "sku": "24903",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495858446435,
+   "title": "Bodyguard",
+   "handle": "gelfx-bodyguard",
+   "vendor": "ORLY",
+   "product_type": "Overlay Gel",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "Gel Overlay",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954722402403,
+     "title": "Default Title",
+     "sku": "34000",
+     "price": "22.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495856709731,
+   "title": "Easy-Off Gel Basecoat - 0.3 oz",
+   "handle": "gelfx-easy-off-basecoat",
+   "vendor": "ORLY",
+   "product_type": "Gel Essentials",
+   "tags": [
+    "basecoat",
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954710835299,
+     "title": "Default Title",
+     "sku": "34700",
+     "price": "19.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495847731299,
+   "title": "Lint Free Nail Wipes - 240pc Box",
+   "handle": "gel-fx-lint-free-nail-wipes-240pk-box",
+   "vendor": "ORLY",
+   "product_type": "Nail Wipes",
+   "tags": [
+    "Category Accessories & Tools",
+    "Gel Essentials",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954638254179,
+     "title": "Default Title",
+     "sku": "33523",
+     "price": "13.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495847764067,
+   "title": "Lint Free Nail Wipes - 60pc",
+   "handle": "gel-fx-lint-free-nail-wipes-60pk-bag",
+   "vendor": "ORLY",
+   "product_type": "Nail Wipes",
+   "tags": [
+    "Category Accessories & Tools",
+    "Category Essentials",
+    "Gel Essentials",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954638286947,
+     "title": "Default Title",
+     "sku": "33520",
+     "price": "6.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495847665763,
+   "title": "Gel Topcoat - 0.3oz",
+   "handle": "gelfx-topcoat",
+   "vendor": "ORLY",
+   "product_type": "Gel Essentials",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "UV/LED",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954638188643,
+     "title": "Default Title",
+     "sku": "34210",
+     "price": "12.90",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495832789091,
+   "title": "Cuticle Pusher & Remover",
+   "handle": "gel-fx-cuticle-pusher-remover",
+   "vendor": "ORLY",
+   "product_type": "Cuticle Care",
+   "tags": [
+    "Accessories & Tools",
+    "Category Cuticle Care",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954531528803,
+     "title": "Default Title",
+     "sku": "33505",
+     "price": "11.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495832723555,
+   "title": "Gel Foil Remover Wraps - 20pk",
+   "handle": "gel-fx-foil-remover-wraps-20pk",
+   "vendor": "ORLY",
+   "product_type": "Gel Remover Wraps",
+   "tags": [
+    "Category Essentials",
+    "Gel Essentials",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954531463267,
+     "title": "Default Title",
+     "sku": "33120",
+     "price": "4.22",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495832756323,
+   "title": "Gel Foil Remover Wraps - 100pc",
+   "handle": "gel-fx-foil-remover-wraps-100pk",
+   "vendor": "ORLY",
+   "product_type": "Gel Remover Wraps",
+   "tags": [
+    "Category Essentials",
+    "Gel Essentials",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954531496035,
+     "title": "Default Title",
+     "sku": "33100",
+     "price": "20.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495830986851,
+   "title": "Nail Tip Primer",
+   "handle": "gel-fx-primer",
+   "vendor": "ORLY",
+   "product_type": "Gels Essentials",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954519142499,
+     "title": "Default Title",
+     "sku": "34100",
+     "price": "12.95",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495823515747,
+   "title": "ORLY PRO Moisturizing Lotion for Hands & Feet 33oz",
+   "handle": "moisturizing-lotion-for-hands-feet-33oz",
+   "vendor": "ORLY",
+   "product_type": "Pedicure",
+   "tags": [
+    "Category ORLY PRO",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954467074147,
+     "title": "Default Title",
+     "sku": "26048",
+     "price": "17.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495823646819,
+   "title": "ORLY PRO Exfoliator for Hands & Feet 1gal",
+   "handle": "moisturizing-exfoliator-for-hands-feet-1gal",
+   "vendor": "ORLY",
+   "product_type": "Scrubs & Exfoliators",
+   "tags": [
+    "algolia-ignore",
+    "Category ORLY PRO",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954468384867,
+     "title": "Default Title",
+     "sku": "23038",
+     "price": "72.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495823614051,
+   "title": "ORLY PRO Purifying Soak for Hands & Feet 33.8oz",
+   "handle": "purifying-soak-for-hands-feet-33-8oz",
+   "vendor": "ORLY",
+   "product_type": "Pedicure",
+   "tags": [
+    "Category ORLY PRO",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Salon Essentials",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954467172451,
+     "title": "Default Title",
+     "sku": "26058",
+     "price": "19.95",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495819714659,
+   "title": "French Manicure White Tip Guides",
+   "handle": "1-2-moon-guides",
+   "vendor": "ORLY",
+   "product_type": "Nail Guides",
+   "tags": [
+    "Accessories & Tools",
+    "French Manicure",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Tools",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954443415651,
+     "title": "Default Title",
+     "sku": "22012",
+     "price": "8.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495819386979,
+   "title": "ARGAN OIL HAND CRÈME",
+   "handle": "argan-oil-hand-creme",
+   "vendor": "ORLY",
+   "product_type": "Hand Crème",
+   "tags": [
+    "basic-kit-add-ons",
+    "Category Cuticle Care",
+    "Hand & Body",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954441187427,
+     "title": "Default Title",
+     "sku": "24530",
+     "price": "14.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495819321443,
+   "title": "ARGAN OIL CUTICLE DROPS",
+   "handle": "argan-cuticle-oil-drops",
+   "vendor": "ORLY",
+   "product_type": "Cuticle Care",
+   "tags": [
+    "basic-kit-add-ons",
+    "Category Cuticle Care",
+    "MARCHSITEWIDE",
+    "Nail Treatments",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "Premium Treatment",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954441121891,
+     "title": "Default Title",
+     "sku": "24500",
+     "price": "15.00",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495814537315,
+   "title": "Vixen",
+   "handle": "vixen",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Brown",
+    "Color_Red",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Creme",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954406027363,
+     "title": "Default Title",
+     "sku": "20653",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 1495808508003,
+   "title": "Rose-Colored Glasses",
+   "handle": "rose-colored-glasses",
+   "vendor": "ORLY",
+   "product_type": "Nail Lacquers",
+   "tags": [
+    "allnaillacquer",
+    "Color_Pink",
+    "cuti-gwp",
+    "Formula_Lacquer",
+    "French Manicure",
+    "mani-kit-lacquer",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "PFCM 2024",
+    "PinkTrios",
+    "price-change-job-active",
+    "Standard Lacquer",
+    "Type_Sheer",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 12954363756643,
+     "title": "Default Title",
+     "sku": "22474",
+     "price": "10.50",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 7956795195491,
+   "title": "GELFX Basecoat",
+   "handle": "gelfx-basecoat",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "basecoat",
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "TPOFree"
+   ],
+   "variants": [
+    {
+     "id": 43970946269283,
+     "title": "Default Title",
+     "sku": "3400002",
+     "price": "22.32",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4106396172387,
+   "title": "Matte Gel Topcoat -  0.3oz",
+   "handle": "gelfx-matte-topcoat-3oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 30190453391459,
+     "title": "Default Title",
+     "sku": "3422001",
+     "price": "12.90",
+     "available": true
+    }
+   ]
+  }
+ ]
+}

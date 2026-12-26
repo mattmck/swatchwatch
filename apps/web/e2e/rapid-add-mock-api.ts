@@ -48,13 +48,14 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     const call = last === "polishes" && request.method() === "POST" ? "create" : last;
     calls.push(call);
     const isJson = request.headers()["content-type"]?.includes("json") ?? false;
-    sent.push({ call, method: request.method(), body: isJson ? request.postDataJSON() : null });
+    const body = isJson ? request.postDataJSON() : null;
+    sent.push({ call, method: request.method(), body });
     if (offline.has(call)) return route.abort("internetdisconnected");
     if (call === options.hangs && calls.filter((c) => c === call).length === 1) return;
     const refused = options.refuses?.[call];
     if (refused) return route.fulfill({ status: refused.status, headers: CORS, json: { error: refused.error } });
     const bodies: Record<string, unknown> = {
-      validate: { valid: true, userId: 1 },
+      account: { userId: 1, email: null, displayName: "E2E" },
       flags: { flags: { bottleCapture: true, shareableWishlist: false, shareableLooks: false } },
       polishes: { polishes: [], total: 0, page: 1, pageSize: 250 },
       finishes: { finishes: [] },
@@ -72,7 +73,7 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
         nextFrame: null,
       },
       // PUT /api/polishes/7
-      "7": { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity: 1, inventoryItemId: "70" },
+      "7": { id: "7", brand: "E2E Smoke", name: "Test Coral", status: body?.status ?? "owned", quantity: 1, inventoryItemId: "70" },
       dupes: { target: { shadeId: "7", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0, results: {} },
       ...options.answers,
     };

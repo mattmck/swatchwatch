@@ -1,0 +1,1 @@
+- ✅ Rapid Add: with the phone sideways, a long result card scrolls and its buttons stay on screen (#856, 2026-12-26) — the near-dupe card with three dupes and the five-shade pick list pushed them below it. A failed save is scrolled into view under the card. Covered by `apps/web/e2e/rapid-add-phone.spec.ts`.

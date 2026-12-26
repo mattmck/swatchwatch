@@ -88,11 +88,12 @@ export interface Polish {
   purchasePrice?: number | null;
   /** ISO 4217 currency code for `purchasePrice` (e.g. `USD`). */
   purchaseCurrency?: string | null;
-  size?: string;
-  purchaseDate?: string;
-  expirationDate?: string;
-  rating?: number;
-  notes?: string;
+  /** The user's own details below are null when not set or cleared, and for a catalog-only row. */
+  size?: string | null;
+  purchaseDate?: string | null;
+  expirationDate?: string | null;
+  rating?: number | null;
+  notes?: string | null;
   swatchImageUrl?: string;
   sourceImageUrls?: string[];
   /**
@@ -118,7 +119,8 @@ export interface Polish {
   buyCurrency?: string;
   /** When the connector fetched the product that `buyPrice` came from (ISO 8601). */
   buyPriceSeenAt?: string;
-  tags?: string[];
+  /** The user's own tags; null when there are none. */
+  tags?: string[] | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -275,14 +277,16 @@ export interface PolishCreateRequest {
   purchasePrice?: number | null;
   /** ISO 4217 three-letter currency code (normalized to upper case); `null` clears it. */
   purchaseCurrency?: string | null;
-  size?: string;
+  /** `null` clears it (a missing key keeps the stored value), like `notes` and `tags`. */
+  size?: string | null;
   /** `YYYY-MM-DD`; `null` clears it (a missing key keeps the stored value). */
   purchaseDate?: string | null;
   expirationDate?: string;
   /** Whole number 1-5; `null` clears it (a missing key keeps the stored value). */
   rating?: number | null;
-  notes?: string;
-  tags?: string[];
+  notes?: string | null;
+  /** An empty list keeps the stored tags; `null` clears them. */
+  tags?: string[] | null;
 }
 
 export type PolishUpdateRequest = Partial<PolishCreateRequest>;

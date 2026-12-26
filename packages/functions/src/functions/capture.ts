@@ -39,6 +39,8 @@ import {
 } from "../lib/blob-storage";
 import { keepPhotoVerdict, reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
 import {
+  assertSessionTakesFrame,
+  CaptureSessionFullError,
   CaptureSessionNotFoundError,
   captureOutcomeForStatus,
   isScanSaved,
@@ -66,6 +68,7 @@ import {
   CAPTURE_MAX_FRAME_BODY_BYTES,
   CAPTURE_MAX_JSON_BODY_BYTES,
   CAPTURE_MAX_OBJECT_CHARS,
+  CAPTURE_MAX_SESSION_FRAMES,
   CaptureBodyTooLargeError,
   clipExtractedText,
   hasLongTextField,
@@ -306,7 +309,8 @@ interface StickerReadContext {
  */
 async function resolveSessionBrand(
   metadata: Record<string, unknown> | null,
-  evidence: CaptureEvidence
+  evidence: CaptureEvidence,
+  userId: number
 ): Promise<StickerReadContext["brand"]> {
   const hinted = toRecord(toRecord(metadata?.bottle).brand);
   const hintedId = Number(hinted.brandId);
@@ -315,7 +319,7 @@ async function resolveSessionBrand(
   }
   if (evidence.brandSource !== "read" || !evidence.brand) return null;
   try {
-    const resolved = await resolveBrandFromText(evidence.brand);
+    const resolved = await resolveBrandFromText(evidence.brand, userId);
     return resolved ? { brandId: resolved.brandId, name: resolved.name } : null;
   } catch (error) {
     console.warn(`[capture] Brand lookup for the sticker read failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -923,8 +927,9 @@ async function getCaptureFrameEvidence(sessionId: number): Promise<CaptureFrameE
        quality_json AS quality
      FROM capture_frame
      WHERE capture_session_id = $1
-     ORDER BY created_at DESC`,
-    [sessionId]
+     ORDER BY created_at DESC
+     LIMIT $2`,
+    [sessionId, CAPTURE_MAX_SESSION_FRAMES]
   );
 
   return result.rows;
@@ -1462,7 +1467,7 @@ async function resolveFromEvidence(
       },
       {
         query,
-        resolveBrand: resolveBrandFromText,
+        resolveBrand: (text) => resolveBrandFromText(text, userId),
         globalCandidates: (frameEvidence) => loadBottleGlobalCandidates(frameEvidence, userId, { query }),
         colorDistances: (shadeIds, glassHex) => loadColorDistances(shadeIds, glassHex, userId, { query }),
         finishWords: async () => {
@@ -1785,7 +1790,7 @@ async function startCapture(
     if (bottleCapture && rawBrand) {
       let resolved = null;
       try {
-        resolved = await resolveBrandFromText(rawBrand, undefined, { mode: "hint" });
+        resolved = await resolveBrandFromText(rawBrand, userId, undefined, { mode: "hint" });
       } catch (error) {
         // A failed lookup must not block the capture: the hint is kept as typed.
         context.warn(`capture brand hint lookup failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -1994,6 +1999,10 @@ async function addCaptureFrame(
       body.imageId = requestedImageId;
     }
 
+    // A full scan (#870) is refused here, before it takes a slot or any work is done on the photo.
+    const frameBound = { sessionId: session.id, userId, max: CAPTURE_MAX_SESSION_FRAMES };
+    await assertSessionTakesFrame({ query }, frameBound);
+
     // Per-user cap (#568): once the request is known to be the caller's own and well formed,
     // take one of their frame slots for this hour, before any image work or paid vision call, so
     // the attempt counts whatever happens to the frame after this. Admins are exempt (the bottle
@@ -2102,7 +2111,7 @@ async function addCaptureFrame(
           ? {
               userId,
               surface: parseBottleSurface(frameQuality.surface),
-              brand: await resolveSessionBrand(session.metadata, existingEvidence),
+              brand: await resolveSessionBrand(session.metadata, existingEvidence, userId),
               guideRegion: parseGuideRegion(frameQuality.guideRegion),
             }
           : undefined;
@@ -2175,6 +2184,7 @@ async function addCaptureFrame(
       // was before the photo was read.
       const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
       if (!locked) throw new CaptureSessionNotFoundError();
+      await assertSessionTakesFrame(client, frameBound);
       let imageId = body.imageId ?? null;
       let qualityJson = preQualityJson;
       const hasAiExtracted = Boolean(aiExtraction && Object.keys(aiExtraction.extracted).length > 0);
@@ -2324,6 +2334,10 @@ async function addCaptureFrame(
     }
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    if (error instanceof CaptureSessionFullError) {
+      trackEvent("capture.session_full", { captureId, limit: CAPTURE_MAX_SESSION_FRAMES });
+      return { status: 409, jsonBody: { error: error.message, code: "capture_session_full" } };
     }
     return internalServerError(context, error, "Failed to save capture frame", "capture.frame");
   } finally {

@@ -43,3 +43,25 @@ test("finished batches stay in the report when a run stops and is resumed", (t) 
   openReport({ outPath, dryRun: true, after: 0, ...fresh }).save(null);
   assert.deepEqual(read(outPath).renames, []);
 });
+
+test("a report path that cannot be written fails before the first batch, and an earlier report survives", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backfill-report-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const open = (outPath, after = 0) =>
+    openReport({ outPath, dryRun: false, after, totals: { split: 0 }, collected: { splits: [] } });
+
+  assert.throws(() => open(path.join(dir, "missing", "report.json")), /ENOENT/);
+  assert.throws(() => open(dir), /EISDIR/);
+
+  // A run that stops in its first batch leaves a file its printed cursor resumes from.
+  const fresh = path.join(dir, "fresh.json");
+  open(fresh, 25);
+  assert.deepEqual(read(fresh), { dryRun: false, resumeAfter: 25, split: 0, splits: [] });
+  assert.doesNotThrow(() => open(fresh, 25));
+
+  // An earlier report is replaced by the first finished batch, not by starting.
+  const earlier = path.join(dir, "earlier.json");
+  fs.writeFileSync(earlier, '{"dryRun":true}');
+  open(earlier);
+  assert.equal(fs.readFileSync(earlier, "utf8"), '{"dryRun":true}');
+});

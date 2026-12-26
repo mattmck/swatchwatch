@@ -1,0 +1,1 @@
+- ✅ A name printed outside the camera outline no longer matches a bottle (#795, 2026-12-25) — the text parse of a label photo reads neighbouring bottles too; a name that only their text spells is dropped, as the sticker read and the OCR lines already did.

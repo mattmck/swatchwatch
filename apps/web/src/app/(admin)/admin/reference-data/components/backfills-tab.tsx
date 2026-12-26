@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-admin-backfills";
-import { MAX_BACKFILL_LIST_ITEMS, parseSourceNames } from "@/lib/admin-backfills";
+import { MAX_BACKFILL_LIST_ITEMS, parseShadePairs, parseSourceNames } from "@/lib/admin-backfills";
+import { listAdminSources } from "@/lib/api";
+import { sourceOptions, type SourceOption } from "@/lib/source-suggestions";
+import { SourceNamesInput } from "@/components/source-names-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,10 +31,14 @@ interface BackfillDefinition {
   sources?: boolean;
   /** Replaces the default "comma-separated, empty = all" hint of the data source input. */
   sourcesHint?: string;
+  /** `brand`: only brand stores are suggested. `one`: the job takes exactly one source. */
+  sourcesPick?: "brand" | "one";
+  /** Offers the approved shade pairs field (`approvedPairs`): a run then touches only those pairs. */
+  pairs?: boolean;
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
   /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
-  metrics: { key: string; label: string; hint?: string }[];
+  metrics: { key: string; label: string; hint: string }[];
   /** Object-valued report keys shown as `key value` chips. */
   maps?: { key: string; label: string; format?: (value: unknown) => string }[];
   /** List-valued report keys (findings to review). */
@@ -55,12 +62,36 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 25,
     maxLimit: 100,
     metrics: [
-      { key: "scanned", label: "Images read" },
-      { key: "checked", label: "Blobs checked" },
-      { key: "complete", label: "Already complete" },
-      { key: "variantsWritten", label: "Variants written" },
-      { key: "skipped", label: "Skipped" },
-      { key: "failed", label: "Failed" },
+      {
+        key: "scanned",
+        label: "Images read",
+        hint: "Catalog image records the job has gone through.",
+      },
+      {
+        key: "checked",
+        label: "Blobs checked",
+        hint: "Image files checked for missing thumbnails. Records that share a file are checked once per batch.",
+      },
+      {
+        key: "complete",
+        label: "Already complete",
+        hint: "Files that already had every thumbnail size, so nothing was written.",
+      },
+      {
+        key: "variantsWritten",
+        label: "Variants written",
+        hint: "Thumbnail files created. One image can need several, one per size.",
+      },
+      {
+        key: "skipped",
+        label: "Skipped",
+        hint: "Records left out because they do not point to an original image in our catalog storage.",
+      },
+      {
+        key: "failed",
+        label: "Failed",
+        hint: "Images that could not be read, or where at least one thumbnail size could not be made. The first ones of each batch are listed below.",
+      },
     ],
     lists: [{ key: "failures", label: "Failures", format: (f) => `image ${f.imageId}: ${f.error}` }],
     applyConfirm: "Generate the missing catalog thumbnails? This writes blobs to storage.",
@@ -78,12 +109,36 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 200,
     maxLimit: 1000,
     metrics: [
-      { key: "scannedProducts", label: "Products read" },
-      { key: "productsWithGtins", label: "With a GTIN" },
-      { key: "gtinsFound", label: "GTINs found" },
-      { key: "inserted", label: "Barcodes added" },
-      { key: "alreadyLinked", label: "Already linked" },
-      { key: "shadesGainingBarcode", label: "Shades gaining one" },
+      {
+        key: "scannedProducts",
+        label: "Products read",
+        hint: "Store products read: those linked to a shade that carry a barcode number.",
+      },
+      {
+        key: "productsWithGtins",
+        label: "With a GTIN",
+        hint: "Products with at least one well-formed barcode number (GTIN, the number under a UPC or EAN barcode).",
+      },
+      {
+        key: "gtinsFound",
+        label: "GTINs found",
+        hint: "Barcode numbers found on those products. The same number twice on one product counts once.",
+      },
+      {
+        key: "inserted",
+        label: "Barcodes added",
+        hint: "Barcodes newly linked to a shade. A dry run counts what Apply would do.",
+      },
+      {
+        key: "alreadyLinked",
+        label: "Already linked",
+        hint: "Barcode numbers the right shade already had, so nothing changed.",
+      },
+      {
+        key: "shadesGainingBarcode",
+        label: "Shades gaining one",
+        hint: "Shades that had no barcode before and get their first one.",
+      },
     ],
     lists: [
       {
@@ -118,14 +173,46 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 100,
     options: [{ key: "storeFingerprints", label: "Store image fingerprints", defaultValue: true }],
     metrics: [
-      { key: "scannedShades", label: "Shades read" },
-      { key: "shadesWithDuplicates", label: "With duplicates" },
-      { key: "duplicateGroups", label: "Duplicate groups" },
-      { key: "swatchesRemoved", label: "Swatches unlinked" },
-      { key: "duplicatesKept", label: "Duplicates kept" },
-      { key: "imagesFingerprinted", label: "Images fingerprinted" },
-      { key: "fingerprintsStored", label: "Fingerprints stored" },
-      { key: "unreadableImages", label: "Unreadable images" },
+      {
+        key: "scannedShades",
+        label: "Shades read",
+        hint: "Shades with at least one gallery image.",
+      },
+      {
+        key: "shadesWithDuplicates",
+        label: "With duplicates",
+        hint: "Shades where two or more images look the same.",
+      },
+      {
+        key: "duplicateGroups",
+        label: "Duplicate groups",
+        hint: "Sets of images of one shade that look the same. One shade can have several.",
+      },
+      {
+        key: "swatchesRemoved",
+        label: "Swatches unlinked",
+        hint: "Duplicate gallery images taken off their shade. The image files stay. A dry run counts what Apply would do.",
+      },
+      {
+        key: "duplicatesKept",
+        label: "Duplicates kept",
+        hint: "Duplicates left in place because they are product images, labeled images or otherwise protected.",
+      },
+      {
+        key: "imagesFingerprinted",
+        label: "Images fingerprinted",
+        hint: "Images opened to compute the fingerprint used to compare them. Those with a stored fingerprint are not opened again.",
+      },
+      {
+        key: "fingerprintsStored",
+        label: "Fingerprints stored",
+        hint: "Image records that got their fingerprint saved for next time. This happens in a dry run too, unless switched off.",
+      },
+      {
+        key: "unreadableImages",
+        label: "Unreadable images",
+        hint: "Images that could not be opened. They are never matched or removed.",
+      },
     ],
     lists: [
       {
@@ -154,11 +241,28 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 500,
     sources: true,
     sourcesHint: "Exactly one disabled data source name",
+    sourcesPick: "one",
     metrics: [
-      { key: "scanned", label: "Images read" },
-      { key: "swatchesUnlinked", label: "Swatches unlinked" },
-      { key: "imagesDeleted", label: "Image rows deleted" },
-      { key: "blobsDeleted", label: "Blobs deleted" },
+      {
+        key: "scanned",
+        label: "Images read",
+        hint: "Images of this source the job has gone through.",
+      },
+      {
+        key: "swatchesUnlinked",
+        label: "Swatches unlinked",
+        hint: "Links between a shade and one of these images that are removed. A dry run counts what Apply would do.",
+      },
+      {
+        key: "imagesDeleted",
+        label: "Image rows deleted",
+        hint: "Image records deleted from the database. Images with a hex label or color features are kept and listed below. A dry run counts what Apply would do.",
+      },
+      {
+        key: "blobsDeleted",
+        label: "Blobs deleted",
+        hint: "Image files deleted from storage, thumbnails not counted. A file that another record still uses stays. A dry run counts what Apply would do.",
+      },
     ],
     lists: [
       { key: "kept", label: "Kept", format: (k) => `image ${k.imageId}: ${k.reason}` },
@@ -183,9 +287,21 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 1000,
     sources: true,
     metrics: [
-      { key: "scanned", label: "Products read" },
-      { key: "changed", label: "Changed" },
-      { key: "written", label: "Written" },
+      {
+        key: "scanned",
+        label: "Products read",
+        hint: "Stored store products read.",
+      },
+      {
+        key: "changed",
+        label: "Changed",
+        hint: "Products whose description or descriptors come out different from what is stored.",
+      },
+      {
+        key: "written",
+        label: "Written",
+        hint: "Changed products that were saved. Always 0 in a dry run.",
+      },
     ],
     maps: [{ key: "bySource", label: "Changed by source" }],
     applyConfirm: "Rewrite the stored product text?",
@@ -204,9 +320,21 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 1000,
     sources: true,
     metrics: [
-      { key: "scanned", label: "Empty shades read" },
-      { key: "fillable", label: "Fillable" },
-      { key: "filled", label: "Filled" },
+      {
+        key: "scanned",
+        label: "Empty shades read",
+        hint: "Shades with no finish that have a store product to read one from. Shades whose finishes an admin set are left out.",
+      },
+      {
+        key: "fillable",
+        label: "Fillable",
+        hint: "Shades whose store product names a finish we recognize.",
+      },
+      {
+        key: "filled",
+        label: "Filled",
+        hint: "Shades that got their finishes saved. Always 0 in a dry run.",
+      },
     ],
     maps: [
       { key: "fillableBySource", label: "Fillable from" },
@@ -229,11 +357,31 @@ const BACKFILLS: BackfillDefinition[] = [
     sources: true,
     options: [{ key: "fetchCurrency", label: "Ask shops for their currency", defaultValue: true }],
     metrics: [
-      { key: "scanned", label: "Products read" },
-      { key: "changed", label: "Changed" },
-      { key: "written", label: "Written" },
-      { key: "pricedWithCurrency", label: "Priced with currency" },
-      { key: "pricedWithoutCurrency", label: "Priced, no currency" },
+      {
+        key: "scanned",
+        label: "Products read",
+        hint: "Stored store products read.",
+      },
+      {
+        key: "changed",
+        label: "Changed",
+        hint: "Products whose price or currency comes out different from what is stored.",
+      },
+      {
+        key: "written",
+        label: "Written",
+        hint: "Changed products that were saved. Always 0 in a dry run.",
+      },
+      {
+        key: "pricedWithCurrency",
+        label: "Priced with currency",
+        hint: "Products that end up with both a price and a currency. Only these prices are shown to users.",
+      },
+      {
+        key: "pricedWithoutCurrency",
+        label: "Priced, no currency",
+        hint: "Products that end up with a price but no known currency. These prices are not shown.",
+      },
     ],
     maps: [
       { key: "bySource", label: "Changed by source" },
@@ -261,8 +409,16 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 500,
     maxLimit: 2000,
     metrics: [
-      { key: "scanned", label: "Rows matching" },
-      { key: "removed", label: "Rows removed" },
+      {
+        key: "scanned",
+        label: "Rows matching",
+        hint: "Wishlist entries still exactly as ingestion added them, so they can go.",
+      },
+      {
+        key: "removed",
+        label: "Rows removed",
+        hint: "Wishlist entries deleted. Always 0 in a dry run.",
+      },
     ],
     maps: [
       { key: "bySource", label: "By source" },
@@ -283,8 +439,16 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 500,
     maxLimit: 2000,
     metrics: [
-      { key: "scanned", label: "Stale sessions" },
-      { key: "closed", label: "Closed" },
+      {
+        key: "scanned",
+        label: "Stale sessions",
+        hint: "Rapid Add scans with no activity for 24 hours and no recorded outcome.",
+      },
+      {
+        key: "closed",
+        label: "Closed",
+        hint: "Scans that got their outcome recorded. Always 0 in a dry run.",
+      },
     ],
     maps: [
       { key: "byOutcome", label: "By outcome" },
@@ -305,11 +469,31 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 50,
     maxLimit: 200,
     metrics: [
-      { key: "scanned", label: "Older running jobs" },
-      { key: "handedToPoller", label: "Handed to the poller" },
-      { key: "requeued", label: "Queued again" },
-      { key: "failed", label: "Marked failed" },
-      { key: "movedOn", label: "Moved on meanwhile" },
+      {
+        key: "scanned",
+        label: "Older running jobs",
+        hint: "Jobs marked running that started longer ago than the limit. Those still making progress are listed under Left alone.",
+      },
+      {
+        key: "handedToPoller",
+        label: "Handed to the poller",
+        hint: "Jobs passed to the poller that collects finished AI batches, because theirs are still pending. Always 0 in a dry run.",
+      },
+      {
+        key: "requeued",
+        label: "Queued again",
+        hint: "Jobs put back in the queue to carry on from their last checkpoint. Always 0 in a dry run.",
+      },
+      {
+        key: "failed",
+        label: "Marked failed",
+        hint: "Jobs marked failed because they cannot be recovered. That lets their source run again. Always 0 in a dry run.",
+      },
+      {
+        key: "movedOn",
+        label: "Moved on meanwhile",
+        hint: "Jobs that made progress or ended between the check and the change, so nothing was done to them. Always 0 in a dry run.",
+      },
     ],
     maps: [{ key: "byAction", label: "Planned action" }],
     lists: [
@@ -336,12 +520,36 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 10,
     maxLimit: 100,
     metrics: [
-      { key: "scannedBrands", label: "Brands read" },
-      { key: "makeupApiShades", label: "MakeupAPI-only shades" },
-      { key: "merged", label: "Merged" },
-      { key: "mergedIntoStoreShades", label: "Into store shades" },
-      { key: "inventoryRowsMoved", label: "Inventory rows moved" },
-      { key: "deleted", label: "Deleted" },
+      {
+        key: "scannedBrands",
+        label: "Brands read",
+        hint: "Brands with at least one shade that has a MakeupAPI listing.",
+      },
+      {
+        key: "makeupApiShades",
+        label: "MakeupAPI-only shades",
+        hint: "Shades in those brands that exist only because of MakeupAPI.",
+      },
+      {
+        key: "merged",
+        label: "Merged",
+        hint: "MakeupAPI shades merged into another shade of the brand. A dry run counts what Apply would do.",
+      },
+      {
+        key: "mergedIntoStoreShades",
+        label: "Into store shades",
+        hint: "The part of Merged that goes into the brand's own shade. The rest folds MakeupAPI's copies of one color together.",
+      },
+      {
+        key: "inventoryRowsMoved",
+        label: "Inventory rows moved",
+        hint: "Entries in users' collections and wishlists moved to the shade that stays, or joined with the entry the user already had for it.",
+      },
+      {
+        key: "deleted",
+        label: "Deleted",
+        hint: "Shades deleted because nothing uses them, including copies merged in this run. A dry run counts what Apply would do.",
+      },
     ],
     lists: [
       {
@@ -365,6 +573,70 @@ const BACKFILLS: BackfillDefinition[] = [
       "Merge the duplicate MakeupAPI shades and permanently delete the unused MakeupAPI-only shades? Each change is recorded in the admin audit log.",
   },
   {
+    id: "collection-names",
+    title: "Retailer shades named after a collection",
+    description:
+      "Splits retailer shades that carry a collection's name (\"OPIcons Spring 2026\") into the polishes their listing titles name (\"Big Apple Energy\", \"Queens Rule\"). Each polish gets its own shade with its listings, codes and barcodes, and two codes or product lines of one name are two polishes; the old shade is hidden from the catalog, never deleted. New shades have no picture, color or finish until the store's next refresh and \"Empty shade finishes\". A shade is listed and left alone when anyone holds or used it, a user added or an admin approved or edited it, a brand store lists it, one of its titles names no other polish, or a listing without a code fits several of them. This job never merges: a new shade that shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
+    command: "npm run backfill:collection-names --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/collection-names/backfill",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 200,
+    metrics: [
+      {
+        key: "scanned",
+        label: "Collection-named shades",
+        hint: "Shades whose name is only the collection at the end of a listing title.",
+      },
+      {
+        key: "split",
+        label: "Split",
+        hint: "Of those, shades replaced by the polishes they held, then hidden from the catalog. A dry run counts what Apply would do.",
+      },
+      {
+        key: "shadesCreated",
+        label: "Shades created",
+        hint: "New shades, one for each polish named in the titles. A dry run counts what Apply would do.",
+      },
+      {
+        key: "listingsMoved",
+        label: "Listings moved",
+        hint: "Store product listings (buy links, prices, catalog data) moved from the old shade to the new ones.",
+      },
+      {
+        key: "barcodesMoved",
+        label: "Barcodes moved",
+        hint: "Barcodes that came from those listings, so scanning a bottle finds the right polish.",
+      },
+    ],
+    uncappedLists: ["splits", "skipped"],
+    lists: [
+      {
+        key: "splits",
+        label: "Splits",
+        format: (s) =>
+          `${s.shadeId} ${s.brand} "${s.name}" → ${(Array.isArray(s.shades) ? s.shades : [])
+            .map((shade: { name: string; vendorCodes?: string[]; sameNameShadeIds?: number[] }) =>
+              [
+                `"${shade.name}"`,
+                ...(shade.vendorCodes ?? []),
+                ...(shade.sameNameShadeIds?.length ? [`(same name as ${shade.sameNameShadeIds.join(", ")})`] : []),
+              ].join(" ")
+            )
+            .join(", ")}`,
+      },
+      {
+        key: "skipped",
+        label: "Skipped",
+        format: (s) => `${s.shadeId} ${s.brand} "${s.name}" (${Array.isArray(s.reasons) ? s.reasons.join(", ") : ""})`,
+      },
+    ],
+    applyConfirm:
+      "Split the collection-named shades? Each polish gets its own shade and the old one is hidden. Each split is recorded in the admin audit log.",
+  },
+  {
     id: "retailer-code-names",
     title: "Retailer shades named after a code",
     description:
@@ -377,11 +649,23 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 200,
     maxLimit: 1000,
     metrics: [
-      { key: "scanned", label: "Code-named shades" },
-      { key: "renamed", label: "Renamed" },
-      { key: "renamedWithSameNameShade", label: "Now share a name" },
+      {
+        key: "scanned",
+        label: "Code-named shades",
+        hint: "Shades whose stored name looks like a vendor code, such as #Zp1300.",
+      },
+      {
+        key: "renamed",
+        label: "Renamed",
+        hint: "Shades given the real name from their listing title. A dry run counts what Apply would do.",
+      },
+      {
+        key: "renamedWithSameNameShade",
+        label: "Now share a name",
+        hint: "The part of Renamed that now has the same name as another shade of the brand. Same-name duplicate shades looks at those next.",
+      },
     ],
-    uncappedLists: ["renames"],
+    uncappedLists: ["renames", "skipped"],
     lists: [
       {
         key: "renames",
@@ -403,12 +687,13 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "name-duplicates",
     title: "Same-name duplicate shades",
     description:
-      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one retailer copy when the brand store has none. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes, hexes and product picture never change. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name and product picture never change. Its finishes and color stay too, unless it has none: then it takes the copy's (no finishes when the copies disagree). Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. To merge copies kept apart only for their color, compare their pictures and enter the pairs below: the run then touches nothing else, and every other check still holds. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
     command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/name-duplicates/backfill",
     cursorKey: "afterBrandId",
     nextKey: "nextAfterBrandId",
     dryRun: true,
+    pairs: true,
     defaultLimit: 10,
     maxLimit: 100,
     metrics: [
@@ -430,7 +715,7 @@ const BACKFILLS: BackfillDefinition[] = [
       {
         key: "mergedIntoBrandStoreShades",
         label: "Into brand-store shades",
-        hint: "The part of Merged that goes into the brand store's own shade. The rest goes into one retailer copy, because the brand store has none.",
+        hint: "The part of Merged that goes into the brand store's own shade. The rest goes into one of the copies, because the brand store has none.",
       },
       {
         key: "inventoryRowsMoved",
@@ -458,7 +743,7 @@ const BACKFILLS: BackfillDefinition[] = [
         hint: "Bottle photos and color labels used to test and tune recognition, moved to the shade that stays.",
       },
     ],
-    uncappedLists: ["merges"],
+    uncappedLists: ["merges", "keptShades", "unmatchedPairs", "skippedGroups"],
     lists: [
       {
         key: "merges",
@@ -469,14 +754,22 @@ const BACKFILLS: BackfillDefinition[] = [
             const list = (items: unknown) => (Array.isArray(items) && items.length > 0 ? items.join("/") : "none");
             return `hex ${side.detectedHex ?? "none"}, finishes ${list(side.finishes)}, ${side.holders ?? 0} holders (${side.owners ?? 0} own), lines ${list(side.productLines)}`;
           };
+          const copiedColor = m.copiedColor as { hex?: string; from?: string } | null | undefined;
           const review = Array.isArray(m.review) && m.review.length > 0 ? m.review.join(", ") : "nothing flagged";
-          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"} · look at: ${review}`;
+          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"}${
+            Array.isArray(m.copiedFinishes) ? ` · survivor takes finish ${m.copiedFinishes.join("/")}` : ""
+          }${copiedColor?.hex ? ` · survivor takes color ${copiedColor.hex} (${copiedColor.from})` : ""} · look at: ${review}`;
         },
       },
       {
         key: "keptShades",
         label: "Kept apart",
         format: (k) => `${k.shadeId} ${k.brand} "${k.name}" beside ${k.targetShadeId} (${k.reason})`,
+      },
+      {
+        key: "unmatchedPairs",
+        label: "Approved pairs not found",
+        format: (p) => `${Array.isArray(p.shadeIds) ? p.shadeIds.join("-") : ""}: not a duplicate and the shade that stays`,
       },
       {
         key: "skippedGroups",
@@ -501,9 +794,18 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 1000,
     sources: true,
     sourcesHint: "Brand store data sources, comma-separated (e.g. LeMiniMacaronShopify); empty = every brand store",
+    sourcesPick: "brand",
     metrics: [
-      { key: "scannedShades", label: "Shades read" },
-      { key: "retired", label: "Excluded" },
+      {
+        key: "scannedShades",
+        label: "Shades read",
+        hint: "Active shades with at least one brand-store listing.",
+      },
+      {
+        key: "retired",
+        label: "Excluded",
+        hint: "Shades taken out of the catalog because the store filter rejects every listing they have. A dry run counts what Apply would do.",
+      },
     ],
     lists: [
       {
@@ -549,10 +851,9 @@ function parseNonNegativeInt(text: string): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-/** A counter; with a hint, its whole tile (the `relative` parent) shows the hint on hover, focus or tap. */
-function MetricValue({ label, hint, value }: { label: string; hint?: string; value: string }) {
+/** A counter; its whole tile (the `relative` parent) shows the hint on hover, focus or tap. */
+function MetricValue({ label, hint, value }: { label: string; hint: string; value: string }) {
   const [open, setOpen] = useState(false);
-  if (!hint) return value;
   return (
     <TooltipProvider>
       <Tooltip open={open} onOpenChange={setOpen}>
@@ -584,12 +885,13 @@ function downloadJson(name: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
-function BackfillCard({ definition }: { definition: BackfillDefinition }) {
+function BackfillCard({ definition, sources }: { definition: BackfillDefinition; sources: SourceOption[] | null }) {
   const { status, stopping, dryRun, totals, batches, startedAfter, cursor, error, settings } = useBackfillRun(definition.id);
   // A run outlives this page: coming back shows the options it was started with, so Resume matches.
   const [startAfterText, setStartAfterText] = useState(settings?.startAfterText ?? "0");
   const [limitText, setLimitText] = useState(settings?.limitText ?? String(definition.defaultLimit));
   const [sourcesText, setSourcesText] = useState(settings?.sourcesText ?? "");
+  const [pairsText, setPairsText] = useState(settings?.pairsText ?? "");
   const [options, setOptions] = useState<Record<string, boolean>>(
     () =>
       settings?.options ??
@@ -601,15 +903,26 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
   const limit = parseNonNegativeInt(limitText);
   const limitValid = limit !== null && limit >= 1 && limit <= definition.maxLimit;
   const startAfter = parseNonNegativeInt(startAfterText);
+  const pairs = definition.pairs ? parseShadePairs(pairsText) : null;
+  const formValid = limitValid && startAfter !== null && pairs !== "invalid";
   const canResume = (status === "stopped" || status === "failed") && cursor !== null;
 
   const run = (runDryRun: boolean, resume: boolean) => {
     if (!limitValid || limit === null) return;
     const from = resume ? cursor : startAfter;
     if (from === null) return;
+    if (resume && settings) {
+      // The run carries on with the options it was started with; show them again.
+      setSourcesText(settings.sourcesText);
+      setPairsText(settings.pairsText ?? "");
+      setOptions(settings.options);
+    } else if (pairs === "invalid") return;
     const applying = !definition.dryRun || !runDryRun;
     const mode = !definition.dryRun ? "Run" : runDryRun ? "Dry run" : "Apply";
-    if (applying && !resume && !window.confirm(definition.applyConfirm)) return;
+    const confirmText = Array.isArray(pairs)
+      ? `Merge only these approved pairs, whatever their detected colors: ${pairs.map((pair) => pair.join("-")).join(", ")}? Each merge is recorded in the admin audit log.`
+      : definition.applyConfirm;
+    if (applying && !resume && !window.confirm(confirmText)) return;
 
     void backfillRuns.start(definition, {
       mode,
@@ -617,7 +930,8 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       from,
       limit,
       sources: definition.sources ? parseSourceNames(sourcesText) : null,
-      settings: { startAfterText, limitText, sourcesText, options },
+      pairs: pairs === "invalid" ? null : pairs,
+      settings: { startAfterText, limitText, sourcesText, pairsText, options },
       resume,
     });
   };
@@ -679,16 +993,27 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
           />
         </label>
         {definition.sources && (
+          <SourceNamesInput
+            label={definition.sourcesHint ?? "Data sources (comma-separated, empty = all)"}
+            value={sourcesText}
+            onChange={setSourcesText}
+            sources={definition.sourcesPick === "brand" ? (sources?.filter((s) => s.group === "brand") ?? null) : sources}
+            single={definition.sourcesPick === "one"}
+            disabled={running}
+          />
+        )}
+        {definition.pairs && (
           <label className="min-w-[12rem] flex-1 space-y-1 text-xs">
             <span className="text-muted-foreground">
-              {definition.sourcesHint ?? "Data sources (comma-separated, empty = all)"}
+              Only these approved pairs, without the color check (shade ids, empty = whole catalog)
             </span>
             <Input
               className="h-8"
-              placeholder="MakeupAPI, HoloTacoShopify"
-              value={sourcesText}
-              onChange={(event) => setSourcesText(event.target.value)}
+              placeholder="5-8378, 3-14489"
+              value={pairsText}
+              onChange={(event) => setPairsText(event.target.value)}
               disabled={running}
+              aria-invalid={pairs === "invalid"}
             />
           </label>
         )}
@@ -707,15 +1032,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       <div className="flex flex-wrap items-center gap-2">
         {definition.dryRun ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !formValid}>
               Dry run
             </Button>
-            <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" onClick={() => run(false, false)} disabled={running || !formValid}>
               Apply
             </Button>
           </>
         ) : (
-          <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
+          <Button size="sm" onClick={() => run(false, false)} disabled={running || !formValid}>
             Run
           </Button>
         )}
@@ -802,7 +1127,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
                 {count > shown.length && (
                   <p className="text-xs text-muted-foreground">
                     First {shown.length} shown;{" "}
-                    {items.length > shown.length ? "the full list is in the downloaded report." : "the rest were counted, not kept (the server log has them)."}
+                    {items.length > shown.length ? "the full list is in the downloaded report." : "the rest were only counted."}
                   </p>
                 )}
               </div>
@@ -822,6 +1147,19 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
  */
 export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategories?: () => void }) {
   useWatchBackfills();
+  // Suggestions only: when the list cannot be loaded the fields still take typed names.
+  const [sources, setSources] = useState<SourceOption[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    listAdminSources()
+      .then((response) => {
+        if (!cancelled) setSources(sourceOptions(response.sources));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -840,7 +1178,7 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
       </p>
       <div className="grid gap-4 xl:grid-cols-2">
         {BACKFILLS.map((definition) => (
-          <BackfillCard key={definition.id} definition={definition} />
+          <BackfillCard key={definition.id} definition={definition} sources={sources} />
         ))}
       </div>
     </div>

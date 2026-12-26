@@ -6,6 +6,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  readSourceKind,
   readSourceSettings,
   readIngestionSwitches,
   planSourceImageWork,
@@ -111,6 +112,11 @@ describe("readSourceSettings", () => {
 });
 
 describe("sourceKindFromMetadata", () => {
+  it("reads kind reference (a row that is no store) like a missing kind, without failing a job", () => {
+    assert.equal(readSourceKind("reference"), "brand");
+    assert.equal(sourceKindFromMetadata({ kind: "reference" }), "brand");
+  });
+
   it("reads metadata.kind like readSourceKind", () => {
     assert.equal(sourceKindFromMetadata({ kind: "retailer" }), "retailer");
     assert.equal(sourceKindFromMetadata({ kind: " RETAILER " }), "retailer");

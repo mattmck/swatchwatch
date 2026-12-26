@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Prints infra_changed=true|false for Deploy Dev: did any commit since the last
-# successful Deploy Dev touch infrastructure? Everything explanatory goes to stderr.
+# Prints infra_changed=true|false for Deploy Dev and Deploy Prod: did any commit
+# since the last successful run of that workflow touch infrastructure? Everything explanatory goes to stderr.
 #
-#   LAST_DEPLOYED_SHA  head commit of the last successful Deploy Dev run ("" if unknown)
+#   LAST_DEPLOYED_SHA  head commit of the workflow's last successful run ("" if unknown)
 #   CURRENT_SHA        commit being deployed
 #
-# It compares with the last deploy, not the previous push: Deploy Dev runs one at a time and
-# a newer push replaces the waiting run, so a replaced (or failed) run's infra change has to
+# It compares with the last deploy, not the previous push: each workflow runs one at a
+# time and a newer push replaces the waiting run, so a replaced (or failed) run's infra change has to
 # be picked up by the next run. When unsure it answers true; an unchanged plan applies nothing.
 set -euo pipefail
 
 LAST="${LAST_DEPLOYED_SHA:-}"
 CURRENT="${CURRENT_SHA:?CURRENT_SHA is required}"
-PATTERN='^(infrastructure/|\.github/workflows/deploy-infra(-dev)?\.yml$|\.github/scripts/check-function-app-settings\.sh$)'
+PATTERN='^(infrastructure/|\.github/workflows/deploy-infra\.yml$|\.github/scripts/check-function-app-settings\.sh$)'
 
 if [ -z "$LAST" ] || ! git merge-base --is-ancestor "$LAST" "$CURRENT" 2>/dev/null; then
   echo "Last successful deploy '$LAST' is unknown or not behind $CURRENT; treating infrastructure as changed." >&2

@@ -1,4 +1,5 @@
-import { app, InvocationContext, Timer } from "@azure/functions";
+import { InvocationContext, Timer } from "@azure/functions";
+import { registerTimer } from "../lib/background-functions";
 import { deleteBlobFromStorageUrl, userMediaContainer } from "../lib/blob-storage";
 import { getCaptureFrameSweepConfig, captureFrameSweepSchedule, sweepExpiredCaptureFrames } from "../lib/capture-frame-sweep";
 import { pruneCaptureFrameAttempts } from "../lib/capture-rate-limit";
@@ -73,7 +74,7 @@ export async function runCaptureFrameSweep(_timer: Timer, context: InvocationCon
   }
 }
 
-app.timer("capture-frame-sweep", {
+registerTimer("capture-frame-sweep", {
   schedule: captureFrameSweepSchedule(),
   runOnStartup: false,
   handler: runCaptureFrameSweep,

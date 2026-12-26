@@ -58,7 +58,12 @@ export const GLASS_SKIN_DOMINANT_FRACTION = 0.3;
 const GLASS_MIN_IMAGE_EDGE_PX = 8;
 /** Confidence used when the model picks a valid chip but gives none. */
 const GLASS_DEFAULT_MODEL_CONFIDENCE = 0.5;
-const DEPLOYMENT_ENV_KEYS = ["AZURE_OPENAI_DEPLOYMENT_HEX", "AZURE_OPENAI_DEPLOYMENT"];
+/** Rapid Add's own deployment first, so bulk ingestion cannot throttle a scan. */
+const DEPLOYMENT_ENV_KEYS = [
+  "AZURE_OPENAI_DEPLOYMENT_LABEL",
+  "AZURE_OPENAI_DEPLOYMENT_HEX",
+  "AZURE_OPENAI_DEPLOYMENT",
+];
 const HEX_PATTERN = /^#[0-9A-F]{6}$/;
 
 export interface GlassHexAudit {

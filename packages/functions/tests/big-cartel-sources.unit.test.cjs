@@ -13,6 +13,8 @@ const { SHOPIFY_SOURCES_PENDING_APPROVAL } = require("../dist/lib/connectors/sho
 const { readSourceSettings } = require("../dist/lib/source-settings");
 
 const REPO_ROOT = resolve(__dirname, "../../..");
+/** Names were added to every source later (source-display-names.unit.test.cjs), not by its own migration. */
+const withoutDisplayName = (key, value) => (key === "displayName" ? undefined : value);
 const SEED_SQL = readFileSync(resolve(REPO_ROOT, "docs/seed_data_sources.sql"), "utf8");
 const FILE = "20261108190000000_add-big-cartel-sources.sql";
 const MIGRATION = readFileSync(resolve(__dirname, "../migrations", FILE), "utf8");
@@ -41,7 +43,7 @@ function seedTuple(sql, name) {
 const metadataOf = (sql, name) => {
   const tuple = seedTuple(sql, name);
   const literal = tuple.slice(tuple.indexOf("'{"), tuple.lastIndexOf("}'") + 1);
-  return JSON.parse(literal.slice(1).replace(/''/g, "'"));
+  return JSON.parse(literal.slice(1).replace(/''/g, "'"), withoutDisplayName);
 };
 
 describe("Big Cartel sources", () => {

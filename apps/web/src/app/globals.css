@@ -3,6 +3,15 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* A phone, upright or sideways (where it can be wider than `md`). */
+@custom-variant phone {
+  @media (width < 48rem) {
+    @slot;
+  }
+  @media (width >= 48rem) and (orientation: landscape) and (max-height: 500px) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-background: var(--background);

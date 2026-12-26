@@ -4,7 +4,7 @@
  * neither stops a run nor loses its report. Closing or reloading the browser tab still ends it.
  * Requests, notices and the unload warning are injected (`use-admin-backfills.ts` wires them).
  */
-import { type BackfillReport, mergeBackfillTotals, readBackfillCursor } from "./admin-backfills";
+import { type BackfillReport, mergeBackfillTotals, readBackfillCursor, type ShadePair } from "./admin-backfills";
 
 export interface BackfillJob {
   id: string;
@@ -22,6 +22,7 @@ export interface BackfillSettings {
   startAfterText: string;
   limitText: string;
   sourcesText: string;
+  pairsText?: string;
   options: Record<string, boolean>;
 }
 
@@ -32,8 +33,13 @@ export interface BackfillRequest {
   from: number;
   limit: number;
   sources: string[] | null;
+  /** Approved shade pairs (`approvedPairs`): the run touches only these. */
+  pairs?: ShadePair[] | null;
   settings: BackfillSettings;
-  /** Carry on with the earlier totals instead of starting over. */
+  /**
+   * Carry on with the earlier totals instead of starting over. Everything but `from` and `limit`
+   * then comes from the run being resumed, so a form edited since cannot widen it (#913).
+   */
   resume?: boolean;
 }
 
@@ -85,6 +91,8 @@ export const IDLE_BACKFILL_RUN: BackfillRun = {
 export function createBackfillRunStore(deps: BackfillRunDeps) {
   const runs = new Map<string, BackfillRun>();
   const active = new Map<string, { title: string; mode: string }>();
+  /** How each job's latest run was started, for Resume. */
+  const requests = new Map<string, BackfillRequest>();
   const listeners = new Set<() => void>();
   let watchers = 0;
 
@@ -115,8 +123,19 @@ export function createBackfillRunStore(deps: BackfillRunDeps) {
     });
   }
 
-  async function start(job: BackfillJob, request: BackfillRequest): Promise<void> {
+  async function start(job: BackfillJob, asked: BackfillRequest): Promise<void> {
     if (active.has(job.id)) return;
+    const earlier = asked.resume ? requests.get(job.id) : undefined;
+    const request: BackfillRequest = earlier
+      ? {
+          ...earlier,
+          from: asked.from,
+          limit: asked.limit,
+          settings: { ...earlier.settings, limitText: asked.settings.limitText },
+          resume: true,
+        }
+      : asked;
+    requests.set(job.id, request);
     active.set(job.id, { title: job.title, mode: request.mode });
     deps.setUnloadGuard(true);
     update(job.id, {
@@ -142,6 +161,7 @@ export function createBackfillRunStore(deps: BackfillRunDeps) {
           ...(job.dryRun ? { dryRun: request.dryRun } : {}),
           ...request.settings.options,
           ...(request.sources ? { sources: request.sources } : {}),
+          ...(request.pairs ? { approvedPairs: request.pairs } : {}),
         });
         const next = readBackfillCursor(report, job.nextKey);
         update(job.id, { ...addReport(report), cursor: next });

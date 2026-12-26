@@ -125,6 +125,9 @@ The prompt is unchanged. Not yet measured on a deployed run.
 | Raise `hex-detector` capacity (100 to 200) in both environments | Room for three workers at once | $0 fixed: billed per token. Needs free quota in the region |
 | Do nothing more | Some 429s remain when workers collide; the next run fills the gaps | About $55 a month if nightly |
 
+**Update, 2026-12-26:** reusing stored answers is built (#902). Its saving has not been measured on a
+deployed run yet.
+
 **Recommendation:** ship this change, then reuse stored answers before the nightly refresh is turned on
 in production. Leave the capacity alone unless 429s remain after that.
 

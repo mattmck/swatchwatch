@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isStoreClosedIngestionJob,
+  type AdminSourceListItem,
   type BulkIngestionRequest,
   type IngestionJobRecord,
   type IngestionJobRunRequest,
@@ -31,6 +32,7 @@ import {
 import {
   cancelIngestionJob,
   getQueueStats,
+  listAdminSources,
   listDataSources,
   listIngestionJobs,
   purgeQueue,
@@ -39,6 +41,15 @@ import {
   type DataSource,
   type QueueStatsResponse,
 } from "@/lib/api";
+import {
+  BRAND_STORES_TITLE,
+  OTHER_SOURCES_TITLE,
+  pickableSources,
+  splitSources,
+  type PickableSource,
+} from "@/lib/source-groups";
+import { LastJob } from "@/app/(admin)/admin/reference-data/components/sources/sites-table";
+import { SourceSelectGroups } from "@/components/admin-source-select";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { bulkRunErrorMessage, bulkRunSuccessMessage } from "@/lib/bulk-ingestion-message";
 import { ErrorState } from "@/components/error-state";
@@ -300,6 +311,13 @@ export function AdminJobsContent() {
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState<string | null>(null);
   const [availableSources, setAvailableSources] = useState<DataSource[]>([]);
+  const [adminSources, setAdminSources] = useState<AdminSourceListItem[] | null>(null);
+  const sources = useMemo(() => pickableSources(availableSources, adminSources), [availableSources, adminSources]);
+  // Every source, for the job list: a job's source may be turned off since.
+  const sourcesByName = useMemo(
+    () => new Map(pickableSources(adminSources ?? [], adminSources).map((source) => [source.name, source])),
+    [adminSources]
+  );
 
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [expandedJobIds, setExpandedJobIds] = useState<Set<string>>(new Set());
@@ -397,9 +415,12 @@ export function AdminJobsContent() {
 
   useEffect(() => {
     let cancelled = false;
-    void listDataSources()
-      .then((response) => {
-        if (!cancelled) setAvailableSources(response.sources);
+    // Names, kinds and counts come from the admin list; without it the pickers show stored names.
+    void Promise.all([listDataSources(), listAdminSources().catch(() => null)])
+      .then(([available, admin]) => {
+        if (cancelled) return;
+        setAvailableSources(available.sources);
+        setAdminSources(admin?.sources ?? null);
       })
       .catch((error: unknown) => {
         if (!cancelled) setLoadingError(error instanceof Error ? error.message : "Failed to load data sources");
@@ -667,11 +688,7 @@ export function AdminJobsContent() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {availableSources.map((source) => (
-                    <SelectItem key={source.name} value={source.name}>
-                      {source.name}
-                    </SelectItem>
-                  ))}
+                  <SourceSelectGroups sources={sources} />
                 </SelectContent>
               </Select>
             </div>
@@ -802,6 +819,7 @@ export function AdminJobsContent() {
 
       <BulkRunCard
         availableSources={availableSources}
+        sources={sources}
         selected={bulkSelected}
         onToggleSource={(name) =>
           setBulkSelected((prev) => {
@@ -849,11 +867,7 @@ export function AdminJobsContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All sources</SelectItem>
-                {availableSources.map((source) => (
-                  <SelectItem key={source.name} value={source.name}>
-                    {source.name}
-                  </SelectItem>
-                ))}
+                <SourceSelectGroups sources={sources} />
               </SelectContent>
             </Select>
           </div>
@@ -911,7 +925,12 @@ export function AdminJobsContent() {
                         </button>
                       </TableCell>
                       <TableCell className="font-medium">#{job.jobId}</TableCell>
-                      <TableCell>{job.source}</TableCell>
+                      <TableCell title={job.source}>
+                        {sourcesByName.get(job.source)?.label ?? job.source}
+                        {sourcesByName.get(job.source)?.type && (
+                          <span className="text-muted-foreground"> · {sourcesByName.get(job.source)?.type}</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Badge
                           variant="outline"
@@ -1063,6 +1082,7 @@ export function AdminJobsContent() {
 
 interface BulkRunCardProps {
   availableSources: DataSource[];
+  sources: PickableSource[];
   selected: Set<string>;
   onToggleSource: (name: string) => void;
   onToggleGroup: (names: string[], select: boolean) => void;
@@ -1080,6 +1100,7 @@ interface BulkRunCardProps {
 
 function BulkRunCard({
   availableSources,
+  sources,
   selected,
   onToggleSource,
   onToggleGroup,
@@ -1094,23 +1115,18 @@ function BulkRunCard({
   error,
   onRun,
 }: BulkRunCardProps) {
-  // Group queueable sources by API-provided connector protocol.
-  const groups = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const s of availableSources) {
-      if (s.queueable !== true) {
-        continue;
-      }
-      const protocol = s.protocol ?? "Custom";
-      if (!map.has(protocol)) map.set(protocol, []);
-      map.get(protocol)!.push(s.name);
-    }
-    return Array.from(map.entries()).map(([protocol, names]) => ({ protocol, names }));
-  }, [availableSources]);
+  const sections = useMemo(() => {
+    const queueable = new Set(availableSources.filter((s) => s.queueable === true).map((s) => s.name));
+    const { brandStores, others } = splitSources(sources.filter((s) => queueable.has(s.name)));
+    return [
+      { title: BRAND_STORES_TITLE, nameHeader: "Brand", items: brandStores },
+      { title: OTHER_SOURCES_TITLE, nameHeader: "Source", items: others },
+    ].filter(({ items }) => items.length > 0);
+  }, [availableSources, sources]);
 
   const allSelectableNames = useMemo(
-    () => groups.flatMap((g) => g.names),
-    [groups]
+    () => sections.flatMap(({ items }) => items.map((s) => s.name)),
+    [sections]
   );
 
   const allSelected = allSelectableNames.length > 0 && allSelectableNames.every((n) => selected.has(n));
@@ -1140,15 +1156,15 @@ function BulkRunCard({
             )}
           </div>
 
-          {/* Groups */}
-          {groups.map(({ protocol, names }) => {
+          {sections.map(({ title, nameHeader, items }) => {
+            const names = items.map((source) => source.name);
             const groupAllSelected = names.every((n) => selected.has(n));
             return (
-              <div key={protocol} className="space-y-1.5">
+              <section key={title} className="space-y-1" aria-label={title}>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {protocol}
-                  </span>
+                  <h3 className="text-sm font-semibold">
+                    {title} <span className="font-normal text-muted-foreground">({items.length})</span>
+                  </h3>
                   <button
                     type="button"
                     onClick={() => onToggleGroup(names, !groupAllSelected)}
@@ -1157,27 +1173,47 @@ function BulkRunCard({
                     {groupAllSelected ? "deselect all" : "select all"}
                   </button>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {names.map((name) => {
-                    const isSelected = selected.has(name);
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => onToggleSource(name)}
-                        className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
-                          isSelected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground"
-                        }`}
-                      >
-                        {name.replace(/Shopify$/, "")}
-                      </button>
-                    );
-                  })}
+                <div className="max-h-96 overflow-y-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-8" />
+                        <TableHead>{nameHeader}</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead className="text-right">Shades</TableHead>
+                        <TableHead>Last job</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {items.map((source) => (
+                        <TableRow
+                          key={source.name}
+                          className="cursor-pointer"
+                          data-state={selected.has(source.name) ? "selected" : undefined}
+                          onClick={() => onToggleSource(source.name)}
+                        >
+                          <TableCell>
+                            <input
+                              type="checkbox"
+                              className="size-4 align-middle accent-primary"
+                              aria-label={source.type ? `${source.label} (${source.type})` : source.label}
+                              checked={selected.has(source.name)}
+                              onChange={() => onToggleSource(source.name)}
+                              onClick={(event) => event.stopPropagation()}
+                            />
+                          </TableCell>
+                          <TableCell className="font-medium" title={source.name}>{source.label}</TableCell>
+                          <TableCell>{source.type ?? "—"}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {source.details ? source.details.shades.toLocaleString() : "—"}
+                          </TableCell>
+                          <TableCell>{source.details ? <LastJob job={source.details.lastJob} /> : "—"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>

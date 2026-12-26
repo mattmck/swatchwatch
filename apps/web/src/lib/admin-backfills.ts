@@ -73,3 +73,26 @@ export function parseSourceNames(text: string): string[] | null {
     .filter(Boolean);
   return names.length > 0 ? [...new Set(names)] : null;
 }
+
+/** Two shade ids an admin says are one polish. */
+export type ShadePair = [number, number];
+
+/**
+ * Reads "5-8378, 3-14489" (comma, semicolon or line separated). Empty → null (no pairs given);
+ * anything unreadable → "invalid", so a typo never turns into a run over the whole catalog.
+ */
+export function parseShadePairs(text: string): ShadePair[] | null | "invalid" {
+  const parts = text
+    .split(/[,;\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return text.trim() === "" ? null : "invalid";
+  const pairs: ShadePair[] = [];
+  for (const part of parts) {
+    const match = /^(\d{1,15})\s*-\s*(\d{1,15})$/.exec(part);
+    const pair: ShadePair = [Number(match?.[1]), Number(match?.[2])];
+    if (!match || pair[0] < 1 || pair[1] < 1 || pair[0] === pair[1]) return "invalid";
+    pairs.push(pair);
+  }
+  return pairs.length <= 100 ? pairs : "invalid";
+}

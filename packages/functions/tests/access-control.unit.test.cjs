@@ -1166,6 +1166,7 @@ describe("access control — admin routes reject non-admin users", () => {
         /^(ingestion-|admin-|bottle-eval-admin-)/.test(name) ||
         name === "polishes-recalc-hex" ||
         // The #552 repair jobs (functions/name-duplicates-admin.ts).
+        name === "shades-admin-collection-names-backfill" ||
         name === "shades-admin-retailer-code-names-backfill" ||
         name === "shades-admin-name-duplicates-backfill"
     )
@@ -1208,6 +1209,7 @@ describe("access control — admin routes reject non-admin users", () => {
       "admin-product-text-backfill",
       "admin-finish-fill-backfill",
       "admin-product-price-backfill",
+      "shades-admin-collection-names-backfill",
       "shades-admin-retailer-code-names-backfill",
       "shades-admin-name-duplicates-backfill",
     ]) {

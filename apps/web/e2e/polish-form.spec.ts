@@ -45,6 +45,70 @@ test("a picked color is saved, and a broken color code is refused with the reaso
   expect(bodies[0]).toMatchObject({ vendorHex: "#E14F65" });
 });
 
+const heldPolish = {
+  id: "7",
+  shadeId: "7",
+  brand: "OPI",
+  name: "Big Apple Red",
+  color: "Red",
+  vendorHex: "#C2185B",
+  finishes: ["creme"],
+  collection: "NYC",
+  status: "owned",
+  quantity: 1,
+  notes: "Three coats",
+  size: "15ml",
+  tags: ["favorite"],
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+};
+
+async function openEdit(page: Page, polish: Record<string, unknown>) {
+  const bodies: Record<string, unknown>[] = [];
+  await page.route("**/api/polishes/7", (route) => {
+    if (route.request().method() !== "PUT") return route.fulfill({ json: polish });
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ status: 400, json: { error: "Stopped by the test" } });
+  });
+  await page.goto("/polishes/new/?id=7");
+  await expect(page.getByLabel("Notes")).toHaveValue("Three coats");
+  return bodies;
+}
+
+test("notes, size and tags emptied on the edit page are sent as empty (#924)", async ({ page }) => {
+  const bodies = await openEdit(page, heldPolish);
+  await page.getByLabel("Notes").fill("");
+  await page.getByLabel("Size").fill("");
+  await page.getByLabel("Tags").fill("");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ notes: null, size: null, tags: null });
+});
+
+test("a catalog polish is named, and only the user's own fields can be edited and sent (#925)", async ({ page }) => {
+  const bodies = await openEdit(page, heldPolish);
+  await expect(page.getByText("OPI Big Apple Red")).toBeVisible();
+  for (const field of ["Brand", "Name", "Color", "Swatch", "Collection"]) {
+    await expect(page.getByLabel(new RegExp(`^${field}\\b`))).toHaveCount(0);
+  }
+  await expect(page.getByRole("group", { name: "Finishes" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Rate 4 stars" }).click();
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ rating: 4, notes: "Three coats", tags: ["favorite"] });
+  for (const key of ["brand", "name", "color", "vendorHex", "finish", "finishes", "collection"]) {
+    expect(bodies[0]).not.toHaveProperty(key);
+  }
+});
+
+test("a polish the user added themselves keeps every field open (#925)", async ({ page }) => {
+  const bodies = await openEdit(page, { ...heldPolish, ownSubmitted: true });
+  await page.getByLabel(/^Name/).fill("Bigger Apple Red");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ brand: "OPI", name: "Bigger Apple Red", finishes: ["creme"] });
+});
+
 test("a price the browser rejects opens the folded details that hold it", async ({ page }) => {
   await page.goto("/polishes/new/");
   await fillRequired(page);

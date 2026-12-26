@@ -447,18 +447,21 @@ export default function PolishDetailClient({
                 {rebuying ? "Adding…" : "Rebuy"}
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={offline}
-              onClick={() =>
-                router.push(
-                  `/polishes/new?id=${polish.id}&returnTo=${encodeURIComponent(listHref)}`
-                )
-              }
-            >
-              Edit
-            </Button>
+            {/* A catalog polish that is not on the user's list has nothing of theirs to edit. */}
+            {(polish.status || polish.ownSubmitted) && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={offline}
+                onClick={() =>
+                  router.push(
+                    `/polishes/new?id=${polish.id}&returnTo=${encodeURIComponent(listHref)}`
+                  )
+                }
+              >
+                Edit
+              </Button>
+            )}
             {polish.status && (
               <Button
                 variant="ghost"

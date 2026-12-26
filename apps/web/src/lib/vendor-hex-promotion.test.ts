@@ -32,6 +32,7 @@ const item: HexLabelQueueItem = {
   detectedHexMethod: null,
   flagged: true,
   images: [],
+  vendorText: null,
   label,
   vendorHexSource: "vendor",
   promotedLabelId: null,

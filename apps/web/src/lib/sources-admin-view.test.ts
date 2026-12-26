@@ -18,7 +18,7 @@ const state = (o: Partial<SourcesAdminState>): SourcesAdminState => ({ ...DEFAUL
 
 function site(id: number, o: Partial<AdminSourceListItem> = {}): AdminSourceListItem {
   return {
-    dataSourceId: id, name: `Src${id}`, displayName: `Site ${id}`, baseUrl: `https://s${id}.example`,
+    dataSourceId: id, name: `Src${id}`, displayName: `Site ${id}`, brandName: null, baseUrl: `https://s${id}.example`,
     kind: "brand", connector: "Shopify", fetchable: true, enabled: false,
     needsStoreOk: true, permission: { status: "not_asked" }, permissionStored: false, onWithoutOk: false,
     imagesPermitted: false, currency: null, termsScrapingClause: null, termsCheckedAt: null,
@@ -90,7 +90,7 @@ describe("sortSites", () => {
 
 describe("sortBrands", () => {
   it("sorts shades by total, blocker with nulls last, ownStore by count then name", () => {
-    const ref = (n: string) => ({ dataSourceId: 1, displayName: n, kind: "brand" as const, enabled: true, permissionStatus: "granted" as const, link: "explicit" as const });
+    const ref = (n: string) => ({ dataSourceId: 1, displayName: n, connector: "Shopify" as const, kind: "brand" as const, enabled: true, permissionStatus: "granted" as const, link: "explicit" as const });
     const items = [
       brand(1, { colorShades: 1, otherShades: 1, ownStores: [ref("Zed")], profile: { websiteUrl: null, platform: null, blocker: "B", notes: null, ownDataSourceId: null, updatedAt: null } }),
       brand(2, { colorShades: 5, ownStores: [ref("Alpha")] }),

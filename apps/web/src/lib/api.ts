@@ -1,4 +1,5 @@
 import type {
+  AccountProfile,
   SavedLook,
   SavedLookInput,
   SavedLookListResponse,
@@ -117,6 +118,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAcco
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
 import { getFreshAccessToken } from "./auth-token";
+import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
   type CollectionExportOptions,
@@ -156,6 +158,14 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
   return {};
 }
 
+/** Rejects once `signal` aborts: renewing the token can hang before any request is sent (#936). */
+async function getAuthHeadersWithin(signal: AbortSignal): Promise<Record<string, string>> {
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([getAuthHeaders(), timedOut]);
+}
+
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: "Unknown error" }));
@@ -165,12 +175,55 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 /**
- * Resolve the caller's internal user id via `POST /api/auth/validate`.
- * Returns null when there is no token or it doesn't validate. Used to tag
- * browser telemetry (never the email). `admin: true` resolves the admin identity instead (only
- * differs under dev bypass, where admin calls use a separate dev user).
+ * The first call after a sign-in often starts the server: that takes 12 s at the 95th percentile on
+ * dev, 20.5 s at worst in 30 days. Giving up sooner tells a first-timer to check their connection (#746).
+ */
+const ACCOUNT_TIMEOUT_MS = 30_000;
+
+/** `GET` / `PATCH /api/account`. Use `getAccountProfile` or `saveDisplayName` (`account-api.ts`). */
+export async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
+  const signal = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
+  const headers = await getAuthHeadersWithin(signal);
+  // No token could be renewed (the sign-in host is unreachable): sending the request anyway would
+  // come back as a refused account.
+  if (!headers.Authorization) throw new Error("No access token");
+  if (init.body) headers["Content-Type"] = "application/json";
+  const response = await fetch(`${API_BASE_URL}/account`, {
+    ...init,
+    headers,
+    signal,
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
+  if (typeof body?.userId !== "number") throw new ApiError(502, "Unexpected answer from the server");
+  return body as AccountProfile;
+}
+
+let accountProfileInFlight: Promise<AccountProfile> | null = null;
+
+/**
+ * The signed-in user's profile. Callers that ask while a request is under way share it: on a page
+ * load the account check, telemetry and the page all ask at once (#879).
+ */
+export function getAccountProfile(): Promise<AccountProfile> {
+  accountProfileInFlight ??= accountRequest({}).finally(() => {
+    accountProfileInFlight = null;
+  });
+  return accountProfileInFlight;
+}
+
+/**
+ * The caller's internal user id, or null when it cannot be resolved. Used to tag browser telemetry
+ * (never the email) and to key per-user browser storage. Comes from the account profile the
+ * account check loads anyway, so it normally costs no request of its own (#879). `admin: true`
+ * resolves the admin identity instead (only differs under dev bypass, where admin calls use a
+ * separate dev user), via `POST /api/auth/validate`.
  */
 export async function getCurrentUserId(options?: { admin?: boolean }): Promise<number | null> {
+  if (!options?.admin) {
+    const profile = accountProfileStore.get() ?? (await getAccountProfile().catch(() => null));
+    return profile?.userId ?? null;
+  }
   const headers = await getAuthHeaders(options);
   if (!headers.Authorization) return null;
 
@@ -181,16 +234,25 @@ export async function getCurrentUserId(options?: { admin?: boolean }): Promise<n
 }
 
 /**
+ * The delete dialog cannot be closed while this runs, so it may not wait for ever (#936). Longer than
+ * a cold start; past it the page says that it could not confirm the delete, and trying again is safe.
+ */
+const ACCOUNT_DELETE_TIMEOUT_MS = 60_000;
+
+/**
  * `DELETE /api/account` (#539): permanently deletes the caller's SwatchWatch data and account row.
  * The sign-in identity is not deleted (the response `message` says so). Call only after the user
  * has confirmed twice; the body's confirmation value is what the API requires.
  */
 export async function deleteAccount(): Promise<DeleteAccountResponse> {
   const body: DeleteAccountRequest = { confirm: ACCOUNT_DELETE_CONFIRMATION };
+  const signal = AbortSignal.timeout(ACCOUNT_DELETE_TIMEOUT_MS);
+  const authHeaders = await getAuthHeadersWithin(signal);
   const response = await fetch(`${API_BASE_URL}/account`, {
     method: "DELETE",
-    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    headers: { ...authHeaders, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   return handleResponse<DeleteAccountResponse>(response);
 }

@@ -11,6 +11,7 @@ import {
   type AdminSourceListItem,
   type BrandPlatform,
 } from "swatchwatch-shared";
+import { sourceGroup, sourceLabel, sourceTypeLabel } from "@/lib/source-groups";
 import { updateAdminBrandProfile } from "@/lib/api";
 import { bringIntoView } from "@/lib/bring-into-view";
 import { brandProfileForm, changedProfileFields, type BrandProfileForm } from "@/lib/sources-admin-view";
@@ -64,7 +65,7 @@ export function BrandPanel({
 
   // Keep the saved link selectable even when it points outside the brand-store list.
   const brandStores = sources.filter(
-    (s) => (s.kind === "brand" && s.fetchable) || s.dataSourceId === profile?.ownDataSourceId
+    (s) => sourceGroup(s) === "brand" || s.dataSourceId === profile?.ownDataSourceId
   );
 
   const save = async () => {
@@ -141,7 +142,7 @@ export function BrandPanel({
           <SelectTrigger aria-label="Own store"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="none">None</SelectItem>
-            {brandStores.map((s) => <SelectItem key={s.dataSourceId} value={String(s.dataSourceId)}>{s.displayName}</SelectItem>)}
+            {brandStores.map((s) => <SelectItem key={s.dataSourceId} value={String(s.dataSourceId)}>{sourceLabel(s)} · {sourceTypeLabel(s)}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>

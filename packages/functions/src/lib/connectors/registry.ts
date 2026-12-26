@@ -11,7 +11,6 @@ import { SOURCE_PROTOCOL_MAP, type SupportedConnectorSource } from "./generated-
 
 /** Protocols the ingestion pipeline can run (some may not have a connector factory yet). */
 const RUNNABLE_PROTOCOLS: ReadonlySet<ConnectorProtocol> = new Set<ConnectorProtocol>([
-  "HoloTaco",
   "Shopify",
   "OpenBeautyFacts",
   "MakeupAPI",
@@ -94,12 +93,10 @@ export function materializesShadeProductsByName(name: string): boolean {
 }
 
 /**
- * True for a source whose raw products are Shopify `products.json` products: the generic Shopify
- * stores and Holo Taco (its own protocol, the same payload). Replaces the old
+ * True for a source whose raw products are Shopify `products.json` products. Replaces the old
  * `name.endsWith("Shopify")` checks, so a `…Feed`, `…Sitemap`, `…WooCommerce` or `…BigCartel`
  * source never takes a Shopify branch.
  */
 export function isShopifyProductsSource(name: string): boolean {
-  const protocol = protocolOfName(name);
-  return protocol === "Shopify" || protocol === "HoloTaco";
+  return protocolOfName(name) === "Shopify";
 }

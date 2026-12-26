@@ -186,6 +186,10 @@ function readSegments(
   const segmentCodes: string[] = [];
   const inlineCodes: string[] = [];
   const names: string[] = [];
+  // Text after the code of a title that already named its shade: the collection it belongs to
+  // ("... Big Apple Energy 0.5 oz - #NLS072 - OPIcons Spring 2026"), never the shade (#552).
+  const notes: string[] = [];
+  const namesShade = (name: string) => !RETAILER_LINE_REGEX.test(name) && !isGenericRetailerName(name);
   let usedSizedCode = false;
   for (const segment of segments) {
     const code = VENDOR_CODE_REGEX.exec(segment);
@@ -207,10 +211,10 @@ function readSegments(
       usedSizedCode = true;
       continue;
     }
-    if (stripped) names.push(stripped);
+    if (stripped) (segmentCodes.length > 0 && names.some(namesShade) ? notes : names).push(stripped);
   }
 
-  const isSet = LEADING_LACQUER_SET_REGEX.test(cleaned) || names.some(isRetailerSetSegment);
+  const isSet = LEADING_LACQUER_SET_REGEX.test(cleaned) || [...names, ...notes].some(isRetailerSetSegment);
 
   const lines: string[] = [];
   const shades: string[] = [];
@@ -239,7 +243,7 @@ export function parseRetailerTitle(
   brand: string,
   extraPrefixes: readonly string[] = []
 ): RetailerTitle | null {
-  const cleaned = title.replace(PRE_ORDER_REGEX, "").trim();
+  const cleaned = hyphenateTitleDashes(title.replace(PRE_ORDER_REGEX, "").trim());
   if (!cleaned) return null;
 
   let segments = cleaned.split(" - ").map((s) => s.trim());

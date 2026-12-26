@@ -10,6 +10,16 @@ output "function_app_hostname" {
   value = azurerm_linux_function_app.main.default_hostname
 }
 
+output "function_app_flex_name" {
+  description = "Flex Consumption Function App (#885); empty while it is off"
+  value       = join("", azurerm_function_app_flex_consumption.main[*].name)
+}
+
+output "function_app_flex_hostname" {
+  description = "Host name of the Flex Consumption Function App; empty while it is off"
+  value       = join("", azurerm_function_app_flex_consumption.main[*].default_hostname)
+}
+
 output "static_web_app_name" {
   value = azurerm_static_web_app.main.name
 }

@@ -342,7 +342,9 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     await hold(holderA, dollCurly, "owned");
     // 3. Two brand-store shades with one key: the store's own business.
     const redOne = await shade(ilnp, "Big Apple Red", { authority: "brand_store" });
+    await listing(brandStore, redOne, "red-one", { name: "Big Apple Red" });
     const redTwo = await shade(ilnp, "Big Apple Red!", { authority: "brand_store" });
+    await listing(brandStore, redTwo, "red-two", { name: "Big Apple Red!" });
     // 4. Retailer copies with different vendor codes and a brand-store shade without one.
     const twinStore = await shade(ilnp, "Twin", { authority: "brand_store" });
     const twinLacquer = await shade(ilnp, "Twin");
@@ -356,7 +358,8 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     const topCopy = await shade(ilnp, "Glossy");
     // 6. One user photographed both copies: an inventory row holds one nail photo, so the copy stays.
     const photoStore = await shade(ilnp, "Photo Finish", { authority: "brand_store" });
-    const photoCopy = await shade(ilnp, "Photo finish");
+    const photoCopy = await shade(ilnp, "Photo finish", { finishes: ["glitter"] });
+    const photoTwin = await shade(ilnp, "Photo Finish", { finishes: ["creme"] });
     const nailPhoto = async (userId, shadeId, file) => {
       const itemId = await insertId(
         client,
@@ -413,13 +416,46 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     await listing(retailer, retailSkuStore, "tropic-retailer", { name: "Tropic Heat", variants: [{ sku: "41097" }] });
     const retailSkuCopy = await shade(ilnp, "Tropic Heat");
     await alias(retailSkuCopy, "41097");
-    // 10. Names in another script, or made of symbols, never share a key.
+    // 10. Shades from before listings were recorded carry the default 'brand_store' authority with no
+    //     brand-store listing: they fold into the one that has it, or into one copy when none has.
+    const legacyBare = await shade(ilnp, "Nightshade", { authority: "brand_store" });
+    const legacyStore = await shade(ilnp, "Nightshade", { authority: "brand_store" });
+    await listing(brandStore, legacyStore, "nightshade-store", { name: "Nightshade" });
+    const legacyRetail = await shade(ilnp, "Nightshade", { authority: "brand_store" });
+    await listing(retailer, legacyRetail, "nightshade-retailer", { name: "Nightshade" });
+    const orphanOne = await shade(ilnp, "162 Miss Satin", { authority: "brand_store" });
+    const orphanTwo = await shade(ilnp, "162 Miss Satin", { authority: "brand_store" });
+    // 11. A survivor without finishes takes the copy's; copies that disagree, a list an admin left
+    //     empty and a survivor with its own keep it as it is.
+    const appleStore = await shade(ilnp, "Apple Tart", { authority: "brand_store" });
+    const appleCopy = await shade(ilnp, "Apple Tart", { finishes: ["creme", "shimmer"] });
+    const appleTwin = await shade(ilnp, "Apple Tart", { finishes: ["shimmer", "creme"] });
+    const lilacStore = await shade(ilnp, "Lilac It", { authority: "brand_store" });
+    const lilacCreme = await shade(ilnp, "Lilac It", { finishes: ["creme"] });
+    const lilacGlitter = await shade(ilnp, "Lilac It", { finishes: ["glitter"] });
+    const rubyStore = await shade(ilnp, "Ruby Slippers", { authority: "brand_store" });
+    await client.query(`UPDATE shade SET finishes_source = 'admin' WHERE shade_id = $1`, [rubyStore]);
+    const rubyCopy = await shade(ilnp, "Ruby Slippers", { finishes: ["glitter"] });
+    // 11b. A survivor without a color takes the copy's (#912), one per survivor; its own never changes.
+    const mossStore = await shade(ilnp, "Moss Code", { authority: "brand_store" });
+    const mossCopy = await shade(ilnp, "Moss Code", { detectedHex: "#446633", vendorHex: "#445533" });
+    await client.query(
+      `UPDATE shade SET detected_hex_confidence = 0.9, detected_hex_method = 'vision-direct', detected_hex_model = 'm1',
+              detected_hex_prompt_version = 'p1', detected_hex_at = '2026-12-01T00:00:00Z', name_hex = '#00ff00' WHERE shade_id = $1`,
+      [mossCopy]
+    );
+    const mossTwin = await shade(ilnp, "Moss Code", { detectedHex: "#456734" });
+    const guessStore = await shade(ilnp, "Guess Again", { authority: "brand_store" });
+    const guessCopy = await shade(ilnp, "Guess Again");
+    await client.query(`UPDATE shade SET name_hex = '#abcdef' WHERE shade_id = $1`, [guessCopy]);
+    // 12. Names in another script, or made of symbols, never share a key.
     for (const name of ["\u685c 01", "\u6885 01", "<3", "</3", "C++", "C#"]) await shade(ilnp, name);
 
     const dedupeOptions = { afterBrandId: ilnp - 1, limit: 100, adminUserId };
     const dryDedupe = await runNameDuplicateBatch(db, { ...dedupeOptions, dryRun: true });
     assert.equal(dryDedupe.dryRun, true);
-    assert.equal(dryDedupe.merged, 4);
+    assert.equal(dryDedupe.merged, 16);
+    assert.deepEqual((await shadeRow(appleStore)).finishes, [], "a dry run writes no finish");
     assert.deepEqual(dryDedupe.changedShadeIds, []);
     assert.equal((await shadeRow(curtainCopy)).mergedInto, null, "a dry run changes nothing");
     assert.equal(
@@ -429,15 +465,67 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
 
     const dedupe = await runNameDuplicateBatch(db, { ...dedupeOptions, dryRun: false });
     assert.equal(dedupe.scannedBrands, 1);
-    assert.equal(dedupe.duplicateGroups, 13);
+    assert.equal(dedupe.duplicateGroups, 20);
     assert.deepEqual(
       dedupe.merges.map(({ sourceShadeId, targetShadeId, reason }) => ({ sourceShadeId, targetShadeId, reason })),
       [
         { sourceShadeId: curtainCopy, targetShadeId: curtainStore, reason: "brand_store_shade" },
         { sourceShadeId: dollStraight, targetShadeId: dollCurly, reason: "retailer_copy" },
+        { sourceShadeId: photoTwin, targetShadeId: photoStore, reason: "brand_store_shade" },
         { sourceShadeId: chainCopy, targetShadeId: chainStore, reason: "brand_store_shade" },
         { sourceShadeId: skuCopy, targetShadeId: skuStore, reason: "brand_store_shade" },
+        { sourceShadeId: legacyBare, targetShadeId: legacyStore, reason: "brand_store_shade" },
+        { sourceShadeId: legacyRetail, targetShadeId: legacyStore, reason: "brand_store_shade" },
+        { sourceShadeId: orphanTwo, targetShadeId: orphanOne, reason: "retailer_copy" },
+        { sourceShadeId: appleCopy, targetShadeId: appleStore, reason: "brand_store_shade" },
+        { sourceShadeId: appleTwin, targetShadeId: appleStore, reason: "brand_store_shade" },
+        { sourceShadeId: lilacCreme, targetShadeId: lilacStore, reason: "brand_store_shade" },
+        { sourceShadeId: lilacGlitter, targetShadeId: lilacStore, reason: "brand_store_shade" },
+        { sourceShadeId: rubyCopy, targetShadeId: rubyStore, reason: "brand_store_shade" },
+        { sourceShadeId: mossCopy, targetShadeId: mossStore, reason: "brand_store_shade" },
+        { sourceShadeId: mossTwin, targetShadeId: mossStore, reason: "brand_store_shade" },
+        { sourceShadeId: guessCopy, targetShadeId: guessStore, reason: "brand_store_shade" },
       ]
+    );
+    // Written once: the second agreeing copy finds the finish already there.
+    assert.deepEqual(
+      dedupe.merges.filter((merge) => merge.copiedFinishes || merge.review.some((flag) => flag.startsWith("finish")))
+        .map((merge) => [merge.sourceShadeId, merge.copiedFinishes, merge.review.filter((flag) => flag.startsWith("finish"))]),
+      [
+        [photoTwin, ["creme"], ["finish_copied"]],
+        [appleCopy, ["creme", "shimmer"], ["finish_copied"]],
+        [lilacCreme, null, ["finishes_disagree"]],
+        [lilacGlitter, null, ["finishes_disagree"]],
+      ]
+    );
+    assert.deepEqual((await shadeRow(appleStore)).finishes, ["creme", "shimmer"]);
+    assert.deepEqual((await shadeRow(lilacStore)).finishes, []);
+    assert.deepEqual((await shadeRow(rubyStore)).finishes, []);
+    assert.deepEqual(
+      dedupe.merges.filter((merge) => merge.copiedColor || merge.review.includes("color_copied"))
+        .map((merge) => [merge.sourceShadeId, merge.copiedColor, merge.review.includes("color_copied")]),
+      [
+        [mossCopy, { from: "detected", hex: "#446633" }, true],
+        [guessCopy, { from: "name", hex: "#abcdef" }, true],
+      ]
+    );
+    assert.deepEqual(
+      await one(
+        client,
+        `SELECT vendor_hex AS vendor, detected_hex AS detected, name_hex AS name, detected_hex_confidence::float8 AS confidence,
+                detected_hex_method AS method, detected_hex_model AS model, detected_hex_prompt_version AS prompt, detected_hex_at AS at
+         FROM shade WHERE shade_id = $1`,
+        [mossStore]
+      ),
+      {
+        vendor: null, detected: "#446633", name: null, confidence: 0.9, method: "vision-direct", model: "m1", prompt: "p1",
+        at: new Date("2026-12-01T00:00:00Z"),
+      }
+    );
+    assert.equal((await one(client, `SELECT name_hex AS hex FROM shade WHERE shade_id = $1`, [guessStore])).hex, "#abcdef");
+    assert.deepEqual(
+      dedupe.merges.filter((merge) => merge.review.includes("no_store_listing")).map((merge) => merge.sourceShadeId),
+      [legacyBare, legacyRetail, orphanTwo]
     );
     assert.deepEqual(
       dedupe.merges.filter((merge) => merge.review.includes("store_sku_match")).map((merge) => merge.sourceShadeId),
@@ -445,7 +533,7 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     );
     assert.deepEqual(dryDedupe.merges, dedupe.merges, "the dry run reports exactly what the run does");
     // Each merge row shows both shades, so a dry run can be vetted before a real one.
-    const chainMerge = dedupe.merges[2];
+    const chainMerge = dedupe.merges[3];
     assert.deepEqual(chainMerge.source, {
       detectedHex: "#35689C", finishes: [], holders: 3, owners: 1, productLines: ["Nail Polish"],
     });
@@ -454,14 +542,14 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     assert.deepEqual(dedupe.merges[0].source.finishes, ["shimmer"]);
     assert.deepEqual(dedupe.merges[0].target.finishes, ["holographic"]);
     assert.equal(dedupe.merges[0].hexDistance, null);
-    assert.equal(dedupe.merged, 4);
-    assert.equal(dedupe.mergedIntoBrandStoreShades, 3);
+    assert.equal(dedupe.merged, 16);
+    assert.equal(dedupe.mergedIntoBrandStoreShades, 14);
     assert.equal(dedupe.inventoryRowsMoved, 2, "holder A's Curtain Call and holder C's Chain Reaction");
     assert.equal(dedupe.inventoryRowsCombined, 3, "holder B's Curtain Call, holders A and B's Chain Reaction");
     assert.equal(dedupe.mergeChainsRepointed, 1);
     assert.equal(dryDedupe.inventoryRowsCombined, 3);
     assert.equal(dryDedupe.mergeChainsRepointed, 1);
-    assert.equal(dedupe.listingsMoved, 2, "Curtain Call and Chain Reaction");
+    assert.equal(dedupe.listingsMoved, 3, "Curtain Call, Chain Reaction and Nightshade");
     assert.equal(dedupe.evalSamplesMoved, 2);
     assert.equal(dedupe.nextAfterBrandId, null);
     assert.deepEqual(
@@ -492,7 +580,11 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
     );
     assert.deepEqual(
       dedupe.changedShadeIds,
-      [curtainStore, curtainCopy, dollStraight, dollCurly, chainStore, chainCopy, skuStore, skuCopy].sort((a, b) => a - b)
+      [
+        curtainStore, curtainCopy, dollStraight, dollCurly, photoStore, photoTwin, chainStore, chainCopy, skuStore, skuCopy,
+        legacyBare, legacyStore, legacyRetail, orphanOne, orphanTwo,
+        appleStore, appleCopy, appleTwin, lilacStore, lilacCreme, lilacGlitter, rubyStore, rubyCopy, mossStore, mossCopy, mossTwin, guessStore, guessCopy,
+      ].sort((a, b) => a - b)
     );
     assert.deepEqual(dedupe.affectedUserIds, [holderA, holderB, holderC].sort((a, b) => a - b));
 
@@ -558,14 +650,59 @@ test("the #552 repair jobs rename code-named shades and merge same-key duplicate
       [
         [curtainCopy, curtainStore],
         [dollStraight, dollCurly],
+        [photoTwin, photoStore],
         [chainCopy, chainStore],
         [skuCopy, skuStore],
+        [legacyBare, legacyStore],
+        [legacyRetail, legacyStore],
+        [orphanTwo, orphanOne],
+        [appleCopy, appleStore],
+        [appleTwin, appleStore],
+        [lilacCreme, lilacStore],
+        [lilacGlitter, lilacStore],
+        [rubyCopy, rubyStore],
+        [mossCopy, mossStore],
+        [mossTwin, mossStore],
+        [guessCopy, guessStore],
       ]
     );
-    assert.equal(mergeAudits.rows[2].changes.mergeChainsRepointed, 1);
+    assert.deepEqual(
+      mergeAudits.rows.map((row) => row.changes.copiedFinishes).filter(Boolean),
+      [["creme"], ["creme", "shimmer"]],
+      "the audit names the finish only where it was written"
+    );
+    assert.deepEqual(mergeAudits.rows.map((row) => row.changes.copiedColor).filter(Boolean), [
+      { from: "detected", hex: "#446633" },
+      { from: "name", hex: "#abcdef" },
+    ]);
+    assert.equal(mergeAudits.rows[3].changes.mergeChainsRepointed, 1);
 
     const rerun = await runNameDuplicateBatch(db, { ...dedupeOptions, dryRun: false });
     assert.equal(rerun.merged, 0, "idempotent");
+
+    // An admin approves one pair the color check kept apart: only that pair is touched, wherever the
+    // cursor stands, and a pair that is no duplicate is handed back.
+    const pairOptions = { ...dedupeOptions, afterBrandId: 999999999, approvedPairs: [[farCopy, farStore], [merrittStore, farStore]] };
+    const dryPair = await runNameDuplicateBatch(db, { ...pairOptions, dryRun: true });
+    assert.equal((await shadeRow(farCopy)).mergedInto, null, "a dry run changes nothing");
+    const pairRun = await runNameDuplicateBatch(db, { ...pairOptions, dryRun: false });
+    assert.deepEqual(dryPair.merges, pairRun.merges);
+    assert.deepEqual(
+      pairRun.merges.map(({ sourceShadeId, targetShadeId, review }) => [sourceShadeId, targetShadeId, review.includes("color_approved")]),
+      [[farCopy, farStore, true]]
+    );
+    assert.deepEqual([pairRun.keptShades, pairRun.skippedGroups, pairRun.nextAfterBrandId], [[], [], null]);
+    assert.deepEqual(pairRun.unmatchedPairs, [{ shadeIds: [merrittStore, farStore] }]);
+    assert.equal((await shadeRow(farCopy)).mergedInto, String(farStore));
+    assert.equal((await shadeRow(cherryCopy)).mergedInto, null, "no other pair is touched");
+    assert.equal((await shadeRow(merrittCode)).mergedInto, null, "nor another brand's duplicates");
+    const pairAudit = await one(
+      client,
+      `SELECT changes FROM admin_audit_event WHERE actor_user_id = $1 AND action = 'shade.catalog_merge' ORDER BY admin_audit_event_id DESC LIMIT 1`,
+      [adminUserId]
+    );
+    assert.equal(pairAudit.changes.colorApproved, true);
+    assert.equal(mergeAudits.rows.some((row) => row.changes.colorApproved), false);
 
     // The repaired Zzqa shade is now a plain same-key duplicate of the brand store's shade.
     const zoyaDedupe = await runNameDuplicateBatch(db, { afterBrandId: zoya - 1, limit: 1, adminUserId, dryRun: false });

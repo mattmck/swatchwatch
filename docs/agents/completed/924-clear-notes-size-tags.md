@@ -1,0 +1,1 @@
+- ✅ Notes, size and tags emptied on the edit page stay empty (#924, 2026-12-26) — the form sends `null` for them, like rating and price, and the API clears them; a missing key or an empty tag list still keeps what is stored. `packages/functions/src/functions/polishes.ts`, `apps/web/src/app/(app)/polishes/new/polish-form.tsx`.

@@ -1,4 +1,5 @@
-import { app, InvocationContext, Timer } from "@azure/functions";
+import { InvocationContext, Timer } from "@azure/functions";
+import { registerTimer } from "../lib/background-functions";
 import { deleteBlobFromStorageUrl, userMediaContainer } from "../lib/blob-storage";
 import { query, transaction } from "../lib/db";
 import {
@@ -50,7 +51,7 @@ export async function runOrphanMediaSweep(_timer: Timer, context: InvocationCont
   }
 }
 
-app.timer("orphan-media-sweep", {
+registerTimer("orphan-media-sweep", {
   schedule: orphanMediaSweepSchedule(),
   runOnStartup: false,
   handler: runOrphanMediaSweep,

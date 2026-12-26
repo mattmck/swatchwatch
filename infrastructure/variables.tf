@@ -312,9 +312,21 @@ variable "azure_openai_eval_label_deployments" {
 }
 
 variable "openai_label_deployment_name" {
-  description = "Azure OpenAI deployment name used for label OCR structured extraction. Falls back to AZURE_OPENAI_DEPLOYMENT_HEX when empty."
+  description = "Azure OpenAI deployment for Rapid Add's model calls (AZURE_OPENAI_DEPLOYMENT_LABEL). With create_openai_resources=true, a name other than the hex and batch deployments is created by Terraform with openai_model_name; otherwise it must already exist. Empty = share the hex deployment."
   type        = string
   default     = ""
+}
+
+variable "openai_label_deployment_capacity" {
+  description = "Rate limit of the Terraform-managed Rapid Add deployment, in thousands of tokens per minute. Not billed: usage is billed per token."
+  type        = number
+  default     = 100
+}
+
+variable "monthly_budget_amount" {
+  description = "Monthly spend for the resource group, in the subscription's billing currency, that triggers budget emails (80% and 100% spent, 100% forecast). A warning only; nothing is stopped. 0 = no budget."
+  type        = number
+  default     = 200
 }
 
 variable "ingestion_ai_batch_poll_schedule" {
@@ -708,6 +720,51 @@ variable "function_app_scale_limit" {
   validation {
     condition     = var.function_app_scale_limit >= 1 && var.function_app_scale_limit <= 200 && floor(var.function_app_scale_limit) == var.function_app_scale_limit
     error_message = "function_app_scale_limit must be a whole number between 1 and 200."
+  }
+}
+
+variable "function_app_flex_enabled" {
+  description = "Create the Flex Consumption Function App beside the current one (#885). Costs money while function_app_flex_always_ready is above 0"
+  type        = bool
+  default     = false
+}
+
+variable "function_app_flex_background_enabled" {
+  description = "The Flex app runs the timers and queue functions, and the current app stops running them. Only one app may"
+  type        = bool
+  default     = false
+}
+
+variable "function_app_flex_always_ready" {
+  description = "Always-ready HTTP instances of the Flex app, 0-5. One 2 GB instance costs about $21 a month"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.function_app_flex_always_ready >= 0 && var.function_app_flex_always_ready <= 5 && floor(var.function_app_flex_always_ready) == var.function_app_flex_always_ready
+    error_message = "function_app_flex_always_ready must be a whole number between 0 and 5."
+  }
+}
+
+variable "function_app_flex_max_instances" {
+  description = "Most on-demand instances of the Flex app per scale group, 1-40: all HTTP routes are one group, each timer or queue function is its own"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.function_app_flex_max_instances >= 1 && var.function_app_flex_max_instances <= 40 && floor(var.function_app_flex_max_instances) == var.function_app_flex_max_instances
+    error_message = "function_app_flex_max_instances must be a whole number between 1 and 40."
+  }
+}
+
+variable "function_app_flex_pg_pool_max" {
+  description = "Postgres pool size per instance of the Flex app, 1-100 (its PG_POOL_MAX)"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.function_app_flex_pg_pool_max >= 1 && var.function_app_flex_pg_pool_max <= 100 && floor(var.function_app_flex_pg_pool_max) == var.function_app_flex_pg_pool_max
+    error_message = "function_app_flex_pg_pool_max must be a whole number between 1 and 100."
   }
 }
 

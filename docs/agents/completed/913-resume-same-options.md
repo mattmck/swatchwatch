@@ -1,0 +1,1 @@
+- ✅ Resume of a backfill keeps the run's own options (#913, 2026-12-26) — approved pairs, data sources and switches come from the run being resumed; clearing the pairs field after a failed run no longer turns Resume into a run over the whole catalog. `apps/web/src/lib/admin-backfill-runs.ts`.

@@ -238,6 +238,8 @@ src/
   cap (#568: a 429 whose body `code` is `capture_rate_limited`) is the exception: it is not
   retried, and its own sentence ("… Try again in about 12 minutes.") is shown without
   "Tap Retry on it" (`shouldRetryUpload` / `uploadFailureMessage` in `src/lib/rapid-add.ts`).
+  A scan that holds all the photos the API takes (#870: 409 `capture_session_full`) shows its own
+  sentence the same way.
   With the server's `BOTTLE_CAPTURE_ENABLED` flag on, the API keeps frames as private blobs for up
   to 24 hours (released once the scan is resolved); they are never sent back to the app.
 - **Check, don't add:** unlike the web (which finalizes and offers an undo), mobile uses the

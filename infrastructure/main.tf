@@ -66,6 +66,14 @@ locals {
     ? ["https://${var.domain_name}", "https://www.${var.domain_name}"]
     : ["https://dev.${var.domain_name}"]
   )
+  # The address people end up on. In prod the bare domain redirects to www
+  # (#531), so links and checks use www; static_web_app_custom_domain_name
+  # stays the bare domain because it names the custom domain resource.
+  canonical_web_origin = (
+    var.environment == "prod"
+    ? "https://www.${var.domain_name}"
+    : "https://dev.${var.domain_name}"
+  )
   function_cors_allowed_origins = concat(
     local.web_app_origins,
     var.environment == "prod" ? [] : ["http://localhost:3000"],
@@ -190,6 +198,25 @@ locals {
     local.openai_create_resources &&
     local.openai_batch_deployment_name_trimmed != "" &&
     local.openai_batch_deployment_name_trimmed != var.openai_deployment_name
+  )
+  # Rapid Add's own deployment. Empty name = Rapid Add shares the hex deployment.
+  openai_label_deployment_name_trimmed = trimspace(var.openai_label_deployment_name)
+  openai_label_deployment_managed = (
+    local.openai_create_resources &&
+    local.openai_label_deployment_name_trimmed != "" &&
+    !contains(
+      [var.openai_deployment_name, local.openai_batch_deployment_name_trimmed],
+      local.openai_label_deployment_name_trimmed
+    )
+  )
+  # Read from the resource when Terraform manages it, so the app setting is
+  # written only after the deployment exists. The workflow's refresh-only step
+  # runs before the first apply, when the resource is not in state yet: `try`
+  # keeps the index from failing there.
+  openai_label_deployment_name_value = (
+    local.openai_label_deployment_managed
+    ? try(azurerm_cognitive_deployment.openai_label[local.openai_primary_region_key].name, local.openai_label_deployment_name_trimmed)
+    : local.openai_label_deployment_name_trimmed
   )
   openai_key_secret_value = (
     local.openai_create_resources
@@ -687,7 +714,7 @@ locals {
   availability_tests = {
     web = {
       description = "Web home page"
-      url         = "https://${local.static_web_app_custom_domain_name}/"
+      url         = "${local.canonical_web_origin}/"
     }
     api = {
       description = "Anonymous API read (GET /api/reference/finishes)"
@@ -716,6 +743,41 @@ resource "azurerm_monitor_action_group" "main" {
       email_address           = email_receiver.value
       use_common_alert_schema = true
     }
+  }
+}
+
+# Monthly spend warning for the whole resource group. It only sends email: Azure
+# does not stop or slow anything when the amount is passed.
+resource "azurerm_consumption_budget_resource_group" "monthly" {
+  count             = var.monthly_budget_amount > 0 ? 1 : 0
+  name              = "${local.resource_prefix}-monthly-budget"
+  resource_group_id = azurerm_resource_group.main.id
+  amount            = var.monthly_budget_amount
+  time_grain        = "Monthly"
+
+  # Azure only accepts a start in the current month at creation, and changing it
+  # replaces the budget, so it is set once and then ignored.
+  time_period {
+    start_date = formatdate("YYYY-MM-01'T'00:00:00'Z'", plantimestamp())
+  }
+
+  dynamic "notification" {
+    for_each = {
+      actual_80    = { threshold = 80, type = "Actual" }
+      actual_100   = { threshold = 100, type = "Actual" }
+      forecast_100 = { threshold = 100, type = "Forecasted" }
+    }
+    content {
+      operator       = "GreaterThanOrEqualTo"
+      threshold      = notification.value.threshold
+      threshold_type = notification.value.type
+      contact_emails = local.alert_email != "" ? [local.alert_email] : []
+      contact_roles  = local.alert_email != "" ? [] : ["Owner"]
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [time_period]
   }
 }
 
@@ -969,66 +1031,28 @@ resource "azurerm_monitor_metric_alert" "availability" {
 
 # ── Azure Functions (Consumption/Serverless) ────────────────────
 
-resource "azurerm_service_plan" "main" {
-  name                = "${local.resource_prefix}-plan"
-  resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
-  os_type             = "Linux"
-  sku_name            = "Y1"
-}
+locals {
+  # Timers and queue consumers in packages/functions/src/functions. On Flex each one scales on its
+  # own instances. background-functions.unit.test.cjs checks the number.
+  background_function_count = 8
 
-resource "azurerm_linux_function_app" "main" {
-  name                = "${local.resource_prefix}-func-${local.unique_suffix}"
-  resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
-  service_plan_id     = azurerm_service_plan.main.id
+  flex_enabled         = var.function_app_flex_enabled
+  flex_runs_background = var.function_app_flex_enabled && var.function_app_flex_background_enabled
 
-  storage_account_name       = azurerm_storage_account.main.name
-  storage_account_access_key = azurerm_storage_account.main.primary_access_key
+  # Most Postgres connections the Flex app can hold: its instance limit applies to every scale group
+  # (all HTTP routes together, then each background function), and always-ready ones come on top.
+  flex_instances = local.flex_enabled ? (
+    var.function_app_flex_always_ready
+    + var.function_app_flex_max_instances * (1 + (local.flex_runs_background ? local.background_function_count : 0))
+  ) : 0
+  flex_connections = local.flex_instances * var.function_app_flex_pg_pool_max
 
-  # The default is false: the API would also answer on http://, where a request sends its access
-  # token unencrypted. Azure redirects such a request to https:// instead (#752).
-  https_only = true
-
-  # FTP is already disabled on the app (the provider default); this turns off its publishing password
-  # too. Deploys do not use it: they sign in through OIDC.
-  ftp_publish_basic_authentication_enabled = false
-
-  identity {
-    type = "SystemAssigned"
-  }
-
-  site_config {
-    application_insights_connection_string = azurerm_application_insights.main.connection_string
-
-    application_stack {
-      node_version = "22"
-    }
-
-    # #548: each instance keeps its own Postgres pool (PG_POOL_MAX), so instances x pool size
-    # must stay under the server's connection limit (see the precondition below). Without a
-    # cap the Consumption plan adds instances for a long ingestion queue until Postgres
-    # refuses connections.
-    app_scale_limit = var.function_app_scale_limit
-
-    # Keep this block. The Functions host reserves the CORS_ALLOWED_ORIGINS setting (it
-    # JSON-parses it as the host CORS origin list); with platform CORS configured Azure supplies
-    # that value itself, without it the host reads the app's comma-separated list below and fails
-    # every request (2026-10-23 dev outage after #449). Platform CORS answers preflights and drops
-    # the app's Access-Control-Expose-Headers until the app settings move to non-reserved names.
-    cors {
-      allowed_origins     = local.function_cors_allowed_origins
-      support_credentials = false
-    }
-  }
-
-  app_settings = {
-    FUNCTIONS_WORKER_RUNTIME    = "node"
-    FUNCTIONS_EXTENSION_VERSION = "~4"
-    PGHOST                      = azurerm_postgresql_flexible_server.main.fqdn
-    PGPORT                      = "5432"
-    PGDATABASE                  = azurerm_postgresql_flexible_server_database.main.name
-    PGUSER                      = var.pg_admin_username
+  # Shared by both Function Apps.
+  function_app_settings = {
+    PGHOST     = azurerm_postgresql_flexible_server.main.fqdn
+    PGPORT     = "5432"
+    PGDATABASE = azurerm_postgresql_flexible_server_database.main.name
+    PGUSER     = var.pg_admin_username
     # Reference Key Vault secret instead of plaintext password
     PGPASSWORD = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.pg_password.versionless_id})"
     # Placeholder for future secrets
@@ -1058,7 +1082,7 @@ resource "azurerm_linux_function_app" "main" {
     AZURE_AD_B2C_CLIENT_ID               = var.azure_ad_b2c_client_id
     AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT = var.enable_document_intelligence ? azurerm_cognitive_account.document_intelligence[0].endpoint : ""
     AZURE_DOCUMENT_INTELLIGENCE_KEY      = var.enable_document_intelligence ? "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.document_intelligence_key[0].versionless_id})" : ""
-    AZURE_OPENAI_DEPLOYMENT_LABEL        = var.openai_label_deployment_name
+    AZURE_OPENAI_DEPLOYMENT_LABEL        = local.openai_label_deployment_name_value
     AUTH_DEV_BYPASS                      = var.auth_dev_bypass ? "true" : "false"
     SHAREABLE_WISHLIST_ENABLED           = var.shareable_wishlist_enabled ? "true" : "false" # #268; off until roadmap section 6 decision 2
     SHAREABLE_LOOKS_ENABLED              = var.shareable_looks_enabled ? "true" : "false"    # saved-look share links; off until the owner turns them on
@@ -1129,6 +1153,70 @@ resource "azurerm_linux_function_app" "main" {
     SUSPICIOUS_HEX_REPEAT_MIN_SHARE       = tostring(var.suspicious_hex_repeat_min_share)
     SUSPICIOUS_HEX_GRAYSCALE_MAX_CHROMA   = tostring(var.suspicious_hex_grayscale_max_chroma)
   }
+}
+
+resource "azurerm_service_plan" "main" {
+  name                = "${local.resource_prefix}-plan"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  os_type             = "Linux"
+  sku_name            = "Y1"
+}
+
+resource "azurerm_linux_function_app" "main" {
+  name                = "${local.resource_prefix}-func-${local.unique_suffix}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  service_plan_id     = azurerm_service_plan.main.id
+
+  storage_account_name       = azurerm_storage_account.main.name
+  storage_account_access_key = azurerm_storage_account.main.primary_access_key
+
+  # The default is false: the API would also answer on http://, where a request sends its access
+  # token unencrypted. Azure redirects such a request to https:// instead (#752).
+  https_only = true
+
+  # FTP is already disabled on the app (the provider default); this turns off its publishing password
+  # too. Deploys do not use it: they sign in through OIDC.
+  ftp_publish_basic_authentication_enabled = false
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  site_config {
+    application_insights_connection_string = azurerm_application_insights.main.connection_string
+
+    application_stack {
+      node_version = "22"
+    }
+
+    # #548: each instance keeps its own Postgres pool (PG_POOL_MAX), so instances x pool size
+    # must stay under the server's connection limit (see the precondition below). Without a
+    # cap the Consumption plan adds instances for a long ingestion queue until Postgres
+    # refuses connections.
+    app_scale_limit = var.function_app_scale_limit
+
+    # Keep this block. The Functions host reserves the CORS_ALLOWED_ORIGINS setting (it
+    # JSON-parses it as the host CORS origin list); with platform CORS configured Azure supplies
+    # that value itself, without it the host reads the app's comma-separated list below and fails
+    # every request (2026-10-23 dev outage after #449). Platform CORS answers preflights and drops
+    # the app's Access-Control-Expose-Headers until the app settings move to non-reserved names.
+    cors {
+      allowed_origins     = local.function_cors_allowed_origins
+      support_credentials = false
+    }
+  }
+
+  app_settings = merge(
+    local.function_app_settings,
+    {
+      FUNCTIONS_WORKER_RUNTIME    = "node"
+      FUNCTIONS_EXTENSION_VERSION = "~4"
+    },
+    # The Flex app runs the timers and queue functions instead (#885).
+    local.flex_runs_background ? { BACKGROUND_FUNCTIONS_DISABLED = "true" } : {},
+  )
 
   lifecycle {
     ignore_changes = [
@@ -1142,8 +1230,8 @@ resource "azurerm_linux_function_app" "main" {
     ]
 
     precondition {
-      condition     = var.function_app_scale_limit * var.pg_pool_max <= var.pg_app_connection_limit
-      error_message = "function_app_scale_limit x pg_pool_max must not exceed pg_app_connection_limit (the Postgres connections left for the app)."
+      condition     = var.function_app_scale_limit * var.pg_pool_max + local.flex_connections <= var.pg_app_connection_limit
+      error_message = "function_app_scale_limit x pg_pool_max, plus ${local.flex_connections} for the Flex app, must not exceed pg_app_connection_limit (the Postgres connections left for the app)."
     }
   }
 }
@@ -1153,6 +1241,91 @@ resource "azurerm_key_vault_access_policy" "function_app" {
   key_vault_id = azurerm_key_vault.main.id
   tenant_id    = data.azurerm_client_config.current.tenant_id
   object_id    = azurerm_linux_function_app.main.identity[0].principal_id
+
+  secret_permissions = ["Get", "List"]
+}
+
+# ── Azure Functions (Flex Consumption, #885) ────────────────────
+# The app the API is moving to (docs/flex-consumption-plan-2026-12.md), beside the current one and
+# off by default. Azure cannot convert an app between the two plans. Splats, not [0]: the deploy
+# refreshes state before it plans, when these are not in state yet.
+
+resource "azurerm_storage_container" "flex_releases" {
+  count = local.flex_enabled ? 1 : 0
+  # Not "function-releases": Azure's own deploy tooling already created that one (#892).
+  name                  = "flex-releases"
+  storage_account_id    = azurerm_storage_account.main.id
+  container_access_type = "private"
+}
+
+resource "azurerm_service_plan" "flex" {
+  count               = local.flex_enabled ? 1 : 0
+  name                = "${local.resource_prefix}-flex-plan"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  os_type             = "Linux"
+  sku_name            = "FC1"
+}
+
+resource "azurerm_function_app_flex_consumption" "main" {
+  count               = local.flex_enabled ? 1 : 0
+  name                = "${local.resource_prefix}-flex-${local.unique_suffix}"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = azurerm_resource_group.main.location
+  service_plan_id     = one(azurerm_service_plan.flex[*].id)
+
+  storage_container_type      = "blobContainer"
+  storage_container_endpoint  = "${azurerm_storage_account.main.primary_blob_endpoint}${one(azurerm_storage_container.flex_releases[*].name)}"
+  storage_authentication_type = "StorageAccountConnectionString"
+  storage_access_key          = azurerm_storage_account.main.primary_access_key
+
+  runtime_name           = "node"
+  runtime_version        = "22"
+  instance_memory_in_mb  = 2048
+  maximum_instance_count = var.function_app_flex_max_instances
+
+  dynamic "always_ready" {
+    for_each = var.function_app_flex_always_ready > 0 ? [var.function_app_flex_always_ready] : []
+    content {
+      name           = "http"
+      instance_count = always_ready.value
+    }
+  }
+
+  # Same as the current app: HTTPS only, and no publishing password (deploys sign in through OIDC).
+  https_only                                     = true
+  webdeploy_publish_basic_authentication_enabled = false
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  site_config {
+    application_insights_connection_string = azurerm_application_insights.main.connection_string
+
+    # Keep this block, for the reason given on azurerm_linux_function_app.main.
+    cors {
+      allowed_origins     = local.function_cors_allowed_origins
+      support_credentials = false
+    }
+  }
+
+  app_settings = merge(
+    local.function_app_settings,
+    {
+      PG_POOL_MAX = tostring(var.function_app_flex_pg_pool_max)
+      # Each run is billed for at least a second here. Only catalog ingestion waits for these batches.
+      INGESTION_AI_BATCH_POLL_SCHEDULE = "0 */5 * * * *"
+    },
+    local.flex_runs_background ? {} : { BACKGROUND_FUNCTIONS_DISABLED = "true" },
+  )
+}
+
+resource "azurerm_key_vault_access_policy" "function_app_flex" {
+  count        = local.flex_enabled ? 1 : 0
+  key_vault_id = azurerm_key_vault.main.id
+  tenant_id    = data.azurerm_client_config.current.tenant_id
+  object_id    = one(azurerm_function_app_flex_consumption.main[*].identity[0].principal_id)
 
   secret_permissions = ["Get", "List"]
 }
@@ -1310,6 +1483,32 @@ resource "azurerm_cognitive_deployment" "openai_hex_batch" {
     name     = var.openai_batch_deployment_sku_name
     capacity = var.openai_batch_deployment_capacity
   }
+}
+
+# Rapid Add's own deployment (label parse, sticker read, glass color), so bulk
+# ingestion on the hex deployment cannot use up its rate limit. Same model, and
+# billed per token: capacity is a rate limit, not a reservation.
+resource "azurerm_cognitive_deployment" "openai_label" {
+  for_each             = local.openai_label_deployment_managed ? azurerm_cognitive_account.openai : {}
+  name                 = local.openai_label_deployment_name_trimmed
+  cognitive_account_id = each.value.id
+
+  model {
+    format  = "OpenAI"
+    name    = var.openai_model_name
+    version = var.openai_model_version
+  }
+
+  sku {
+    name     = "GlobalStandard"
+    capacity = var.openai_label_deployment_capacity
+  }
+
+  # Azure rejects parallel deployment writes on one account.
+  depends_on = [
+    azurerm_cognitive_deployment.openai_hex,
+    azurerm_cognitive_deployment.openai_hex_batch,
+  ]
 }
 
 # Send Azure OpenAI diagnostics to the shared Log Analytics workspace
@@ -1514,8 +1713,8 @@ resource "azuread_application_registration" "ciam_web" {
   # Required by the provider; never changed from here (ignore_changes).
   display_name = data.azuread_application.ciam_web[0].display_name
 
-  privacy_statement_url = "https://${local.static_web_app_custom_domain_name}/privacy"
-  terms_of_service_url  = "https://${local.static_web_app_custom_domain_name}/terms"
+  privacy_statement_url = "${local.canonical_web_origin}/privacy"
+  terms_of_service_url  = "${local.canonical_web_origin}/terms"
 
   lifecycle {
     # Destroying this resource deletes the app registration: nobody could

@@ -64,6 +64,32 @@ test("a #code followed by a size is the vendor code, never the shade name (#552)
   partial(p("Zoya - #Zp1300 .5 oz.", "Zoya"), { shadeName: "#Zp1300", vendorCode: null });
 });
 
+test("text after the vendor code is a note, never the shade name (Beyond Polish OPIcons, #552)", () => {
+  // Beyond Polish, 2026-12: twelve polishes used to share the shades "OPIcons Spring 2026" / "26".
+  assert.deepEqual(p("OPI Nail Lacquer - Big Apple Energy 0.5 oz - #NLS072 - OPIcons Spring 2026", "OPI"), {
+    shadeName: "Big Apple Energy", productLine: "Nail Lacquer", vendorCode: "NLS072", isSet: false,
+  });
+  partial(p("OPI Nail Lacquer - Lincoln Park After Brunch 0.5 oz - #NLS071 - OPIcons Spring 26", "OPI"), {
+    shadeName: "Lincoln Park After Brunch", vendorCode: "NLS071",
+  });
+  partial(p("Zoya - Merritt .5 oz. - #ZP1300 .5 oz. - Fall Fling", "Zoya"), { shadeName: "Merritt", vendorCode: "ZP1300" });
+  // The long dash of one of those titles separates like a hyphen.
+  assert.deepEqual(p("OPI Nail Lacquer \u2013 OPI\u2019m a Bubble Bunny 0.5 oz - #NLS061 - OPIcons Spring 2026", "OPI"), {
+    shadeName: "OPI\u2019m a Bubble Bunny", productLine: "Nail Lacquer", vendorCode: "NLS061", isSet: false,
+  });
+});
+
+test("a code that comes before the name leaves the name where it is", () => {
+  partial(p("OPI - #NLB83 - No Room for the Blues", "OPI"), { shadeName: "No Room for the Blues", vendorCode: "NLB83" });
+  partial(p("OPI Nail Lacquer - #NLB83 - No Room for the Blues", "OPI"), {
+    shadeName: "No Room for the Blues", productLine: "Nail Lacquer",
+  });
+  // Only a collection stands before the code: it is not a name, so the one after it is.
+  partial(p("OPI - Fall 2024 - #NLB83 - No Room for the Blues", "OPI"), { shadeName: "No Room for the Blues" });
+  // A set stays a set when the word comes after the code.
+  partial(p("OPI - Big Apple Energy - #NLS072 - Gift Set", "OPI"), { isSet: true });
+});
+
 test("a sized # segment without a digit is a hashtag-style shade name, as before #552", () => {
   assert.deepEqual(p("Orly Nail Lacquer - #Selfie .6 oz - #2000123", "Orly"), {
     shadeName: "#Selfie", productLine: "Nail Lacquer", vendorCode: "2000123", isSet: false,

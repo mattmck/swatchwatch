@@ -303,6 +303,27 @@ describe("lib/product-category — rules and precedence", () => {
     assert.equal(classifyProductCategory(shade("Clear", "Nail Polish", ["Top & Base Coat"])).category, "base_coat");
   });
 
+  it("reads a treatment that is also a color as a color (Orly Breathable)", () => {
+    for (const type of ["Breathable Treatment + Color", "Breathable Treatment + Color Midi", "Treatment & Colour", "Treatment and Color"]) {
+      assert.equal(classifyProductCategory(shade("Taffy To Be Here", type, ["Breathable", "Color_Pink", "Type_Creme"])).category, "color", type);
+    }
+    // The coat or topper it also is still wins.
+    assert.equal(classifyProductCategory(shade("Lucky Penny", "Breathable Treatment + Color", ["Type_Topper"])).category, "topper");
+    // A real treatment in the same line stays one.
+    assert.equal(classifyProductCategory(shade("Calcium Boost", "Breathable Treatment", ["Breathable"])).category, "treatment");
+    assert.equal(classifyProductCategory(shade("Keratin Treatment + Color Treatment", "Nail Care")).category, "treatment");
+  });
+
+  it("does not read a breathable polish as a treatment from its tags alone (Beyond Polish)", () => {
+    const tags = ["Breathable", "Creme", "Nail Lacquer", "Nail Polish", "Nail Strengthener", "Nail Treatment"];
+    assert.equal(classifyProductCategory(shade("Morgan Taylor - Naturals - Radiant In Red - #3140011", "Nail Lacquer", tags)).category, "color");
+    // Named as one, or typed as care, or without the breathable tag: still a treatment.
+    assert.equal(classifyProductCategory(shade("Breathable Nail Strengthener", "Nail Lacquer", tags)).category, "treatment");
+    assert.equal(classifyProductCategory(shade("Get Well Soon", "Nail Care", tags)).category, "treatment");
+    assert.equal(classifyProductCategory(shade("Londontown - Get Well Nail Recovery 0.4 oz", "Nail Lacquer", tags)).category, "treatment");
+    assert.equal(classifyProductCategory(shade("Nail Rescue", "Nail Lacquer", ["Nail Polish", "Nail Treatment"])).category, "treatment");
+  });
+
   it("recognizes top coats, base coats and treatments", () => {
     assert.equal(classifyProductCategory(shade("Glossy Top Coat", "Top Coat")).category, "top_coat");
     assert.equal(classifyProductCategory(shade("Seal the Deal", "Nail Polish", ["topcoat"])).category, "top_coat");
@@ -358,6 +379,13 @@ describe("lib/product-category — classifyIngestedProduct (connector gate)", ()
     assert.equal(gate("Nail Charm Set", "Nail Art", ["nail-polish"]).accept, false);
     assert.equal(gate("Witchy Stamping Plate", "Stamping Plates", ["polishes"]).accept, false);
     assert.equal(gate("Remover", "Nail Polish Removers").accept, false);
+  });
+
+  it("accepts a treatment that is also a color without a polish signal (Orly Breathable, #910)", () => {
+    const tags = ["Breathable", "Color_Pink", "Formula_Breathable", "Type_Creme"];
+    assert.deepEqual(gate("Don't Juno", "Breathable Treatment + Color", tags), { accept: true, category: "color", evidence: null });
+    assert.equal(gate("Just Breathe Breathable 11mL", "Breathable Treatment + Color Midi", ["breathable midi mix"]).accept, true);
+    assert.equal(gate("Color Wheel", "Color").accept, false, "a color word alone is no polish");
   });
 
   it("accepts coats and treatments without a polish signal (D-E)", () => {

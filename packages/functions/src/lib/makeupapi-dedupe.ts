@@ -492,7 +492,11 @@ export async function runMakeupApiDedupeBatch(
  * any other table with a foreign key to `shade` (read from `pg_constraint`, so a new table is
  * covered without code changes), plus admin edits on the shade itself.
  */
-async function loadDeleteBlockers(client: QueryClient, shadeIds: number[]): Promise<Map<number, string[]>> {
+export async function loadDeleteBlockers(
+  client: QueryClient,
+  shadeIds: number[],
+  ignoredTables: ReadonlySet<string> = DELETED_WITH_SHADE
+): Promise<Map<number, string[]>> {
   const blockers = new Map<number, string[]>();
   if (shadeIds.length === 0) return blockers;
   const add = (id: number, reason: string) => {
@@ -516,7 +520,7 @@ async function loadDeleteBlockers(client: QueryClient, shadeIds: number[]): Prom
   );
   for (const reference of references.rows) {
     // merged_into_shade_id is resolved by resolveDeletableShades; the cascading catalog tables go with the shade.
-    if (reference.plainTable === "shade" || DELETED_WITH_SHADE.has(reference.plainTable)) continue;
+    if (reference.plainTable === "shade" || ignoredTables.has(reference.plainTable)) continue;
     if (reference.plainTable.endsWith("_backup")) continue;
     const used = await client.query<{ shadeId: string }>(
       `SELECT DISTINCT ${reference.columnName}::text AS "shadeId"

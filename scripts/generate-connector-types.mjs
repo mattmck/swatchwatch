@@ -41,9 +41,6 @@ while ((match = sourcePattern.exec(sql)) !== null) {
 const sortedSources = Array.from(sources).sort();
 
 function protocolForSource(source) {
-  if (source === "HoloTacoShopify") {
-    return "HoloTaco";
-  }
   if (source.endsWith("Shopify")) {
     return "Shopify";
   }
@@ -65,7 +62,7 @@ function protocolForSource(source) {
   if (source === "MakeupAPI") {
     return "MakeupAPI";
   }
-  if (source === "CosIng" || source === "GS1Lookup") {
+  if (source === "GS1Lookup") {
     return "GS1";
   }
   return "Custom";

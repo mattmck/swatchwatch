@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import {
   SOURCE_PERMISSION_STATUSES,
   type AdminBrandListItem,
-  type AdminSourceKind,
   type AdminSourceListItem,
   type BrandSupply,
   type SourcePermissionStatus,
@@ -25,11 +24,12 @@ import {
   type SourcesAdminState,
   type SourcesAdminView,
 } from "@/lib/sources-admin-url";
+import { SOURCE_GROUPS, SOURCE_GROUP_LABELS, type SourceGroup } from "@/lib/source-groups";
 import { cn } from "@/lib/utils";
 import { AddBrandDialog, BrandsTable } from "./brands-table";
 import { BrandPanel } from "./brand-panel";
 import { SitePanel } from "./site-panel";
-import { SitesTable, KIND_LABELS } from "./sites-table";
+import { SitesTable } from "./sites-table";
 
 function Chips<T extends string>({
   label,
@@ -159,7 +159,7 @@ export function SourcesTab() {
     fetchBrands(true);
   }, [fetchBrands]);
 
-  const toggleKind = (kind: AdminSourceKind | null) => update({ kind });
+  const toggleKind = (kind: SourceGroup | null) => update({ kind });
   const togglePermission = (status: SourcePermissionStatus | null) => {
     if (status === null) return update({ permission: [] });
     update({ permission: state.permission.includes(status) ? state.permission.filter((s) => s !== status) : [...state.permission, status] });
@@ -200,9 +200,9 @@ export function SourcesTab() {
         />
         {isSites ? (
           <>
-            <Chips<AdminSourceKind>
+            <Chips<SourceGroup>
               label="Kind"
-              options={[{ value: null, text: "All" }, ...(["brand", "retailer", "feed"] as const).map((k) => ({ value: k, text: KIND_LABELS[k] }))]}
+              options={[{ value: null, text: "All" }, ...SOURCE_GROUPS.map((k) => ({ value: k, text: SOURCE_GROUP_LABELS[k] }))]}
               isOn={(v) => state.kind === v}
               onToggle={toggleKind}
             />

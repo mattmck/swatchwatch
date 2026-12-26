@@ -151,6 +151,13 @@ describe("the capture API's per-user frame cap (429 capture_rate_limited)", () =
     assert.equal(uploadFailureMessage(capped, sentence), sentence);
   });
 
+  it("does the same for a scan that is full (409 capture_session_full, #870)", () => {
+    const full = "This scan can't take any more photos. Start a new scan to keep going.";
+    const error = apiError(409, full, { error: full, code: "capture_session_full" });
+    assert.equal(uploadFailureMessage(error, full), full);
+    assert.equal(shouldRetryUpload(error), false);
+  });
+
   it("keeps the upload wording and the Retry hint for every other failure", () => {
     assert.equal(
       uploadFailureMessage(apiError(429, "Too Many Requests", { error: "Too Many Requests" }), "Too Many Requests"),

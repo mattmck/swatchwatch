@@ -395,6 +395,10 @@ describe("hex-labels — GET queue", () => {
           ],
         };
       }
+      if (/FROM shade_source_product/.test(sql)) {
+        assert.deepEqual(params, [["10", "11"]], "one query for the page");
+        return { rows: [{ shadeId: "11", sourceName: "HoloTacoShopify", descriptionText: "Linear holo.", descriptors: [] }] };
+      }
       if (/FROM swatch sw/.test(sql) && /ANY\(\$1::bigint\[\]\)/.test(sql)) {
         assert.deepEqual(params, [["10", "11"]]);
         return {
@@ -423,6 +427,8 @@ describe("hex-labels — GET queue", () => {
     assert.deepEqual(hexLabels.decodeQueueCursor(body.nextCursor), { l: 1, i: 1, a: "-1", s: "11" });
 
     const [first, second] = body.items;
+    assert.equal(first.vendorText, null);
+    assert.deepEqual(second.vendorText, { sourceName: "HoloTacoShopify", descriptionText: "Linear holo.", descriptors: [] });
     assert.equal(first.flagged, true);
     assert.deepEqual(first.finishes, ["creme"]);
     assert.equal(first.label, null);
@@ -533,6 +539,40 @@ describe("hex-labels — GET shade (detail page, #351)", () => {
     assert.deepEqual(blobHostnames(item), [], "raw storage URLs never leak");
     assert.equal(transactionCount, 0, "read-only");
     assert.ok(handlerCalls().every((c) => /^\s*SELECT/i.test(c.sql)), "only SELECTs");
+  });
+
+  it("returns the vendor's product text, so finishes are picked with it in view", async () => {
+    responder = (sql, params) => {
+      if (/WHERE s\.shade_id = \$1/.test(sql)) return { rows: [queueRow()] };
+      if (/FROM shade_source_product/.test(sql)) {
+        assert.deepEqual(params, [["10"]]);
+        return {
+          rows: [
+            { shadeId: "10", sourceName: "OrlyShopify", descriptionText: " A cobalt blue shimmer. ", descriptors: ["Type_Shimmer", "Type_Shimmer", 7, null] },
+          ],
+        };
+      }
+      return undefined;
+    };
+    const res = await invoke("admin-hex-labels-shade", { userId: ADMIN, url: shadeUrl, params: { shadeId: "10" } });
+    assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
+    assert.deepEqual(res.jsonBody.vendorText, {
+      sourceName: "OrlyShopify",
+      descriptionText: "A cobalt blue shimmer.",
+      descriptors: ["Type_Shimmer", "7"],
+    });
+  });
+
+  it("vendorText is null when no linked product has any text", async () => {
+    responder = (sql) => {
+      if (/WHERE s\.shade_id = \$1/.test(sql)) return { rows: [queueRow()] };
+      if (/FROM shade_source_product/.test(sql)) {
+        return { rows: [{ shadeId: "10", sourceName: "OrlyShopify", descriptionText: "  ", descriptors: null }] };
+      }
+      return undefined;
+    };
+    const res = await invoke("admin-hex-labels-shade", { userId: ADMIN, url: shadeUrl, params: { shadeId: "10" } });
+    assert.equal(res.jsonBody.vendorText, null);
   });
 
   it("returns images: [] for a shade without catalog images", async () => {

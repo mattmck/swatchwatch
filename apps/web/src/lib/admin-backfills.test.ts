@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_BACKFILL_LIST_ITEMS, mergeBackfillTotals, parseSourceNames, readBackfillCursor } from "./admin-backfills";
+import { MAX_BACKFILL_LIST_ITEMS, mergeBackfillTotals, parseShadePairs, parseSourceNames, readBackfillCursor } from "./admin-backfills";
 
 describe("mergeBackfillTotals", () => {
   it("sums counters and count maps, skipping the cursor and flags", () => {
@@ -57,5 +57,19 @@ describe("parseSourceNames", () => {
   it("splits, trims and dedupes; empty means every source", () => {
     assert.deepEqual(parseSourceNames(" MakeupAPI, HoloTacoShopify ,MakeupAPI"), ["MakeupAPI", "HoloTacoShopify"]);
     assert.equal(parseSourceNames(" , "), null);
+  });
+});
+
+describe("parseShadePairs", () => {
+  it("reads pairs separated by commas, semicolons or lines", () => {
+    assert.deepEqual(parseShadePairs("5-8378, 3 - 14489;9-14490\n1-2"), [[5, 8378], [3, 14489], [9, 14490], [1, 2]]);
+  });
+
+  it("is null only for an empty field, so a typo never means the whole catalog", () => {
+    assert.equal(parseShadePairs("  "), null);
+    for (const text of ["5", "5-", "5-5", "0-5", "5-8378-2", "a-b", ",", "5-8378, x"]) {
+      assert.equal(parseShadePairs(text), "invalid", text);
+    }
+    assert.equal(parseShadePairs(Array.from({ length: 101 }, (_, i) => `${i + 1}-${i + 500}`).join(",")), "invalid");
   });
 });

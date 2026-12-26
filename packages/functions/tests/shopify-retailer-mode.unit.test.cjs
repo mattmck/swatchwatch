@@ -117,8 +117,8 @@ describe("ShopifyGenericConnector — retailer mode", () => {
     lookups = [];
     const { records, metadata } = await pull(brand);
 
-    // Brand mode keeps today's lookup input (variant option1, the product type as the line).
-    assert.deepEqual(lookups[0].colorName, "Default Title");
+    // Brand mode looks up the shade's name, with the product type as the line.
+    assert.equal(lookups[0].colorName, records[0].normalized.name);
     assert.equal(lookups[0].context.brand, "OPI");
     assert.equal(lookups[0].context.productLine, "Nail Polish");
 

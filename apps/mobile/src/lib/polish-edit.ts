@@ -299,7 +299,7 @@ export function applyEditPatch(polish: Polish, patch: PolishUpdateRequest): Poli
     }
   }
   if (patch.rating !== undefined) next.rating = patch.rating ?? undefined;
-  if (patch.notes !== undefined) next.notes = patch.notes;
+  if (patch.notes !== undefined) next.notes = patch.notes ?? undefined;
   if (patch.quantity !== undefined) next.quantity = patch.quantity;
   if (patch.purchasePrice !== undefined) next.purchasePrice = patch.purchasePrice;
   if (patch.purchaseCurrency !== undefined) next.purchaseCurrency = patch.purchaseCurrency;

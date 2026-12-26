@@ -12,6 +12,7 @@ import {
   type HexLabelSampleMethod,
   type HexLabelSamplePoint,
   type HexLabelSaveResponse,
+  type HexLabelVendorText,
   type VendorHexSource,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
@@ -20,6 +21,8 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { isCatalogStorageUrl } from "../lib/blob-storage";
 import { toImageProxyUrl } from "../lib/image-proxy";
+import { readProductText } from "../lib/product-text";
+import { sourceKindRankSql } from "../lib/source-settings";
 import { trackEvent } from "../lib/telemetry";
 import {
   demoteManualLabel,
@@ -350,6 +353,28 @@ export const SHADE_IMAGES_SQL = `SELECT
        AND ia.owner_type = 'source'
      ORDER BY sw.shade_id, COALESCE(sw.swatch_type = 'source_product', false) DESC, sw.swatch_id`;
 
+/**
+ * Vendor product text of the given shades, one row each: the best listing that has a description or
+ * tags (brand store, then feed / retailer by `SOURCE_KIND_RANK`; the most recently seen first).
+ * `$1` = bigint[] of shade ids.
+ */
+export const SHADE_VENDOR_TEXT_SQL = `SELECT DISTINCT ON (ssp.shade_id)
+       ssp.shade_id::text                          AS "shadeId",
+       ds.name                                     AS "sourceName",
+       ep.normalized_json ->> 'descriptionText'    AS "descriptionText",
+       ep.normalized_json -> 'descriptors'         AS descriptors
+     FROM shade_source_product ssp
+     JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+     JOIN data_source ds ON ds.data_source_id = ep.data_source_id
+     WHERE ssp.shade_id = ANY($1::bigint[])
+       AND (
+         NULLIF(btrim(ep.normalized_json ->> 'descriptionText'), '') IS NOT NULL
+         OR (jsonb_typeof(ep.normalized_json -> 'descriptors') = 'array'
+             AND ep.normalized_json -> 'descriptors' <> '[]'::jsonb)
+       )
+     ORDER BY ssp.shade_id, ${sourceKindRankSql("ds.metadata")},
+              ssp.last_seen_at DESC, ep.fetched_at DESC, ep.external_product_id DESC`;
+
 // ── Row mapping ─────────────────────────────────────────────────────────────
 
 interface ShadeImageRow {
@@ -359,6 +384,31 @@ interface ShadeImageRow {
   storageUrl: string;
   swatchType: string | null;
   sourceUrl: string | null;
+}
+
+interface VendorTextRow {
+  shadeId: string;
+  sourceName: string;
+  descriptionText: string | null;
+  descriptors: unknown;
+}
+
+/** Images and vendor text of the listed shades, by shade id. */
+async function loadShadeDetails(shadeIds: string[]): Promise<{
+  images: Map<string, ShadeImageRow[]>;
+  vendorText: Map<string, HexLabelVendorText>;
+}> {
+  if (shadeIds.length === 0) return { images: new Map(), vendorText: new Map() };
+  const [images, texts] = await Promise.all([
+    query<ShadeImageRow>(SHADE_IMAGES_SQL, [shadeIds]),
+    query<VendorTextRow>(SHADE_VENDOR_TEXT_SQL, [shadeIds]),
+  ]);
+  const vendorText = new Map<string, HexLabelVendorText>();
+  for (const { shadeId, sourceName, descriptionText, descriptors } of texts.rows) {
+    const text = readProductText({ descriptionText, descriptors });
+    if (text.descriptionText || text.descriptors.length > 0) vendorText.set(shadeId, { sourceName, ...text });
+  }
+  return { images: groupImages(images.rows), vendorText };
 }
 
 const BLOB_HOST_PATTERN = /^https?:\/\/[^/]*\.blob\./i;
@@ -510,7 +560,11 @@ interface QueueRow extends LabelColumns {
   agreementRank: string;
 }
 
-function toQueueItem(row: QueueRow, imageRows: ShadeImageRow[], requestUrl: string): HexLabelQueueItem {
+function toQueueItem(
+  row: QueueRow,
+  details: Awaited<ReturnType<typeof loadShadeDetails>>,
+  requestUrl: string
+): HexLabelQueueItem {
   const finishes = row.finishes?.length ? row.finishes : row.legacyFinish ? [row.legacyFinish] : [];
   const promoted = row.vendorHexSource === VENDOR_HEX_SOURCE_MANUAL_LABEL;
   return {
@@ -528,7 +582,8 @@ function toQueueItem(row: QueueRow, imageRows: ShadeImageRow[], requestUrl: stri
     detectedHexConfidence: row.detectedHexConfidence,
     detectedHexMethod: row.detectedHexMethod,
     flagged: row.hexAgreement !== null && row.hexAgreement > MEDIUM_CONFIDENCE_MAX_DISTANCE,
-    images: toLabelImages(imageRows, requestUrl),
+    images: toLabelImages(details.images.get(row.shadeId) ?? [], requestUrl),
+    vendorText: details.vendorText.get(row.shadeId) ?? null,
     label: toHexLabel(row.shadeId, row),
     vendorHexSource: row.vendorHexSource,
     promotedLabelId: promoted ? row.vendorHexLabelId : null,
@@ -592,14 +647,8 @@ export async function getHexLabelQueue(request: HttpRequest, context: Invocation
     const rows = pageResult.rows.slice(0, pageSize);
     const hasMore = pageResult.rows.length > pageSize;
 
-    const imageRows = rows.length
-      ? (await query<ShadeImageRow>(SHADE_IMAGES_SQL, [rows.map((row) => row.shadeId)])).rows
-      : [];
-    const imagesByShade = groupImages(imageRows);
-
-    const items: HexLabelQueueItem[] = rows.map((row) =>
-      toQueueItem(row, imagesByShade.get(row.shadeId) ?? [], request.url)
-    );
+    const details = await loadShadeDetails(rows.map((row) => row.shadeId));
+    const items: HexLabelQueueItem[] = rows.map((row) => toQueueItem(row, details, request.url));
 
     const last = rows[rows.length - 1];
     const nextCursor =
@@ -646,8 +695,7 @@ export async function getHexLabelShade(request: HttpRequest, context: Invocation
     );
     const row = result.rows[0];
     if (!row) return { status: 404, jsonBody: { error: "Shade not found" } };
-    const imageRows = (await query<ShadeImageRow>(SHADE_IMAGES_SQL, [[row.shadeId]])).rows;
-    const item = toQueueItem(row, groupImages(imageRows).get(row.shadeId) ?? [], request.url);
+    const item = toQueueItem(row, await loadShadeDetails([row.shadeId]), request.url);
     return { status: 200, jsonBody: item };
   } catch (error) {
     return internalServerError(context, error, "Failed to load hex labeling shade", "hex-labels.shade");

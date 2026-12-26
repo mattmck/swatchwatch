@@ -14,10 +14,10 @@ const { SOURCE_PROTOCOL_MAP, SUPPORTED_SOURCES } = require("../dist/lib/connecto
 describe("connector registry", () => {
   it("maps suffixes to protocols", () => {
     assert.equal(protocolOf("MooncatShopify"), "Shopify");
-    assert.equal(protocolOf("HoloTacoShopify"), "HoloTaco");
+    assert.equal(protocolOf("HoloTacoShopify"), "Shopify");
     assert.equal(protocolOf("OpenBeautyFacts"), "OpenBeautyFacts");
     assert.equal(protocolOf("MakeupAPI"), "MakeupAPI");
-    assert.equal(protocolOf("CosIng"), "GS1");
+    assert.equal(protocolOf("CosIng"), "Custom");
     assert.equal(protocolOf("UserCapture"), "Custom");
   });
 
@@ -55,7 +55,6 @@ describe("connector registry", () => {
 
   it("lists the runnable protocols", () => {
     for (const protocol of [
-      "HoloTaco",
       "Shopify",
       "OpenBeautyFacts",
       "MakeupAPI",

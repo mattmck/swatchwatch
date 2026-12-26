@@ -21,7 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { bringIntoView } from "@/lib/bring-into-view";
 import { createReadGuard, historyDetail, refreshRead } from "@/lib/sources-admin-view";
-import { CONNECTOR_LABELS, KIND_LABELS, PermissionChip, relativeTime, todayIso } from "./sites-table";
+import { SOURCE_GROUP_LABELS, sourceGroup, sourceLabel, sourceTypeLabel } from "@/lib/source-groups";
+import { PermissionChip, relativeTime, todayIso } from "./sites-table";
 
 type Mode = "asked" | "granted" | "declined" | "not_needed" | null;
 type Confirm = "turn-on" | "turn-off" | null;
@@ -71,6 +72,7 @@ export function SitePanel({
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [showNotes, setShowNotes] = useState(false);
 
+  const name = sourceLabel(source);
   const perm = source.permission;
   const [date, setDate] = useState(todayIso());
   const [grantedBy, setGrantedBy] = useState(perm.grantedBy ?? "");
@@ -150,7 +152,7 @@ export function SitePanel({
       const res = await setAdminSourceEnabled(source.dataSourceId, { enabled: true, ...(override ? { override: true } : {}) });
       reads.invalidate();
       apply(res);
-      toast.success(`${source.displayName} is on`);
+      toast.success(`${name} is on`);
     } catch (err) {
       if (errorCode(err) === "permission_required") setConfirm("turn-on");
       else setError(errorMessage(err, "Could not turn the source on."));
@@ -161,7 +163,7 @@ export function SitePanel({
 
   const turnOff = async () => {
     setConfirm(null);
-    await write(() => setAdminSourceEnabled(source.dataSourceId, { enabled: false }), `${source.displayName} is off`);
+    await write(() => setAdminSourceEnabled(source.dataSourceId, { enabled: false }), `${name} is off`);
   };
 
   const run = async () => {
@@ -169,7 +171,7 @@ export function SitePanel({
     setError(null);
     try {
       await runIngestionJob({ source: source.name as IngestionSourceName, ...SOURCE_RUN_DEFAULTS });
-      toast.success(`Queued ${source.displayName}`);
+      toast.success(`Queued ${name}`);
       setPolling(true);
       reads.invalidate();
       // The run is queued: a failure from here on is a failed refresh, not a failed run.
@@ -200,19 +202,19 @@ export function SitePanel({
 
   const turnOnPrompt =
     perm.status === "declined"
-      ? `${source.displayName} declined on ${perm.decidedAt ?? "an unrecorded date"}. Turn on anyway?`
-      : `No OK on record for ${source.displayName}. Turn on anyway?`;
+      ? `${name} declined on ${perm.decidedAt ?? "an unrecorded date"}. Turn on anyway?`
+      : `No OK on record for ${name}. Turn on anyway?`;
 
   const grantedAlready = perm.status === "granted";
 
   return (
-    <aside ref={bringIntoView} aria-label={`${source.displayName} details`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
+    <aside ref={bringIntoView} aria-label={`${name} details`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-base font-semibold">{source.displayName}</h3>
+          <h3 className="text-base font-semibold">{name}</h3>
           <p className="break-all text-xs text-muted-foreground">{source.name}</p>
           <p className="text-muted-foreground">
-            {KIND_LABELS[source.kind]} · {CONNECTOR_LABELS[source.connector] ?? source.connector}
+            {SOURCE_GROUP_LABELS[sourceGroup(source)]} · {sourceTypeLabel(source)}
             {source.currency ? ` · ${source.currency}` : ""}
             {source.fetchable ? ` · ${source.enabled ? "on" : "off"}` : ""}
           </p>
@@ -456,7 +458,7 @@ export function SitePanel({
       <Dialog open={confirm === "turn-on"} onOpenChange={(open) => !open && setConfirm(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Turn on {source.displayName}?</DialogTitle>
+            <DialogTitle>Turn on {name}?</DialogTitle>
             <DialogDescription>{turnOnPrompt}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -469,9 +471,9 @@ export function SitePanel({
       <Dialog open={confirm === "turn-off"} onOpenChange={(open) => !open && setConfirm(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Turn off {source.displayName}?</DialogTitle>
+            <DialogTitle>Turn off {name}?</DialogTitle>
             <DialogDescription>
-              Listings from {source.displayName} stop counting for buy links and prices until it is turned on again. Shades and images stay.
+              Listings from {name} stop counting for buy links and prices until it is turned on again. Shades and images stay.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
