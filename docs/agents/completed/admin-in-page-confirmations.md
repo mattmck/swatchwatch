@@ -5,3 +5,4 @@
   - Admin Jobs: cancelling a job asks first; "Set up a color re-read" (was "Force AI Detection") says that nothing has started yet; the problem line counts pictures, not "AI batch requests".
   - Job Runs shows brand and shop names, not stored source names. The open tab scrolls into view on a phone.
   - Landing page: one-tap sign-in from the large button, no scroll-in animation, palette descriptions that match the colors shown. Shared wishlist and look: what SwatchWatch is, that it needs an invitation, "Try again" after a failed load, a link-preview card without token or name.
+  - Landing page: "In the works" strip under the hero, and catalog counts from the new anonymous `GET /api/catalog/stats`.

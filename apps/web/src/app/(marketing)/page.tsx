@@ -1,7 +1,8 @@
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { MarketingSignInLink } from "@/components/marketing-sign-in-link";
 import { MarketingColorShowcase } from "@/components/marketing-color-showcase";
-import { Palette, Camera, LayoutGrid } from "lucide-react";
+import { MarketingCatalogCounts } from "@/components/marketing-catalog-counts";
+import { Palette, Camera, LayoutGrid, Grid3x3, Mic, Smartphone } from "lucide-react";
 
 const features = [
   {
@@ -22,6 +23,13 @@ const features = [
     description:
       "Brands, finishes, ratings, notes and a wishlist, easy to filter. If you already keep a spreadsheet, import it.",
   },
+];
+
+/** Not in the beta. Say only what the repository shows, with no dates; take a line out when it ships. */
+const inTheWorks = [
+  { icon: Smartphone, title: "iPhone app", stage: "In development", description: "SwatchWatch as an app on your phone." },
+  { icon: Grid3x3, title: "Gap Map", stage: "In development", description: "See which colors your collection is missing." },
+  { icon: Mic, title: "Hands-free adding", stage: "Planned", description: "Say the bottle's name instead of tapping." },
 ];
 
 export default function LandingPage() {
@@ -85,6 +93,28 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ── In the works ── */}
+      <section aria-labelledby="in-the-works" className="border-b border-border/70 bg-muted/35 py-6 sm:py-8">
+        <div className="mx-auto max-w-6xl px-5 sm:px-6">
+          <h2 id="in-the-works" className="text-sm font-semibold text-foreground">
+            In the works <span className="font-normal text-muted-foreground">(not in the beta yet)</span>
+          </h2>
+          <ul className="mt-3 grid gap-4 sm:grid-cols-3 sm:gap-6">
+            {inTheWorks.map((item) => (
+              <li key={item.title} className="flex items-start gap-3">
+                <item.icon className="mt-0.5 size-5 shrink-0 text-brand-purple dark:text-brand-lilac" aria-hidden="true" />
+                <div className="min-w-0 text-sm">
+                  <p className="font-medium text-foreground">
+                    {item.title} <span className="font-normal text-muted-foreground">· {item.stage}</span>
+                  </p>
+                  <p className="text-muted-foreground">{item.description}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       {/* ── Features ── */}
       <section className="py-12 sm:py-24">
         <div className="mx-auto max-w-6xl px-5 sm:px-6">
@@ -92,6 +122,7 @@ export default function LandingPage() {
             <h2 className="text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
               What it does
             </h2>
+            <MarketingCatalogCounts />
           </div>
 
           <div className="mt-10 grid gap-4 sm:mt-16 sm:gap-8 sm:grid-cols-2 lg:grid-cols-3">
