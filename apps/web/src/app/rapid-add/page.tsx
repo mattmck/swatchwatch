@@ -679,7 +679,8 @@ export default function RapidAddPage() {
           case "finish_first":
             setCameraFlash({
               tone: "warning",
-              text: `Different barcode (${gtin})`,
+              // With no barcode read for this bottle yet, the one in view can be its own.
+              text: sessionRef.current.barcode ? `Different barcode (${gtin})` : `Barcode in view (${gtin})`,
               action: {
                 label: "Scan it instead",
                 onClick: () => {

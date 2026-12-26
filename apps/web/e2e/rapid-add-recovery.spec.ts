@@ -62,6 +62,26 @@ test("skipping every side with no photo says how to go on", async ({ page }) => 
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
 });
 
+test("a result waits for its answer when a barcode comes into view", async ({ page, context }) => {
+  const api = await mockRapidAddApi(page);
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  const add = page.getByRole("button", { name: "Add to collection" });
+  await expect(add).toBeVisible();
+
+  // The camera shows a barcode (playwright.config.ts). On a phone the button is under the result.
+  await context.grantPermissions(["camera"]);
+  await page.getByRole("button", { name: "Start camera" }).evaluate((button: HTMLElement) => button.click());
+  await expect(page.getByRole("button", { name: "Scan it instead" })).toBeVisible();
+  await expect(add).toBeVisible();
+  expect(api.count("start")).toBe(1);
+  expect(api.count("dismiss")).toBe(0);
+
+  await page.getByRole("button", { name: "Scan it instead" }).click();
+  await expect.poll(() => api.count("start")).toBe(2);
+  expect(api.count("7")).toBe(0);
+});
+
 test("Add manually leads back to Rapid Add, by Cancel and after a save", async ({ page }) => {
   await mockRapidAddApi(page, {
     answers: {
