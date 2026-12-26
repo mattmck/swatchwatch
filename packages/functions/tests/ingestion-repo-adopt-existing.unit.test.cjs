@@ -37,6 +37,8 @@ let listings;
 // through the listing.
 let adminCategoryRows;
 let unchangedRows;
+// Another live listing of the store describes the shade (lib/other-size.ts).
+let regularSizeListed;
 
 function sqlOf(text) {
   return text.replace(/\s+/g, " ").trim();
@@ -47,6 +49,7 @@ const transactionClient = {
     const sql = sqlOf(text);
     calls.push({ sql, params });
 
+    if (sql.includes("own.external_product_id")) return { rows: regularSizeListed ? [{ "?column?": 1 }] : [] };
     if (sql.startsWith("SELECT DISTINCT ssp.shade_id")) {
       // Lookup step 0: the product's own listings (honour a status filter when the SQL has one).
       assert.equal(params[0], 7, "data source id");
@@ -277,6 +280,40 @@ beforeEach(() => {
   listings = [];
   adminCategoryRows = [];
   unchangedRows = [];
+  regularSizeListed = false;
+});
+
+describe("materializeHoloTacoRecords — a mini of a polish the store also sells in the regular size", () => {
+  const miniRecord = (name = "Star Fire") => {
+    const rec = record({ name, imageUrls: ["https://cdn.example/mini.jpg"], vendorHex: "#ABCDEF" });
+    return { ...rec, normalized: { ...rec.normalized, rawTitle: `${name} 11ml`, otherSize: "11ml" } };
+  };
+
+  it("only links to it: no picture, AI call, color, finish or name is written", async () => {
+    shades = [{ shadeId: 11, name: "Star Fire", finish: null, collection: null, finishes: ["topper"], detectedHex: null }];
+    listings = [11];
+    regularSizeListed = true;
+    const metrics = await materialize(miniRecord(), { ...BRAND, detectHexFromImage: true });
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [11]);
+    assert.deepEqual([shadeInserts(), catalogUpdates(), aliasInserts()], [[], [], []]);
+    assert.deepEqual([aiCalls, blobCalls.filter((c) => c.fn === "uploadSourceImageToBlob").length], [0, 0]);
+    assert.equal(calls.some((c) => /^(INSERT INTO|UPDATE|DELETE FROM) (swatch|image_asset|shade )/.test(c.sql)), false);
+    assert.equal(metrics.processed, 1);
+  });
+
+  it("finds the regular bottle for a new mini, whichever apostrophe the store typed", async () => {
+    shades = [{ shadeId: 11, name: "You’re On Sapphire", finish: null, collection: null, finishes: ["shimmer"] }];
+    regularSizeListed = true;
+    await materialize(miniRecord("You're On Sapphire"), BRAND);
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [11]);
+    assert.deepEqual(shadeInserts(), []);
+  });
+
+  it("describes the polish itself when the store sells only the mini", async () => {
+    await materialize(miniRecord(), BRAND);
+    assert.equal(shadeInserts()[0].params[1], "Star Fire");
+    assert.equal(catalogUpdates().length, 1);
+  });
 });
 
 // ---------------------------------------------------------------------------

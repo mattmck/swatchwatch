@@ -432,6 +432,51 @@ describe("planNameDuplicateMerges", () => {
     assert.deepEqual(plan.merges.map((merge) => merge.copiedFinishes), [["glitter"]]);
   });
 
+  describe("minis the brand store lists as products of their own", () => {
+    const mini = (shadeId, name, extra = {}) =>
+      row(shadeId, ILNP, `${name} 11mL`, { authority: "brand_store", nameKey: shadeNameKey(name), sizeOf: name, ...extra });
+
+    it("merges a mini into the regular bottle, whatever its own photo and tags said", () => {
+      const plan = planNameDuplicateMerges([
+        mini(5, "Star Fire", { detectedHex: "#FFFFFF", productCategory: "color" }),
+        row(9, ILNP, "Star Fire", { authority: "brand_store", detectedHex: "#101010", productCategory: "topper" }),
+      ]);
+      assert.deepEqual(pairs(plan), [[5, 9, "brand_store_shade"]]);
+      assert.ok(plan.merges[0].review.includes("other_size"));
+      assert.ok(!plan.merges[0].review.includes("names_differ"));
+      assert.deepEqual([plan.kept, plan.skipped], [[], []]);
+    });
+
+    it("keeps a mini an admin edited, or whose holder has a nail photo on both", () => {
+      const regular = row(9, ILNP, "Star Fire", { authority: "brand_store", photoUserIds: [1] });
+      assert.deepEqual(kept(planNameDuplicateMerges([mini(5, "Star Fire", { adminEdit: true }), regular])), [[5, 9, "admin_edit"]]);
+      assert.deepEqual(kept(planNameDuplicateMerges([mini(5, "Star Fire", { photoUserIds: [1] }), regular])), [
+        [5, 9, "nail_photos_on_both"],
+      ]);
+    });
+
+    it("folds two minis with no regular bottle into the older one", () => {
+      assert.deepEqual(pairs(planNameDuplicateMerges([mini(8, "Basket Case"), mini(5, "Basket Case")])), [[8, 5, "brand_store_shade"]]);
+    });
+
+    it("still compares a retailer's copy with the mini that stands for the polish", () => {
+      const same = planNameDuplicateMerges([mini(5, "Foxy", { detectedHex: "#7A1F2B" }), row(9, ILNP, "Foxy", { detectedHex: "#7C2230" })]);
+      assert.deepEqual(pairs(same), [[9, 5, "brand_store_shade"]]);
+      const other = planNameDuplicateMerges([mini(5, "Foxy", { detectedHex: "#FFFFFF" }), row(9, ILNP, "Foxy", { detectedHex: "#7C2230" })]);
+      assert.deepEqual(kept(other), [[9, 5, "color_differs"]]);
+    });
+
+    it("two regular brand-store bottles of one name are still for a person to look at", () => {
+      const plan = planNameDuplicateMerges([
+        mini(5, "Foxy"),
+        row(9, ILNP, "Foxy", { authority: "brand_store" }),
+        row(10, ILNP, "Foxy", { authority: "brand_store" }),
+      ]);
+      assert.deepEqual(plan.merges, []);
+      assert.equal(plan.skipped.length, 1);
+    });
+  });
+
   describe("with approved pairs", () => {
     const lincoln = (extra = {}) => [
       row(5, OPI, "Lincoln Park After Dark", { authority: "brand_store", hasBrandListing: false, detectedHex: "#393638", ...extra }),

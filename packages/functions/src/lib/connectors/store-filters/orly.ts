@@ -1,5 +1,5 @@
 import { classifyIngestedProduct } from "../../product-category.js";
-import type { StoreFilterProduct } from "./types.js";
+import type { OtherSizeTitle, StoreFilterProduct } from "./types.js";
 
 /**
  * Orly (orlybeauty.com) product filter.
@@ -72,9 +72,29 @@ const LINE_TITLE_REGEXES: readonly RegExp[] = [
   /^Kwame x ORLY - (.+)$/i,
 ];
 
+/** The minis: "Nail Lacquers Midi" / "Breathable Treatment + Color Midi" (11 mL) and one .18 oz bottle. */
+const MINI_TITLE_REGEXES: readonly RegExp[] = [
+  /^(.+?)(?: Breathable)? (11 ?mL)$/i,
+  /^(.+?) - Mini (\.18oz) Bottle$/i,
+];
+
+/** Orly mini title → the polish and the size ("Star Fire 11ml" → "Star Fire"); null for a regular bottle. */
+export function parseOrlyMiniTitle(rawTitle: unknown): OtherSizeTitle | null {
+  const title = text(rawTitle).replace(/\s+/g, " ");
+  for (const regex of MINI_TITLE_REGEXES) {
+    const match = regex.exec(title);
+    if (match) return { name: match[1].trim(), size: match[2] };
+  }
+  return null;
+}
+
 /** Orly title → shade name ("Lyra 001 - ORLY FX Magnetic Nail Polish" → "Lyra 001"); null keeps the raw title. */
 export function parseOrlyTitle(product: StoreFilterProduct): string | null {
   const title = text(product.title).replace(/™/g, "").replace(/\s+/g, " ").trim();
+  const mini = parseOrlyMiniTitle(title);
+  if (mini) {
+    return mini.name;
+  }
   for (const regex of LINE_TITLE_REGEXES) {
     const name = regex.exec(title)?.[1]?.trim();
     if (name) {

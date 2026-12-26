@@ -22,6 +22,12 @@ export type StoreProductFilter = (
   settings?: SourceSettings
 ) => boolean | null;
 
+/** A title that names another bottle size of a polish: the polish's name and the size as written. */
+export interface OtherSizeTitle {
+  name: string;
+  size: string;
+}
+
 /**
  * A store-specific shade-name parser for stores whose product title is not the shade
  * name (retailers). Returns the shade name, or `null` to keep the raw title.

@@ -31,6 +31,7 @@ import {
   shopifyStoreShadeName,
   stripRetailerExclusiveSuffix,
   SHOPIFY_TITLE_PARSER_SOURCES,
+  storeOtherSize,
 } from "./shopify-title.js";
 import {
   normalizeCurrencyCode,
@@ -1177,6 +1178,8 @@ export async function enrichShopifyRecord(
   );
   // A brand store's title parser may also name the line the title carried (Le Mini Macaron).
   const storeProductLine = retailer ? null : shopifyStoreProductLine(source, product);
+  // A mini of a polish the store also sells in the regular size (lib/other-size.ts).
+  const otherSize = retailer ? null : storeOtherSize(source, rawTitle)?.size ?? null;
   const tags = retailer ? retailer.tags : normalizeTags(product.tags);
   const productType = asNonEmptyString(product.product_type);
 
@@ -1283,6 +1286,7 @@ export async function enrichShopifyRecord(
       updatedAt: asNonEmptyString(product.updated_at),
       publishedAt: asNonEmptyString(product.published_at),
       ...(storeProductLine ? { productLine: storeProductLine } : {}),
+      ...(otherSize ? { otherSize } : {}),
       ...(retailer
         ? {
             productLine: retailer.title.productLine,

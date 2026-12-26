@@ -9,7 +9,7 @@ import {
 import { parseChinaGlazeTitle } from "./store-filters/china-glaze.js";
 import { parseCrackedPolishTitle } from "./store-filters/cracked-polish.js";
 import { parseLeMiniMacaronTitle, parseLeMiniMacaronTitleParts } from "./store-filters/le-mini-macaron.js";
-import { parseOrlyTitle } from "./store-filters/orly.js";
+import { parseOrlyMiniTitle, parseOrlyTitle } from "./store-filters/orly.js";
 import { parsePaintedPolishTitle } from "./store-filters/painted-polish.js";
 import { parsePicturePolishTitle } from "./store-filters/picture-polish.js";
 import { parsePolishPickupTitle } from "./store-filters/polish-pickup-title.js";
@@ -17,7 +17,7 @@ import { parsePotionPolishTitle } from "./store-filters/potion-polish.js";
 import { parseStarrilyTitle } from "./store-filters/starrily.js";
 import { parseSwampGlossTitle } from "./store-filters/swamp-gloss.js";
 import type { LineAndShadeTitle } from "./store-filters/brand-store-titles.js";
-import type { StoreFilterProduct, StoreTitleParser } from "./store-filters/types.js";
+import type { OtherSizeTitle, StoreFilterProduct, StoreTitleParser } from "./store-filters/types.js";
 
 export {
   parseAlchemyLacquersTitle,
@@ -80,6 +80,22 @@ export const SHOPIFY_STORE_TITLE_LINE_PARSERS: Readonly<
 > = {
   LeMiniMacaronShopify: parseLeMiniMacaronTitleParts,
 };
+
+/**
+ * Stores that list small bottles of a polish as products of their own (lib/other-size.ts). Keyed by
+ * `data_source.name`; the name must be the one `SHOPIFY_STORE_TITLE_PARSERS` gives for the title.
+ */
+export const STORE_OTHER_SIZE_PARSERS: Readonly<Record<string, (title: unknown) => OtherSizeTitle | null>> = {
+  OrlyShopify: parseOrlyMiniTitle,
+};
+
+/** The polish and size a title of `source` names when it is another bottle size, else null. */
+export function storeOtherSize(source: string, title: unknown): OtherSizeTitle | null {
+  const parser = Object.prototype.hasOwnProperty.call(STORE_OTHER_SIZE_PARSERS, source)
+    ? STORE_OTHER_SIZE_PARSERS[source]
+    : undefined;
+  return parser ? parser(title) : null;
+}
 
 /** The product line the store's title parser read for `product`, or null. */
 export function shopifyStoreProductLine(source: string, product: StoreFilterProduct): string | null {

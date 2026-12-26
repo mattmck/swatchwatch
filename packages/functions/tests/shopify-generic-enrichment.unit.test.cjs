@@ -69,6 +69,16 @@ describe("ShopifyGenericConnector — gate first, enrich only the page window", 
     );
   });
 
+  it("stores an Orly mini under its polish's name, with the size beside it", async () => {
+    const titled = async (title) => {
+      const connector = new ShopifyGenericConnector("OrlyShopify", "https://example.test", { currency: "USD" });
+      return (await pull(connector, [{ ...makeCatalog(2)[1], title }], 1)).records[0].normalized;
+    };
+    const mini = await titled("Star Fire 11ml");
+    assert.deepEqual([mini.name, mini.rawTitle, mini.otherSize], ["Star Fire", "Star Fire 11ml", "11ml"]);
+    assert.equal("otherSize" in (await titled("Star Fire")), false);
+  });
+
   it("keeps Holo Taco's first finish as its own connector read it, so its shades keep their identity", async () => {
     const product = { ...makeCatalog(2)[1], tags: ["collection:Retirement", "finish:creme", "type:nail-polish"] };
     const finishesOf = async (source) => {
