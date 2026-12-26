@@ -1671,10 +1671,11 @@ describe("functions/capture — brand-first resolver", () => {
     state.colorDistances = [{ shadeId: "21", distance: 0.09 }, { shadeId: "22", distance: 0.02 }];
     const res = await check();
     assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
-    assert.equal(res.jsonBody.outcome, "matched");
-    assert.equal(res.jsonBody.match.shadeId, "22");
-    assert.equal(res.jsonBody.match.colorDistance, 0.02);
-    assert.equal("brandId" in res.jsonBody.match, false, "the global path does not know the brand id");
+    assert.equal(res.jsonBody.outcome, "needs_question", "the color orders two brands' shades of one name, it does not pick (#797)");
+    const [first, second] = res.jsonBody.candidates;
+    assert.deepEqual([first.shadeId, second.shadeId], ["22", "21"]);
+    assert.equal(first.colorDistance, 0.02);
+    assert.equal("brandId" in first, false, "the global path does not know the brand id");
     assert.equal(poolQueries().length, 0);
   });
 

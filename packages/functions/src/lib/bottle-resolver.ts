@@ -397,6 +397,8 @@ export interface BottleDecisionContext {
   ocrShadeId?: number | null;
   /** A guard on the OCR names says to ask (`OcrNameVerdict`): no match, whatever the color says. */
   ocrAsks?: boolean;
+  /** The name read does not say which shade it is: only label text, or the best candidate's name is another's too (#797). */
+  nameAmbiguous?: boolean;
   /** The only name evidence is unresolved brand text that spells a catalog shade: ask, never match. */
   nameFromBrandText?: boolean;
   /** A read that checks the name failed (`CaptureEvidence.failedChecks`): ask, whatever the color says. */
@@ -416,7 +418,8 @@ export function isDistinctiveBrandlessName(name: string | null | undefined): boo
 /**
  * Spec 5.3 bands, then the vetoes on a match: an incomplete name never matches (unless an OCR line
  * spells the whole of it, `ocrShadeId`), nothing matches when an OCR name may only ask (`ocrAsks`),
- * nor when a read that would have checked the name failed (`checkFailed`, #758),
+ * nor when a read that would have checked the name failed (`checkFailed`, #758) or the name does not
+ * say which shade it is (`nameAmbiguous`, #797),
  * neither does a name that is only unresolved brand text, nor a top candidate when the front's name spells
  * another shade (the user is asked, with the front-named shade among the candidates) or clearly
  * disagrees with it (`frontDisagrees`, also when the catalog lacks that name), and without a brand pool neither does a name-only
@@ -445,7 +448,7 @@ export function decideBottleResolution(
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
   const nameIncomplete = ctx.nameIncomplete && ctx.ocrShadeId !== top.shadeId;
-  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
+  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameAmbiguous || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
   if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
@@ -472,18 +475,19 @@ function decideBands(scored: readonly ScoredBottleCandidate[], ctx: BottleDecisi
   const cut = scored.slice(0, T.maxCandidates);
   const distance = top.colorDistance;
   const nameScore = top.nameScore;
+  // The color picks between two equally good names in neither band: the other's color may be unknown.
+  const tied = scored[1]?.nameScore === nameScore;
 
   if (nameScore !== null && nameScore >= T.match) {
     // Color never blocks a match-band name (bottle eval 2026-11-25: the right shade's stored color
     // is a median 0.13 OKLAB from the glass read, so a `colorMedium` veto turned 47 exact reads
-    // into questions). Nor does it pick between two names tied in the match band: ask.
-    const tied = scored[1]?.nameScore === nameScore;
+    // into questions).
     if (!tied) return { kind: "matched", candidate: top, confidence: nameScore, method: "name" };
     return { kind: "candidates", candidates: cut, confidence: nameScore, tie: false, method: "name" };
   }
 
   if (nameScore !== null && nameScore >= T.question) {
-    if (!ctx.colorGuessed && distance !== null && distance <= T.colorHigh) {
+    if (!tied && !ctx.colorGuessed && distance !== null && distance <= T.colorHigh) {
       return { kind: "matched", candidate: top, confidence: T.match, method: "name+color" };
     }
     return { kind: "candidates", candidates: cut, confidence: nameScore, tie: false, method: "name" };
@@ -1014,6 +1018,30 @@ function brandTextAsName(evidence: CaptureEvidence, finishWords: Iterable<string
   const text = stripReaderNotes(evidence.brandRead.text);
   if (normalizeMatchText(text).length < BOTTLE_RESOLVER_THRESHOLDS.brandTextNameMinChars) return null;
   return isLabelTextOnly(text, finishWords) ? null : text;
+}
+
+/**
+ * Whether the name behind the best candidate says too little to match on (#797): another candidate
+ * carries the same name but for spacing and punctuation, or the read is only label text
+ * ("Holographic", "Top Coat"; the create card's rule, `suggestShadeName`). Label text does not count
+ * against a shade that the OCR lines, the front or a vendor code name.
+ */
+function isAmbiguousName(
+  evidence: CaptureEvidence,
+  scored: readonly ScoredBottleCandidate[],
+  ocrShadeId: number | null,
+  finishWords: Iterable<string>
+): boolean {
+  const top = scored[0];
+  const nameKey = (candidate: ScoredBottleCandidate) => normalizeMatchText(globalShadeName(candidate));
+  const topKey = nameKey(top);
+  if (topKey !== "" && scored.some((other) => other !== top && nameKey(other) === topKey)) return true;
+
+  const read = normalizeMatchText(evidence.shadeName ?? "");
+  if (read === "" || evidence.shadeNameTyped || ocrShadeId === top.shadeId) return false;
+  if (top.signals?.some((signal) => signal === "front_exact" || signal === "code")) return false;
+  const usable = suggestShadeName(evidence, finishWords).reads.filter((name) => name.usable);
+  return !usable.some((name) => normalizeMatchText(name.text) === read);
 }
 
 const HEX_PATTERN = /^#?[0-9a-f]{6}$/i;
@@ -1569,7 +1597,12 @@ async function resolveWithPlan(
     };
   }
 
+  const nameAmbiguous =
+    scored.length > 0 && isAmbiguousName(evidence, scored, ocrShadeId, (await loadFinishWords()) ?? defaultFinishWords());
+  if (nameAmbiguous) nameRules = { ...nameRules, nameAmbiguous };
+
   const decisionContext: BottleDecisionContext = {
+    nameAmbiguous,
     nameRead,
     nameFromBrandText,
     brandKnown,

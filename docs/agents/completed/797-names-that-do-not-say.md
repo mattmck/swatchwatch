@@ -1,0 +1,1 @@
+- ✅ A name that does not say which shade it is asks (#797, 2026-12-25) — a finish or product word read as the name ("Holographic"), and a name two shades share or fit equally well, no longer match outright in Rapid Add; the glass color only orders the list.
