@@ -178,6 +178,9 @@ function stripBrand(segments: string[], brands: readonly string[]): string[] {
  * Reads the segments left after the brand. `sizedCodes` turns the sized-code rule on;
  * `usedSizedCode` tells whether it took a segment.
  */
+/** A collection named by its season and year ("OPIcons Spring 2026", "Fall '26"). */
+const DATED_COLLECTION_REGEX = /\b(?:spring|summer|fall|autumn|winter|holiday)\s+(?:20\d{2}|['\u2019]?2\d)$/i;
+
 function readSegments(
   segments: readonly string[],
   cleaned: string,
@@ -225,6 +228,11 @@ function readSegments(
   // Every segment reads like a line ("Nail Polish - Lacquer Up"): the last one is the shade.
   const lastLine = lines.length > 0 && shades.length === 0 ? lines.pop() : undefined;
   if (lastLine !== undefined) shades.push(lastLine);
+
+  // "OPI - OPIcons Spring 2026 - #NLS072 - Big Apple Energy": the text before the code is a dated
+  // collection, so the undated one after it is the shade (#948).
+  const noted = notes.find((note) => namesShade(note) && !DATED_COLLECTION_REGEX.test(note));
+  if (noted && shades.length > 0 && shades.every((shade) => DATED_COLLECTION_REGEX.test(shade))) shades.push(noted);
 
   const shadeName = shades[shades.length - 1]?.replace(TRAILING_FINISH_REGEX, "").trim();
   if (!shadeName) return { title: null, usedSizedCode };

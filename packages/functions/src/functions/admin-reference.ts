@@ -22,6 +22,7 @@ import {
 import { withAdmin } from "../lib/auth";
 import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
+import { parseIdText } from "../lib/polish-request";
 import { trackEvent } from "../lib/telemetry";
 import { cacheDelete, cacheDeleteByPrefix } from "../lib/cache";
 import { normalizeFinishKey, resetFinishAliasCache } from "../lib/finishes";
@@ -30,6 +31,8 @@ import { FINISH_FAMILY_INVALID_MESSAGE, parseFinishFamilyField, toFinishFamily }
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
+const MAX_NAME_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 2000;
 const VALID_JOB_STATUSES = new Set(["queued", "running", "succeeded", "failed", "cancelled"]);
 
 async function invalidateReferenceCaches(): Promise<void> {
@@ -48,13 +51,6 @@ function parseInteger(value: string | null, fallback: number, min: number, max: 
     return fallback;
   }
   return Math.min(max, Math.max(min, parsed));
-}
-
-function parsePositiveId(rawId: string | undefined): number | null {
-  if (!rawId) return null;
-  const id = Number.parseInt(rawId, 10);
-  if (!Number.isFinite(id) || id <= 0) return null;
-  return id;
 }
 
 function hasOwn(value: unknown, key: string): boolean {
@@ -78,7 +74,7 @@ function getFieldString(
   }
 
   const trimmed = raw.trim();
-  if (!trimmed) {
+  if (!trimmed || trimmed.length > MAX_NAME_LENGTH) {
     return { provided: true, value: null, invalid: true };
   }
 
@@ -105,6 +101,9 @@ function getOptionalDescription(
   }
 
   const trimmed = raw.trim();
+  if (trimmed.length > MAX_DESCRIPTION_LENGTH) {
+    return { provided: true, value: null, invalid: true };
+  }
   return { provided: true, value: trimmed || null, invalid: false };
 }
 
@@ -256,13 +255,13 @@ async function createFinish(
   if (nameField.invalid || displayNameField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "name and displayName (or display_name) are required non-empty strings" },
+      jsonBody: { error: `name and displayName (or display_name) are required non-empty strings of at most ${MAX_NAME_LENGTH} characters` },
     };
   }
   if (descriptionField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "description must be a string or null" },
+      jsonBody: { error: `description must be a string of at most ${MAX_DESCRIPTION_LENGTH} characters, or null` },
     };
   }
   if (sortOrderField.invalid) {
@@ -460,7 +459,7 @@ async function updateFinish(
 ): Promise<HttpResponseInit> {
   context.log("PUT /api/reference-admin/finishes/{id}");
 
-  const id = parsePositiveId(request.params.id);
+  const id = parseIdText(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "finish id must be a positive integer" } };
   }
@@ -479,13 +478,13 @@ async function updateFinish(
   const familyField = parseFinishFamilyField(body);
 
   if (nameField.invalid) {
-    return { status: 400, jsonBody: { error: "name must be a non-empty string" } };
+    return { status: 400, jsonBody: { error: `name must be a non-empty string of at most ${MAX_NAME_LENGTH} characters` } };
   }
   if (displayNameField.invalid) {
-    return { status: 400, jsonBody: { error: "displayName (or display_name) must be a non-empty string" } };
+    return { status: 400, jsonBody: { error: `displayName (or display_name) must be a non-empty string of at most ${MAX_NAME_LENGTH} characters` } };
   }
   if (descriptionField.invalid) {
-    return { status: 400, jsonBody: { error: "description must be a string or null" } };
+    return { status: 400, jsonBody: { error: `description must be a string of at most ${MAX_DESCRIPTION_LENGTH} characters, or null` } };
   }
   if (sortOrderField.invalid) {
     return { status: 400, jsonBody: { error: "sortOrder (or sort_order) must be an integer" } };
@@ -722,7 +721,7 @@ async function deleteFinish(
 ): Promise<HttpResponseInit> {
   context.log("DELETE /api/reference-admin/finishes/{id}");
 
-  const id = parsePositiveId(request.params.id);
+  const id = parseIdText(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "finish id must be a positive integer" } };
   }
@@ -868,13 +867,13 @@ async function createHarmony(
   if (!nameField.provided || !displayNameField.provided || nameField.invalid || displayNameField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "Harmony requires name and display_name/displayName as non-empty strings" },
+      jsonBody: { error: `Harmony requires name and display_name/displayName as non-empty strings of at most ${MAX_NAME_LENGTH} characters` },
     };
   }
   if (descriptionField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "description must be a string or null" },
+      jsonBody: { error: `description must be a string of at most ${MAX_DESCRIPTION_LENGTH} characters, or null` },
     };
   }
   if (sortOrderField.invalid) {
@@ -944,7 +943,7 @@ async function updateHarmony(
 ): Promise<HttpResponseInit> {
   context.log("PUT /api/reference-admin/harmonies/{id}");
 
-  const id = parsePositiveId(request.params.id);
+  const id = parseIdText(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "harmony id must be a positive integer" } };
   }
@@ -970,7 +969,7 @@ async function updateHarmony(
   if (descriptionField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "description must be a string or null" },
+      jsonBody: { error: `description must be a string of at most ${MAX_DESCRIPTION_LENGTH} characters, or null` },
     };
   }
   if (sortOrderField.invalid) {
@@ -1059,7 +1058,7 @@ async function deleteHarmony(
 ): Promise<HttpResponseInit> {
   context.log("DELETE /api/reference-admin/harmonies/{id}");
 
-  const id = parsePositiveId(request.params.id);
+  const id = parseIdText(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "harmony id must be a positive integer" } };
   }
@@ -1253,13 +1252,13 @@ async function createFinishNormalization(
   if (!sourceField.provided || sourceField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "sourceValue (or source_value) is required as a non-empty string" },
+      jsonBody: { error: `sourceValue (or source_value) is required as a non-empty string of at most ${MAX_NAME_LENGTH} characters` },
     };
   }
   if (!normalizedField.provided || normalizedField.invalid) {
     return {
       status: 400,
-      jsonBody: { error: "normalizedFinishName (or normalized_finish_name) is required as a non-empty string" },
+      jsonBody: { error: `normalizedFinishName (or normalized_finish_name) is required as a non-empty string of at most ${MAX_NAME_LENGTH} characters` },
     };
   }
 
@@ -1316,7 +1315,7 @@ async function updateFinishNormalization(
 ): Promise<HttpResponseInit> {
   context.log("PUT /api/reference-admin/finish-normalizations/{id}");
 
-  const id = parsePositiveId(request.params.id);
+  const id = parseIdText(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "finish normalization id must be a positive integer" } };
   }
@@ -1332,10 +1331,10 @@ async function updateFinishNormalization(
   const normalizedField = getFieldString(body, "normalizedFinishName", "normalized_finish_name");
 
   if (sourceField.invalid) {
-    return { status: 400, jsonBody: { error: "sourceValue/source_value must be a non-empty string" } };
+    return { status: 400, jsonBody: { error: `sourceValue/source_value must be a non-empty string of at most ${MAX_NAME_LENGTH} characters` } };
   }
   if (normalizedField.invalid) {
-    return { status: 400, jsonBody: { error: "normalizedFinishName/normalized_finish_name must be a non-empty string" } };
+    return { status: 400, jsonBody: { error: `normalizedFinishName/normalized_finish_name must be a non-empty string of at most ${MAX_NAME_LENGTH} characters` } };
   }
   if (!sourceField.provided && !normalizedField.provided) {
     return {
@@ -1409,7 +1408,7 @@ async function deleteFinishNormalization(
 ): Promise<HttpResponseInit> {
   context.log("DELETE /api/reference-admin/finish-normalizations/{id}");
 
-  const id = parsePositiveId(request.params.id);
+  const id = parseIdText(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "finish normalization id must be a positive integer" } };
   }

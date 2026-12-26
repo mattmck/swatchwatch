@@ -324,6 +324,13 @@ describe("lib/product-category — rules and precedence", () => {
     assert.equal(classifyProductCategory(shade("Nail Rescue", "Nail Lacquer", ["Nail Polish", "Nail Treatment"])).category, "treatment");
   });
 
+  it("wants breathable and the polish type from one listing (#948)", () => {
+    const care = { title: "Calcium Plus", productType: "Nail Care", tags: ["Breathable", "Nail Treatment"] };
+    const category = (...products) => classifyProductCategory({ shadeName: "Calcium Plus", products }).category;
+    assert.equal(category(care, { title: "Calcium Plus", productType: "Nail Lacquer", tags: [] }), "treatment");
+    assert.equal(category(care, { title: "Calcium Plus", productType: "Nail Lacquer", tags: ["Breathable"] }), "color");
+  });
+
   it("recognizes top coats, base coats and treatments", () => {
     assert.equal(classifyProductCategory(shade("Glossy Top Coat", "Top Coat")).category, "top_coat");
     assert.equal(classifyProductCategory(shade("Seal the Deal", "Nail Polish", ["topcoat"])).category, "top_coat");

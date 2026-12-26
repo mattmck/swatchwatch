@@ -241,8 +241,16 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
     if (regex.test(strongSpaced)) return { category, evidence: "text" };
   }
   // Retailers tag colored breathable polish "Nail Strengthener" / "Nail Treatment" (Orly Breathable,
-  // Morgan Taylor Naturals): with a polish type, only the text can make one a treatment.
-  const breathablePolish = BREATHABLE_REGEX.test(allText) && POLISH_SIGNAL_REGEX.test(typeText);
+  // Morgan Taylor Naturals): with a polish type, only the text can make one a treatment. One listing
+  // must say both: another listing's polish type says nothing about a breathable treatment (#948).
+  const spaced = (text: string | null | undefined) => (text ?? "").toLowerCase().replace(/[_-]+/g, " ");
+  const namedBreathable = BREATHABLE_REGEX.test(spaced(joinText([input.shadeName, input.colorName])));
+  const breathablePolish = products.some(
+    (product) =>
+      POLISH_SIGNAL_REGEX.test(spaced(product.productType)) &&
+      (namedBreathable ||
+        BREATHABLE_REGEX.test(spaced(joinText([product.title, product.productType, ...(product.tags ?? [])]))))
+  );
   for (const [category, regex] of coatRules) {
     if (category === "treatment" && breathablePolish) continue;
     if (regex.test(tagText)) return { category, evidence: "tag" };

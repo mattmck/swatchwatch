@@ -1505,10 +1505,7 @@ async function prepareHoloTacoImageData(
         `${sourceLogPrefix} Failed to ensure container before parallel uploads; continuing with per-record handling`,
         {
           containerName,
-          error:
-            error instanceof Error
-              ? { message: error.message, stack: error.stack }
-              : String(error),
+          error: error instanceof Error ? error.message : String(error),
         }
       );
     }

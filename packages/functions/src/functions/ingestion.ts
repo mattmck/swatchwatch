@@ -13,6 +13,7 @@ import { saveConnectorRawSnapshot } from "../lib/connector-raw-storage";
 import { withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { parseIdText, searchText } from "../lib/polish-request";
 import { trackEvent } from "../lib/telemetry";
 import { getQueueStats, purgeQueue } from "../lib/queue-management";
 import {
@@ -408,7 +409,7 @@ async function enqueueIngestionJob(
         : clampInt(body.recentDays, DEFAULT_RECENT_DAYS, 1, MAX_RECENT_DAYS),
     searchTerm:
       typeof body.searchTerm === "string" && body.searchTerm.trim().length > 0
-        ? body.searchTerm.trim()
+        ? searchText(body.searchTerm) || DEFAULT_SEARCH_TERM
         : DEFAULT_SEARCH_TERM,
   };
 
@@ -1410,8 +1411,9 @@ export async function processIngestionJobQueueMessage(
       return;
     }
     const message = getErrorMessage(error);
-    const errorData = error instanceof Error ? { stack: error.stack } : undefined;
-    logger.error(`Job ${payload.jobId} failed: ${message}`, errorData);
+    // The stack goes to the server log only: the job log is stored and sent to the admin page.
+    logger.error(`Job ${payload.jobId} failed: ${message}`);
+    if (error instanceof Error && error.stack) context.error(error.stack);
 
     if (!ownsJobRow) {
       // The job was never claimed (the row could not be read or marked running), so its state is
@@ -1475,8 +1477,8 @@ async function handleGetIngestionJob(request: HttpRequest, context: InvocationCo
     return { status: 400, jsonBody: { error: "job id is required" } };
   }
 
-  const parsedId = Number.parseInt(id, 10);
-  if (!Number.isFinite(parsedId) || parsedId <= 0) {
+  const parsedId = parseIdText(id);
+  if (parsedId === null) {
     return { status: 400, jsonBody: { error: "job id must be a positive integer" } };
   }
 
@@ -1536,8 +1538,8 @@ async function handleCancelIngestionJob(
     return { status: 400, jsonBody: { error: "job id is required" } };
   }
 
-  const parsedId = Number.parseInt(id, 10);
-  if (!Number.isFinite(parsedId) || parsedId <= 0) {
+  const parsedId = parseIdText(id);
+  if (parsedId === null) {
     return { status: 400, jsonBody: { error: "job id must be a positive integer" } };
   }
 
@@ -1682,8 +1684,8 @@ async function handleUpdateSourceSettings(
     return { status: 400, jsonBody: { error: "source id is required" } };
   }
 
-  const parsedId = Number.parseInt(id, 10);
-  if (!Number.isFinite(parsedId) || parsedId <= 0) {
+  const parsedId = parseIdText(id);
+  if (parsedId === null) {
     return { status: 400, jsonBody: { error: "source id must be a positive integer" } };
   }
 

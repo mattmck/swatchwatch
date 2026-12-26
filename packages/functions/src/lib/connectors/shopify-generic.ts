@@ -19,7 +19,7 @@ import {
 } from "./types.js";
 import { detectHexFromColorName, stripHtmlToText } from "./color-name-detection.js";
 import { shopifyProductText } from "../product-text.js";
-import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
+import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
 import { classifyIngestedProduct, classifyProductCategory, namesNoShade } from "../product-category.js";
 import type { ProductCategory } from "swatchwatch-shared";
 import type { SourceKind, SourceSettings } from "../source-settings.js";
@@ -683,7 +683,7 @@ export class ShopifyGenericConnector implements ProductConnector {
       const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
       try {
-        const response = await fetch(url, {
+        const response = await fetchStoreFeed(url, {
           method: "GET",
           headers: {
             Accept: "application/json",

@@ -12,12 +12,14 @@ const {
   createPublicLookup,
   createSourceFetchDispatcher,
   fetchSourceUrl,
+  fetchStoreFeed,
   isPublicAddress,
   readResponseCapped,
   readTextCapped,
   SOURCE_FEED_MAX_BYTES,
   SOURCE_FETCH_MAX_REDIRECTS,
   SourceUrlRefusedError,
+  sourceFetchTransport,
 } = require("../dist/lib/source-fetch");
 const { MakeupApiConnector } = require("../dist/lib/connectors/makeup-api");
 const { OpenBeautyFactsConnector } = require("../dist/lib/connectors/open-beauty-facts");
@@ -156,6 +158,53 @@ describe("lib/source-fetch — redirects", () => {
     };
     await assert.rejects(fetchSourceUrl("https://shop.example/", { ...OPTIONS, fetchImpl }, readBody), /redirects more than/);
     assert.equal(requests, SOURCE_FETCH_MAX_REDIRECTS + 1);
+  });
+});
+
+describe("lib/source-fetch — redirects of a feed or catalog request", () => {
+  const original = { fetch: global.fetch, transport: sourceFetchTransport.fetch };
+  afterEach(() => {
+    global.fetch = original.fetch;
+    sourceFetchTransport.fetch = original.transport;
+  });
+  const redirect = (location) => new Response(null, { status: 302, headers: { location } });
+  /** The first request goes to `global.fetch`, every redirect through the address-checked transport. */
+  function serve(first, ...rest) {
+    const calls = [];
+    const answer = (via, queue) => async (url, init) => {
+      calls.push({ via, url, authorization: new Headers(init.headers).get("authorization"), redirect: init.redirect });
+      return queue.shift();
+    };
+    global.fetch = answer("plain", [first]);
+    sourceFetchTransport.fetch = answer("checked", rest);
+    return calls;
+  }
+  const init = { method: "GET", headers: { Accept: "text/csv", Authorization: "Basic abc" } };
+
+  it("follows a store's own redirect and keeps the credentials on one origin only", async () => {
+    const calls = serve(redirect("/new.csv"), redirect("https://cdn.example/new.csv"), new Response("ok"));
+    const response = await fetchStoreFeed("https://shop.example/feed.csv", init);
+    assert.equal(await response.text(), "ok");
+    assert.deepEqual(calls, [
+      { via: "plain", url: "https://shop.example/feed.csv", authorization: "Basic abc", redirect: "manual" },
+      { via: "checked", url: "https://shop.example/new.csv", authorization: "Basic abc", redirect: "manual" },
+      { via: "checked", url: "https://cdn.example/new.csv", authorization: null, redirect: "manual" },
+    ]);
+  });
+
+  it("refuses a redirect to a non-public address, another scheme or port, or off https", async () => {
+    for (const target of ["https://10.0.0.1/", "https://[::1]/", "file:///a", "https://shop.example:8443/", "http://shop.example/feed.csv"]) {
+      const calls = serve(redirect(target), new Response("no"));
+      await assert.rejects(fetchStoreFeed("https://shop.example/feed.csv", init), SourceUrlRefusedError, target);
+      assert.equal(calls.length, 1, `${target} is never requested`);
+    }
+  });
+
+  it("stops after the allowed number of redirects", async () => {
+    const hops = Array.from({ length: SOURCE_FETCH_MAX_REDIRECTS + 1 }, (_, i) => redirect(`/${i}`));
+    const calls = serve(...hops);
+    await assert.rejects(fetchStoreFeed("https://shop.example/feed.csv", init), /redirects more than/);
+    assert.equal(calls.length, SOURCE_FETCH_MAX_REDIRECTS + 1);
   });
 });
 
