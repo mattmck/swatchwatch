@@ -348,3 +348,34 @@ describe("collectCaptureEvidence: OCR lines as name evidence (#584)", () => {
     }
   });
 });
+
+describe("collectCaptureEvidence — reads that failed (#758)", () => {
+  const label = (surface, extracted, ai = {}) => ({ frameType: "label", quality: { surface, extracted, ai } });
+  const failed = { ocrFailed: true, sticker: { confidence: 0.9 } };
+  const checks = (...frames) => collectCaptureEvidence(null, frames).failedChecks;
+
+  it("marks a name read from a photo whose OCR failed, and only that", () => {
+    assert.deepEqual(checks(label("bottom", { shadeName: "A" }, failed)), ["name_ocr"]);
+    assert.deepEqual(checks(label("bottom", { shadeNameListed: "A" }, failed)), ["name_ocr"]);
+    assert.equal(checks(label("bottom", { shadeName: "A" }, { sticker: { confidence: 0.9 } })), undefined);
+    assert.equal(checks(label("bottom", {}, failed), label("bottom", { shadeName: "A" })), undefined, "it gave no name");
+    assert.equal(checks(label("bottom", { shadeName: "A", source: "request_quality" }, failed)), undefined, "typed by the user");
+  });
+
+  it("marks a front that nothing could read, unless another front photo was read", () => {
+    const unread = label("front", {}, { ocrFailed: true, sticker: { confidence: null } });
+    const name = label("bottom", { shadeName: "A" });
+    assert.deepEqual(checks(name, unread), ["front"]);
+    assert.equal(checks(name, unread, label("front", {}, {})), undefined);
+    assert.equal(checks(name, label("front", {}, failed)), undefined, "the sticker read did read it");
+  });
+
+  it("marks a glass color no model picked; one the model answered for stays as it was", () => {
+    const glass = (reason) => ({
+      frameType: "color",
+      quality: { surface: "glass", extracted: { hex: "#B4004E", source: "glass" }, ai: { glass: { ...(reason ? { reason } : {}) } } },
+    });
+    const guessed = (reason) => collectCaptureEvidence(null, [glass(reason)]).glassHexGuessed;
+    assert.deepEqual(["model_error", "missing_config", "skin_guard", undefined].map(guessed), [true, true, undefined, undefined]);
+  });
+});

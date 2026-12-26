@@ -1,0 +1,1 @@
+- ✅ A failed read asks instead of matching (#758, 2026-12-25) — when the OCR of the photo a name was read from, or every read of the front, timed out or failed, Rapid Add asks with the likely shade first; a glass color no model picked no longer confirms a near name. Unchanged when every read completed.

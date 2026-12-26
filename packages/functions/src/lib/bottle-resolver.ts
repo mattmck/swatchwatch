@@ -396,6 +396,10 @@ export interface BottleDecisionContext {
   ocrAsks?: boolean;
   /** The only name evidence is unresolved brand text that spells a catalog shade: ask, never match. */
   nameFromBrandText?: boolean;
+  /** A read that checks the name failed (`CaptureEvidence.failedChecks`): ask, whatever the color says. */
+  checkFailed?: boolean;
+  /** The glass color is a guess (`CaptureEvidence.glassHexGuessed`): it orders candidates but confirms none. */
+  colorGuessed?: boolean;
 }
 
 /** Whether a printed name is distinctive enough to match without a brand (see `brandlessMinWords`). */
@@ -409,6 +413,7 @@ export function isDistinctiveBrandlessName(name: string | null | undefined): boo
 /**
  * Spec 5.3 bands, then the vetoes on a match: an incomplete name never matches (unless an OCR line
  * spells the whole of it, `ocrShadeId`), nothing matches when an OCR name may only ask (`ocrAsks`),
+ * nor when a read that would have checked the name failed (`checkFailed`, #758),
  * neither does a name that is only unresolved brand text, nor a top candidate when the front's name spells
  * another shade (the user is asked, with the front-named shade among the candidates) or clearly
  * disagrees with it (`frontDisagrees`, also when the catalog lacks that name), and without a brand pool neither does a name-only
@@ -432,12 +437,12 @@ export function decideBottleResolution(
     ctx.brandlessName !== undefined &&
     decision.method === "name" &&
     (!isDistinctiveBrandlessName(ctx.brandlessName) || ctx.brandlessShared === true);
-  const colorConfirmed = top.colorDistance !== null && top.colorDistance <= BOTTLE_RESOLVER_THRESHOLDS.colorHigh;
+  const colorConfirmed = !ctx.colorGuessed && top.colorDistance !== null && top.colorDistance <= BOTTLE_RESOLVER_THRESHOLDS.colorHigh;
   const readConflictVeto = ctx.brandlessName !== undefined && ctx.brandlessReadConflict === true && !colorConfirmed;
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
   const nameIncomplete = ctx.nameIncomplete && ctx.ocrShadeId !== top.shadeId;
-  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks;
+  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
   if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
@@ -475,7 +480,7 @@ function decideBands(scored: readonly ScoredBottleCandidate[], ctx: BottleDecisi
   }
 
   if (nameScore !== null && nameScore >= T.question) {
-    if (distance !== null && distance <= T.colorHigh) {
+    if (!ctx.colorGuessed && distance !== null && distance <= T.colorHigh) {
       return { kind: "matched", candidate: top, confidence: T.match, method: "name+color" };
     }
     return { kind: "candidates", candidates: cut, confidence: nameScore, tie: false, method: "name" };
@@ -1506,6 +1511,9 @@ async function resolveWithPlan(
     codeShadeId,
     ocrShadeId,
     ocrAsks,
+    // The user's own name needs no check.
+    checkFailed: Boolean(evidence.failedChecks) && !evidence.shadeNameTyped,
+    colorGuessed: evidence.glassHexGuessed === true,
   };
   let decision = decideBottleResolution(scored, decisionContext);
   // A match the front's own name contradicts is a question. The user's typed name is never doubted.
@@ -1552,6 +1560,8 @@ async function resolveWithPlan(
       finish: evidence.finish ?? null,
       glassHex: evidence.glassHex ?? null,
       glassHexConfidence: evidence.glassHexConfidence ?? null,
+      ...(evidence.glassHexGuessed ? { glassHexGuessed: true } : {}),
+      ...(evidence.failedChecks ? { failedChecks: evidence.failedChecks } : {}),
       surfaces: evidence.surfaces,
     },
     thresholds: BOTTLE_RESOLVER_THRESHOLDS,
