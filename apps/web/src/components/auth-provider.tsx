@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MsalProvider } from "@azure/msal-react";
 import { PublicClientApplication, EventType } from "@azure/msal-browser";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/lib/msal-config";
 import {
   getFreshAccessToken,
+  hasUsableAccessToken,
   setAccessToken,
   setAccessTokenProvider,
   setAuthOffline,
@@ -32,11 +34,23 @@ import {
 import { signingOut } from "@/lib/signing-out";
 import { trackEvent } from "@/lib/telemetry";
 import { postSignInStartPage } from "@/hooks/use-auth";
+import { SignInKnownContext } from "@/hooks/use-sign-in-known";
 import { AuthErrorNotice } from "@/components/auth-error-notice";
 import { AuthLoading } from "@/components/auth-loading";
-import { isSignInStartFailure } from "@/lib/auth-screen";
+import {
+  FINISHING_SIGN_IN_ATTRIBUTE,
+  FINISHING_SIGN_IN_SCRIPT,
+  FINISHING_SIGN_IN_STYLE,
+  isPublicPath,
+  isSignInResponse,
+  isSignInStartFailure,
+} from "@/lib/auth-screen";
 
 const OTHER_TAB_RELOAD_DELAY_MS = 1000;
+
+// Read when the script loads: MSAL takes the answer out of the address as soon as it starts.
+const CAME_BACK_FROM_SIGN_IN = typeof window !== "undefined" && isSignInResponse(window.location.hash);
+const neverChanges = () => () => {};
 
 // Optional build-time contact address for the invited-beta notice; the notice reads fine without it.
 const CONTACT_EMAIL = contactEmailFrom(process.env.NEXT_PUBLIC_CONTACT_EMAIL);
@@ -72,6 +86,15 @@ function MsalAuthProvider({
 
   const [isInitialized, setIsInitialized] = useState(false);
   const signingOutWords = useSyncExternalStore(signingOut.subscribe, signingOut.get, () => null);
+  const isPublic = isPublicPath(usePathname());
+  // Only the HTML needs the cover, so it is not added when the app later moves to a public page.
+  const [inPublicHtml] = useState(isPublic);
+  // False in the prerendered HTML, so the first render matches it; the script below covers that moment.
+  const finishingSignIn = useSyncExternalStore(neverChanges, () => CAME_BACK_FROM_SIGN_IN, () => false);
+  useLayoutEffect(() => {
+    // From here on <AuthLoading> covers the page instead.
+    document.documentElement.removeAttribute(FINISHING_SIGN_IN_ATTRIBUTE);
+  }, [finishingSignIn]);
   // A sign-in redirect that came back with an error (#578). Shown as a full-page notice in place
   // of the app until dismissed; a cancel is recorded but shows nothing (authFailureCopy -> null).
   const [redirectFailure, setRedirectFailure] = useState<AuthFailure | null>(null);
@@ -156,7 +179,8 @@ function MsalAuthProvider({
         }
       },
       claimRedirect: () => {
-        if (redirectFailed.current) {
+        // Someone reading a public page is not taken away from it: the app asks for the sign-in.
+        if (redirectFailed.current || isPublicPath(window.location.pathname)) {
           return false;
         }
         try {
@@ -295,12 +319,23 @@ function MsalAuthProvider({
     return () => window.removeEventListener("online", handleOnline);
   }, [msalInstance]);
 
+  // From a public page into the app: a session that lapsed goes to sign-in now, as it would have on
+  // a page of the app (see claimRedirect).
+  const wasPublic = useRef(isPublic);
+  useEffect(() => {
+    if (!isInitialized) return;
+    if (wasPublic.current && !isPublic && !hasUsableAccessToken()) void getFreshAccessToken();
+    wasPublic.current = isPublic;
+  }, [isInitialized, isPublic]);
+
   // Inside MSAL's silent-renew iframe, render nothing (see init above).
   const inSilentRenewFrame = typeof window !== "undefined" && window.self !== window.top;
   if (inSilentRenewFrame) {
     return null;
   }
-  if (!isInitialized) {
+  // Public pages show at once, also in the prerendered HTML, except to someone on the way back from
+  // signing in: the dashboard comes next, not the landing page.
+  if (!isInitialized && (!isPublic || finishingSignIn)) {
     return <AuthLoading />;
   }
   if (signingOutWords) {
@@ -332,15 +367,23 @@ function MsalAuthProvider({
 
   return (
     <MsalProvider instance={msalInstance}>
-      {failureCopy ? (
-        <AuthErrorNotice
-          copy={failureCopy}
-          onDismiss={dismissFailure}
-          onRetry={retrySignIn}
-        />
-      ) : (
-        children
+      {inPublicHtml && (
+        <>
+          <style>{FINISHING_SIGN_IN_STYLE}</style>
+          <script dangerouslySetInnerHTML={{ __html: FINISHING_SIGN_IN_SCRIPT }} />
+        </>
       )}
+      <SignInKnownContext.Provider value={isInitialized}>
+        {failureCopy ? (
+          <AuthErrorNotice
+            copy={failureCopy}
+            onDismiss={dismissFailure}
+            onRetry={retrySignIn}
+          />
+        ) : (
+          children
+        )}
+      </SignInKnownContext.Provider>
     </MsalProvider>
   );
 }
