@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { PolishImportCandidate, PolishImportRow } from "swatchwatch-shared";
 import {
+  looksLikeText,
   acceptTopCandidates,
   actionCounts,
   buildImportPreview,
@@ -66,6 +67,18 @@ describe("polish-import — file checks", () => {
     assert.match(checkImportFile({ name: "list.csv", size: 2 * 1024 * 1024 }) ?? "", /limit/);
     assert.equal(checkImportFile({ name: "List.CSV", size: 100 }), null);
     assert.equal(checkImportFile({ name: "export.tsv", size: 100 }), null);
+  });
+});
+
+describe("looksLikeText", () => {
+  it("accepts a CSV, also one with a few accents in another encoding", () => {
+    assert.equal(looksLikeText("Brand,Shade Name\nOPI,Big Apple Red\n"), true);
+    assert.equal(looksLikeText(`Brand,Shade Name\nChanel,Rouge Noir\nL'Or\uFFFDal,Caf\uFFFD de Nuit, long enough\n`), true);
+  });
+
+  it("refuses a file that is not text", () => {
+    assert.equal(looksLikeText("PK\u0003\u0004\u0000\u0000"), false);
+    assert.equal(looksLikeText("\uFFFDPNG\uFFFD\uFFFD\uFFFDab"), false);
   });
 });
 

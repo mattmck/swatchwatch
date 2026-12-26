@@ -70,7 +70,7 @@ function applyWearStats(polishes: Polish[], stats: ManicureWearStat[]): Polish[]
 /** How the pick is made, without the wear history while the mani log is hidden for the beta. */
 const PICK_DESCRIPTION = SHOW_NON_BETA_FEATURES
   ? "A random owned polish, favoring untried shades, ones you haven't worn lately, and thin spots in your collection."
-  : "A random owned polish, favoring untried shades and thin spots in your collection.";
+  : "A random polish you own, leaning toward colors you have fewer of.";
 
 interface PickForMePanelProps {
   /** The user's polishes; only `owned` ones are candidates. */
@@ -122,7 +122,9 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
 
   const polish = pick.polish;
   const reasons = pick.reasons.filter(
-    (reason) => SHOW_NON_BETA_FEATURES || (reason.kind !== "never-worn" && reason.kind !== "not-worn")
+    (reason) =>
+      SHOW_NON_BETA_FEATURES ||
+      (reason.kind !== "untried" && reason.kind !== "never-worn" && reason.kind !== "not-worn")
   );
   const hex = resolveDisplayHex(polish);
   const companions = (pairings ?? []).map((p) => ({ id: p.polish.id, role: p.role }));
@@ -226,15 +228,11 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   );
 }
 
-const CARD_ACCENT =
-  "absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple";
-
 /** Dashboard "Pick for me" card; `polishes` is the owned list the dashboard already loaded. */
 export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
   return (
-    <Card className="relative overflow-hidden">
-      <span aria-hidden className={CARD_ACCENT} />
-      <CardHeader>
+    <Card className="gap-4">
+      <CardHeader className="px-5">
         <CardTitle className="flex items-center gap-2">
           <Dices className="size-5 text-brand-purple" aria-hidden />
           Pick for me
@@ -251,35 +249,26 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
           </CardAction>
         )}
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-5">
         <PickForMePanel polishes={polishes} source="dashboard" />
       </CardContent>
     </Card>
   );
 }
 
-/** "Pick for me" button for `/polishes`: opens a dialog that loads the owned list on open. */
-export function PickForMeButton({ className, disabled = false }: { className?: string; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** The "Pick for me" dialog; loads the owned list when it opens. */
+export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <>
-      <Button type="button" variant="outline" className={className} onClick={() => setOpen(true)} disabled={disabled}>
-        <Dices className="size-4" aria-hidden />
-        Pick for me
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Pick for me</DialogTitle>
-            <DialogDescription>
-              {PICK_DESCRIPTION}
-            </DialogDescription>
-          </DialogHeader>
-          {/* Mounted only while open, so the collection loads on demand. */}
-          {open && <OwnedPickLoader />}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Pick for me</DialogTitle>
+          <DialogDescription>{PICK_DESCRIPTION}</DialogDescription>
+        </DialogHeader>
+        {/* Mounted only while open, so the collection loads on demand. */}
+        {open && <OwnedPickLoader />}
+      </DialogContent>
+    </Dialog>
   );
 }
 

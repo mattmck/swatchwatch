@@ -12,6 +12,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { ToggleChip } from "@/components/toggle-chip";
 import { POLISH_STATUS_LABELS, POLISH_STATUS_OPTIONS } from "@/lib/inventory-status";
 import {
@@ -30,37 +32,45 @@ const PRESETS: Array<{ value: Exclude<StatusPreset, "custom">; label: string }> 
 
 interface StatusFilterProps {
   statuses: PolishStatus[];
-  untried: boolean;
   onStatusesChange: (statuses: PolishStatus[]) => void;
-  onUntriedChange: (untried: boolean) => void;
 }
 
 /**
- * Ownership filters for the `/polishes` table (issue #262): All / My Collection / Wishlist
- * presets, a multi-select status menu for any combination (e.g. Destash + Archived), and an
- * "Untried" toggle (owned, never tried). The presets are shortcuts for the status list, so
- * there is one source of truth (`status=` in the URL).
+ * Ownership filters for the `/polishes` table (issue #262). `StatusPresets` is the All / My
+ * Collection / Wishlist switch; `StatusMenu` picks any combination (e.g. Destash + Archived) and,
+ * outside the beta, "Untried" (owned, never tried). The presets are shortcuts for the status list,
+ * so there is one source of truth (`status=` in the URL).
  */
-export function StatusFilter({ statuses, untried, onStatusesChange, onUntriedChange }: StatusFilterProps) {
+export function StatusPresets({ statuses, onStatusesChange, className }: StatusFilterProps & { className?: string }) {
   const preset = statusPresetFor(statuses);
-
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label="Show" className="flex rounded-lg border bg-muted p-1">
-        {PRESETS.map((option) => (
-          <Button
-            key={option.value}
-            type="button"
-            variant={preset === option.value ? "default" : "ghost"}
-            size="sm"
-            aria-pressed={preset === option.value}
-            onClick={() => onStatusesChange(statusesForPreset(option.value))}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
+    <div role="group" aria-label="Show" className={cn("flex rounded-lg border bg-muted p-1", className)}>
+      {PRESETS.map((option) => (
+        <Button
+          key={option.value}
+          type="button"
+          variant={preset === option.value ? "default" : "ghost"}
+          size="sm"
+          className="max-md:flex-1"
+          aria-pressed={preset === option.value}
+          onClick={() => onStatusesChange(statusesForPreset(option.value))}
+        >
+          {option.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
 
+export function StatusMenu({
+  statuses,
+  untried,
+  onStatusesChange,
+  onUntriedChange,
+}: StatusFilterProps & { untried: boolean; onUntriedChange: (untried: boolean) => void }) {
+  const preset = statusPresetFor(statuses);
+  return (
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -96,6 +106,8 @@ export function StatusFilter({ statuses, untried, onStatusesChange, onUntriedCha
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {/* Tried dates are part of the wear features, which are not in the beta. */}
+      {(SHOW_NON_BETA_FEATURES || untried) && (
       <ToggleChip
         pressed={untried}
         onPressedChange={onUntriedChange}
@@ -104,6 +116,7 @@ export function StatusFilter({ statuses, untried, onStatusesChange, onUntriedCha
       >
         Untried
       </ToggleChip>
-    </div>
+      )}
+    </>
   );
 }

@@ -670,6 +670,19 @@ describe("functions/admin-users — merge guards", () => {
     assert.equal(statements.length, 0);
   });
 
+  it("answers 400 to a JSON body that is not an object (#857)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    for (const body of [null, [], "x", 5]) {
+      const res = await registeredRoutes["admin-users-merge"].handler(
+        { ...fakeRequest({ method: "POST", url: "http://x", headers: { authorization: `Bearer dev:${ADMIN}` } }), json: async () => body },
+        fakeContext()
+      );
+      assert.equal(res.status, 400, JSON.stringify(body));
+    }
+    assert.equal(statements.length, 0);
+  });
+
   it("carries a source suspension onto the target and audits it", async () => {
     queryMock = adminQueryMock(async () => ({ rows: [] }));
     const statements = mergeTx(true);

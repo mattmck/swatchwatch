@@ -133,7 +133,7 @@ npm run dev:mobile       # → mobile via Expo (see apps/mobile/README.md)
 | Workflow | Purpose | Trigger |
 |----------|---------|---------|
 | `.github/workflows/deploy.yml` | Reusable app deploy workflow (web + functions + smoke tests) | Called by env-specific workflows, manual dispatch |
-| `.github/workflows/deploy-dev.yml` | Deploy app stack to dev (runs infra first when infra files changed) | Push to `dev`, manual dispatch |
+| `.github/workflows/deploy-dev.yml` | Deploy app stack to dev (one at a time, newest commit wins; runs infra first when infra files changed since the last successful deploy) | Push to `dev`, manual dispatch |
 | `.github/workflows/deploy-prod.yml` | Deploy app stack to prod (runs infra first when `infrastructure/**` changed) | Push to `main`, manual dispatch |
 | `.github/workflows/deploy-infra.yml` | Reusable Terraform deploy workflow | Called by env-specific workflows, manual dispatch |
 | `.github/workflows/deploy-infra-dev.yml` | Deploy Terraform infrastructure to dev (infra-only; never while Deploy Dev runs, see `infrastructure/README.md` → Deploy ordering) | Manual dispatch |

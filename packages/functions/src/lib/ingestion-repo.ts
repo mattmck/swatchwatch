@@ -51,7 +51,7 @@ import { recordShadeSourceProduct } from "./buy-link";
 import { MAKEUPAPI_CODE_SUFFIX_PATTERN, makeupApiNameKey, makeupApiNameKeySql } from "./makeupapi-dedupe";
 import { materializeProductBarcodes, type BarcodeConflict } from "./barcodes";
 import { correctBrandStoreShade, type BrandStoreCorrection } from "./brand-store-correction";
-import { pickSameNameCandidate, recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
+import { pickSameNameCandidate, recordVendorCodeKey, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { invalidatePolishCachesForUser } from "./polish-cache";
 import {
   fingerprintColumnsSql,
@@ -3552,8 +3552,9 @@ type ExistingShadeLookup =
  *    listing is what stops a second same-name brand product adopting it; a brand's same-name
  *    re-release still gets its own shade, and the brand takes an adopted one over). The candidate
  *    rule (`pickSameNameCandidate`, #552) decides: a candidate whose vendor codes differ from the
- *    record's is another product and is left out; a single remaining candidate is adopted
- *    whatever the guessed finishes say; several are told apart by the record's vendor code, else
+ *    record's is another product and is left out, unless the record's code is a SKU of the
+ *    candidate's brand-store listing; a single remaining candidate is adopted whatever the
+ *    guessed finishes say; several are told apart by that SKU, then the record's vendor code, else
  *    by `finishesFitRecord` (exactly one fit is adopted, none means a new shade, several skip the
  *    record; never picked by listing count). `candidateShadeIds` lists every same-name candidate
  *    so the caller can warn.
@@ -3646,9 +3647,15 @@ export async function findExistingShadeForRecord(
     }
   }
 
-  const candidates = await client.query<{ shadeId: number; finishes: string[] | null; aliases: string[] | null }>(
+  const candidates = await client.query<{
+    shadeId: number;
+    finishes: string[] | null;
+    aliases: string[] | null;
+    storeSkus: string[] | null;
+  }>(
     `SELECT shade_id AS "shadeId", finishes,
-            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id ORDER BY sa.alias) AS aliases
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id ORDER BY sa.alias) AS aliases,
+            ${storeSkusSql("shade.shade_id")} AS "storeSkus"
      FROM shade
      WHERE brand_id = $1
        AND product_line_id IS NULL
@@ -3684,6 +3691,7 @@ export async function findExistingShadeForRecord(
       shadeId: Number(candidate.shadeId),
       finishesFit: finishesFitRecord(finishes, candidate.finishes ?? [], finishCatalog),
       aliases: Array.isArray(candidate.aliases) ? candidate.aliases : [],
+      storeSkus: Array.isArray(candidate.storeSkus) ? candidate.storeSkus : [],
     })),
     recordVendorCodeKey(params.vendorCode),
     shadeNameKey(name)

@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  averageRating,
   archiveReasonUpdate,
   canRebuy,
   formStatusForSave,
@@ -110,5 +111,16 @@ describe("summarizeCollection", () => {
   it("has no percentage when nothing is owned and clamps bad totals", () => {
     assert.deepEqual(summarizeCollection([], Number.NaN), { owned: 0, untried: 0, untriedPercent: null, wishlist: 0 });
     assert.equal(summarizeCollection([], -3).wishlist, 0);
+  });
+});
+
+describe("averageRating", () => {
+  it("averages only the polishes that have a rating", () => {
+    assert.deepEqual(averageRating([{ rating: 5 }, { rating: 4 }, {}]), { average: 4.5, count: 2 });
+  });
+
+  it("is null when nothing is rated", () => {
+    assert.equal(averageRating([]), null);
+    assert.equal(averageRating([{}]), null);
   });
 });

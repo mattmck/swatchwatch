@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FinishName, PolishCreateRequest, PolishStatus } from "swatchwatch-shared";
-import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
+import { ChevronDown } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
 import { createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
 import {
@@ -78,7 +80,8 @@ export default function PolishForm() {
     brand: scanPrefill.brand ?? "",
     name: scanPrefill.name ?? "",
     color: "",
-    colorHex: "#000000",
+    /** "#rrggbb" as typed or picked; empty = no color picked (never saved as black). */
+    colorHex: "",
     /** Selected finishes in selection order; the first is the primary finish. */
     finishes: [] as FinishName[],
     collection: "",
@@ -97,6 +100,11 @@ export default function PolishForm() {
   const [loadingExisting, setLoadingExisting] = useState(false);
   // Edit mode: the status the polish had when loaded. Moving it into owned/wishlist is an add.
   const [originalStatus, setOriginalStatus] = useState<PolishStatus | null | undefined>(undefined);
+  // Edit mode: the color shown when loaded. Sent back only when it was changed, so saving another
+  // field never turns a guessed color into the brand's own.
+  const [originalHex, setOriginalHex] = useState("");
+  // The optional fields: folded away on a new polish, open when editing.
+  const [moreOpen, setMoreOpen] = useState(isEditing);
   // Add guard (#266): saving as owned/wishlist shows owned near-dupes first.
   const { guardAdd, active: activeGuard, choose: chooseGuard } = useAddGuard();
   // Edit mode: the shade's stored legacy `finish` (its identity key) and the initial primary
@@ -146,6 +154,7 @@ export default function PolishForm() {
           .filter(Boolean);
         setSavedFinishes(existingFinishes);
         setOriginalStatus(data.status ?? null);
+        setOriginalHex(resolveDisplayHex(data) ?? "");
         setOriginalShadeFinish({
           legacyFinish: data.finish ?? "",
           primary: existingFinishes[0],
@@ -154,7 +163,7 @@ export default function PolishForm() {
           brand: data.brand ?? "",
           name: data.name ?? "",
           color: data.color ?? "",
-          colorHex: resolveDisplayHex(data) ?? "#000000",
+          colorHex: resolveDisplayHex(data) ?? "",
           finishes: Array.from(new Set(existingFinishes)),
           collection: data.collection ?? "",
           quantity: data.quantity ?? 1,
@@ -179,12 +188,17 @@ export default function PolishForm() {
     const trimmedPrice = form.purchasePrice.trim();
     const parsedPrice = trimmedPrice ? Number(trimmedPrice) : null;
     if (parsedPrice !== null && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
-      setSubmitError("Purchase price must be a positive number");
+      setSubmitError("The purchase price must be a number, such as 12.50");
       return;
     }
     const currency = form.purchaseCurrency.trim().toUpperCase();
     if (currency && !/^[A-Z]{3}$/.test(currency)) {
       setSubmitError("Currency must be a 3-letter code such as USD");
+      return;
+    }
+    const hex = form.colorHex.trim() ? normalizeHexColor(form.colorHex) : null;
+    if (form.colorHex.trim() && !hex) {
+      setSubmitError("The color code must look like #C2185B. Pick a color, or clear the box.");
       return;
     }
     setSubmitting(true);
@@ -196,7 +210,7 @@ export default function PolishForm() {
       brand: form.brand,
       name: form.name,
       color: form.color,
-      vendorHex: form.colorHex,
+      vendorHex: hex && form.colorHex !== originalHex ? hex : undefined,
       finish: legacyFinishForSubmit(),
       finishes: form.finishes,
       collection: form.collection || undefined,
@@ -233,7 +247,7 @@ export default function PolishForm() {
               // A brand-new shade has no id yet: compare the entered hex against the owned
               // shades with the shared dupe rule (no new endpoint needed).
               dupesForNewShade(
-                { brand: form.brand, name: form.name, hex: form.colorHex, finishes },
+                { brand: form.brand, name: form.name, hex: hex ?? "", finishes },
                 await listAllPolishes({ status: ["owned"] }),
                 { finishTypes }
               ),
@@ -290,27 +304,29 @@ export default function PolishForm() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-4 sm:space-y-6">
       <div>
         <h1 className="heading-page">
           {isEditing ? "Edit Polish" : "Add Polish"}
         </h1>
         <p className="text-muted-foreground">
-          {isEditing ? "Update the details for this polish." : "Add a new polish to your collection."}
+          {isEditing ? "Update the details for this polish." : "Type in a polish to add it to your collection."}
         </p>
       </div>
 
-      <div className="flex items-center justify-between rounded-lg border border-muted bg-muted/30 p-4">
-        <div>
-          <p className="text-sm font-medium">Need faster onboarding?</p>
-          <p className="text-xs text-muted-foreground">
-            Use Rapid Add for capture-driven matching and one-tap inventory adds.
-          </p>
+      {!isEditing && !scanPrefill.captureId && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-muted bg-muted/30 p-4">
+          <div>
+            <p className="text-sm font-medium">Have the bottle with you?</p>
+            <p className="text-xs text-muted-foreground">
+              Rapid Add fills this in from a photo of the label.
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/rapid-add">Open Rapid Add</Link>
+          </Button>
         </div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/rapid-add">Open Rapid Add</Link>
-        </Button>
-      </div>
+      )}
 
       <Card className="relative overflow-hidden">
         <span
@@ -318,31 +334,35 @@ export default function PolishForm() {
           className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
         />
         <CardHeader>
-          <CardTitle>Polish Details</CardTitle>
-          <CardDescription>
-            {isEditing ? "Modify any fields and save your changes." : "Fill in the details below to add an item manually."}
-          </CardDescription>
+          <CardTitle>Polish details</CardTitle>
+          <CardDescription>Brand, name and color are enough. The rest is optional.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            // A rejected field inside the folded section could not be shown: unfold it.
+            onInvalidCapture={() => setMoreOpen(true)}
+            autoComplete="off"
+            className="space-y-4"
+          >
             {!isEditing && scanPrefill.barcode && (
               <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
                 Scanned barcode <span className="font-mono font-semibold text-foreground">{scanPrefill.barcode}</span>{" "}
                 is saved with this polish, so your next scan of the bottle finds it.
               </p>
             )}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <label htmlFor="brand" className="text-sm font-medium">
                   Brand <span className="text-destructive">*</span>
                 </label>
-                <Input id="brand" value={form.brand} onChange={(e) => update("brand", e.target.value)} required />
+                <Input id="brand" autoCapitalize="words" placeholder="e.g. OPI" value={form.brand} onChange={(e) => update("brand", e.target.value)} required />
               </div>
               <div className="space-y-2">
                 <label htmlFor="name" className="text-sm font-medium">
                   Name <span className="text-destructive">*</span>
                 </label>
-                <Input id="name" value={form.name} onChange={(e) => update("name", e.target.value)} required />
+                <Input id="name" autoCapitalize="words" placeholder="e.g. Big Apple Red" value={form.name} onChange={(e) => update("name", e.target.value)} required />
               </div>
             </div>
 
@@ -361,27 +381,35 @@ export default function PolishForm() {
               </div>
               <div className="space-y-2">
                 <label htmlFor="colorHex" className="text-sm font-medium">
-                  Color Hex
+                  Swatch
                 </label>
                 <div className="flex gap-2">
                   <input
                     type="color"
                     id="colorHex"
-                    value={form.colorHex}
+                    value={normalizeHexColor(form.colorHex)?.toLowerCase() ?? "#ffffff"}
                     onChange={(e) => update("colorHex", e.target.value)}
-                    className="h-9 w-12 cursor-pointer rounded-md border border-input p-0.5"
+                    className="h-9 w-12 shrink-0 cursor-pointer rounded-md border border-input p-0.5 pointer-coarse:h-11"
                   />
                   <Input
+                    aria-label="Color code"
+                    placeholder="No color picked"
+                    spellCheck={false}
                     value={form.colorHex}
                     onChange={(e) => update("colorHex", e.target.value)}
-                    className="flex-1 font-mono"
+                    className="flex-1 font-mono placeholder:font-sans"
                   />
+                  {form.colorHex && !isEditing && (
+                    <Button type="button" variant="ghost" onClick={() => update("colorHex", "")}>
+                      Clear
+                    </Button>
+                  )}
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.25em] text-brand-purple/70">
-                    Quick swatches
+                  <p className="text-xs text-muted-foreground">
+                    Pick the closest color. Color search and the duplicate check use it.
                   </p>
-                  <div className="mt-3 grid grid-cols-7 gap-2 sm:grid-cols-10">
+                  <div className="mt-2 grid grid-cols-7 gap-2 sm:grid-cols-10">
                     {PRESET_SWATCHES.map((hex) => {
                       const isSelected = form.colorHex.toLowerCase() === hex.toLowerCase();
                       return (
@@ -389,16 +417,15 @@ export default function PolishForm() {
                           key={hex}
                           type="button"
                           onClick={() => update("colorHex", hex)}
-                          className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`relative flex h-9 w-full max-w-11 items-center justify-center rounded-xl border transition-colors pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isSelected
-                              ? "border-brand-purple shadow-glow-brand"
+                              ? "border-brand-purple ring-2 ring-brand-purple ring-offset-2 ring-offset-background"
                               : "border-transparent hover:border-brand-lilac/60"
                           }`}
-                          aria-label={`Use swatch ${hex}`}
+                          aria-label={`Use color ${hex}`}
                           aria-pressed={isSelected}
                           style={{ backgroundColor: hex }}
                         >
-                          <span className="sr-only">{hex}</span>
                         </button>
                       );
                     })}
@@ -423,17 +450,35 @@ export default function PolishForm() {
                     >
                       {finish.label}
                       {index === 0 && form.finishes.length > 1 ? (
-                        <span className="text-[10px] uppercase opacity-80">primary</span>
+                        <span className="text-[10px] opacity-80">main</span>
                       ) : null}
                     </ToggleChip>
                   );
                 })}
               </div>
               <p className="text-xs text-muted-foreground">
-                Select every finish that applies. The first one selected is the primary finish.
+                Choose every finish that applies, the main one first.
               </p>
             </div>
 
+            <details
+              open={moreOpen}
+              onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+              className="rounded-lg border px-4"
+            >
+              <summary className="flex min-h-11 cursor-pointer items-center py-2 text-sm font-medium">
+                <span>
+                  More details
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    Quantity, status, rating, price, notes and tags
+                  </span>
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn("ml-auto size-4 shrink-0 text-muted-foreground transition-transform", moreOpen && "rotate-180")}
+                />
+              </summary>
+              <div className="space-y-4 pb-4 pt-2">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <label htmlFor="collection" className="text-sm font-medium">
@@ -482,13 +527,15 @@ export default function PolishForm() {
                 />
               </div>
               <div className="col-span-2 space-y-2 sm:col-span-1">
-                <label className="text-sm font-medium">Rating</label>
+                <span id="rating-label" className="text-sm font-medium">
+                  Rating
+                </span>
                 <div className="relative flex items-center gap-3 overflow-hidden rounded-xl border border-brand-lilac/40 bg-card px-3 py-2 shadow-sm">
                   <span
                     aria-hidden
                     className="pointer-events-none absolute inset-0 opacity-30 [background:linear-gradient(120deg,rgba(248,211,226,0.6),rgba(156,123,255,0.35))]"
                   />
-                  <div className="relative flex gap-1">
+                  <div role="group" aria-labelledby="rating-label" className="relative flex gap-1 pointer-coarse:gap-0">
                     {RATING_STARS.map((star) => {
                       const isActive = star <= form.rating;
                       return (
@@ -496,7 +543,7 @@ export default function PolishForm() {
                           key={star}
                           type="button"
                           onClick={() => update("rating", form.rating === star ? 0 : star)}
-                          className={`relative z-10 rounded-full p-1 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`relative z-10 rounded-full p-1 transition-transform pointer-coarse:py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isActive
                               ? "scale-105 drop-shadow-[0_6px_20px_rgba(158,91,255,0.35)]"
                               : "opacity-70 hover:opacity-100"
@@ -576,7 +623,7 @@ export default function PolishForm() {
                 placeholder="Formula notes, number of coats, etc."
                 value={form.notes}
                 onChange={(e) => update("notes", e.target.value)}
-                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
               />
             </div>
 
@@ -592,7 +639,14 @@ export default function PolishForm() {
               />
             </div>
 
-            {submitError && <p className="text-sm text-destructive">{submitError}</p>}
+              </div>
+            </details>
+
+            {submitError && (
+              <p role="alert" className="text-sm text-destructive">
+                {submitError}
+              </p>
+            )}
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"

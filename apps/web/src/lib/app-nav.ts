@@ -38,11 +38,13 @@ export interface AppNavItem {
 }
 
 export const RAPID_ADD_HREF = "/rapid-add";
+/** `/polishes` showing the user's own polishes; without the filter it lists the whole catalog. */
+export const COLLECTION_HREF = "/polishes?status=owned";
 
 /** Every signed-in user's links (hidden ones too), in display order. Rapid Add is the main way to add polishes. */
 export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { id: "dashboard", href: "/dashboard", label: "Dashboard" },
-  { id: "polishes", href: "/polishes", label: "Polishes" },
+  { id: "polishes", href: COLLECTION_HREF, label: "Polishes" },
   { id: "rapid-add", href: RAPID_ADD_HREF, label: "Rapid Add", pinnedOnPhone: true },
   { id: "looks", href: "/polishes/looks", label: "Looks", beta: false },
   { id: "search", href: "/polishes/search", label: "Search" },
@@ -65,13 +67,14 @@ export function appNavItems(isAdmin: boolean, showNonBeta: boolean = SHOW_NON_BE
 
 /**
  * The one link to mark active for a path: the longest `href` that is the path or a parent of it
- * (`/polishes/looks` wins over `/polishes`). Null when no link matches.
+ * (`/polishes/looks` wins over `/polishes`); a query in the `href` is ignored. Null when no link matches.
  */
 export function activeNavHref(items: readonly AppNavItem[], pathname: string): string | null {
+  const pathOf = (item: AppNavItem) => item.href.split("?", 1)[0];
   return (
     items
-      .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-      .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null
+      .filter((item) => pathname === pathOf(item) || pathname.startsWith(`${pathOf(item)}/`))
+      .sort((a, b) => pathOf(b).length - pathOf(a).length)[0]?.href ?? null
   );
 }
 
