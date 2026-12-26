@@ -5,6 +5,8 @@
  * The value is MSAL's opaque account id, never an email. Other open tabs watch the key to notice
  * a sign-out or an account change (`auth-provider.tsx`).
  */
+import { gettingStartedStorageKey } from "swatchwatch-shared";
+import { ADD_GUARD_SESSION_KEY, safeSessionStorage } from "./add-guard";
 import { clearApiCache, clearCache } from "./api-cache";
 import {
   mergeSavedLooks,
@@ -13,6 +15,7 @@ import {
   SAVED_LOOKS_CACHE_KEY,
   SAVED_LOOKS_PENDING_KEY,
 } from "./looks-saved";
+import { skinToneStorageKey } from "./looks-skin-tone";
 import { clearAllShelves } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
 
@@ -46,17 +49,25 @@ function keepPendingLooks(storage: Storage | null | undefined, accountId: string
 
 /**
  * Removes the copies that are not safe to show to someone else: the saved-looks list, the Rapid
- * Add shelf, brand hints and saved API responses. Unsent looks stay, under their own account's
- * key; so do skin tone and the getting-started list, which are stored under the user's id.
+ * Add shelf, brand hints, saved API responses and the dupe warnings silenced in this tab. Unsent
+ * looks stay, under their own account's key; so do skin tone and the getting-started list where they
+ * are stored under the user's id. Their shared key, used while that id is not known, is removed (#745).
  */
 function forgetCopies(storage: Storage | null | undefined): void {
   clearApiCache();
+  try {
+    safeSessionStorage()?.setItem(ADD_GUARD_SESSION_KEY, "[]");
+  } catch {
+    // Blocked storage holds nothing to clear.
+  }
   if (!storage) return;
   try {
     clearCache(storage);
     clearAllShelves(storage);
     clearStickyHints(storage);
     storage.removeItem(SAVED_LOOKS_CACHE_KEY);
+    storage.removeItem(skinToneStorageKey(null));
+    storage.removeItem(gettingStartedStorageKey(null));
   } catch {
     // Blocked storage holds nothing to clear.
   }
