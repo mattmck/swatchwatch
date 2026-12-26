@@ -141,6 +141,13 @@ describe("selectBuyFromBrandUrl", () => {
     );
   });
 
+  it("prefers the regular bottle over a mini of the same store, unless only the mini is in stock", () => {
+    const regular = { ...base, url: "https://orly.example/star-fire", sourceKind: "brand", lastSeenAt: "2025-01-01T00:00:00Z", otherSize: null };
+    const mini = { ...base, url: "https://orly.example/star-fire-11ml", sourceKind: "brand", lastSeenAt: "2026-10-01T00:00:00Z", otherSize: "11ml" };
+    assert.equal(selectBuyFromBrandUrl([mini, regular]), regular.url);
+    assert.equal(selectBuyFromBrandUrl([mini, { ...regular, available: false }]), mini.url);
+  });
+
   it("ranks a missing or unknown source kind as a brand link", () => {
     const old = T("2025-01-01T00:00:00Z");
     const recent = T("2026-10-01T00:00:00Z");

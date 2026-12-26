@@ -21,9 +21,10 @@
  *   3. then the source kind (`data_source.metadata.kind`, see `source-settings.ts`): a brand
  *      store's link beats a feed's, which beats a retailer's, however recently each was seen
  *      (a missing or unknown kind counts as a brand store);
- *   4. then the most recently seen link (`shade_source_product.last_seen_at`);
- *   5. then the most recently fetched product (`external_product.fetched_at`);
- *   6. then the highest `external_product_id`, so ties are still deterministic.
+ *   4. then a regular bottle before another size of the polish (`normalized_json.otherSize`);
+ *   5. then the most recently seen link (`shade_source_product.last_seen_at`);
+ *   6. then the most recently fetched product (`external_product.fetched_at`);
+ *   7. then the highest `external_product_id`, so ties are still deterministic.
  *
  * Price: the chosen product's vendor list price (`normalized_json` `price` + `currency`,
  * written by the connectors, see `product-price.ts`) travels with the URL as one `BuyLink`.
@@ -70,6 +71,8 @@ export interface BuyLinkCandidate {
    * known ones are sold out, null if unknown.
    */
   available?: boolean | null;
+  /** `normalized_json.otherSize`: the size of a mini listing, null for the regular bottle. */
+  otherSize?: string | null;
 }
 
 /** The selected buy link for a shade: URL plus the same product's list price, when known. */
@@ -146,6 +149,8 @@ export function compareBuyLinkCandidates(a: BuyLinkCandidate, b: BuyLinkCandidat
   const kindA = sourceKindRank(a.sourceKind);
   const kindB = sourceKindRank(b.sourceKind);
   if (kindA !== kindB) return kindA - kindB;
+
+  if (Boolean(a.otherSize) !== Boolean(b.otherSize)) return a.otherSize ? 1 : -1;
 
   const seenA = toMillis(a.lastSeenAt);
   const seenB = toMillis(b.lastSeenAt);
@@ -253,6 +258,7 @@ export const BUY_LINK_CANDIDATES_SQL = `SELECT
            END
          END
        )                                       AS available,
+       ep.normalized_json ->> 'otherSize'      AS "otherSize",
        ds.metadata                             AS "sourceMetadata"
      FROM shade_source_product ssp
      JOIN external_product ep ON ep.external_product_id = ssp.external_product_id

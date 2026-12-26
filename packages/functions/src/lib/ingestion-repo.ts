@@ -50,6 +50,7 @@ import { PoolClient } from "pg";
 import { recordShadeSourceProduct } from "./buy-link";
 import { MAKEUPAPI_CODE_SUFFIX_PATTERN, makeupApiNameKey, makeupApiNameKeySql } from "./makeupapi-dedupe";
 import { materializeProductBarcodes, type BarcodeConflict } from "./barcodes";
+import { isSecondarySizeListing } from "./other-size";
 import { correctBrandStoreShade, type BrandStoreCorrection } from "./brand-store-correction";
 import { pickSameNameCandidate, recordVendorCodeKey, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { invalidatePolishCachesForUser } from "./polish-cache";
@@ -1386,10 +1387,10 @@ async function prepareHoloTacoImageData(
   });
   // Records that get no upload and no detection: an ambiguous record (skipped at
   // materialization) and, for a retailer or feed, a shade already showing another source's image
-  // (nothing this source stores would be linked).
+  // (nothing this source stores would be linked), and a mini that only links to its polish.
   const skipImageWork = new Set(
     [...resolutions.entries()]
-      .filter(([, resolved]) => resolved.lookup.outcome === "ambiguous" || resolved.foreignProductImage)
+      .filter(([, resolved]) => resolved.lookup.outcome === "ambiguous" || resolved.foreignProductImage || resolved.secondarySize)
       .map(([externalId]) => externalId)
   );
   // Admin-set categories win over the connector's rule category for every hex-detection gate below.
@@ -3606,6 +3607,8 @@ export async function findExistingShadeForRecord(
     rawTitle?: string | null;
     /** The listing's vendor code (`normalized.vendorCode`, retailer and feed records). */
     vendorCode?: string | null;
+    /** Another bottle size (`normalized.otherSize`): the store lists the polish twice on purpose. */
+    otherSize?: boolean;
   },
   finishCatalog?: FinishCatalog
 ): Promise<ExistingShadeLookup> {
@@ -3650,7 +3653,7 @@ export async function findExistingShadeForRecord(
         : { outcome: "ambiguous", candidateShadeIds: listedShadeIds };
     }
     if (exact) {
-      if (exact.spellingDiffers) {
+      if (exact.spellingDiffers && !params.otherSize) {
         // Found by the name key under another spelling. A store lists one product once: when the
         // shade already has another live listing of this source, the two are different products
         // whose names share a key ("Day Dream" and "Daydream"), so the record is skipped with a
@@ -3663,6 +3666,8 @@ export async function findExistingShadeForRecord(
              AND ep.data_source_id = $2
              AND ep.external_id IS DISTINCT FROM $3
              AND ep.missing_since IS NULL
+             -- A mini of the polish is no other product.
+             AND ep.normalized_json ->> 'otherSize' IS NULL
            LIMIT 1`,
           [exact.shadeId, dataSourceId, externalId]
         );
@@ -3787,6 +3792,8 @@ interface PreResolvedRecordShade {
   lookup: ExistingShadeLookup;
   /** Adopting source only: the found shade already shows another source's product image. */
   foreignProductImage: boolean;
+  /** A mini whose shade another listing of the store describes: a link only (lib/other-size.ts). */
+  secondarySize: boolean;
 }
 
 /**
@@ -3837,9 +3844,10 @@ async function preResolveRecordShades(
         try {
           const brandId = await brandIdFor(brandName);
           if (brandId === null) {
-            out.set(record.externalId, { lookup: { outcome: "create", candidateShadeIds: [] }, foreignProductImage: false });
+            out.set(record.externalId, { lookup: { outcome: "create", candidateShadeIds: [] }, foreignProductImage: false, secondarySize: false });
             return;
           }
+          const otherSize = asString(normalized.otherSize) !== null;
           const lookup = await findExistingShadeForRecord(
             client,
             {
@@ -3853,6 +3861,7 @@ async function preResolveRecordShades(
               finishes: resolveIngestedShadeFinishResolution(normalized, params.finishCatalog).finishes,
               rawTitle: holo.rawTitle,
               vendorCode: asString(normalized.vendorCode),
+              otherSize,
             },
             params.finishCatalog
           );
@@ -3860,7 +3869,11 @@ async function preResolveRecordShades(
             params.adopt && lookup.outcome === "found"
               ? await shadeHasForeignProductImage(client, lookup.shadeId, dataSourceId)
               : false;
-          out.set(record.externalId, { lookup, foreignProductImage });
+          const secondarySize =
+            otherSize && lookup.outcome === "found"
+              ? await isSecondarySizeListing(client, { shadeId: lookup.shadeId, dataSourceId, externalId: record.externalId })
+              : false;
+          out.set(record.externalId, { lookup, foreignProductImage, secondarySize });
         } catch (error) {
           console.warn(
             `${params.sourceLogPrefix} Shade pre-resolution failed for ${record.externalId}; resolving at materialization: ${
@@ -3959,6 +3972,7 @@ async function materializePreparedHoloTacoRecord(
   // run may have created it. A brand source always looks up again inside this transaction: an
   // earlier record's takeover can disqualify a step-2 candidate (it must still have
   // `catalog_authority = 'retailer'` and no brand listing), so a pre-resolved adoption may be stale.
+  const otherSize = asString(normalized.otherSize) !== null;
   const preResolved = adoptsExistingShades ? preparedImage.shadeResolution ?? null : null;
   let existingShade: ExistingShadeLookup | null = null;
   if (preResolved?.outcome === "ambiguous") {
@@ -3984,6 +3998,7 @@ async function materializePreparedHoloTacoRecord(
         finishes: ingestedFinishes,
         rawTitle: holo.rawTitle,
         vendorCode: asString(normalized.vendorCode),
+        otherSize,
       },
       finishCatalog
     );
@@ -4011,6 +4026,16 @@ async function materializePreparedHoloTacoRecord(
   let shadeId: number;
   if (existingShade.outcome === "found") {
     shadeId = existingShade.shadeId;
+    if (otherSize && (await isSecondarySizeListing(client, { shadeId, dataSourceId, externalId: record.externalId }))) {
+      // Its store page and barcodes belong to the polish; everything else is the regular size's to say.
+      await recordShadeSourceProduct(client, shadeId, dataSourceId, record.externalId);
+      delta.shadeId = shadeId;
+      const barcodes = await materializeProductBarcodes(client, { shadeId, dataSourceId, record });
+      delta.barcodesLinked += barcodes.inserted;
+      delta.barcodeConflicts.push(...barcodes.conflicts);
+      delta.barcodeInvalidCheckDigits.push(...barcodes.invalidCheckDigit);
+      return delta;
+    }
     if (sourceKind === "brand" && existingShade.via === "listing") {
       // An earlier run may have filed the product under a vendor spelling or its raw title: move,
       // rename or merge the shade onto the record's brand and clean name (lib/brand-store-correction.ts).
@@ -4019,7 +4044,7 @@ async function materializePreparedHoloTacoRecord(
         dataSourceId,
         sourceName: sourceOptions.sourceName,
         externalId: record.externalId,
-        record: { brandId: Number(brandId), brand: brandName, name: holo.name, finish: holo.finish, collection: holo.collection },
+        record: { brandId: Number(brandId), brand: brandName, name: holo.name, finish: holo.finish, collection: holo.collection, otherSize },
         rawTitle: holo.rawTitle,
         actorUserId: sourceOptions.actorUserId ?? null,
         finishesFit: (candidateFinishes) => finishesFitRecord(ingestedFinishes, candidateFinishes, finishCatalog),

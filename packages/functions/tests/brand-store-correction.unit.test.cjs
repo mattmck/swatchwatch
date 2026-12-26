@@ -74,6 +74,14 @@ function candidate(shadeId, extra = {}) {
 }
 
 describe("planBrandStoreCorrection", () => {
+  it("leaves a mini beside its polish for the same-name job, and renames one sold only small", () => {
+    const mini = shadeState({ brandId: 9, brand: "Orly", name: "Star Fire 11ml" });
+    const record = { brandId: 9, brand: "Orly", name: "Star Fire", finish: null, collection: null, otherSize: true };
+    const regular = candidate(4, { name: "Star Fire", catalogAuthority: "brand_store", brandListed: true });
+    assert.deepEqual(planBrandStoreCorrection(mini, record, [regular]), { action: "skip", reason: "other_size", candidateShadeIds: [4] });
+    assert.deepEqual(planBrandStoreCorrection(mini, record, []), { action: "move", brandChanged: false, renamed: true });
+  });
+
   it("does nothing when brand and name already match", () => {
     assert.deepEqual(
       planBrandStoreCorrection(shadeState({ brandId: 7, name: "Alpenglow" }), CHINA_GLAZE, []),
