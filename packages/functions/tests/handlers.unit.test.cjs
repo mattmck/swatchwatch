@@ -87,6 +87,7 @@ function frameCapAnswer(sql, params) {
   const text = String(sql);
   if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
   if (/^SET LOCAL lock_timeout/i.test(text)) return { rows: [], rowCount: 0 };
+  if (/FROM app_user WHERE user_id = \$1 FOR KEY SHARE$/.test(text)) return { rows: [], rowCount: 1 };
   if (/pg_advisory_xact_lock/i.test(text) && Array.isArray(params) && params[0] === 568001) return { rows: [], rowCount: 1 };
   return null;
 }
