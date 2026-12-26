@@ -9,6 +9,7 @@ import {
   CaptureSuggestedShade,
   parseBottleSurface,
 } from "swatchwatch-shared";
+import { normalizeGtin } from "./barcodes";
 import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
 
 export interface CaptureFrameEvidenceRow {
@@ -37,6 +38,7 @@ export interface CaptureOcrRead {
 }
 
 export interface CaptureEvidence {
+  /** The barcode read or scanned; absent too when the photos carry different ones (`barcodesDisagree`). */
   gtin?: string;
   /** Decoder format of `gtin` (`ean_13`, `upc_e`, …) when the client reported one. */
   gtinFormat?: string;
@@ -266,6 +268,20 @@ export function extractFrameEvidence(quality: Record<string, unknown> | null): F
 }
 
 /**
+ * Whether the session's barcodes name different products (#794): one of them is another bottle's, and
+ * a barcode matches without any other check. Only full-length codes with a right check digit count; a
+ * misread or an 8-digit lot number says nothing against a good code.
+ */
+function barcodesDisagree(metadata: Record<string, unknown> | null, frames: readonly CaptureFrameEvidenceRow[]): boolean {
+  const codes = new Set<string>();
+  for (const source of [metadata, ...frames.flatMap(({ quality }) => [quality, toRecord(quality?.extracted)])]) {
+    const code = normalizeGtin(getStringField(source, "gtin", "upc", "ean"), getStringField(source, "barcodeFormat", "gtinFormat"));
+    if (code?.checkDigitValid && code.gtin.length >= 13) codes.add(code.gtin);
+  }
+  return codes.size > 1;
+}
+
+/**
  * Whether a frame of `surface` may supply the shade name. The front is photographed for the
  * brand: its text is the brand, a collection or a tagline, and a closed-set pick off it is a
  * guess, so a name read there would match the bottle before the bottom sticker is seen.
@@ -437,6 +453,11 @@ export function collectCaptureEvidence(
     ...(fronts.unread > 0 && fronts.read === 0 ? (["front"] as const) : []),
   ];
   if (failedChecks.length > 0) evidence.failedChecks = failedChecks;
+
+  if (evidence.gtin && barcodesDisagree(metadata, frames)) {
+    evidence.gtin = undefined;
+    evidence.gtinFormat = undefined;
+  }
 
   return evidence;
 }
