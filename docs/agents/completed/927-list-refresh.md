@@ -1,0 +1,1 @@
+- ✅ The next page no longer skips polishes (#927, 2026-12-26) — once a saved change takes a polish off My Collection or Wishlist, the page is read again, so the count, the wishlist value and the pages after it are right. `apps/web/src/app/(app)/polishes/page.tsx`.
