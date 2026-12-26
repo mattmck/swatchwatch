@@ -1,16 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { ApiError, runAdminBackfillBatch } from "@/lib/api";
-import {
-  backfillLeftMessage,
-  type BackfillReport,
-  MAX_BACKFILL_LIST_ITEMS,
-  mergeBackfillTotals,
-  parseSourceNames,
-  readBackfillCursor,
-} from "@/lib/admin-backfills";
+import { useState } from "react";
+import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-admin-backfills";
+import { MAX_BACKFILL_LIST_ITEMS, parseSourceNames } from "@/lib/admin-backfills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -550,15 +542,6 @@ const BACKFILLS: BackfillDefinition[] = [
   },
 ];
 
-type RunStatus = "idle" | "running" | "done" | "stopped" | "failed";
-
-/** The partial batch report an `ApiError` body carries as `result` (object), or null. */
-function partialBatchResult(err: unknown): BackfillReport | null {
-  if (!(err instanceof ApiError) || typeof err.body !== "object" || err.body === null) return null;
-  const result = (err.body as { result?: unknown }).result;
-  return typeof result === "object" && result !== null && !Array.isArray(result) ? (result as BackfillReport) : null;
-}
-
 function parseNonNegativeInt(text: string): number | null {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -602,58 +585,25 @@ function downloadJson(name: string, data: unknown) {
 }
 
 function BackfillCard({ definition }: { definition: BackfillDefinition }) {
-  const [status, setStatus] = useState<RunStatus>("idle");
-  const [stopping, setStopping] = useState(false);
-  const [dryRun, setDryRun] = useState(true);
-  const [totals, setTotals] = useState<BackfillReport>({});
-  const [batches, setBatches] = useState(0);
-  const [startedAfter, setStartedAfter] = useState(0);
-  // Where a stopped or failed run resumes; null once a run reaches the end.
-  const [cursor, setCursor] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [startAfterText, setStartAfterText] = useState("0");
-  const [limitText, setLimitText] = useState(String(definition.defaultLimit));
-  const [sourcesText, setSourcesText] = useState("");
-  const [options, setOptions] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries((definition.options ?? []).map((option) => [option.key, option.defaultValue]))
+  const { status, stopping, dryRun, totals, batches, startedAfter, cursor, error, settings } = useBackfillRun(definition.id);
+  // A run outlives this page: coming back shows the options it was started with, so Resume matches.
+  const [startAfterText, setStartAfterText] = useState(settings?.startAfterText ?? "0");
+  const [limitText, setLimitText] = useState(settings?.limitText ?? String(definition.defaultLimit));
+  const [sourcesText, setSourcesText] = useState(settings?.sourcesText ?? "");
+  const [options, setOptions] = useState<Record<string, boolean>>(
+    () =>
+      settings?.options ??
+      Object.fromEntries((definition.options ?? []).map((option) => [option.key, option.defaultValue]))
   );
-  const stopRequested = useRef(false);
-  // The admin console was left (a link to another page): nothing here can be seen any more.
-  const left = useRef(false);
 
   const running = status === "running";
-
-  // Closing or reloading the browser tab drops the loop; warn first. Following a link inside the
-  // app cannot be asked about: the run ends after its batch and `reportIfLeft` says where.
-  useEffect(() => {
-    if (!running) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [running]);
-
-  useEffect(() => {
-    left.current = false;
-    return () => {
-      left.current = true;
-      stopRequested.current = true;
-    };
-  }, []);
-
-  const reportIfLeft = (mode: string, resumeAfter: number, failure?: string) => {
-    if (!left.current) return;
-    toast.warning(`${definition.title} backfill stopped`, {
-      description: backfillLeftMessage(mode, resumeAfter, failure),
-      duration: Infinity,
-    });
-  };
 
   const limit = parseNonNegativeInt(limitText);
   const limitValid = limit !== null && limit >= 1 && limit <= definition.maxLimit;
   const startAfter = parseNonNegativeInt(startAfterText);
   const canResume = (status === "stopped" || status === "failed") && cursor !== null;
 
-  const run = async (runDryRun: boolean, resume: boolean) => {
+  const run = (runDryRun: boolean, resume: boolean) => {
     if (!limitValid || limit === null) return;
     const from = resume ? cursor : startAfter;
     if (from === null) return;
@@ -661,67 +611,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
     const mode = !definition.dryRun ? "Run" : runDryRun ? "Dry run" : "Apply";
     if (applying && !resume && !window.confirm(definition.applyConfirm)) return;
 
-    stopRequested.current = false;
-    setStopping(false);
-    setStatus("running");
-    setError(null);
-    setDryRun(runDryRun);
-    let runTotals = resume ? totals : {};
-    let runBatches = resume ? batches : 0;
-    if (!resume) {
-      setTotals({});
-      setBatches(0);
-      setStartedAfter(from);
-    }
-    const sources = definition.sources ? parseSourceNames(sourcesText) : null;
-    let after = from;
-    try {
-      for (;;) {
-        const report = await runAdminBackfillBatch(definition.path, {
-          [definition.cursorKey]: after,
-          limit,
-          ...(definition.dryRun ? { dryRun: runDryRun } : {}),
-          ...options,
-          ...(sources ? { sources } : {}),
-        });
-        runTotals = mergeBackfillTotals(runTotals, report, [definition.nextKey, "dryRun"], {
-          uncapped: definition.uncappedLists,
-        });
-        runBatches += 1;
-        const next = readBackfillCursor(report, definition.nextKey);
-        setTotals(runTotals);
-        setBatches(runBatches);
-        setCursor(next);
-        if (next === null) {
-          setStatus("done");
-          return;
-        }
-        after = next;
-        if (stopRequested.current) {
-          setStatus("stopped");
-          reportIfLeft(mode, next);
-          return;
-        }
-      }
-    } catch (err) {
-      // A batch that stopped part-way (the removal job's source re-enabled mid-batch answers 409
-      // with `result`) still did work: fold it in and resume from its cursor, not the batch start.
-      const partial = partialBatchResult(err);
-      const message = err instanceof Error ? err.message : "Batch failed";
-      let resumeAfter = after;
-      if (partial) {
-        runTotals = mergeBackfillTotals(runTotals, partial, [definition.nextKey, "dryRun"], {
-          uncapped: definition.uncappedLists,
-        });
-        setTotals(runTotals);
-        setBatches(runBatches + 1);
-        resumeAfter = readBackfillCursor(partial, definition.nextKey) ?? after;
-      }
-      setCursor(resumeAfter);
-      setError(message);
-      setStatus("failed");
-      reportIfLeft(mode, resumeAfter, message);
-    }
+    void backfillRuns.start(definition, {
+      mode,
+      dryRun: runDryRun,
+      from,
+      limit,
+      sources: definition.sources ? parseSourceNames(sourcesText) : null,
+      settings: { startAfterText, limitText, sourcesText, options },
+      resume,
+    });
   };
 
   const modeLabel = !definition.dryRun ? "Run" : dryRun ? "Dry run" : "Apply";
@@ -809,15 +707,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       <div className="flex flex-wrap items-center gap-2">
         {definition.dryRun ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => void run(true, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !limitValid || startAfter === null}>
               Dry run
             </Button>
-            <Button size="sm" onClick={() => void run(false, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
               Apply
             </Button>
           </>
         ) : (
-          <Button size="sm" onClick={() => void run(false, false)} disabled={running || !limitValid || startAfter === null}>
+          <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
             Run
           </Button>
         )}
@@ -826,16 +724,13 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
             size="sm"
             variant="ghost"
             disabled={stopping}
-            onClick={() => {
-              stopRequested.current = true;
-              setStopping(true);
-            }}
+            onClick={() => backfillRuns.requestStop(definition.id)}
           >
             Stop
           </Button>
         )}
         {canResume && !running && (
-          <Button size="sm" variant="outline" onClick={() => void run(dryRun, true)} disabled={!limitValid}>
+          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid}>
             Resume after {cursor}
           </Button>
         )}
@@ -923,13 +818,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
  * Admin console Backfills tab: runs the catalog backfills that otherwise need a shell
  * (`npm run backfill:*`), one keyset batch per request, looping until the scan is finished.
  * Stop ends a run after the current batch; a stopped or failed run resumes from its cursor.
+ * The loops live in `backfillRuns`, so they carry on when the admin console is left.
  */
 export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategories?: () => void }) {
+  useWatchBackfills();
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Each backfill runs in batches from this browser tab and is safe to repeat. Keep the admin console open while
-        one runs (switching admin tabs is fine); leaving it stops the run after its current batch. Dry run reports what would change without writing anything.
+        Each backfill runs in batches from this browser tab and is safe to repeat. You can use the
+        rest of the app while one runs; closing or reloading this browser tab ends it. Dry run reports what would change without writing anything.
         {onOpenProductCategories && (
           <>
             {" "}
