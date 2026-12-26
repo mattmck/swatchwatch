@@ -232,10 +232,10 @@ describe("connectors write price and currency into normalized", () => {
     global.fetch = async () => ({
       ok: true,
       status: 200,
-      json: async () => [
+      text: async () => JSON.stringify([
         { id: 5, brand: "zoya", name: "Pixie Dust", product_type: "nail_polish", price: "10.0", price_sign: "$", currency: "CAD", product_colors: [] },
         { id: 6, brand: "zoya", name: "Ivanka", product_type: "nail_polish", price: "9.0", price_sign: "$", currency: null, product_colors: [] },
-      ],
+      ]),
     });
     const result = await new MakeupApiConnector().pullProducts({ searchTerm: "", page: 1, pageSize: 10, maxRecords: 10 });
     const normalized = byId(result);

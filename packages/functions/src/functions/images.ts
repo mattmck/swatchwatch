@@ -434,14 +434,17 @@ async function serveImage(
     });
 
     if (variantSize !== null && isTransformableContentType(blob.contentType)) {
-      const bytes = await renderImageVariant(blob.bytes, variantSize);
-      return respond({
-        bytes,
-        contentType: "image/webp",
-        transformed: true,
-        etag: `"${createHash("sha1").update(bytes).digest("hex")}"`,
-        blob,
-      });
+      // Null for a stored image over the source pixel limit: the plain resize below serves it.
+      const bytes = await renderImageVariant(blob.bytes, variantSize).catch(() => null);
+      if (bytes) {
+        return respond({
+          bytes,
+          contentType: "image/webp",
+          transformed: true,
+          etag: `"${createHash("sha1").update(bytes).digest("hex")}"`,
+          blob,
+        });
+      }
     }
 
     if (hasTransformRequest(transform) && isTransformableContentType(blob.contentType)) {

@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { SOURCE_IMAGE_MAX_INPUT_PIXELS } from "./source-image-limits";
 import { isBrandSourceSql } from "./source-settings";
 
 /**
@@ -140,8 +141,9 @@ export interface ImageFingerprint {
 
 /** Fingerprint of an image's first frame, flattened on white (transparent PNGs, GIFs). */
 export async function computeImageFingerprint(bytes: Buffer): Promise<ImageFingerprint> {
-  const base = () => sharp(bytes, { animated: false, failOn: "none" }).rotate().flatten({ background: "#ffffff" });
-  const meta = await sharp(bytes, { animated: false, failOn: "none" }).metadata();
+  const decodeOptions = { animated: false, failOn: "none", limitInputPixels: SOURCE_IMAGE_MAX_INPUT_PIXELS } as const;
+  const base = () => sharp(bytes, decodeOptions).rotate().flatten({ background: "#ffffff" });
+  const meta = await sharp(bytes, decodeOptions).metadata();
   const [gray, color] = await Promise.all([
     base().grayscale().resize(DHASH_SIZE + 1, DHASH_SIZE, { fit: "fill" }).raw().toBuffer(),
     base().removeAlpha().resize(THUMB_SIZE, THUMB_SIZE, { fit: "fill" }).raw().toBuffer(),

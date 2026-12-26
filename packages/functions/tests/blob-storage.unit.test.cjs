@@ -33,6 +33,8 @@ const {
 
 // Blob Storage requests use lib/storage-http's transport; send them to the stubbed global.fetch.
 require("../dist/lib/storage-http").blobStorageTransport.fetch = (url, init) => global.fetch(url, init);
+// Store image downloads use lib/source-fetch's transport.
+require("../dist/lib/source-fetch").sourceFetchTransport.fetch = (url, init) => global.fetch(url, init);
 // Storage PUT/metadata retries (lib/storage-http) without the backoff, so failure cases stay fast.
 require("../dist/lib/storage-http").blobStorageRetry.baseDelayMs = 0;
 // Existence checks are Get Blob Metadata (`GET ?comp=metadata`), never HEAD (lib/blob-storage blobExists).
@@ -396,12 +398,28 @@ describe("lib/blob-storage — normalizeSourceImage", () => {
     assert.ok(result.bytes.length <= maxStoredBytes);
   });
 
-  it("returns the original bytes when the image cannot be decoded", async () => {
-    const garbage = Buffer.from("not-an-image");
-    const result = await normalizeSourceImage(garbage, "image/jpeg", { maxEdgePx: 2048 });
-    assert.equal(result.resized, false);
-    assert.equal(result.contentType, "image/jpeg");
-    assert.equal(result.bytes.toString(), "not-an-image");
+  it("throws when the image cannot be decoded", async () => {
+    await assert.rejects(normalizeSourceImage(Buffer.from("not-an-image"), "image/jpeg", { maxEdgePx: 2048 }));
+  });
+
+  it("throws for a vector document whatever type was declared", async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    await assert.rejects(normalizeSourceImage(svg, "image/png", { maxEdgePx: 2048 }), /Unsupported image format: svg/);
+  });
+
+  it("throws for an image over the pixel limit", async () => {
+    const big = await sharp({ create: { width: 8000, height: 7000, channels: 3, background: "#336699" } }).png().toBuffer();
+    await assert.rejects(normalizeSourceImage(big, "image/png", { maxEdgePx: 2048 }), /pixel limit/);
+  });
+
+  it("detects the type when the store declared none", async () => {
+    const square = () => sharp({ create: { width: 8, height: 8, channels: 3, background: "#336699" } });
+    const webp = await normalizeSourceImage(await square().webp().toBuffer(), "", { maxEdgePx: 2048 });
+    assert.equal(webp.contentType, "image/webp");
+    await assert.rejects(
+      normalizeSourceImage(await square().avif().toBuffer(), "", { maxEdgePx: 2048 }),
+      /Unsupported image type: image\/avif/
+    );
   });
 });
 
@@ -485,6 +503,31 @@ describe("lib/blob-storage — uploadSourceImageToBlob size handling", () => {
     assert.equal(meta.width, 2048);
     assert.equal(meta.height, 2048);
     assert.equal(result.contentType, "image/jpeg");
+  });
+
+  it("stores an image without a Content-Type under its detected type", async () => {
+    const png = await noiseImage(20, 20).png().toBuffer();
+    const calls = mockFetch(() => new Response(png, { status: 200 }));
+    const result = await upload("untyped");
+    assert.equal(result.contentType, "image/png");
+    assert.equal(calls.putHeaders["Content-Type"], "image/png");
+  });
+
+  it("stores nothing for undecodable bytes and names image processing", async () => {
+    const calls = mockFetch(
+      () => new Response("not-an-image", { status: 200, headers: { "content-type": "image/jpeg" } })
+    );
+    await assert.rejects(upload(), (error) => error.step === "image_processing");
+    assert.deepEqual(calls.methods, ["GET"]);
+  });
+
+  it("does not request a store URL that is not allowed", async () => {
+    const calls = mockFetch(() => new Response(null, { status: 200 }));
+    await assert.rejects(
+      uploadSourceImageToBlob({ sourceImageUrl: "http://10.0.0.1/a.png", source: "TestShopify", externalId: "p1" }),
+      (error) => error.step === "source_download" && /not a public address/.test(error.message)
+    );
+    assert.deepEqual(calls.methods, []);
   });
 
   it("refuses a download whose Content-Length exceeds the download cap", async () => {
