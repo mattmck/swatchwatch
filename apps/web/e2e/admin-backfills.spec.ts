@@ -275,6 +275,7 @@ test.describe("applying a job", () => {
     await card.getByRole("button", { name: "Apply changes" }).click();
     await expect(page.getByRole("dialog")).toContainText("do a dry run first");
     await page.keyboard.press("Escape");
+    await expect(card.getByRole("button", { name: "Apply changes" })).toBeFocused();
     expect(bodies).toHaveLength(0);
 
     await card.getByRole("button", { name: "Dry run" }).click();
@@ -285,6 +286,21 @@ test.describe("applying a job", () => {
     await expect(card.getByText("Applied: these changes were made.")).toBeVisible();
     expect(bodies.map((body) => body.dryRun)).toEqual([true, false]);
   });
+});
+
+test("the Apply question leaves out counters a dry run never fills", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.route("**/api/ingestion-admin/stranded-jobs/backfill", (route) =>
+    route.fulfill({ json: { dryRun: true, scanned: 3, requeued: 0, failed: 0, byAction: { requeue: 2, fail: 1 }, nextAfterJobId: null } })
+  );
+  await page.goto("/admin/?tab=backfills");
+  const card = page.getByRole("region", { name: "Stranded ingestion jobs" });
+  await card.getByRole("button", { name: "Dry run" }).click();
+  await expect(card.getByText("Dry run done")).toBeVisible();
+  await card.getByRole("button", { name: "Apply changes" }).click();
+  const question = page.getByRole("dialog");
+  await expect(question).toContainText("Older running jobs: 3 · would requeue: 2 · would fail: 1");
+  await expect(question).not.toContainText(": 0"); // "Marked failed: 0" would read as harmless
 });
 
 test("on a phone the open tab is on screen and no card is cut off", async ({ page }) => {

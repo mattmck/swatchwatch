@@ -36,6 +36,8 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
   const [open, setOpen] = useState(false);
   // Kept while the dialog closes, so its text does not vanish before it does.
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  // What had the focus when the question came up. No Radix trigger opens this dialog, so it cannot know.
+  const opener = useRef<HTMLElement | null>(null);
   const settle = useRef<((answer: boolean) => void) | null>(null);
 
   const answer = useCallback((value: boolean) => {
@@ -48,6 +50,7 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
 
   const confirm = useCallback((next: ConfirmOptions) => {
     settle.current?.(false);
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setOptions(next);
     setOpen(true);
     return new Promise<boolean>((resolve) => {
@@ -58,7 +61,13 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
   const dialog = (
     <Dialog open={open} onOpenChange={(next) => !next && answer(false)}>
       {options && (
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            opener.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{options.title}</DialogTitle>
             <DialogDescription>{options.description}</DialogDescription>

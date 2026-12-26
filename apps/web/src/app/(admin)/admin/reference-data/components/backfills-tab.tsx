@@ -41,7 +41,13 @@ interface BackfillDefinition {
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
   /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
-  metrics: { key: string; label: string; hint: string }[];
+  metrics: {
+    key: string;
+    label: string;
+    hint: string;
+    /** Always 0 in a dry run, so the Apply question leaves it out: a 0 there would read as "changes nothing". */
+    applyOnly?: boolean;
+  }[];
   /** Object-valued report keys shown as `key value` chips. */
   maps?: { key: string; label: string; format?: (value: unknown) => string }[];
   /** List-valued report keys (findings to review). */
@@ -312,6 +318,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "written",
         label: "Written",
         hint: "Changed products that were saved. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [{ key: "bySource", label: "Changed by source" }],
@@ -346,6 +353,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "filled",
         label: "Filled",
         hint: "Shades that got their finishes saved. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [
@@ -384,6 +392,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "written",
         label: "Written",
         hint: "Changed products that were saved. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "pricedWithCurrency",
@@ -432,6 +441,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "removed",
         label: "Rows removed",
         hint: "Wishlist entries deleted. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [
@@ -464,6 +474,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "closed",
         label: "Closed",
         hint: "Scans that got their outcome recorded. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [
@@ -495,21 +506,25 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "handedToPoller",
         label: "Handed to the poller",
         hint: "Jobs passed to the poller that collects finished AI batches, because theirs are still pending. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "requeued",
         label: "Queued again",
         hint: "Jobs put back in the queue to carry on from their last checkpoint. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "failed",
         label: "Marked failed",
         hint: "Jobs marked failed because they cannot be recovered. That lets their source run again. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "movedOn",
         label: "Moved on meanwhile",
         hint: "Jobs that made progress or ended between the check and the change, so nothing was done to them. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [{ key: "byAction", label: "Planned action" }],
@@ -909,6 +924,17 @@ function downloadJson(name: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+/** What the last dry run found, for the Apply question: its counts, then the planned actions by name. */
+function dryRunLine(definition: BackfillDefinition, totals: Record<string, unknown>): string {
+  const counts = definition.metrics
+    .filter((metric) => !metric.applyOnly)
+    .map((metric) => `${metric.label}: ${Number(totals[metric.key] ?? 0).toLocaleString()}`);
+  const planned = Object.entries((totals.byAction ?? {}) as Record<string, unknown>).map(
+    ([action, count]) => `would ${action.replace(/_/g, " ")}: ${String(count)}`
+  );
+  return [...counts, ...planned].join(" · ");
+}
+
 function BackfillCard({ definition, sources }: { definition: BackfillDefinition; sources: SourceOption[] | null }) {
   const { status, stopping, dryRun, totals, batches, startedAfter, cursor, error, settings } = useBackfillRun(definition.id);
   // A run outlives this page: coming back shows the options it was started with, so Resume matches.
@@ -979,7 +1005,7 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
                 <dt className="font-medium">Last dry run with these options</dt>
                 <dd className="text-muted-foreground">
                   {dryRunMatches
-                    ? definition.metrics.map((metric) => `${metric.label}: ${Number(totals[metric.key] ?? 0).toLocaleString()}`).join(" · ")
+                    ? dryRunLine(definition, totals)
                     : "None. Cancel and do a dry run first to see what would change."}
                 </dd>
               </div>

@@ -28,10 +28,18 @@ for (const [name, path, api] of [
   });
 }
 
-test("a link preview names the page and never holds the link's token", async ({ page }) => {
-  await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }));
-  await page.goto(`/w/?token=${TOKEN}`);
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", "A shared nail polish wishlist");
-  await expect(page.locator('meta[property="og:url"]')).toHaveCount(0);
-  expect(await page.locator("head").innerHTML()).not.toContain(`content="${TOKEN}`);
-});
+for (const [path, title] of [
+  ["/w/", "A shared nail polish wishlist"],
+  ["/l/", "A shared nail look"],
+] as const) {
+  test(`the link preview of ${path} names the page and never holds the link's token`, async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: {} }));
+    await page.goto(`${path}?token=${TOKEN}`);
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", title);
+    const values = await page
+      .locator("head meta[content], head link[href]")
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("content") ?? node.getAttribute("href")));
+    expect(values.length).toBeGreaterThan(5);
+    expect(values.filter((value) => value?.includes(TOKEN))).toEqual([]);
+  });
+}

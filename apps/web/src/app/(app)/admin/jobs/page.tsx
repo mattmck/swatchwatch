@@ -50,6 +50,7 @@ import {
 } from "@/lib/source-groups";
 import { LastJob } from "@/app/(admin)/admin/reference-data/components/sources/sites-table";
 import { SourceSelectGroups } from "@/components/admin-source-select";
+import { useConfirm } from "@/components/confirm-dialog";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { bulkRunErrorMessage, bulkRunSuccessMessage } from "@/lib/bulk-ingestion-message";
 import { ErrorState } from "@/components/error-state";
@@ -306,6 +307,7 @@ function JobLogPanel({
 }
 
 export function AdminJobsContent() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [jobs, setJobs] = useState<IngestionJobRecord[]>([]);
   const [totalJobs, setTotalJobs] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -478,7 +480,9 @@ export function AdminJobsContent() {
       detectHex: runDetectHex === "true",
       overwriteHex: runOverwriteHex === "true",
     });
-    if (question && !window.confirm(question)) return;
+    if (question && !(await confirm({ title: "Run this job?", description: question, confirmLabel: "Run job", destructive: true }))) {
+      return;
+    }
     try {
       setRunBusy(true);
       setRunMessage(null);
@@ -519,6 +523,13 @@ export function AdminJobsContent() {
   }
 
   async function handleCancelJob(jobId: string) {
+    const confirmed = await confirm({
+      title: `Cancel job #${jobId}?`,
+      description: "It stops where it is and cannot be resumed. What it has already saved stays.",
+      confirmLabel: "Cancel job",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       setCancellingJobId(jobId);
       setCancelError(null);
@@ -557,7 +568,7 @@ export function AdminJobsContent() {
       detectHex: bulkDetectHex === "true",
       overwriteHex: bulkOverwriteHex === "true",
     });
-    if (question && !window.confirm(question)) return;
+    if (question && !(await confirm({ title: "Start the bulk run?", description: question, confirmLabel: "Start bulk run" }))) return;
     try {
       setBulkBusy(true);
       setBulkMessage(null);
@@ -589,13 +600,8 @@ export function AdminJobsContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="heading-page">Admin Jobs</h1>
-          <p className="text-muted-foreground">
-            Run ingestion jobs, track status, and inspect per-run logs and metrics.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-start justify-end gap-3">
+        {confirmDialog}
         <div className="flex items-center gap-2">
           <Badge
             variant="outline"
@@ -623,7 +629,7 @@ export function AdminJobsContent() {
           <div>
             <CardTitle>Queue Status</CardTitle>
             <CardDescription>
-              Monitor Azure Storage Queue messages and purge stuck jobs.
+              Jobs waiting for their turn. Purging cancels them all.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -631,7 +637,7 @@ export function AdminJobsContent() {
               <Badge variant="outline">Loading…</Badge>
             ) : queueStats ? (
               <Badge variant="outline" className={queueStats.messageCount > 0 ? "text-amber-700" : "text-muted-foreground"}>
-                {queueStats.messageCount} messages
+                {queueStats.messageCount} waiting
               </Badge>
             ) : (
               <Badge variant="outline" className="text-destructive">Error</Badge>
@@ -676,7 +682,7 @@ export function AdminJobsContent() {
         <CardHeader>
           <CardTitle>Run Ingestion Job</CardTitle>
           <CardDescription>
-            Trigger an on-demand connector pull and materialization job.
+            Fetch products from one source and add them to the catalog.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -806,10 +812,12 @@ export function AdminJobsContent() {
               onClick={() => {
                 setRunDetectHex("true");
                 setRunOverwriteHex("true");
+                setRunError(null);
+                setRunMessage("Set to read every color again and replace the old ones. Nothing has started: press Run Job.");
               }}
               disabled={runBusy}
             >
-              Force AI Detection
+              Set up a color re-read
             </Button>
             {runMessage && <p role="status" className="text-sm text-emerald-700">{runMessage}</p>}
             {runError && <p role="alert" className="text-sm text-destructive">{runError}</p>}
@@ -1137,7 +1145,7 @@ function BulkRunCard({
       <CardHeader>
         <CardTitle>Bulk Ingestion Run</CardTitle>
         <CardDescription>
-          Queue exhaustive full-catalog pulls for multiple sources. Each selected source gets its own job.
+          Fetch the whole catalog of several sources. Each one gets its own job.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
