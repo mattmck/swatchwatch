@@ -132,16 +132,16 @@ function lineBox(polygon: number[] | undefined, page: AnalyzeResultPage): Normal
  *
  * @param imageInput - An HTTPS URL or a base64 data URI (`data:image/...;base64,...`).
  * `options.signal` is the caller's time budget: once it aborts, the request or poll in flight is
- * dropped and nothing more is sent.
+ * dropped and nothing more is sent. `options.onFailure` is called when OCR is configured but the read
+ * did not complete (budget, network, refusal, failed analysis), which `null` alone cannot say.
  *
  * @returns Parsed OCR result, or `null` when credentials are missing, the budget ran out or an
  * unrecoverable error occurs.
  */
 export async function extractTextFromImage(
   imageInput: string,
-  options?: { signal?: AbortSignal }
+  options?: { signal?: AbortSignal; onFailure?: () => void }
 ): Promise<OcrResult | null> {
-  const signal = options?.signal;
   const endpoint = process.env.AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT?.trim();
   const key = process.env.AZURE_DOCUMENT_INTELLIGENCE_KEY?.trim();
 
@@ -152,6 +152,22 @@ export async function extractTextFromImage(
     return null;
   }
 
+  let result: OcrResult | null = null;
+  try {
+    result = await readWithDocumentIntelligence(imageInput, endpoint, key, options?.signal);
+  } finally {
+    if (!result) options?.onFailure?.();
+  }
+  return result;
+}
+
+/** One read; `null`, or a throw while a body is read, when it did not complete. */
+async function readWithDocumentIntelligence(
+  imageInput: string,
+  endpoint: string,
+  key: string,
+  signal: AbortSignal | undefined
+): Promise<OcrResult | null> {
   const analyzeUrl = `${endpoint.replace(/\/+$/, "")}/documentintelligence/documentModels/prebuilt-read:analyze?api-version=${API_VERSION}`;
   const { contentType, body } = buildRequestBody(imageInput);
 

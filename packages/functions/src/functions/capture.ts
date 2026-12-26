@@ -237,6 +237,8 @@ interface FrameAiExtractionResult {
   ocrRawText?: string;
   /** Bottle-capture bottom and box frames only: the lines the resolver reads as name evidence (#584). */
   ocrLines?: Array<Pick<OcrLine, "text" | "box">>;
+  /** OCR ran out of time or failed; the resolver then asks where the lines would have checked the name (#758). */
+  ocrFailed?: true;
   ocrConfidence?: number;
   ocrBarcodeCount?: number;
   llmConfidence?: number;
@@ -471,10 +473,12 @@ async function runFrameAiExtraction(
     return null;
   }
 
+  let ocrFailed = false;
   const ocr = timer.time("ocr", async (): Promise<OcrResult | null> => {
     try {
-      return await extractTextFromImage(imageInput, { signal });
+      return await extractTextFromImage(imageInput, { signal, onFailure: () => (ocrFailed = true) });
     } catch (error) {
+      ocrFailed = true;
       console.warn(
         `[capture] OCR extraction failed: ${error instanceof Error ? error.message : String(error)}`
       );
@@ -599,6 +603,7 @@ async function runFrameAiExtraction(
     ...(ocrResult && frameType === "label" && (surface === "bottom" || surface === "box") && isFeatureEnabled("bottleCapture")
       ? { ocrLines: toStoredOcrLines(ocrResult.lines) }
       : {}),
+    ...(ocrFailed ? { ocrFailed: true as const } : {}),
     ocrConfidence: ocrResult?.confidence,
     ocrBarcodeCount: ocrResult?.barcodes.length,
     llmConfidence: llmResult?.confidence,
@@ -2103,8 +2108,12 @@ async function addCaptureFrame(
       }
     }
     // Only a frame that needs no second read can answer for its photo: one whose reads were cut
-    // short or found nothing (throttled, an outage) is worth reading again.
-    const readDone = !readSignal.aborted && Object.keys(aiExtraction?.extracted ?? {}).length > 0;
+    // short, failed or found nothing (throttled, an outage) is worth reading again.
+    const failedRead = aiExtraction?.ocrFailed ? "ocr" : aiExtraction?.glass?.reason === "model_error" ? "glass" : null;
+    if (failedRead) {
+      trackEvent("capture.read_failed", { captureId: session.captureId, frameType: body.frameType, read: failedRead });
+    }
+    const readDone = !readSignal.aborted && !failedRead && Object.keys(aiExtraction?.extracted ?? {}).length > 0;
     if (photoKey && (readDone || !willRead)) preQualityJson = withPhotoKey(preQualityJson, photoKey);
 
     // Bottle capture keeps the EXIF-stripped bytes as a private blob until the session is
@@ -2162,6 +2171,7 @@ async function addCaptureFrame(
           ai: {
             ocrRawText,
             ocrLines: aiExtraction.ocrLines,
+            ...(aiExtraction.ocrFailed ? { ocrFailed: true } : {}),
             ocrConfidence: aiExtraction.ocrConfidence,
             ocrBarcodeCount: aiExtraction.ocrBarcodeCount,
             llmConfidence: aiExtraction.llmConfidence,

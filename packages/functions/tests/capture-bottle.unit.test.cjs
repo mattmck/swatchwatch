@@ -1477,6 +1477,23 @@ describe("functions/capture — the same photo sent again (#713)", () => {
     assert.equal(reads, 2);
   });
 
+  it("a failed OCR is recorded on the frame, reported, and the photo can be read again (#758)", async () => {
+    ocrImpl = async (_image, { onFailure }) => {
+      onFailure();
+      return null;
+    };
+    const res = await frame(LABEL);
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    const stored = inserts().at(-1).params[3];
+    assert.equal(stored.ai.ocrFailed, true);
+    assert.equal(stored.ingestion.photoKey, undefined);
+    assert.deepEqual(events.filter((e) => e.name === "capture.read_failed").map((e) => e.properties.read), ["ocr"]);
+    // OCR that is not configured is no failure: there is nothing to wait for.
+    ocrImpl = async () => null;
+    await frame({ ...LABEL, quality: { surface: "box" } });
+    assert.equal("ocrFailed" in inserts().at(-1).params[3].ai, false);
+  });
+
   it("another user gets 404 for the session, repeat or not", async () => {
     await frame(LABEL);
     keepStored();

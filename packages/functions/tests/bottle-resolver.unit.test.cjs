@@ -1380,6 +1380,39 @@ describe("lib/bottle-resolver — name rules (bottle-v2)", () => {
     assert.equal(decision.entityId, 1);
   });
 
+  it("a match whose OCR check failed asks with that shade first, whatever the color says (#758)", async () => {
+    const shades = [
+      { id: 1, name: "Sleet Deal", trigram: 1, colorDistance: 0.01 },
+      { id: 2, name: "Steal Deal", trigram: 0.5, colorDistance: 0.3 },
+    ];
+    const read = { shadeName: "Sleet Deal", glassHex: "#B4004E" };
+    const whole = await resolveIn(shades, read);
+    assert.equal(whole.decision.status, "matched");
+    assert.equal("failedChecks" in resolver(whole.decision).audit.evidence, false);
+    for (const failedChecks of [["name_ocr"], ["front"]]) {
+      const { decision } = await resolveIn(shades, { ...read, failedChecks });
+      assert.equal(decision.status, "needs_question");
+      assert.equal(decision.question.key, "candidate_select");
+      assert.equal(firstId(decision), 1);
+      assert.equal(decision.bottle.exactName, undefined, "the photo walk goes on");
+      assert.deepEqual(resolver(decision).audit.evidence.failedChecks, failedChecks);
+    }
+    const typed = await resolveIn(shades, { ...read, shadeNameTyped: true, failedChecks: ["name_ocr"] });
+    assert.equal(typed.decision.status, "matched", "the user's own name needs no check");
+  });
+
+  it("a guessed glass color confirms no near name, a measured one still does (#758)", async () => {
+    const shades = [{ id: 1, name: "Moonflower", trigram: 0.8, colorDistance: 0.01 }];
+    const read = { shadeName: "Moonflowre", glassHex: "#B4004E" };
+    assert.equal((await resolveIn(shades, read)).decision.status, "matched");
+    const { decision } = await resolveIn(shades, { ...read, glassHexGuessed: true });
+    assert.equal(decision.status, "needs_question");
+    assert.equal(firstId(decision), 1);
+    // A name that matches without any color still does.
+    const exact = await resolveIn([{ id: 1, name: "Moonflower", trigram: 1 }], { ...read, shadeName: "Moonflower", glassHexGuessed: true });
+    assert.equal(exact.decision.status, "matched");
+  });
+
   it("ocr guard: a name two shades share only asks", async () => {
     const { decision } = await resolveIn([{ id: 1, name: "Curtain Call" }, { id: 2, name: "Curtain-Call" }], {
       shadeName: "CURRANT", ocrReads: [ocr(["CURTAIN CALL"])],

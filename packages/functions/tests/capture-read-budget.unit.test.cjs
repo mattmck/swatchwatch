@@ -75,8 +75,13 @@ describe("OCR inside a time budget", () => {
     };
     setTimeout(() => controller.abort(), 20);
     const started = Date.now();
-    const result = await extractTextFromImage("data:image/png;base64,AAAA", { signal: controller.signal });
+    let failures = 0;
+    const result = await extractTextFromImage("data:image/png;base64,AAAA", {
+      signal: controller.signal,
+      onFailure: () => (failures += 1),
+    });
     assert.equal(result, null);
+    assert.equal(failures, 1, "the caller is told that OCR did not complete (#758)");
     assert.equal(calls, 1, "the submit only: the wait before the first poll was cut short");
     assert.ok(Date.now() - started < 900);
   });
