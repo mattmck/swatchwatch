@@ -2380,6 +2380,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             return { rows: [{ imageId: "500" }] };
           }
@@ -2430,6 +2431,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             imageInsertParams.push(params);
             return { rows: [{ imageId: "500" }] };
@@ -2506,6 +2508,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             imageInsertParams.push(params);
             return { rows: [{ imageId: "500" }] };
@@ -2566,6 +2569,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             return { rows: [{ imageId: "500" }] };
           }
@@ -3282,6 +3286,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "500" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3353,6 +3358,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "501" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3403,6 +3409,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "502" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3457,6 +3464,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "503" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);

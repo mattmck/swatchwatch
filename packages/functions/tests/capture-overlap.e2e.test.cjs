@@ -14,6 +14,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const Module = require("node:module");
 const { Client } = require("pg");
+const sharp = require("sharp");
 const { pgConfig, createTestShade, deleteTestShades, linkCatalogBarcode } = require("./helpers/catalog-barcode.cjs");
 
 const BRAND = "__TEST__OVERLAP__";
@@ -121,6 +122,17 @@ const finalize = (captureId, user) => call("capture-finalize", { user, params: {
 const answer = (captureId, body, user) => call("capture-answer", { user, params: { captureId }, body });
 const create = (body, user) => call("polishes-create", { user, body });
 const put = (id, body, user) => call("polishes-mutate", { user, method: "PUT", params: { id: String(id) }, body });
+const skip = (captureId, surface) => answer(captureId, { skipSurface: surface });
+/** A photo whose barcode the phone decoded, so nothing has to read it. `shade` makes each a different picture. */
+async function photo(captureId, shade, quality) {
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: { r: shade, g: 60, b: 90 } } }).png().toBuffer();
+  const body = {
+    frameType: "barcode",
+    imageBlobUrl: `data:image/png;base64,${png.toString("base64")}`,
+    quality: { gtin: nextGtin(), barcodeFormat: "ean_13", ...quality },
+  };
+  return () => call("capture-frame", { params: { captureId }, body });
+}
 const dismiss = (captureId) => call("capture-dismiss", { params: { captureId } });
 
 async function catalogShade(name) {
@@ -453,6 +465,34 @@ dbTest("a dismissal and a save do not deadlock when the session has just changed
     }
     assert.equal((await storedSession(captureId)).outcome, "added");
     assert.equal((await inventory(shadeId))[0].quantity, 1);
+  }
+});
+
+dbTest("a photo and a skip, or two photos, that overlap both count (#807)", async () => {
+  // The guided flow, and only for this test.
+  process.env.BOTTLE_CAPTURE_ENABLED = "true";
+  try {
+    for (const photoFirst of [true, false]) {
+      const captureId = await newSession({ bottle: { brand: { id: null, name: BRAND }, prompts: {}, skipped: [] } });
+      const requests = [await photo(captureId, 10, { surface: "bottom" }), () => skip(captureId, "glass")];
+      // Both have read the session by the time the first of them may change it.
+      const answers = await overlap(sessionRow(captureId), photoFirst ? requests : requests.reverse());
+      assert.deepEqual(answers.map((a) => a.status).sort(), [200, 201], JSON.stringify(answers));
+      const { metadata } = await storedSession(captureId);
+      assert.deepEqual(metadata.bottle.skipped, ["glass"], `the skip is kept (photo first: ${photoFirst})`);
+      assert.equal(metadata.bottle.brand.name, BRAND);
+      assert.equal(metadata.pipeline.ingest.framesReceived, 1);
+    }
+
+    const captureId = await newSession();
+    const photos = [await photo(captureId, 20), await photo(captureId, 200)];
+    const answers = await overlap(sessionRow(captureId), photos);
+    assert.deepEqual(answers.map((a) => a.status), [201, 201], JSON.stringify(answers));
+    const { metadata } = await storedSession(captureId);
+    assert.equal(metadata.pipeline.ingest.framesReceived, 2);
+    assert.equal(metadata.pipeline.ingest.frameTypeCounts.barcode, 2);
+  } finally {
+    delete process.env.BOTTLE_CAPTURE_ENABLED;
   }
 });
 
