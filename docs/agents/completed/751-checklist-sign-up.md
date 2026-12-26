@@ -1,0 +1,1 @@
+- ✅ The release checklist describes sign-in as it is (#751, 2026-12-26) — email and password only, with accounts the owner creates in Entra once sign-up is off; Google and Facebook are gone (`docs/release-checklist-2026-12.md`, section 2).
