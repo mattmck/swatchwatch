@@ -102,6 +102,21 @@ describe("planNameDuplicateMerges", () => {
     ]);
   });
 
+  it("lets only copies that merge decide the finish: one kept for its nail photo has no say", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, ILNP, "Moss", { authority: "brand_store", finishes: [], photoUserIds: [7] }),
+      row(2, ILNP, "Moss", { finishes: ["glitter"], photoUserIds: [7, 8] }),
+      row(3, ILNP, "Moss", { finishes: ["creme"], photoUserIds: [9] }),
+      // User 9's photo has moved to the survivor by now.
+      row(4, ILNP, "Moss", { finishes: ["matte"], photoUserIds: [9] }),
+    ]);
+    assert.deepEqual(kept(plan), [
+      [2, 1, "nail_photos_on_both"],
+      [4, 1, "nail_photos_on_both"],
+    ]);
+    assert.deepEqual(plan.merges.map((merge) => [merge.sourceShadeId, merge.copiedFinishes]), [[3, ["creme"]]]);
+  });
+
   it("gives a survivor without a vendor or detected color the copy's, never replacing one (#912)", () => {
     const copied = (survivor, copy) =>
       planNameDuplicateMerges([

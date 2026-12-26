@@ -41,9 +41,10 @@
  *   else, and the color rules above do not hold for them; a merge they let through is flagged
  *   `color_approved`. Every other rule still holds, the group still picks the survivor, and a pair
  *   that is no copy and survivor of one group is handed back in `unmatchedPairs`.
- * - A copy also stays when one user has a nail photo on both shades (`nail_photos_on_both`, found
- *   by the batch step): an inventory row holds one photo, so the two rows cannot be combined
- *   without losing one.
+ * - A copy also stays when one user has a nail photo on both shades (`nail_photos_on_both`): an
+ *   inventory row holds one photo, so the two rows cannot be combined without losing one. The plan
+ *   follows photos an earlier copy brings along, so a copy that stays never decides the finish; the
+ *   batch step asks again before each merge.
  * - Merges go through `mergeShadeInto` (`sourceKind: "catalog"`): inventory (higher status kept;
  *   quantities are added only when both rows have one status, else the kept status's row decides),
  *   mani log, wear events, aliases (the copy's name becomes one), SKUs and their barcodes, catalog
@@ -136,6 +137,8 @@ export interface NameDuplicateShadeRow {
   finishes?: readonly string[];
   /** An admin set the finishes (`finishes_source`), maybe to none on purpose. */
   finishesByAdmin?: boolean;
+  /** Users with a nail photo on their inventory row for the shade. */
+  photoUserIds?: readonly number[];
   /** Distinct `normalized_json.productLine` of the shade's listings. */
   productLines?: readonly string[];
 }
@@ -224,7 +227,7 @@ export type NameDuplicateKeepReason =
   | "product_line_differs"
   | "color_differs"
   | "vendor_code_differs"
-  /** Found by the batch step, not the plan: a user has a nail photo on both copies. */
+  /** A user has a nail photo on both copies. */
   | "nail_photos_on_both";
 
 /** A same-key shade that stays beside the survivor. */
@@ -454,6 +457,8 @@ export function planNameDuplicateMerges(
     }
 
     const groupMerges: PlannedNameDuplicateMerge[] = [];
+    /** Users with a photo on the survivor once the copies planned so far are merged. */
+    const targetPhotoUsers = new Set(target.photoUserIds ?? []);
     for (const { row, codes } of mergeable) {
       // The survivor has no code or store SKU in common with this copy to say which product it is,
       // and another copy (a protected one counts) carries a different code: two products share the
@@ -481,6 +486,11 @@ export function planNameDuplicateMerges(
         keep(row, "color_differs");
         continue;
       }
+      if ((row.photoUserIds ?? []).some((userId) => targetPhotoUsers.has(userId))) {
+        keep(row, "nail_photos_on_both");
+        continue;
+      }
+      for (const userId of row.photoUserIds ?? []) targetPhotoUsers.add(userId);
       const review = reviewFlags(row, target, reason, storeSkuMatch);
       if (colorDiffers) review.push("color_approved");
       const copiedColor = colorToCopy(row, target);
@@ -801,6 +811,7 @@ export async function runNameDuplicateBatch(
       nameHex: string | null;
       finishes: string[] | null;
       finishesByAdmin: boolean;
+      photoUserIds: string[] | null;
       productLines: string[] | null;
     }>(
       `SELECT s.shade_id::text AS "shadeId",
@@ -830,6 +841,12 @@ export async function runNameDuplicateBatch(
               s.name_hex AS "nameHex",
               s.finishes,
               (s.finishes_source = 'admin') AS "finishesByAdmin",
+              ARRAY(
+                SELECT DISTINCT ui.user_id::text
+                FROM user_inventory_item ui
+                JOIN inventory_nail_photo np ON np.inventory_item_id = ui.inventory_item_id
+                WHERE ui.shade_id = s.shade_id
+              ) AS "photoUserIds",
               ARRAY(
                 SELECT DISTINCT btrim(ep.normalized_json ->> 'productLine')
                 FROM shade_source_product ssp
@@ -873,6 +890,7 @@ export async function runNameDuplicateBatch(
       nameHex: row.nameHex ?? null,
       finishes: row.finishes ?? [],
       finishesByAdmin: row.finishesByAdmin === true,
+      photoUserIds: (row.photoUserIds ?? []).map(Number),
       productLines: row.productLines ?? [],
     }));
 
@@ -886,7 +904,7 @@ export async function runNameDuplicateBatch(
     const changed = new Set<number>();
     const users = new Set<number>();
     for (const merge of plan.merges) {
-      // Checked per merge, after the earlier ones: a first copy's photo may have moved to the survivor.
+      // The plan knows the photos it read; one uploaded since is found here, under the rows' lock.
       if (await nailPhotosOnBoth(client, merge.sourceShadeId, merge.targetShadeId)) {
         report.keptShades.push({
           brand: merge.brand,
