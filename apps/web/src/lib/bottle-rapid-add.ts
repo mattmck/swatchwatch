@@ -212,6 +212,19 @@ export interface SavedNotice {
   text: string;
   display: string;
   shadeId?: string;
+  /** The scan that made the save: while it is here, "Undo" can take the save back. */
+  captureId?: string;
+  undoing?: boolean;
+  /** Why the undo did not work. */
+  failure?: string;
+}
+
+/** The line once a save has been taken back. */
+export function undoneNotice(saved: SavedNotice, restoredStatus: string | null): SavedNotice {
+  return {
+    text: restoredStatus === "wishlist" ? "Undone, back on your wishlist" : "Undone, not saved",
+    display: saved.display,
+  };
 }
 
 /**

@@ -57,6 +57,8 @@ export type FramesAction =
       type: "added";
       frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">;
     }
+  /** Photos of a scan that was brought back: on the server already, with no picture here. */
+  | { type: "restored"; frames: CaptureFrameEntry[] }
   | { type: "upload_started"; localId: string }
   | { type: "upload_succeeded"; localId: string; frameId: string }
   | { type: "upload_failed"; localId: string; error: string; retake?: boolean }
@@ -80,6 +82,8 @@ export function framesReducer(
         return [...state];
       }
       return [...state, { ...action.frame, status: "uploading", attempts: 1 }];
+    case "restored":
+      return action.frames.slice(0, MAX_CAPTURE_FRAMES);
     case "upload_started":
       return state.map((frame) =>
         frame.localId === action.localId && frame.status === "failed"
@@ -660,6 +664,14 @@ export function scanIsFull(error: unknown): boolean {
   return failure?.status === 409 && failure.body?.code === CAPTURE_SESSION_FULL_CODE;
 }
 
+/** Milliseconds until the hourly photo limit lets the next photo through; null for any other failure. */
+export function photoLimitWaitMs(error: unknown): number | null {
+  const failure = error as { status?: unknown; body?: { code?: unknown; retryAfterSeconds?: unknown } | null } | null;
+  if (failure?.status !== 429 || failure.body?.code !== CAPTURE_RATE_LIMITED_CODE) return null;
+  const seconds = Number(failure.body.retryAfterSeconds);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
 /** The API's own sentence says "Start a new scan", which no button here is called. */
 const SCAN_FULL_MESSAGE = "This scan can't take any more photos. Tap Start over to keep going.";
 
@@ -686,7 +698,9 @@ export function frameUploadFailureMessage(error: unknown): string {
   const failure = error as { status?: unknown; body?: unknown } | null;
   if (failure?.status === 429) {
     const code = (failure.body as { code?: unknown } | null | undefined)?.code;
-    return code === CAPTURE_RATE_LIMITED_CODE && reason ? reason : FRAME_LIMIT_FALLBACK_MESSAGE;
+    return code === CAPTURE_RATE_LIMITED_CODE && reason
+      ? `${reason} Your photo is kept and goes by itself then.`
+      : FRAME_LIMIT_FALLBACK_MESSAGE;
   }
   return `Couldn't send that photo: ${failureReason(error)}. Tap Try again.`;
 }

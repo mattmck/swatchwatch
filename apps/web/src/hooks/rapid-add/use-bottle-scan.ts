@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
+  BOTTLE_SURFACE_FRAME_TYPE,
   EMPTY_STICKY_HINTS,
   INITIAL_BOTTLE_FLOW_STATE,
   bottleFlowReducer,
@@ -13,6 +14,7 @@ import {
   type BottleSurface,
   type CaptureBrandRef,
   type CaptureReadSummary,
+  type CaptureStatusResponse,
   type CaptureFrameType,
   type FinishName,
   type StickyHints,
@@ -23,6 +25,7 @@ import { createVerdictFunnel } from "@/lib/rapid-add-verdict-events";
 import { buildOwnershipSnapshot, type OwnershipSnapshot } from "@/lib/capture-verdict";
 import { type SavedNotice, echoMatchesBatch } from "@/lib/bottle-rapid-add";
 import { safeLocalStorage, writeStickyHints } from "@/lib/sticky-hints-store";
+import { mayResumeScan, type StoredScan } from "@/lib/rapid-add-resume";
 import { useFeatureFlagsState } from "@/lib/use-feature-flags";
 import {
   actionFailureMessage,
@@ -34,6 +37,7 @@ import {
   QUICK_REQUEST_TIMEOUT_MS,
   resolveCaptureMode,
   sessionReducer,
+  type CaptureFrameEntry,
   type RapidAddAction,
   type SessionAction,
 } from "@/lib/rapid-add-flow";
@@ -74,6 +78,14 @@ export function useBottleScan() {
   const [bottle, setBottle] = useState(INITIAL_BOTTLE_FLOW_STATE);
   /** What the server has read from this bottle's photos so far (bottle sequence only). */
   const [readSoFar, setReadSoFar] = useState<CaptureReadSummary | null>(null);
+  /** A scan from before a reload may still be brought back (`useScanResume`): nothing starts until that is known. */
+  const [resuming, setResuming] = useState(true);
+  useEffect(() => {
+    // Nearly always there is none, and the camera need not wait for the user's id.
+    void Promise.resolve().then(() => {
+      if (!mayResumeScan()) setResuming(false);
+    });
+  }, []);
   /** A surface the user jumped to with a chip, until the next photo is taken. */
   const [manualSurface, setManualSurface] = useState<BottleSurface | null>(null);
   /** Sides being skipped: passed over on screen at once, sent once the photos before them are read. */
@@ -139,7 +151,7 @@ export function useBottleScan() {
     framesRef.current = frames;
     hintsRef.current = hints;
     bottleSequenceRef.current = bottleSequence;
-    captureReadyRef.current = captureMode.ready;
+    captureReadyRef.current = captureMode.ready && !resuming;
   });
 
   const applyBottle = useCallback((action: BottleFlowAction) => {
@@ -283,6 +295,36 @@ export function useBottleScan() {
     setFrameType("label");
   }
 
+  /** Put a scan from before a reload back: its session, the sides it has and the server's ask. */
+  const restoreScan = useCallback(
+    (status: CaptureStatusResponse, photos: readonly BottleSurface[], stored: StoredScan) => {
+      const { captureId, nextFrame } = status;
+      // A start already on its way belongs to no scan now.
+      scanRef.current += 1;
+      sessionPromiseRef.current = Promise.resolve(captureId);
+      setLockedBottleCapture(true);
+      dispatch({ type: "session_started", captureId, status: status.status });
+      if (stored.barcode) dispatch({ type: "barcode_detected", barcode: stored.barcode });
+      sessionRef.current = { ...sessionRef.current, captureId, status: status.status, barcode: stored.barcode };
+      const frames: CaptureFrameEntry[] = photos.map((surface) => ({
+        localId: `restored-${surface}`,
+        frameType: BOTTLE_SURFACE_FRAME_TYPE[surface],
+        dataUrl: "",
+        quality: { surface },
+        status: "uploaded",
+        attempts: 1,
+      }));
+      framesRef.current = frames;
+      dispatchFrames({ type: "restored", frames });
+      setReadSoFar(stored.readSoFar);
+      let flow = applyBottle({ type: "session_started", nextFrame });
+      for (const surface of photos) flow = applyBottle({ type: "frame_uploaded", surface, nextFrame });
+      for (const surface of status.skipped ?? []) flow = applyBottle({ type: "surface_skipped", surface, nextFrame });
+      return flow;
+    },
+    [applyBottle],
+  );
+
   /**
    * A brand change applies to the next session. One already started without photos is dropped so
    * the prompts follow the new brand right away; with photos the change waits for the next bottle.
@@ -296,7 +338,7 @@ export function useBottleScan() {
     setStickyHints({ ...EMPTY_STICKY_HINTS, ...next }, true);
     restartUnusedSession();
     // Start the session now so the catalog spelling of the brand and the first prompt come back.
-    if (bottleSequence && !sessionRef.current.captureId) {
+    if (bottleSequence && !resuming && !sessionRef.current.captureId) {
       const scan = scanRef.current;
       void ensureSession(null).catch(() => {
         if (scanRef.current !== scan) return;
@@ -329,6 +371,9 @@ export function useBottleScan() {
     scanDispatch,
     ensureSession,
     resetScan,
+    resuming,
+    setResuming,
+    restoreScan,
     dismissSession,
     frames,
     dispatchFrames,
