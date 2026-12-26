@@ -569,6 +569,27 @@ dbTest("a save that meets a delete of the same polish leaves the bottle in the c
   }
 });
 
+dbTest("a long text field is refused by start, frame and answer, and nothing is stored (#861)", async () => {
+  const long = "x".repeat(201);
+  const count = async () => (await db.query(`SELECT count(*)::int AS n FROM capture_session WHERE user_id = $1`, [users.owner])).rows[0].n;
+  const sessions = await count();
+  for (const metadata of [{ brand: long }, { shadeName: long }, { gtin: long }, { answers: { brand_shade: { name: long } } }]) {
+    assert.equal((await call("capture-start", { body: { metadata } })).status, 400, Object.keys(metadata)[0]);
+  }
+  assert.equal(await count(), sessions);
+  assert.equal((await call("capture-start", { body: { metadata: { brand: long.slice(1) } } })).status, 201);
+
+  const captureId = await newSession({}, { status: "needs_question", question: { key: "brand_shade" } });
+  for (const quality of [{ shadeName: long }, { extracted: { brand: long } }]) {
+    assert.equal((await (await photo(captureId, 40, quality))()).status, 400);
+  }
+  const questionId = await openQuestionId(captureId);
+  for (const typed of [long, `${BRAND} - ${long}`, { brand: long }]) {
+    assert.equal((await answer(captureId, { questionId, answer: typed })).status, 400);
+  }
+  assert.equal(await openQuestionId(captureId), questionId, "the question stays open");
+});
+
 dbTest("another user's session is not found on any of the routes, and nothing is written", async () => {
   const { shadeId, captureId } = await scannedSession("Foreign");
   const asks = await newSession({}, { status: "needs_question", question: { key: "candidate_select" } });
