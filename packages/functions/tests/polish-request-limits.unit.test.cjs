@@ -1,4 +1,4 @@
-/** What the polish, catalog, dupes and mani routes accept: body size, field types and lengths, ids, paging. */
+/** What the polish, catalog, dupes and mani routes accept (body size, field types and lengths, ids, paging), and the list query's shape. */
 const { describe, it, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
@@ -135,6 +135,22 @@ describe("ids, paging and search text", () => {
     await call("polishes-list", { path: `/polishes?search=${q}` });
     assert.equal(statements[0].params[0].length, limits.SEARCH_TEXT_MAX_LENGTH);
     assert.equal(statements[1].params[1].length, limits.SEARCH_TEXT_MAX_LENGTH + 2); // the two wildcards
+  });
+});
+
+describe("polish list query", () => {
+  it("looks up photos only for the page, and settles ties by shade id", async () => {
+    for (const query of ["sortBy=rating&sortOrder=desc", "nearHex=E0457B"]) {
+      statements = [];
+      await call("polishes-list", { path: `/polishes?${query}` });
+      const [, inner, outer] = /FROM \(([\s\S]*?)\) AS page([\s\S]*)/.exec(statements[0].text);
+      assert.doesNotMatch(inner, /swatch|image_asset/, query);
+      assert.match(inner, /LIMIT \$\d+ OFFSET \$\d+/);
+      assert.match(outer, /JOIN image_asset/);
+      const orderBy = (sql) => sql.slice(sql.lastIndexOf("ORDER BY")).split(/LIMIT \$/)[0].trim();
+      assert.match(orderBy(inner), /, s\.shade_id (ASC|DESC)$/);
+      assert.equal(orderBy(outer), orderBy(inner), "the page keeps its order");
+    }
   });
 });
 

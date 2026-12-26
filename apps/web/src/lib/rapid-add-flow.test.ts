@@ -669,18 +669,21 @@ describe("planLiveBarcode", () => {
     assert.equal(planLiveBarcode({ ...read, verdict: checked }, barcode.gtin), "repeat");
   });
 
-  it("starts the next bottle on a new code while a verdict shows", () => {
-    assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: checked }, other), "next_scan");
+  it("starts the next bottle on a new code once the bottle was added", () => {
+    const added = { kind: "added" } as unknown as RapidAddSessionState["verdict"];
+    assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: added }, other), "next_scan");
     assert.equal(
       planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: checked, busy: "wishlisting" }, other),
       "wait",
     );
   });
 
-  it("only offers a new code mid-scan or while a pick list or create card waits", () => {
+  it("only offers a new code mid-scan or while a result waits for an answer", () => {
     assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode }, other), "finish_first");
-    for (const kind of ["pick", "create_card"]) {
+    for (const kind of ["checked", "near_dupe", "owned", "add", "unknown_barcode", "pick", "create_card"]) {
       const verdict = { kind } as unknown as RapidAddSessionState["verdict"];
+      assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict }, other), "finish_first");
+      // A result from photos alone: the code may well be the same bottle's.
       assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, verdict }, other), "finish_first");
     }
   });
