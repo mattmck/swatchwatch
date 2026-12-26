@@ -4,6 +4,8 @@
  * - `fetchSourceUrl`: one GET of an image URL a store lists (lib/blob-storage, lib/detection-image).
  *   http(s) on the default port, public addresses only, a few redirects each checked the same way,
  *   and one deadline over the headers and the body.
+ * - `fetchStoreFeed`: the feed and catalog requests of the connectors that do not follow redirects
+ *   themselves (WooCommerce and the sitemap connector do); every redirect is checked the same way.
  * - `readResponseCapped` / `readTextCapped`: a response body, never buffering more than a cap (also
  *   every connector's feed, catalog and page downloads).
  *
@@ -194,6 +196,48 @@ export async function fetchSourceUrl<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * A drop-in `fetch` for a store's feed, catalog or settings request. The URL itself is the one an
+ * admin configured; a redirect is the store's to choose, so each one is followed by hand, at most
+ * `SOURCE_FETCH_MAX_REDIRECTS` times, under the rules of `fetchSourceUrl` (public addresses only).
+ * A redirect off https is refused, and credentials never follow one to another origin. The
+ * response's `url` is the last one requested.
+ *
+ * @throws SourceUrlRefusedError for a redirect that is not allowed.
+ */
+export async function fetchStoreFeed(sourceUrl: string, init: RequestInit): Promise<Response> {
+  let url = sourceUrl;
+  let headers = init.headers;
+  let response = await globalThis.fetch(url, { ...init, redirect: "manual" });
+  for (let hops = 0; REDIRECT_STATUSES.has(response.status); hops += 1) {
+    const location = response.headers?.get("location");
+    if (!location) return response;
+    await response.body?.cancel().catch(() => undefined);
+    if (hops >= SOURCE_FETCH_MAX_REDIRECTS) {
+      throw new SourceUrlRefusedError(`Source URL redirects more than ${SOURCE_FETCH_MAX_REDIRECTS} times`);
+    }
+    if (!URL.canParse(location, url)) throw new SourceUrlRefusedError("Source URL redirects to an invalid URL");
+    const from = new URL(url);
+    const next = assertSourceUrlAllowed(new URL(location, url));
+    if (from.protocol === "https:" && next.protocol !== "https:") {
+      throw new SourceUrlRefusedError("Source URL redirects from https to http");
+    }
+    if (next.origin !== from.origin) {
+      const kept = new Headers(headers);
+      kept.delete("authorization");
+      kept.delete("cookie");
+      headers = Object.fromEntries(kept.entries());
+    }
+    url = next.toString();
+    try {
+      response = await sourceFetchTransport.fetch(url, { ...init, headers, redirect: "manual" });
+    } catch (error) {
+      throw refusalIn(error) ?? error;
+    }
+  }
+  return response;
 }
 
 function formatMb(bytes: number): string {

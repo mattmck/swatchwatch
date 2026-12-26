@@ -14,7 +14,7 @@
  */
 
 import { isShopifyProductsSource } from "./connectors/registry";
-import { readTextCapped, SOURCE_PAGE_MAX_BYTES } from "./source-fetch";
+import { fetchStoreFeed, readTextCapped, SOURCE_PAGE_MAX_BYTES } from "./source-fetch";
 
 /** Largest price we accept; anything above is junk data (or a gift-card style product). */
 export const MAX_PRODUCT_PRICE = 100_000;
@@ -144,7 +144,7 @@ type FetchLike = (url: string, init?: { signal?: AbortSignal; headers?: Record<s
  */
 export async function fetchShopifyStoreCurrency(
   baseUrl: string,
-  fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike,
+  fetchImpl: FetchLike = fetchStoreFeed as unknown as FetchLike,
   timeoutMs = SHOPIFY_META_TIMEOUT_MS
 ): Promise<string | null> {
   if (!baseUrl || typeof fetchImpl !== "function") return null;

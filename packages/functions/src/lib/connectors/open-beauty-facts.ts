@@ -6,7 +6,7 @@ import {
 } from "./types";
 import { openBeautyFactsProductText } from "../product-text";
 import { classifyIngestedProduct } from "../product-category";
-import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
+import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
 
 const DEFAULT_BASE_URL = "https://world.openbeautyfacts.org";
 const REQUEST_TIMEOUT_MS = 15000;
@@ -162,7 +162,7 @@ export class OpenBeautyFactsConnector implements ProductConnector {
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(url, {
+      const response = await fetchStoreFeed(url, {
         method: "GET",
         headers: {
           Accept: "application/json",

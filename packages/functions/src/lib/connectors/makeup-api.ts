@@ -6,7 +6,7 @@ import {
 } from "./types";
 import { makeupApiProductText } from "../product-text";
 import { classifyIngestedProduct } from "../product-category";
-import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
+import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
 import { makeupApiProductPrice } from "../product-price";
 
 const DEFAULT_BASE_URL = "https://makeup-api.herokuapp.com";
@@ -188,7 +188,7 @@ export class MakeupApiConnector implements ProductConnector {
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(url, {
+      const response = await fetchStoreFeed(url, {
         method: "GET",
         headers: {
           Accept: "application/json",
