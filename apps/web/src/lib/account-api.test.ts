@@ -4,7 +4,7 @@ import { getAccountProfile, saveDisplayName } from "./account-api";
 import { accountProfileStore } from "./account-profile-store";
 import { accountDeleteErrorMessage, ACCOUNT_DELETE_UNCONFIRMED_MESSAGE } from "./account-deletion";
 import { deleteAccount, getCurrentUserId } from "./api";
-import { setAccessToken } from "./auth-token";
+import { setAccessToken, setAccessTokenProvider } from "./auth-token";
 
 const realFetch = globalThis.fetch;
 const realTimeout = AbortSignal.timeout;
@@ -12,6 +12,7 @@ const realTimeout = AbortSignal.timeout;
 afterEach(() => {
   globalThis.fetch = realFetch;
   AbortSignal.timeout = realTimeout;
+  setAccessTokenProvider(null);
   setAccessToken(null);
 });
 
@@ -33,6 +34,28 @@ describe("account deletion (#936)", () => {
     assert.notEqual(error, "still waiting");
     assert.equal(accountDeleteErrorMessage(error), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
     assert.equal(asked, 60_000);
+  });
+
+  it("gives up on a token renewal that hangs, and deletes nothing if the token arrives later", async () => {
+    AbortSignal.timeout = () => realTimeout.call(AbortSignal, 5);
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      return Response.json({});
+    };
+    let renew: (token: string) => void = () => {};
+    setAccessTokenProvider(() => new Promise((resolve) => (renew = resolve)));
+
+    const error = await Promise.race([
+      deleteAccount().then(() => null, (reason: unknown) => reason),
+      new Promise((resolve) => setTimeout(resolve, 200, "still waiting")),
+    ]);
+    assert.notEqual(error, "still waiting");
+    assert.equal(accountDeleteErrorMessage(error), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
+
+    renew("late");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(requests, 0);
   });
 });
 

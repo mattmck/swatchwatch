@@ -237,11 +237,17 @@ const ACCOUNT_DELETE_TIMEOUT_MS = 60_000;
  */
 export async function deleteAccount(): Promise<DeleteAccountResponse> {
   const body: DeleteAccountRequest = { confirm: ACCOUNT_DELETE_CONFIRMATION };
+  const signal = AbortSignal.timeout(ACCOUNT_DELETE_TIMEOUT_MS);
+  // The limit covers the token too: renewing it can hang before any request is sent.
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  const authHeaders = await Promise.race([getAuthHeaders(), timedOut]);
   const response = await fetch(`${API_BASE_URL}/account`, {
     method: "DELETE",
-    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    headers: { ...authHeaders, "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(ACCOUNT_DELETE_TIMEOUT_MS),
+    signal,
   });
   return handleResponse<DeleteAccountResponse>(response);
 }
