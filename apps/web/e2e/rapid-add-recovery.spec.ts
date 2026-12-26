@@ -93,19 +93,30 @@ test("Add manually leads back to Rapid Add, by Cancel and after a save", async (
   await page.goto("/rapid-add/");
   await uploadFrontPhoto(page);
   const main = page.getByRole("main");
-  await main.getByRole("region", { name: "Not found — add it" }).getByRole("link", { name: "Add manually" }).click();
+  const addManually = main.getByRole("region", { name: "Not found — add it" }).getByRole("link", { name: "Add manually" });
+  await addManually.click();
   await main.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
 
-  await main.getByRole("link", { name: "Manual Add" }).click();
+  // The scan is over, and its shelf entry is the way back to the form.
+  const shelf = page.getByRole("region", { name: /This shelf/ });
+  await shelf.getByRole("link", { name: "Add manually" }).click();
   await expect(page.getByRole("heading", { name: "Add Polish" })).toBeVisible();
   await main.getByLabel(/^Brand/).fill("E2E Smoke");
   await main.getByLabel(/^(Shade )?Name/).fill("By Hand");
   await main.getByPlaceholder("e.g. Red, Teal, Lavender").fill("Red");
   await main.getByRole("button", { name: "Save Polish" }).click();
-  await expect(page).toHaveURL(/\/polishes\/detail/);
-  await main.getByRole("link", { name: "Rapid Add" }).click();
+  await expect(page).toHaveURL(/\/rapid-add/);
+  await expect(page.getByRole("status").filter({ hasText: "Added to your collection: E2E Smoke — By Hand" })).toBeInViewport();
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+  await expect(shelf.getByRole("link", { name: "E2E Smoke — By Hand" })).toBeVisible();
+  await expect(shelf.getByRole("link", { name: "Add manually" })).toHaveCount(0);
+  await expect(shelf.getByRole("button", { name: /^I bought another/ })).toBeVisible();
+
+  // Said once: a reload does not repeat it.
+  await page.reload();
+  await expect(shelf.getByRole("link", { name: "E2E Smoke — By Hand" })).toBeVisible();
+  await expect(page.getByText("Added to your collection")).toHaveCount(0);
 });
 
 test("removing a photo that did not send takes its message with it", async ({ page }) => {
