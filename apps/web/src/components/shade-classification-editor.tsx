@@ -8,6 +8,7 @@ import {
   PRODUCT_CATEGORY_LABELS,
   SHADE_FINISHES_MAX,
   type HexLabelQueueItem,
+  type HexLabelVendorText,
   type ProductCategory,
 } from "swatchwatch-shared";
 import { setShadeProductCategory } from "@/lib/api";
@@ -35,6 +36,27 @@ export interface ShadeClassificationEditorProps {
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+/** What the store says about the shade, to pick finishes by. */
+function VendorText({ text }: { text: HexLabelVendorText }) {
+  return (
+    <section className="space-y-1 rounded-md bg-muted/50 p-2 text-xs" aria-label="From the vendor">
+      <p className="font-medium text-muted-foreground">
+        From the vendor <span className="font-normal">· {text.sourceName}</span>
+      </p>
+      {text.descriptionText ? (
+        <p className="max-h-40 overflow-y-auto whitespace-pre-line break-words" tabIndex={0}>
+          {text.descriptionText}
+        </p>
+      ) : null}
+      {text.descriptors.length > 0 ? (
+        <p className="max-h-24 overflow-y-auto break-words text-muted-foreground" tabIndex={0}>
+          Tags: {text.descriptors.join(" · ")}
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
 /**
@@ -111,6 +133,8 @@ export function ShadeClassificationEditor({
           </p>
         ) : null}
       </div>
+
+      {item.vendorText ? <VendorText text={item.vendorText} /> : null}
 
       <div className="space-y-1">
         <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">

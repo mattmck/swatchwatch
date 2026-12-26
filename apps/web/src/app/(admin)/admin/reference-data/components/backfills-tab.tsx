@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-admin-backfills";
 import { MAX_BACKFILL_LIST_ITEMS, parseShadePairs, parseSourceNames } from "@/lib/admin-backfills";
+import { listAdminSources } from "@/lib/api";
+import type { SourceOption } from "@/lib/source-suggestions";
+import { SourceNamesInput } from "@/components/source-names-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +31,8 @@ interface BackfillDefinition {
   sources?: boolean;
   /** Replaces the default "comma-separated, empty = all" hint of the data source input. */
   sourcesHint?: string;
+  /** `brand`: only brand stores are suggested. `one`: the job takes exactly one source. */
+  sourcesPick?: "brand" | "one";
   /** Offers the approved shade pairs field (`approvedPairs`): a run then touches only those pairs. */
   pairs?: boolean;
   /** Boolean body fields shown as switches. */
@@ -236,6 +241,7 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 500,
     sources: true,
     sourcesHint: "Exactly one disabled data source name",
+    sourcesPick: "one",
     metrics: [
       {
         key: "scanned",
@@ -788,6 +794,7 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 1000,
     sources: true,
     sourcesHint: "Brand store data sources, comma-separated (e.g. LeMiniMacaronShopify); empty = every brand store",
+    sourcesPick: "brand",
     metrics: [
       {
         key: "scannedShades",
@@ -878,7 +885,7 @@ function downloadJson(name: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
-function BackfillCard({ definition }: { definition: BackfillDefinition }) {
+function BackfillCard({ definition, sources }: { definition: BackfillDefinition; sources: SourceOption[] | null }) {
   const { status, stopping, dryRun, totals, batches, startedAfter, cursor, error, settings } = useBackfillRun(definition.id);
   // A run outlives this page: coming back shows the options it was started with, so Resume matches.
   const [startAfterText, setStartAfterText] = useState(settings?.startAfterText ?? "0");
@@ -986,18 +993,14 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
           />
         </label>
         {definition.sources && (
-          <label className="min-w-[12rem] flex-1 space-y-1 text-xs">
-            <span className="text-muted-foreground">
-              {definition.sourcesHint ?? "Data sources (comma-separated, empty = all)"}
-            </span>
-            <Input
-              className="h-8"
-              placeholder="MakeupAPI, HoloTacoShopify"
-              value={sourcesText}
-              onChange={(event) => setSourcesText(event.target.value)}
-              disabled={running}
-            />
-          </label>
+          <SourceNamesInput
+            label={definition.sourcesHint ?? "Data sources (comma-separated, empty = all)"}
+            value={sourcesText}
+            onChange={setSourcesText}
+            sources={definition.sourcesPick === "brand" ? (sources?.filter((s) => s.kind === "brand") ?? null) : sources}
+            single={definition.sourcesPick === "one"}
+            disabled={running}
+          />
         )}
         {definition.pairs && (
           <label className="min-w-[12rem] flex-1 space-y-1 text-xs">
@@ -1144,6 +1147,19 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
  */
 export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategories?: () => void }) {
   useWatchBackfills();
+  // Suggestions only: when the list cannot be loaded the fields still take typed names.
+  const [sources, setSources] = useState<SourceOption[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    listAdminSources()
+      .then((response) => {
+        if (!cancelled) setSources(response.sources);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -1162,7 +1178,7 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
       </p>
       <div className="grid gap-4 xl:grid-cols-2">
         {BACKFILLS.map((definition) => (
-          <BackfillCard key={definition.id} definition={definition} />
+          <BackfillCard key={definition.id} definition={definition} sources={sources} />
         ))}
       </div>
     </div>

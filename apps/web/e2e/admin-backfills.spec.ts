@@ -203,3 +203,52 @@ test.describe("the downloaded report and Resume", () => {
     await expect(field).toHaveValue("5-8378");
   });
 });
+
+test.describe("the data source field", () => {
+  test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
+
+  const source = (name: string, displayName: string, kind: string) => ({ name, displayName, kind, enabled: true });
+
+  test("suggests stores by name and fills in the source name", async ({ page }) => {
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/sources-admin", (route) =>
+      route.fulfill({
+        json: {
+          sources: [
+            source("BeyondPolishShopify", "Beyond Polish", "retailer"),
+            source("LeMiniMacaronShopify", "Le Mini Macaron", "brand"),
+            source("OrlyShopify", "Orly", "brand"),
+          ],
+        },
+      })
+    );
+    await page.route("**/api/shades-admin/brand-store-rejected/backfill", (route) => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ json: { dryRun: true, nextAfterShadeId: null } });
+    });
+    await page.goto("/admin/?tab=backfills");
+    const card = page.getByRole("region", { name: "Products a brand store no longer accepts" });
+    const field = card.getByRole("combobox", { name: /Brand store data sources/ });
+
+    await field.click();
+    await expect(card.getByRole("option")).toHaveCount(2); // the retailer is left out
+    await field.fill("orl");
+    await field.press("ArrowDown");
+    await field.press("Enter");
+    await expect(field).toHaveValue("OrlyShopify, ");
+    await expect(card.getByRole("listbox")).toHaveCount(0); // closed, so the buttons are free
+    await field.click();
+    await card.getByRole("option", { name: /Le Mini Macaron/ }).click();
+    await expect(field).toHaveValue("OrlyShopify, LeMiniMacaronShopify, ");
+
+    await card.getByRole("button", { name: "Dry run" }).click();
+    await expect(card.getByText("Dry run done")).toBeVisible();
+    expect(bodies[0]).toMatchObject({ dryRun: true, sources: ["OrlyShopify", "LeMiniMacaronShopify"] });
+
+    await field.fill("Orly");
+    await field.press("Escape");
+    await field.blur();
+    await expect(card.getByText("Not a source this job can use: Orly")).toBeVisible();
+  });
+});
