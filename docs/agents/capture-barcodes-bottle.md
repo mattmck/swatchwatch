@@ -61,7 +61,7 @@ Covers barcode resolution (#21, #325) and the guided bottle recognition flow (Bo
 **Photos per scan (#870, `CAPTURE_MAX_SESSION_FRAMES` in `lib/capture-image.ts`):** one session holds at most 30 photos, however they arrive (upload, barcode frame, `imageId`). The clients stop at `guidanceConfig.maxFrames` (6), the bottle eval at 12, and 6 photos that each had to be sent three times are 18, so a normal scan never meets it.
 
 - **Refused with `409 { error, code: "capture_session_full" }`** before the hourly slot, the decode, storage and any model call. `assertSessionTakesFrame` counts again in the saving transaction, after `lockCaptureSession`, so photos that arrive together cannot pass 30; one that loses that race has been read by then, and its blob is deleted. A repeat (#713) of a saved photo is refused too once the scan is full. Each refusal is reported as `capture.session_full` (`captureId`, `limit`).
-- **Clients show the sentence as it is** ("Start a new scan to keep going"): no retry button for that photo on the web (`scanIsFull`), no "Tap Retry" in the Expo app.
+- **Clients offer no other try** (the web names its Start over button, the Expo app shows the sentence as it is): no retry button for that photo on the web (`scanIsFull`), no "Tap Retry" in the Expo app.
 - **Matching reads the newest 30** (`getCaptureFrameEvidence`). Releasing a session's blobs is not limited: it must reach every photo.
 
 ## Label deployment for an evaluation

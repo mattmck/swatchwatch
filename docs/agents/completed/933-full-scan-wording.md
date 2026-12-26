@@ -1,0 +1,1 @@
+- ✅ A full Rapid Add scan names the Start over button (#933, 2026-12-26): web wording only, the API's sentence is unchanged. Covered by `apps/web/src/lib/rapid-add-flow.test.ts`.
