@@ -69,7 +69,7 @@ export default function RapidAddPage() {
     setFrameType,
     bottle,
     bottleKey,
-    setManualSurface,
+    selectSurface,
     queuedSkips,
     readSoFar,
     qualityHint,
@@ -114,7 +114,7 @@ export default function RapidAddPage() {
     scanning,
     busy,
     pending,
-    capturePlan,
+    readingPhotos,
     activeView,
     captureBusy,
     matching,
@@ -253,13 +253,14 @@ export default function RapidAddPage() {
               <BottlePromptPanel
                 // Nothing is asked for while the match is looked up: the last ask would flash by.
                 view={matching ? null : activeView}
-                reading={capturePlan.reading || matching}
+                reading={readingPhotos}
+                matching={matching}
                 captured={[...bottle.captured, ...pending]}
                 skipped={[...bottle.skipped, ...queuedSkips]}
                 nothingToCheck={nothingToCheck}
                 disabled={captureBusy}
-                onSelectSurface={(surface) => setManualSurface(surface)}
-                onSkip={() => activeView && void handleSkipSurface(activeView.surface)}
+                onSelectSurface={selectSurface}
+                onSkip={() => activeView && handleSkipSurface(activeView.surface)}
               />
             </div>
           )}

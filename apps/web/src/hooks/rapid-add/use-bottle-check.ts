@@ -61,7 +61,8 @@ export function useBottleCheck(scan: BottleScan) {
     bottleRef,
     applyBottle,
     setManualSurface,
-    setQueuedSkips,
+    queuedSkipsRef,
+    changeQueuedSkips,
     setReadSoFar,
     stickyRef,
     failAction,
@@ -160,24 +161,25 @@ export function useBottleCheck(scan: BottleScan) {
   );
 
   /**
-   * "Can't see it". While a photo is still being read the skip waits its turn behind it (the server
-   * plans each ask from what came before), but the next side is asked for at once.
+   * "Can't see it". The next side is asked for at once; the skip waits its turn behind the photos
+   * still being read, because the server plans each ask from what came before.
    */
   function handleSkipSurface(surface: BottleSurface) {
-    if (!framesRef.current.some((f) => f.status === "uploading")) return skipSurface(surface);
+    if (queuedSkipsRef.current.includes(surface)) return;
     const scan = scanRef.current;
+    const ahead = framesRef.current.filter((f) => f.status === "uploading").map((f) => f.localId);
     setManualSurface(null);
-    setQueuedSkips((queued) => (queued.includes(surface) ? queued : [...queued, surface]));
+    changeQueuedSkips([...queuedSkipsRef.current, surface]);
     uploadChainRef.current = uploadChainRef.current.then(async () => {
-      if (scanRef.current !== scan) return;
-      // Not needed once the server has what it wants. After a photo that did not send, its message
-      // and "Try again" stay up, and this side is asked for again.
-      const needed =
-        !serverWantsNoMoreFrames(bottleRef.current) && !framesRef.current.some((f) => f.status === "failed");
-      if (needed) await skipSurface(surface);
-      if (scanRef.current === scan) setQueuedSkips((queued) => queued.filter((s) => s !== surface));
+      // Another bottle, or the side was picked again meanwhile.
+      if (scanRef.current !== scan || !queuedSkipsRef.current.includes(surface)) return;
+      // A photo before it that ended the scan needs no skip. One that did not send keeps its message
+      // and "Try again" up, and this side is asked for again.
+      const ended = ahead.length > 0 && serverWantsNoMoreFrames(bottleRef.current);
+      const failed = framesRef.current.some((f) => f.status === "failed" && ahead.includes(f.localId));
+      if (!ended && !failed && !sessionRef.current.verdict) await skipSurface(surface);
+      if (scanRef.current === scan) changeQueuedSkips(queuedSkipsRef.current.filter((s) => s !== surface));
     });
-    return uploadChainRef.current;
   }
 
   async function skipSurface(surface: BottleSurface) {
@@ -195,7 +197,6 @@ export function useBottleCheck(scan: BottleScan) {
       trackEvent("rapid_add.bottle_skip", { surface });
       const next = applyBottle({ type: "surface_skipped", surface, nextFrame: res.nextFrame });
       if (res.readSoFar) setReadSoFar(res.readSoFar);
-      setManualSurface(null);
       dispatch({ type: "status_received", status: res.status, question: res.question });
       const uploaded = framesRef.current.filter((f) => f.status === "uploaded").length;
       const waiting = framesRef.current.some((f) => f.status === "uploading");
@@ -205,7 +206,7 @@ export function useBottleCheck(scan: BottleScan) {
       if (done) await runBottleCheck();
     } catch (error) {
       if (scanRef.current !== scan) return;
-      failAction("skip", error, () => void handleSkipSurface(surface));
+      failAction("skip", error, () => handleSkipSurface(surface));
     }
   }
 

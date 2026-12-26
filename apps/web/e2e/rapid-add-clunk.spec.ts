@@ -70,6 +70,59 @@ test("a skip behind a photo that did not send leaves its message and Try again u
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
 });
 
+test("a skip is sent although an older photo never did", async ({ page }) => {
+  const api = await mockRapidAddApi(page, {
+    answers: { frame: frameAnswer(FRONT), answer: { captureId: CAPTURE_ID, status: "processing", nextFrame: GLASS } },
+  });
+  await page.goto("/rapid-add/");
+  api.offline.add("frame");
+  await uploadFrontPhoto(page);
+  await expect(alerts(page).first()).toBeVisible();
+  api.offline.delete("frame");
+
+  const release = await hold(page, "**/frame");
+  await page.getByRole("button", { name: "Bottom" }).click();
+  await uploadFrontPhoto(page);
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+  await skipButton(page).click();
+  await expect(page.getByText("Turn it so we see the color")).toBeVisible();
+  release();
+  await expect.poll(() => api.sent.filter((c) => c.call === "answer").map((c) => c.body?.skipSurface)).toEqual(["front"]);
+});
+
+test("a side picked again after its skip is asked for, and stays asked for", async ({ page }) => {
+  const api = await mockRapidAddApi(page, {
+    answers: { frame: frameAnswer(BOTTOM), answer: { captureId: CAPTURE_ID, status: "processing", nextFrame: GLASS } },
+  });
+  const release = await hold(page, "**/frame");
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+  await skipButton(page).click();
+  await page.getByRole("button", { name: /Bottom/ }).click();
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+  release();
+  await expect(page.getByText("Reading that photo")).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+  expect(api.count("answer")).toBe(0);
+});
+
+test("a skip before the scan has started moves on at once and is sent once", async ({ page }) => {
+  const api = await mockRapidAddApi(page, {
+    answers: { answer: { captureId: CAPTURE_ID, status: "processing", nextFrame: BOTTOM } },
+  });
+  const release = await hold(page, "**/start");
+  await page.goto("/rapid-add/");
+  await skipButton(page).click();
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+  release();
+  await expect.poll(() => api.count("answer")).toBe(1);
+  await page.waitForTimeout(500);
+  expect(api.sent.filter((c) => c.call === "answer").map((c) => c.body?.skipSurface)).toEqual(["front"]);
+  await expect(page.getByText("Now the bottom")).toBeVisible();
+});
+
 test("no photo is asked for while the match is looked up", async ({ page }) => {
   await mockRapidAddApi(page, {
     answers: { frame: frameAnswer({ ...FRONT, surface: "box", prompt: "Have the box? Show the barcode", optional: true }) },
@@ -81,7 +134,8 @@ test("no photo is asked for while the match is looked up", async ({ page }) => {
     await uploadFrontPhoto(page);
   }
   await expect(page.getByRole("button", { name: "Matching…" })).toBeVisible();
-  await expect(page.getByText("Reading them now")).toBeVisible();
+  // Over the picture and in the prompt.
+  await expect(page.getByText("Finding your polish…").last()).toBeVisible();
   await expect(page.getByText("Have the box?")).toHaveCount(0);
   release();
   await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();

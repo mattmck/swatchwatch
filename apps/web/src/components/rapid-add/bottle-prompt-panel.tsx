@@ -18,6 +18,8 @@ export interface BottlePromptPanelProps {
   view: BottleCameraView | null;
   /** Photos taken are still being read (the next side is asked for meanwhile). */
   reading?: boolean;
+  /** The match is being looked up. */
+  matching?: boolean;
   captured: readonly BottleSurface[];
   skipped: readonly BottleSurface[];
   /** No photo, barcode or hint to match on, so Find match is off. */
@@ -35,6 +37,7 @@ const SKIP_SETTLE_MS = 500;
 export function BottlePromptPanel({
   view,
   reading = false,
+  matching = false,
   captured,
   skipped,
   nothingToCheck = false,
@@ -67,6 +70,8 @@ export function BottlePromptPanel({
             {view.hint && ` · ${view.hint}`}
           </p>
         </div>
+      ) : matching ? (
+        <p className="font-medium">Finding your polish…</p>
       ) : reading ? (
         <p className="font-medium">Got the photos. Reading them now, this takes a few seconds…</p>
       ) : nothingToCheck ? (

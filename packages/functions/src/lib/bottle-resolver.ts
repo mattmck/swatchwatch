@@ -543,7 +543,8 @@ function suggestedShadeWithName(
     shadeName,
     hex: evidence.glassHex ?? null,
     finish: evidence.finish ?? null,
-    // A label read can take a batch or phone number for a barcode, and the save refuses one (400).
+    // A label read can take a batch or phone number for a barcode, and the save refuses what is none (400).
+    // A wrong check digit is a misread code: not worth remembering for this bottle.
     gtin: normalizeGtin(evidence.gtin, evidence.gtinFormat)?.checkDigitValid ? (evidence.gtin ?? null) : null,
   };
 }
