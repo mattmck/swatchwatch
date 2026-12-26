@@ -79,6 +79,7 @@ import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
+import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
 import {
   ARCHIVE_EVENT_EDIT_WINDOW_HOURS,
@@ -1076,20 +1077,11 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const params: Array<number | string | string[]> = [userId];
     let paramIndex = 2;
 
-    if (normalizedSearch) {
-      conditions.push(
-        `(b.name_canonical ILIKE $${paramIndex}
-          OR s.shade_name_canonical ILIKE $${paramIndex}
-          OR s.color_name ILIKE $${paramIndex}
-          OR s.collection ILIKE $${paramIndex}
-          OR ui.notes ILIKE $${paramIndex}
-          OR EXISTS (
-            SELECT 1 FROM unnest(COALESCE(ui.tags, ARRAY[]::text[])) AS tag
-            WHERE tag ILIKE $${paramIndex}
-          ))`
-      );
-      params.push(`%${normalizedSearch}%`);
-      paramIndex++;
+    const searchFilter = buildPolishSearchSql(normalizedSearch, paramIndex);
+    if (searchFilter) {
+      conditions.push(searchFilter.sql);
+      params.push(...searchFilter.params);
+      paramIndex += searchFilter.params.length;
     }
 
     if (normalizedBrandFilter) {
