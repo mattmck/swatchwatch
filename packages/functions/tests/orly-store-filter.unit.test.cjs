@@ -39,12 +39,35 @@ const UNTYPED = {
   "Kwame x ORLY - Eggplant": "Eggplant",
 };
 
+// Gel items the generic gate reads as a topper, coats or a treatment.
+const GEL = [
+  "Golden Hour - Gel Nail Color", "GELFX Basecoat", "GELFX TOP2BOTTOM Gel Base & Topcoat", "GELFX No Cleanse Topcoat",
+  "GELFX Liquid Etch Primer", "Matte Gel Topcoat -  0.3oz", "Gel Topcoat - 0.6oz", "Gel Topcoat - 0.3oz",
+  "Easy-Off Gel Basecoat - 0.6 oz", "Easy-Off Gel Basecoat - 0.3 oz", "Bodyguard", "Nail Tip Primer",
+];
+
 describe("Orly store filter", () => {
-  it("keeps exactly the polishes the generic gate misses, and defers on everything else", () => {
+  it("keeps exactly the polishes the generic gate misses", () => {
     const kept = ORLY.filter((product) => isOrlyPolish(product) === true).map((product) => product.title);
     assert.deepEqual([...kept].sort(), [...KIT_TAGGED, ...Object.keys(UNTYPED)].sort());
     assert.ok(ORLY.length > kept.length);
-    assert.ok(ORLY.every((product) => isOrlyPolish(product) !== false));
+  });
+
+  it("refuses gel, whatever the gate would file it under (D26)", () => {
+    for (const title of GEL) {
+      const product = ORLY.find((item) => item.title === title);
+      assert.ok(product, title);
+      assert.equal(isOrlyPolish(product), false, title);
+      assert.equal(gateShopifyProduct(product, "OrlyShopify").accept, false, title);
+      assert.equal(isOrlyPolish(product, { includeGel: true }), null, `${title} with includeGel`);
+    }
+  });
+
+  it("keeps the regular polish of the same name, and care that is only tagged for gel users", () => {
+    for (const title of ["Golden Hour", "Cuticle Oil+"]) {
+      const product = ORLY.find((item) => item.title === title);
+      assert.equal(gateShopifyProduct(product, "OrlyShopify").accept, true, title);
+    }
   });
 
   it("ingests those polishes, with Orly's own topper tag deciding the category", () => {
