@@ -39,7 +39,7 @@ interface BackfillDefinition {
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
   /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
-  metrics: { key: string; label: string; hint?: string }[];
+  metrics: { key: string; label: string; hint: string }[];
   /** Object-valued report keys shown as `key value` chips. */
   maps?: { key: string; label: string; format?: (value: unknown) => string }[];
   /** List-valued report keys (findings to review). */
@@ -63,12 +63,36 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 25,
     maxLimit: 100,
     metrics: [
-      { key: "scanned", label: "Images read" },
-      { key: "checked", label: "Blobs checked" },
-      { key: "complete", label: "Already complete" },
-      { key: "variantsWritten", label: "Variants written" },
-      { key: "skipped", label: "Skipped" },
-      { key: "failed", label: "Failed" },
+      {
+        key: "scanned",
+        label: "Images read",
+        hint: "Catalog image records the job has gone through.",
+      },
+      {
+        key: "checked",
+        label: "Blobs checked",
+        hint: "Image files checked for missing thumbnails. Records that share a file are checked once per batch.",
+      },
+      {
+        key: "complete",
+        label: "Already complete",
+        hint: "Files that already had every thumbnail size, so nothing was written.",
+      },
+      {
+        key: "variantsWritten",
+        label: "Variants written",
+        hint: "Thumbnail files created. One image can need several, one per size.",
+      },
+      {
+        key: "skipped",
+        label: "Skipped",
+        hint: "Records left out because they do not point to an original image in our catalog storage.",
+      },
+      {
+        key: "failed",
+        label: "Failed",
+        hint: "Images that could not be read, or where at least one thumbnail size could not be made. The first ones of each batch are listed below.",
+      },
     ],
     lists: [{ key: "failures", label: "Failures", format: (f) => `image ${f.imageId}: ${f.error}` }],
     applyConfirm: "Generate the missing catalog thumbnails? This writes blobs to storage.",
@@ -86,12 +110,36 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 200,
     maxLimit: 1000,
     metrics: [
-      { key: "scannedProducts", label: "Products read" },
-      { key: "productsWithGtins", label: "With a GTIN" },
-      { key: "gtinsFound", label: "GTINs found" },
-      { key: "inserted", label: "Barcodes added" },
-      { key: "alreadyLinked", label: "Already linked" },
-      { key: "shadesGainingBarcode", label: "Shades gaining one" },
+      {
+        key: "scannedProducts",
+        label: "Products read",
+        hint: "Store products read: those linked to a shade that carry a barcode number.",
+      },
+      {
+        key: "productsWithGtins",
+        label: "With a GTIN",
+        hint: "Products with at least one well-formed barcode number (GTIN, the number under a UPC or EAN barcode).",
+      },
+      {
+        key: "gtinsFound",
+        label: "GTINs found",
+        hint: "Barcode numbers found on those products. The same number twice on one product counts once.",
+      },
+      {
+        key: "inserted",
+        label: "Barcodes added",
+        hint: "Barcodes newly linked to a shade. A dry run counts what Apply would do.",
+      },
+      {
+        key: "alreadyLinked",
+        label: "Already linked",
+        hint: "Barcode numbers the right shade already had, so nothing changed.",
+      },
+      {
+        key: "shadesGainingBarcode",
+        label: "Shades gaining one",
+        hint: "Shades that had no barcode before and get their first one.",
+      },
     ],
     lists: [
       {
@@ -126,14 +174,46 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 100,
     options: [{ key: "storeFingerprints", label: "Store image fingerprints", defaultValue: true }],
     metrics: [
-      { key: "scannedShades", label: "Shades read" },
-      { key: "shadesWithDuplicates", label: "With duplicates" },
-      { key: "duplicateGroups", label: "Duplicate groups" },
-      { key: "swatchesRemoved", label: "Swatches unlinked" },
-      { key: "duplicatesKept", label: "Duplicates kept" },
-      { key: "imagesFingerprinted", label: "Images fingerprinted" },
-      { key: "fingerprintsStored", label: "Fingerprints stored" },
-      { key: "unreadableImages", label: "Unreadable images" },
+      {
+        key: "scannedShades",
+        label: "Shades read",
+        hint: "Shades with at least one gallery image.",
+      },
+      {
+        key: "shadesWithDuplicates",
+        label: "With duplicates",
+        hint: "Shades where two or more images look the same.",
+      },
+      {
+        key: "duplicateGroups",
+        label: "Duplicate groups",
+        hint: "Sets of images of one shade that look the same. One shade can have several.",
+      },
+      {
+        key: "swatchesRemoved",
+        label: "Swatches unlinked",
+        hint: "Duplicate gallery images taken off their shade. The image files stay. A dry run counts what Apply would do.",
+      },
+      {
+        key: "duplicatesKept",
+        label: "Duplicates kept",
+        hint: "Duplicates left in place because they are product images, labeled images or otherwise protected.",
+      },
+      {
+        key: "imagesFingerprinted",
+        label: "Images fingerprinted",
+        hint: "Images opened to compute the fingerprint used to compare them. Those with a stored fingerprint are not opened again.",
+      },
+      {
+        key: "fingerprintsStored",
+        label: "Fingerprints stored",
+        hint: "Image records that got their fingerprint saved for next time. This happens in a dry run too, unless switched off.",
+      },
+      {
+        key: "unreadableImages",
+        label: "Unreadable images",
+        hint: "Images that could not be opened. They are never matched or removed.",
+      },
     ],
     lists: [
       {
@@ -163,10 +243,26 @@ const BACKFILLS: BackfillDefinition[] = [
     sources: true,
     sourcesHint: "Exactly one disabled data source name",
     metrics: [
-      { key: "scanned", label: "Images read" },
-      { key: "swatchesUnlinked", label: "Swatches unlinked" },
-      { key: "imagesDeleted", label: "Image rows deleted" },
-      { key: "blobsDeleted", label: "Blobs deleted" },
+      {
+        key: "scanned",
+        label: "Images read",
+        hint: "Images of this source the job has gone through.",
+      },
+      {
+        key: "swatchesUnlinked",
+        label: "Swatches unlinked",
+        hint: "Links between a shade and one of these images that are removed. A dry run counts what Apply would do.",
+      },
+      {
+        key: "imagesDeleted",
+        label: "Image rows deleted",
+        hint: "Image records deleted from the database. Images with a hex label or color features are kept and listed below. A dry run counts what Apply would do.",
+      },
+      {
+        key: "blobsDeleted",
+        label: "Blobs deleted",
+        hint: "Image files deleted from storage, thumbnails not counted. A file that another record still uses stays. A dry run counts what Apply would do.",
+      },
     ],
     lists: [
       { key: "kept", label: "Kept", format: (k) => `image ${k.imageId}: ${k.reason}` },
@@ -191,9 +287,21 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 1000,
     sources: true,
     metrics: [
-      { key: "scanned", label: "Products read" },
-      { key: "changed", label: "Changed" },
-      { key: "written", label: "Written" },
+      {
+        key: "scanned",
+        label: "Products read",
+        hint: "Stored store products read.",
+      },
+      {
+        key: "changed",
+        label: "Changed",
+        hint: "Products whose description or descriptors come out different from what is stored.",
+      },
+      {
+        key: "written",
+        label: "Written",
+        hint: "Changed products that were saved. Always 0 in a dry run.",
+      },
     ],
     maps: [{ key: "bySource", label: "Changed by source" }],
     applyConfirm: "Rewrite the stored product text?",
@@ -212,9 +320,21 @@ const BACKFILLS: BackfillDefinition[] = [
     maxLimit: 1000,
     sources: true,
     metrics: [
-      { key: "scanned", label: "Empty shades read" },
-      { key: "fillable", label: "Fillable" },
-      { key: "filled", label: "Filled" },
+      {
+        key: "scanned",
+        label: "Empty shades read",
+        hint: "Shades with no finish that have a store product to read one from. Shades whose finishes an admin set are left out.",
+      },
+      {
+        key: "fillable",
+        label: "Fillable",
+        hint: "Shades whose store product names a finish we recognize.",
+      },
+      {
+        key: "filled",
+        label: "Filled",
+        hint: "Shades that got their finishes saved. Always 0 in a dry run.",
+      },
     ],
     maps: [
       { key: "fillableBySource", label: "Fillable from" },
@@ -237,11 +357,31 @@ const BACKFILLS: BackfillDefinition[] = [
     sources: true,
     options: [{ key: "fetchCurrency", label: "Ask shops for their currency", defaultValue: true }],
     metrics: [
-      { key: "scanned", label: "Products read" },
-      { key: "changed", label: "Changed" },
-      { key: "written", label: "Written" },
-      { key: "pricedWithCurrency", label: "Priced with currency" },
-      { key: "pricedWithoutCurrency", label: "Priced, no currency" },
+      {
+        key: "scanned",
+        label: "Products read",
+        hint: "Stored store products read.",
+      },
+      {
+        key: "changed",
+        label: "Changed",
+        hint: "Products whose price or currency comes out different from what is stored.",
+      },
+      {
+        key: "written",
+        label: "Written",
+        hint: "Changed products that were saved. Always 0 in a dry run.",
+      },
+      {
+        key: "pricedWithCurrency",
+        label: "Priced with currency",
+        hint: "Products that end up with both a price and a currency. Only these prices are shown to users.",
+      },
+      {
+        key: "pricedWithoutCurrency",
+        label: "Priced, no currency",
+        hint: "Products that end up with a price but no known currency. These prices are not shown.",
+      },
     ],
     maps: [
       { key: "bySource", label: "Changed by source" },
@@ -269,8 +409,16 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 500,
     maxLimit: 2000,
     metrics: [
-      { key: "scanned", label: "Rows matching" },
-      { key: "removed", label: "Rows removed" },
+      {
+        key: "scanned",
+        label: "Rows matching",
+        hint: "Wishlist entries still exactly as ingestion added them, so they can go.",
+      },
+      {
+        key: "removed",
+        label: "Rows removed",
+        hint: "Wishlist entries deleted. Always 0 in a dry run.",
+      },
     ],
     maps: [
       { key: "bySource", label: "By source" },
@@ -291,8 +439,16 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 500,
     maxLimit: 2000,
     metrics: [
-      { key: "scanned", label: "Stale sessions" },
-      { key: "closed", label: "Closed" },
+      {
+        key: "scanned",
+        label: "Stale sessions",
+        hint: "Rapid Add scans with no activity for 24 hours and no recorded outcome.",
+      },
+      {
+        key: "closed",
+        label: "Closed",
+        hint: "Scans that got their outcome recorded. Always 0 in a dry run.",
+      },
     ],
     maps: [
       { key: "byOutcome", label: "By outcome" },
@@ -313,11 +469,31 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 50,
     maxLimit: 200,
     metrics: [
-      { key: "scanned", label: "Older running jobs" },
-      { key: "handedToPoller", label: "Handed to the poller" },
-      { key: "requeued", label: "Queued again" },
-      { key: "failed", label: "Marked failed" },
-      { key: "movedOn", label: "Moved on meanwhile" },
+      {
+        key: "scanned",
+        label: "Older running jobs",
+        hint: "Jobs marked running that started longer ago than the limit. Those still making progress are listed under Left alone.",
+      },
+      {
+        key: "handedToPoller",
+        label: "Handed to the poller",
+        hint: "Jobs passed to the poller that collects finished AI batches, because theirs are still pending. Always 0 in a dry run.",
+      },
+      {
+        key: "requeued",
+        label: "Queued again",
+        hint: "Jobs put back in the queue to carry on from their last checkpoint. Always 0 in a dry run.",
+      },
+      {
+        key: "failed",
+        label: "Marked failed",
+        hint: "Jobs marked failed because they cannot be recovered. That lets their source run again. Always 0 in a dry run.",
+      },
+      {
+        key: "movedOn",
+        label: "Moved on meanwhile",
+        hint: "Jobs that made progress or ended between the check and the change, so nothing was done to them. Always 0 in a dry run.",
+      },
     ],
     maps: [{ key: "byAction", label: "Planned action" }],
     lists: [
@@ -344,12 +520,36 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 10,
     maxLimit: 100,
     metrics: [
-      { key: "scannedBrands", label: "Brands read" },
-      { key: "makeupApiShades", label: "MakeupAPI-only shades" },
-      { key: "merged", label: "Merged" },
-      { key: "mergedIntoStoreShades", label: "Into store shades" },
-      { key: "inventoryRowsMoved", label: "Inventory rows moved" },
-      { key: "deleted", label: "Deleted" },
+      {
+        key: "scannedBrands",
+        label: "Brands read",
+        hint: "Brands with at least one shade that has a MakeupAPI listing.",
+      },
+      {
+        key: "makeupApiShades",
+        label: "MakeupAPI-only shades",
+        hint: "Shades in those brands that exist only because of MakeupAPI.",
+      },
+      {
+        key: "merged",
+        label: "Merged",
+        hint: "MakeupAPI shades merged into another shade of the brand. A dry run counts what Apply would do.",
+      },
+      {
+        key: "mergedIntoStoreShades",
+        label: "Into store shades",
+        hint: "The part of Merged that goes into the brand's own shade. The rest folds MakeupAPI's copies of one color together.",
+      },
+      {
+        key: "inventoryRowsMoved",
+        label: "Inventory rows moved",
+        hint: "Entries in users' collections and wishlists moved to the shade that stays, or joined with the entry the user already had for it.",
+      },
+      {
+        key: "deleted",
+        label: "Deleted",
+        hint: "Shades deleted because nothing uses them, including copies merged in this run. A dry run counts what Apply would do.",
+      },
     ],
     lists: [
       {
@@ -385,9 +585,21 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 200,
     maxLimit: 1000,
     metrics: [
-      { key: "scanned", label: "Code-named shades" },
-      { key: "renamed", label: "Renamed" },
-      { key: "renamedWithSameNameShade", label: "Now share a name" },
+      {
+        key: "scanned",
+        label: "Code-named shades",
+        hint: "Shades whose stored name looks like a vendor code, such as #Zp1300.",
+      },
+      {
+        key: "renamed",
+        label: "Renamed",
+        hint: "Shades given the real name from their listing title. A dry run counts what Apply would do.",
+      },
+      {
+        key: "renamedWithSameNameShade",
+        label: "Now share a name",
+        hint: "The part of Renamed that now has the same name as another shade of the brand. Same-name duplicate shades looks at those next.",
+      },
     ],
     uncappedLists: ["renames"],
     lists: [
@@ -510,8 +722,16 @@ const BACKFILLS: BackfillDefinition[] = [
     sources: true,
     sourcesHint: "Brand store data sources, comma-separated (e.g. LeMiniMacaronShopify); empty = every brand store",
     metrics: [
-      { key: "scannedShades", label: "Shades read" },
-      { key: "retired", label: "Excluded" },
+      {
+        key: "scannedShades",
+        label: "Shades read",
+        hint: "Active shades with at least one brand-store listing.",
+      },
+      {
+        key: "retired",
+        label: "Excluded",
+        hint: "Shades taken out of the catalog because the store filter rejects every listing they have. A dry run counts what Apply would do.",
+      },
     ],
     lists: [
       {
@@ -566,10 +786,9 @@ function parseNonNegativeInt(text: string): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-/** A counter; with a hint, its whole tile (the `relative` parent) shows the hint on hover, focus or tap. */
-function MetricValue({ label, hint, value }: { label: string; hint?: string; value: string }) {
+/** A counter; its whole tile (the `relative` parent) shows the hint on hover, focus or tap. */
+function MetricValue({ label, hint, value }: { label: string; hint: string; value: string }) {
   const [open, setOpen] = useState(false);
-  if (!hint) return value;
   return (
     <TooltipProvider>
       <Tooltip open={open} onOpenChange={setOpen}>
