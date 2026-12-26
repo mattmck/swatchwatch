@@ -1,0 +1,1 @@
+- ✅ Stranded-job test no longer depends on the date (#722, 2026-12-26) — `ingestion-stranded.unit.test.cjs` aged only timestamps dated 24 or 25 December 2026, so from 26 December the real-clock log lines stayed recent and `Unit Tests` failed on every run; it now ages every ISO timestamp in the row.
