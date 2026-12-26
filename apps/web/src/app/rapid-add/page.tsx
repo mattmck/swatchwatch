@@ -217,7 +217,7 @@ const CAMERA_FLASH_MS = 2500;
 export default function RapidAddPage() {
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
-  const { flags, loaded: flagsLoaded } = useFeatureFlagsState();
+  const { flags, loaded: flagsLoaded, failed: flagsFailed, retry: retryFlags } = useFeatureFlagsState();
   // Guided bottle sequence (flag on), else the label / barcode chips and finalize.
   /** The flag value this scan's capture session started with (null before it starts). */
   const [lockedBottleCapture, setLockedBottleCapture] = useState<boolean | null>(null);
@@ -1429,7 +1429,7 @@ export default function RapidAddPage() {
 
   const viewfinderStatus: ViewfinderStatus | null =
     cameraFlash ??
-    (!captureMode.ready ? { tone: "info", text: "Getting ready…" } : null) ??
+    (!captureMode.ready && !flagsFailed ? { tone: "info", text: "Getting ready…" } : null) ??
     sequenceStatus ??
     (session.verdict
       ? {
@@ -1455,7 +1455,16 @@ export default function RapidAddPage() {
   const hasRoomForFrame = canAddFrame(
     frames.filter((f) => !supersededFrames(frames, activeView?.surface ?? null).includes(f.localId)),
   );
-  const errorAlert = session.error ? (
+  // Without the flags the page cannot know which flow to run, and the old one adds without asking (#716).
+  const errorAlert = !captureMode.ready && flagsFailed ? (
+    <div role="alert" className="flex flex-wrap items-start gap-2 text-sm text-destructive">
+      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">Couldn&apos;t reach the server, so scanning can&apos;t start yet. Check your connection.</span>
+      <Button type="button" variant="outline" size="sm" onClick={retryFlags}>
+        Try again
+      </Button>
+    </div>
+  ) : session.error ? (
     <div role="alert" className="flex flex-wrap items-start gap-2 text-sm text-destructive">
       <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">{session.error}</span>
@@ -1586,7 +1595,7 @@ export default function RapidAddPage() {
             }
             frameType={activeView?.frameType ?? frameType}
             onFrameTypeChange={setFrameType}
-            hideFrameTypeOptions={bottleSequence}
+            hideFrameTypeOptions={bottleSequence || !captureMode.ready}
             onCapture={handleCapture}
             autoCaptureKey={autoCaptureKey}
             autoCaptureArrival={
@@ -1666,7 +1675,9 @@ export default function RapidAddPage() {
           </Button>
           <p className="text-center text-xs text-muted-foreground">
             {!captureMode.ready
-              ? "Getting ready…"
+              ? flagsFailed
+                ? "Not connected yet."
+                : "Getting ready…"
               : frameSummary.uploading > 0
               ? "Uploading frames…"
               : !canAddFrame(frames)
