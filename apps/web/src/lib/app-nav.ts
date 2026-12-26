@@ -47,7 +47,7 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { id: "polishes", href: COLLECTION_HREF, label: "Polishes" },
   { id: "rapid-add", href: RAPID_ADD_HREF, label: "Rapid Add", pinnedOnPhone: true },
   { id: "looks", href: "/polishes/looks", label: "Looks", beta: false },
-  { id: "search", href: "/polishes/search", label: "Search" },
+  { id: "search", href: "/polishes/search", label: "Color Search" },
   { id: "match", href: "/polishes/match", label: "Photo Match", beta: false },
   { id: "gaps", href: "/polishes/gaps", label: "Gap Map", beta: false },
   { id: "manis", href: "/manis", label: "Mani Log", beta: false },

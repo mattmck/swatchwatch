@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
 import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { ChevronLeft, Heart } from "lucide-react";
-import { getPolish, getPolishDupes, deletePolish, listPolishes, updatePolish } from "@/lib/api";
+import { ApiError, getPolish, getPolishDupes, deletePolish, listPolishes, updatePolish } from "@/lib/api";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
@@ -100,6 +100,8 @@ export default function PolishDetailClient({
   const [nearbyState, setNearbyState] = useState<{ hex: string; polishes: Polish[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The API has no such polish (or not for this user): trying again cannot help.
+  const [notFound, setNotFound] = useState(false);
   // Offline: the API is unreachable and an owned polish's saved copy is shown read-only.
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const offline = savedAt !== null;
@@ -132,6 +134,7 @@ export default function PolishDetailClient({
         if (cancelled) return;
         setPolish(data);
         setError(null);
+        setNotFound(false);
         setSavedAt(null);
         const writeCtx = currentCacheContext();
         if (writeCtx) {
@@ -148,6 +151,7 @@ export default function PolishDetailClient({
           setSavedAt(saved.savedAt);
         } else {
           setSavedAt(null);
+          setNotFound(err instanceof ApiError && (err.status === 404 || err.status === 400));
           setError(
             isApiUnreachable(err)
               ? unreachableMessage("polish")
@@ -341,19 +345,30 @@ export default function PolishDetailClient({
     });
   }
 
+  const backToList = (
+    <Button variant="outline" asChild>
+      <Link href={listHref}>Back to {returnToLabel(listHref)}</Link>
+    </Button>
+  );
+
   if (!id) {
-    return <ErrorState message="That link has no polish in it." onRetry={() => router.push(listHref)} />;
+    return <ErrorState title="No polish here" message="That link has no polish in it." action={backToList} />;
   }
 
   if (loading) return <BrandSpinner label="Loading polish…" />;
 
-  if (error || !polish) {
+  if (notFound) {
     return (
       <ErrorState
-        message={error || "Polish not found"}
-        onRetry={() => router.push(listHref)}
+        title="This polish isn't here"
+        message="It may have been removed, or the link is wrong."
+        action={backToList}
       />
     );
+  }
+
+  if (error || !polish) {
+    return <ErrorState message={error || "The polish could not be loaded."} onRetry={retryNow} />;
   }
 
   const purchasePrice = formatPurchasePrice(polish.purchasePrice, polish.purchaseCurrency);
@@ -750,7 +765,9 @@ export default function PolishDetailClient({
           <CardHeader>
             <CardTitle>Similar colors</CardTitle>
             <CardDescription>
-              The closest colors in the whole catalog, not only your own.
+              {isEstimatedDisplayHex(polish)
+                ? "Close to a color guessed from this polish's name, so take these as ideas."
+                : "The closest colors in the whole catalog, not only your own."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -775,9 +792,12 @@ export default function PolishDetailClient({
                         : ""}
                     </p>
                   </div>
-                  <Badge variant="outline" className="shrink-0">
-                    {isEstimatedDisplayHex(related) ? "Estimated color" : `${toSimilarityPercent(distance)}% match`}
-                  </Badge>
+                  {/* No match % against a guess, on either side. */}
+                  {isEstimatedDisplayHex(related) ? (
+                    <Badge variant="outline" className="shrink-0">Estimated color</Badge>
+                  ) : !isEstimatedDisplayHex(polish) ? (
+                    <Badge variant="outline" className="shrink-0">{toSimilarityPercent(distance)}% match</Badge>
+                  ) : null}
                 </Link>
               ))}
             </div>

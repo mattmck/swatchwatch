@@ -1,3 +1,4 @@
+import { undertone, type Undertone } from "swatchwatch-shared";
 import type { OKLab } from "swatchwatch-shared";
 import { hexToOklab } from "swatchwatch-shared";
 
@@ -177,44 +178,8 @@ export function hexToOklch(hex: string): OKLCH {
 
 // ── Undertone classification (warm / cool / neutral) ─────────
 
-export type Undertone = "warm" | "cool" | "neutral";
-
-/**
- * Compute a warmth score from an OKLAB color.
- * Positive = warm, negative = cool, near-zero = neutral.
- *
- * Uses the OKLAB `b` axis (blue↔yellow) as primary signal
- * and `a` axis (green↔red) as secondary warmth contributor.
- * Low-chroma colors (greys, whites, blacks) are classified neutral
- * regardless of hue lean.
- */
-export function warmthScore(oklab: OKLab): number {
-  // b > 0 = yellow lean (warm), b < 0 = blue lean (cool)
-  // a > 0 = red lean (warm accent), a < 0 = green lean (cool accent)
-  return oklab.b * 1.0 + oklab.a * 0.5;
-}
-
-/**
- * Classify a hex color as warm, cool, or neutral.
- *
- * Thresholds tuned against common nail polish colors:
- * - Chroma below 0.04 → neutral (greys, whites, blacks, taupes)
- * - Warmth score > 0.015 → warm
- * - Warmth score < -0.015 → cool
- * - Otherwise → neutral
- */
-export function undertone(hex: string): Undertone {
-  const lab = hexToOklab(hex);
-
-  // Chroma = distance from the neutral axis in a-b plane
-  const chroma = Math.sqrt(lab.a ** 2 + lab.b ** 2);
-  if (chroma < 0.04) return "neutral";
-
-  const score = warmthScore(lab);
-  if (score > 0.015) return "warm";
-  if (score < -0.015) return "cool";
-  return "neutral";
-}
+// The rule lives in swatchwatch-shared (`color/undertone.ts`): the API's `?tone=` filter uses it too.
+export { undertone, warmthScore, type Undertone } from "swatchwatch-shared";
 
 /**
  * Analyze a collection of hex colors and return the undertone breakdown.

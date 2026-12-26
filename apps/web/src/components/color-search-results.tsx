@@ -21,6 +21,8 @@ interface ColorSearchResultsProps {
     matchedHarmonyIndex: number;
   })[];
   harmonyColors: string[];
+  /** Said above the list instead of its length, which over the whole catalog is only what was fetched. */
+  countLabel?: string;
   showMatchDots?: boolean;
   /** Reference finish rows used for finish badge labels. */
   finishTypes?: readonly FinishTypeLike[] | null;
@@ -56,6 +58,7 @@ export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 30;
  *
  * @param polishes - Array of polish objects augmented with `distance`, `matchedHarmonyHex`, and `matchedHarmonyIndex`.
  * @param harmonyColors - Array of hex color strings used to render the header swatches.
+ * @param countLabel - Replaces the number of rows above the list.
  * @param finishTypes - Optional reference finish rows used for finish badge labels.
  * @param showMatchDots - When true and more than one harmony color exists, show a small matched-harmony dot for each polish.
  * @param focusedTargetHex - Hex string of the currently focused harmony swatch; used to highlight the corresponding header swatch.
@@ -73,6 +76,7 @@ export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 30;
 export function ColorSearchResults({
   polishes,
   harmonyColors,
+  countLabel,
   showMatchDots = false,
   finishTypes,
   focusedTargetHex,
@@ -94,7 +98,7 @@ export function ColorSearchResults({
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
         <p className="text-sm text-muted-foreground">
-          Nothing fits these filters.
+          {provisional ? "Looking…" : "Nothing fits these filters."}
         </p>
       </div>
     );
@@ -129,7 +133,7 @@ export function ColorSearchResults({
             />
           ))}
         <p className="text-xs text-muted-foreground">
-          {polishes.length.toLocaleString()} {polishes.length === 1 ? "polish" : "polishes"}
+          {countLabel ?? `${polishes.length.toLocaleString()} ${polishes.length === 1 ? "polish" : "polishes"}`}
         </p>
       </div>
       {visiblePolishes.map((polish) => {
@@ -147,6 +151,7 @@ export function ColorSearchResults({
                 <SwatchThumbnail
                   src={polish.swatchImageUrl}
                   displaySize={40}
+                  fallbackHex={resolveDisplayHex(polish)}
                   alt={`${polish.brand} ${polish.name} swatch`}
                   className="h-10 w-10 shrink-0 rounded-md border object-cover transition-opacity hover:opacity-85"
                 />
@@ -248,7 +253,7 @@ export function ColorSearchResults({
           >
             {hiddenCount <= COLOR_SEARCH_RESULTS_PAGE_SIZE
               ? `Show ${hiddenCount} more`
-              : `Show ${COLOR_SEARCH_RESULTS_PAGE_SIZE} more (${hiddenCount} not shown)`}
+              : `Show ${COLOR_SEARCH_RESULTS_PAGE_SIZE} more`}
           </Button>
         </div>
       )}
