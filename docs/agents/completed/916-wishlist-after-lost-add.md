@@ -1,0 +1,1 @@
+- ✅ Rapid Add (#916, 2026-12-26): Wishlist on a bottle the API already has as owned (an Add was saved but its answer was lost) says "Already in your collection" and marks the shelf entry as added; it used to say "Saved to your wishlist". Covered by `apps/web/e2e/rapid-add-one-tap.spec.ts`.
