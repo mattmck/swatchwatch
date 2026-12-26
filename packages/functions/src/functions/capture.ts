@@ -2774,8 +2774,14 @@ async function dismissCapture(
 
   try {
     const session = await getCaptureSession(captureId, userId);
+    // The lock is a statement of its own, before the update, as for every save (#766): see
+    // `RECORD_CAPTURE_OUTCOME_SQL`.
     const recorded = session
-      ? await recordCaptureOutcome({ query }, { userId, captureId: session.captureId, outcome: "dismissed" })
+      ? await transaction(async (client) =>
+          (await lockCaptureSession(client, { userId, captureId: session.captureId }))
+            ? recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: "dismissed" })
+            : null
+        )
       : null;
     if (!session || !recorded) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };

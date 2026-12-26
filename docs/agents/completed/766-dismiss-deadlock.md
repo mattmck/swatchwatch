@@ -1,0 +1,1 @@
+- ✅ Dismissing a scan cannot deadlock with saving it (#766, 2026-12-26) — `POST /api/capture/{captureId}/dismiss` takes the session's lock before it records the outcome, like every save; before, the two together could answer one of them 500 when the session had just changed while a photo was being saved.
