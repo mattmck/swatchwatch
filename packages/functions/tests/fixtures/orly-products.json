@@ -5570,6 +5570,61 @@
      "available": true
     }
    ]
+  },
+  {
+   "id": 7956795195491,
+   "title": "GELFX Basecoat",
+   "handle": "gelfx-basecoat",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "basecoat",
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "TPOFree"
+   ],
+   "variants": [
+    {
+     "id": 43970946269283,
+     "title": "Default Title",
+     "sku": "3400002",
+     "price": "22.32",
+     "available": true
+    }
+   ]
+  },
+  {
+   "id": 4106396172387,
+   "title": "Matte Gel Topcoat -  0.3oz",
+   "handle": "gelfx-matte-topcoat-3oz",
+   "vendor": "ORLY",
+   "product_type": "Nail Treatments",
+   "tags": [
+    "Category Gel Treatments",
+    "Gel Essentials",
+    "GELFX",
+    "MARCHSITEWIDE",
+    "not-exclusion",
+    "notbestseller",
+    "NOTHP",
+    "price-change-job-active",
+    "yes25bfcm"
+   ],
+   "variants": [
+    {
+     "id": 30190453391459,
+     "title": "Default Title",
+     "sku": "3422001",
+     "price": "12.90",
+     "available": true
+    }
+   ]
   }
  ]
 }
