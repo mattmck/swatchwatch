@@ -7,8 +7,10 @@ import {
   CaptureReadField,
   CaptureReadSummary,
   CaptureSuggestedShade,
+  normalizeMatchText,
   parseBottleSurface,
 } from "swatchwatch-shared";
+import { normalizeGtin } from "./barcodes";
 import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
 
 export interface CaptureFrameEvidenceRow {
@@ -37,6 +39,7 @@ export interface CaptureOcrRead {
 }
 
 export interface CaptureEvidence {
+  /** The barcode read or scanned; absent too when the photos carry different ones (`barcodesDisagree`). */
   gtin?: string;
   /** Decoder format of `gtin` (`ean_13`, `upc_e`, …) when the client reported one. */
   gtinFormat?: string;
@@ -51,6 +54,8 @@ export interface CaptureEvidence {
    * brand counts as typed; a `pipeline` one was read off the bottle. `confidence` is 0 when unscored.
    */
   brandRead?: { text: string; confidence: number; source: FrameExtraction["source"] };
+  /** Brands the pipeline read off older photos that `brandRead` does not say (#796); absent when there is none. */
+  olderBrandReads?: Array<{ text: string; confidence: number }>;
   /** Shade name the model picked from a closed list of catalog names, verified by the printed name. */
   shadeNameListed?: string;
   /** A closed-list pick the printed name did not verify: a candidate, never a match on its own. */
@@ -74,13 +79,14 @@ export interface CaptureEvidence {
   /** Glass color read from a frame the pipeline marked `extracted.source === "glass"`; never client-supplied. */
   glassHex?: string;
   glassHexConfidence?: number;
-  /** True when the model call that picks the lacquer failed, so `glassHex` is a rule's guess: it confirms nothing (#758). */
+  /** True when no model pick stands behind `glassHex` (the call failed, declined or picked the hand): a rule's guess confirms nothing (#758, #793). */
   glassHexGuessed?: true;
   /**
    * Reads that failed and with them a check on the name (#758): `name_ocr` the OCR of the photo the
-   * name was read from, `front` every read of the front. Absent when all completed.
+   * name was read from, `name_sticker` its sticker read (#793), `front` every read of the front.
+   * Absent when all completed.
    */
-  failedChecks?: Array<"name_ocr" | "front">;
+  failedChecks?: Array<"name_ocr" | "name_sticker" | "front">;
   /** Frames per photographed surface (`quality.surface`); unknown surfaces are not counted. */
   surfaces: Partial<Record<BottleSurface, number>>;
   /** Surfaces the user chose to skip (`metadata.bottle.skipped`). */
@@ -265,12 +271,60 @@ export function extractFrameEvidence(quality: Record<string, unknown> | null): F
 }
 
 /**
+ * Whether the session's barcodes name different products (#794): one of them is another bottle's, and
+ * a barcode matches without any other check. Only full-length codes with a right check digit count; a
+ * misread or an 8-digit lot number says nothing against a good code.
+ */
+function barcodesDisagree(metadata: Record<string, unknown> | null, frames: readonly CaptureFrameEvidenceRow[]): boolean {
+  const codes = new Set<string>();
+  for (const source of [metadata, ...frames.flatMap(({ quality }) => [quality, toRecord(quality?.extracted)])]) {
+    const code = normalizeGtin(getStringField(source, "gtin", "upc", "ean"), getStringField(source, "barcodeFormat", "gtinFormat"));
+    if (code?.checkDigitValid && code.gtin.length >= 13) codes.add(code.gtin);
+  }
+  return codes.size > 1;
+}
+
+/**
  * Whether a frame of `surface` may supply the shade name. The front is photographed for the
  * brand: its text is the brand, a collection or a tagline, and a closed-set pick off it is a
  * guess, so a name read there would match the bottle before the bottom sticker is seen.
  */
 export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
   return surface !== "front";
+}
+
+/** The stored OCR lines of a frame, each with whether its box lies outside the outline the client sent. */
+function outlineLines(quality: Record<string, unknown>): Array<{ text: string; outside: boolean }> | null {
+  const ai = toRecord(quality.ai);
+  if (!Array.isArray(ai.ocrLines)) return null;
+  const guideRegion = parseGuideRegion(quality.guideRegion);
+  return ai.ocrLines.map(toRecord).map((line) => ({
+    text: getStringField(line, "text") ?? "",
+    outside: nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion }) === "off_guide",
+  }));
+}
+
+/** Most lines a printed name is spread over ("The Right Way / Isn't / the Only Way"). */
+const MAX_NAME_LINES = 4;
+
+/**
+ * Whether the frame's name stands only in text outside the client's outline (#795): a neighbouring
+ * bottle's. The sticker read and the OCR lines leave such a name out themselves, the text parse reads
+ * the whole photo. A name no line spells is left alone.
+ */
+function nameOutsideOutline(quality: Record<string, unknown>, name: string): boolean {
+  const lines = outlineLines(quality);
+  const key = normalizeMatchText(name);
+  if (!lines || key.length < 3 || !lines.some((line) => line.outside)) return false;
+  const spells = (texts: string[]) =>
+    texts.some((_, start) => normalizeMatchText(texts.slice(start, start + MAX_NAME_LINES).join(" ")).includes(key));
+  const runs = (keep: (line: { outside: boolean }) => boolean) => {
+    // A line left out separates its neighbours, so they are never joined into a name.
+    const found: string[][] = [[]];
+    for (const line of lines) keep(line) ? found[found.length - 1].push(line.text) : found.push([]);
+    return found;
+  };
+  return !runs((line) => !line.outside).some(spells) && runs(() => true).some(spells);
 }
 
 /**
@@ -282,12 +336,8 @@ export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
 export function ocrReadFromFrame(quality: Record<string, unknown>, surface: BottleSurface | null): CaptureOcrRead | null {
   if (surface !== "bottom" && surface !== "box") return null;
   const ai = toRecord(quality.ai);
-  if (!Array.isArray(ai.ocrLines)) return null;
-  const guideRegion = parseGuideRegion(quality.guideRegion);
-  const lines = ai.ocrLines.map(toRecord).map((line) => {
-    const location = nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion });
-    return location === "off_guide" ? "" : (getStringField(line, "text") ?? "");
-  });
+  const lines = outlineLines(quality)?.map((line) => (line.outside ? "" : line.text));
+  if (!lines) return null;
   if (lines.every((text) => text === "")) return null;
   const location = toRecord(ai.sticker).nameLocation;
   return { surface, lines, offBottle: location === "off_bottle" || location === "off_guide" };
@@ -298,13 +348,24 @@ function ocrFailed(quality: Record<string, unknown>): boolean {
   return toRecord(quality.ai).ocrFailed === true;
 }
 
-/** Whether no read of the frame's text completed: OCR failed and the sticker read answered nothing. */
-function labelUnread(quality: Record<string, unknown>): boolean {
-  return ocrFailed(quality) && typeof toRecord(toRecord(quality.ai).sticker).confidence !== "number";
+/** Whether the sticker read was asked and did not answer; one that was not needed or not configured made no call. */
+function stickerFailed(quality: Record<string, unknown>): boolean {
+  const sticker = toRecord(toRecord(quality.ai).sticker);
+  return typeof sticker.modelCalls === "number" && sticker.modelCalls > 0 && typeof sticker.confidence !== "number";
 }
 
-/** `quality.ai.glass.reason` values that mean the model never picked the color `palette-top` stands in for. */
-const GLASS_READ_FAILED_REASONS: readonly unknown[] = ["model_error", "missing_config"];
+/**
+ * Whether nothing read the frame's text although something tried: neither the sticker read nor the
+ * text parse answered, and OCR failed, OCR found text to parse, or the sticker read was asked.
+ */
+function labelUnread(quality: Record<string, unknown>): boolean {
+  const ai = toRecord(quality.ai);
+  const answered =
+    typeof toRecord(ai.sticker).confidence === "number" ||
+    typeof ai.llmConfidence === "number" ||
+    typeof ai.llmDeployment === "string";
+  return !answered && (ocrFailed(quality) || getStringField(ai, "ocrRawText") !== undefined || stickerFailed(quality));
+}
 
 export function collectCaptureEvidence(
   metadata: Record<string, unknown> | null,
@@ -343,6 +404,8 @@ export function collectCaptureEvidence(
   };
   if (evidence.shadeName) evidence.shadeNameTyped = true;
   let nameOcrFailed = false;
+  let nameStickerFailed = false;
+  const stickers = { answered: 0, failed: 0 };
   const fronts = { read: 0, unread: 0 };
 
   for (const frame of frames) {
@@ -355,6 +418,8 @@ export function collectCaptureEvidence(
     }
 
     if (surface === "front") fronts[labelUnread(quality) ? "unread" : "read"] += 1;
+    else if (stickerFailed(quality)) stickers.failed += 1;
+    else if (typeof toRecord(toRecord(quality.ai).sticker).confidence === "number") stickers.answered += 1;
 
     const ocrRead = ocrReadFromFrame(quality, surface);
     if (ocrRead) (evidence.ocrReads ??= []).push(ocrRead);
@@ -362,6 +427,9 @@ export function collectCaptureEvidence(
     const extracted = extractFrameEvidence(quality);
     if (!extracted) {
       continue;
+    }
+    if (extracted.source === "pipeline" && extracted.shadeName && nameOutsideOutline(quality, extracted.shadeName)) {
+      extracted.shadeName = undefined;
     }
 
     if (!evidence.gtin && extracted.gtin) {
@@ -374,6 +442,11 @@ export function collectCaptureEvidence(
     }
     if (!evidence.brandRead && extracted.brand) {
       evidence.brandRead = { text: extracted.brand, confidence: extracted.brandConfidence ?? 0, source: extracted.source };
+    } else if (
+      extracted.brand && evidence.brandRead && extracted.source === "pipeline" &&
+      normalizeMatchText(extracted.brand) !== normalizeMatchText(evidence.brandRead.text)
+    ) {
+      (evidence.olderBrandReads ??= []).push({ text: extracted.brand, confidence: extracted.brandConfidence ?? 0 });
     }
     if (surfaceReadsShadeName(surface)) {
       if (extracted.shadeName) {
@@ -386,6 +459,7 @@ export function collectCaptureEvidence(
       const givesName =
         (!evidence.shadeName && extracted.shadeName) || (!evidence.shadeNameListed && extracted.shadeNameListed);
       if (givesName && extracted.source === "pipeline" && ocrFailed(quality)) nameOcrFailed = true;
+      if (givesName && extracted.source === "pipeline" && stickerFailed(quality)) nameStickerFailed = true;
       if (!evidence.shadeName && extracted.shadeName) {
         evidence.shadeName = extracted.shadeName;
         if (extracted.shadeNameComplete === false) evidence.shadeNameIncomplete = true;
@@ -406,15 +480,25 @@ export function collectCaptureEvidence(
     if (!evidence.glassHex && extracted.hex) {
       evidence.glassHex = extracted.hex;
       evidence.glassHexConfidence = extracted.hexConfidence;
-      if (GLASS_READ_FAILED_REASONS.includes(toRecord(toRecord(quality.ai).glass).reason)) evidence.glassHexGuessed = true;
+      // The audit has a reason exactly when the model's pick was not used (`measureGlassHex`).
+      if (getStringField(toRecord(toRecord(quality.ai).glass), "reason")) evidence.glassHexGuessed = true;
     }
   }
 
+  // Without a name read, a name can still come from the OCR lines or the front, unchecked by any sticker read.
+  if (!evidence.shadeName && !evidence.shadeNameListed && stickers.failed > 0 && stickers.answered === 0) nameStickerFailed = true;
+
   const failedChecks: NonNullable<CaptureEvidence["failedChecks"]> = [
     ...(nameOcrFailed ? (["name_ocr"] as const) : []),
+    ...(nameStickerFailed ? (["name_sticker"] as const) : []),
     ...(fronts.unread > 0 && fronts.read === 0 ? (["front"] as const) : []),
   ];
   if (failedChecks.length > 0) evidence.failedChecks = failedChecks;
+
+  if (evidence.gtin && barcodesDisagree(metadata, frames)) {
+    evidence.gtin = undefined;
+    evidence.gtinFormat = undefined;
+  }
 
   return evidence;
 }

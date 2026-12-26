@@ -54,7 +54,7 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     const refused = options.refuses?.[call];
     if (refused) return route.fulfill({ status: refused.status, headers: CORS, json: { error: refused.error } });
     const bodies: Record<string, unknown> = {
-      validate: { valid: true, userId: 1 },
+      account: { userId: 1, email: null, displayName: "E2E" },
       flags: { flags: { bottleCapture: true, shareableWishlist: false, shareableLooks: false } },
       polishes: { polishes: [], total: 0, page: 1, pageSize: 250 },
       finishes: { finishes: [] },

@@ -1,0 +1,1 @@
+- ✅ The rest of the failed reads ask too (#793, 2026-12-25) — a front whose text was never parsed, a bottom or box whose sticker read failed, and a glass color the model declined to pick (or picked off the hand) no longer give an outright match in Rapid Add. Unchanged when every read completed.

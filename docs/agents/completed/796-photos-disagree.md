@@ -1,0 +1,1 @@
+- ✅ Photos that disagree ask instead of matching on the newest (#796, 2026-12-25) — when another photo of the same scan reads a different shade name or catalog brand, or the typed brand and the bottle's disagree, Rapid Add asks with the likely shade first.

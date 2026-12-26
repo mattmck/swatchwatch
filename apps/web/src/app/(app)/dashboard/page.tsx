@@ -32,6 +32,7 @@ import type { LucideIcon } from "lucide-react";
 import { Building2, ChevronRight, Droplets, FlaskConical, Heart, Sparkles } from "lucide-react";
 import { detailHref } from "@/lib/detail-href";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { ONBOARDING_SHOW_BELOW } from "@/lib/onboarding";
 
 type StatCard = {
   key: string;
@@ -49,14 +50,50 @@ type StatCard = {
 
 const COLLECTION_HREF = "/polishes?status=owned";
 
+interface Wishlist {
+  count: number;
+  /** Brand list-price totals of every wishlist row (per currency, unpriced counted). */
+  value: WishlistValueView | null;
+}
+
+/**
+ * The wishlist count and its brand list-price totals come summed from the collection stats (the
+ * same request the stats section makes, shared while in flight), never from paging through every
+ * wishlist row. If stats fail, a one-row page still gives the count.
+ */
+async function loadWishlist(): Promise<Wishlist> {
+  const stats = await getCollectionStats().catch(() => null);
+  // `wishlist` may be missing from a stats response cached before the API added it.
+  if (stats?.wishlist) {
+    const { count, listPrices } = stats.wishlist;
+    return { count, value: wishlistValueViewFromTotals(count, listPrices) };
+  }
+  return { count: (await listPolishes({ status: ["wishlist"], page: 1, pageSize: 1 })).total, value: null };
+}
+
+function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
+  const card = { key: "wishlist", label: "Wishlist", icon: Heart, href: "/polishes?status=wishlist" };
+  if (typeof wishlist === "string") {
+    const subText = wishlist === "loading" ? "Loading…" : "Could not be loaded";
+    const spoken = wishlist === "loading" ? "loading" : "could not be loaded";
+    return { ...card, value: "—", subText, linkLabel: `Wishlist: ${spoken}. View wishlist` };
+  }
+  const { count, value } = wishlist;
+  return {
+    ...card,
+    value: count.toLocaleString(),
+    subText: (count > 0 ? value?.summary : null) ?? (count === 1 ? "Polish you want next" : "Polishes you want next"),
+    linkLabel: `Wishlist: ${count.toLocaleString()} ${count === 1 ? "polish" : "polishes"}. View wishlist`,
+  };
+}
+
 export default function DashboardPage() {
   const { finishTypes } = useReferenceData();
   const [polishes, setPolishes] = useState<Polish[]>([]);
-  const [wishlistTotal, setWishlistTotal] = useState(0);
-  // Brand list-price totals of every wishlist row (per currency, unpriced counted).
-  const [wishlistValue, setWishlistValue] = useState<WishlistValueView | null>(null);
-  // Keys the getting-started dismissal per user; null (lookup failed) falls back to one shared key.
-  const [userId, setUserId] = useState<string | null>(null);
+  const [wishlist, setWishlist] = useState<Wishlist | "loading" | "failed">("loading");
+  // Keys the getting-started dismissal per user; null (lookup failed) falls back to one shared key,
+  // undefined is not known yet.
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,37 +102,39 @@ export default function DashboardPage() {
       try {
         setLoading(true);
         setError(null);
+        // Started together, but the page waits for the collection only: one slow call (a server
+        // instance still starting) must not hold back the rest (#878).
+        const userIdLoad = getCurrentUserId()
+          .catch(() => null)
+          .then((id) => setUserId(id === null ? null : String(id)));
+        const wishlistLoad = loadWishlist();
+        wishlistLoad.then(setWishlist, () => setWishlist("failed"));
+
         // Owned rows only: the dashboard never needs the shared catalog, and the
         // catalog is orders of magnitude larger than any user's collection.
-        // The wishlist count and its brand list-price totals come summed from the collection
-        // stats (the same request the stats section makes, shared while in flight), never from
-        // paging through every wishlist row. If stats fail, a one-row page still gives the count.
-        const [response, stats, currentUserId] = await Promise.all([
-          listAllPolishes({
-            status: ["owned"],
-            sortBy: "createdAt",
-            sortOrder: "desc",
-          }),
-          getCollectionStats().catch(() => null),
-          getCurrentUserId().catch(() => null),
-        ]);
-        // `wishlist` may be missing from a stats response cached before the API added it.
-        const wishlist = stats?.wishlist ?? null;
-        const wishlistCount =
-          wishlist?.count ?? (await listPolishes({ status: ["wishlist"], page: 1, pageSize: 1 })).total;
-        setUserId(currentUserId === null ? null : String(currentUserId));
-        const owned = response.filter(isOwnedPolish);
-        setPolishes(owned);
-        setWishlistTotal(wishlistCount);
-        setWishlistValue(wishlist ? wishlistValueViewFromTotals(wishlist.count, wishlist.listPrices) : null);
-        // Sprint 1 success metric: how much of the collection carries status/tried data.
-        const summary = summarizeCollection(owned, wishlistCount);
-        trackEvent("collection.summary", {
-          owned: summary.owned,
-          untried: summary.untried,
-          untriedPercent: summary.untriedPercent,
-          wishlist: summary.wishlist,
+        const response = await listAllPolishes({
+          status: ["owned"],
+          sortBy: "createdAt",
+          sortOrder: "desc",
         });
+        const owned = response.filter(isOwnedPolish);
+        // The getting-started card leads a new user's page and depends on both, so wait for them
+        // instead of moving the page when they arrive.
+        if (owned.length < ONBOARDING_SHOW_BELOW) await Promise.all([wishlistLoad, userIdLoad]);
+        setPolishes(owned);
+        // Sprint 1 success metric: how much of the collection carries status/tried data.
+        wishlistLoad.then(
+          ({ count }) => {
+            const summary = summarizeCollection(owned, count);
+            trackEvent("collection.summary", {
+              owned: summary.owned,
+              untried: summary.untried,
+              untriedPercent: summary.untriedPercent,
+              wishlist: summary.wishlist,
+            });
+          },
+          () => {}
+        );
       } catch (err: unknown) {
         setError(loadErrorMessage(err, "Your collection could not be loaded. Try again."));
       } finally {
@@ -120,8 +159,8 @@ export default function DashboardPage() {
 
   const totalPolishes = polishes.length;
   // A brand-new user gets the getting-started checklist instead of a wall of zeros and empty cards.
-  const hasNothing = totalPolishes === 0 && wishlistTotal === 0;
-  const summary = summarizeCollection(polishes, wishlistTotal);
+  const hasNothing = totalPolishes === 0 && typeof wishlist !== "string" && wishlist.count === 0;
+  const summary = summarizeCollection(polishes, 0);
   const uniqueBrands = new Set(polishes.map((p) => p.brand)).size;
   const rating = averageRating(polishes);
   // Multi-finish shades count once toward each of their finishes.
@@ -166,17 +205,7 @@ export default function DashboardPage() {
         : "No finishes recorded yet",
       icon: Sparkles,
     },
-    {
-      key: "wishlist",
-      label: "Wishlist",
-      value: summary.wishlist.toLocaleString(),
-      subText:
-        (summary.wishlist > 0 ? wishlistValue?.summary : null) ??
-        (summary.wishlist === 1 ? "Polish you want next" : "Polishes you want next"),
-      icon: Heart,
-      href: "/polishes?status=wishlist",
-      linkLabel: `Wishlist: ${summary.wishlist.toLocaleString()} ${summary.wishlist === 1 ? "polish" : "polishes"}. View wishlist`,
-    },
+    wishlistCard(wishlist),
     {
       key: "untried",
       beta: false,
@@ -205,7 +234,7 @@ export default function DashboardPage() {
 
       <InstallPrompt />
 
-      <GettingStarted ownedPolishes={polishes} userId={userId} />
+      {userId !== undefined && <GettingStarted ownedPolishes={polishes} userId={userId} />}
 
       {!hasNothing && (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

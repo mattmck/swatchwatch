@@ -278,6 +278,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `POST` | `/api/images-admin/source-images/remove` | `removeSourceImages` | `source-images-admin.ts` | ✅ Working (admin-only; one keyset batch removing a **disabled** source's catalog images: swatches unlinked, `image_asset` rows, blobs and variants deleted; body `{ sources: [name], afterImageId?: 0, limit?: 100 (≤ 500), dryRun?: true }`, response `{ dryRun, scanned, swatchesUnlinked, imagesDeleted, blobsDeleted, kept: [{ imageId, reason: labeled \| color_features \| shared_blob }], failures: [{ imageId, error }], nextAfterImageId }`; 404 unknown source, 409 `source_enabled` (also when the source is re-enabled mid-batch: the body then carries `result`, the work done so far with each failure naming its blob URL and the cursor to resume from), 409 `source_busy` with `activeJobs` while an ingestion job of the source is queued or running (an in-flight job could store a new image or reuse a URL of a deleted blob; a disabled source cannot queue new jobs, so wait for them to finish), 503 without `AZURE_STORAGE_CONNECTION`; a batch stops after about 45 s with a cursor to continue) |
 | `POST` | `/api/barcodes-admin/backfill` | `backfillBarcodes` | `barcodes-admin.ts` | ✅ Working (admin-only; one keyset batch building catalog `barcode` rows from stored connector products, dry run by default, #21) |
 | `POST` | `/api/shades-admin/makeupapi-dedupe/backfill` | `backfillMakeupApiDedupe` | `makeupapi-dedupe-admin.ts` | ✅ Working (admin-only; one keyset batch of brands: merges duplicate MakeupAPI shades and deletes unused MakeupAPI-only ones, dry run by default; see "MakeupAPI cleanup") |
+| `POST` | `/api/shades-admin/collection-names/backfill` | `backfillCollectionNames` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of retailer shades named after a collection: gives each polish its listing titles name its own shade and excludes the old one; dry run by default; see Name-key repair jobs below) |
 | `POST` | `/api/shades-admin/retailer-code-names/backfill` | `backfillRetailerCodeNames` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of code-named retailer shades: renames a shade stored as `#CODE` to the name its listing title parses to, dry run by default; see "Name-key repair jobs") |
 | `POST` | `/api/shades-admin/name-duplicates/backfill` | `backfillNameDuplicates` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of brands: merges a brand's active shades that share one `name_key`, dry run by default, nothing deleted; see "Name-key repair jobs") |
 | `POST` | `/api/shades-admin/brand-store-rejected/backfill` | `backfillBrandStoreRejected` | `brand-store-rejected-admin.ts` | ✅ Working (admin-only; one keyset batch of shades: excludes the active shades whose every listing is a brand-store product that store's current gate rejects, dry run by default; see "Brand-store re-runs") |
@@ -351,6 +352,7 @@ Access control (issue #47):
 - Account linking: a new external identity links to an existing `app_user` by email only when the token proves the email is verified: `email_verified` true, Entra `xms_edov` true, or the tenant's own email-and-password account (no `idp` claim, `email` equal to `preferred_username`; Entra checks those addresses by code at sign-up, and `xms_edov` is false for them). The rule is `isEmailVerifiedClaim` in `src/lib/email-claims.ts`. Otherwise (a federated address nobody vouched for, such as Facebook) a separate user is created with no stored email and `auth.email_link_skipped` is tracked. Identities already linked (by `external_id`) are unaffected.
 - `PUT /api/polishes/{id}` with an unchanged `brand` + `name` edits that shade in place (including a finish-only change); a different brand or name resolves to (or creates) the matching shade instead.
 - `POST /api/capture/start`, `/{captureId}/frame` and `/{captureId}/answer` answer `400` for a brand, name, finish or barcode over 200 characters (`CAPTURE_MAX_TEXT_FIELD_CHARS`, #861).
+- `POST /api/capture/{captureId}/frame` answers `409 { error, code: "capture_session_full" }` once the scan holds 30 photos (`CAPTURE_MAX_SESSION_FRAMES`, #870), before the photo is decoded, stored or read and without taking an hourly slot. Matching reads at most the newest 30.
 - `POST /api/capture/{captureId}/frame` with an `imageId` only accepts image assets owned by the caller (`image_asset.owner_type='user' AND owner_id=<caller>`); anything else returns `404`.
 - `GET /api/images/{id}` is `authLevel: "anonymous"` and serves two id scopes, both minted only by the API (`src/lib/image-proxy.ts`). Each id carries an HMAC-SHA256 signature (key `IMAGE_PROXY_SIGNING_KEY`) over its version, expiry, owner (`v3` only) and storage URL, so none of these can be changed without the key. The scope is chosen at mint time from the URL: blobs in the catalog container (`SOURCE_IMAGE_CONTAINER`, `isCatalogStorageUrl` in `src/lib/blob-storage.ts`) get public ids, everything else gets a private id or nothing.
   - **Public** (catalog imagery): `v2.<base64url(storageUrl)>.<exp base36>.<base64url(HMAC(key, "swatchwatch:image-proxy:v2:" + exp + ":" + storageUrl))>`. Served to anyone, because catalog images are rendered in `<img src>` and fetched anonymously by Azure OpenAI vision (`INGESTION_AI_IMAGE_PROXY_ORIGIN`). Ids stay valid for at least `IMAGE_PROXY_ID_TTL_SECONDS` (default 3 days, well past the 24h Azure OpenAI batch window) and are bucketed to day boundaries so the same image keeps a stable, cacheable URL.
@@ -774,10 +776,21 @@ deletedShades[], keptShades[], nextAfterBrandId }`. Per brand:
 
 **Name-key repair jobs (#552).** Ingestion compares shade names by one key (`shade.name_key` =
 `shade_name_key()` = `shadeNameKey()` in `packages/shared`; see `docs/agents/ingestion-sources.md`), and a
-retailer or feed listing adopts the brand's single same-name shade whatever finishes it guessed. Two admin
-jobs in `name-duplicates-admin.ts` repair what was made before that. Both default to a dry run that runs
+retailer or feed listing adopts the brand's single same-name shade whatever finishes it guessed. Three admin
+jobs in `name-duplicates-admin.ts` repair what was made before that. All default to a dry run that runs
 the same statements and rolls them back, are idempotent, and run from the Backfills tab. Order: migrate,
-then job 1, then job 2.
+then the collection names, then job 1, then job 2.
+- `POST /api/shades-admin/collection-names/backfill` (rules in `src/lib/collection-names.ts`): body
+  `{ afterShadeId?: 0, limit?: 50 (≤ 200), dryRun?: true }`, response `{ dryRun, scanned, split, shadesCreated,
+  listingsMoved, barcodesMoved, splits[] ({ shadeId, brand, name, shades[] ({ shadeId, name, externalProductIds,
+  sameNameShadeIds }) }), skipped[] ({ shadeId, brand, name, reasons[] }), nextAfterShadeId }`. A candidate is an
+  `active` retailer shade whose name is what a listing title ends in after its `#CODE` ("OPIcons Spring 2026").
+  Every polish the titles name gets a new shade with its listings, code and title aliases and barcodes; the old
+  shade becomes `excluded`. Skipped, with the reason: a brand-store listing, a title that names no other polish,
+  and anything a person did (any row in a table that is not the shade's own catalog data, a user's photo, an
+  admin edit, a user-created or approved shade). New shades get picture and color from the store's next refresh
+  and finishes from the finish backfill. Never merges. Audit: `shade.catalog_correct` with `splitInto`.
+  `npm run backfill:collection-names` loops it.
 1. `POST /api/shades-admin/retailer-code-names/backfill` (rules in `src/lib/retailer-code-names.ts`): body
    `{ afterShadeId?: 0, limit?: 200 (≤ 1000 code-named shades), dryRun?: true }`, response `{ dryRun,
    scanned, renamed, renamedWithSameNameShade, renames[] ({ shadeId, brand, fromName, toName, vendorCode,
@@ -801,16 +814,21 @@ then job 1, then job 2.
    `shade.catalog_correct`. `npm run backfill:retailer-code-names` loops it (`--write`, `--after`, `--limit`, `--out`;
    the report is written after every batch, and a run resumed from its `resumeAfter` cursor with the same `--out` file adds to it).
 2. `POST /api/shades-admin/name-duplicates/backfill` (rules in `src/lib/name-duplicates.ts`): body
-   `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true }`, response
-   `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
+   `{ afterBrandId?: 0, limit?: 10 (≤ 100 brands that have a duplicate group), dryRun?: true,
+   approvedPairs?: [shadeId, shadeId][] (1 to 100) }`, response `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
    inventoryRowsCombined, mergeChainsRepointed, listingsMoved, evalSamplesMoved, merges[] ({ brand, key,
    sourceShadeId, sourceName, targetShadeId, targetName, reason, source, target ({ detectedHex, finishes,
-   holders, owners, productLines } each), hexDistance, review[] }), keptShades[] ({ brand, key, shadeId, name, targetShadeId, reason }),
-   skippedGroups[] ({ brand, key, shadeIds, reason }), nextAfterBrandId }`. A group is a brand's `active`,
+   holders, owners, productLines } each), hexDistance, copiedFinishes, review[] }), keptShades[] ({ brand, key, shadeId, name, targetShadeId, reason }),
+   skippedGroups[] ({ brand, key, shadeIds, reason }), unmatchedPairs[] ({ shadeIds }), nextAfterBrandId }`.
+   With `approvedPairs` (copies an admin compared by picture, ids in any order) the run plans only those pairs, in
+   one batch whatever the cursor, and the color rules do not hold for them (`color_approved`, `colorApproved` in the
+   audit); every other rule does. A pair that is not a copy and the survivor of one group is in `unmatchedPairs`. A group is a brand's `active`,
    unmerged shades without a product line that share a non-empty `name_key`. The survivor is the group's
    one `brand_store` shade (`reason: "brand_store_shade"`); with none, one retailer copy: a protected one,
-   then the most holders, then the lowest id (`"retailer_copy"`). Several `brand_store` shades skip the group
-   (`several_brand_store_shades`). A copy stays (`keptShades`) when a user created it or an admin approved it
+   then the most holders, then the lowest id (`"retailer_copy"`). Several `brand_store` shades: only those a
+   brand source lists count (the column's default is `brand_store`, so older shades carry it with no such
+   listing). One listed is the survivor, none folds the group into one copy, two or more skip it
+   (`several_brand_store_shades`); a merged copy marked `brand_store` is flagged `no_store_listing`. A copy stays (`keptShades`) when a user created it or an admin approved it
    (`user_or_approved_shade`), it has an admin category, admin finishes or a promoted manual-label hex
    (`admin_edit`), its product category differs (`category_mismatch`), its name differs from the
    survivor's by more than case, accents, apostrophes, punctuation and `&` / `and` (`name_differs`, compared
@@ -833,7 +851,8 @@ then job 1, then job 2.
    4 characters or without a letter), `non_ascii_name`, `hex_distance` (above 0.05), `color_unchecked`
    (a shade has no detected hex), `product_line_unchecked` (only one shade has a line), `store_sku_match`
    (no shared vendor code; the copy's code is a SKU of the survivor's brand-store listing), `owned` (a user
-   owns one of them), `no_brand_store_shade` (`retailer_copy`).
+   owns one of them), `finish_copied` / `finishes_disagree` (the survivor has no finish; see below),
+   `no_brand_store_shade` (`retailer_copy`).
    Merges run `mergeShadeInto` with `sourceKind: "catalog"` and `inventoryQuantity: "same_status"`
    (inventory with the higher status kept; quantities are added only when both of a user's rows have one
    status, otherwise the kept status's row decides, so a wishlist row never adds a bottle; this option is
@@ -845,7 +864,9 @@ then job 1, then job 2.
    (`mergeChainsRepointed`), so `merged_into_shade_id` never ends on a retired row. The survivor keeps its product image: when it already has a `source_product`
    swatch, the copy's arrives as a `source_gallery` swatch (dropped when the survivor already links that
    image), so a retailer's picture never replaces the brand store's; a survivor without one takes the copy's. The copy is retired (`excluded`, `merged`, `merged_into_shade_id`); no shade is
-   deleted and the survivor's name, finishes, hexes and category never change. Audit: `shade.catalog_merge`.
+   deleted and the survivor's name, hexes and category never change. Its finishes stay too, unless it has none:
+   then it takes the copy's (`copiedFinishes`, flag `finish_copied`), or none when the merged copies disagree
+   (`finishes_disagree`) or an admin left the list empty. Audit: `shade.catalog_merge`, with `copiedFinishes`.
    The polish caches of every user whose inventory moved are dropped. `npm run dedupe:name-duplicates`
    loops it (`--write`, `--after`, `--limit`, `--out`).
 
@@ -1108,7 +1129,7 @@ order `vendorHex > detectedHex > nameHex`:
 |---|---|---|
 | Vendor hex | `vendor_hex` | `extractHexFromProduct` in `connectors/shopify-generic.ts` — a `#RRGGBB` regex over Shopify variant options/title, stored as-is even when it looks like a placeholder. |
 | Detected hex | `detected_hex` | Azure OpenAI vision over the primary product image (`ai-color-detection.ts`, sync or batch). |
-| Name hex | `name_hex` | `detectHexFromColorName` in `connectors/color-name-detection.ts` — Azure OpenAI (preferred) or the builtin `COMMON_COLORS` web palette. At most 16 lookups in flight per process, one retry on a connection failure, 429 or 5xx (#654). |
+| Name hex | `name_hex` | `detectHexFromColorName` in `connectors/color-name-detection.ts` — Azure OpenAI (preferred) or the builtin `COMMON_COLORS` web palette. At most 16 lookups in flight per process, one retry on a connection failure, 429 or 5xx (#654). A re-run reuses the AI answer stored in `external_product.normalized_json` while the brand and shade name are unchanged, unless the job overwrites colors (#902). |
 
 **Brand-aware name hex.** The Shopify connector calls `detectHexFromColorName(colorName, { preferAi: true, context })`
 with `context` = { `brand` (vendor), `productLine` (`product_type`), `collection` (first `collection:` tag), `description`
@@ -1689,6 +1710,12 @@ A single statement on this pool is cancelled after 4 minutes (`STATEMENT_TIMEOUT
 | `ORPHAN_MEDIA_SWEEP_BATCH_SIZE` | `100` | Candidates fetched per scan query, clamped 1–1000. |
 | `ORPHAN_MEDIA_SWEEP_MAX_PER_RUN` | `2000` | Most candidates one run examines, clamped 1–20000; the rest wait for the next run (`truncated: true` in the completed event). |
 
+### Background functions (`src/lib/background-functions.ts`, #885)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `BACKGROUND_FUNCTIONS_DISABLED` | `false` | `true` leaves every timer and queue consumer out of this app, for the time two Function Apps share one database and queue. Set by Terraform. |
+
 ### Nightly catalog refresh (`src/lib/catalog-refresh.ts`, #532)
 
 | Variable | Default | Purpose |
@@ -1747,9 +1774,9 @@ Shared by vision hex detection (sync and batch), label OCR parsing and the hex e
 | `AZURE_OPENAI_ENDPOINT` | — | Azure OpenAI endpoint. |
 | `AZURE_OPENAI_KEY` | — | Endpoint key (`api-key` header). Key Vault reference in Azure. Functions always call the Azure OpenAI resource directly (the APIM gateway path was removed, D25). |
 | `AZURE_OPENAI_DEPLOYMENT` | — | Fallback deployment name for every role below. |
-| `AZURE_OPENAI_DEPLOYMENT_HEX` | → `AZURE_OPENAI_DEPLOYMENT` | Deployment for synchronous vision hex detection and the bottle glass-color palette pick (`src/lib/glass-color.ts`). |
+| `AZURE_OPENAI_DEPLOYMENT_HEX` | → `AZURE_OPENAI_DEPLOYMENT` | Deployment for synchronous vision hex detection. |
 | `AZURE_OPENAI_DEPLOYMENT_HEX_BATCH` | → `_HEX` → `AZURE_OPENAI_DEPLOYMENT` | Deployment for batch hex detection. |
-| `AZURE_OPENAI_DEPLOYMENT_LABEL` | → `_HEX` → `AZURE_OPENAI_DEPLOYMENT` | Deployment for label OCR structured extraction (`src/lib/ocr-parser.ts`) and the bottle sticker read (`src/lib/sticker-read.ts`). Leave empty to use the fallbacks; a placeholder value would be sent as the deployment name. |
+| `AZURE_OPENAI_DEPLOYMENT_LABEL` | → `_HEX` → `AZURE_OPENAI_DEPLOYMENT` | Deployment for label OCR structured extraction (`src/lib/ocr-parser.ts`), the bottle sticker read (`src/lib/sticker-read.ts`) and the bottle glass-color pick (`src/lib/glass-color.ts`). In Azure this is `rapid-add-reader`, so ingestion on the hex deployment cannot throttle a scan. Leave empty to use the fallbacks; a placeholder value would be sent as the deployment name. |
 | `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` | (empty) | Comma list of deployment names an admin may pass as `labelDeployment` to `POST /api/capture/start`, to read the labels of that one session instead of `AZURE_OPENAI_DEPLOYMENT_LABEL` (`eval:bottle -- --label-deployment <name>`, `src/lib/label-deployment.ts`, #625). Matched exactly; empty = the option is off. |
 | `AZURE_OPENAI_VISION_DETAIL` | `low` | Image detail for vision hex detection, sync and batch: `low` (flat ~85 tokens/image), `high` or `auto`. Unrecognized values fall back to `low`. |
 | `AZURE_OPENAI_REASONING_DEPLOYMENTS` | (empty) | Comma list of deployment names (any case) that serve a reasoning model (gpt-5 family, o-series) when the name does not say so; names starting with `gpt-5`, `o1`, `o3` or `o4` are detected without it, an `alias=model` entry (e.g. `vision-prod=o3-mini`) applies that model's `reasoning_effort` rules to the alias (a bare alias is treated like gpt-5), and a `!name` entry (e.g. `!o3-vision-4o`) forces a matching name to non-reasoning. Reasoning deployments get `max_completion_tokens` instead of `max_tokens` (the call's usual cap × 4, at least 1024, because reasoning tokens count against it), `reasoning_effort`, the chat `api-version` `2025-04-01-preview` on direct chat-completions calls (the older versions the gpt-4o calls pin reject those fields; batch JSONL lines carry no api-version: the file upload and batch creation use `AZURE_OPENAI_BATCH_API_VERSION`, default `2025-03-01-preview`), and no `temperature` (a non-zero one, e.g. the eval `ensemble`'s, is dropped with a one-time warning). Every chat-completions call (sync, batch JSONL, label OCR, color name, eval strategies) goes through `src/lib/azure-openai-request.ts`; gpt-4o / gpt-4.1 requests are unchanged. |

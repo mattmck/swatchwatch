@@ -1,4 +1,5 @@
-import { app, InvocationContext, Timer } from "@azure/functions";
+import { InvocationContext, Timer } from "@azure/functions";
+import { registerTimer } from "../lib/background-functions";
 import {
   CATALOG_REFRESH_TRIGGER,
   catalogRefreshSchedule,
@@ -165,7 +166,7 @@ export async function runCatalogRefresh(
   }
 }
 
-app.timer("catalog-refresh", {
+registerTimer("catalog-refresh", {
   schedule: catalogRefreshSchedule(),
   runOnStartup: false,
   handler: (timer, context) => runCatalogRefresh(timer, context),

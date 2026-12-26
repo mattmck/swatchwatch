@@ -99,6 +99,21 @@ describe("collectCaptureEvidence", () => {
       labelFrame({ extracted: { brand: "Older", brandConfidence: 0.99 } }),
     ]);
     assert.deepEqual(evidence.brandRead, { text: "Newest", confidence: 0.7, source: "pipeline" });
+    assert.deepEqual(evidence.olderBrandReads, [{ text: "Older", confidence: 0.99 }], "kept to compare (#796)");
+    const same = collectCaptureEvidence({}, [labelFrame({ extracted: { brand: "O.P.I." } }), labelFrame({ extracted: { brand: "OPI" } })]);
+    assert.equal(same.olderBrandReads, undefined);
+  });
+
+  it("two photos with different barcodes give none; the same one, or a misread, changes nothing (#794)", () => {
+    const own = "0012345678905";
+    const code = (gtin, over = {}) => labelFrame({ surface: "bottom", extracted: { gtin }, ...over });
+    const gtinOf = (metadata, ...frames) => collectCaptureEvidence(metadata, frames).gtin;
+    assert.equal(gtinOf(null, code("4006381333931"), code(own)), undefined);
+    assert.equal(gtinOf({ gtin: own }, code("4006381333931")), undefined, "scanned at the start");
+    assert.equal(gtinOf(null, code("4006381333931", { gtin: own })), undefined, "decoded and read in one photo");
+    assert.equal(gtinOf(null, code("012345678905"), code(own)), "012345678905", "one code in two spellings");
+    assert.equal(gtinOf(null, code(own), code("4006381333932")), own, "a wrong check digit");
+    assert.equal(gtinOf(null, code(own), code("96385074")), own, "an 8-digit number");
   });
 
   it("accepts a glass hex only from a frame the pipeline marked source glass", () => {
@@ -349,6 +364,41 @@ describe("collectCaptureEvidence: OCR lines as name evidence (#584)", () => {
   });
 });
 
+describe("collectCaptureEvidence — a name outside the outline (#795)", () => {
+  const guideRegion = { x: 0.3, y: 0.3, w: 0.4, h: 0.4 };
+  const inside = [0.4, 0.45, 0.6, 0.55];
+  const outside = [0.02, 0.05, 0.15, 0.1];
+  const nameOf = (shadeName, lines, over = {}) =>
+    collectCaptureEvidence(null, [
+      {
+        frameType: "label",
+        quality: {
+          surface: "bottom",
+          guideRegion,
+          extracted: { shadeName },
+          ai: { ocrLines: lines.map(([text, box]) => ({ text, box })), sticker: { confidence: 0.9, nameLocation: "off_guide" } },
+          ...over,
+        },
+      },
+    ]);
+
+  it("drops a name only the neighbour's text spells, one that spans both included", () => {
+    const evidence = nameOf("Morgana", [["PICTURE POLISH", inside], ["MORGANA", outside]]);
+    assert.equal(evidence.shadeName, undefined);
+    assert.equal(evidence.nameReads, undefined, "nor the create card's prefill");
+    assert.equal(nameOf("Moon Flower", [["MOON", inside], ["FLOWER", outside]]).shadeName, undefined);
+  });
+
+  it("keeps a name inside the outline, one no line spells, and any name without an outline or typed", () => {
+    assert.equal(nameOf("Morgana", [["MORGANA", inside], ["MORGANA", outside]]).shadeName, "Morgana");
+    assert.equal(nameOf("Moon Flower", [["MOON", inside], ["FLOWER", inside], ["OPI", outside]]).shadeName, "Moon Flower");
+    assert.equal(nameOf("Morgana", [["M0RGANA", outside]]).shadeName, "Morgana");
+    assert.equal(nameOf("Morgana", [["MORGANA", outside]], { guideRegion: undefined }).shadeName, "Morgana");
+    const typed = { extracted: { shadeName: "Morgana", source: "request_quality" } };
+    assert.equal(nameOf("Morgana", [["MORGANA", outside]], typed).shadeName, "Morgana");
+  });
+});
+
 describe("collectCaptureEvidence — reads that failed (#758)", () => {
   const label = (surface, extracted, ai = {}) => ({ frameType: "label", quality: { surface, extracted, ai } });
   const failed = { ocrFailed: true, sticker: { confidence: 0.9 } };
@@ -370,12 +420,34 @@ describe("collectCaptureEvidence — reads that failed (#758)", () => {
     assert.equal(checks(name, label("front", {}, failed)), undefined, "the sticker read did read it");
   });
 
-  it("marks a glass color no model picked; one the model answered for stays as it was", () => {
+  it("marks a front whose OCR text nothing parsed, and one with no text whose sticker read failed (#793)", () => {
+    const name = label("bottom", { shadeName: "A" });
+    const noSticker = { confidence: null, modelCalls: 0 };
+    const text = { ocrRawText: "EVENTIDE", sticker: noSticker };
+    assert.deepEqual(checks(name, label("front", {}, text)), ["front"], "the parse failed: no name to check with");
+    assert.equal(checks(name, label("front", {}, { ...text, llmDeployment: "d", llmConfidence: 0 })), undefined, "the parse found nothing");
+    assert.deepEqual(checks(name, label("front", {}, { sticker: { confidence: null, modelCalls: 1 } })), ["front"]);
+    assert.equal(checks(name, label("front", {}, { sticker: noSticker })), undefined, "nothing configured is no failure");
+    assert.equal(checks(name, label("front", {}, text), label("front", { brand: "B" }, { sticker: { confidence: 0.9 } })), undefined);
+  });
+
+  it("marks a name whose photo's sticker read failed (#793)", () => {
+    const down = { sticker: { confidence: null, modelCalls: 1 } };
+    const box = [{ text: "TOUCAN TANGO" }];
+    assert.deepEqual(checks(label("bottom", { shadeName: "A" }, down)), ["name_sticker"], "the text parse alone gave it");
+    assert.deepEqual(checks(label("bottom", {}, { ...down, ocrLines: box })), ["name_sticker"], "only OCR lines are left");
+    assert.equal(checks(label("bottom", {}, down), label("bottom", { shadeName: "A" }, { sticker: { confidence: 0.9 } })), undefined);
+    assert.equal(checks(label("bottom", {}, { ocrLines: box, sticker: { confidence: null, modelCalls: 0 } })), undefined);
+    assert.equal(checks(label("bottom", { shadeName: "A", source: "request_quality" }, down)), undefined, "typed by the user");
+  });
+
+  it("marks a glass color no model picked, whether the call failed, declined or picked the hand", () => {
     const glass = (reason) => ({
       frameType: "color",
       quality: { surface: "glass", extracted: { hex: "#B4004E", source: "glass" }, ai: { glass: { ...(reason ? { reason } : {}) } } },
     });
     const guessed = (reason) => collectCaptureEvidence(null, [glass(reason)]).glassHexGuessed;
-    assert.deepEqual(["model_error", "missing_config", "skin_guard", undefined].map(guessed), [true, true, undefined, undefined]);
+    assert.deepEqual(["model_error", "missing_config", "skin_guard", "unparseable"].map(guessed), [true, true, true, true]);
+    assert.equal(guessed(undefined), undefined, "the model's own pick");
   });
 });

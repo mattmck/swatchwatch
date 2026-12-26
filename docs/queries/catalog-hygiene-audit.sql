@@ -49,7 +49,8 @@
 --                           (beats coat wording)
 --                base_coat  base coat, ridge filler, primer, bonder
 --                top_coat   top coat, sealer, quick-dry top
---                treatment  treatment, strengthener, hardener, cuticle oil, growth
+--                treatment  treatment, strengthener, hardener, cuticle oil, growth; not "treatment +
+--                           color" (Orly Breathable), nor by tag alone on a breathable polish
 --                           (base_coat/top_coat/treatment: strong text first, in that order,
 --                           then tags in that order, so a "Top Coat" title beats a
 --                           "Top & Base Coat" tag)
@@ -204,10 +205,14 @@ SELECT
     -- "Top & Base Coat", so "Looking Glass Top Coat" must not read as a base coat.
     WHEN regexp_replace(strong_haystack, '[_-]+', ' ', 'g') ~ '\m(base ?coats?|basecoats?|ridge filler|primer|bonder|bond)\M' THEN 'base_coat'
     WHEN regexp_replace(strong_haystack, '[_-]+', ' ', 'g') ~ '\m(top ?coats?|topcoats?|sealer|sealant|quick ?dry top)\M' THEN 'top_coat'
-    WHEN regexp_replace(strong_haystack, '[_-]+', ' ', 'g') ~ '\m(treatments?|strengthener|hardener|cuticle oil|cuticle|growth serum)\M' THEN 'treatment'
+    WHEN regexp_replace(strong_haystack, '[_-]+', ' ', 'g') ~ '\m(treatments?(?! ?(\+|&|and|plus) ?colou?rs?\M)|strengthener|hardener|cuticle oil|cuticle|growth serum|nail recovery)\M' THEN 'treatment'
     WHEN haystack ~ '\m(base ?coats?|basecoats?|ridge filler|primer|bonder|bond)\M' THEN 'base_coat'
     WHEN haystack ~ '\m(top ?coats?|topcoats?|sealer|sealant|quick ?dry top)\M' THEN 'top_coat'
-    WHEN haystack ~ '\m(treatments?|strengthener|hardener|cuticle oil|cuticle|growth serum)\M' THEN 'treatment'
+    -- Retailers tag colored breathable polish "Nail Strengthener" (Orly Breathable, Morgan Taylor
+    -- Naturals): with a polish type, only the strong text can make one a treatment.
+    WHEN haystack ~ '\m(treatments?(?! ?(\+|&|and|plus) ?colou?rs?\M)|strengthener|hardener|cuticle oil|cuticle|growth serum|nail recovery)\M'
+      AND NOT (haystack ~ '\mbreathable\M' AND type_haystack ~ '\m(nail ?)?(polish(es)?|lacquers?|varnish(es)?|enamels?)\M')
+      THEN 'treatment'
     ELSE 'color'
   END AS category
 FROM base;

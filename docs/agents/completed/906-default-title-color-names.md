@@ -1,0 +1,1 @@
+- ✅ Name colors come from the shade's name (#906, 2026-12-26) — brand stores on Shopify sent the AI "Default Title" or a bottle size instead. The next ingestion asks again for the products affected and fills empty name colors; guesses already stored on a shade stay until cleared.

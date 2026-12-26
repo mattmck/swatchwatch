@@ -15,7 +15,7 @@ import {
   rankNames,
 } from "swatchwatch-shared";
 import type { MatchListEntry, NameDecision } from "swatchwatch-shared";
-import type { resolveBrandFromText } from "./brand-resolve";
+import type { ResolvedBrand } from "./brand-resolve";
 import { BOTTLE_POOL_CATEGORY_SQL, stripReaderNotes, toBrandRef } from "./brand-resolve";
 import type {
   CaptureEvidence,
@@ -388,12 +388,17 @@ export interface BottleDecisionContext {
    * contradicts it: the user is asked, with both among the candidates.
    */
   codeShadeId?: number | null;
-  /** The front's name clearly disagrees with the top candidate's (`checkFrontName`): ask, never match. */
+  /**
+   * The front's name clearly disagrees with the top candidate's (`checkFrontName`), or another
+   * photo's name or brand does (`findPhotoConflict`, #796): ask, never match.
+   */
   frontDisagrees?: boolean;
   /** The one shade an OCR line spells (`ocr_exact`): its name is complete whatever the sticker read said of its own. */
   ocrShadeId?: number | null;
   /** A guard on the OCR names says to ask (`OcrNameVerdict`): no match, whatever the color says. */
   ocrAsks?: boolean;
+  /** The name read does not say which shade it is: only label text, or the best candidate's name is another's too (#797). */
+  nameAmbiguous?: boolean;
   /** The only name evidence is unresolved brand text that spells a catalog shade: ask, never match. */
   nameFromBrandText?: boolean;
   /** A read that checks the name failed (`CaptureEvidence.failedChecks`): ask, whatever the color says. */
@@ -413,7 +418,8 @@ export function isDistinctiveBrandlessName(name: string | null | undefined): boo
 /**
  * Spec 5.3 bands, then the vetoes on a match: an incomplete name never matches (unless an OCR line
  * spells the whole of it, `ocrShadeId`), nothing matches when an OCR name may only ask (`ocrAsks`),
- * nor when a read that would have checked the name failed (`checkFailed`, #758),
+ * nor when a read that would have checked the name failed (`checkFailed`, #758) or the name does not
+ * say which shade it is (`nameAmbiguous`, #797),
  * neither does a name that is only unresolved brand text, nor a top candidate when the front's name spells
  * another shade (the user is asked, with the front-named shade among the candidates) or clearly
  * disagrees with it (`frontDisagrees`, also when the catalog lacks that name), and without a brand pool neither does a name-only
@@ -442,7 +448,7 @@ export function decideBottleResolution(
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
   const nameIncomplete = ctx.nameIncomplete && ctx.ocrShadeId !== top.shadeId;
-  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
+  const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameAmbiguous || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
   if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
@@ -469,18 +475,19 @@ function decideBands(scored: readonly ScoredBottleCandidate[], ctx: BottleDecisi
   const cut = scored.slice(0, T.maxCandidates);
   const distance = top.colorDistance;
   const nameScore = top.nameScore;
+  // The color picks between two equally good names in neither band: the other's color may be unknown.
+  const tied = scored[1]?.nameScore === nameScore;
 
   if (nameScore !== null && nameScore >= T.match) {
     // Color never blocks a match-band name (bottle eval 2026-11-25: the right shade's stored color
     // is a median 0.13 OKLAB from the glass read, so a `colorMedium` veto turned 47 exact reads
-    // into questions). Nor does it pick between two names tied in the match band: ask.
-    const tied = scored[1]?.nameScore === nameScore;
+    // into questions).
     if (!tied) return { kind: "matched", candidate: top, confidence: nameScore, method: "name" };
     return { kind: "candidates", candidates: cut, confidence: nameScore, tie: false, method: "name" };
   }
 
   if (nameScore !== null && nameScore >= T.question) {
-    if (!ctx.colorGuessed && distance !== null && distance <= T.colorHigh) {
+    if (!tied && !ctx.colorGuessed && distance !== null && distance <= T.colorHigh) {
       return { kind: "matched", candidate: top, confidence: T.match, method: "name+color" };
     }
     return { kind: "candidates", candidates: cut, confidence: nameScore, tie: false, method: "name" };
@@ -537,9 +544,10 @@ function suggestedShadeWithName(
   };
 }
 
-const MEASURED_DISTANCE_SQL = buildMeasuredHexDistanceSql(["#000000"], 4).sql;
-/** Color distance for color shades only: a topper's or coat's stored hex says nothing about the glass. */
-const CANDIDATE_COLOR_DISTANCE_SQL = `CASE WHEN s.product_category <> 'color' THEN NULL ${MEASURED_DISTANCE_SQL.replace(/^CASE /, "")}`;
+/** A measured distance (`buildMeasuredHexDistanceSql`) for color shades only: a topper's or coat's stored hex says nothing about the glass. */
+const forColorShades = (distanceSql: string) =>
+  `CASE WHEN s.product_category <> 'color' THEN NULL ${distanceSql.replace(/^CASE /, "")}`;
+const CANDIDATE_COLOR_DISTANCE_SQL = forColorShades(buildMeasuredHexDistanceSql(["#000000"], 4).sql);
 
 /**
  * $1 brand_id[] (bigint[]), $2 user_id, $3 printed shade name text or null, $4–$6 glass OKLAB
@@ -1013,9 +1021,33 @@ function brandTextAsName(evidence: CaptureEvidence, finishWords: Iterable<string
   return isLabelTextOnly(text, finishWords) ? null : text;
 }
 
+/**
+ * Whether the name behind the best candidate says too little to match on (#797): another candidate
+ * carries the same name but for spacing and punctuation, or the read is only label text
+ * ("Holographic", "Top Coat"; the create card's rule, `suggestShadeName`). Label text does not count
+ * against a shade that the OCR lines, the front or a vendor code name.
+ */
+function isAmbiguousName(
+  evidence: CaptureEvidence,
+  scored: readonly ScoredBottleCandidate[],
+  ocrShadeId: number | null,
+  finishWords: Iterable<string>
+): boolean {
+  const top = scored[0];
+  const nameKey = (candidate: ScoredBottleCandidate) => normalizeMatchText(globalShadeName(candidate));
+  const topKey = nameKey(top);
+  if (topKey !== "" && scored.some((other) => other !== top && nameKey(other) === topKey)) return true;
+
+  const read = normalizeMatchText(evidence.shadeName ?? "");
+  if (read === "" || evidence.shadeNameTyped || ocrShadeId === top.shadeId) return false;
+  if (top.signals?.some((signal) => signal === "front_exact" || signal === "code")) return false;
+  const usable = suggestShadeName(evidence, finishWords).reads.filter((name) => name.usable);
+  return !usable.some((name) => normalizeMatchText(name.text) === read);
+}
+
 const HEX_PATTERN = /^#?[0-9a-f]{6}$/i;
 
-/** OKLAB distance from the glass hex to each shade's measured display color (null = none, or only a name guess). */
+/** OKLAB distance from the glass hex to each shade's measured display color (null = none, only a name guess, or no color shade). */
 export async function loadColorDistances(
   shadeIds: number[],
   glassHex: string,
@@ -1027,7 +1059,7 @@ export async function loadColorDistances(
 
   const distance = buildMeasuredHexDistanceSql([glassHex], 2);
   const result = await db.query(
-    `SELECT s.shade_id::text AS "shadeId", ${distance.sql} AS distance
+    `SELECT s.shade_id::text AS "shadeId", ${forColorShades(distance.sql)} AS distance
      FROM shade s
      WHERE s.shade_id = ANY($1::bigint[])
        AND (s.status = 'active' OR (s.status = 'user_submitted' AND s.created_by_user_id = $5))`,
@@ -1039,7 +1071,8 @@ export async function loadColorDistances(
 
 export interface ResolveBottleDeps {
   query: typeof query;
-  resolveBrand: typeof resolveBrandFromText;
+  /** `resolveBrandFromText` for the session's user. */
+  resolveBrand: (text: string) => Promise<ResolvedBrand | null>;
   /**
    * Brand-less candidates (`loadBottleGlobalCandidates`). Called with the evidence's brand only
    * when it was typed (a hint or answer); a brand read off the bottle that did not resolve is dropped.
@@ -1233,7 +1266,7 @@ function scoreComponents(candidate: ScoredBottleCandidate) {
  * confidence was too low, and the brands the bottom and box text spells. None without a name to
  * look for, and none when they are more than `weakBrandMax`.
  */
-async function findWeakBrands(evidence: CaptureEvidence, deps: ResolveBottleDeps): Promise<WeakBrand[]> {
+async function findWeakBrands(evidence: CaptureEvidence, userId: number, deps: ResolveBottleDeps): Promise<WeakBrand[]> {
   const T = BOTTLE_RESOLVER_THRESHOLDS;
   if (!evidence.shadeName && !evidence.ocrReads) return [];
   const found = new Map<number, WeakBrand>();
@@ -1243,7 +1276,7 @@ async function findWeakBrands(evidence: CaptureEvidence, deps: ResolveBottleDeps
     if (resolved) found.set(resolved.brandId, { brandId: resolved.brandId, name: resolved.name, source: "low_confidence_read" });
   }
   if (evidence.ocrReads?.some((read) => !read.offBottle)) {
-    const spellings = await deps.query<BrandSpellingRow>(BRAND_SPELLINGS_SQL);
+    const spellings = await deps.query<BrandSpellingRow>(BRAND_SPELLINGS_SQL, [userId]);
     for (const brand of findOcrSpelledBrands(evidence.ocrReads, spellings.rows, T.weakBrandOcrMinChars)) {
       if (!found.has(brand.brandId)) found.set(brand.brandId, { ...brand, source: "ocr" });
     }
@@ -1264,7 +1297,7 @@ async function matchByWeakBrand(
   ctx: ResolveBottleContext,
   deps: ResolveBottleDeps
 ): Promise<{ audit: Record<string, unknown>; decision: ResolverDecision | null } | null> {
-  const brands = await findWeakBrands(evidence, deps);
+  const brands = await findWeakBrands(evidence, ctx.userId, deps);
   if (brands.length === 0) return null;
   const scoped = await resolveWithPlan(evidence, ctx, deps, {
     brand: null,
@@ -1318,6 +1351,63 @@ export async function resolveBottle(
   return weak ? withWeakBrandAudit(weak.decision ?? decision, weak.audit) : decision;
 }
 
+/** What another photo of the bottle says against a match (#796). */
+interface PhotoConflict {
+  kind: "name" | "brand";
+  text: string;
+  /** The pool shade the other photo names, when it names one. */
+  shadeId: number | null;
+}
+
+/** The complete names the bottom and box photos gave, the verified pick included. */
+function photoNames(evidence: CaptureEvidence): string[] {
+  const reads = (evidence.nameReads ?? []).filter((read) => read.complete).map((read) => read.text);
+  return [...new Set([...reads, ...(evidence.shadeNameListed ? [evidence.shadeNameListed] : [])])];
+}
+
+/**
+ * The first name or brand read off a photo that contradicts the match, or null. The match rests on
+ * the newest reads; an older photo that says otherwise means one of the two shows another bottle.
+ * - Name: it equals another pool shade's name (`spelled`) and is no part of the matched one, or it
+ *   clearly disagrees by the front's own test (`checkName`).
+ * - Brand: a read good enough to be the session brand resolves to another catalog brand; next to a
+ *   brand the user typed it must reach the conflict bar.
+ */
+async function findPhotoConflict(
+  evidence: CaptureEvidence,
+  plan: BrandPlan,
+  matched: ScoredBottleCandidate,
+  matchedNames: readonly string[],
+  spelled: (name: string) => number[],
+  checkName: (name: string, incomplete: boolean) => Promise<FrontNameCheck>,
+  resolveBrand: ResolveBottleDeps["resolveBrand"]
+): Promise<PhotoConflict | null> {
+  const T = BOTTLE_RESOLVER_THRESHOLDS;
+  const ownKeys = [globalShadeName(matched), ...matchedNames].map(normalizeMatchText);
+  for (const text of photoNames(evidence)) {
+    const key = normalizeMatchText(text);
+    if (key.length === 0 || ownKeys.some((own) => own.includes(key))) continue;
+    const others = spelled(text);
+    if (others.length > 0 && !others.includes(matched.shadeId)) return { kind: "name", text, shadeId: others[0] };
+    if ((await checkName(text, false)).verdict === "disagrees") return { kind: "name", text, shadeId: null };
+  }
+
+  if (plan.brandConflict) return { kind: "brand", text: plan.brandConflict.read.name, shadeId: null };
+  const typed = plan.brand?.source === "hint";
+  const reads = [
+    ...(typed && evidence.brandRead?.source === "pipeline" ? [evidence.brandRead] : []),
+    ...(evidence.olderBrandReads ?? []),
+  ];
+  const brandName = matched.display.split(" — ")[0];
+  for (const { text, confidence } of reads) {
+    const counts = typed ? confidence >= T.brandConflict : confidence === 0 || confidence >= T.brandRead;
+    if (!counts || normalizeMatchText(text) === normalizeMatchText(brandName)) continue;
+    const resolved = await resolveBrand(text);
+    if (resolved && resolved.name !== brandName) return { kind: "brand", text, shadeId: null };
+  }
+  return null;
+}
+
 async function resolveWithPlan(
   evidence: CaptureEvidence,
   ctx: ResolveBottleContext,
@@ -1350,13 +1440,21 @@ async function resolveWithPlan(
   /** Names and aliases of a shade, and the pool's collections, for the front check. */
   let namesOf: (shadeId: number) => string[];
   let collections: string[] = [];
+  /** The pool shades a printed text names exactly; none without a pool. */
+  let spelled: (name: string) => number[] = () => [];
   if (plan.poolIds.length > 0) {
     const names = await deps.query<BottlePoolNameRow>(BOTTLE_POOL_NAMES_SQL, [plan.poolIds, ctx.userId]);
     const catalogFinishWords = evidence.frontShadeName || evidence.ocrReads ? await loadFinishWords() : null;
     collections = names.rows.flatMap((row) => (row.collection ? [row.collection] : []));
+    const entries = toMatchListEntries(names.rows);
+    const nonNameWords = frontNonNameWords(names.rows, catalogFinishWords ?? defaultFinishWords());
+    spelled = (name) =>
+      nonNameWords.has(normalizeMatchText(name))
+        ? []
+        : (rankNames([name], entries).find((entry) => entry.similarity >= 1)?.shadeIds ?? []);
     const namePlan = planPoolNameLifts(
       evidence,
-      toMatchListEntries(names.rows),
+      entries,
       frontNonNameWords(names.rows, catalogFinishWords ?? []),
       {
         brandNames: [plan.brand?.name, plan.brandConflict?.read.name, ...(plan.weakBrandNames ?? [])].filter(
@@ -1373,7 +1471,13 @@ async function resolveWithPlan(
         ...(row.aliases ?? []).filter((alias) => !isVendorCodeAlias(alias)),
       ]);
     const forcedIds = [
-      ...new Set([...namePlan.lifts.keys(), ...namePlan.frontNamedIds, ...(codeShadeId !== null ? [codeShadeId] : [])]),
+      ...new Set([
+        ...namePlan.lifts.keys(),
+        ...namePlan.frontNamedIds,
+        ...(codeShadeId !== null ? [codeShadeId] : []),
+        // A shade only an older photo names must be there to offer (`findPhotoConflict`).
+        ...photoNames(evidence).flatMap(spelled),
+      ]),
     ];
     const oklab = glassHex ? hexToOklab(glassHex) : null;
     const result = await deps.query<BottleCandidateRow>(BOTTLE_CANDIDATES_SQL, [
@@ -1495,11 +1599,21 @@ async function resolveWithPlan(
     };
   }
 
+  const nameAmbiguous =
+    scored.length > 0 && isAmbiguousName(evidence, scored, ocrShadeId, (await loadFinishWords()) ?? defaultFinishWords());
+  if (nameAmbiguous) nameRules = { ...nameRules, nameAmbiguous };
+
   const decisionContext: BottleDecisionContext = {
+    nameAmbiguous,
     nameRead,
     nameFromBrandText,
     brandKnown,
-    nameIncomplete: Boolean(evidence.shadeNameIncomplete && !evidence.shadeNameListed),
+    // Partial, unless the best candidate is the shade another photo's complete name verified.
+    nameIncomplete: Boolean(
+      evidence.shadeNameIncomplete &&
+        !(evidence.shadeNameListed && scored[0] &&
+          normalizeMatchText(globalShadeName(scored[0])) === normalizeMatchText(evidence.shadeNameListed))
+    ),
     ...(plan.poolIds.length === 0
       ? {
           brandlessName: evidence.shadeName ?? null,
@@ -1516,25 +1630,37 @@ async function resolveWithPlan(
     colorGuessed: evidence.glassHexGuessed === true,
   };
   let decision = decideBottleResolution(scored, decisionContext);
-  // A match the front's own name contradicts is a question. The user's typed name is never doubted.
-  if (decision.kind === "matched" && evidence.frontShadeName && !evidence.shadeNameTyped) {
+  // A match the front's own name, or another photo, contradicts is a question. The user's typed name is never doubted.
+  if (decision.kind === "matched" && !evidence.shadeNameTyped) {
     const matched = decision.candidate;
-    const check: FrontNameCheck = checkFrontName(
-      {
-        front: evidence.frontShadeName,
-        incomplete: evidence.frontShadeNameIncomplete ?? false,
-        shadeNames: namesOf(matched.shadeId),
-        brandNames: [plan.brand?.name, matched.display.split(" — ")[0], evidence.brandRead?.text, evidence.brand].filter(
-          (name): name is string => Boolean(name)
-        ),
-        collections,
-        finishWords: (await loadFinishWords()) ?? defaultFinishWords(),
-      },
-      FRONT_NAME_LIMITS
-    );
-    nameRules = { ...nameRules, frontCheck: { shadeId: matched.shadeId, ...check } };
-    if (check.verdict === "disagrees") {
+    const checkName = async (front: string, incomplete: boolean): Promise<FrontNameCheck> =>
+      checkFrontName(
+        {
+          front,
+          incomplete,
+          shadeNames: namesOf(matched.shadeId),
+          brandNames: [plan.brand?.name, matched.display.split(" — ")[0], evidence.brandRead?.text, evidence.brand].filter(
+            (name): name is string => Boolean(name)
+          ),
+          collections,
+          finishWords: (await loadFinishWords()) ?? defaultFinishWords(),
+        },
+        FRONT_NAME_LIMITS
+      );
+    let disagrees = false;
+    if (evidence.frontShadeName) {
+      const check = await checkName(evidence.frontShadeName, evidence.frontShadeNameIncomplete ?? false);
+      nameRules = { ...nameRules, frontCheck: { shadeId: matched.shadeId, ...check } };
+      disagrees = check.verdict === "disagrees";
+    }
+    const conflict = await findPhotoConflict(evidence, plan, matched, namesOf(matched.shadeId), spelled, checkName, deps.resolveBrand);
+    if (conflict) nameRules = { ...nameRules, photoConflict: conflict };
+    if (disagrees || conflict) {
       decision = decideBottleResolution(scored, { ...decisionContext, frontDisagrees: true });
+      const other = scored.find((candidate) => candidate.shadeId === conflict?.shadeId);
+      if (other && decision.kind === "candidates" && !decision.candidates.includes(other)) {
+        decision = { ...decision, candidates: [...decision.candidates.slice(0, T.maxCandidates - 1), other] };
+      }
     }
   }
   // The create card's prefill: a finish or product word read off the bottle is never its shade name (#569).

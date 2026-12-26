@@ -75,3 +75,71 @@ test("on a phone a tap shows the explanation, inside the screen", async ({ page 
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(375);
 });
+
+test.describe("every other job", () => {
+  test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("explains each of its numbers too", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    // Finished after one batch, whatever the job calls its cursor; a missing counter shows as 0.
+    const report = Object.fromEntries(
+      ["ImageId", "ExternalProductId", "ShadeId", "InventoryItemId", "CaptureSessionId", "IngestionJobId", "JobId", "BrandId"].map(
+        (id) => [`nextAfter${id}`, null]
+      )
+    );
+    await page.route(/\/api\/[a-z]+-admin\//, (route) =>
+      route.request().method() === "POST" ? route.fulfill({ json: report }) : route.fallback()
+    );
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.goto("/admin/?tab=backfills");
+    const cards = page.getByRole("region").filter({ has: page.getByRole("button", { name: /^(Dry run|Run)$/ }) });
+    await expect(cards).toHaveCount(15);
+
+    let numbers = 0;
+    for (const card of await cards.all()) {
+      await card.getByRole("button", { name: /^(Dry run|Run)$/ }).click();
+      await expect(card.getByText(/^(Dry run done|Done)$/)).toBeVisible();
+      for (const tile of await card.locator("dl > div").all()) {
+        const label = await tile.locator("dt").innerText();
+        await tile.getByRole("button", { name: `${label}: 0`, exact: true }).hover();
+        await expect(page.getByRole("tooltip")).toHaveText(/\w{3,}.*\.$/);
+        numbers += 1;
+      }
+    }
+    expect(numbers).toBe(69);
+  });
+});
+
+test.describe("approved pairs", () => {
+  test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("a run with approved pairs sends only those, and a typo cannot start one", async ({ page }) => {
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/shades-admin/name-duplicates/backfill", (route) => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ json: { dryRun: true, merged: 1, unmatchedPairs: [{ shadeIds: [3, 4] }], nextAfterBrandId: null } });
+    });
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await page.goto("/admin/?tab=backfills");
+    const card = page.getByRole("region", { name: "Same-name duplicate shades" });
+    const field = card.getByLabel(/Only these approved pairs/);
+    await field.fill("5-");
+    await expect(card.getByRole("button", { name: "Dry run" })).toBeDisabled();
+    await expect(card.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+    await field.fill("5-8378, 3-4");
+    await card.getByRole("button", { name: "Dry run" }).click();
+    await expect(card.getByText("3-4: not a duplicate and the shade that stays")).toBeVisible();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ dryRun: true, approvedPairs: [[5, 8378], [3, 4]] });
+
+    await card.getByRole("button", { name: "Apply" }).click();
+    expect(questions).toEqual([expect.stringContaining("only these approved pairs, whatever their detected colors: 5-8378, 3-4")]);
+    expect(bodies).toHaveLength(1);
+  });
+});

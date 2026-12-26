@@ -73,7 +73,8 @@ test("a double tap on a pick row does not add the bottle", async ({ page }) => {
   const row = page.getByRole("list", { name: "Possible shades" }).getByRole("button", { name: /Test Coral/ });
   await row.click({ trial: true });
   const box = (await row.boundingBox())!;
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  // Low on the row: that is where the button comes up.
+  const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.75];
   await page.touchscreen.tap(x, y);
   await page.waitForTimeout(120);
   await page.touchscreen.tap(x, y);

@@ -6,11 +6,14 @@ const path = require("node:path");
 const detectionPath = require.resolve("../dist/lib/connectors/color-name-detection");
 const realDetection = require(detectionPath);
 let lookups = 0;
+let lookedUp = [];
+let answer = { hex: "#112233", provider: "azure-openai" };
 require.cache[detectionPath].exports = {
   ...realDetection,
-  detectHexFromColorName: async () => {
+  detectHexFromColorName: async (colorName) => {
     lookups += 1;
-    return { hex: "#112233", provider: "azure-openai" };
+    lookedUp.push(colorName);
+    return answer;
   },
 };
 
@@ -109,6 +112,80 @@ describe("ShopifyGenericConnector — gate first, enrich only the page window", 
       const result = await search(term);
       assert.deepEqual(result.records.map((r) => r.externalId), ["1001"], term);
     }
+  });
+});
+
+describe("ShopifyGenericConnector — reuse of stored name colors (#532)", () => {
+  const products = makeCatalog(4).slice(1);
+  const connector = () => new ShopifyGenericConnector("TestBrandShopify", "https://example.test", { currency: "USD" });
+
+  /** Pulls the three polishes; `stored` maps an external id to what the earlier run saved. */
+  async function pullWith(stored) {
+    lookups = 0;
+    const asked = [];
+    const { records } = await connector().pullProducts({
+      searchTerm: "",
+      page: 1,
+      pageSize: 250,
+      maxRecords: 250,
+      catalogCache: { load: async () => products, save: async () => {} },
+      ...(stored && {
+        loadStoredNameColors: async (ids) => {
+          asked.push(ids);
+          return new Map(Object.entries(stored));
+        },
+      }),
+    });
+    return { asked, byId: Object.fromEntries(records.map((r) => [r.externalId, r.normalized])) };
+  }
+
+  afterEach(() => {
+    answer = { hex: "#112233", provider: "azure-openai" };
+  });
+
+  it("asks only for products whose brand and color name are not answered yet", async () => {
+    const { byId: first } = await pullWith(null);
+    assert.equal(lookups, 3);
+    const keep = (id) => ({
+      brand: first[id].brand,
+      colorName: first[id].colorName,
+      nameHex: "#ABCDEF",
+    });
+
+    const { asked, byId } = await pullWith({ 1001: keep(1001), 1002: { ...keep(1002), colorName: "Old Name" } });
+    assert.deepEqual(asked.map((ids) => [...ids].sort()), [["1001", "1002", "1003"]], "one read per page");
+    assert.equal(lookups, 2, "the renamed and the new product");
+    assert.equal(byId[1001].nameHex, "#ABCDEF");
+    assert.equal(byId[1001].nameHexSource, "ai-lookup");
+    assert.equal(byId[1001].hexSource, "ai-lookup");
+    assert.equal(byId[1002].nameHex, "#112233");
+
+    await pullWith({ 1001: { ...keep(1001), brand: "Another Brand" } });
+    assert.equal(lookups, 3, "a product moved to another brand is asked again");
+    await pullWith({ 1001: { ...keep(1001), colorName: "Default Title" } });
+    assert.equal(lookups, 3, "an answer to Shopify's placeholder name (#906) is asked again");
+  });
+
+  it("asks about the shade's name, never a variant option (#906)", async () => {
+    const [polish] = products;
+    lookedUp = [];
+    for (const variants of [
+      [{ id: 1, title: "Default Title", option1: "Default Title" }],
+      [{ id: 1, option1: "Full Size" }, { id: 2, option1: "Mini", option2: "Unscented" }],
+      [],
+    ]) {
+      const { records } = await pull(connector(), [{ ...polish, title: "Wildberry", variants }], 1);
+      assert.equal(records[0].normalized.colorName, "Wildberry");
+    }
+    assert.deepEqual(lookedUp, ["Wildberry", "Wildberry", "Wildberry"]);
+  });
+
+  it("records a builtin guess as one, so a later run asks the AI again", async () => {
+    answer = { hex: "#FF0000", provider: "builtin" };
+    const { byId } = await pullWith(null);
+    assert.equal(byId[1001].nameHexSource, "builtin-lookup");
+    answer = { hex: null, provider: "none" };
+    assert.equal((await pullWith(null)).byId[1001].nameHexSource, null);
   });
 });
 

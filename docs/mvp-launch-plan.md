@@ -614,3 +614,224 @@ For the owner, added by pass 2:
   email claim.
 - Still only yours: Rapid Add with a real camera on an iPhone and an Android phone, real sign-in and
   sign-out, a merge and a deletion on a deployed site, and every decision listed under pass 1.
+
+#### Pass 2, second laptop (2026-12-26, three sessions)
+
+The audit laptop began its pass 2 while the coordinating session on the second laptop was still
+waiting for the owner's go-ahead, so two coordinators ran at once. To avoid doing the work twice, the
+second laptop dropped its own Rapid Add and sign-in sessions and ran only what the audit laptop did
+not cover: UI composition, a security sweep, and the store-SKU rule for #552. Files were divided by
+message between the two machines.
+
+| Area | PRs | What changed | Not verified |
+|---|---|---|---|
+| UI composition | #778, #780, #783, #808, #812, #818, #825, #826, #838, #871 (the last seven merged by the session on the owner's yes) | The phone header names every link and stays in view; buttons, inputs, selects and menu rows are at least 44 px high on touch screens; the theme choice is in the account menu on phones and no longer flashes light (#778). A manual add with no colour picked is saved with no colour, not as black (#780). The dashboard's average rating is right (it showed 0.3 for 4.3) and a new user gets one first step (#783). Polishes are on the first phone screen with the filters folded and search kept on screen (#808); a catalog polish can be added from its page, Related Shades asks for colour polishes only, and a shade with no measured colour says the dupe check could not run (#812); Color Search lists the closest polishes under the wheel (#818); the spreadsheet import fits a phone (#825); the landing page is readable in dark mode (#826); Photo Match labels a guessed colour "Estimated color" and ranks it last (#871) | A real phone. Everything was seen in Chromium with touch emulation, mostly with a mocked API. Photo match was tried with a collection of 20; the camera and cropping were not tried. Rapid Add's unknown-barcode and wishlisted results were not seen with the 44 px controls |
+| Security sweep | #781, #784, #791, #792, #809, #820, #833, #835, #840 | Polish, catalog and mani requests have size and length limits (#781). The collection list reads swatch photos for one page only and settles ties by id, which also fixed paging that lost rows (#784). The site sends framing and permission headers (#791). A store image download is limited in what it may fetch and decode (#792). The API checks the database server's certificate (#809). Import rows are matched against one brand's aliases, not the whole catalog's (#820). A shade merge that would drop a nail photo is refused and the run goes on (#833). The Function App refuses requests over 20 MB and its FTP password is off (#835). 40 dependency updates, replacing #565; dependabot's #813 was closed (#840) | A real sign-in after #840, which updates the Microsoft sign-in library. The certificate check against production (tested against dev). The 20 MB limit on the deployed dev API. The session's route table and its statement that no route gives one user another's data were not re-checked |
+| Store SKU (#552) | #777 and #874, merged on the owner's instructions | Same-name shades are matched by the brand store's own SKU; a `store_sku_match` entry in the Backfills tab (#777). The job's numbers are explained by hover hints on that tab (#874) | No ingestion and no write was run. Existing duplicates stay split until the name-duplicates job runs: dry run first, then review the `store_sku_match` rows |
+| Dev deploys | #873 | Deploy Dev runs wait their turn and the newest commit is deployed last, so an older run can no longer overwrite a newer one | A session that looked at it afterwards reports that `deploy-prod.yml` has the same gap. It was left alone: a change there reaches production with the next release, so it is the owner's call |
+
+Checked by the coordinating session:
+
+- No check failed on any merged PR. #808 and #818 each failed the Rapid Add browser test after `dev`
+  was merged in (a search box changed to `type="search"`, and a test that needed #783's headings);
+  both were fixed by their session and pass.
+- Three of the 21 Rapid Add screenshots taken with the 44 px controls (Capture and "Which one is it?"
+  upright, a match sideways) show every button on screen. Stop camera is below the fold on Capture.
+- The security session's hold on other agents' files reached it after its PRs had merged, so #781,
+  #784, #792, #809 and #833 changed files that other agents held. One conflict followed (#777, one
+  import line, resolved). #784's change to the list query was passed to the agent that held that file.
+- #777, #835 and #840 were merged, and #813 closed, on instructions the owner typed in those sessions.
+- CI and Deploy Dev passed on `dev` at `bf178590` (#783). Between about 02:30 and 03:00 UTC merges
+  landed minutes apart and each cancelled the CI run before it, so no commit in that stretch has a
+  finished CI run of its own; one Deploy Dev run failed (`a80d7153`) and the next one shipped the
+  whole site. The seven UI PRs merged after `bf178590` (03:08 to 03:11 UTC), each with its own
+  checks green; #873 and #874 followed at 06:36 and 06:48.
+
+#### Pass 3 (2026-12-26, subagents on the audit laptop; cut off at about 02:58 UTC)
+
+The audit laptop's session started pass 3 itself, on the rule at the top of this section, with agents
+on the Rapid Add web flow, the bottle matcher, capture concurrency and the must-have features (dupe
+check, colour search, harmonies, gaps, Looks, mani log), and later an account follow-up. Its last
+turn ended at 02:57 UTC and the laptop stopped answering remote requests at 02:58. The owner then
+asked for all work on that machine to stop; the request was sent at 03:04. The audit session later
+answered that every agent, server and background task of its own is stopped, that it will merge
+nothing and run no replay until the owner says so there, and listed what its agents left. That list
+is the source for the unpushed work below; none of it can be seen from the second laptop. None of
+its pull requests changed after 02:56.
+
+Merged before the cut-off (18 PRs, as its agents reported them; the coordinating session on the
+second laptop checked their state and checks, not their source). The audit session's own list has
+16 and leaves out #858 and #859; GitHub shows both merged, at 02:54 and 02:55 UTC:
+
+| Agent | PRs | What changed |
+|---|---|---|
+| Rapid Add, web | #806, #816, #821, #836, #842, #858, #859 | A result stays until it is answered; a barcode in view no longer replaces it, so checking bottles by barcode takes one more tap each (#806). A manual save returns to Rapid Add and marks the shelf (#816). A photo of a side picked by hand after every side was skipped is sent (#821). **Of launch-blocker weight:** a double tap on "Which one is it?" could add a bottle; new results ignore taps for half a second (#836). A save that fails after "Scan next" says so (#842). One tap skips one side (#858). A photo still being read at "Start over" stays out of the next scan (#859) |
+| Capture concurrency | #810, #829, #830, #834 | A skip made while a photo is being read is kept (#810). A scanned bottle is kept when its polish is deleted at the same moment (#829). A repeated skip gets the same photo ask (#830). The user is locked before the photo-cap ledger (#834) |
+| Must-have features | #832, #837, #841, #844, #846, #849 | **Of launch-blocker weight:** searching by brand and name together found nothing (#846); picking a brand in colour search hid every shade the user did not own (#837). Guessed colours no longer raise "Close dupe" warnings (#832) or rank first in photo match (#849). The gap map files colours under the right hue (#841). Looks leaves out coats, treatments and accessories (#844). Its own paging fix (#822) was closed because #784 had fixed the same defect |
+| Account | #860 | A merge adds bottle counts only when both rows have the same status; a body that is not a JSON object answers 400; the account page has a "Try again" button |
+
+Dropped when the session was cut off (five more PRs were open then and have since been merged from
+the second laptop; they are in the next table):
+
+| What | State on GitHub | What it still needs |
+|---|---|---|
+| Matcher: ask instead of matching when a front or sticker read failed or the glass colour is a fallback (#814), when two photos show different barcodes (#819), when the name is printed outside the outline (#831), when photos disagree on name or brand (#839), when the name does not say which shade it is (#843), when no brand was read and the colour does not confirm the name (#845), and for toppers and coats with no brand (#847) | 7 PRs open, checks green, each mergeable alone. Held on purpose: each changes when a scan matches | The bottle evaluation replay, which only the audit laptop can run. #814, #819, #831 and #839 all change `lib/capture-evidence.ts`, and #839, #843, #845 and #847 all change `lib/bottle-resolver.ts`, so each merge changes the base of the next. The audit session says its agent had merged all eight held PRs together locally without a conflict (not pushed). The agent was stopped before it reported, so there is no list of which bottles could move from matched to asked |
+| Capture brands resolved against the visible catalog only (#863, issue #862) | Open, green. Held for the replay as above; it also changes `lib/bottle-resolver.ts` and `functions/capture.ts` | Replay, then a read of the diff: it passes the user's id into brand resolution |
+| The number of photos in one capture session bounded (issue #870) | Half done and not pushed on the audit laptop when it stopped. Since fixed from the second laptop, starting again from the issue: #887, merged (see "After the release") | Nothing |
+| Two small input checks in `functions/capture.ts` (a remote image address, a question id) | Not started: no issue, no PR; not in #866 or #869 | The work |
+| Rapid Add sideways: long near-duplicate and pick cards hide their buttons at 812 × 375 (issue #856) | Half done and not pushed on the audit laptop when it stopped. Since fixed from the second laptop, starting again from the issue: #889 and #890, merged (see "After the release") | A real phone |
+| Left as reported, never worked on: whether iOS can hang on "Starting camera…" (`use-camera-stream.ts:138`); after a photo-only add the bottle's own barcode starts a new scan (`rapid-add/page.tsx`); with `BOTTLE_CAPTURE_ENABLED` off, "Start over" during a slow start can leave "Checking…" up | Nothing | A real iPhone for the first; a decision on the other two |
+| The replay on `dev` after pass 3's merged capture and Rapid Add changes | Not run. The last replay was at `a11c4bc6`, before pass 3 | The audit laptop |
+| The reports of the matcher, capture and Rapid Add follow-up agents, and this pass's record | Never written: the three agents were stopped before reporting. This section stands in for the record | Nothing more |
+
+Finished from the second laptop after the cut-off (2026-12-26, on the owner's instruction to read
+and merge the five PRs that do not change when a scan matches):
+
+| PR | What changed | Not verified |
+|---|---|---|
+| #852 (issues #850, #851) | Two first adds of one polish at the same moment both succeed (one answered 500). A Wishlist sent with a scan leaves an owned polish owned, with its count; a Wishlist without a scan still moves it on purpose | The Expo app's bottle card also sends the scan with a Wishlist. If it offers Wishlist for a polish that is owned, it would say "wishlisted" while the server keeps the bottle; not looked at |
+| #866 (issue #861) | A brand, name, finish or barcode in a scan has at most 200 characters: `start`, `frame` and `answer` answer 400 above that, and text read off a photo is cut to the same length | Nothing beyond its tests |
+| #869 (issue #867) | A capture photo's format is checked from the file itself, an instance decodes at most two at once, and one decode may run 10 s at most | Speed with several testers on one instance: a third photo waits for a free slot. One user's photos are sent one after another, so one user does not wait |
+| #864 (issue #855) | "Add another bottle" reads the polish first and counts from what is owned now; "Add to collection" and "Add to wishlist" do the same only when the shelf saved that shade during the scan, so a plain Add is as fast as before | A real phone: its browser tests ran in Chromium with a mocked API. The wishlist case has no test of its own |
+| #868 (issue #865) | The page scrolls to the line that names a save that failed after "Scan next" | A real phone, as above |
+
+How they were checked: the coordinating session read each diff; brought each branch up to date with
+`dev`, so that all ten checks ran on the combined code and passed; and found no review comment on any
+of them. For #852 it confirmed that the table has both unique indexes the fix names and that
+`functions/capture.ts` already used the same conflict target. #869 conflicted with #866 in
+`lib/capture-image.ts` (both add code at the same place); both were kept, and the file's 12 unit
+tests pass on the result.
+
+#852, #866, #864 and #868 merged at 06:57 to 06:58 UTC and are in the release: #658 was merged into
+`main` at 07:05 UTC from another session, at `dev` commit `d76c443b`. #869 was held at that
+session's request until the release was on `main`, merged at 07:06 UTC, and is not in that release.
+Nor are two PRs other sessions merged after it: #877, which splits the Rapid Add page into hooks and
+components, and #881, which gives Rapid Add its own model deployment and adds a monthly budget
+email.
+
+Compared with what is done:
+
+| | Merged into `dev` | Open | Found, no fix started |
+|---|---|---|---|
+| Pass 1 | 22 (and the record, #710) | 0 | 0 |
+| Pass 2, audit laptop | 31 with #725 (and the record, #776) | 0 | 0 |
+| Pass 2, second laptop | 22 (UI 10, security 9, store SKU 2, dev deploys 1) | 0 | 0 |
+| Pass 3, audit laptop | 23: 18 before the cut-off, 5 afterwards from the second laptop | 8 | 5 items with no issue. #856 and #870 were fixed afterwards from the second laptop |
+| After the release, second laptop | 18 (#875 to #897) | 1 (#898) | See that part |
+
+- Every issue filed during passes 1 and 2 has a merged fix. The issues stay open on GitHub until the
+  release, because closing keywords fire only on `main`.
+- The 8 open issues without a merged fix all come from pass 3: the matcher's seven (#793 to #799)
+  and #862, each with an open PR.
+- What is merged covers the tap and concurrency defects pass 3 found in Rapid Add and every defect it
+  found in the must-have features. What is not merged is of two kinds: the matcher's eight changes,
+  which make a scan ask in more cases and cannot go in without the replay; and the two small input
+  checks in `functions/capture.ts`, which nobody has started.
+- The replay result that this plan relies on (70 matched, 0 wrong, 78 of 78 refused) was last
+  confirmed at `a11c4bc6`. `dev` has since gained #777, #810, #829, #830, #834, #852, #866, #869,
+  #881 (which changes `lib/glass-color.ts`) and the Rapid Add web changes, #877's page split among
+  them; none of the held matcher PRs is in it. #866 and #869 are written to
+  leave what an honest scan sends, and the bytes the reader and the model get, unchanged, and #869
+  has a test for the bytes; the replay has not confirmed it.
+
+For the owner, added by this part:
+
+- Decide who finishes the rest of pass 3, and where: the eight held PRs (#814, #819, #831, #839,
+  #843, #845, #847, #863) and the two small input checks. Only the audit laptop can run the replay.
+  Its two half-done branches (`fix/856-buttons-sideways`, `fix/870-capture-session-photos`) and
+  their patch copies in `out/pass3-leftovers/` are no longer needed: both were fixed from the second
+  laptop. Its session reports nothing running there. #777 has not been replayed either.
+- Sign in on `dev.swatchwatch.app` by hand: #840 updated the Microsoft sign-in library.
+- The release reached `main` at 07:05 UTC. Once Deploy Prod has finished, check once on production:
+  the API answers and `/api/polishes` loads (the database certificate check, #809, was tested
+  against dev only); the dashboard's response carries
+  `content-security-policy` and `x-frame-options` (#791); the infrastructure plan changes only the
+  Function App in place (#754, #835).
+- On dev: run the name-duplicates job as a dry run from the Backfills tab and review the
+  `store_sku_match` rows before applying it (#777). Delete the two temporary Postgres firewall rules
+  `claude-mvp-audit-temp` and `claude-mvp-eval-laptop2-temp` when the evaluations are over.
+- Decide, at no cost: Key Vault purge protection (it cannot be turned off again once on); basic
+  publishing off for the Function App's deployment site (not tried, so not in a PR); the share links,
+  which are on in dev and prod against this plan.
+- Still only yours, and still not done by anyone: Rapid Add with a real camera on an iPhone and an
+  Android phone, a real sign-in, and the deployed site by hand.
+
+#### After the release (2026-12-26, 07:00 to 08:20 UTC, sessions on the second laptop)
+
+The release (#658) reached `main` at 07:05 UTC from `dev` at `d76c443b`, and Deploy Prod finished
+successfully at 07:13 UTC. Work went on in `dev`, which is 19 commits ahead of `main` at `b79198cd`.
+None of what follows is in production. What changed is given as the sessions and the PR descriptions
+state it.
+
+| Area | PRs | What changed | Not verified |
+|---|---|---|---|
+| Pass 3 leftovers | #887 (issue #870); #889 (issue #856) and #890 | One scan holds at most 30 photos: the 31st is answered 409 before it is decoded, stored or read, the count is taken again under the session lock, and matching reads the newest 30 (#887). On a phone a long result card scrolls while its buttons stay pinned, sideways (#889) and upright (#890); every result card on a phone now has its buttons on a white bar | A real phone, above all the iPhone home bar and notch. The replay: #887 touches no matching code and its read limit drops nothing from a scan of 30 photos or fewer, but that is argued, not replayed |
+| Rapid Add, web | #877, #888 | The Rapid Add page is split into hooks and components, with behaviour meant to be unchanged (#877). Typed hints are cleared on "Scan next", Cancel, a save that moves on and a different barcode; "Start over" keeps them (#888) | Photos, the camera and a real phone. On the dev site the split page was tried with typed hints only |
+| Rapid Add, model | #881, #884 | Rapid Add's label, sticker and glass reads use their own model deployment, `rapid-add-reader`, so bulk ingestion cannot use up their rate limit, and a monthly budget email is set ($75 on dev). #884 repaired the dev deploy, which failed on #881's Terraform from 07:07 until 07:18 UTC | A real bottle through the new deployment: one session scanned a drawn bottle on dev and the reads succeeded. Production gets its own deployment and a $200 budget alert with the next release |
+| Dashboard speed | #880, #883; #886, #893, #895 | The Dashboard shows as soon as the collection is in (#880) and one page load looks the signed-in user up once, not three times (#883). A Flex Consumption Function App is defined and deployable but switched off (#886, #893, #895): nothing was created in Azure | A timed, signed-in Dashboard load on dev after both fixes. Whether Flex removes the cold-start waits: not measured |
+| Admin | #876, #882 | A backfill keeps running, and keeps its results, when the admin console is left (#876). Every backfill job's numbers have hover hints (#882) | A failed batch and Resume on the dev site (tested against a stand-in API). A Catalog barcodes dry run on dev did survive leaving the console |
+| Catalog duplicates | #891, #897 | The same-name job merges copies that only look like the brand store's (#891), and a surviving shade with no finish takes its copies' finish when they agree (#897) | Production: the rule is not there until the next release, and its catalog differs |
+| Deploys and domain | #875, #896 | Production deploys run one at a time, newest commit last, from the next release on (#875). The site address used for link previews is `www.swatchwatch.app` (#896) | The first production deploy under #875 |
+
+Done outside the repository, as the sessions reported it:
+
+- **Duplicates on dev.** After #891 the owner applied the same-name job on dev: 113 copies merged.
+  A fresh dry run then planned 0 merges and kept 55 copies apart (39 for colour, 14 for category, 1
+  for product line, 1 for name). Three merged shades lost their finish, because the job did not
+  copy it then; an admin set them again by hand (OPI Big Apple Red and Do You Lilac It?, China Glaze
+  Ruby Pumps). OPI Funny Bunny and Big Apple Red were merged into the store's Infinite Shine copies;
+  one person owns the first and one has saved the second.
+- **The 39 pairs kept apart for colour** were compared by picture, read-only: 37 look like the same
+  polish with a badly read colour, China Glaze Pool Party is a glossy and a matte version, and OPI
+  "OPIcons Spring 2026" is a collection name under which two shades hold about a dozen different
+  polishes (the title reader takes the last part of a retailer's title as the shade name).
+- **The bare domain.** `swatchwatch.app` was a Squarespace forward that dropped the path and went to
+  `http`. It now points at the production site in Azure, with `www.swatchwatch.app` as the default
+  domain; #531 is closed. The bare domain had no address for some minutes during the switch.
+- **Sign-up on dev** is off on all three user flows, and an address with no account is refused there
+  by Microsoft's page with no "Create one" link. Production still has sign-up on.
+- `NEXT_PUBLIC_CONTACT_EMAIL` is set for dev and production.
+
+Checked by the coordinating session:
+
+- Each of the 18 PRs above, and #869 and #872, had every check green when it was merged. #887, #889
+  and #890 were read as diffs; the others were not.
+- Deploy Dev failed at least at `61aaaf4f` and `b0d611e3` on the Terraform error #884 fixed, and has
+  succeeded on every finished run since `6791dc66`, last at `d8296ee4` (#896). Deploy Prod succeeded
+  at `863caa4c`.
+- On the live sites at about 07:50 UTC: `www.swatchwatch.app` serves its home, privacy and Rapid Add
+  pages with the security headers of #791; the bare domain goes from `http` to `https` to `www` and
+  keeps the path and the `?token=` of a shared link; the mail records are in place (no test mail
+  was sent); `dev.swatchwatch.app` loads.
+- Issues #850, #851, #855, #861 and #865 were closed by hand, their fixes being on `main`. #856,
+  #867 and #870 stay open until the next release.
+- The audit laptop's session is idle and still stopped.
+
+Still open:
+
+- The eight held matcher PRs, and #898, which lets an admin merge named pairs the colour check keeps
+  apart. The title reader fix exists only as an unpushed commit in a session.
+- The replay has not run since `a11c4bc6`. Besides what the pass 3 part lists, `dev` has gained
+  #887 and #881 since.
+- The two small input checks in `functions/capture.ts`.
+
+For the owner, added by this part:
+
+- **Do not send invites yet: the production catalog is nearly empty.** A search there finds 4 OPI
+  shades, 3 Essie, 2 Zoya, 3 ILNP and no KBShimmer, where dev finds 50 or more of each. Filling it
+  means running the enabled sources from Admin → Jobs on production (#529), which makes paid model
+  calls; start with one or two brands.
+- Turn sign-up off on the three production user flows, once your own account has signed in on dev
+  with sign-up off there. Consider a line of sign-in page text in the production tenant: a refused
+  person stays on Microsoft's page and never sees the invited-beta notice.
+- Still not done by anyone: a sign-in on production since the release, and Rapid Add on a real
+  phone, now including the pinned buttons and, on dev, the new model deployment.
+- At the next release: it creates `rapid-add-reader` and the budget alert in production and is the
+  first under #875; check that its Terraform plan only updates the sign-in app and the uptime check
+  for #896. Afterwards run the same-name job on production as a dry run and read it before applying.
+- Decide: merging #898 and then the 37 pairs; the title reader fix and moving the polishes out of
+  the collection-named shades; whether the two OPI merges on dev landed people on the wrong product
+  line; turning the Flex app on for dev (about $0.70 a day, and the current dev app drops from 3
+  instances to 2 because both share the database's connections).
+- The dev account used for testing has several unfinished scans left by sessions' drawn-bottle
+  tests.

@@ -67,7 +67,7 @@ For the owner. Work from top to bottom and tick each line.
 |---|---|---|
 | **Who can sign up** | Anyone can create an account with an email address and a password (Google and Facebook were removed from the sign-in flow on 2026-12-25) | Turn sign-up off in the tenant (steps below) and create each invited person's account yourself |
 | **Feedback address** | Send feedback is hidden. Privacy and terms say to reply to the invitation | Set `NEXT_PUBLIC_CONTACT_EMAIL` before the deploy |
-| **Label reader model** | Production keeps `gpt-4o-mini`. This is also the plan's current advice: measure again first | A better model needs a Terraform-managed deployment first, then `OPENAI_LABEL_DEPLOYMENT_NAME`. Production has no such deployment today. Not part of this release |
+| **Label reader model** | Production keeps `gpt-4o-mini`. This is also the plan's current advice: measure again first | A better model needs a Terraform-managed deployment first, then `OPENAI_LABEL_DEPLOYMENT_NAME`. The release creates `rapid-add-reader`, the same model with its own rate limit. A better model is not part of this release |
 | **Duplicate-shade repair** (two jobs) | Existing duplicates stay. New ones are mostly prevented | Read the dry-run report, then apply (section 6, steps 7 and 8) |
 | **Signing in again after deleting an account** | The same sign-in starts a new, empty account | Needs new code (a record of deleted accounts). Accepted for the beta in the plan |
 | **Admin records after deletion** | Kept. They can hold an old handle or email address | Needs new code and a change to the privacy page |
@@ -112,7 +112,8 @@ On 2026-12-24, four names were in `dev` and not in `prod`. They are the first fo
 | `CAPTURE_FRAMES_PER_HOUR` | Photo limit per person | 300 | Keep the default. Not in `dev` either |
 | `CATALOG_REFRESH_ENABLED` | Nightly ingestion of every enabled source | Off | Leave off now, `true` in section 6. Not in `dev` either |
 | `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` | Label readers an admin test may choose | Off | Leave unset |
-| `OPENAI_LABEL_DEPLOYMENT_NAME` | A different label reader for everyone | Same model as today | Leave unset |
+| `OPENAI_LABEL_DEPLOYMENT_NAME` | The deployment Rapid Add's reads use | `rapid-add-reader`: same model as today, own rate limit | Leave unset |
+| `MONTHLY_BUDGET_AMOUNT` | Monthly spend that triggers a warning email | 200 | Keep the default, or set your own amount |
 
 `NEXT_PUBLIC_BUILD_ID` is made by the deploy. Do not create it.
 

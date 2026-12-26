@@ -1,4 +1,5 @@
 import type {
+  AccountProfile,
   SavedLook,
   SavedLookInput,
   SavedLookListResponse,
@@ -117,6 +118,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAcco
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
 import { getFreshAccessToken } from "./auth-token";
+import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
   type CollectionExportOptions,
@@ -165,12 +167,54 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 /**
- * Resolve the caller's internal user id via `POST /api/auth/validate`.
- * Returns null when there is no token or it doesn't validate. Used to tag
- * browser telemetry (never the email). `admin: true` resolves the admin identity instead (only
- * differs under dev bypass, where admin calls use a separate dev user).
+ * The first call after a sign-in often starts the server: that takes 12 s at the 95th percentile on
+ * dev, 20.5 s at worst in 30 days. Giving up sooner tells a first-timer to check their connection (#746).
+ */
+const ACCOUNT_TIMEOUT_MS = 30_000;
+
+/** `GET` / `PATCH /api/account`. Use `getAccountProfile` or `saveDisplayName` (`account-api.ts`). */
+export async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
+  const headers: Record<string, string> = await getAuthHeaders();
+  // No token could be renewed (the sign-in host is unreachable): sending the request anyway would
+  // come back as a refused account.
+  if (!headers.Authorization) throw new Error("No access token");
+  if (init.body) headers["Content-Type"] = "application/json";
+  const response = await fetch(`${API_BASE_URL}/account`, {
+    ...init,
+    headers,
+    signal: AbortSignal.timeout(ACCOUNT_TIMEOUT_MS),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
+  if (typeof body?.userId !== "number") throw new ApiError(502, "Unexpected answer from the server");
+  return body as AccountProfile;
+}
+
+let accountProfileInFlight: Promise<AccountProfile> | null = null;
+
+/**
+ * The signed-in user's profile. Callers that ask while a request is under way share it: on a page
+ * load the account check, telemetry and the page all ask at once (#879).
+ */
+export function getAccountProfile(): Promise<AccountProfile> {
+  accountProfileInFlight ??= accountRequest({}).finally(() => {
+    accountProfileInFlight = null;
+  });
+  return accountProfileInFlight;
+}
+
+/**
+ * The caller's internal user id, or null when it cannot be resolved. Used to tag browser telemetry
+ * (never the email) and to key per-user browser storage. Comes from the account profile the
+ * account check loads anyway, so it normally costs no request of its own (#879). `admin: true`
+ * resolves the admin identity instead (only differs under dev bypass, where admin calls use a
+ * separate dev user), via `POST /api/auth/validate`.
  */
 export async function getCurrentUserId(options?: { admin?: boolean }): Promise<number | null> {
+  if (!options?.admin) {
+    const profile = accountProfileStore.get() ?? (await getAccountProfile().catch(() => null));
+    return profile?.userId ?? null;
+  }
   const headers = await getAuthHeaders(options);
   if (!headers.Authorization) return null;
 

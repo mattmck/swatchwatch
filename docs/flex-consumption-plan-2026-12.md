@@ -1,0 +1,174 @@
+# Moving the API to Flex Consumption (plan, 2026-12-26)
+
+Status: **approved for dev on 2026-12-26; nothing created yet.** The Terraform for step 1 is in the repo, off by
+default (#885). Prod waits until the beta is open and dev has passed the checks below.
+
+## Recommendation
+
+Move the Function App from the Linux Consumption plan (Y1) to Flex Consumption with **one always-ready 2 GB
+instance for the HTTP routes**. Expected cost: about **$21 a month per environment that keeps the instance on**, plus
+usage. Keep it on in prod. On dev, turn it on for the test and then set it to 0.
+
+The move needs a new Function App. Azure cannot convert the existing one, and cannot convert it back, so the old app
+stays in place as the way back until the new one is proven.
+
+## Why
+
+After a deploy or a quiet spell, the first Dashboard load on dev is slow because calls wait for a server, not because
+of our code. One load on 2026-12-26 (`GET /api/account`, 11.35 s):
+
+| Part | Time |
+|---|---|
+| Waiting for a new instance | about 8.5 s |
+| Starting the Functions host | 2.2 s |
+| Our handler | 0.6 s |
+
+The same Dashboard on a warm app loads in 0.3 to 0.4 s. In 14 days of dev browser telemetry, 45 of 115 matched calls
+waited about 3 s for an instance that was already running, and 12 waited longer than 4.5 s, nearly all for a new one.
+
+Flex should fix both: the always-ready instance does not go away when idle, and a 2 GB instance takes 16 HTTP requests
+at once by default, so a whole page load fits on it. This is Azure's documented behavior; **we have not measured it**.
+Azure also ends support for the current plan on 2028-09-30, so the move has to happen at some point.
+
+## Cost
+
+Azure list prices for Central US, 730 hours, with dev's usage of the last 14 days scaled to a month.
+
+| Item | Per month |
+|---|---|
+| One always-ready 2 GB instance | $21.02 |
+| HTTP work on it (about 148,000 GB-s) | about $2.40 |
+| Timers and ingestion (about 137,000 GB-s, 100,000 free) | about $1 |
+| **Total** | **about $25** |
+
+- Dev's usage included heavy bottle-evaluation runs, so a small beta should use less.
+- The free amount is shared by every Flex app in the subscription.
+- The minute-by-minute AI batch poller alone uses about 86,000 GB-s, because each run is billed for at least 1 s.
+  The new app polls every 5 minutes instead, which cuts that by 80%. Only catalog ingestion uses these batches;
+  bottle scans, photo uploads and spreadsheet imports never wait for them. The current app keeps polling every minute,
+  because that timer is probably also what keeps one of its instances awake.
+- While both apps exist, the old one costs next to nothing.
+
+## The main risk: database connections
+
+The database (B1ms) allows 50 connections, 35 of them for the app. Dev already peaked at 29 on 2026-12-25.
+
+Today the limit is simple: 3 instances x 10 connections = 30. Flex scales differently. All HTTP routes share one group,
+but **each timer and queue function gets its own instances**, and the instance limit applies to each group. We have 8
+such functions (6 timers, the ingestion worker and its poison queue).
+
+| Setting | Most instances at once | Connections |
+|---|---|---|
+| Pool of 10, as today | 1 always-ready + 1 extra HTTP + 8 others = 10 | 100: too many |
+| **Pool of 3** (`PG_POOL_MAX`) | 10 | **30: fits** |
+
+So the plan starts with `maximum_instance_count = 1` and `PG_POOL_MAX = 3`.
+
+Two things to watch:
+
+- The stats route runs 6 queries at once and would queue for 3 connections. Measure it.
+- Azure warns that an instance limit below 40 can cause refused HTTP requests under load. Two instances at 16 requests
+  each should be plenty for a small beta, but the load test below has to show it.
+
+If a pool of 3 is too slow, the alternative is a bigger database (B2s, about $56 instead of $14 a month).
+
+## Other things that change
+
+| What | Why it matters | What to do |
+|---|---|---|
+| New API address | The web app gets it at build time; the phone app has the dev address in `apps/mobile/eas.json` | Rebuild the web app; keep the old app answering until installed phone builds are replaced |
+| Timers and queue | With both apps running, each timer fires twice and both take ingestion jobs | `BACKGROUND_FUNCTIONS_DISABLED=true` on one app leaves all 8 out of it. Azure's own `AzureWebJobs.<name>.Disabled` does nothing on Linux for names with a hyphen, and all of ours have one |
+| Connections during the overlap | The old app alone may use 30 | Before the switch: old app at 2 instances (20) + new app without timers (6) = 26. After it: old app at 1 instance and a pool of 5 (5) + new app (30) = 35. Terraform refuses anything above 35 |
+| Local sign-in bypass | It is refused in Azure by looking for `WEBSITE_INSTANCE_ID` or `WEBSITE_HOSTNAME` | Confirm on dev that a `dev:1` token gets 401 before anything else |
+| CORS | The app relies on the platform CORS block (2026-10-23 outage) | Keep the same `cors` block; check a preflight and a real call |
+| App settings | Flex rejects or ignores `FUNCTIONS_WORKER_RUNTIME`, `FUNCTIONS_EXTENSION_VERSION`, `WEBSITE_RUN_FROM_PACKAGE` | Leave them out |
+| Key Vault | The new app has a new identity | Add its access policy before the first deploy |
+| Batch AI jobs | Jobs under way hold image links to the old address | Keep the old app up until they finish |
+| Rollback of a bad deploy | Flex has no deployment slots | Redeploy the previous commit |
+
+## Steps on dev
+
+Each step is its own PR into `dev` unless it says otherwise. The Terraform apply creates paid resources, so **each apply
+needs the owner's yes**.
+
+1. **Add the new app beside the old one.** Terraform: an `FC1` plan, a private container for deploy packages, and an
+   `azurerm_function_app_flex_consumption` named `swatchwatch-dev-flex-<suffix>`. Node 22, 2048 MB, instance limit 1,
+   `always_ready { name = "http", instance_count = 1 }`, `https_only`, the same CORS block, publishing passwords off.
+   Both apps read one shared list of app settings. It is behind a variable (`function_app_flex_enabled`, default off),
+   so merging it creates nothing. The timers and queue functions start left out of the new app. The connection check
+   counts both apps and every scale group. **Done in #885.** To create the app, with the owner's yes: set the GitHub
+   `dev` variables `FUNCTION_APP_SCALE_LIMIT=2` and `FUNCTION_APP_FLEX_ENABLED=true`, then run Deploy Infrastructure Dev.
+2. **Deploy code to both.** `deploy.yml` puts the same package on the new app once it exists, after the current one, and
+   then checks that it answers and refuses a `dev:1` token (`smoke-check-flex-app.sh`).
+   `check-function-app-settings.sh` compares both apps with the Terraform state. **Done in #894.** The Azure deploy action
+   recognizes a Flex app by itself with our sign-in method, according to its documentation; not tried yet.
+3. **Test the new app directly**, before any user reaches it (checks below).
+4. **Switch.** In one deploy: move the timers and queue to the new app (`FUNCTION_APP_FLEX_BACKGROUND_ENABLED=true`,
+   with `FUNCTION_APP_SCALE_LIMIT=1` and `PG_POOL_MAX=5` for the old one), point
+   `NEXT_PUBLIC_API_URL`, the availability test, the alert's app name and the Terraform outputs at the new app, and
+   change `eas.json`. Do it with no ingestion job running.
+5. **Run for a week.** The old app keeps answering old phone builds and open tabs.
+6. **Clean up.** Remove the old app and plan, and update the docs: `infrastructure/README.md`,
+   `docs/agents/environment-variables.md`, `docs/agents/auth-telemetry-backups.md`. Set dev's always-ready count to 0
+   unless you want to keep paying for it. Deleting the old app is final, so it needs its own yes.
+
+## Checks before the switch
+
+| Check | Passes when |
+|---|---|
+| `dev:1` token | 401 |
+| Browser preflight and a signed-in call from `dev.swatchwatch.app` | Both work, with CORS headers |
+| First Dashboard load after 30 quiet minutes, 10 times | Every API call under 1.5 s |
+| Requests during a deploy, with rolling updates on (the owner's choice, 2026-12-26) | None fail, and none wait long |
+| Four bottle scans at once, as in the evaluation runs | No errors, no 429; times no worse than today |
+| Stats route with a pool of 3 | Median no more than 0.2 s slower than today |
+| Database connections during that load | Never above 35 |
+| Each timer once, and one small ingestion job | Runs once, not twice |
+
+## First rolling deploy (dev, 2026-12-26)
+
+Two requests a second went to both apps during a normal dev deploy, with one always-ready instance on the new app.
+
+| | Current app | New app, rolling |
+|---|---|---|
+| Failed requests | 0 | 0 |
+| Slowest answer | 14.1 s | 10.8 s |
+| Answers over 2 s | 16 | 23, all within about 18 s |
+
+**Not passed yet**, for two reasons:
+
+- **Waiting.** The one ready instance was replaced before its replacements were up. Azure does not promise that new
+  instances start first. Two always-ready instances (about $21 a month more) might fix it; not tried.
+- **More instances than the limit.** About 10 ran during the hand-over and 8 still two minutes later, against a limit
+  of 1 always ready plus 1 extra. Connections peaked at 26 of 35, without errors, but 10 instances with a pool of 3 can
+  hold 30 on their own. **The connection check in Terraform does not cover a rolling deploy.** Solve this before the
+  switch and before prod.
+
+## Going back
+
+- **Before the switch:** nothing to undo; set `function_app_flex_enabled` to off.
+- **After the switch, within the week:** revert the switch PR. That points the web app at the old address and moves the
+  timers back. No data moves, because both apps use the same database and storage.
+- **After clean-up:** the old app would have to be created again.
+
+## Prod
+
+Not before the beta is open. Then the same steps, once dev has run for a week without problems, through the normal
+release from `dev` to `main`. Keep the
+always-ready instance on. Do it at a quiet time, tell testers to reload, and keep the old app until any phone build
+that points at it is gone. The delete locks cover the database, storage and backup vault, not the Function App.
+
+## Decisions (owner, 2026-12-26)
+
+1. Go ahead on dev, starting with the Terraform change. Creating the app still needs its own yes.
+2. Prod waits until the beta is open.
+3. Check AI batches every 5 minutes, as long as nothing a user waits for is held up. It is not, so the new app does.
+
+## Sources
+
+- Timings: Application Insights on dev, 2026-12-12 to 2026-12-26, and signed-in loads in a browser on 2026-12-26.
+- Prices: Azure Retail Prices API, 2026-12-26. Earlier comparison: `docs/scan-timeouts-2026-12.md`.
+- Limits and behavior: Microsoft Learn, "Flex Consumption plan", "Event-driven scaling" and "Migrate Consumption plan
+  apps to the Flex Consumption plan"; the `azurerm_function_app_flex_consumption` page of the Terraform provider (read
+  for version 5.16; the repo uses 4.61, so confirm the arguments there).
+- Central US offers Flex with Node 22 (checked with the Azure CLI).

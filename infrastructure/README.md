@@ -76,13 +76,18 @@ Function App app settings are Terraform-managed (`azurerm_linux_function_app.mai
 
 Rules:
 
-1. **Infra runs before the code deploy, in one workflow.** `deploy-dev.yml` and `deploy-prod.yml` run `deploy-infra.yml` first when infra files changed and start `deploy.yml` only after it succeeds. `deploy-dev.yml` looks at every commit since the last successful Deploy Dev (`.github/scripts/detect-dev-infra-changes.sh`), `deploy-prod.yml` at the push. When that starting commit can't be resolved, they treat infra as changed rather than skip it. The `Deploy Infrastructure Dev` / `Prod` workflows are manual-only. Don't dispatch one while a Deploy Dev / Deploy Prod run (or a manual `Deploy Application`) is in progress for the same environment.
+1. **Infra runs before the code deploy, in one workflow.** `deploy-dev.yml` and `deploy-prod.yml` run `deploy-infra.yml` first when infra files changed and start `deploy.yml` only after it succeeds. Each looks at every commit since its own last successful run (`.github/scripts/detect-infra-changes.sh`). When that starting commit can't be resolved, they treat infra as changed rather than skip it. The `Deploy Infrastructure Dev` / `Prod` workflows are manual-only. Don't dispatch one while a Deploy Dev / Deploy Prod run (or a manual `Deploy Application`) is in progress for the same environment.
 2. **Each key has one owner.** Terraform declares every app setting, including `FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR` (previously set only by `deploy.yml`, so every apply removed it). The keys the deploy action writes (`WEBSITE_RUN_FROM_PACKAGE`, `WEBSITE_ENABLE_SYNC_UPDATE_SITE`) and `WEBSITE_MOUNT_ENABLED` are in `lifecycle.ignore_changes`. `deploy.yml` still sets `AUTH_DEV_BYPASS=false` and the `AZURE_AD_B2C_*` values from the same GitHub settings Terraform reads; `deploy-infra.yml` pins `TF_VAR_auth_dev_bypass` to `false` for the same reason, so the two writers can't disagree and trip the check.
-3. **Both sides check.** `.github/scripts/check-function-app-settings.sh` compares the live app (`az functionapp config appsettings list`) with `azurerm_linux_function_app.main` in the Terraform state and fails when a setting is missing or has another value (names only, never values; ignored keys skipped). Deploy Infrastructure runs it after `terraform apply`; `deploy.yml` runs it in the `Verify Function App Settings` job after the code deploy. If it fails, re-run Deploy Infrastructure for that environment.
+3. **Both sides check.** `.github/scripts/check-function-app-settings.sh` compares the live app (`az functionapp config appsettings list`) with `azurerm_linux_function_app.main` in the Terraform state, and the Flex app the same way when there is one (#885), and fails when a setting is missing or has another value (names only, never values; ignored keys skipped). Deploy Infrastructure runs it after `terraform apply`; `deploy.yml` runs it in the `Verify Function App Settings` job after the code deploy. If it fails, re-run Deploy Infrastructure for that environment.
 
-Deploy Dev runs one at a time (`concurrency` group `deploy-dev`). GitHub keeps one waiting run per group and a newer push replaces it, so a burst of merges ends in at most the running deploy plus one deploy of the newest commit; the replaced runs show as cancelled. A replaced run's Terraform change is not lost, because the next run checks everything since the last successful deploy. To deploy again, dispatch Deploy Dev on `dev`; don't re-run an old run, which deploys its old commit and can replace the waiting one.
+**Rolling deploys (Flex app, #885).** `deploy.yml` keeps the Flex app on the `RollingUpdate` strategy (`.github/scripts/ensure-rolling-updates.sh`; the `azurerm` provider has no argument for it): instances are replaced in batches and running requests finish, instead of all instances stopping at once. It is not free of waiting yet: see the first test in `docs/flex-consumption-plan-2026-12.md`. Two consequences:
 
-No `concurrency` group spans Deploy Dev, a manually dispatched infra workflow and a manual `Deploy Application`, and Deploy Prod has none, so rule 1 still applies to those.
+- Migrations run before the code goes out, and old and new code then run side by side for a short while. **A migration must work with the code that is already live:** add columns and tables first, and drop or rename the old ones in a later release.
+- The smoke check after the deploy can still be answered by the old code. It proves that the app is up, not that the new version is.
+
+Deploy Dev and Deploy Prod each run one at a time (`concurrency` groups `deploy-dev` and `deploy-prod`). GitHub keeps one waiting run per group and a newer push replaces it, so a burst of merges ends in at most the running deploy plus one deploy of the newest commit; the replaced runs show as cancelled. A replaced run's Terraform change is not lost, because the next run checks everything since the last successful deploy. To deploy again, dispatch Deploy Dev on `dev` or Deploy Prod on `main`; don't re-run an old run, which deploys its old commit and can replace the waiting one.
+
+These groups don't include a manually dispatched infra workflow or a manual `Deploy Application`, so rule 1 still applies to those.
 
 State is stored in Azure Blob Storage using Terraform's native `azurerm` backend (configured in `main.tf` with `backend "azurerm" {}`).
 
@@ -92,6 +97,7 @@ Required GitHub Actions configuration (per GitHub environment):
 - OpenAI mode variable: `CREATE_OPENAI_RESOURCES` (`true` to let Terraform manage OpenAI account/deployment; default in workflow is `true`)
 - **OpenAI region (required when `CREATE_OPENAI_RESOURCES` is true):** `OPENAI_LOCATION` (single region the environment's account already lives in: **prod `centralus`, dev `eastus`**; exported as `TF_VAR_openai_location`) or `OPENAI_REGIONS` (JSON list, takes precedence; single-region e.g. `["centralus"]`, multi-region opt-in e.g. `["centralus","southcentralus","eastus","eastus2"]`). The workflow has **no default region** and fails before `terraform init` when neither is set. See [Azure OpenAI region and replacement guard](#azure-openai-region-and-replacement-guard)
 - OpenAI deployment variables (exported as `TF_VAR_*`): `OPENAI_DEPLOYMENT_NAME` (default `hex-detector`), `OPENAI_BATCH_DEPLOYMENT_NAME` (default `hex-detector-batch`), optional `OPENAI_BATCH_MODEL_NAME`, `OPENAI_BATCH_MODEL_VERSION`, `OPENAI_BATCH_DEPLOYMENT_SKU_NAME`, `OPENAI_BATCH_DEPLOYMENT_CAPACITY`
+- Rapid Add deployment: `OPENAI_LABEL_DEPLOYMENT_NAME` (default `rapid-add-reader`; no default when `CREATE_OPENAI_RESOURCES` is `false`; set it to `hex-detector` to go back to sharing, which needs `allow_openai_replace=true` because the plan guard sees the deleted deployment) and `OPENAI_LABEL_DEPLOYMENT_CAPACITY` (default `100`)
 - Optional variables for shared/external OpenAI accounts (used when `CREATE_OPENAI_RESOURCES=false`): `OPENAI_ENDPOINT`, `OPENAI_ACCOUNT_NAME`
 Recommended auth config (propagated to Terraform `TF_VAR_*` inputs):
 - Secrets: `AZURE_AD_B2C_CLIENT_ID`
@@ -104,6 +110,7 @@ Recommended auth config (propagated to Terraform `TF_VAR_*` inputs):
 - External ID service principal (opt-in, see [External ID service principal](#external-id-service-principal-opt-in)): variables `MANAGE_CIAM_SERVICE_PRINCIPAL` (default `false`), `CIAM_TENANT_ID`, `CIAM_TERRAFORM_CLIENT_ID` (exported as `TF_VAR_manage_ciam_service_principal`, `TF_VAR_ciam_tenant_id`, `TF_VAR_ciam_terraform_client_id`)
 - External ID app registration (opt-in, see [External ID app registration](#external-id-app-registration-opt-in)): variable `MANAGE_CIAM_APP_REGISTRATION` (default `false`, exported as `TF_VAR_manage_ciam_app_registration`); uses the same `CIAM_TENANT_ID` and `CIAM_TERRAFORM_CLIENT_ID`
 - Alerts (observability Phase 3, #281): `ALERT_EMAIL` (**secret** recommended so the address is masked in logs; a variable also works; exported as `TF_VAR_alert_email`, never committed to tfvars) and optional variable `ALERTS_ENABLED` (default `true` for `prod`, `false` otherwise; exported as `TF_VAR_alerts_enabled`). The daily cap and telemetry stopped alerts are created in every environment; they are left out only when both `TELEMETRY_ALERTS_ENABLED` (default `true`, exported as `TF_VAR_telemetry_alerts_enabled`) and `ALERTS_ENABLED` are `false`, so set `ALERT_EMAIL` in `dev` too
+- Monthly budget emails: `MONTHLY_BUDGET_AMOUNT` (default `200` for `prod`, `75` otherwise; `0` = off)
 The workflow creates the state container automatically if it does not exist.
 The workflow reads the `pg-password` secret from Key Vault and exports it as `TF_VAR_pg_admin_password` for Terraform.
 In external OpenAI mode (`CREATE_OPENAI_RESOURCES=false`), the workflow resolves the OpenAI account name from `OPENAI_ACCOUNT_NAME`, Terraform output, or endpoint hostname and loads that account key into `TF_VAR_openai_api_key` before Terraform runs.
@@ -171,16 +178,19 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Telemetry stopped alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.telemetry_stopped` | No `AppRequests` or `AppTraces` from the Function App for 30 min, for any reason (sev 2; `telemetry_alerts_enabled`) |
 | Availability tests *(alerts)* | `azurerm_application_insights_standard_web_test.availability["web"\|"api"]` | Standard tests every `availability_test_frequency_seconds` from `availability_test_locations`: web home page (custom domain) and `GET /api/reference/finishes`; expect 200 and an SSL cert valid for 7+ days. Billed per execution |
 | Availability alerts *(alerts)* | `azurerm_monitor_metric_alert.availability["web"\|"api"]` | Fires when the one configured test location fails, or when 2+ fail if `availability_test_locations` has 2 or more (sev 1) |
+| Monthly budget | `azurerm_consumption_budget_resource_group.monthly` | Emails `alert_email` (or the subscription Owners when it is empty) at 80% and 100% of `monthly_budget_amount` spent, and when the forecast reaches 100%. A warning only: nothing is stopped |
 | App Service Plan | `azurerm_service_plan.main` | Linux Consumption plan (Y1) |
 | Function App | `azurerm_linux_function_app.main` | Node 22 function host (Managed Identity enabled, `https_only`: plain HTTP is redirected to HTTPS); platform CORS (`site_config.cors`) must stay while the app uses the host-reserved `CORS_ALLOWED_ORIGINS` name (see [Function App CORS](#function-app-cors)) |
+| Flex Consumption app *(optional, #885)* | `azurerm_function_app_flex_consumption.main`, `azurerm_service_plan.flex` (FC1), `azurerm_storage_container.flex_releases` | The app the API is moving to, beside the current one (`function_app_flex_enabled=true`; see `docs/flex-consumption-plan-2026-12.md`). Node 22, 2 GB, one always-ready HTTP instance |
 | Static Web App | `azurerm_static_web_app.main` | Next.js frontend (Standard tier) |
 | Document Intelligence *(optional)* | `azurerm_cognitive_account.document_intelligence` | Server-side OCR for capture pipeline label/barcode extraction (`enable_document_intelligence=true`) |
 | Speech Services | `azurerm_cognitive_account.speech` | Speech-to-text for voice input |
 | Azure OpenAI Account(s) *(optional)* | `azurerm_cognitive_account.openai` | One OpenAI account per configured region for hex color detection (`create_openai_resources=true`; `openai_regions` list) |
 | Azure OpenAI Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_hex` | `hex-detector` deployment created in every Terraform-managed OpenAI region |
 | Azure OpenAI Batch Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_hex_batch` | `hex-detector-batch` deployment created in every Terraform-managed OpenAI region when batch deployment name differs |
+| Azure OpenAI Rapid Add Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_label` | `rapid-add-reader`: the same model as `hex-detector` with its own rate limit, for Rapid Add's label, sticker and glass reads, so bulk ingestion cannot throttle a scan. Billed per token, no standing charge |
 | Azure OpenAI Diagnostic Setting(s) *(optional)* | `azurerm_monitor_diagnostic_setting.openai` | Sends per-region OpenAI logs/metrics to Log Analytics (when OpenAI resources are provisioned) |
-| Custom Domain | `azurerm_static_web_app_custom_domain.dev` | Maps `dev.swatchwatch.app` in dev and `swatchwatch.app` in prod |
+| Custom Domain | `azurerm_static_web_app_custom_domain.dev` | Maps `dev.swatchwatch.app` in dev and `swatchwatch.app` in prod. In prod `www.swatchwatch.app` is the default domain, so the bare domain redirects there keeping path and query; that setting and the `www` domain are not in Terraform (#531) |
 | Azure AD Application | `azuread_application.github_actions` | GitHub Actions OIDC identity |
 | Service Principal | `azuread_service_principal.github_actions` | Grants GitHub Actions access |
 | Federated Credential | `azuread_application_federated_identity_credential.github_actions` | Passwordless OIDC trust |
@@ -212,6 +222,8 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `openai_model_name` | `gpt-4o-mini` | Azure OpenAI model name for the hex detector deployment |
 | `openai_model_version` | `2024-07-18` | Azure OpenAI model version for the hex detector deployment |
 | `openai_deployment_capacity` | `100` | Provisioned throughput units for the OpenAI deployment (`GlobalStandard` SKU) |
+| `openai_label_deployment_name` | `""` (workflow: `rapid-add-reader`) | Deployment for Rapid Add's model calls (`AZURE_OPENAI_DEPLOYMENT_LABEL`). With `create_openai_resources=true` a name other than the hex and batch deployments is **created** by Terraform, so do not use the name of a deployment made by hand (import it first). In external mode it must already exist. Empty = share the hex deployment |
+| `openai_label_deployment_capacity` | `100` | Rate limit of that deployment, in thousands of tokens per minute; not billed |
 | `openai_batch_model_name` | `""` | Optional model name for the Terraform-managed batch deployment (falls back to `openai_model_name`). Only used when Terraform creates `azurerm_cognitive_deployment.openai_hex_batch` (`create_openai_resources=true` and `openai_batch_deployment_name` set and different from `openai_deployment_name`); has no effect for external OpenAI mode or the shared sync deployment. |
 | `openai_batch_model_version` | `""` | Optional model version for the Terraform-managed batch deployment (falls back to `openai_model_version`). Only used when Terraform creates `azurerm_cognitive_deployment.openai_hex_batch` (`create_openai_resources=true` and `openai_batch_deployment_name` set and different from `openai_deployment_name`); has no effect for external OpenAI mode or the shared sync deployment. |
 | `openai_batch_deployment_sku_name` | `GlobalBatch` | SKU name for Terraform-managed batch deployment |
@@ -275,6 +287,11 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `orphan_media_sweep_max_per_run` | `2000` | Function App setting `ORPHAN_MEDIA_SWEEP_MAX_PER_RUN` — Orphan media assets swept per run, 1-20000 |
 | `pg_pool_max` | `10` | Function App setting `PG_POOL_MAX` — Postgres pool size per Function instance, 1-100 |
 | `function_app_scale_limit` | `3` | Most Function App instances at once (`app_scale_limit`; GitHub variable `FUNCTION_APP_SCALE_LIMIT`). The plan fails unless this × `pg_pool_max` ≤ `pg_app_connection_limit` (#548) |
+| `function_app_flex_enabled` | `false` | Create the Flex Consumption app beside the current one (#885; GitHub variable `FUNCTION_APP_FLEX_ENABLED`). Paid |
+| `function_app_flex_background_enabled` | `false` | The Flex app runs the timers and queue functions and the current app stops (`BACKGROUND_FUNCTIONS_DISABLED`) |
+| `function_app_flex_always_ready` | `1` | Always-ready HTTP instances of the Flex app, 0-5; about $21 a month each |
+| `function_app_flex_max_instances` | `1` | Most on-demand instances per Flex scale group, 1-40: all HTTP routes are one group, each timer or queue function its own |
+| `function_app_flex_pg_pool_max` | `3` | `PG_POOL_MAX` of the Flex app. Its connections count toward `pg_app_connection_limit` with the current app's |
 | `pg_app_connection_limit` | `35` | Postgres connections left for the app (B1ms: 50 minus 15 reserved). Raise it when the server SKU changes |
 | `pg_idle_timeout_ms` | `30000` | Function App setting `PG_IDLE_TIMEOUT_MS` — Postgres pool idle client timeout |
 | `pg_connection_timeout_ms` | `15000` | Function App setting `PG_CONNECTION_TIMEOUT_MS` — Postgres connection timeout |
@@ -299,6 +316,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `alerts_enabled` | `null` (→ `true` prod, `false` otherwise) | Create the action group, alert rules and availability tests (decision D16) |
 | `telemetry_alerts_enabled` | `true` | Create the action group plus the daily cap and telemetry stopped alerts even where `alerts_enabled` is false; about $1/month per environment (#644) |
 | `alert_email` | `""` | Address the action group emails. Comes from the `ALERT_EMAIL` GitHub secret/variable; do not commit it. Empty = alerts fire in the portal only (a `check` warns on plan) |
+| `monthly_budget_amount` | `200` (workflow: `200` prod, `75` otherwise) | Monthly spend of the resource group, in the billing currency, that triggers the budget emails; `0` = no budget |
 | `alert_api_5xx_threshold` | `5` | 5xx responses (per result code) in 5 min before the API alert fires |
 | `alert_server_exception_threshold` | `10` | Functions exceptions in 15 min before the exception spike alert fires |
 | `alert_browser_exception_threshold` | `25` | Browser exceptions in 15 min before the exception spike alert fires |
@@ -385,6 +403,7 @@ Key outputs after `terraform apply`:
 | `resource_group_name` | Name of the resource group |
 | `function_app_name` | Function App name |
 | `function_app_hostname` | Function App URL |
+| `function_app_flex_name`, `function_app_flex_hostname` | Flex Consumption app (#885); empty while it is off |
 | `static_web_app_hostname` | Static Web App URL |
 | `postgres_server_name` | PostgreSQL server name |
 | `postgres_fqdn` | PostgreSQL connection hostname |
@@ -585,7 +604,7 @@ Terraform can manage four settings of the web sign-in app registration in each E
 
 | Setting | Resource | Value |
 |---|---|---|
-| Privacy statement and terms of service URLs | `azuread_application_registration.ciam_web` | `https://<site>/privacy` and `https://<site>/terms` (`swatchwatch.app` in prod, `dev.swatchwatch.app` in dev) |
+| Privacy statement and terms of service URLs | `azuread_application_registration.ciam_web` | `https://<site>/privacy` and `https://<site>/terms` (`www.swatchwatch.app` in prod, `dev.swatchwatch.app` in dev) |
 | SPA redirect URIs | `azuread_application_redirect_uris.ciam_web_spa` | `<origin>/` and `<origin>/blank.html` for every web origin (`local.web_app_origins`), plus `http://localhost:3000` outside prod |
 | Native app redirect URI | `azuread_application_redirect_uris.ciam_web_public_client` | `swatchwatch://auth` |
 | Optional claims on the access token | `azuread_application_optional_claims.ciam_web` | `email` and `xms_edov` |

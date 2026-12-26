@@ -40,6 +40,8 @@ jobs:
     outputs:
       function_app_name: ${{ steps.tf_outputs.outputs.function_app_name }}
       function_app_hostname: ${{ steps.tf_outputs.outputs.function_app_hostname }}
+      function_app_flex_name: ${{ steps.tf_outputs.outputs.function_app_flex_name }}
+      function_app_flex_hostname: ${{ steps.tf_outputs.outputs.function_app_flex_hostname }}
       resource_group_name: ${{ steps.tf_outputs.outputs.resource_group_name }}
       application_insights_connection_string: ${{ steps.tf_outputs.outputs.application_insights_connection_string }}
     env:
@@ -113,6 +115,13 @@ jobs:
           echo "function_app_name=$FUNCTION_APP_NAME" >> "$GITHUB_OUTPUT"
           echo "function_app_hostname=$FUNCTION_APP_HOSTNAME" >> "$GITHUB_OUTPUT"
           echo "resource_group_name=$RESOURCE_GROUP_NAME" >> "$GITHUB_OUTPUT"
+
+          # Flex Consumption app (#885): empty while it is off, and the steps for it are skipped.
+          # `grep` drops the notice Terraform prints for an output the state does not have yet.
+          for name in function_app_flex_name function_app_flex_hostname; do
+            value="$(terraform -chdir=infrastructure output -raw "$name" 2>/dev/null | grep -xE '[A-Za-z0-9.-]+' || true)"
+            echo "$name=$value" >> "$GITHUB_OUTPUT"
+          done
 
           # Optional: browser telemetry stays off when the output is missing
           # (infra not yet applied with it). Not masked on purpose: the runner
@@ -233,7 +242,7 @@ jobs:
           WEB_APP_URL='${{ inputs.web_app_url }}'
           if [ -z "$WEB_APP_URL" ]; then
             if [ '${{ inputs.environment }}' = 'prod' ]; then
-              WEB_APP_URL='https://swatchwatch.app'
+              WEB_APP_URL='https://www.swatchwatch.app'
             else
               WEB_APP_URL='https://dev.swatchwatch.app'
             fi
@@ -434,6 +443,33 @@ jobs:
           #   exit 1
           # fi
           # echo "✓ Voice endpoint is responding"
+
+      # The same package on the Flex Consumption app, once it exists (#885). After the current app,
+      # which serves the users, so a failure here cannot hold that one back. Its sign-in settings
+      # come from Terraform alone.
+      # Replace instances in batches instead of stopping them all. Terraform's azurerm provider has no
+      # argument for this, so it is set here, and only when it is not on already: writing it is a
+      # site update of its own. During a deploy old and new code run side by side, after the
+      # migrations: see "Rolling deploys" in infrastructure/README.md.
+      - name: Turn on rolling updates for the Flex app
+        if: needs.resolve-infra-outputs.outputs.function_app_flex_name != ''
+        run: bash .github/scripts/ensure-rolling-updates.sh "$RESOURCE_GROUP" "$FLEX_APP"
+        env:
+          RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
+          FLEX_APP: ${{ needs.resolve-infra-outputs.outputs.function_app_flex_name }}
+
+      - name: Deploy to the Flex app
+        if: needs.resolve-infra-outputs.outputs.function_app_flex_name != ''
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ needs.resolve-infra-outputs.outputs.function_app_flex_name }}
+          package: 'packages/functions/.deploy'
+
+      - name: Smoke check the Flex app
+        if: needs.resolve-infra-outputs.outputs.function_app_flex_name != ''
+        run: bash .github/scripts/smoke-check-flex-app.sh "https://${FLEX_HOSTNAME}/api"
+        env:
+          FLEX_HOSTNAME: ${{ needs.resolve-infra-outputs.outputs.function_app_flex_hostname }}
 
   # Azure/functions-action PUTs back the full app settings it read when it
   # started, so a Terraform apply that lands mid-deploy is silently reverted

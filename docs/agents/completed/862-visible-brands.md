@@ -1,0 +1,1 @@
+- ✅ Capture brands resolve against the visible catalog only (#862, 2026-12-25) — brand lookups consider brands with a live catalog shade, plus the caller's own.

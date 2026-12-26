@@ -115,6 +115,10 @@ registerMock("ingestion-repo", {
     events.push({ type: "failed", error, metrics: clone(metrics) });
   },
   getDataSourceByName: async () => ({ dataSourceId: 3, baseUrl: "https://shop.example", metadata: sourceMetadata, enabled: sourceEnabled, name: "HoloTacoShopify" }),
+  loadStoredNameColors: async (dataSourceId, externalIds) => {
+    events.push({ type: "stored_name_colors", dataSourceId, externalIds });
+    return new Map();
+  },
   upsertExternalProducts: async (_id, records) => ({
     processed: records.length,
     inserted: records.length,
@@ -391,6 +395,27 @@ describe("processIngestionJobQueueMessage — continuations", () => {
     assert.equal(job.status, "running");
     assert.equal(job.metrics.pipeline.stage, "continuation_queued");
     assert.equal(job.metrics.recordsProcessed, 20);
+  });
+
+  it("lets the connector reuse stored name colors, except on an overwrite run (#532)", async () => {
+    const reads = () => events.filter((e) => e.type === "stored_name_colors");
+    let offered;
+    pages = {
+      1: async (options) => {
+        offered = typeof options.loadStoredNameColors === "function";
+        await options.loadStoredNameColors?.(["p1-0"]);
+        return { records: makeRecords(1, 1), metadata: { hasMore: false } };
+      },
+    };
+    await processIngestionJobQueueMessage(makePayload(), context);
+    assert.equal(offered, true);
+    assert.deepEqual(reads(), [{ type: "stored_name_colors", dataSourceId: 3, externalIds: ["p1-0"] }]);
+
+    events = [];
+    job = { status: "queued", metrics: {} };
+    await processIngestionJobQueueMessage(makePayload({ request: { overwriteDetectedHex: true } }), context);
+    assert.equal(offered, false);
+    assert.deepEqual(reads(), []);
   });
 
   it("marks the job failed with a clear stage when the continuation cannot be enqueued", async () => {

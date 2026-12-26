@@ -185,6 +185,9 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: [], rowCount: asset ? 1 : 0 };
   }
 
+  if (/FROM capture_frame cf/i.test(norm) && /OFFSET \$3 LIMIT 1/i.test(norm)) {
+    return { rows: state.frames.slice(params[2]).slice(0, 1) };
+  }
   if (/FROM capture_frame/i.test(norm)) {
     return { rows: params[0] === SESSION_ID ? state.frames : [], rowCount: state.frames.length };
   }
@@ -828,6 +831,28 @@ describe("functions/capture — frame retention", () => {
     assert.deepEqual(blobDeletes[0].options, { allowedContainers: ["nail-photos"] });
   });
 
+  it("a photo that finds the scan full once it was read deletes its blob, and a full scan reads and stores none (#870)", async () => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+    state.frames = Array.from({ length: 29 }, () => ({ frameType: "label", quality: {} }));
+    const original = blobStorageMock.uploadBytesToBlob;
+    blobStorageMock.uploadBytesToBlob = async (...args) => {
+      state.frames.push({ frameType: "label", quality: {} }); // another photo takes the last place
+      return original(...args);
+    };
+    try {
+      const late = await addFrame(frameBody);
+      assert.equal(late.status, 409, JSON.stringify(late.jsonBody));
+      assert.equal(late.jsonBody.code, "capture_session_full");
+    } finally {
+      blobStorageMock.uploadBytesToBlob = original;
+    }
+    assert.deepEqual(blobDeletes.map((d) => d.storageUrl), [`${BLOB_ACCOUNT}/nail-photos/${blobUploads[0].blobName}`]);
+    assert.equal(insertedAsset().length, 0);
+
+    assert.equal((await addFrame(frameBody)).status, 409);
+    assert.equal(blobUploads.length, 1);
+  });
+
   it("a retried frame with identical bytes whose transaction fails deletes only its own blob", async () => {
     process.env.BOTTLE_CAPTURE_ENABLED = "true";
     assert.equal((await addFrame(frameBody)).status, 201);
@@ -1068,7 +1093,7 @@ describe("functions/capture — start with a brand hint", () => {
     assert.equal(brandQueries().length, 1);
     assert.match(brandQueries()[0].sql, /word_similarity\(\$1::text, b\.name_canonical\)/);
     assert.match(brandQueries()[0].sql, /starts_with\(lower\(b\.name_canonical\), lower\(\$1::text\)\)/);
-    assert.deepEqual(brandQueries()[0].params, ["loud"]);
+    assert.deepEqual(brandQueries()[0].params, ["loud", OWNER]);
     assert.deepEqual(res.jsonBody.brandHint, { raw: "loud", brandId: "3", name: "Loud Lacquer" });
     assert.equal(res.jsonBody.nextFrame.surface, "bottom", "a known brand goes straight to the sticker");
     const metadata = sessionInsert().params[2];
@@ -1646,10 +1671,11 @@ describe("functions/capture — brand-first resolver", () => {
     state.colorDistances = [{ shadeId: "21", distance: 0.09 }, { shadeId: "22", distance: 0.02 }];
     const res = await check();
     assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
-    assert.equal(res.jsonBody.outcome, "matched");
-    assert.equal(res.jsonBody.match.shadeId, "22");
-    assert.equal(res.jsonBody.match.colorDistance, 0.02);
-    assert.equal("brandId" in res.jsonBody.match, false, "the global path does not know the brand id");
+    assert.equal(res.jsonBody.outcome, "needs_question", "the color orders two brands' shades of one name, it does not pick (#797)");
+    const [first, second] = res.jsonBody.candidates;
+    assert.deepEqual([first.shadeId, second.shadeId], ["22", "21"]);
+    assert.equal(first.colorDistance, 0.02);
+    assert.equal("brandId" in first, false, "the global path does not know the brand id");
     assert.equal(poolQueries().length, 0);
   });
 

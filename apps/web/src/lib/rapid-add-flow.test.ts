@@ -31,6 +31,7 @@ import {
   RequestTimeoutError,
   resolveCaptureMode,
   runCheckOnce,
+  scanIsFull,
   scanBadge,
   sessionReducer,
   shouldCheckBarcodeFrame,
@@ -781,6 +782,18 @@ describe("frameUploadFailureMessage", () => {
   it("falls back when the frame cap's body has no sentence", () => {
     const blank = Object.assign(new Error("   "), { status: 429, body: { code: "capture_rate_limited" } });
     assert.equal(frameUploadFailureMessage(blank), FRAME_LIMIT_FALLBACK_MESSAGE);
+  });
+
+  it("shows the API's own sentence for a scan that is full, which no other photo can help (#870)", () => {
+    const full = "This scan can't take any more photos. Start a new scan to keep going.";
+    const error = apiError(409, { error: full, code: "capture_session_full" });
+    assert.equal(frameUploadFailureMessage(error), full);
+    assert.equal(scanIsFull(error), true);
+    assert.equal(photoNeedsRetake(error), false);
+    // A cancelled scan is a 409 too.
+    const cancelled = apiError(409, { error: "Cannot add frames to a cancelled session" });
+    assert.equal(scanIsFull(cancelled), false);
+    assert.equal(frameUploadFailureMessage(cancelled), "Couldn't send that photo: Cannot add frames to a cancelled session. Tap Try again.");
   });
 
   it("says the photo did not send and to try again for every other failure", () => {
