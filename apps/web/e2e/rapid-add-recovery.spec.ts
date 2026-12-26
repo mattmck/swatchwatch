@@ -34,6 +34,23 @@ test("a scan that went wrong can be started over", async ({ page }) => {
   expect(api.count("frame")).toBe(1);
 });
 
+test("without the feature flags nothing starts, and Try again carries on", async ({ page }) => {
+  const api = await mockRapidAddApi(page);
+  api.offline.add("flags");
+  await page.goto("/rapid-add/");
+  await expect(alerts(page)).toContainText("Couldn't reach the server");
+  // Not the old flow, whose Find match adds the bottle without asking.
+  await expect(page.getByRole("radiogroup", { name: "Frame type" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Upload photo" })).toBeDisabled();
+
+  api.offline.clear();
+  await alerts(page).getByRole("button", { name: "Try again" }).click();
+  await expect(alerts(page)).toHaveCount(0);
+  await uploadFrontPhoto(page);
+  await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();
+  expect(api.count("finalize")).toBe(0);
+});
+
 test("skipping every side with no photo says how to go on", async ({ page }) => {
   await mockRapidAddApi(page);
   await page.goto("/rapid-add/");
