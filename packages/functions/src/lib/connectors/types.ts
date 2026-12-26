@@ -45,8 +45,6 @@ export class ConnectorCheckpointSupersededError extends Error {
 /** The AI's earlier color for a product's name, read back from its stored `normalized` record. */
 export interface StoredNameColor {
   brand: string | null;
-  /** The shade name. Compared as well: `colorName` can be Shopify's "Default Title" placeholder. */
-  name: string | null;
   colorName: string;
   nameHex: string;
 }
@@ -75,7 +73,7 @@ export interface ConnectorPullOptions {
   log?: ConnectorPullLog;
   /**
    * The AI name colors already stored for these products of the source, by external id. A connector
-   * reuses one while the product's brand, name and color name are unchanged, instead of asking again
+   * reuses one while the product's brand and color name are unchanged, instead of asking again
    * (#532). Absent (an overwrite run, tests, ad-hoc callers): every name is looked up.
    */
   loadStoredNameColors?(externalIds: string[]): Promise<Map<string, StoredNameColor>>;

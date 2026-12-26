@@ -1117,7 +1117,7 @@ order `vendorHex > detectedHex > nameHex`:
 |---|---|---|
 | Vendor hex | `vendor_hex` | `extractHexFromProduct` in `connectors/shopify-generic.ts` — a `#RRGGBB` regex over Shopify variant options/title, stored as-is even when it looks like a placeholder. |
 | Detected hex | `detected_hex` | Azure OpenAI vision over the primary product image (`ai-color-detection.ts`, sync or batch). |
-| Name hex | `name_hex` | `detectHexFromColorName` in `connectors/color-name-detection.ts` — Azure OpenAI (preferred) or the builtin `COMMON_COLORS` web palette. At most 16 lookups in flight per process, one retry on a connection failure, 429 or 5xx (#654). A re-run reuses the AI answer stored in `external_product.normalized_json` while the brand, shade name and color name are unchanged, unless the job overwrites colors (#902). |
+| Name hex | `name_hex` | `detectHexFromColorName` in `connectors/color-name-detection.ts` — Azure OpenAI (preferred) or the builtin `COMMON_COLORS` web palette. At most 16 lookups in flight per process, one retry on a connection failure, 429 or 5xx (#654). A re-run reuses the AI answer stored in `external_product.normalized_json` while the brand and shade name are unchanged, unless the job overwrites colors (#902). |
 
 **Brand-aware name hex.** The Shopify connector calls `detectHexFromColorName(colorName, { preferAi: true, context })`
 with `context` = { `brand` (vendor), `productLine` (`product_type`), `collection` (first `collection:` tag), `description`

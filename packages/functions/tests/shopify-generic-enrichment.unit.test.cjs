@@ -6,11 +6,13 @@ const path = require("node:path");
 const detectionPath = require.resolve("../dist/lib/connectors/color-name-detection");
 const realDetection = require(detectionPath);
 let lookups = 0;
+let lookedUp = [];
 let answer = { hex: "#112233", provider: "azure-openai" };
 require.cache[detectionPath].exports = {
   ...realDetection,
-  detectHexFromColorName: async () => {
+  detectHexFromColorName: async (colorName) => {
     lookups += 1;
+    lookedUp.push(colorName);
     return answer;
   },
 };
@@ -146,12 +148,11 @@ describe("ShopifyGenericConnector — reuse of stored name colors (#532)", () =>
     assert.equal(lookups, 3);
     const keep = (id) => ({
       brand: first[id].brand,
-      name: first[id].name,
       colorName: first[id].colorName,
       nameHex: "#ABCDEF",
     });
 
-    const { asked, byId } = await pullWith({ 1001: keep(1001), 1002: { ...keep(1002), name: "Old Name" } });
+    const { asked, byId } = await pullWith({ 1001: keep(1001), 1002: { ...keep(1002), colorName: "Old Name" } });
     assert.deepEqual(asked.map((ids) => [...ids].sort()), [["1001", "1002", "1003"]], "one read per page");
     assert.equal(lookups, 2, "the renamed and the new product");
     assert.equal(byId[1001].nameHex, "#ABCDEF");
@@ -161,8 +162,22 @@ describe("ShopifyGenericConnector — reuse of stored name colors (#532)", () =>
 
     await pullWith({ 1001: { ...keep(1001), brand: "Another Brand" } });
     assert.equal(lookups, 3, "a product moved to another brand is asked again");
-    await pullWith({ 1001: { ...keep(1001), colorName: "Old Option" } });
-    assert.equal(lookups, 3, "a changed variant name is asked again");
+    await pullWith({ 1001: { ...keep(1001), colorName: "Default Title" } });
+    assert.equal(lookups, 3, "an answer to Shopify's placeholder name (#906) is asked again");
+  });
+
+  it("asks about the shade's name, never a variant option (#906)", async () => {
+    const [polish] = products;
+    lookedUp = [];
+    for (const variants of [
+      [{ id: 1, title: "Default Title", option1: "Default Title" }],
+      [{ id: 1, option1: "Full Size" }, { id: 2, option1: "Mini", option2: "Unscented" }],
+      [],
+    ]) {
+      const { records } = await pull(connector(), [{ ...polish, title: "Wildberry", variants }], 1);
+      assert.equal(records[0].normalized.colorName, "Wildberry");
+    }
+    assert.deepEqual(lookedUp, ["Wildberry", "Wildberry", "Wildberry"]);
   });
 
   it("records a builtin guess as one, so a later run asks the AI again", async () => {

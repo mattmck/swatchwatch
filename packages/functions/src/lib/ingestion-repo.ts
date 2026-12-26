@@ -2833,7 +2833,6 @@ export async function loadStoredNameColors(
   const result = await query<StoredNameColor & { externalId: string }>(
     `SELECT external_id AS "externalId",
             normalized_json ->> 'brand' AS "brand",
-            normalized_json ->> 'name' AS "name",
             normalized_json ->> 'colorName' AS "colorName",
             normalized_json ->> 'nameHex' AS "nameHex"
      FROM external_product
