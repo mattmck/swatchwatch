@@ -1506,7 +1506,7 @@ export default function RapidAddPage() {
       <div className="flex items-center justify-between gap-3 md:items-start">
         <div>
           <h1 className="heading-page">Rapid Add</h1>
-          <p className="hidden text-muted-foreground md:block">
+          <p className="hidden text-muted-foreground md:block landscape:[@media(max-height:500px)]:hidden">
             Take photos of a bottle to see if you already own it — or add it in one tap.
           </p>
         </div>
@@ -1553,8 +1553,8 @@ export default function RapidAddPage() {
         </div>
       )}
 
-      <Card ref={cameraSectionRef} className="scroll-mt-2 py-3 md:py-6">
-        <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6">
+      <Card ref={cameraSectionRef} className="scroll-mt-2 py-3 md:py-6 landscape:[@media(max-height:500px)]:py-3">
+        <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6 landscape:[@media(max-height:500px)]:flex landscape:[@media(max-height:500px)]:flex-col">
           {batchBrandConfirmed && batchBrandField}
 
           {/* Always there, so what appears in it is announced. */}
@@ -1575,16 +1575,19 @@ export default function RapidAddPage() {
           </div>
 
           {bottleSequence && phase === "collecting" && (
-            <BottlePromptPanel
-              view={activeView}
-              reading={capturePlan.reading || matching}
-              captured={[...bottle.captured, ...pending]}
-              skipped={bottle.skipped}
-              nothingToCheck={nothingToCheck}
-              disabled={busy || frameSummary.uploading > 0}
-              onSelectSurface={(surface) => setManualSurface(surface)}
-              onSkip={() => void handleSkipSurface()}
-            />
+            // Sideways the picture and the shutter come first; the hint on the picture says what to show.
+            <div className="landscape:[@media(max-height:500px)]:order-last">
+              <BottlePromptPanel
+                view={activeView}
+                reading={capturePlan.reading || matching}
+                captured={[...bottle.captured, ...pending]}
+                skipped={bottle.skipped}
+                nothingToCheck={nothingToCheck}
+                disabled={busy || frameSummary.uploading > 0}
+                onSelectSurface={(surface) => setManualSurface(surface)}
+                onSkip={() => void handleSkipSurface()}
+              />
+            </div>
           )}
 
           <CameraCapture
