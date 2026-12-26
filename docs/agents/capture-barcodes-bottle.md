@@ -127,6 +127,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - **"Add manually" comes back (#786).** The form's save returns to `/rapid-add` with the same line and marks the scan's not-found shelf entry as added. The form hands the save over once in sessionStorage (`leaveManualSave` / `takeManualSave`, `rapid-add-shelf.ts`).
 - **The bottle still in the hand is not a new scan.** After a save or "Scan next", live reads of the same barcode are ignored until it was out of view for `DONE_BARCODE_QUIET_MS` (4 s, `isDoneBottleInView`). A photo of it still works.
 - **A result waits for its answer (#785).** Another barcode in view never replaces it (`planLiveBarcode`: `finish_first`); the picture offers "Scan it instead". After photos alone the barcode is often the same bottle's own.
+- **A new result takes no taps for its first half second (#788, `VerdictCard`).** The second tap of a double tap on a pick row used to land on the next card's "Add another bottle".
 - **Nothing is added without a tap.** The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
 - **One save at a time:** a card's Add and Wishlist are both off while either runs.
 - **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try.
