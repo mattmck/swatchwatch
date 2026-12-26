@@ -247,7 +247,7 @@ describe("POST /api/polishes with a captureId on a shade already on the wishlist
 
 describe("POST /api/capture/{captureId}/answer", () => {
   it("records added when the picked candidate goes into the collection, nothing for a skip", async () => {
-    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: ["9: B — N", "skip"], status: "open", createdAt: "" };
     reset({ status: "needs_question", question });
     const skipped = await call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer: "skip" } });
     assert.equal(skipped.status, 200, JSON.stringify(skipped.jsonBody));
@@ -258,8 +258,29 @@ describe("POST /api/capture/{captureId}/answer", () => {
     assert.equal(db.session.outcome, "added");
   });
 
+  it("refuses a shade the scan did not offer, writes nothing and leaves the question open (#712)", async () => {
+    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: ["9: B — N", "19: B — M", "skip"], status: "open", createdAt: "" };
+    const calls = () => db.calls.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text));
+    for (const answer of ["1", "91: B — N", 8, { shadeId: 90 }, "B — N", ""]) {
+      reset({ status: "needs_question", question });
+      const res = await call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer } });
+      assert.deepEqual(
+        [res.status, res.jsonBody],
+        [400, { error: "answer must be one of the shades offered, or skip" }],
+        JSON.stringify(answer)
+      );
+      assert.deepEqual(calls(), [], JSON.stringify(answer));
+    }
+    // Every spelling of an offered id still works.
+    for (const answer of ["9", 9, { shadeId: "9" }, "9: B — N"]) {
+      reset({ status: "needs_question", question });
+      const res = await call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer } });
+      assert.equal(res.jsonBody.status, "matched", JSON.stringify([answer, res.jsonBody]));
+    }
+  });
+
   it("records a dismissal when the pick only bumps a row that stays destash", async () => {
-    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: ["9: B — N", "skip"], status: "open", createdAt: "" };
     reset({ status: "needs_question", question, rowStatus: "destash" });
     const picked = await call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { answer: "9:B — N" } });
     assert.equal(picked.jsonBody.status, "matched", JSON.stringify(picked.jsonBody));
@@ -271,7 +292,7 @@ describe("a scan another request already saved (#648)", () => {
   const finalize = () => call("capture-finalize", { params: { captureId: CAPTURE_ID } });
   const answer = (value, questionId = "5") =>
     call("capture-answer", { params: { captureId: CAPTURE_ID }, body: { questionId, answer: value } });
-  const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+  const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: ["9: B — N", "skip"], status: "open", createdAt: "" };
   const writes = () => db.calls.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text));
 
   it("finalize answers matched and writes nothing: saved by a finalize, or by an Add that left the status alone", async () => {
@@ -388,7 +409,7 @@ describe("capture.stage_failed (#537)", () => {
   });
 
   it("is sent by every route that ends a scan, after its transaction committed", async () => {
-    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: [], status: "open", createdAt: "" };
+    const question = { id: "5", key: "candidate_select", prompt: "?", type: "single_select", options: ["9: B — N", "skip"], status: "open", createdAt: "" };
     const endings = {
       put: () => put({ status: "owned", captureId: CAPTURE_ID }),
       create: () => call("polishes-create", { body: { shadeId: "9", captureId: CAPTURE_ID, status: "owned" } }),

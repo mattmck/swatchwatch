@@ -952,6 +952,11 @@ function extractSelectedEntityId(answer: unknown): number | null {
   return null;
 }
 
+/** Whether `shadeId` is one of the shades a `candidate_select` question listed (`"<id>: <name>"` options). */
+function isOfferedShade(options: unknown, shadeId: number): boolean {
+  return Array.isArray(options) && options.some((option) => extractSelectedEntityId(option) === shadeId);
+}
+
 function normalizeBrandShadeAnswer(answer: unknown): Record<string, unknown> {
   if (typeof answer === "object" && answer !== null) {
     const record = answer as Record<string, unknown>;
@@ -1608,8 +1613,8 @@ async function addToInventoryFromMatch(
     return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
   }
 
-  // The entity id can come from the client (candidate_select), so refuse shades the caller
-  // cannot see: another user's private `user_submitted` shade (or one retired by an admin merge)
+  // A shade offered earlier can have changed since, so refuse shades the caller cannot see (any
+  // more): another user's private `user_submitted` shade (or one retired by an admin merge)
   // must not be claimable by id.
   const visible = await client.query(
     `SELECT 1
@@ -2866,6 +2871,15 @@ async function answerCaptureQuestion(
       askedQuestion.key === "candidate_select" && body.answer !== "skip"
         ? extractSelectedEntityId(normalizedAnswer)
         : null;
+    // Only a shade the scan offered can be picked (#712). Refused before anything is written, so the
+    // question stays open.
+    if (
+      askedQuestion.key === "candidate_select" &&
+      body.answer !== "skip" &&
+      !(selectedShadeId && isOfferedShade(askedQuestion.options, selectedShadeId))
+    ) {
+      return { status: 400, jsonBody: { error: "answer must be one of the shades offered, or skip" } };
+    }
     await transaction(async (client) => {
       const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
       if (!locked) throw new CaptureSessionNotFoundError();
