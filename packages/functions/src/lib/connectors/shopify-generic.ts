@@ -15,6 +15,7 @@ import {
   ConnectorProductRecord,
   loadCatalogWithCache,
   ProductConnector,
+  type StoredNameColor,
 } from "./types.js";
 import { detectHexFromColorName, stripHtmlToText } from "./color-name-detection.js";
 import { shopifyProductText } from "../product-text.js";
@@ -605,6 +606,10 @@ export class ShopifyGenericConnector implements ProductConnector {
 
     const offset = Math.max(0, (options.page - 1) * options.pageSize);
     const windowed = filtered.slice(offset, offset + options.pageSize).slice(0, options.maxRecords);
+    const storedNameColors =
+      windowed.length > 0
+        ? await options.loadStoredNameColors?.(windowed.map(({ product }) => asNonEmptyString(product.id) as string))
+        : undefined;
     const records = await Promise.all(
       windowed.map(({ product, category, retailer }) =>
         enrichShopifyRecord(product, {
@@ -615,6 +620,7 @@ export class ShopifyGenericConnector implements ProductConnector {
           storeCurrency: storeCurrency.currency,
           category,
           ...(retailer ? { retailer } : {}),
+          storedNameColor: storedNameColors?.get(asNonEmptyString(product.id) as string),
         })
       )
     );
@@ -1169,14 +1175,20 @@ export interface ShopifyEnrichContext {
   category: ProductCategory;
   /** The retailer listing `gateShopifyProduct` returned (retailer mode only). */
   retailer?: RetailerListing;
+  /** The AI's stored answer for this product, reused while its brand and names are the same. */
+  storedNameColor?: StoredNameColor;
 }
 
-/** Builds the record for a product `gateShopifyProduct` accepted, including the AI color-name lookup. */
+/**
+ * Builds the record for a product `gateShopifyProduct` accepted, including the AI color-name lookup
+ * (skipped when `storedNameColor` still answers for the same brand and names).
+ */
 export async function enrichShopifyRecord(
   product: ShopifyProduct,
   context: ShopifyEnrichContext
 ): Promise<ConnectorProductRecord> {
-  const { baseUrl, brandName, vendorAliases, source, storeCurrency, category: productCategory, retailer } = context;
+  const { baseUrl, brandName, vendorAliases, source, storeCurrency, category: productCategory, retailer, storedNameColor } =
+    context;
   const externalId = asNonEmptyString(product.id) as string;
   const rawTitle = asNonEmptyString(product.title) as string;
   // Retailer titles ("Vendor | Shade", or a retailer-mode "Brand Line - Shade - #CODE") are parsed
@@ -1206,6 +1218,7 @@ export async function enrichShopifyRecord(
   const vendorHex = extractHexFromProduct(product);
   let colorName: string | null = null;
   let nameHex: string | null = null;
+  let nameHexSource: "ai-lookup" | "builtin-lookup" | null = null;
   let hexSource: string | null = null;
 
   if (vendorHex) {
@@ -1215,7 +1228,15 @@ export async function enrichShopifyRecord(
   // Always try color name detection for name_hex (independent of vendor hex). A retailer listing
   // title carries brand, line, size and code, so its lookup uses the parsed shade name.
   colorName = retailer ? name : extractColorNameFromProduct(product);
-  if (colorName) {
+  if (
+    colorName &&
+    storedNameColor?.colorName === colorName &&
+    storedNameColor.name === name &&
+    storedNameColor.brand === vendor
+  ) {
+    nameHex = storedNameColor.nameHex;
+    nameHexSource = "ai-lookup";
+  } else if (colorName) {
     // Brand-aware lookup: "Mooncat Wildberry" is a specific product, not the
     // generic word, so hand the model the vendor, collection, description and tags.
     const aiResult = await detectHexFromColorName(colorName, {
@@ -1231,11 +1252,10 @@ export async function enrichShopifyRecord(
     });
     if (aiResult.hex) {
       nameHex = aiResult.hex;
-      if (!hexSource) {
-        hexSource = aiResult.provider === "azure-openai" ? "ai-lookup" : "builtin-lookup";
-      }
+      nameHexSource = aiResult.provider === "azure-openai" ? "ai-lookup" : "builtin-lookup";
     }
   }
+  hexSource ??= nameHexSource;
 
   const gtin = variants
     .map((variant) => asNonEmptyString(variant.barcode))
@@ -1284,6 +1304,8 @@ export async function enrichShopifyRecord(
       colorName: colorName || null,
       vendorHex: vendorHex || null,
       nameHex: nameHex || null,
+      // Who answered for nameHex: only an AI answer is reused by later runs, a builtin guess is not.
+      nameHexSource,
       hexSource,
       createdAt: asNonEmptyString(product.created_at),
       updatedAt: asNonEmptyString(product.updated_at),
