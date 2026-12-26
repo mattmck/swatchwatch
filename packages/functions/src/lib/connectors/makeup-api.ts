@@ -6,6 +6,7 @@ import {
 } from "./types";
 import { makeupApiProductText } from "../product-text";
 import { classifyIngestedProduct } from "../product-category";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
 import { makeupApiProductPrice } from "../product-price";
 
 const DEFAULT_BASE_URL = "https://makeup-api.herokuapp.com";
@@ -200,7 +201,7 @@ export class MakeupApiConnector implements ProductConnector {
         throw new Error(`MakeupAPI request failed: ${response.status} ${response.statusText}`);
       }
 
-      return response.json();
+      return JSON.parse(await readTextCapped(response, SOURCE_FEED_MAX_BYTES)) as unknown;
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         throw new Error("MakeupAPI request timed out");

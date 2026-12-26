@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Sparkles, Search, PlusCircle, ShieldCheck, Grid2x2, ImageUp, CalendarHeart, ScanBarcode, WandSparkles } from "lucide-react";
+import { LayoutDashboard, Droplets, Search, PlusCircle, ShieldCheck, Grid2x2, ImageUp, CalendarHeart, ScanBarcode, WandSparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SwatchWatchWordmark } from "@/components/brand/swatchwatch-brand";
@@ -10,13 +10,13 @@ import { ThemeToggle } from "@/components/marketing-theme-toggle";
 import { AccountMenu } from "@/components/account-menu";
 import { UserCard } from "@/components/user-card";
 import { useAuth, useDevAuth, useUnconfiguredAuth, type AuthUser } from "@/hooks/use-auth";
-import { activeNavHref, appNavItems, splitPhoneNav, type AppNavId, type AppNavItem } from "@/lib/app-nav";
+import { RAPID_ADD_HREF, activeNavHref, appNavItems, splitPhoneNav, type AppNavId, type AppNavItem } from "@/lib/app-nav";
 import { buildMsalConfig } from "@/lib/msal-config";
 import type { LucideIcon } from "lucide-react";
 
 const NAV_ICONS: Record<AppNavId, LucideIcon> = {
   dashboard: LayoutDashboard,
-  polishes: Sparkles,
+  polishes: Droplets,
   "rapid-add": ScanBarcode,
   looks: WandSparkles,
   search: Search,
@@ -103,7 +103,7 @@ function AppShellLayout({
           </Link>
           <ThemeToggle className="border-brand-purple/25 text-brand-purple-deep dark:text-brand-lilac" />
         </div>
-        <nav className="flex flex-col gap-1 p-3">
+        <nav className="flex flex-col gap-1 p-3" aria-label="Main">
           {navItems.map((item) => (
             <Button
               key={item.href}
@@ -117,7 +117,7 @@ function AppShellLayout({
               )}
               asChild
             >
-              <Link href={item.href}>
+              <Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
                 <NavIcon id={item.id} className="size-4" />
                 {item.label}
               </Link>
@@ -134,15 +134,21 @@ function AppShellLayout({
 
       {/* Mobile header + page content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-2 border-b border-border bg-background px-4 md:px-6">
-          <div className="flex shrink-0 items-center gap-2 md:hidden">
-            {/* Logo only below 640 px (the name stays for screen readers), so every icon fits at 375 px. */}
+        {/* On phones the header stays in view, so a long list never strands anyone. Not on Rapid Add,
+            which places the camera and the result against the top of the screen itself. */}
+        <header
+          className={cn(
+            "flex h-14 items-center gap-1 border-b border-border bg-background px-2 md:gap-2 md:px-6",
+            !pathname.startsWith(RAPID_ADD_HREF) && "max-md:sticky max-md:top-0 max-md:z-30"
+          )}
+        >
+          <div className="hidden shrink-0 items-center gap-2 pl-2 sm:flex md:hidden">
             <Link href="/dashboard">
-              <SwatchWatchWordmark iconSize={22} textClassName="text-sm max-sm:sr-only" />
+              <SwatchWatchWordmark iconSize={22} textClassName="text-sm" />
             </Link>
           </div>
-          <nav className="flex min-w-0 flex-1 items-center gap-1 md:hidden" aria-label="Mobile navigation">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <nav className="flex min-w-0 flex-1 items-center gap-1 md:hidden" aria-label="Main">
+            <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
               {phoneNav.scrolling.map((item) => (
                 <PhoneNavLink key={item.href} item={item} active={isActive(item.href)} />
               ))}
@@ -152,9 +158,6 @@ function AppShellLayout({
               <PhoneNavLink key={item.href} item={item} active={isActive(item.href)} pinned />
             ))}
           </nav>
-          <ThemeToggle
-            className="shrink-0 border-brand-purple/25 text-brand-purple-deep dark:text-brand-lilac md:hidden"
-          />
           {user && <AccountMenu name={user.name} onSignOut={onSignOut} className="ml-auto" />}
         </header>
 
@@ -172,26 +175,27 @@ function NavIcon({ id, className }: { id: AppNavId; className?: string }) {
 }
 
 /**
- * One icon link in the phone header. A pinned link is filled and a full 44 px tap target, so it
- * reads as the main action; on its own page it gets a ring, since the fill cannot show "you are
- * here".
+ * One link in the phone header: the icon with its name under it, a full 44 px tap target. The
+ * pinned one is filled, so it reads as the main action; on its own page it gets a ring, since the
+ * fill cannot show "you are here".
  */
 function PhoneNavLink({ item, active, pinned = false }: { item: AppNavItem; active: boolean; pinned?: boolean }) {
   return (
-    <Button
-      variant={pinned ? "default" : active ? "secondary" : "ghost"}
-      size="sm"
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "shrink-0",
-        pinned && "h-11 w-11 px-0",
+        "flex h-12 min-w-14 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium leading-none tracking-tight whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        pinned
+          ? "shrink-0 bg-primary px-2 text-primary-foreground focus-visible:ring-primary-foreground"
+          : active
+            ? "flex-1 bg-accent text-accent-foreground"
+            : "flex-1 text-muted-foreground hover:text-foreground",
         pinned && active && "ring-2 ring-ring ring-offset-2 ring-offset-background"
       )}
-      asChild
     >
-      <Link href={item.href} aria-label={item.label} aria-current={active ? "page" : undefined}>
-        <NavIcon id={item.id} className={pinned ? "size-5" : "size-4"} />
-        <span className="sr-only">{item.label}</span>
-      </Link>
-    </Button>
+      <NavIcon id={item.id} className="size-5" />
+      {item.label}
+    </Link>
   );
 }

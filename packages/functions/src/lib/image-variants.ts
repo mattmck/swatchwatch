@@ -4,6 +4,7 @@ import {
   type ImageVariantSize,
   snapImageVariantSize,
 } from "swatchwatch-shared";
+import { SOURCE_IMAGE_MAX_INPUT_PIXELS } from "./source-image-limits";
 
 /**
  * Pre-generated catalog thumbnails (see `IMAGE_VARIANT_SIZES` in swatchwatch-shared).
@@ -113,7 +114,7 @@ export interface ImageVariantCrop {
 export async function planImageVariantCrop(bytes: Buffer): Promise<ImageVariantCrop | null> {
   try {
     const sharp = (await import("sharp")).default;
-    const image = sharp(bytes, { failOn: "none" }).rotate();
+    const image = sharp(bytes, { failOn: "none", limitInputPixels: SOURCE_IMAGE_MAX_INPUT_PIXELS }).rotate();
     const meta = await image.metadata();
     const swap = (meta.orientation ?? 1) >= 5;
     const width = (swap ? meta.height : meta.width) ?? 0;
@@ -121,7 +122,7 @@ export async function planImageVariantCrop(bytes: Buffer): Promise<ImageVariantC
     if (width <= 0 || height <= 0) return null;
 
     const scale = Math.min(1, CROP_DETECTION_EDGE_PX / Math.max(width, height));
-    const small = await sharp(bytes, { failOn: "none" })
+    const small = await sharp(bytes, { failOn: "none", limitInputPixels: SOURCE_IMAGE_MAX_INPUT_PIXELS })
       .rotate()
       .resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), fit: "fill" })
       .ensureAlpha()
@@ -180,7 +181,7 @@ export async function renderImageVariant(
 ): Promise<Buffer> {
   const sharp = (await import("sharp")).default;
   const plan = crop === undefined ? await planImageVariantCrop(bytes) : crop;
-  const pipeline = sharp(bytes, { failOn: "none" }).rotate();
+  const pipeline = sharp(bytes, { failOn: "none", limitInputPixels: SOURCE_IMAGE_MAX_INPUT_PIXELS }).rotate();
   if (plan) {
     pipeline
       .extract({ left: plan.left, top: plan.top, width: plan.width, height: plan.height })

@@ -27,6 +27,7 @@ import { classifyProductCategory } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount, type ProductPrice } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
 import { isPathDisallowed } from "../robots.js";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
 import { isBundle, resolveConnectorBrand } from "./shopify-generic.js";
@@ -564,7 +565,7 @@ export class WooCommerceStoreConnector implements ProductConnector {
           return {
             ok: response.ok,
             status: response.status,
-            body: response.ok ? await response.text() : "",
+            body: response.ok ? await readTextCapped(response, SOURCE_FEED_MAX_BYTES) : "",
             totalPages: totalPages && totalPages > 0 ? totalPages : null,
             location: location || null,
           };

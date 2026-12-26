@@ -6,6 +6,8 @@ import {
   EMPTY_SHELF,
   formatShelfAge,
   isShelfExpired,
+  leaveManualSave,
+  manualSaveNotice,
   parseShelfEntries,
   readShelf,
   serializeShelfEntries,
@@ -22,6 +24,7 @@ import {
   shelfStartsEntry,
   shelfStatus,
   shelfStorageKey,
+  takeManualSave,
   writeShelf,
   type ShelfEntry,
   type ShelfState,
@@ -441,5 +444,43 @@ describe("shelfQuantity (#675)", () => {
       assert.equal(shelfQuantity(current, "add"), 1);
       assert.equal(shelfQuantity(current, "bought_another"), 1);
     }
+  });
+});
+
+describe("a save made on the manual form", () => {
+  const save = { captureId: "c1", shadeId: "9", display: "Zoya — Sooki", status: "owned", quantity: 1 };
+  const notFound = entry({ key: "capture:c1", gtin: undefined, shadeId: undefined, display: undefined, verdict: "not_found" });
+  const apply = (entries: ShelfEntry[], change: Partial<typeof save> & { gtin?: string } = {}) =>
+    shelfReducer({ ...EMPTY_SHELF, entries }, { type: "manual_saved", save: { ...save, ...change } }).entries;
+
+  it("shows on the shelf entry of its scan, which stops offering the manual add", () => {
+    const [saved] = apply([notFound]);
+    assert.equal(saved.shadeId, "9");
+    assert.equal(saved.display, "Zoya — Sooki");
+    assert.equal(shelfStatus(saved), "owned");
+    assert.deepEqual(shelfQuickActions(saved), ["bought_another"]);
+    assert.deepEqual(shelfQuickActions(apply([notFound], { status: "wishlist" })[0]), ["add"]);
+  });
+
+  it("is found by barcode too, and leaves every other entry alone", () => {
+    const byCode = entry({ verdict: "not_found", captureId: null, shadeId: undefined });
+    assert.equal(apply([byCode], { captureId: undefined, gtin: byCode.gtin })[0].acted, "added");
+    assert.deepEqual(apply([entry({ key: "gtin:2", gtin: "2", captureId: "c2" }), notFound], { captureId: undefined }), [
+      entry({ key: "gtin:2", gtin: "2", captureId: "c2" }),
+      notFound,
+    ]);
+    assert.deepEqual(apply([entry()]), [entry()], "a scan that was matched");
+  });
+
+  it("is handed over once", () => {
+    const storage = memoryStorage();
+    leaveManualSave(storage, save);
+    const taken = takeManualSave(storage);
+    assert.deepEqual(taken, save);
+    assert.deepEqual(manualSaveNotice(save), { text: "Added to your collection", display: "Zoya — Sooki", shadeId: "9" });
+    assert.equal(takeManualSave(storage), null);
+    assert.equal(takeManualSave(null), null);
+    storage.setItem("swatchwatch.rapid-add.manual-save", "{oops");
+    assert.equal(takeManualSave(storage), null);
   });
 });

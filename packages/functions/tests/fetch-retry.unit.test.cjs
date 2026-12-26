@@ -23,6 +23,8 @@ const {
 const { uploadSourceImageToBlob, readBlobFromStorageUrl } = require("../dist/lib/blob-storage");
 // Blob Storage requests use lib/storage-http's transport; send them to the stubbed global.fetch.
 require("../dist/lib/storage-http").blobStorageTransport.fetch = (url, init) => global.fetch(url, init);
+// Store image downloads use lib/source-fetch's transport.
+require("../dist/lib/source-fetch").sourceFetchTransport.fetch = (url, init) => global.fetch(url, init);
 
 function fetchFailed(code = "ECONNRESET") {
   const cause = Object.assign(new Error(`read ${code}`), { code });

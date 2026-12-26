@@ -14,6 +14,7 @@
  */
 
 import { isShopifyProductsSource } from "./connectors/registry";
+import { readTextCapped, SOURCE_PAGE_MAX_BYTES } from "./source-fetch";
 
 /** Largest price we accept; anything above is junk data (or a gift-card style product). */
 export const MAX_PRODUCT_PRICE = 100_000;
@@ -155,7 +156,7 @@ export async function fetchShopifyStoreCurrency(
       headers: { Accept: "application/json", "User-Agent": META_USER_AGENT },
     });
     if (!response?.ok) return null;
-    return currencyFromShopifyMeta(JSON.parse(await response.text()));
+    return currencyFromShopifyMeta(JSON.parse(await readTextCapped(response, SOURCE_PAGE_MAX_BYTES)));
   } catch {
     return null;
   } finally {
