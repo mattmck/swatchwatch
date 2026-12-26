@@ -123,7 +123,7 @@ function parseMergeIds(
  *
  * @param params.listUsers API request function.
  * @param params.query Server-side search/filter/sort/page query.
- * @param params.isMounted Guard to avoid state updates after unmount.
+ * @param params.isCurrent False once the tab is unmounted or a newer load has started; the answer is then dropped.
  * @param params.setIsLoading Setter for loading state.
  * @param params.setLoadError Setter for load error message.
  * @param params.setResult Setter for the page of users and the filtered total.
@@ -131,28 +131,28 @@ function parseMergeIds(
 export async function loadUsersState(params: {
   listUsers: typeof listAdminUsers;
   query: AdminUserListQuery;
-  isMounted: () => boolean;
+  isCurrent: () => boolean;
   setIsLoading: (loading: boolean) => void;
   setLoadError: (message: string | null) => void;
   setResult: (result: AdminUserListResponse) => void;
 }): Promise<void> {
-  const { listUsers: listUsersFn, query, isMounted, setIsLoading, setLoadError, setResult } = params;
+  const { listUsers: listUsersFn, query, isCurrent, setIsLoading, setLoadError, setResult } = params;
 
   try {
-    if (isMounted()) {
+    if (isCurrent()) {
       setIsLoading(true);
       setLoadError(null);
     }
     const response = await listUsersFn(query);
-    if (isMounted()) {
+    if (isCurrent()) {
       setResult(response);
     }
   } catch (error) {
-    if (isMounted()) {
+    if (isCurrent()) {
       setLoadError(error instanceof Error ? error.message : "Failed to load users");
     }
   } finally {
-    if (isMounted()) {
+    if (isCurrent()) {
       setIsLoading(false);
     }
   }
@@ -244,6 +244,7 @@ function StateBadge({ user }: { user: AdminUserListItem }) {
  */
 export function UsersTab() {
   const mountedRef = useRef(true);
+  const latestLoadRef = useRef(0);
   const [filters, setFilters] = useState<UserTableFilters>(DEFAULT_USER_TABLE_FILTERS);
   const [searchInput, setSearchInput] = useState("");
   const [result, setResult] = useState<AdminUserListResponse>({ users: [], total: 0 });
@@ -261,10 +262,12 @@ export function UsersTab() {
    * Load the current page from the admin API and synchronize loading/error state.
    */
   const loadUsers = useCallback(async () => {
+    // A slower answer for an earlier search, filter or page must not replace the current list.
+    const load = ++latestLoadRef.current;
     await loadUsersState({
       listUsers: listAdminUsers,
       query: buildUserListQuery(filters),
-      isMounted: () => mountedRef.current,
+      isCurrent: () => mountedRef.current && load === latestLoadRef.current,
       setIsLoading,
       setLoadError,
       setResult,
