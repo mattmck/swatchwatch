@@ -52,7 +52,7 @@ test("without the feature flags nothing starts, and Try again carries on", async
 });
 
 test("skipping every side with no photo says how to go on", async ({ page }) => {
-  await mockRapidAddApi(page);
+  const api = await mockRapidAddApi(page);
   await page.goto("/rapid-add/");
   await page.getByRole("button", { name: "Can't see it" }).click();
 
@@ -60,6 +60,13 @@ test("skipping every side with no photo says how to go on", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Find match" })).toBeDisabled();
   await page.getByRole("button", { name: "Start over" }).click();
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+
+  // The other way on: a side picked by hand is photographed and checked (#787).
+  await page.getByRole("button", { name: "Can't see it" }).click();
+  await page.getByRole("button", { name: /^Front/ }).click();
+  await uploadFrontPhoto(page);
+  await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();
+  expect(api.count("frame")).toBe(1);
 });
 
 test("Add manually leads back to Rapid Add, by Cancel and after a save", async ({ page }) => {
