@@ -7,13 +7,16 @@
  *
  *   API_BASE_URL=https://<function-app>.azurewebsites.net/api \
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
- *   npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- [--write] [--after <brandId>] [--limit <1-100>] [--out report.json]
+ *   npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- [--write] [--after <brandId>] [--limit <1-100>] [--pairs 5-8378,3-14489] [--out report.json]
+ *
+ * --pairs merges only those pairs of shade ids, without the color check, for copies an admin has
+ * compared by picture (flag color_approved). Every other rule still holds.
  *
  * A dry run executes each batch's statements and rolls them back, so its report is exact. Every
  * planned merge is printed with both shades' detected hex, finishes, holders and listing product
  * lines, the distance between the hexes and the flags a person should look at (names_differ,
  * short_key, non_ascii_name, hex_distance, color_unchecked, product_line_unchecked, owned,
- * no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
+ * no_store_listing, finish_copied, finishes_disagree, no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
  * polish they do not.
  * Idempotent: a re-run finds nothing new. On an error it prints the --after value to resume from.
  */
@@ -45,6 +48,13 @@ if (!token) {
   process.exit(2);
 }
 
+const pairsText = args.includes("--pairs") ? String(stringOption("pairs") ?? "") : null;
+const approvedPairs = pairsText === null ? undefined : pairsText.split(",").map((pair) => pair.trim().split("-").map(Number));
+if (approvedPairs && !/^\s*\d+-\d+\s*(,\s*\d+-\d+\s*)*$/.test(pairsText)) {
+  console.error('--pairs needs shade ids like "5-8378,3-14489"');
+  process.exit(2);
+}
+
 let afterBrandId = intOption("after", 0);
 
 async function main() {
@@ -68,7 +78,7 @@ async function main() {
     const response = await fetch(`${apiBase}/shades-admin/name-duplicates/backfill`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ afterBrandId, limit, dryRun: !write }),
+      body: JSON.stringify({ afterBrandId, limit, dryRun: !write, approvedPairs }),
     });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
@@ -85,12 +95,16 @@ async function main() {
       console.log(`  merge ${merge.brand} "${merge.sourceName}" ${merge.sourceShadeId} → ${merge.targetShadeId} "${merge.targetName}" (${merge.reason})`);
       console.log(`    copy:     ${facts(merge.source)}`);
       console.log(`    survivor: ${facts(merge.target)}`);
+      if (merge.copiedFinishes) console.log(`    survivor has no finish, takes ${merge.copiedFinishes.join("/")}`);
       console.log(
         `    hex distance ${merge.hexDistance ?? "not compared"}; look at: ${merge.review.length > 0 ? merge.review.join(", ") : "nothing flagged"}`
       );
     }
     for (const kept of batch.keptShades) {
       console.log(`  kept ${kept.shadeId} ${kept.brand} "${kept.name}" beside ${kept.targetShadeId} (${kept.reason})`);
+    }
+    for (const pair of batch.unmatchedPairs ?? []) {
+      console.warn(`  not found ${pair.shadeIds.join("-")}: not a duplicate and the shade that stays`);
     }
     for (const group of batch.skippedGroups) {
       console.warn(`  skipped ${group.brand} "${group.key}" (${group.reason}): shades ${group.shadeIds.join(", ")}`);

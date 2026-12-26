@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-admin-backfills";
-import { MAX_BACKFILL_LIST_ITEMS, parseSourceNames } from "@/lib/admin-backfills";
+import { MAX_BACKFILL_LIST_ITEMS, parseShadePairs, parseSourceNames } from "@/lib/admin-backfills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +28,8 @@ interface BackfillDefinition {
   sources?: boolean;
   /** Replaces the default "comma-separated, empty = all" hint of the data source input. */
   sourcesHint?: string;
+  /** Offers the approved shade pairs field (`approvedPairs`): a run then touches only those pairs. */
+  pairs?: boolean;
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
   /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
@@ -675,12 +677,13 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "name-duplicates",
     title: "Same-name duplicate shades",
     description:
-      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes, hexes and product picture never change. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, hexes and product picture never change. Its finishes stay too, unless it has none: then it takes the copy's, or none when the copies disagree. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. To merge copies kept apart only for their color, compare their pictures and enter the pairs below: the run then touches nothing else, and every other check still holds. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
     command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/name-duplicates/backfill",
     cursorKey: "afterBrandId",
     nextKey: "nextAfterBrandId",
     dryRun: true,
+    pairs: true,
     defaultLimit: 10,
     maxLimit: 100,
     metrics: [
@@ -742,13 +745,20 @@ const BACKFILLS: BackfillDefinition[] = [
             return `hex ${side.detectedHex ?? "none"}, finishes ${list(side.finishes)}, ${side.holders ?? 0} holders (${side.owners ?? 0} own), lines ${list(side.productLines)}`;
           };
           const review = Array.isArray(m.review) && m.review.length > 0 ? m.review.join(", ") : "nothing flagged";
-          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"} · look at: ${review}`;
+          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"}${
+            Array.isArray(m.copiedFinishes) ? ` · survivor takes finish ${m.copiedFinishes.join("/")}` : ""
+          } · look at: ${review}`;
         },
       },
       {
         key: "keptShades",
         label: "Kept apart",
         format: (k) => `${k.shadeId} ${k.brand} "${k.name}" beside ${k.targetShadeId} (${k.reason})`,
+      },
+      {
+        key: "unmatchedPairs",
+        label: "Approved pairs not found",
+        format: (p) => `${Array.isArray(p.shadeIds) ? p.shadeIds.join("-") : ""}: not a duplicate and the shade that stays`,
       },
       {
         key: "skippedGroups",
@@ -869,6 +879,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
   const [startAfterText, setStartAfterText] = useState(settings?.startAfterText ?? "0");
   const [limitText, setLimitText] = useState(settings?.limitText ?? String(definition.defaultLimit));
   const [sourcesText, setSourcesText] = useState(settings?.sourcesText ?? "");
+  const [pairsText, setPairsText] = useState(settings?.pairsText ?? "");
   const [options, setOptions] = useState<Record<string, boolean>>(
     () =>
       settings?.options ??
@@ -880,15 +891,20 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
   const limit = parseNonNegativeInt(limitText);
   const limitValid = limit !== null && limit >= 1 && limit <= definition.maxLimit;
   const startAfter = parseNonNegativeInt(startAfterText);
+  const pairs = definition.pairs ? parseShadePairs(pairsText) : null;
+  const formValid = limitValid && startAfter !== null && pairs !== "invalid";
   const canResume = (status === "stopped" || status === "failed") && cursor !== null;
 
   const run = (runDryRun: boolean, resume: boolean) => {
-    if (!limitValid || limit === null) return;
+    if (!limitValid || limit === null || pairs === "invalid") return;
     const from = resume ? cursor : startAfter;
     if (from === null) return;
     const applying = !definition.dryRun || !runDryRun;
     const mode = !definition.dryRun ? "Run" : runDryRun ? "Dry run" : "Apply";
-    if (applying && !resume && !window.confirm(definition.applyConfirm)) return;
+    const confirmText = pairs
+      ? `Merge only these approved pairs, whatever their detected colors: ${pairs.map((pair) => pair.join("-")).join(", ")}? Each merge is recorded in the admin audit log.`
+      : definition.applyConfirm;
+    if (applying && !resume && !window.confirm(confirmText)) return;
 
     void backfillRuns.start(definition, {
       mode,
@@ -896,7 +912,8 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       from,
       limit,
       sources: definition.sources ? parseSourceNames(sourcesText) : null,
-      settings: { startAfterText, limitText, sourcesText, options },
+      pairs,
+      settings: { startAfterText, limitText, sourcesText, pairsText, options },
       resume,
     });
   };
@@ -971,6 +988,21 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
             />
           </label>
         )}
+        {definition.pairs && (
+          <label className="min-w-[12rem] flex-1 space-y-1 text-xs">
+            <span className="text-muted-foreground">
+              Only these approved pairs, without the color check (shade ids, empty = whole catalog)
+            </span>
+            <Input
+              className="h-8"
+              placeholder="5-8378, 3-14489"
+              value={pairsText}
+              onChange={(event) => setPairsText(event.target.value)}
+              disabled={running}
+              aria-invalid={pairs === "invalid"}
+            />
+          </label>
+        )}
         {(definition.options ?? []).map((option) => (
           <label key={option.key} className="flex h-8 items-center gap-2 text-sm">
             <Switch
@@ -986,15 +1018,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       <div className="flex flex-wrap items-center gap-2">
         {definition.dryRun ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !formValid}>
               Dry run
             </Button>
-            <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" onClick={() => run(false, false)} disabled={running || !formValid}>
               Apply
             </Button>
           </>
         ) : (
-          <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
+          <Button size="sm" onClick={() => run(false, false)} disabled={running || !formValid}>
             Run
           </Button>
         )}
@@ -1009,7 +1041,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
           </Button>
         )}
         {canResume && !running && (
-          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid}>
+          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid || pairs === "invalid"}>
             Resume after {cursor}
           </Button>
         )}

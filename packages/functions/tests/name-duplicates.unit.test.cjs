@@ -61,6 +61,7 @@ describe("planNameDuplicateMerges", () => {
         source: { detectedHex: "#7C2230", finishes: ["shimmer"], holders: 3, owners: 2, productLines: [] },
         target: { detectedHex: "#7A1F2B", finishes: ["holographic"], holders: 0, owners: 0, productLines: ["Nail Polish"] },
         hexDistance: 0.009,
+        copiedFinishes: null,
         review: ["product_line_unchecked", "owned"],
       },
     ]);
@@ -349,6 +350,118 @@ describe("planNameDuplicateMerges", () => {
       [6, 1, "admin_edit"],
       [7, 1, "vendor_code_differs"],
     ]);
+  });
+
+  const finishPlan = (survivor, ...copies) => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Big Apple Red", { authority: "brand_store", ...survivor }),
+      ...copies.map((finishes, index) => row(index + 2, OPI, "Big Apple Red", { finishes })),
+    ]);
+    return plan.merges.map((merge) => [
+      merge.sourceShadeId,
+      merge.copiedFinishes,
+      merge.review.filter((flag) => flag.startsWith("finish")),
+    ]);
+  };
+
+  it("gives a survivor without finishes the copy's (Big Apple Red)", () => {
+    assert.deepEqual(finishPlan({ finishes: [] }, ["creme"]), [[2, ["creme"], ["finish_copied"]]]);
+    assert.deepEqual(finishPlan({}, [], ["shimmer", "holographic"]), [
+      [2, null, []],
+      [3, ["shimmer", "holographic"], ["finish_copied"]],
+    ]);
+  });
+
+  it("never changes the finishes a survivor has, nor a list an admin left empty", () => {
+    assert.deepEqual(finishPlan({ finishes: ["holographic"] }, ["creme"]), [[2, null, []]]);
+    assert.deepEqual(finishPlan({ finishes: [], finishesByAdmin: true }, ["creme"]), [[2, null, []]]);
+    assert.deepEqual(finishPlan({ finishes: [] }, []), [[2, null, []]]);
+  });
+
+  it("copies a finish the copies agree on in any order, and none when they disagree", () => {
+    assert.deepEqual(finishPlan({}, ["thermal", "shimmer"], ["shimmer", "thermal"]), [
+      [2, ["thermal", "shimmer"], ["finish_copied"]],
+      [3, ["shimmer", "thermal"], ["finish_copied"]],
+    ]);
+    assert.deepEqual(finishPlan({}, ["creme"], ["glitter"], []), [
+      [2, null, ["finishes_disagree"]],
+      [3, null, ["finishes_disagree"]],
+      [4, null, []],
+    ]);
+  });
+
+  it("a copy that stays has no say in the survivor's finishes", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Ruby Pumps", { authority: "brand_store" }),
+      row(2, OPI, "Ruby Pumps", { finishes: ["glitter"] }),
+      row(3, OPI, "Ruby Pumps", { finishes: ["creme"], userShade: true }),
+    ]);
+    assert.deepEqual(plan.merges.map((merge) => merge.copiedFinishes), [["glitter"]]);
+  });
+
+  describe("with approved pairs", () => {
+    const lincoln = (extra = {}) => [
+      row(5, OPI, "Lincoln Park After Dark", { authority: "brand_store", hasBrandListing: false, detectedHex: "#393638", ...extra }),
+      row(8378, OPI, "Lincoln Park After Dark\u00ae", { authority: "brand_store", hasBrandListing: true, detectedHex: "#3B0A45" }),
+    ];
+
+    it("merges a pair the color check keeps apart, in either order, and says so", () => {
+      assert.deepEqual(kept(planNameDuplicateMerges(lincoln())), [[5, 8378, "color_differs"]]);
+      for (const pair of [[5, 8378], [8378, 5]]) {
+        const plan = planNameDuplicateMerges(lincoln(), [pair]);
+        assert.deepEqual(pairs(plan), [[5, 8378, "brand_store_shade"]]);
+        assert.deepEqual(plan.kept, []);
+        assert.ok(plan.merges[0].review.includes("color_approved"));
+        assert.ok(plan.merges[0].hexDistance > MERGE_MAX_HEX_DISTANCE);
+      }
+    });
+
+    it("plans nothing but the approved pairs", () => {
+      const plan = planNameDuplicateMerges(
+        [
+          ...lincoln(),
+          row(6, OPI, "Lincoln Park After Dark", { detectedHex: "#3B0A45" }),
+          row(20, ILNP, "Mega", { authority: "brand_store" }),
+          row(21, ILNP, "Mega"),
+        ],
+        [[5, 8378]]
+      );
+      assert.deepEqual(pairs(plan), [[5, 8378, "brand_store_shade"]]);
+      assert.deepEqual([plan.groups, plan.kept, plan.skipped], [1, [], []]);
+    });
+
+    it("overrides the color check only", () => {
+      const reason = (extra) => kept(planNameDuplicateMerges(lincoln(extra), [[5, 8378]])).map((entry) => entry[2]);
+      assert.deepEqual(reason({ productCategory: "topper" }), ["category_mismatch"]);
+      assert.deepEqual(reason({ name: "Lincolnpark After Dark" }), ["name_differs"]);
+      assert.deepEqual(reason({ adminEdit: true }), ["admin_edit"]);
+      assert.deepEqual(reason({ userShade: true }), ["user_or_approved_shade"]);
+    });
+
+    it("does not flag a pair the color check would have merged anyway", () => {
+      const plan = planNameDuplicateMerges(lincoln({ detectedHex: "#3B0A45" }), [[5, 8378]]);
+      assert.equal(plan.merges.length, 1);
+      assert.equal(plan.merges[0].review.includes("color_approved"), false);
+    });
+
+    it("lets an approved copy into a survivor with no color of its own", () => {
+      const rows = [
+        row(1, OPI, "Kismet", { authority: "brand_store" }),
+        row(2, OPI, "Kismet", { detectedHex: "#C8A567" }),
+        row(3, OPI, "Kismet", { detectedHex: "#1040B0" }),
+      ];
+      const plan = planNameDuplicateMerges(rows, [[1, 2]]);
+      assert.deepEqual(pairs(plan), [[2, 1, "brand_store_shade"]]);
+      assert.ok(plan.merges[0].review.includes("color_approved"));
+    });
+
+    it("an unapproved copy has no say in the finish the survivor takes", () => {
+      const plan = planNameDuplicateMerges(
+        [...lincoln({ finishes: ["creme"] }), row(6, OPI, "Lincoln Park After Dark", { finishes: ["glitter"] })],
+        [[5, 8378]]
+      );
+      assert.deepEqual(plan.merges.map((merge) => merge.copiedFinishes), [["creme"]]);
+    });
   });
 
   it("a lone brand-store shade survives without a listing, as before", () => {
@@ -640,6 +753,15 @@ describe("parseNameDuplicateBody", () => {
       limit: 100,
       dryRun: false,
     });
+  });
+
+  it("reads approved pairs, and refuses anything that is not a list of two different shade ids", () => {
+    assert.deepEqual(parseNameDuplicateBody({ approvedPairs: [[5, 8378], [3, 14489]] }).approvedPairs, [[5, 8378], [3, 14489]]);
+    assert.equal("approvedPairs" in parseNameDuplicateBody({}), false);
+    for (const approvedPairs of [[], "5-8378", [5, 8378], [[5]], [[5, 5]], [[5, 0]], [["5", 8378]], [[1, 2, 3]], null]) {
+      assert.equal(typeof parseNameDuplicateBody({ approvedPairs }), "string", JSON.stringify(approvedPairs));
+    }
+    assert.equal(typeof parseNameDuplicateBody({ approvedPairs: Array.from({ length: 101 }, (_, i) => [i + 1, i + 500]) }), "string");
   });
 
   it("rejects bad input", () => {
