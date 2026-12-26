@@ -36,7 +36,9 @@
  *                 product type "Top Coat");
  *   3. base_coat  base coat, ridge filler, primer, bonder, bond;
  *   4. top_coat   top coat, sealer, sealant, quick dry top;
- *   5. treatment  treatment, strengthener, hardener, cuticle oil, cuticle, growth serum;
+ *   5. treatment  treatment, strengthener, hardener, cuticle oil, cuticle, growth serum, nail recovery;
+ *                 never from the phrase "treatment + color" (Orly's Breathable line is polish), nor from the tags
+ *                 alone when the product is tagged or named breathable and its type names a polish;
  *                 rules 3–5 run over the strong text first, then over the tags (a "Top Coat"
  *                 title beats a "Top & Base Coat" tag);
  *   6. color      everything else.
@@ -125,7 +127,11 @@ const SET_TAG_REGEX = /^(?:bundles?|sets?|(?:gift|collection|bundles?)[-_ &]*set
 const TOPPER_REGEX = /\btoppers?\b/;
 const BASE_COAT_REGEX = /\b(?:base ?coats?|basecoats?|ridge filler|primer|bonder|bond)\b/;
 const TOP_COAT_REGEX = /\b(?:top ?coats?|topcoats?|sealer|sealant|quick ?dry top)\b/;
-const TREATMENT_REGEX = /\b(?:treatments?|strengthener|hardener|cuticle oil|cuticle|growth serum)\b/;
+/** "Treatment + Color" (Orly's Breathable line) is a polish: the phrase never counts as a treatment. */
+const TREATMENT_REGEX =
+  /\b(?:treatments?(?! ?(?:\+|&|and|plus) ?colou?rs?\b)|strengthener|hardener|cuticle oil|cuticle|growth serum|nail recovery)\b/;
+
+const BREATHABLE_REGEX = /\bbreathable\b/;
 
 /**
  * The June (#183/#184) connector tag blocklist minus the coat/treatment words (cuticle, treatment,
@@ -231,7 +237,11 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
   for (const [category, regex] of coatRules) {
     if (regex.test(strongSpaced)) return { category, evidence: "text" };
   }
+  // Retailers tag colored breathable polish "Nail Strengthener" / "Nail Treatment" (Orly Breathable,
+  // Morgan Taylor Naturals): with a polish type, only the text can make one a treatment.
+  const breathablePolish = BREATHABLE_REGEX.test(allText) && POLISH_SIGNAL_REGEX.test(typeText);
   for (const [category, regex] of coatRules) {
+    if (category === "treatment" && breathablePolish) continue;
     if (regex.test(tagText)) return { category, evidence: "tag" };
   }
 
