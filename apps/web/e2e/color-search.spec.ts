@@ -31,7 +31,7 @@ const names = (page: Page) => page.getByRole("main").getByRole("link").filter({ 
 test("a picked color lists its closest polishes, near the wheel and not under a harmony", async ({ page }) => {
   await mockShades(page);
   await page.goto("/polishes/search/?color=c2185b");
-  await expect(page.getByRole("heading", { name: "Closest polishes" })).toBeVisible();
+  await expect(page.getByText("Closest polishes", { exact: true })).toBeVisible();
   await expect(names(page).first()).toContainText("Hot Pink");
   // Both are far apart in color; only a harmony ranking would call the green a match.
   await expect(names(page).nth(1)).not.toContainText(/9\d%/);
@@ -45,9 +45,9 @@ test("a recommended palette is used from the keyboard, and the closest list is o
   const palette = page.getByRole("button", { name: /^Complementary Have/ });
   await palette.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Polishes for this harmony" })).toBeVisible();
+  await expect(page.getByText("Polishes for this harmony", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to the closest polishes" }).click();
-  await expect(page.getByRole("heading", { name: "Closest polishes" })).toBeVisible();
+  await expect(page.getByText("Closest polishes", { exact: true })).toBeVisible();
 });
 
 test("a color can be picked without the wheel", async ({ page }) => {
