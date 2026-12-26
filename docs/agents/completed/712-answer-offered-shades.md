@@ -1,0 +1,1 @@
+- ✅ Capture answer picks an offered shade only (#712, 2026-12-25) — `POST /api/capture/{captureId}/answer` refuses (400) a `candidate_select` answer that is not one of the shades the question listed, or `skip`; before, any shade id the caller could see was added.
