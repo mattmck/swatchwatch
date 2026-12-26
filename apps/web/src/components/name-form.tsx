@@ -7,7 +7,15 @@ import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
 import { saveDisplayName } from "@/lib/account-api";
 
-const INVALID = `Enter your name, up to ${DISPLAY_NAME_MAX_LENGTH} characters.`;
+/** Why `normalizeDisplayName` refused what was typed, as something to do about it (#934). */
+function refusedNameMessage(typed: string): string {
+  const name = typed.trim();
+  if (!name) return "Enter your name.";
+  if (/^\S+@\S+$/.test(name)) return "Enter a name, not an email address.";
+  if (!/[\p{L}\p{N}]/u.test(name)) return "That can't be used as a name. Use at least one letter or number.";
+  return "That can't be used as a name. Try another one.";
+}
+
 const NOT_SAVED = "We couldn't save your name. Check your connection, then try again.";
 
 /** The one field that sets the account's name: on the first-run screen and on `/account`. */
@@ -34,7 +42,7 @@ export function NameForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const tidied = normalizeDisplayName(name);
-    if (!tidied) return fail(INVALID);
+    if (!tidied) return fail(refusedNameMessage(name));
     setError(null);
     setSaving(true);
     try {

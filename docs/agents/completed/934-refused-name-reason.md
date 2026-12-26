@@ -1,0 +1,1 @@
+- ✅ A refused name says why (#934, 2026-12-26): the first sign-in screen and `/account` tell an email address, a name without a letter or number and an empty field apart (`apps/web/src/components/name-form.tsx`). Covered by `apps/web/e2e/account.spec.ts`.
