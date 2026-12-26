@@ -3,7 +3,7 @@
  * scrolling. The API is mocked in the browser.
  */
 import { expect, test } from "@playwright/test";
-import { alerts, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+import { alerts, CAPTURE_ID, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
 
 // An iPhone SE / 13 mini with the browser's toolbars showing.
 test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
@@ -65,6 +65,42 @@ for (const viewport of [
       await page.screenshot({ path: info.outputPath("sideways.png") });
       await expect(page.getByText("Now the bottom")).toBeVisible();
       await expect(capture).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
+// Results that sit in the page, above the camera: the create card on a phone, any result from 768 px up.
+for (const { name, viewport, answers } of [
+  {
+    name: "a new shade",
+    viewport: { width: 375, height: 667 },
+    answers: {
+      check: {
+        captureId: CAPTURE_ID,
+        status: "unmatched",
+        outcome: "unmatched",
+        confidence: 0,
+        candidates: [],
+        suggestedShade: { brandName: "Tiny Brand", brandSource: "hint", shadeName: "Night", hex: "#112233", finish: null, gtin: null },
+        nextFrame: null,
+      },
+      create: { id: "9", brand: "Tiny Brand", name: "Night", status: "owned", quantity: 1, inventoryItemId: "90" },
+    },
+  },
+  { name: "a match, sideways", viewport: { width: 844, height: 390 }, answers: {} },
+]) {
+  test.describe(`after adding ${name}`, () => {
+    test.use({ viewport, permissions: ["camera"] });
+
+    test("the camera is on screen for the next bottle", async ({ page }) => {
+      await mockRapidAddApi(page, { answers });
+      await page.goto("/rapid-add/");
+      await page.getByRole("button", { name: /^Add( to collection)?$/ }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Added to your collection:" })).toBeInViewport();
+      // The page scrolls smoothly: look once it has come to rest.
+      await page.waitForTimeout(1_000);
+      await expect(page.getByLabel("Live camera preview")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Capture", exact: true })).toBeInViewport({ ratio: 1 });
     });
   });
 }
