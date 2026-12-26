@@ -288,8 +288,8 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `GET` | `/api/inventory/{inventoryItemId}/nail-photo` | `getNailPhoto` | `nail-photos.ts` | ✅ Working (owner only; `{ photo: NailPhoto \| null }`) |
 | `PUT` | `/api/inventory/{inventoryItemId}/nail-photo` | `putNailPhoto` | `nail-photos.ts` | ✅ Working (owner only; upload/replace, EXIF stripped) |
 | `DELETE` | `/api/inventory/{inventoryItemId}/nail-photo` | `deleteNailPhoto` | `nail-photos.ts` | ✅ Working (owner only; 204, idempotent) |
-| `GET` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ Caller's saved looks (`user_look`), newest first, max 30 (`SavedLookListResponse`; auth required) |
-| `POST` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ Save or re-save a look (`SavedLookInput`, validated by `validateSavedLookInput`; upsert on the look key; body ≤ 8 KB, else 413; keeps the newest 30 per user; 201 + `SavedLook`; telemetry `looks.saved`; auth required) |
+| `GET` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ All of the caller's saved looks (`user_look`), newest first (`SavedLookListResponse`; at most 30, more only after an account merge, #724; auth required) |
+| `POST` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ Save or re-save a look (`SavedLookInput`, validated by `validateSavedLookInput`; upsert on the look key; body ≤ 8 KB, else 413; a new look at the limit of 30 drops the oldest one, and never more than one, so an account a merge brought over 30 keeps its looks; 201 + `SavedLook`; telemetry `looks.saved`; auth required) |
 | `DELETE` | `/api/looks?key=<lookKey>` | `handleLooks` | `looks.ts` | ✅ Remove one of the caller's saved looks (204; 404 when the caller has no such look; auth required) |
 | `GET` | `/api/wishlist-share` | `getWishlistShare` | `wishlist-share.ts` | 🚩 Behind `SHAREABLE_WISHLIST_ENABLED` (auth required) |
 | `POST` | `/api/wishlist-share` | `enableWishlistShare` | `wishlist-share.ts` | 🚩 Behind `SHAREABLE_WISHLIST_ENABLED` (auth required) |

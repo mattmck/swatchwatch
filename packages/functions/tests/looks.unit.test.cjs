@@ -98,8 +98,9 @@ async function fakeQuery(sql, params = []) {
     rows = rows.filter((r) => !((userId === undefined || r.userId === userId) && r.key === params[1]));
     return { rows: [], rowCount: before - rows.length };
   }
+  if (/SELECT\s+COUNT\(\*\)::int AS count/i.test(text)) return { rows: [{ count: scoped().length }], rowCount: 1 };
   // SELECT
-  const list = scoped().sort(newestFirst).slice(0, Number(params[1] ?? 1000)).map(out);
+  const list = scoped().sort(newestFirst).map(out);
   return { rows: list, rowCount: list.length };
 }
 
@@ -277,6 +278,31 @@ describe("POST /api/looks", () => {
     assert.equal(owned.length, 30);
     assert.ok(!owned.some((r) => r.key === "office-neutral:1,-" || r.key === "office-neutral:2,-"));
     assert.equal(rows.filter((r) => r.userId === OTHER).length, 1);
+  });
+
+  it("an account a merge brought over 30 keeps and lists its looks; a save drops one at most (#724)", async () => {
+    for (let i = 1; i <= 30; i++) await call("POST", { userId: OWNER, body: look("office-neutral", String(i)) });
+    for (let i = 31; i <= 45; i++) await call("POST", { userId: OTHER, body: look("office-neutral", String(i)) });
+    for (const row of rows) row.userId = OWNER; // what the merge does
+    const keys = async () => (await call("GET", { userId: OWNER })).jsonBody.looks.map((l) => l.id);
+    assert.equal((await keys()).length, 45);
+
+    await call("POST", { userId: OWNER, body: look("office-neutral", "10") }); // saved already
+    assert.equal((await keys()).length, 45, "saving a look again drops nothing");
+
+    await call("POST", { userId: OWNER, body: look("office-neutral", "99") });
+    const after = await keys();
+    assert.equal(after.length, 45);
+    assert.equal(after[0], "office-neutral:99,-");
+    assert.ok(!after.includes("office-neutral:1,-"), "the oldest one made room");
+    assert.ok(after.includes("office-neutral:2,-"));
+  });
+
+  it("locks the account before counting, so two saves cannot both count the same looks", async () => {
+    await call("POST", { userId: OWNER, body: look() });
+    const at = (pattern) => sqlCalls.findIndex((c) => pattern.test(c.sql));
+    const lock = at(/FROM app_user WHERE user_id = \$1 FOR NO KEY UPDATE/);
+    assert.ok(lock >= 0 && lock < at(/COUNT\(\*\)/) && at(/COUNT\(\*\)/) < at(/^\s*INSERT/));
   });
 });
 
