@@ -18,6 +18,7 @@ import {
 import { query, transaction } from "../lib/db";
 import { withAuth, withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
+import { withGzipJson } from "../lib/compress-json";
 import { internalServerError } from "../lib/errors";
 import { ImageProxyScopeError, toImageProxyUrl } from "../lib/image-proxy";
 import { detectHexWithAzureOpenAI } from "../lib/ai-color-detection";
@@ -2197,7 +2198,7 @@ app.http("polishes-list", {
   methods: ["GET", "OPTIONS"],
   authLevel: "anonymous",
   route: "polishes/{id?}",
-  handler: withCors(withAuth(getPolishes)),
+  handler: withCors(withGzipJson(withAuth(getPolishes))),
 });
 
 app.http("polishes-create", {

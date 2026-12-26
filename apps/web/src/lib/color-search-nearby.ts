@@ -9,6 +9,8 @@
  * targets have arrived.
  */
 
+import type { Undertone } from "swatchwatch-shared";
+
 /** The API's `?nearHex=` cap. */
 export const MAX_NEAR_HEX_TARGETS = 24;
 
@@ -71,6 +73,8 @@ export interface NearbyQuery {
   nearHex: string[];
   brand?: string;
   finish?: string;
+  /** Undertone filter, so a tone is ranked over the whole catalog and not over the rows of another. */
+  tone?: Undertone;
   /** The Wishlist filter: ranks the user's wishlist instead of the whole catalog. */
   wishlist?: boolean;
 }
@@ -78,7 +82,7 @@ export interface NearbyQuery {
 /** One key per distinct query; `null` when there is nothing to ask for. */
 export function nearbyQueryKey(query: NearbyQuery): string | null {
   if (query.nearHex.length === 0) return null;
-  return JSON.stringify([query.nearHex, query.brand ?? null, query.finish ?? null, query.wishlist ?? false]);
+  return JSON.stringify([query.nearHex, query.brand ?? null, query.finish ?? null, query.tone ?? null, query.wishlist ?? false]);
 }
 
 export interface LatestLoaderOptions<P, T> {

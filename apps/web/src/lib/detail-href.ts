@@ -8,7 +8,8 @@
  * state); everything else uses the default, the current `window.location`.
  */
 
-export const DEFAULT_RETURN_TO = "/polishes";
+/** The user's own polishes; `/polishes` alone is the whole catalog. */
+export const DEFAULT_RETURN_TO = "/polishes?status=owned";
 
 const SAFE_ORIGIN = "http://swatchwatch.invalid";
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -38,7 +39,7 @@ export function currentReturnTo(): string | undefined {
 /**
  * `/polishes/detail?id=…&returnTo=…`. `returnTo` defaults to the current path + query; pass
  * `null` for no `returnTo`. Unsafe values are dropped (the detail page then falls back to
- * `/polishes`).
+ * `DEFAULT_RETURN_TO`).
  */
 export function detailHref(id: string, returnTo?: string | null): string {
   const base = `/polishes/detail?id=${encodeURIComponent(id)}`;

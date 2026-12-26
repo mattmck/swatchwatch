@@ -77,6 +77,7 @@ describe("nearbyQueryKey", () => {
     const plain = nearbyQueryKey({ nearHex: ["#AA0000"] });
     assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], brand: "Holo Taco" }));
     assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], finish: "holo" }));
+    assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], tone: "cool" }));
     assert.equal(plain, nearbyQueryKey({ nearHex: ["#AA0000"] }));
   });
 });
