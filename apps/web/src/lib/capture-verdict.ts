@@ -421,7 +421,8 @@ export function verdictFromBottleCheck(
 /**
  * The manual add form, prefilled with what the scan learned. `barcode` is sent with the new
  * polish so the next scan of the bottle matches (remembered for this user only), `capture` so the
- * scan's session is recorded as added.
+ * scan's session is recorded as added, `returnTo` so Cancel, and the saved polish's back link, lead
+ * to the next bottle and not to the collection (#718).
  */
 export function manualAddHref(evidence: {
   captureId?: string | null;
@@ -436,8 +437,8 @@ export function manualAddHref(evidence: {
   if (evidence.brand) params.set("brand", evidence.brand);
   if (evidence.shadeName) params.set("name", evidence.shadeName);
   if (evidence.captureId) params.set("capture", evidence.captureId);
-  const query = params.toString();
-  return query ? `/polishes/new?${query}` : "/polishes/new";
+  params.set("returnTo", "/rapid-add");
+  return `/polishes/new?${params}`;
 }
 
 /** What the add form prefills from a Rapid Add link (`manualAddHref`). */

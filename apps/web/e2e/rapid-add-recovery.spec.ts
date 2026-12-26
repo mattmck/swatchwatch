@@ -62,6 +62,32 @@ test("skipping every side with no photo says how to go on", async ({ page }) => 
   await expect(page.getByText("Show the front of the bottle")).toBeVisible();
 });
 
+test("Add manually leads back to Rapid Add, by Cancel and after a save", async ({ page }) => {
+  await mockRapidAddApi(page, {
+    answers: {
+      check: { status: "unmatched", outcome: "unmatched", confidence: 0, candidates: [], nextFrame: null },
+      create: { id: "9", brand: "E2E Smoke", name: "By Hand", status: "owned", quantity: 1 },
+      "9": { id: "9", brand: "E2E Smoke", name: "By Hand", status: "owned", quantity: 1 },
+    },
+  });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  const main = page.getByRole("main");
+  await main.getByRole("region", { name: "Not found — add it" }).getByRole("link", { name: "Add manually" }).click();
+  await main.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+
+  await main.getByRole("link", { name: "Manual Add" }).click();
+  await expect(page.getByRole("heading", { name: "Add Polish" })).toBeVisible();
+  await main.getByLabel(/^Brand/).fill("E2E Smoke");
+  await main.getByLabel(/^(Shade )?Name/).fill("By Hand");
+  await main.getByPlaceholder("e.g. Red, Teal, Lavender").fill("Red");
+  await main.getByRole("button", { name: "Save Polish" }).click();
+  await expect(page).toHaveURL(/\/polishes\/detail/);
+  await main.getByRole("link", { name: "Rapid Add" }).click();
+  await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+});
+
 test.describe("camera allowed", () => {
   test.use({ permissions: ["camera"] });
 

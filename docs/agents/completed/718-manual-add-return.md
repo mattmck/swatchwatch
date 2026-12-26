@@ -1,0 +1,1 @@
+- ✅ "Add manually" leads back to Rapid Add (#718, 2026-12-25) — every Rapid Add link to the manual form sends `returnTo=/rapid-add`, so Cancel returns there and the saved polish's back link reads "Rapid Add" (both went to the collection). Covered by `apps/web/e2e/rapid-add-recovery.spec.ts`.

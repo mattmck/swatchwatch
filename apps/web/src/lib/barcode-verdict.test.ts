@@ -88,12 +88,12 @@ describe("manualAddHref", () => {
   it("carries the scanned barcode and any known names to the add form", () => {
     assert.equal(
       manualAddHref({ gtin: "0036000291452", format: "upc_a", brand: "Holo Taco", shadeName: "Blurple" }),
-      "/polishes/new?barcode=0036000291452&barcodeFormat=upc_a&brand=Holo+Taco&name=Blurple",
+      "/polishes/new?barcode=0036000291452&barcodeFormat=upc_a&brand=Holo+Taco&name=Blurple&returnTo=%2Frapid-add",
     );
   });
 
-  it("is the plain form without evidence", () => {
-    assert.equal(manualAddHref({}), "/polishes/new");
+  it("leads back to Rapid Add without evidence too", () => {
+    assert.equal(manualAddHref({}), "/polishes/new?returnTo=%2Frapid-add");
   });
 });
 
@@ -112,7 +112,7 @@ describe("scanPrefillFromParams", () => {
   it("carries the capture session, dropping one that is not a UUID", () => {
     const captureId = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
     const href = manualAddHref({ captureId });
-    assert.equal(href, `/polishes/new?capture=${captureId}`);
+    assert.equal(href, `/polishes/new?capture=${captureId}&returnTo=%2Frapid-add`);
     assert.deepEqual(scanPrefillFromParams(new URL(href, "https://example.test").searchParams), { captureId });
     assert.deepEqual(scanPrefillFromParams(new URLSearchParams("capture=nope")), {});
   });
