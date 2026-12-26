@@ -236,6 +236,19 @@ test("the identity lookups by name key: private shades, row order and key collis
     await link(afterglow, await product(otherStore, "afterglow-retailer"));
     assert.deepEqual(await lookup("After Glow", "afterglow-new"), { outcome: "found", shadeId: afterglow, via: "identity" });
 
+    // --- The brand store's own SKU is the shade's code for a retailer listing (#552) --------------
+    const leather = await shade("Liquid Leather");
+    await alias(leather, "70576");
+    await link(leather, await product(store, "leather", { variants: [{ sku: "41031" }, { sku: null }, "x"] }));
+    await link(leather, await product(otherStore, "leather-old", { variants: [{ sku: "55555" }] }));
+    const retail = (vendorCode) =>
+      lookup("Liquid Leather", `leather-${vendorCode}`, { kind: "adopt", dataSourceId: otherStore, vendorCode });
+    assert.deepEqual(await retail("41031"), { outcome: "found", shadeId: leather, via: "candidate" });
+    // A retailer's variant SKU, or any other code, is no match.
+    for (const code of ["55555", "41032"]) {
+      assert.deepEqual(await retail(code), { outcome: "create", candidateShadeIds: [leather], keptApartShadeIds: [leather] });
+    }
+
     // --- A user's private shade is matched by its own spelling only -----------------------------
     const secret = await shade("Secret Garden", "user_submitted");
     assert.deepEqual(await lookup("secret garden", "secret-1"), { outcome: "found", shadeId: secret, via: "identity" });
