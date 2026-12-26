@@ -158,6 +158,14 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
   return {};
 }
 
+/** Rejects once `signal` aborts: renewing the token can hang before any request is sent (#936). */
+async function getAuthHeadersWithin(signal: AbortSignal): Promise<Record<string, string>> {
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([getAuthHeaders(), timedOut]);
+}
+
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: "Unknown error" }));
@@ -174,7 +182,8 @@ const ACCOUNT_TIMEOUT_MS = 30_000;
 
 /** `GET` / `PATCH /api/account`. Use `getAccountProfile` or `saveDisplayName` (`account-api.ts`). */
 export async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
-  const headers: Record<string, string> = await getAuthHeaders();
+  const signal = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
+  const headers = await getAuthHeadersWithin(signal);
   // No token could be renewed (the sign-in host is unreachable): sending the request anyway would
   // come back as a refused account.
   if (!headers.Authorization) throw new Error("No access token");
@@ -182,7 +191,7 @@ export async function accountRequest(init: { method?: "PATCH"; body?: string }):
   const response = await fetch(`${API_BASE_URL}/account`, {
     ...init,
     headers,
-    signal: AbortSignal.timeout(ACCOUNT_TIMEOUT_MS),
+    signal,
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
@@ -238,11 +247,7 @@ const ACCOUNT_DELETE_TIMEOUT_MS = 60_000;
 export async function deleteAccount(): Promise<DeleteAccountResponse> {
   const body: DeleteAccountRequest = { confirm: ACCOUNT_DELETE_CONFIRMATION };
   const signal = AbortSignal.timeout(ACCOUNT_DELETE_TIMEOUT_MS);
-  // The limit covers the token too: renewing it can hang before any request is sent.
-  const timedOut = new Promise<never>((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
-  const authHeaders = await Promise.race([getAuthHeaders(), timedOut]);
+  const authHeaders = await getAuthHeadersWithin(signal);
   const response = await fetch(`${API_BASE_URL}/account`, {
     method: "DELETE",
     headers: { ...authHeaders, "Content-Type": "application/json" },

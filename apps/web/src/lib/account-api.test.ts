@@ -102,6 +102,31 @@ describe("one user lookup per page load (#879)", () => {
 });
 
 describe("account profile calls", () => {
+  for (const [name, call] of [
+    ["loading the profile", getAccountProfile],
+    ["saving a name", () => saveDisplayName("Ada")],
+  ] as const) {
+    it(`${name} gives up on a token renewal that hangs, and sends nothing if the token arrives later`, async () => {
+      AbortSignal.timeout = () => realTimeout.call(AbortSignal, 5);
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return Response.json({ userId: 7, email: null, displayName: "Ada" });
+      };
+      let renew: (token: string) => void = () => {};
+      setAccessTokenProvider(() => new Promise((resolve) => (renew = resolve)));
+
+      const error = await Promise.race([
+        call().then(() => null, (reason: unknown) => reason),
+        new Promise((resolve) => setTimeout(resolve, 200, "still waiting")),
+      ]);
+      renew("late");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal((error as Error).name, "TimeoutError");
+      assert.equal(requests, 0);
+    });
+  }
+
   it("wait out a cold server start before giving up (#746)", async () => {
     const waits: number[] = [];
     AbortSignal.timeout = (ms) => {
