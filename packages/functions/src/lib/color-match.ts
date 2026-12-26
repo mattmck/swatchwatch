@@ -9,10 +9,12 @@ import type {
 } from "swatchwatch-shared";
 import {
   classifyPaletteColor,
-  confidenceForDistance,
+  colorSearchConfidence,
+  compareColorSearchRank,
   hexToOklab,
   isBackgroundPaletteKind,
   isColorFamily,
+  isEstimatedDisplayHex,
   isMatchScope,
   MATCH_SCOPES,
   oklabDistance,
@@ -200,8 +202,9 @@ export interface RankPolishMatchesResult {
 
 /**
  * Score each polish by its minimum OKLAB distance to any extracted color and
- * return the closest `limit`, sorted ascending (ties broken by brand, then name).
- * Polishes without a usable display hex are skipped. Pure — no I/O.
+ * return the closest `limit`, sorted ascending (ties broken by brand, then name). A color that is
+ * only a guess from the shade's name ranks after every measured one and never grades above low, as
+ * in color search (`color/estimated-hex.ts`, #848). Polishes without a usable display hex are skipped. Pure — no I/O.
  */
 export function rankPolishMatches(
   polishes: Polish[],
@@ -217,7 +220,7 @@ export function rankPolishMatches(
     return { matches: [], candidateCount: 0 };
   }
 
-  const scored: PolishMatch[] = [];
+  const scored: Array<PolishMatch & { estimated: boolean }> = [];
   for (const polish of polishes) {
     const hex = normalizeHex(resolveDisplayHex(polish));
     if (!hex) continue;
@@ -233,30 +236,33 @@ export function rankPolishMatches(
       }
     }
 
+    const estimated = isEstimatedDisplayHex(polish);
     scored.push({
       polish,
       matchedColor: best.hex,
       distance: roundTo(bestDistance, 4),
-      confidence: confidenceForDistance(bestDistance),
+      confidence: colorSearchConfidence(bestDistance, estimated),
+      estimated,
     });
   }
 
   scored.sort(
     (a, b) =>
-      a.distance - b.distance ||
+      compareColorSearchRank(a, b) ||
       a.polish.brand.localeCompare(b.polish.brand) ||
       a.polish.name.localeCompare(b.polish.name)
   );
 
   return {
-    matches: scored.slice(0, Math.max(0, limit)),
+    matches: scored.slice(0, Math.max(0, limit)).map(({ estimated: _estimated, ...match }) => match),
     candidateCount: scored.length,
   };
 }
 
 /**
  * Per-color top matches (#105): for each extracted color, the `perColorLimit` closest polishes
- * to that color alone, ascending distance (ties by brand, then name). Groups follow
+ * to that color alone, ascending distance (ties by brand, then name; guessed colors last and never
+ * above low, as in `rankPolishMatches`). Groups follow
  * `extractedColors` order; a polish may appear in several groups. Polishes without a usable
  * display hex are skipped. Pure — no I/O.
  */
@@ -267,7 +273,7 @@ export function rankColorMatches(
 ): ColorMatchGroup[] {
   const candidates = polishes.flatMap((polish) => {
     const hex = normalizeHex(resolveDisplayHex(polish));
-    return hex ? [{ polish, lab: hexToOklab(hex) }] : [];
+    return hex ? [{ polish, lab: hexToOklab(hex), estimated: isEstimatedDisplayHex(polish) }] : [];
   });
 
   const groups: ColorMatchGroup[] = [];
@@ -276,19 +282,19 @@ export function rankColorMatches(
     if (!hex) continue;
     const target = hexToOklab(hex);
     const matches = candidates
-      .map(({ polish, lab }) => ({ polish, distance: oklabDistance(target, lab) }))
+      .map(({ polish, lab, estimated }) => ({ polish, estimated, distance: oklabDistance(target, lab) }))
       .sort(
         (a, b) =>
-          a.distance - b.distance ||
+          compareColorSearchRank(a, b) ||
           a.polish.brand.localeCompare(b.polish.brand) ||
           a.polish.name.localeCompare(b.polish.name)
       )
       .slice(0, Math.max(0, perColorLimit))
-      .map(({ polish, distance }) => ({
+      .map(({ polish, distance, estimated }) => ({
         polish,
         matchedColor: hex,
         distance: roundTo(distance, 4),
-        confidence: confidenceForDistance(distance),
+        confidence: colorSearchConfidence(distance, estimated),
       }));
     groups.push({ hex, matches });
   }
