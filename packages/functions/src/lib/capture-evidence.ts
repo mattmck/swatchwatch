@@ -7,6 +7,7 @@ import {
   CaptureReadField,
   CaptureReadSummary,
   CaptureSuggestedShade,
+  normalizeMatchText,
   parseBottleSurface,
 } from "swatchwatch-shared";
 import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
@@ -273,6 +274,40 @@ export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
   return surface !== "front";
 }
 
+/** The stored OCR lines of a frame, each with whether its box lies outside the outline the client sent. */
+function outlineLines(quality: Record<string, unknown>): Array<{ text: string; outside: boolean }> | null {
+  const ai = toRecord(quality.ai);
+  if (!Array.isArray(ai.ocrLines)) return null;
+  const guideRegion = parseGuideRegion(quality.guideRegion);
+  return ai.ocrLines.map(toRecord).map((line) => ({
+    text: getStringField(line, "text") ?? "",
+    outside: nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion }) === "off_guide",
+  }));
+}
+
+/** Most lines a printed name is spread over ("The Right Way / Isn't / the Only Way"). */
+const MAX_NAME_LINES = 4;
+
+/**
+ * Whether the frame's name stands only in text outside the client's outline (#795): a neighbouring
+ * bottle's. The sticker read and the OCR lines leave such a name out themselves, the text parse reads
+ * the whole photo. A name no line spells is left alone.
+ */
+function nameOutsideOutline(quality: Record<string, unknown>, name: string): boolean {
+  const lines = outlineLines(quality);
+  const key = normalizeMatchText(name);
+  if (!lines || key.length < 3 || !lines.some((line) => line.outside)) return false;
+  const spells = (texts: string[]) =>
+    texts.some((_, start) => normalizeMatchText(texts.slice(start, start + MAX_NAME_LINES).join(" ")).includes(key));
+  const runs = (keep: (line: { outside: boolean }) => boolean) => {
+    // A line left out separates its neighbours, so they are never joined into a name.
+    const found: string[][] = [[]];
+    for (const line of lines) keep(line) ? found[found.length - 1].push(line.text) : found.push([]);
+    return found;
+  };
+  return !runs((line) => !line.outside).some(spells) && runs(() => true).some(spells);
+}
+
 /**
  * The OCR lines a bottom or box frame offers as name evidence (`quality.ai.ocrLines`, written by
  * the server only), or null. `ocrRawText` is no substitute: its line breaks separate paragraphs,
@@ -282,12 +317,8 @@ export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
 export function ocrReadFromFrame(quality: Record<string, unknown>, surface: BottleSurface | null): CaptureOcrRead | null {
   if (surface !== "bottom" && surface !== "box") return null;
   const ai = toRecord(quality.ai);
-  if (!Array.isArray(ai.ocrLines)) return null;
-  const guideRegion = parseGuideRegion(quality.guideRegion);
-  const lines = ai.ocrLines.map(toRecord).map((line) => {
-    const location = nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion });
-    return location === "off_guide" ? "" : (getStringField(line, "text") ?? "");
-  });
+  const lines = outlineLines(quality)?.map((line) => (line.outside ? "" : line.text));
+  if (!lines) return null;
   if (lines.every((text) => text === "")) return null;
   const location = toRecord(ai.sticker).nameLocation;
   return { surface, lines, offBottle: location === "off_bottle" || location === "off_guide" };
@@ -362,6 +393,9 @@ export function collectCaptureEvidence(
     const extracted = extractFrameEvidence(quality);
     if (!extracted) {
       continue;
+    }
+    if (extracted.source === "pipeline" && extracted.shadeName && nameOutsideOutline(quality, extracted.shadeName)) {
+      extracted.shadeName = undefined;
     }
 
     if (!evidence.gtin && extracted.gtin) {
