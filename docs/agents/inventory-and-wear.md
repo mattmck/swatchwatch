@@ -8,7 +8,7 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 
 ## Wear stats
 
-**Wear stats:** `user_inventory_item.wear_count` and `last_worn_at` are derived from the mani log (`manicure` / `manicure_polish`, keyed by `shade_id`): `packages/functions/src/lib/manicure.ts` `recomputeWearStats()` rewrites them for the affected shades after every manicure create/edit/delete (and after polish create/update), never by incrementing or decrementing. `tried_at` is only filled from the earliest wear when NULL, never cleared by the log.
+**Wear stats:** `user_inventory_item.wear_count` and `last_worn_at` are derived from the mani log (`manicure` / `manicure_polish`, keyed by `shade_id`): `packages/functions/src/lib/manicure.ts` `recomputeWearStats()` rewrites them for the affected shades after every manicure create/edit/delete (and after polish create/update and an admin account merge), never by incrementing or decrementing. `tried_at` is only filled from the earliest wear when NULL, never cleared by the log.
 
 ## Collection stats
 

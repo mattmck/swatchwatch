@@ -752,4 +752,44 @@ test("account deletion e2e: one user's delete removes their data and nobody else
     createdUserIds.push(stranger.id);
     assert.equal((await attach(stranger)).status, 404, "nobody else can use a merged account's photo");
   });
+
+  await t.test("after a merge, wear stats match the mani log for polishes either account had removed (#765)", async () => {
+    const duplicate = await createUser(db, "wear-duplicate");
+    const kept = await createUser(db, "wear-kept");
+    createdUserIds.push(duplicate.id, kept.id);
+    const picked = await db.query(`SELECT shade_id::int AS id FROM shade WHERE status = 'active' ORDER BY shade_id LIMIT 3`);
+    const [both, onlyKeptHolds, onlyDuplicateHolds] = picked.rows.map((row) => row.id);
+    const send = async (user, method, route, body, status) => {
+      const res = await api(route, { method, headers: user.headers, body });
+      assert.equal(res.status, status, `${method} ${route} ${res.text}`);
+    };
+    const own = (user, shadeId) => send(user, "POST", "/polishes", { shadeId: String(shadeId), quantity: 1 }, 201);
+    const wear = (user, wornOn, shadeId) => send(user, "POST", "/manicures", { wornOn, polishes: [{ shadeId }] }, 201);
+    for (const user of [duplicate, kept]) for (const id of [both, onlyKeptHolds, onlyDuplicateHolds]) await own(user, id);
+    await wear(duplicate, "2026-11-01", both);
+    await wear(kept, "2026-11-02", both);
+    // Worn, then removed from the collection: the mani stays, the row with its count goes.
+    await wear(duplicate, "2026-11-03", onlyKeptHolds);
+    await send(duplicate, "DELETE", `/polishes/${onlyKeptHolds}`, undefined, 200);
+    await wear(kept, "2026-11-04", onlyDuplicateHolds);
+    await send(kept, "DELETE", `/polishes/${onlyDuplicateHolds}`, undefined, 200);
+
+    const merged = await api("/users-admin/merge", {
+      method: "POST",
+      headers: { Authorization: "Bearer dev:2" },
+      body: { sourceUserId: duplicate.id, targetUserId: kept.id },
+    });
+    assert.equal(merged.status, 200, merged.text);
+    const stats = await db.query(
+      `SELECT shade_id::int AS id, wear_count AS wears, (last_worn_at AT TIME ZONE 'UTC')::date::text AS last,
+              (tried_at AT TIME ZONE 'UTC')::date::text AS tried
+       FROM user_inventory_item WHERE user_id = $1 ORDER BY shade_id`,
+      [kept.id]
+    );
+    assert.deepEqual(stats.rows, [
+      { id: both, wears: 2, last: "2026-11-02", tried: "2026-11-01" },
+      { id: onlyKeptHolds, wears: 1, last: "2026-11-03", tried: "2026-11-03" },
+      { id: onlyDuplicateHolds, wears: 1, last: "2026-11-04", tried: "2026-11-04" },
+    ]);
+  });
 });
