@@ -1,0 +1,1 @@
+- ✅ Rapid Add hints stop at 200 characters (#931, 2026-12-26): the hint and batch fields end at the length the API takes, so a long one no longer comes back as "That photo couldn't be used". Covered by `apps/web/e2e/rapid-add-hints.spec.ts`.

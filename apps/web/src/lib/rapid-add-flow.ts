@@ -24,6 +24,9 @@ import { candidateOptionLabel } from "./capture-verdict";
 /** The barcode-check and still-frame decisions are shared with the Expo app (`swatchwatch-shared`). */
 export { shouldCheckBarcodeFrame, stillFrameTarget } from "swatchwatch-shared";
 
+/** Longest brand, shade name or collection a scan can start with (the API's `CAPTURE_MAX_TEXT_FIELD_CHARS`). */
+export const HINT_MAX_CHARS = 200;
+
 /** Matches the capture API's `guidanceConfig.maxFrames`. */
 export const MAX_CAPTURE_FRAMES = 6;
 
