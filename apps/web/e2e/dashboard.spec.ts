@@ -5,7 +5,7 @@ async function mockCollection(page: Page, polishes: Record<string, unknown>[]) {
   await page.route("**/api/polishes?*", (route) =>
     route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 100 } })
   );
-  await page.route("**/api/stats*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.route("**/api/stats/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
 }
 
 const polish = (id: number, rating?: number) => ({
@@ -61,7 +61,7 @@ test("the page shows as soon as the collection is in, whatever the stats and the
   await mockCollection(page, [1, 2, 3, 4, 5].map((id) => polish(id)));
   let answerStats = () => {};
   const statsHeld = new Promise<void>((resolve) => (answerStats = resolve));
-  await page.route("**/api/stats*/**", async (route) => {
+  await page.route("**/api/stats/**", async (route) => {
     await statsHeld;
     await route.fulfill({ json: { wishlist: { count: 3, listPrices: { byCurrency: [], unpricedCount: 3, latestSeenAt: null } } } });
   });
@@ -89,7 +89,7 @@ test("a new user's page waits until it knows the wishlist is empty too (#878)", 
   await mockCollection(page, []);
   let answerStats = () => {};
   const statsHeld = new Promise<void>((resolve) => (answerStats = resolve));
-  await page.route("**/api/stats*/**", async (route) => {
+  await page.route("**/api/stats/**", async (route) => {
     await statsHeld;
     await route.fulfill({ json: { wishlist: { count: 0, listPrices: { byCurrency: [], unpricedCount: 0, latestSeenAt: null } } } });
   });
