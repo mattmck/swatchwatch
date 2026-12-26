@@ -986,6 +986,10 @@ resource "azurerm_linux_function_app" "main" {
   storage_account_name       = azurerm_storage_account.main.name
   storage_account_access_key = azurerm_storage_account.main.primary_access_key
 
+  # The default is false: the API would also answer on http://, where a request sends its access
+  # token unencrypted. Azure redirects such a request to https:// instead (#752).
+  https_only = true
+
   identity {
     type = "SystemAssigned"
   }

@@ -1,0 +1,1 @@
+- ✅ The Function App is HTTPS only (#752, 2026-12-26) — `https_only = true` on `azurerm_linux_function_app.main` in `infrastructure/main.tf`; live in an environment once Deploy Infra has run there.
