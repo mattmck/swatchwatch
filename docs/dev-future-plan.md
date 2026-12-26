@@ -1,0 +1,308 @@
+# dev-future plan: the features hidden from the beta (written 2026-12-26)
+
+The invited beta ships one path: sign up, get a collection in, "do I own this", color search and
+harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-plan.md`, section 4).
+This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
+own. Tracking issue: #963.
+
+**Status: first draft, waiting for the owner's okay. No feature work has started.**
+
+## 1. Rules of this track
+
+- **Branch line.** `dev-future` was cut from `origin/dev` at `50ca99ff` on 2026-12-26. Every piece of
+  work is a branch `<type>/<issue#>-<slug>` cut from `dev-future`, in its own worktree, ending in a
+  PR into `dev-future`. Nothing from this track is merged into, pushed to or opened against `dev` or
+  `main`. Nothing deploys from `dev-future` (the deploy workflows trigger on `dev` and `main` only).
+- **Kept current by merging.** `origin/dev` is merged into `dev-future` regularly (merge, never
+  rebase or force-push).
+- **Hidden in the beta, visible here.** `SHOW_NON_BETA_FEATURES` stays `false` on `dev`. On
+  `dev-future` it is replaced by one flag per feature (task F1, section 5.1), all on, so the
+  features can be seen and tested. When the lines are joined, the flag seed decides what the beta
+  shows.
+- **Owner only:** `main`, production, Terraform apply, Azure and GitHub environment settings
+  (feature flags included), paid resources, enabling a data source or recording a store's
+  permission, any iOS build on this machine.
+- **Migrations.** Never edit a committed one. Each new migration on this line is listed in section
+  8, because its timestamp must sort after `dev`'s when the lines are joined.
+- **Coordinator and sessions.** One coordinating session writes this file, verifies and merges. Each
+  feature is delegated to a session (Opus 5.6, high effort) that owns its PR up to green CI. At most
+  four at once, each with its own files (section 6). About 3.4 GB of disk per worktree; 34 GB was
+  free at the start.
+
+## 2. Standard for done, per feature
+
+Taken from the beta's readiness passes (`docs/mvp-launch-plan.md`, section 8.5):
+
+1. Works end to end at 375 px and on desktop, reproduced in a browser, not only read in code.
+2. Loading, empty and error states that say what is true and offer a way on (Try again, or the next
+   step). No false statement after a failed request.
+3. Every control at least 44 px by touch; every input and control named for a screen reader; nothing
+   that works only by hover; text contrast 4.5:1.
+4. Plain copy: no internal words ("cell", "bucket", "seed"), no hex codes as the only name of a color.
+5. Access control kept: `withAuth`, `user_id`-scoped SQL, private media only through owner-scoped
+   proxy URLs, `invalidatePolishCachesForUser()` on every inventory or mani write, the catalog write
+   rule (#224).
+6. Unit tests for the rules, a Playwright spec at 375 px and desktop for the page, a live-host e2e
+   suite where an API changed.
+7. Docs in the same PR per the Documentation Maintenance table, and
+   `docs/agents/completed/<issue#>-<slug>.md`.
+8. Before merge: green CI, then `access-control-reviewer`, `docs-sync-checker` and a code review on
+   the diff; the coordinator checks the session's claims against the diff and a real run. That is
+   the gate. CodeRabbit and Copilot run out of quota and skip some PRs: nobody waits for them and
+   their silence is not approval; when they do comment, the comment is fixed or answered.
+
+Each pass record says what was verified and how, and what was not (real phone, iOS, live Azure).
+
+## 3. How this audit was done, and its limits
+
+- Four read-only code audits (Looks / Photo Match / Gap Map; mani log / stats / share links; voice /
+  barcodes / backlog; the mobile app). They read code and docs; they ran nothing.
+- A hands-on walk by the coordinator on the local stack (Postgres with 7,573 shades, a dev-bypass
+  user with 23 owned polishes), in a browser at 375 × 812: dashboard, `/polishes/looks`,
+  `/polishes/match`, `/polishes/gaps`, `/manis` and its form, `/polishes/new`, `/w`, `/l`.
+- **Limits.** The audited checkout was `main` at `76e3f15b`, five commits behind `dev`; some manual
+  add defects are already fixed on `dev`. Nothing was tried on a real phone, in Safari, in the iOS
+  app or against the deployed sites. No photo was uploaded, no mani saved, no share link created in
+  the walk. Defects below marked (code) come from reading only; each task starts by reproducing its
+  defects on `dev-future`.
+
+Seen in the walk: all pages load with no sideways page overflow at 375 px; Looks produced three
+looks from the collection; the Gap Map grid is 640 px wide inside a 293 px scroller and its "What to
+add next" chips are 34 px high; mani calendar days are 37 px wide; manual add's color swatches are
+35 px and its rating stars 32 px wide, and one input has no label; `/w` and `/l` with a missing or
+wrong token show a clear "unavailable" message.
+
+## 4. Inventory
+
+| Feature | Where | State today | "Best it can be" |
+|---|---|---|---|
+| Looks | web `/polishes/looks`, `packages/shared/src/looks/`, `/api/looks`; mobile `looks.tsx` | Works. Saving a 31st look silently deletes the oldest and its share link. Failed requests produce false statements ("No close substitutes found"). Topper fill ranks a page of 60 on the client, against `docs/agents/color.md`. Swaps are lost on navigation. Saved looks cannot be opened. No Playwright spec (code) | Honest states, saved looks that open, swaps that stay, no silent loss, colors ranked by the API, tested |
+| Photo Match | web `/polishes/match`, `match-image` API; mobile `match.tsx` | Works. At 375 px a match with no product photo shows no color at all. The photo blocks scrolling by touch; area selection has no keyboard way. An error can stay over a good result. HEIC fails outside Safari. Whole-catalog match loads every candidate into Node (code) | A phone-first match: color always shown, an explicit "pick an area" mode, a hand-off to Color Search, measured speed |
+| Gap Map | web `/polishes/gaps`, `packages/shared/src/color/gaps.ts`; mobile `gaps.tsx` | Works. Downloads the whole color catalog (about 29 requests locally) to show six rows per cell. Grid scrolls sideways on a phone and loses its row labels (seen). Cells do not tell a screen reader their hue; contrast as low as 1.2:1 (code, estimated). "What to add next" always lists empty dark cells whether or not the catalog can fill them | One small request per tap, a grid readable at 375 px, suggestions the catalog can fill, add to wishlist from the map |
+| Mani log and photos | web `/manis`, `manicures` API; mobile `manis.tsx` | Works. Closing the form, even mid-save, drops the draft; a failed photo upload loses the photo. A repeat tap logs a second mani. "Log a mani with this polish" opens an empty form for wishlist or archived polishes. Wishlist polishes can be logged as worn. Calendar shows six weeks only. Nail-photo upload tests are skipped in CI (#326) (code) | A log that never loses or doubles an entry, a calendar for any month, small lazy photos, tested with Azurite |
+| Wear, spend and collection stats | dashboard panels, polish detail panels, `collection-stats`; mobile `insights.tsx` | Hidden by the switch. The untried tile and panel use different rules; neither updates after a log. Spend-by-month bar heights can mislead and labels do not line up at 375 px (code) | One rule per number, charts right on a phone, refresh after a log, optionally a page of their own |
+| Shared wishlist `/w`, shared look `/l` | `wishlist-share.ts`, looks share, two feature flags | Works behind `SHAREABLE_WISHLIST_ENABLED` / `SHAREABLE_LOOKS_ENABLED`. **Not behind the beta switch**, and the GitHub variables read `true` in dev and prod though the launch plan says off. A link turned off can still load for up to 60 s. Tokens travel in the URL and may reach server logs (unconfirmed). No cross-user leak found (code) | Off means off at once, tokens out of logs, public pages with retry and true totals, a preview before publishing |
+| Voice | `packages/functions/src/functions/voice.ts` | Stub: answers 200 with empty results; no client. Terraform defines a Speech account with a placeholder key. A paused hands-free spike sits uncommitted in worktree `magical-rhodes-2a2059` (not to be pruned) | Owner decision first: on-device speech (free) or Azure Speech (paid). Until then, an honest 501 and a design |
+| Barcodes beyond OPI | `barcode` tables, Rapid Add | 572 codes, all OPI. Learned codes stay private to each user; an admin cannot correct a wrong shared code. Product-feed connector is built; affiliate accounts are missing | Coverage view and correction for admins; promotion of codes several users agree on; more data only with the owner (feeds, permission) |
+| Manual Add Polish | web `/polishes/new`; mobile `polishes/new.tsx` | Works; still linked from "+ Add Polish". No catalog suggestions while typing, no word on whether a private copy was made, no field-level errors; swatches and stars under 44 px wide, one unlabeled input (seen) | Suggests the catalog shade as you type, says what was saved, field errors, 44 px |
+| Inventory mode (#533) | Rapid Add | Not built; most parts exist (shelf, guided check, one-scan lock, auto-shutter, replay). The shelf drops pick lists and create cards, which are the bottles that need review. Docs say "nothing is added without a tap" | A bin run: confident matches add themselves with undo, the rest wait for one review pass; 0 wrong on the replay before it is switched on |
+| Private-shade merge (#536) | admin review, `ingestion-repo.ts` | Admin merge is built. Nothing links a private shade to the catalog shade that arrives later, and nothing is offered to the user. A brand-store ingest with the same identity makes a user's private shade public without review (`ingestion-repo.ts:4249`) (code) | Exact matches first in the queue, a dry-run batch job, an offer on the polish page |
+| New brand sources (#535) | ingestion | None of the 29 missing brands has a store source; ten are in neither evaluation doc | Demand-ranked research and draft permission emails; registering stores stays disabled and pending until the owner records an OK |
+| Parked: hex tuning (#322), image color extraction (#105), ESM (#2), nail-photo e2e (#326) | — | #322 needs labelled ground truth (owner's eyes). #105's checklist is stale. #326 folds into the mani tests | #326 done in the mani lane; #105 closed or rewritten after Photo Match; #322 and #2 stay parked |
+| Parked ideas: multi-color shades, bins, launch radar | `docs/superpowers/specs/2026-10-24-multi-color-shades-design.md` | Multi-color has a full design with four open questions and no code. Bins and launch radar are one line each. "M3 — On the go" is an empty milestone | Designs brought to a decision; code only after the owner chooses |
+| Mobile app | `apps/mobile` | **No beta switch at all**: Manis is a tab; Looks, Gaps, Insights and Photo Match are linked. Adds and status changes do not refresh the Collection tab (also on the beta path). Nail and mani photos stay as files in the app cache after sign-out, against the docs. No screen tests (code) | The same switch as the web, fresh lists after every write, no photo left on disk, screen tests in CI |
+| Also found | — | `GET /api/polishes-admin/hex-review` has no screen. `npm run setup:worktree` does not copy `apps/web/.env.local`, so a new worktree's web app shows "Authentication Not Configured" until the bypass is passed by hand | Small tooling fix in the foundation wave |
+
+The four audit notes, with `file:line` for every defect, are in the coordinator's shared notes
+folder (outside the repository); each session's brief carries its part.
+
+## 5. Tasks
+
+Acceptance is the one-line "done when". Every task also meets section 2.
+
+### Wave 0: foundation (one writer at a time, before anything else)
+
+| # | Task | Done when |
+|---|---|---|
+| F0 | CI for `dev-future` (PR #964, open) | A PR into `dev-future` runs lint, typecheck, unit tests, mobile and API E2E, as one into `dev` does. Every session opens a draft PR with its first push, so CI runs on every push of a feature branch |
+| F0b | CI on `dev-future` itself | A push to `dev-future` (a merge, or `dev` merged in) runs the same jobs; the "Detect changes" job, which needs a PR number today, works without one |
+| F1 | One flag per feature, changed without a build (design in 5.1) | `SHOW_NON_BETA_FEATURES` is gone. Flags `looks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd` (and later `inventoryMode`, `trendingLooks`, `voice`) are stored in Postgres, edited in `/admin`, served by `GET /api/config/flags`, and read by one hook on the web. Turning one off removes every link, tile and sentence for it and its page says "not available" with a way back; turning it on needs no deploy. **Migration** |
+| F2 | Mobile reads the same flags | With a flag off, no tab, button, tile or sentence in the app leads to or names the feature; the last answer is kept on the phone, so the app opens right while offline |
+| F3 | `setup:worktree` copies `apps/web/.env.local` and rebuilds shared types after a branch switch is documented | A new worktree's web app signs in by the dev bypass with no extra step; the docs say to run `npm run build:shared` after switching branch (a stale build failed three web tests in the pre-commit hook here) |
+
+### 5.1 Feature flags: options and recommendation (owner's request, 2026-12-26)
+
+What "seamless" is taken to mean (the coordinator's reading): a feature goes on or off without a
+code change or a build, the same way on web, API and mobile, and an off feature leaves no gap or
+dead link.
+
+What exists: `isFeatureEnabled()` in `packages/functions/src/lib/feature-flags.ts` reads app
+settings (on only for the exact value `true`); `GET /api/config/flags` already sends the public
+flags to both clients (`apps/web/src/lib/use-feature-flags.ts`, `apps/mobile/src/lib/feature-flags.ts`).
+The web is a static export, so anything decided at build time needs a rebuild; anything decided at
+run time needs a fetch.
+
+| Option | Change a flag | Web (static) | Mobile | Local and tests | Per-user or group | Monthly cost | Owner must |
+|---|---|---|---|---|---|---|---|
+| A. Build-time constants (`NEXT_PUBLIC_*`, `EXPO_PUBLIC_*`) | Rebuild and redeploy; a new app build for phones | No fetch | Baked into the build | Simple | No | $0 | Set GitHub variables |
+| B. App settings behind the existing endpoint | Change an app setting; the API restarts | Fetch, as today | Fetch, as today | `local.settings.json` | No | $0 | Set each variable in Azure / GitHub per environment, and a Terraform variable per flag |
+| **C. A `feature_flag` table in Postgres, edited in `/admin`, served by the same endpoint (recommended)** | A switch on the admin page; live within 30 s | Fetch, with the last answer kept in the browser so navigation draws at once | Same, kept on the phone | Seeded by migration; an app setting set to `true` still forces a flag on (CI, local) | Yes: everyone, admins only, or listed users | $0 | Nothing |
+| D. Azure App Configuration feature management | Azure portal | The API reads it and serves the endpoint (the browser must not hold a store key) | Same | Needs an emulator or a file fallback | Yes (targeting filter) | Free tier $0: 1,000 requests a day, no SLA, one store's worth of polling at 2 minutes or slower. Developer $0.12 a day (about $3.65). Standard $1.20 a day (about $36.50) per store, so about $73 for dev and prod | Create the store(s), Terraform, a managed-identity role |
+| E. A third-party service (LaunchDarkly, Flagsmith, PostHog and the like) | Their dashboard | Their browser SDK | Their SDK | A mock | Yes | Free tiers exist; a paid plan once past them (not priced here) | An account, keys, a new processor of user ids to name in the privacy policy |
+
+App Configuration prices are the Azure retail prices for East US read on 2026-12-26; limits are from
+its FAQ.
+
+**Recommendation: C.** It costs nothing, needs no resource and no variable from the owner, gives
+beta-group targeting, and keeps the rule that a flag is on only for `true`. The registry keeps its
+shape, so moving to App Configuration later still means changing one function (decision D22 said
+the same). Infrastructure flags (`CATALOG_REFRESH_ENABLED` and the like) stay app settings. The
+admin switch is audited like other admin reference changes. API routes of an off feature stay
+reachable for now, since each is already scoped to its user; closing them is a later choice.
+
+On `dev-future` the seed turns every feature flag on. For the join with `dev`, the seed is the one
+place that decides what the beta shows, and after that the admin page is.
+
+### 5.2 Looks that follow the season (owner's request, 2026-12-26)
+
+The headline improvement for Looks: "trending this winter, and you own these".
+
+Where the signal can come from:
+
+| Source | What it gives | Terms and permission | Cost | Fresh | Editorial or computed |
+|---|---|---|---|---|---|
+| Our own catalog: shades and collections from brand stores already ingested | New collections, and which color families and finishes are over-represented among recent arrivals | Sources already recorded as allowed; no new request. Never a pending source | $0 | As fresh as the last ingestion (nightly refresh is off today, #532) | Computed. The catalog stores when we first saw a shade, not its launch date (not checked beyond `docs/schema.sql`) |
+| Calendar: seasons and holidays | Winter, spring, summer, autumn; Valentine's, Halloween, the December holidays | None | $0 | Always | Computed, by date and hemisphere |
+| A seasonal palette file we write | Named palettes per season: colors (OKLAB), finishes, nail-art styles | Our own words and colors | $0 | Per season, by a PR | Editorial |
+| Color-of-the-year announcements | One named color a year (Pantone's for 2027 is Aqua Splash, announced 2026-12-01) | The name is a trademark: mention it as a fact with our own approximate color, no logo, no copied palette or text | $0 | Yearly | Editorial |
+| Nail and beauty trend coverage | What styles are talked about | Read by a person or an agent to inform the palette file; nothing copied, nothing scraped into the product | $0 | Per season | Editorial |
+| Search interest (Google Trends) | Relative interest in terms | The official API is an alpha with limited access by application; unofficial scraping is against its terms and is not used | Unknown | Daily | Computed |
+| What our own users log and wish for | Real wear by season | Our data; only as anonymous totals over a minimum number of users, and named in the privacy page | $0 | Live | Computed; meaningless until there are users |
+| Instagram, TikTok, Pinterest | Not used: no suitable API and no permission |
+
+**Default design (no new cost, no new permission):**
+
+1. A `TrendSet` in `packages/shared/src/looks/trends/`: id, title, a one-line "why now", a date
+   window by month and day, palette stops in OKLAB, finishes, the look styles it suits, its source
+   (editorial or computed) and the date it was reviewed. Hemisphere flips the season windows; it
+   comes from an account setting, defaulting from the device's time zone.
+2. Editorial sets live in a file per season, reviewed by PR. Computed sets ("New this month from the
+   brands you own", "Arriving now: deep greens and chrome") are built by the API from the catalog
+   and cached.
+3. Looks gets a "Trending now" tab on web and mobile, behind the `trendingLooks` flag: for each
+   current set, looks built from the user's own polishes by the existing recommender; the missing
+   pieces come from the catalog through `nearHex` (never ranked on the client) with "Add to
+   wishlist".
+4. Staying current: a set outside its window is not shown. If the newest editorial set was reviewed
+   more than about four months ago, only calendar and computed sets show and `/admin` says the
+   palettes are stale. An admin view lists the sets live today and can hide one. A scheduled agent
+   can draft next season's file as a PR for the owner to read; that is the only recurring step.
+
+Tasks, in the Looks lane after its wave 1 work: T1 the `TrendSet` type, season windows and
+hemisphere rule with unit tests; T2 the first editorial file (winter 2026-27 and spring 2027);
+T3 computed sets from the catalog (one endpoint, SQL only, e2e); T4 the tab on web; T5 the tab on
+mobile; T6 the admin view and stale warning. A migration only if hemisphere becomes an account
+setting.
+
+### Wave 1: the four hidden pages (four sessions in parallel)
+
+| Lane | Tasks (ids from the audit notes) | Owns |
+|---|---|---|
+| Looks | Honest loading / error / retry (L1); topper and family fill through `nearHex` (L2); guessed colors only as a last resort and labelled (L3); saved looks open (L4); no silent loss at 30 (L5); swaps survive (L6); phone and accessibility pass (L7); Playwright and live-host suites (L8); then "Trending now", T1 to T6 (section 5.2) | `apps/web/src/app/(app)/polishes/looks/`, `packages/shared/src/looks/`, `functions/looks.ts` |
+| Photo Match | Color always shown at 375 px (M1); "Pick an area" mode, scroll past the photo, keyboard (M2); errors clear, HEIC in Chrome (M3); copy and next steps (M4); hand colors to Color Search (M5); measure whole-catalog match and rank in SQL if slow (M6); tests, update #105 (M7) | `polishes/match/`, the match-image code in `functions/polishes.ts` and `lib/match-image-query.ts` |
+| Gap Map | One `nearHex` request per tap, never the whole catalog (G1); cells named and readable (G2); 375 px layout that keeps its labels (G3); grid, tiles and panel agree (G4); suggestions the catalog can fill (G5); wishlist or own from the list (G6); plain words (G7); Playwright (G8) | `polishes/gaps/`, `packages/shared/src/color/gaps.ts` |
+| Mani log | Draft never lost (A-T1); page states (A-T2); one rule for what can be logged (A-T3); duplicate-safe logging, **migration** (A-T4); any month reachable (A-T5); small lazy photos (A-T6); wear history card (A-T7); Playwright and live-host suites with Azurite, closes #326 (A-T8) | `manis/`, `mani-log*`, `wear-history-panel.tsx`, `functions/manicures.ts`, `lib/manicure.ts` |
+
+### Wave 2 (after wave 1 merges; four sessions)
+
+| Lane | Tasks | Owns | Waits for |
+|---|---|---|---|
+| Stats | One source for counts (B-T1); refresh after a log (B-T2); charts at 375 px (B-T3); links and copy (B-T4); tests (B-T6); a `/stats` page only if the owner wants it (B-T5) | `dashboard/page.tsx`, `components/stats/`, `lib/collection-stats.ts` | Mani log |
+| Share links | Off is immediate (C-T1); tokens out of logs (C-T2); public pages (C-T3); owner controls with preview and share sheet (C-T4); shared looks protected (C-T5); tests (C-T7); expiry only if wanted, **migration** (C-T6) | `app/w/`, `app/l/`, `wishlist-share*`, `look-share-dialog.tsx` | Looks |
+| Manual add and private shades | Catalog suggestions while typing, a clear "saved as" message, field errors, 44 px (C1 to C3); exact matches first in the admin queue (D2a); dry-run batch job in `/admin?tab=backfills` (D2b); offer on the polish page, probably a **migration** (D2c) | `polishes/new/`, `admin-shade-review.ts`, a new route | — |
+| Mobile | Refresh after every write (2); mani photo error and filter (4); Looks offline and saved states (6); Photo Match recovery (8); no endless loading in Insights and private images (9); plain errors (11); screen tests in CI (12) | `apps/mobile/` | Wave 1's shared changes |
+
+### Wave 3 (after wave 2)
+
+| Lane | Tasks | Notes |
+|---|---|---|
+| Inventory mode (#533) | Pure add / hold rules (D1a); shelf keeps picks and create cards (D1b); mode switch, auto-add, exact undo (D1c); review pass (D1d); telemetry and the replay gate (D1e) | Behind a new flag, off by default. The replay recording is on the other laptops; without it the gate cannot be run here |
+| Barcodes | Admin coverage view by brand; admin correction of a shared code; promote a code several users learned | New data (feeds, stores) is the owner's |
+| Mobile, needs a simulator | Delete temporary photo files (3); edit a mani (5); accessibility pass (10) | Needs the owner's okay for an iOS build |
+| Voice | Stub answers 501 with a plain message; a written design for hands-free Rapid Add from the paused spike | Code beyond that waits for the owner's choice |
+| Designs to a decision | Multi-color shades (answer the four open questions with a recommendation), bins and storage location, launch radar, brand source research and draft emails (D3a to D3c) | Documents only |
+
+### After each wave
+
+A dated pass record goes in section 9: what merged, what was verified and how, what was not, what is
+parked. Then a fresh audit of the merged features as a new user, a look at what comparable apps do
+well, and the next list. The loop stops when a pass finds nothing worth doing.
+
+## 6. Who writes which files
+
+No two sessions write the same file at once. Files wanted by more than one lane, and who gets them:
+
+| File | Owner |
+|---|---|
+| `apps/web/src/lib/app-nav.ts`, the new switch module | F1 only; later lanes ask the coordinator |
+| `apps/web/src/lib/api.ts` | Each lane adds only its own functions; conflicts resolved at merge by the coordinator |
+| `dashboard/page.tsx`, `pick-for-me.tsx` | Stats lane |
+| `polish-detail-client.tsx` | Mani log in wave 1, then manual add / private shades in wave 2 |
+| `look-card.tsx` | Looks in wave 1, then share links in wave 2 |
+| `functions/polishes.ts` | Photo Match in wave 1 (match-image only); Gap Map asks before adding a filter |
+| `components/ui/button.tsx` | Nobody without the coordinator: the whole app uses it |
+| `docs/schema.sql` | One migration PR at a time, merged in order |
+| `docs/dev-future-plan.md` | Coordinator only |
+
+`packages/shared/src/looks/recommend.ts` and `packages/shared/src/color/gaps.ts` also feed the beta's
+"Pick for me" and the mobile app, so their lanes must keep the existing unit tests green and say in
+the PR what changes for those callers.
+
+## 7. For the owner
+
+**Now**
+
+1. **Share links are reachable in the beta.** The GitHub variables `SHAREABLE_WISHLIST_ENABLED` and
+   `SHAREABLE_LOOKS_ENABLED` read `true` for dev and prod; the launch plan says off. The running
+   apps were not checked. Yours to set.
+2. **The mobile app has no beta switch.** A TestFlight build from `dev` today shows Looks, Gap Map,
+   Photo Match, Mani Log and Insights. F2 fixes it on `dev-future` only; the release line needs its
+   own decision.
+3. **Two mobile defects are on the beta path** (from code, not a device): the Collection tab is not
+   refreshed after an add or a status change, and nail and mani photos stay in the app cache after
+   sign-out. This track will fix them on `dev-future`; whether `dev` gets them sooner is yours.
+4. Okay this plan, with any change of order.
+
+**Decisions the work will reach** (each lane goes ahead with the default in brackets and marks it in
+its PR; say so to change one)
+
+| # | Question | Default |
+|---|---|---|
+| 1 | Saved looks: keep the cap of 30 and warn, refuse at 30, or lift the cap? | Keep 30; ask before replacing, never a shared look |
+| 2 | Do colors guessed from a shade's name count in Looks and the Gap Map? | Only when nothing measured fits, labelled "Estimated color" |
+| 3 | May a wishlist polish be logged as worn (a salon mani)? | No: the picker lists owned polishes only |
+| 4 | Do base coats and treatments count as "untried"? | No |
+| 5 | A page of its own for stats? | No: dashboard panels |
+| 6 | Buy links on a shared wishlist for strangers? Link expiry? | Links stay; no expiry |
+| 7 | Saved photo matches (changes "your photo is never saved")? | No |
+| 8 | A user's private shade becomes public when a brand store later lists the same shade | Left as is, written down and tested; changing it is yours |
+| 9 | Page names ("Color Lab", "Gap Map", "Match from Photo") | Unchanged |
+
+**Blocked on you**
+
+- Feature flags: nothing for the recommended option. Azure App Configuration instead would need you
+  to create the store and its role (about $0 to $73 a month, section 5.1).
+- Trend-aware Looks: nothing for the default. Yours if wanted: applying for the Google Trends API
+  alpha; whether the app may name Pantone's color of the year; reading each season's palette PR.
+- Voice: on-device speech or Azure Speech (paid).
+- Barcode data: affiliate feed accounts, store permission.
+- New brand sources: sending permission emails, recording an OK, enabling a source.
+- Inventory mode: turning its flag on anywhere; raising `CAPTURE_FRAMES_PER_HOUR` for a bin run.
+- Share tokens in logs: one Application Insights record needs reading.
+- Any iOS simulator build (three mobile tasks), and every real-phone check.
+- Multi-color shades, bins, launch radar: build or not, after the designs.
+- Joining `dev-future` back into `dev`: when, and which switches are on.
+
+## 8. Migrations on this line
+
+None yet. Expected: the `feature_flag` table and its seed (F1); hemisphere on the account, if chosen
+(5.2); mani client request id (A-T4); remembered "No" for the private-shade offer
+(D2c); share link expiry if wanted (C-T6); an automatic-add marker on capture sessions (D1e,
+optional); store registrations (D3d). Each is listed here with its file name when it merges, and
+re-stamped in a new migration if `dev` has gained later ones by the time the lines are joined.
+
+## 9. Risks
+
+| Risk | What we do |
+|---|---|
+| `dev-future` drifts from `dev` while the beta is still being fixed | Merge `origin/dev` in before each wave and after each release; hot files have one owner (section 6) |
+| Shared code changes alter the beta's behaviour once joined | Lanes that touch `packages/shared` or `functions/polishes.ts` keep existing tests green and list the changed callers; the bottle replay is run before anything near Rapid Add is joined |
+| Defects in this plan come from reading code on `main` | Each task reproduces its defect on `dev-future` first and drops it if it is gone |
+| A session reports more than it did | The coordinator reads every diff and runs the feature before merging |
+| Not verifiable here: real phones, Safari, the iOS app, live Azure, the bottle replay | Named in every pass record under "not verified" |
+| Disk | Checked before each worktree; a worktree is removed when its PR merges; never more than four |
+| Cost | Nothing in this plan spends money or calls a paid model without the owner |
+
+## 10. Pass records
+
+None yet.
