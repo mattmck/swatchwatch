@@ -2,11 +2,10 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
-import { getCollectionStats, getCurrentUserId, listAllPolishes, listPolishes } from "@/lib/api";
+import type { CollectionStatsResponse, OwnedSummaryStats, Polish } from "swatchwatch-shared";
+import { resolveDisplayHex, resolvePolishFinishes, summarizeOwned } from "swatchwatch-shared";
+import { getCollectionStats, getCurrentUserId, listPolishes } from "@/lib/api";
 import { wishlistValueViewFromTotals, type WishlistValueView } from "@/lib/wishlist-value";
-import { averageRating, isOwnedPolish, summarizeCollection } from "@/lib/inventory-status";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { loadErrorMessage } from "@/lib/offline";
 import { trackEvent } from "@/lib/telemetry";
@@ -40,8 +39,6 @@ type StatCard = {
   href?: string;
   /** Accessible name for the link (defaults to the label). */
   linkLabel?: string;
-  /** `false`: a wear stat outside the beta, shown only while `SHOW_NON_BETA_FEATURES` is on. */
-  beta?: false;
 };
 
 const COLLECTION_HREF = "/polishes?status=owned";
@@ -52,19 +49,31 @@ interface Wishlist {
   value: WishlistValueView | null;
 }
 
-/**
- * The wishlist count and its brand list-price totals come summed from the collection stats (the
- * same request the stats section makes, shared while in flight), never from paging through every
- * wishlist row. If stats fail, a one-row page still gives the count.
- */
-async function loadWishlist(): Promise<Wishlist> {
-  const stats = await getCollectionStats().catch(() => null);
+/** The newest polishes the page loads itself; a collection no larger than this needs no stats to show. */
+const NEWEST_LOADED = 20;
+
+/** The wishlist from the stats. If they failed, a one-row page still gives the count. */
+async function wishlistFrom(stats: CollectionStatsResponse | null): Promise<Wishlist> {
   // `wishlist` may be missing from a stats response cached before the API added it.
   if (stats?.wishlist) {
     const { count, listPrices } = stats.wishlist;
     return { count, value: wishlistValueViewFromTotals(count, listPrices) };
   }
   return { count: (await listPolishes({ status: ["wishlist"], page: 1, pageSize: 1 })).total, value: null };
+}
+
+function summaryOf(polishes: readonly Polish[]): OwnedSummaryStats {
+  return summarizeOwned(
+    polishes.map((polish) => ({
+      brand: polish.brand,
+      rating: polish.rating ?? null,
+      finish: polish.finish ?? null,
+      finishes: polish.finishes ?? null,
+      family: polish.colorFamily ?? null,
+      category: polish.productCategory ?? null,
+      hex: resolveDisplayHex(polish) ?? null,
+    }))
+  );
 }
 
 function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
@@ -85,7 +94,11 @@ function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
 
 export default function DashboardPage() {
   const { finishTypes } = useReferenceData();
-  const [polishes, setPolishes] = useState<Polish[]>([]);
+  /** The newest `NEWEST_LOADED` owned polishes, newest first, and how many there are in all. */
+  const [newest, setNewest] = useState<Polish[]>([]);
+  const [totalPolishes, setTotalPolishes] = useState(0);
+  const [owned, setOwned] = useState<OwnedSummaryStats | "loading" | "failed">("loading");
+  const [untried, setUntried] = useState<CollectionStatsResponse["untried"] | null>(null);
   const [wishlist, setWishlist] = useState<Wishlist | "loading" | "failed">("loading");
   // Keys the getting-started dismissal per user; null (lookup failed) falls back to one shared key,
   // undefined is not known yet.
@@ -103,30 +116,36 @@ export default function DashboardPage() {
         const userIdLoad = getCurrentUserId()
           .catch(() => null)
           .then((id) => setUserId(id === null ? null : String(id)));
-        const wishlistLoad = loadWishlist();
+        const statsLoad = getCollectionStats().catch(() => null);
+        statsLoad.then((stats) => setUntried(stats?.untried ?? null));
+        const wishlistLoad = statsLoad.then(wishlistFrom);
         wishlistLoad.then(setWishlist, () => setWishlist("failed"));
 
-        // Owned rows only: the dashboard never needs the shared catalog, and the
-        // catalog is orders of magnitude larger than any user's collection.
-        const response = await listAllPolishes({
+        const response = await listPolishes({
           status: ["owned"],
           sortBy: "createdAt",
           sortOrder: "desc",
+          page: 1,
+          pageSize: NEWEST_LOADED,
         });
-        const owned = response.filter(isOwnedPolish);
+        const total = response.total;
+        const whole = total <= response.polishes.length ? summaryOf(response.polishes) : null;
+        if (whole) setOwned(whole);
+        else statsLoad.then((stats) => setOwned(stats?.owned ?? "failed"));
         // The getting-started card leads a new user's page and depends on both, so wait for them
         // instead of moving the page when they arrive.
-        if (owned.length < ONBOARDING_SHOW_BELOW) await Promise.all([wishlistLoad, userIdLoad]);
-        setPolishes(owned);
+        if (total < ONBOARDING_SHOW_BELOW) await Promise.all([wishlistLoad, userIdLoad]);
+        setNewest(response.polishes);
+        setTotalPolishes(total);
         // Sprint 1 success metric: how much of the collection carries status/tried data.
-        wishlistLoad.then(
-          ({ count }) => {
-            const summary = summarizeCollection(owned, count);
+        Promise.all([statsLoad, wishlistLoad]).then(
+          ([stats, { count }]) => {
+            if (!stats) return;
             trackEvent("collection.summary", {
-              owned: summary.owned,
-              untried: summary.untried,
-              untriedPercent: summary.untriedPercent,
-              wishlist: summary.wishlist,
+              owned: stats.untried.owned,
+              untried: stats.untried.untried,
+              untriedPercent: stats.untried.percent,
+              wishlist: count,
             });
           },
           () => {}
@@ -153,67 +172,59 @@ export default function DashboardPage() {
     );
   }
 
-  const totalPolishes = polishes.length;
   // A brand-new user gets the getting-started checklist instead of a wall of zeros and empty cards.
   const hasNothing = totalPolishes === 0 && typeof wishlist !== "string" && wishlist.count === 0;
-  const summary = summarizeCollection(polishes, 0);
-  const uniqueBrands = new Set(polishes.map((p) => p.brand)).size;
-  const rating = averageRating(polishes);
+  const summary = typeof owned === "string" ? null : owned;
+  const pending = owned === "loading" ? "Loading…" : "Could not be loaded";
   // Multi-finish shades count once toward each of their finishes.
-  const finishCounts = polishes.reduce((acc, polish) => {
-    for (const finish of resolvePolishFinishes(polish)) {
-      acc[finish] = (acc[finish] || 0) + 1;
-    }
-    return acc;
-  }, {} as Record<string, number>);
-  const topFinishes = Object.entries(finishCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
+  const topFinishes = summary?.finishes.slice(0, 4) ?? [];
   const leadingFinish = topFinishes[0];
-
-  const recentPolishes = [...polishes]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 5);
+  const recentPolishes = newest.slice(0, 5);
 
   const statCards: StatCard[] = [
     {
       key: "total",
       label: "Polishes",
       value: totalPolishes.toLocaleString(),
-      subText: rating ? `${rating.average.toFixed(1)}★ average, ${rating.count.toLocaleString()} rated` : "In your collection",
+      subText: summary?.rating.average
+        ? `${summary.rating.average.toFixed(1)}★ average, ${summary.rating.count.toLocaleString()} rated`
+        : "In your collection",
       href: COLLECTION_HREF,
       linkLabel: `Polishes: ${totalPolishes.toLocaleString()}. View your collection`,
     },
     {
       key: "brands",
       label: "Brands",
-      value: uniqueBrands.toLocaleString(),
-      subText: "In your collection",
+      value: summary ? summary.brands.toLocaleString() : "—",
+      subText: summary ? "In your collection" : pending,
     },
     {
       key: "finish",
       label: "Top finish",
-      value: leadingFinish ? resolveFinishLabel(leadingFinish[0], finishTypes) : "—",
+      value: leadingFinish ? resolveFinishLabel(leadingFinish.finish, finishTypes) : "—",
       subText: leadingFinish
-        ? `${leadingFinish[1].toLocaleString()} ${leadingFinish[1] === 1 ? "polish" : "polishes"}`
-        : "No finishes recorded yet",
+        ? `${leadingFinish.count.toLocaleString()} ${leadingFinish.count === 1 ? "polish" : "polishes"}`
+        : summary
+          ? "No finishes recorded yet"
+          : pending,
     },
     wishlistCard(wishlist),
-    {
-      key: "untried",
-      beta: false,
-      label: "Untried",
-      value: summary.untriedPercent === null ? "—" : `${summary.untriedPercent}%`,
-      subText:
-        summary.untriedPercent === null
-          ? "Own a polish to track what you've tried"
-          : `${summary.untried.toLocaleString()} of ${summary.owned.toLocaleString()} owned never tried`,
-      href: "/polishes?status=owned&untried=1",
-      linkLabel:
-        summary.untriedPercent === null
-          ? "Untried polishes"
-          : `Untried: ${summary.untriedPercent}% of owned (${summary.untried} polishes). View untried polishes`,
-    },
+    // Wear is outside the beta.
+    ...(SHOW_NON_BETA_FEATURES
+      ? [
+          {
+            key: "untried",
+            label: "Untried",
+            value: untried?.percent == null ? "—" : `${Math.round(untried.percent)}%`,
+            subText:
+              untried?.percent == null
+                ? "Own a polish to track what you've tried"
+                : `${untried.untried.toLocaleString()} of ${untried.owned.toLocaleString()} owned never tried`,
+            href: "/polishes?status=owned&untried=1",
+            linkLabel: untried ? `Untried: ${untried.untried} polishes. View untried polishes` : "Untried polishes",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -226,17 +237,15 @@ export default function DashboardPage() {
 
       <InstallPrompt />
 
-      {userId !== undefined && <GettingStarted ownedPolishes={polishes} userId={userId} />}
+      {userId !== undefined && <GettingStarted ownedPolishes={newest} ownedCount={totalPolishes} userId={userId} />}
 
-      <CollectionRack polishes={polishes} />
+      {summary ? <CollectionRack owned={summary} /> : owned === "loading" && <CollectionRackSkeleton label="Loading your colors…" />}
 
       {!hasNothing && (
         <div className="grid grid-cols-2 gap-x-6 border-y border-border sm:grid-cols-4">
-          {statCards
-            .filter((card) => SHOW_NON_BETA_FEATURES || card.beta !== false)
-            .map((card) => (
-              <StatTile key={card.key} card={card} />
-            ))}
+          {statCards.map((card) => (
+            <StatTile key={card.key} card={card} />
+          ))}
         </div>
       )}
 
@@ -276,7 +285,7 @@ export default function DashboardPage() {
           </section>
 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-            <PickForMeCard polishes={polishes} />
+            <PickForMeCard />
 
             {topFinishes.length > 0 && (
               <Card className="gap-4">
@@ -284,7 +293,7 @@ export default function DashboardPage() {
                   <CardTitle>Your top finishes</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 px-5">
-                  {topFinishes.map(([finish, count]) => (
+                  {topFinishes.map(({ finish, count }) => (
                     <div key={finish} className="flex items-center gap-3 text-sm">
                       <span className="w-24 truncate">{resolveFinishLabel(finish, finishTypes)}</span>
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">

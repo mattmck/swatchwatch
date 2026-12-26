@@ -221,7 +221,7 @@ function SourceSection({
               </TableCell>
               {columns === OTHER_COLUMNS && <TableCell><Chip tone="blue">{SOURCE_GROUP_LABELS[sourceGroup(s)]}</Chip></TableCell>}
               <TableCell>{sourceTypeLabel(s)}</TableCell>
-              <TableCell>{s.fetchable ? (s.enabled ? "✓" : "–") : <span className="text-muted-foreground">n/a</span>}</TableCell>
+              <TableCell>{s.fetchable ? (s.enabled ? "On" : <span className="text-muted-foreground">Off</span>) : <span className="text-muted-foreground">n/a</span>}</TableCell>
               <TableCell>
                 <div className="flex flex-wrap items-center gap-1">
                   <PermissionChip permission={s.permission} />

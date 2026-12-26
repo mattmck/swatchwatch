@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle, WandSparkles } from "lucide-react";
 import type { ManicureWearStat, Polish } from "swatchwatch-shared";
@@ -224,10 +224,28 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   );
 }
 
-/** Dashboard "Pick for me" card; `polishes` is the owned list the dashboard already loaded. */
-export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
+/**
+ * Dashboard "Pick for me" card. A pick needs the whole owned list, which the dashboard does not load,
+ * so it is fetched when the card comes near the screen.
+ */
+export function PickForMeCard() {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!cardRef.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setNear(true);
+        observer.disconnect();
+      },
+      { rootMargin: "100px" }
+    );
+    observer.observe(cardRef.current);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <Card className="gap-4">
+    <Card ref={cardRef} className="gap-4">
       <CardHeader className="px-5">
         <CardTitle className="flex items-center gap-2">
           <Dices className="size-5 text-brand-purple" aria-hidden />
@@ -246,7 +264,8 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
         )}
       </CardHeader>
       <CardContent className="px-5">
-        <PickForMePanel polishes={polishes} source="dashboard" />
+        {/* The panel's height is kept, so the page does not jump when the pick arrives. */}
+        <div className="min-h-36">{near && <OwnedPickLoader source="dashboard" />}</div>
       </CardContent>
     </Card>
   );
@@ -262,19 +281,19 @@ export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogDescription>{PICK_DESCRIPTION}</DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so the collection loads on demand. */}
-        {open && <OwnedPickLoader />}
+        {open && <OwnedPickLoader source="polishes" />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function OwnedPickLoader() {
+function OwnedPickLoader({ source }: { source: PickSource }) {
   const [owned, setOwned] = useState<Polish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    listAllPolishes({ availability: "owned", sortBy: "createdAt", sortOrder: "desc" })
+    listAllPolishes({ status: ["owned"], sortBy: "createdAt", sortOrder: "desc" })
       .then((rows) => {
         if (!cancelled) setOwned(rows.filter(isOwnedPolish));
       })
@@ -301,5 +320,5 @@ function OwnedPickLoader() {
       </p>
     );
   }
-  return <PickForMePanel polishes={owned} source="polishes" />;
+  return <PickForMePanel polishes={owned} source={source} />;
 }

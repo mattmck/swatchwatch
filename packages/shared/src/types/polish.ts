@@ -376,6 +376,12 @@ export interface CatalogSearchResult {
   buyPriceSeenAt?: string;
 }
 
+/** `GET /api/catalog/stats`: totals of the shared catalog (active, accessories left out). */
+export interface CatalogStatsResponse {
+  brands: number;
+  shades: number;
+}
+
 export interface CatalogSearchResponse {
   results: CatalogSearchResult[];
   query: string;

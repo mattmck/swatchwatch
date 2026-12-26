@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Polish } from "swatchwatch-shared";
-import { contrastRatio, familyCounts, inkOn, paintFor, rackOf } from "./polish-paint";
+import type { ColorFamily } from "swatchwatch-shared";
+import { contrastRatio, inkOn, paintFor, rackOf } from "./polish-paint";
 
-const polish = (id: number, vendorHex: string | null, extra: Partial<Polish> = {}) =>
-  ({ id: String(id), vendorHex, finishes: ["creme"], productCategory: "color", ...extra }) as unknown as Polish;
+const color = (hex: string, family: ColorFamily | null = null) => ({ hex, finishes: ["creme"], family });
 
 describe("inkOn", () => {
   it("reads at 4.5:1 or better on every color", () => {
@@ -26,32 +25,12 @@ describe("paintFor", () => {
 
 describe("rackOf", () => {
   it("runs red, green, blue along the columns, light to dark in each, greys last", () => {
-    const tips = rackOf(
-      [
-        polish(1, "#888888", { colorFamily: "grey" }),
-        polish(2, "#1E3A9F"),
-        polish(3, "#7A0A0A"),
-        polish(4, "#E05050"),
-        polish(5, "#7FA8F0"),
-        polish(6, "#1F8A3A"),
-        polish(7, "#0F4A1E"),
-      ],
-      2,
-      100
-    );
-    assert.deepEqual(tips.map((tip) => tip.id), ["4", "3", "6", "7", "5", "2", "1"]);
+    const chart = rackOf(["#888888", "#1E3A9F", "#7A0A0A", "#E05050", "#7FA8F0", "#1F8A3A", "#0F4A1E"].map((hex) => color(hex, hex === "#888888" ? "grey" : null)), 2, 100);
+    assert.deepEqual(chart.map((tip) => tip.hex), ["#E05050", "#7A0A0A", "#1F8A3A", "#0F4A1E", "#7FA8F0", "#1E3A9F", "#888888"]);
   });
 
-  it("leaves out toppers and polishes without a color, and keeps to the limit", () => {
-    const many = Array.from({ length: 50 }, (_, id) => polish(id, "#C2185B"));
-    assert.equal(rackOf(many, 3, 20).length, 20);
-    assert.equal(rackOf([polish(1, null), polish(2, "#fff000", { productCategory: "topper" })], 3, 20).length, 0);
-  });
-});
-
-describe("familyCounts", () => {
-  it("counts in the filter's order", () => {
-    const rows = ["pink", "red", "pink"].map((colorFamily, id) => polish(id, "#C2185B", { colorFamily } as Partial<Polish>));
-    assert.deepEqual(familyCounts(rows), [{ family: "red", count: 1 }, { family: "pink", count: 2 }]);
+  it("keeps to the limit and leaves out what is no color", () => {
+    assert.equal(rackOf(Array.from({ length: 50 }, () => color("#C2185B")), 3, 20).length, 20);
+    assert.equal(rackOf([color("red")], 3, 20).length, 0);
   });
 });

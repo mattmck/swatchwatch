@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
-import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
+import { resolvePolishFinishes, isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
 import { Camera, Crop, EyeOff, ImageUp, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
         size={compact ? "sm" : "default"}
         disabled={disabled}
         onClick={() => fileInputRef.current?.click()}
-        className={compact ? undefined : "bg-gradient-brand text-white shadow-glow-brand hover:opacity-90"}
+        className={compact ? undefined : "bg-gradient-brand text-white hover:opacity-90"}
       >
         <Upload aria-hidden="true" />
         {compact ? "Choose another" : "Choose photo"}
@@ -121,7 +122,7 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
           : "border-brand-purple/25 bg-muted/30",
       )}
     >
-      <div className="inline-flex size-14 items-center justify-center rounded-full bg-gradient-brand-soft shadow-glow-brand">
+      <div className="inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
         <ImageUp className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
       </div>
       <div>
@@ -258,7 +259,7 @@ export function ExtractedPalette({ colors, selection, matchCounts, onToggle }: E
             className={cn(
               "group relative flex h-16 w-20 flex-col overflow-hidden rounded-xl border text-left transition-all",
               active
-                ? "border-brand-purple/40 hover:-translate-y-0.5 hover:shadow-glow-purple"
+                ? "border-brand-purple/40 hover:border-foreground/50"
                 : "border-dashed border-muted-foreground/40 opacity-55 hover:opacity-90",
             )}
           >
@@ -375,7 +376,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
                 className="hidden shrink-0 items-center gap-1 @sm:flex"
                 title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
               >
-                <ColorDot hex={polishHex} size="md" />
+                <PolishTip hex={polishHex} finishes={resolvePolishFinishes(polish)} />
                 {!hideMatchedColor && (
                   <>
                     <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>
@@ -482,7 +483,7 @@ export function MatchEmptyState({ title, description, actionLabel, onAction, lin
       {(actionLabel || linkLabel) && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           {actionLabel && onAction && (
-            <Button type="button" size="sm" onClick={onAction} className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90">
+            <Button type="button" size="sm" onClick={onAction} className="bg-gradient-brand text-white hover:opacity-90">
               {actionLabel}
             </Button>
           )}

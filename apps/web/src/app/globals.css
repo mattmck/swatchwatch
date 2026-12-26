@@ -389,6 +389,11 @@
     animation: paint-on 520ms cubic-bezier(0.22, 0.8, 0.2, 1) both;
   }
 
+  /* Loading: a coat goes on from the cuticle down, and starts over. */
+  .animate-coat {
+    animation: coat 1.4s cubic-bezier(0.3, 0.7, 0.3, 1) infinite both;
+  }
+
   /* Shimmer animation */
   .shimmer {
     position: relative;
@@ -417,6 +422,19 @@
   }
   to {
     clip-path: inset(0);
+  }
+}
+
+@keyframes coat {
+  0% {
+    transform: translateY(-100%);
+  }
+  55%,
+  85% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(100%);
   }
 }
 

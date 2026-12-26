@@ -2,10 +2,10 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
-import { COLOR_FAMILY_LABELS, COLOR_FAMILY_SWATCH_HEX, type ColorFamily, type Polish } from "swatchwatch-shared";
+import { COLOR_FAMILY_LABELS, COLOR_FAMILY_SWATCH_HEX, type ColorFamily, type OwnedSummaryStats } from "swatchwatch-shared";
 import { PolishTip } from "@/components/polish-tip";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { familyCounts, rackOf } from "@/lib/polish-paint";
+import { rackOf } from "@/lib/polish-paint";
 import { cn } from "@/lib/utils";
 
 const FAMILIES_ON_PHONE = 6;
@@ -20,11 +20,10 @@ function rackShape(count: number, wide: boolean): { rows: number; limit: number 
 const RACK_CLASS = "grid grid-flow-col auto-cols-[minmax(0,4rem)] gap-x-[3px] gap-y-1.5";
 
 /** The user's own polishes as a color chart, light to dark down each column, and their color families as links. */
-export function CollectionRack({ polishes }: { polishes: readonly Polish[] }) {
+export function CollectionRack({ owned: { colors, families } }: { owned: OwnedSummaryStats }) {
   const wide = useMediaQuery("(min-width: 1024px)");
-  const { rows, limit } = rackShape(polishes.length, wide);
-  const tips = useMemo(() => rackOf(polishes, rows, limit), [polishes, rows, limit]);
-  const families = useMemo(() => familyCounts(polishes), [polishes]);
+  const { rows, limit } = rackShape(colors.length, wide);
+  const tips = useMemo(() => rackOf(colors, rows, limit), [colors, rows, limit]);
   const largest = useMemo(
     () => new Set([...families].sort((a, b) => b.count - a.count).slice(0, FAMILIES_ON_PHONE).map(({ family }) => family)),
     [families]
@@ -34,8 +33,8 @@ export function CollectionRack({ polishes }: { polishes: readonly Polish[] }) {
   return (
     <section aria-label="Your colors" className="space-y-3">
       <div aria-hidden="true" className={cn(RACK_CLASS, rows === 1 && "gap-x-3")} style={{ gridTemplateRows: `repeat(${rows}, auto)` }}>
-        {tips.map((tip) => (
-          <PolishTip key={tip.id} hex={tip.hex} paint={tip.paint} size="fill" />
+        {tips.map((tip, index) => (
+          <PolishTip key={index} hex={tip.hex} paint={tip.paint} size="fill" />
         ))}
       </div>
       {families.length > 1 && (

@@ -266,6 +266,13 @@ function handle(rawSql, params = []) {
   if (sql === sqlOf(lib.STATS_WISHLIST_SHADES_SQL)) {
     return { rows: mine.filter((r) => r.status === "wishlist").map((r) => ({ shadeId: String(r.shadeId) })) };
   }
+  if (sql === sqlOf(lib.STATS_OWNED_SQL)) {
+    return {
+      rows: mine
+        .filter((r) => r.status === "owned")
+        .map((r) => ({ brand: String(SHADES[r.shadeId]?.brandId), rating: null, finish: "creme", finishes: [], family: "red", category: "color", hex: "#AA0000" })),
+    };
+  }
   if (sql === sqlOf(lib.STATS_MOST_WORN_SQL)) {
     return {
       rows: mine
@@ -349,8 +356,32 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 // Pure assembly
 // ---------------------------------------------------------------------------
-const EMPTY_ROWS = { counts: [], spendByBrand: [], spendByMonth: [], mostWorn: [], costPerWear: [], wishlistPrices: [] };
+const EMPTY_ROWS = { counts: [], spendByBrand: [], spendByMonth: [], mostWorn: [], costPerWear: [], wishlistPrices: [], owned: [] };
 const NOW = new Date("2026-10-17T12:00:00Z");
+
+describe("summarizeOwned", () => {
+  it("counts brands, finishes and families, averages the ratings given, and leaves toppers out of the colors", () => {
+    const { summarizeOwned } = require("swatchwatch-shared");
+    const row = (brand, fields = {}) => ({ brand, rating: null, finish: "", finishes: ["creme"], family: "red", category: "color", hex: "#AA0000", ...fields });
+    const owned = summarizeOwned([
+      row("1", { rating: 5 }),
+      row("1", { rating: 4, finishes: ["glitter", "creme"], family: "pink", hex: "#F06BA8" }),
+      row("2", { category: "topper", finishes: ["glitter"], family: null }),
+      row("3", { hex: null, family: null, finishes: [], finish: "creme" }),
+    ]);
+    assert.deepEqual(owned, {
+      count: 4,
+      brands: 3,
+      rating: { average: 4.5, count: 2 },
+      finishes: [{ finish: "creme", count: 3 }, { finish: "glitter", count: 2 }],
+      families: [{ family: "red", count: 1 }, { family: "pink", count: 1 }],
+      colors: [
+        { hex: "#AA0000", finishes: ["creme"], family: "red" },
+        { hex: "#F06BA8", finishes: ["glitter", "creme"], family: "pink" },
+      ],
+    });
+  });
+});
 
 describe("monthWindow", () => {
   it("covers the current UTC month and the 11 before it", () => {
@@ -537,7 +568,7 @@ describe("GET /api/stats/collection", () => {
   it("returns the caller's stats with currencies kept apart", async () => {
     const res = await getStats(OWNER);
     assert.equal(res.status, 200);
-    assert.equal(res.headers["Cache-Control"], "private, no-cache");
+    assert.equal(res.headers.get("Cache-Control"), "private, no-cache");
     const stats = res.jsonBody;
 
     assert.deepEqual(stats.totals.byStatus, { owned: 5, wishlist: 3, destash: 1, archived: 0 });
@@ -599,7 +630,7 @@ describe("GET /api/stats/collection", () => {
     ]) {
       assert.ok(ownerItemIds.has(entry.inventoryItemId), `item ${entry.inventoryItemId} is not the caller's`);
     }
-    assert.equal(calls.length, 6);
+    assert.equal(calls.length, 7);
     for (const call of calls) assert.equal(call.params[0], OWNER, "every statement binds the caller as $1");
   });
 
@@ -624,7 +655,7 @@ describe("GET /api/stats/collection", () => {
 
     // Another user's request never reads OWNER's cache entry.
     await getStats(ATTACKER);
-    assert.ok(calls.length === 6 && calls.every((c) => c.params[0] === ATTACKER));
+    assert.ok(calls.length === 7 && calls.every((c) => c.params[0] === ATTACKER));
   });
 
   it("is invalidated by the per-user polish cache hook", async () => {

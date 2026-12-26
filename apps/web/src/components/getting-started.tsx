@@ -81,8 +81,9 @@ function writeStorage(key: string, state: GettingStartedState) {
 }
 
 interface GettingStartedProps {
-  /** The user's owned polishes (the strip fills with their colors, oldest first). */
+  /** The newest owned polishes, at least `ONBOARDING_GOAL` of them (the strip fills with their colors, oldest first). */
   ownedPolishes: Polish[];
+  ownedCount: number;
   /** Internal user id, so a shared browser keeps each user's choice. */
   userId: string | null;
   className?: string;
@@ -93,7 +94,7 @@ interface GettingStartedProps {
  * 20-swatch strip that fills with the user's own colors. Logic and visibility rules live in
  * `lib/onboarding.ts`.
  */
-export function GettingStarted({ ownedPolishes, userId, className }: GettingStartedProps) {
+export function GettingStarted({ ownedPolishes, ownedCount, userId, className }: GettingStartedProps) {
   const storageKey = gettingStartedStorageKey(userId);
   const raw = useSyncExternalStore(
     subscribe,
@@ -102,7 +103,6 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
   );
   const isServer = raw === SERVER_SNAPSHOT;
   const state = parseGettingStartedState(isServer ? null : raw);
-  const ownedCount = ownedPolishes.length;
   const view = isServer ? "hidden" : gettingStartedView(ownedCount, state);
 
   useEffect(() => {

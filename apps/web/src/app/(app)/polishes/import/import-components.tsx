@@ -85,7 +85,7 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
           : "border-brand-purple/25 bg-muted/30",
       )}
     >
-      <div className="inline-flex size-14 items-center justify-center rounded-full bg-gradient-brand-soft shadow-glow-brand">
+      <div className="inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
         <FileSpreadsheet className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
       </div>
       <div>
@@ -101,7 +101,7 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
         type="button"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
-        className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90"
+        className="bg-gradient-brand text-white hover:opacity-90"
       >
         <Upload aria-hidden="true" />
         Choose file

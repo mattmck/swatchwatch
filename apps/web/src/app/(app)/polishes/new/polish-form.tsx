@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { PolishTip } from "@/components/polish-tip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FinishName, PolishCreateRequest, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
 import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
@@ -43,7 +44,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ColorDot } from "@/components/color-dot";
 import { ErrorState } from "@/components/error-state";
 import { loadErrorMessage } from "@/lib/offline";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
@@ -399,7 +399,7 @@ function PolishFormFields() {
             )}
             {catalogPolish ? (
               <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2">
-                <ColorDot hex={originalHex} size="md" className="shrink-0" />
+                <PolishTip hex={originalHex} finishes={form.finishes} />
                 <div className="min-w-0 text-sm">
                   <p className="break-words font-medium">{`${form.brand} ${form.name}`}</p>
                   <p className="text-muted-foreground">
@@ -594,11 +594,7 @@ function PolishFormFields() {
                 <span id="rating-label" className="text-sm font-medium">
                   Rating
                 </span>
-                <div className="relative flex flex-wrap items-center gap-x-3 overflow-hidden rounded-xl border border-brand-lilac/40 bg-card px-3 py-2 shadow-sm">
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 opacity-30 [background:linear-gradient(120deg,rgba(248,211,226,0.6),rgba(156,123,255,0.35))]"
-                  />
+                <div className="relative flex flex-wrap items-center gap-x-3 overflow-hidden rounded-lg">
                   <div role="group" aria-labelledby="rating-label" className="relative flex gap-1 pointer-coarse:gap-0">
                     {RATING_STARS.map((star) => {
                       const isActive = star <= form.rating;
@@ -609,13 +605,13 @@ function PolishFormFields() {
                           onClick={() => update("rating", form.rating === star ? 0 : star)}
                           className={`relative z-10 rounded-full p-1 transition-transform pointer-coarse:p-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isActive
-                              ? "scale-105 drop-shadow-[0_6px_20px_rgba(158,91,255,0.35)]"
+                              ? ""
                               : "opacity-70 hover:opacity-100"
                           }`}
                           aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
                           aria-pressed={isActive}
                         >
-                          <GradientStar active={isActive} gradientId={`rating-star-${star}`} />
+                          <Star className={cn("size-6", isActive && "fill-current")} aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -715,7 +711,7 @@ function PolishFormFields() {
               <Button
                 type="submit"
                 disabled={submitting}
-                className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90 disabled:opacity-60"
+                className="bg-gradient-brand text-white hover:opacity-90 disabled:opacity-60"
               >
                 {submitting ? "Saving…" : isEditing ? "Save Changes" : "Save Polish"}
               </Button>
@@ -740,26 +736,5 @@ function PolishFormFields() {
       </Card>
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={listHref} />
     </div>
-  );
-}
-
-function GradientStar({ active, gradientId }: { active: boolean; gradientId: string }) {
-  return (
-    <svg viewBox="0 0 24 24" role="presentation" className="size-6 drop-shadow-sm" aria-hidden>
-      <defs>
-        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="oklch(0.852 0.107 341.3)" />
-          <stop offset="100%" stopColor="oklch(0.546 0.275 290.7)" />
-        </linearGradient>
-      </defs>
-      <polygon
-        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-        fill={active ? `url(#${gradientId})` : "transparent"}
-        stroke={active ? "oklch(0.546 0.275 290.7)" : "oklch(0.785 0.128 299.5)"}
-        strokeWidth={active ? 1.2 : 1}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

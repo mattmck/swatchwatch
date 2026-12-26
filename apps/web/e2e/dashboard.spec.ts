@@ -111,3 +111,42 @@ test("the wishlist tile says what the wishlist adds up to, and nothing else", as
   await page.goto("/dashboard/");
   await expect(page.getByText("$547.68 + €20.00", { exact: true })).toBeVisible();
 });
+
+test("a large collection is shown from the stats, without loading every polish", async ({ page }) => {
+  const asked: URLSearchParams[] = [];
+  await page.route("**/api/polishes?*", (route) => {
+    asked.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: { polishes: Array.from({ length: 20 }, (_, i) => polish((i % 9) + 1)), total: 700, page: 1, pageSize: 20 } });
+  });
+  const owned = {
+    count: 700,
+    brands: 41,
+    rating: { average: 4.25, count: 80 },
+    finishes: [{ finish: "holographic", count: 300 }, { finish: "creme", count: 200 }],
+    families: [{ family: "red", count: 400 }, { family: "blue", count: 300 }],
+    colors: [{ hex: "#C2185B", finishes: ["creme"], family: "red" }, { hex: "#1E3A9F", finishes: ["holographic"], family: "blue" }],
+  };
+  await page.route("**/api/stats/**", (route) =>
+    route.fulfill({ json: { untried: { owned: 700, untried: 700, percent: 100 }, wishlist: { count: 0, listPrices: { byCurrency: [], unpricedCount: 0, latestSeenAt: null } }, owned } })
+  );
+  await page.goto("/dashboard/");
+  await expect(page.getByRole("link", { name: "Polishes: 700. View your collection" })).toBeVisible();
+  await expect(page.getByText("4.3★ average, 80 rated")).toBeVisible();
+  await expect(page.getByText("41", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Red\s*400/ })).toHaveAttribute("href", /status=owned&family=red/);
+  expect(asked.map((query) => query.get("pageSize"))).toEqual(["20"]);
+
+  // Pick for me needs them all, so it asks once it comes near the screen.
+  await page.getByRole("heading", { name: "Pick for me" }).scrollIntoViewIfNeeded();
+  await expect.poll(() => asked.length).toBeGreaterThan(1);
+});
+
+test("without the stats the newest polishes still show, and the rest says so", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) =>
+    route.fulfill({ json: { polishes: Array.from({ length: 20 }, (_, i) => polish((i % 9) + 1)), total: 700, page: 1, pageSize: 20 } })
+  );
+  await page.route("**/api/stats/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.goto("/dashboard/");
+  await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
+  await expect(page.getByText("Could not be loaded").first()).toBeVisible();
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
@@ -18,7 +19,7 @@ import {
   type CalendarDay,
 } from "@/lib/mani-log";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ColorDot } from "@/components/color-dot";
+import { useConfirm } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
@@ -51,6 +52,7 @@ export default function ManisPage() {
  * once the collection has loaded.
  */
 function ManisPageContent() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
   const searchParams = useSearchParams();
   // `?log=<shadeId>` (from the polish detail page) opens the form with that polish picked.
@@ -135,9 +137,13 @@ function ManisPageContent() {
   }
 
   async function handleDelete(manicure: Manicure) {
-    if (!confirm(`Delete the mani from ${formatWornOn(manicure.wornOn, todayIso)}? Wear counts will be updated.`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `Delete the mani from ${formatWornOn(manicure.wornOn, todayIso)}?`,
+      description: "Wear counts are updated. This cannot be undone.",
+      confirmLabel: "Delete mani",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeletingId(manicure.id);
     try {
       await deleteManicure(manicure.id);
@@ -174,6 +180,7 @@ function ManisPageContent() {
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="heading-page">Mani Log</h1>
@@ -328,7 +335,7 @@ function ManicureCard({
             {manicure.polishes.map((polish) => (
               <li key={`${polish.shadeId}-${polish.role}`}>
                 <Badge variant="outline" className="gap-1.5 py-1">
-                  <ColorDot hex={manicurePolishHex(polish)} size="sm" />
+                  <PolishTip hex={manicurePolishHex(polish)} size="xs" />
                   <Link
                     href={`/polishes/detail?id=${polish.shadeId}&returnTo=${encodeURIComponent("/manis")}`}
                     className="max-w-[14rem] truncate hover:underline"

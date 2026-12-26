@@ -10,6 +10,7 @@ import { ApiError, getPolish, getPolishDupes, deletePolish, listPolishes, update
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
+import { useConfirm } from "@/components/confirm-dialog";
 import { showArchivedToast } from "@/components/archived-toast";
 import {
   DUPE_GRADE_META,
@@ -92,6 +93,7 @@ export default function PolishDetailClient({
   /** The edit form just archived this polish (saved with 0 bottles): offer reason / Undo. */
   justArchived?: boolean;
 }) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
   const { finishTypes } = useReferenceData();
   // Back link: the page the user came from (#348); same-origin relative paths only.
@@ -297,7 +299,14 @@ export default function PolishDetailClient({
   }
 
   async function handleDelete() {
-    if (!polish || !confirm(`Remove ${polish.brand} ${polish.name}? Your notes and rating for it go too.`)) return;
+    if (!polish) return;
+    const confirmed = await confirm({
+      title: `Remove ${polish.brand} ${polish.name}?`,
+      description: "Your notes and rating for it go too.",
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       setDeleting(true);
       await deletePolish(polish.id);
@@ -379,6 +388,7 @@ export default function PolishDetailClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      {confirmDialog}
       {savedAt !== null && (
         <SavedCopyBanner savedAt={savedAt} subject="polish" retrying={loading} onRetry={retryNow} />
       )}

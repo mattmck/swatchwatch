@@ -650,7 +650,7 @@ export function ColorWheel({
         {/* Locked selection marker */}
         {selectedPos && (
           <div
-            className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white shadow-glow-brand"
+            className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white shadow-[0_0_0_1px_rgba(0,0,0,0.4)]"
             style={{ left: selectedPos.x, top: selectedPos.y, backgroundColor: selectedHex ?? undefined }}
           />
         )}

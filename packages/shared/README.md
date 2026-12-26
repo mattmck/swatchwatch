@@ -31,6 +31,7 @@ The package is automatically linked via npm workspaces — no publishing require
 | `Brand` | Canonical brand entity (`brand_id`, `name_canonical`) |
 | `Shade` | Canonical shade entity (`shade_id`, `brand_id`, `shade_name_canonical`, `finish`, `finishes`, `collection`, hex columns, `detected_hex_*` provenance, `hex_agreement`, etc.) |
 | `CatalogSearchResult` | Single search hit: shade with brand name, `finish`/`finishes`, `colorFamily`, similarity score, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
+| `CatalogStatsResponse` | Catalog totals for the landing page: `{ brands, shades }` |
 | `CatalogSearchResponse` | Search response: `{ results, query, total }` |
 | `CatalogShadeDetail` | Full shade detail with brand info, aliases, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
 
@@ -147,6 +148,7 @@ Collection stats (#271): the `GET /api/stats/collection` payload behind the dash
 | `COLLECTION_STATS_TOP_BRANDS` (8), `COLLECTION_STATS_MONTHS` (12), `COLLECTION_STATS_MOST_WORN` (10), `COLLECTION_STATS_COST_PER_WEAR_LIST` (5) | List sizes used by the API |
 | `SPEND_STATUSES` | `["owned", "destash", "archived"]` — statuses whose purchase price counts as spend (a wishlist price is a target, not money spent) |
 | `CollectionStatsResponse` | `{ generatedAt, totals: { byStatus, total }, untried: { owned, untried, percent \| null }, wornVsWaiting: { worn, waiting }, spend, mostWorn, costPerWear: { currencies, pricedUnwornCount }, wishlist }` |
+| `OwnedSummaryStats`, `OwnedSummaryRow`, `summarizeOwned(rows)` (`stats/owned-summary.ts`) | What the dashboard shows of the owned polishes: count, brands, rating, finishes, color families, colors. The API runs it over the collection (`CollectionStatsResponse.owned`), the web over one that is fully loaded |
 | `WishlistValueStats` | `{ count, listPrices: ListPriceTotals }` — every wishlist row the polishes list shows and its brand list prices summed per currency (`sumListPrices`, unpriced counted) |
 | `CollectionSpendStats` | `{ currencies: CurrencySpend[], months (YYYY-MM, oldest first), pricedCount, unpricedCount }` |
 | `CurrencySpend` | One currency: `currency`, all-time `total` / `itemCount`, `byBrand` (top N + one "Other"), `byMonth` (zero-filled) |

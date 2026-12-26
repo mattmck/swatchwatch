@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import { ImageOff, Loader2, Lock, Plus, Trash2, X } from "lucide-react";
 import type { Manicure, ManicureMutationResponse, ManicurePolishRole, Polish } from "swatchwatch-shared";
 import { MAX_MANICURE_NOTES_LENGTH, MAX_MANICURE_POLISHES } from "swatchwatch-shared";
@@ -16,7 +17,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ColorDot } from "@/components/color-dot";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
 import { ApiError, createManicure, deleteManicurePhoto, updateManicure, uploadManicurePhoto } from "@/lib/api";
@@ -249,7 +249,7 @@ function ManiLogFormBody({
                       onClick={() => addPolish(polish)}
                       className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"
                     >
-                      <ColorDot hex={entry.hex} size="sm" />
+                      <PolishTip hex={entry.hex} size="xs" />
                       <span className="flex-1 truncate">
                         <span className="font-medium">{polish.brand}</span> {polish.name}
                       </span>
@@ -271,7 +271,7 @@ function ManiLogFormBody({
                 key={`${entry.shadeId}-${entry.role}-${index}`}
                 className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
               >
-                <ColorDot hex={entry.hex} size="sm" />
+                <PolishTip hex={entry.hex} size="xs" />
                 <span className="flex-1 truncate text-sm">
                   <span className="font-medium">{entry.brand}</span> {entry.name}
                 </span>

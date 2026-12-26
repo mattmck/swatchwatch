@@ -8,6 +8,7 @@ import { ApiError, deleteNailPhoto, getNailPhoto, uploadNailPhoto } from "@/lib/
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -58,6 +59,7 @@ function SwatchTile({ hex, label }: { hex?: string; label: string }) {
  * `PrivateImage`, which sends the bearer token; the server strips EXIF/GPS.
  */
 export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detectedHex, nameHex }: NailPhotoPanelProps) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<NailPhoto | null>(null);
@@ -116,7 +118,14 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
   }
 
   async function handleDelete() {
-    if (!photo || busy || !confirm("Delete your nail photo for this polish?")) return;
+    if (!photo || busy) return;
+    const confirmed = await confirm({
+      title: "Delete your nail photo?",
+      description: "The photo is removed from this polish. This cannot be undone.",
+      confirmLabel: "Delete photo",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setBusy("deleting");
     try {
       await deleteNailPhoto(inventoryItemId);
@@ -186,6 +195,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
 
   return (
     <Card className="relative overflow-hidden">
+      {confirmDialog}
       <CardHeader>
         <CardTitle>On the nail</CardTitle>
         <CardDescription className="flex items-center gap-1.5">

@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef, Suspense, type Dispatch, type SetStateAction } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishUpdateRequest } from "swatchwatch-shared";
-import { compareColorSearchRank, isEstimatedDisplayHex, polishHasFinish, resolveDisplayHex } from "swatchwatch-shared";
+import { resolvePolishFinishes, compareColorSearchRank, isEstimatedDisplayHex, polishHasFinish, resolveDisplayHex } from "swatchwatch-shared";
 import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
@@ -31,7 +32,6 @@ import {
 import { ColorWheel, type WheelMode, type SnapDot, type HarmonyDot } from "@/components/color-wheel";
 import { ColorSearchResults } from "@/components/color-search-results";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import {
   Card,
@@ -1023,9 +1023,9 @@ function ColorSearchPageContent() {
             ) : (
               <CardContent className="space-y-4 px-4 sm:px-6">
                 <div className="mx-auto flex w-fit items-center gap-2 sm:gap-4" onMouseLeave={handleMouseLeaveWheel}>
-                  <div className="rounded-[2rem] bg-gradient-brand p-[2px] shadow-glow-brand">
-                    <div className="glass rounded-[calc(2rem-2px)] p-1.5 sm:p-3">
-                      <div className="rounded-full border border-white/60 bg-background/65 p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
+                  <div>
+                    <div>
+                      <div className="p-1 sm:p-2">
                         <ColorWheel
                           lightness={lightness}
                           onHover={handleHover}
@@ -1078,7 +1078,7 @@ function ColorSearchPageContent() {
                     className="w-full justify-start xl:hidden"
                     onClick={() => resultsRef.current?.scrollIntoView()}
                   >
-                    <ColorDot hex={closest.colorHex} size="sm" className="shrink-0" />
+                    <PolishTip hex={closest.colorHex} finishes={resolvePolishFinishes(closest)} size="sm" />
                     <span className="min-w-0 truncate">
                       {isSimilarMode ? "Closest" : "Best match"}: {closest.name}
                     </span>
@@ -1266,7 +1266,7 @@ function ColorSearchPageContent() {
                           type="button"
                           className={`relative flex-1 transition-all duration-150 ${
                             focusedTargetHex === hex
-                              ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background shadow-glow-brand outline outline-1 outline-white/85"
+                              ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background"
                               : "hover:opacity-90 hover:scale-[1.01]"
                           }`}
                           style={{ backgroundColor: hex }}
@@ -1280,7 +1280,7 @@ function ColorSearchPageContent() {
                           }}
                         >
                           {focusedTargetHex === hex && (
-                            <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple shadow-glow-purple" />
+                            <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple" />
                           )}
                           <span className="absolute inset-0 flex items-center justify-center">
                             <Icon className="h-4 w-4" style={{ color: iconColorForHex(hex) }} />
@@ -1339,10 +1339,10 @@ function ColorSearchPageContent() {
                       return (
                         <div
                           key={candidate.id}
-                          className={`glass cursor-pointer rounded-lg border bg-background/70 p-2 shadow-[0_12px_26px_rgba(66,16,126,0.12)] transition-all ${
+                          className={`cursor-pointer rounded-lg border bg-card p-2 transition-colors ${
                             activeRecommendedPalette?.id === candidate.id
-                              ? "border-brand-purple/65 ring-2 ring-brand-purple/35 shadow-glow-brand"
-                              : "border-brand-lilac/45 hover:shadow-glow-brand"
+                              ? "border-primary ring-2 ring-primary/35"
+                              : "hover:border-foreground/50"
                           }`}
                           onClick={() => handleApplyRecommendedPalette(candidate)}
                         >
@@ -1376,7 +1376,7 @@ function ColorSearchPageContent() {
                                   type="button"
                                   className={`relative flex-1 transition-all duration-150 ${
                                     focusedTargetHex === hex
-                                      ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background shadow-glow-brand outline outline-1 outline-white/85"
+                                      ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background"
                                       : "hover:opacity-90 hover:scale-[1.01]"
                                   }`}
                                   style={{ backgroundColor: hex }}
@@ -1390,7 +1390,7 @@ function ColorSearchPageContent() {
                                   }}
                                 >
                                   {focusedTargetHex === hex && (
-                                    <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple shadow-glow-purple" />
+                                    <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple" />
                                   )}
                                   <span className="absolute inset-0 flex items-center justify-center">
                                     <Icon className="h-4 w-4" style={{ color: iconColorForHex(hex) }} />

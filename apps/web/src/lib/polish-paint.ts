@@ -1,5 +1,4 @@
-import { COLOR_FAMILIES, hexToOklab, resolveDisplayHex, resolvePolishFinishes, type ColorFamily, type Polish } from "swatchwatch-shared";
-import { resolveProductCategory } from "swatchwatch-shared";
+import { hexToOklab, type ColorFamily, type OwnedSummaryStats } from "swatchwatch-shared";
 
 /** How a finish is painted on a tip and on the polish page (`.polish-paint[data-paint=…]` in globals.css). */
 export type Paint =
@@ -55,7 +54,6 @@ export function inkOn(hex: string): string {
 }
 
 export interface RackTip {
-  id: string;
   hex: string;
   paint: Paint;
 }
@@ -67,26 +65,19 @@ const LAST: readonly ColorFamily[] = ["white", "grey", "black"];
  * The collection as a color chart: hue runs along the columns, each column goes light to dark. At
  * most `limit` tips, taken evenly over the hues so the proportions hold.
  */
-export function rackOf(polishes: readonly Polish[], rows: number, limit: number): RackTip[] {
-  const tips = polishes.flatMap((polish) => {
-    const hex = resolveDisplayHex(polish);
-    if (!hex || !/^#[0-9a-f]{6}$/i.test(hex) || resolveProductCategory(polish.productCategory) === "topper") return [];
-    const { L, a, b } = hexToOklab(hex);
-    const neutral = LAST.indexOf(polish.colorFamily as ColorFamily);
-    // Red opens the chart: hues just below 360 are pinks, which close it.
-    const hue = (Math.atan2(b, a) * 180) / Math.PI;
-    return [{ id: polish.id, hex, paint: paintFor(resolvePolishFinishes(polish)), L, order: neutral >= 0 ? 1000 + neutral : (hue + 345) % 360 }];
-  });
+export function rackOf(colors: OwnedSummaryStats["colors"], rows: number, limit: number): RackTip[] {
+  const tips = colors
+    .filter(({ hex }) => /^#[0-9a-f]{6}$/i.test(hex))
+    .map(({ hex, finishes, family }) => {
+      const { L, a, b } = hexToOklab(hex);
+      const neutral = family ? LAST.indexOf(family) : -1;
+      // Red opens the chart: hues just below 360 are pinks, which close it.
+      const hue = (Math.atan2(b, a) * 180) / Math.PI;
+      return { hex, paint: paintFor(finishes), L, order: neutral >= 0 ? 1000 + neutral : (hue + 345) % 360 };
+    });
   tips.sort((x, y) => x.order - y.order || y.L - x.L);
   const shown = tips.length <= limit ? tips : Array.from({ length: limit }, (_, i) => tips[Math.floor((i * tips.length) / limit)]);
   const chart: typeof shown = [];
   for (let at = 0; at < shown.length; at += rows) chart.push(...shown.slice(at, at + rows).sort((x, y) => y.L - x.L));
-  return chart.map(({ id, hex, paint }) => ({ id, hex, paint }));
-}
-
-/** The color families in a collection with their counts, in the filter's order. */
-export function familyCounts(polishes: readonly Polish[]): Array<{ family: ColorFamily; count: number }> {
-  const counts = new Map<string, number>();
-  for (const { colorFamily } of polishes) if (colorFamily) counts.set(colorFamily, (counts.get(colorFamily) ?? 0) + 1);
-  return COLOR_FAMILIES.flatMap((family) => (counts.has(family) ? [{ family, count: counts.get(family)! }] : []));
+  return chart.map(({ hex, paint }) => ({ hex, paint }));
 }

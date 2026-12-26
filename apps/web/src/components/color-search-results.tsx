@@ -1,14 +1,14 @@
 import { useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { resolvePolishFinishes, resolveDisplayHex } from "swatchwatch-shared";
 import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
 import { QuantityControls } from "@/components/quantity-controls";
 import { isOwnedPolish } from "@/lib/inventory-status";
-import { FinishBadges } from "@/components/finish-badges";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
+import { FinishBadges } from "@/components/finish-badges";
 import type { FinishTypeLike } from "@/lib/finish-options";
 import { detailHref } from "@/lib/detail-href";
 
@@ -147,17 +147,6 @@ export function ColorSearchResults({
               href={detailHref(polish.id, returnTo)}
               className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto"
             >
-              {polish.swatchImageUrl ? (
-                <SwatchThumbnail
-                  src={polish.swatchImageUrl}
-                  displaySize={40}
-                  fallbackHex={resolveDisplayHex(polish)}
-                  alt={`${polish.brand} ${polish.name} swatch`}
-                  className="h-10 w-10 shrink-0 rounded-md border object-cover transition-opacity hover:opacity-85"
-                />
-              ) : (
-                <div className="h-10 w-10 shrink-0 rounded-md border bg-muted/40" />
-              )}
               <span
                 onMouseEnter={() => { const h = resolveDisplayHex(polish); if (h) onColorHover?.(h); }}
                 onMouseLeave={onColorLeave}
@@ -169,7 +158,7 @@ export function ColorSearchResults({
                   onColorSelect?.(h);
                 }}
               >
-                <ColorDot hex={resolveDisplayHex(polish)} size="md" />
+                <PolishTip hex={resolveDisplayHex(polish)} finishes={resolvePolishFinishes(polish)} />
               </span>
               {showMatchDot && (
                 <span
@@ -193,6 +182,15 @@ export function ColorSearchResults({
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
               </div>
+              {polish.swatchImageUrl && (
+                <SwatchThumbnail
+                  src={polish.swatchImageUrl}
+                  displaySize={40}
+                  alt=""
+                  fallbackHex="transparent"
+                  className="hidden size-10 shrink-0 rounded-md object-cover sm:block"
+                />
+              )}
               <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="hidden shrink-0 justify-end 2xl:inline-flex" />
               {polish.estimated ? (
                 <span
