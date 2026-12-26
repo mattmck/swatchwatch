@@ -478,6 +478,24 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.match(call.text, /tried_at\s+= CASE WHEN 'triedAt' = ANY\(\$14::text\[\]\) THEN EXCLUDED\.tried_at/);
   });
 
+  it("PUT with notes / size / tags null clears them; a missing key or an empty list keeps them (#924)", async () => {
+    const cleared = await put({ notes: null, size: null, tags: null });
+    assert.equal(cleared.res.status, 200);
+    const call = upsertCall(cleared.tx);
+    assert.deepEqual(param(call, 14), ["notes", "size", "tags"]);
+    for (const [field, column, position] of [["notes", "notes", 4], ["tags", "tags", 8], ["size", "size_display", 9]]) {
+      assert.equal(param(call, position), null, field);
+      assert.ok(
+        call.text.replace(/\s+/g, " ").includes(
+          `${column} = CASE WHEN '${field}' = ANY($14::text[]) OR $${position} IS NOT NULL THEN EXCLUDED.${column} ELSE user_inventory_item.${column} END`
+        ),
+        field
+      );
+    }
+    const kept = await put({ quantity: 2, tags: [] });
+    assert.deepEqual(param(upsertCall(kept.tx), 14), []);
+  });
+
   it("PUT with rating / purchaseDate null clears them; a missing key keeps them", async () => {
     const cleared = await put({ rating: null, purchaseDate: null });
     assert.equal(cleared.res.status, 200);

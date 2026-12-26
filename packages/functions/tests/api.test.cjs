@@ -181,6 +181,26 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.equal(after2.quantity, 1, "quantity decremented back to 1");
   });
 
+  it("PUT /api/polishes/:id clears notes, size and tags sent as null, and keeps those left out (#924)", async () => {
+    const { body: created } = await postJson("/polishes", {
+      brand: TEST_BRAND,
+      name: "Test Shade Clear Fields",
+      color: "Red",
+      quantity: 1,
+      notes: "Three coats",
+      size: "15ml",
+      tags: ["favorite"],
+    });
+    createdIds.push(created.id);
+
+    const { body: kept } = await putJson(`/polishes/${created.id}`, { quantity: 2, tags: [] });
+    assert.deepEqual([kept.notes, kept.size, kept.tags], ["Three coats", "15ml", ["favorite"]]);
+
+    const { status, body: cleared } = await putJson(`/polishes/${created.id}`, { notes: null, size: null, tags: null });
+    assert.equal(status, 200);
+    assert.deepEqual([cleared.notes, cleared.size, cleared.tags, cleared.quantity], [null, null, null, 2]);
+  });
+
   it("GET /api/polishes paginates when items exceed page size", async () => {
     // Seed enough polishes to guarantee pagination with pageSize=5
     const PAGE_SIZE = 5;

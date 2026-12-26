@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { FinishName, PolishCreateRequest, PolishStatus } from "swatchwatch-shared";
+import type { FinishName, PolishCreateRequest, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { ChevronDown } from "lucide-react";
@@ -43,6 +43,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { BrandSpinner } from "@/components/brand-spinner";
+import { ColorDot } from "@/components/color-dot";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
 import { RAPID_ADD_HREF } from "@/lib/app-nav";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
@@ -113,6 +114,9 @@ export default function PolishForm() {
     legacyFinish: string;
     primary: string | undefined;
   } | null>(null);
+  // Edit mode: a shared catalog polish. Its brand, name, color and finishes are the catalog's and the
+  // API never saves a user's change to them, so only the user's own fields can be edited (#925).
+  const [catalogPolish, setCatalogPolish] = useState(false);
   // Finishes already saved on the polish being edited. They stay visible/selectable even when
   // they are not (or no longer) in the reference finish list, so editing never silently drops them.
   const [savedFinishes, setSavedFinishes] = useState<string[]>([]);
@@ -154,6 +158,7 @@ export default function PolishForm() {
           .filter(Boolean);
         setSavedFinishes(existingFinishes);
         setOriginalStatus(data.status ?? null);
+        setCatalogPolish(!data.ownSubmitted);
         setOriginalHex(resolveDisplayHex(data) ?? "");
         setOriginalShadeFinish({
           legacyFinish: data.finish ?? "",
@@ -202,11 +207,12 @@ export default function PolishForm() {
       return;
     }
     setSubmitting(true);
-    // Editing sends null for emptied fields (price, currency, rating) so the API clears them; creating omits them.
+    // Editing sends null for emptied fields (price, currency, rating, notes, size, tags) so the API clears them; creating omits them.
     const emptyValue = isEditing ? null : undefined;
+    const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
     // An owned polish saved with 0 bottles is archived, like − on the last bottle (D5c).
     const status = formStatusForSave(form.status, form.quantity);
-    const payload: PolishCreateRequest = {
+    const shadeFields: PolishCreateRequest = {
       brand: form.brand,
       name: form.name,
       color: form.color,
@@ -214,16 +220,17 @@ export default function PolishForm() {
       finish: legacyFinishForSubmit(),
       finishes: form.finishes,
       collection: form.collection || undefined,
+    };
+    const payload: PolishUpdateRequest = {
+      ...(catalogPolish ? {} : shadeFields),
       quantity: form.quantity,
       status,
       purchasePrice: parsedPrice === null ? emptyValue : Math.round(parsedPrice * 100) / 100,
       purchaseCurrency: currency || emptyValue,
-      size: form.size || undefined,
+      size: form.size || emptyValue,
       rating: form.rating || emptyValue,
-      notes: form.notes || undefined,
-      tags: form.tags
-        ? form.tags.split(",").map((t) => t.trim()).filter(Boolean)
-        : undefined,
+      notes: form.notes || emptyValue,
+      tags: tags.length > 0 ? tags : emptyValue,
       ...(!isEditing && scanPrefill.captureId ? { captureId: scanPrefill.captureId } : {}),
       ...(!isEditing && scanPrefill.barcode
         ? { barcode: scanPrefill.barcode, barcodeFormat: scanPrefill.barcodeFormat }
@@ -260,7 +267,7 @@ export default function PolishForm() {
     await savePolish(payload);
   }
 
-  async function savePolish(payload: PolishCreateRequest) {
+  async function savePolish(payload: PolishUpdateRequest) {
     setSubmitting(true);
     try {
       if (isEditing && editId) {
@@ -271,7 +278,7 @@ export default function PolishForm() {
           `${detailHref(updated.id, listHref)}${archived}`
         );
       } else {
-        const created = await createPolish(payload);
+        const created = await createPolish({ ...payload, brand: form.brand, name: form.name, color: form.color });
         if (created?.id && listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
           leaveManualSave(safeSessionStorage(), {
@@ -335,7 +342,7 @@ export default function PolishForm() {
         />
         <CardHeader>
           <CardTitle>Polish details</CardTitle>
-          <CardDescription>Brand, name and color are enough. The rest is optional.</CardDescription>
+          {!catalogPolish && <CardDescription>Brand, name and color are enough. The rest is optional.</CardDescription>}
         </CardHeader>
         <CardContent>
           <form
@@ -351,6 +358,19 @@ export default function PolishForm() {
                 is saved with this polish, so your next scan of the bottle finds it.
               </p>
             )}
+            {catalogPolish ? (
+              <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2">
+                <ColorDot hex={originalHex} size="md" className="shrink-0" />
+                <div className="min-w-0 text-sm">
+                  <p className="break-words font-medium">{`${form.brand} ${form.name}`}</p>
+                  <p className="text-muted-foreground">
+                    Its name, color and finish come from the shared catalog. Not your bottle? Remove it from your list
+                    and add the right one.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <label htmlFor="brand" className="text-sm font-medium">
@@ -460,6 +480,8 @@ export default function PolishForm() {
                 Choose every finish that applies, the main one first.
               </p>
             </div>
+              </>
+            )}
 
             <details
               open={moreOpen}
@@ -479,6 +501,7 @@ export default function PolishForm() {
                 />
               </summary>
               <div className="space-y-4 pb-4 pt-2">
+            {!catalogPolish && (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <label htmlFor="collection" className="text-sm font-medium">
@@ -492,6 +515,7 @@ export default function PolishForm() {
                 />
               </div>
             </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <div className="space-y-2">
