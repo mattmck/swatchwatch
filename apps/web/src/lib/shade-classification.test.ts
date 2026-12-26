@@ -8,6 +8,7 @@ import {
   applyQueueItemChange,
   finishesChanged,
   makePrimaryFinish,
+  storedCategory,
   toggleFinish,
 } from "./shade-classification";
 
@@ -119,5 +120,18 @@ describe("advancePastShade", () => {
   it("stays put when another shade is shown, or at the end", () => {
     assert.equal(advancePastShade(queue(1), "1").index, 1);
     assert.equal(advancePastShade(queue(2), "3").index, 2);
+  });
+});
+
+describe("storedCategory", () => {
+  const change = { shadeId: "5", brand: "B", name: "N", status: "active", from: "color", to: "accessory", evidence: "text" } as const;
+
+  it("is the old category in a dry run, so an admin can still confirm the proposed one", () => {
+    assert.equal(storedCategory({ dryRun: true, categoryChanges: [change] }, "5", "accessory"), "color");
+    assert.equal(storedCategory({ dryRun: true, categoryChanges: [change] }, "6", "accessory"), "accessory");
+  });
+
+  it("is the decided category once applied", () => {
+    assert.equal(storedCategory({ dryRun: false, categoryChanges: [change] }, "5", "accessory"), "accessory");
   });
 });

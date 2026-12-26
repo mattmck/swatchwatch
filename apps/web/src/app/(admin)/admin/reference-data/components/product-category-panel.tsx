@@ -14,6 +14,7 @@ import {
   runProductCategoryBackfill,
   setShadeProductCategory,
 } from "@/lib/api";
+import { storedCategory } from "@/lib/shade-classification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -267,7 +268,12 @@ export function ProductCategoryPanel() {
                             ({shade.holders} {shade.holders === 1 ? "holder" : "holders"})
                           </span>
                         </span>
-                        <ProductCategorySelect shadeId={shade.shadeId} value="accessory" />
+                        {/* Keyed by the stored category, which Apply changes. */}
+                        <ProductCategorySelect
+                          key={storedCategory(report, shade.shadeId, "accessory")}
+                          shadeId={shade.shadeId}
+                          value={storedCategory(report, shade.shadeId, "accessory")}
+                        />
                       </li>
                     ))}
                   </ul>

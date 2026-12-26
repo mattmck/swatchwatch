@@ -1,6 +1,8 @@
 import {
   SHADE_FINISHES_MAX,
   type HexLabelQueueItem,
+  type ProductCategory,
+  type ProductCategoryBackfillReport,
   type ShadeFinishesUpdateResponse,
   type ShadeProductCategoryUpdateResponse,
 } from "swatchwatch-shared";
@@ -80,4 +82,17 @@ export function applyQueueItemChange<Q extends LabelQueueSlice>(queue: Q, next: 
 export function advancePastShade<Q extends LabelQueueSlice>(queue: Q, shadeId: string): Q {
   if (queue.items[queue.index]?.shadeId !== shadeId || queue.index >= queue.items.length - 1) return queue;
   return { ...queue, index: queue.index + 1 };
+}
+
+/**
+ * The category a shade is stored with, given the one the backfill report decided for it: a dry
+ * run's changes are not made yet, so there it is still the old one.
+ */
+export function storedCategory(
+  report: Pick<ProductCategoryBackfillReport, "dryRun" | "categoryChanges">,
+  shadeId: string,
+  decided: ProductCategory
+): ProductCategory {
+  if (!report.dryRun) return decided;
+  return report.categoryChanges.find((change) => change.shadeId === shadeId)?.from ?? decided;
 }
