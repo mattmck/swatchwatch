@@ -8,7 +8,7 @@ import type {
   PolishImageMatchResponse,
   PolishMatch,
 } from "swatchwatch-shared";
-import { classifyPaletteColor } from "swatchwatch-shared";
+import { classifyPaletteColor, isEstimatedDisplayHex } from "swatchwatch-shared";
 
 /**
  * Photo match page helpers (#105). Pure functions only (no React, no fetch) so they are
@@ -142,7 +142,8 @@ const CONFIDENCE_RANK: Record<MatchConfidence, number> = { high: 0, medium: 1, l
  * every group holds that color's own top N, the union contains the true top N). Sorting is
  * fraction-weighted: by confidence grade first, then by how much of the photo the matched color
  * covers, then by distance — so within "Close match", a polish matching the dominant color
- * comes before one matching a small accent.
+ * comes before one matching a small accent. Colors guessed from a shade's name are always graded
+ * low, and come after every measured one there, as in Color Search.
  */
 export function rankFlatMatches(
   groups: readonly ColorMatchGroup[],
@@ -162,6 +163,7 @@ export function rankFlatMatches(
     .sort(
       (a, b) =>
         CONFIDENCE_RANK[a.confidence] - CONFIDENCE_RANK[b.confidence] ||
+        Number(isEstimatedDisplayHex(a.polish)) - Number(isEstimatedDisplayHex(b.polish)) ||
         fraction(b) - fraction(a) ||
         a.distance - b.distance ||
         a.polish.brand.localeCompare(b.polish.brand) ||

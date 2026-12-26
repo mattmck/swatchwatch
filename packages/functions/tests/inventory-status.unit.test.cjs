@@ -724,6 +724,19 @@ describe("functions/admin-users — merge inventory status", () => {
     }
   });
 
+  it("adds bottles only when both rows have the same status (#857)", async () => {
+    const sql = (await mergeDuplicateInventorySql()).replace(/\s+/g, " ");
+    const order = "ARRAY\\['owned', 'destash', 'wishlist', 'archived'\\]";
+    assert.match(
+      sql,
+      new RegExp(
+        "quantity = CASE WHEN source\\.status = target\\.status THEN target\\.quantity \\+ source\\.quantity " +
+          `WHEN array_position\\(${order}, source\\.status\\) < array_position\\(${order}, target\\.status\\) THEN source\\.quantity ` +
+          "ELSE target\\.quantity END"
+      )
+    );
+  });
+
   it("a destash bottle merged with a wishlist row stays destash, in either direction", async () => {
     const merged = statusEvaluator(await mergeDuplicateInventorySql());
     assert.equal(merged("destash", "wishlist"), "destash");

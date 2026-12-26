@@ -105,7 +105,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 **Never stuck (web, #673):**
 
 - A photo that did not send stops the auto-shutter until it is sent again or removed. The error box has its own "Try again", which sends every failed photo, and a new photo of the same side replaces the failed one (`supersededFrames`). Without this, a phone with no connection took and sent photos until the frame cap.
-- "Start over" (under "Find match", once the scan has a photo, a skipped side or a session) drops the scan on the page. It does not call dismiss: an abandoned session is closed by the sweep.
+- "Start over" (under "Find match", once the scan has a photo, a skipped side or a session) drops the scan on the page. It does not call dismiss: an abandoned session is closed by the sweep. A photo the phone is still reading for a barcode then is dropped, not sent to the next scan (`scanKey` of `CameraCapture`, #854).
 - A camera the browser takes back while live (permission revoked, another app) shows "The camera stopped" with "Try again" (the track's `ended` event).
 - Failure messages name the reason in plain words (`failureReason`): no connection, an expired sign-in (reload to sign in again), or the server's sentence; never the browser's "Failed to fetch" or "Load failed".
 
@@ -129,6 +129,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - **A result waits for its answer (#785).** Another barcode in view never replaces it (`planLiveBarcode`: `finish_first`); the picture offers "Scan it instead". After photos alone the barcode is often the same bottle's own.
 - **A save that comes back after "Scan next" (#789)** marks its shelf entry when it landed, and says which bottle failed above the camera when it did not (`lateFailureMessage`).
 - **A new result takes no taps for its first half second (#788, `VerdictCard`).** The second tap of a double tap on a pick row used to land on the next card's "Add another bottle".
+- **One tap skips one side (#853).** "Can't see it" is off for the first half second of each new side (`BottlePromptPanel`).
 - **Nothing is added without a tap.** The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
 - **One save at a time:** a card's Add and Wishlist are both off while either runs.
 - **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try.

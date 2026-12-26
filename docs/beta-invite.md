@@ -87,9 +87,9 @@ Next time you are in a shop, try this before you pay. Nothing is added until you
 ### 5. Search by color
 
 1. Tap the **Search** icon (the magnifying glass) at the top. The page is called Color Search.
-2. Tap a color on the wheel. Use the slider beside it for lighter or darker.
+2. Tap a color on the wheel. Use the slider beside it for lighter or darker. The list under it shows the closest polishes.
 3. Scroll down to the list of polishes and tap **My Collection** to see only your own.
-4. Go back up to **Harmonies**. Under **Recommended Palettes**, tap a palette. The list then shows polishes that suit it. "Have" is how much of the palette you already own.
+4. Go back up and open **Harmonies**. Under **Recommended Palettes**, tap a palette. The list then shows polishes that suit it. "Have" is how much of the palette you already own.
 
 ### What works
 
@@ -97,7 +97,7 @@ Next time you are in a shop, try this before you pay. Nothing is added until you
 - Checking whether you own a bottle, or something close to it.
 - Browsing and filtering your collection, and keeping a wishlist.
 - Color search and harmonies.
-- Downloading your collection, with **Export** on the Polishes page.
+- Downloading your collection, with **Export** on the Polishes page. On a phone it is behind the three dots at the top.
 
 Your photos and your collection are private to your account, and you can delete the account at any time from the account menu (the round button at the top right); the details are at https://www.swatchwatch.app/privacy. Deleting the account removes your collection and photos but not your sign-in, so signing in again starts a new, empty account.
 

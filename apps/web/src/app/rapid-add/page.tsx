@@ -347,6 +347,8 @@ export default function RapidAddPage() {
   const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
   /** Bumped when a scan is abandoned, so a slow request of the old scan never lands on the next one. */
   const scanRef = useRef(0);
+  /** Changes when the user leaves a bottle: a photo the camera is still reading stays behind (#854). */
+  const [bottleKey, setBottleKey] = useState(0);
   /** The scan whose bottle check is running (`runCheckOnce`). */
   const bottleCheckRef = useRef<number | null>(null);
   const cameraSectionRef = useRef<HTMLDivElement | null>(null);
@@ -865,6 +867,7 @@ export default function RapidAddPage() {
    */
   function handleStartOver() {
     dispatchShelf({ type: "scan_ended" });
+    setBottleKey((key) => key + 1);
     resetScan();
     cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1373,6 +1376,7 @@ export default function RapidAddPage() {
   function leaveBottle(barcode: ScannedBarcode | null) {
     doneBarcodeRef.current = barcode ? { gtin: barcode.gtin, at: Date.now() } : null;
     dispatchShelf({ type: "scan_ended" });
+    setBottleKey((key) => key + 1);
     resetScan();
   }
 
@@ -1675,6 +1679,7 @@ export default function RapidAddPage() {
             onFrameTypeChange={setFrameType}
             hideFrameTypeOptions={bottleSequence || !captureMode.ready}
             onCapture={handleCapture}
+            scanKey={bottleKey}
             autoCaptureKey={autoCaptureKey}
             autoCaptureArrival={
               bottleSequence ? autoShutterArrival({ frames, surface: activeView?.surface ?? null }) : "empty"

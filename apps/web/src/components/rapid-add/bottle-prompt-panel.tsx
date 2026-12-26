@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { BOTTLE_SURFACES, type BottleCameraView, type BottleSurface } from "swatchwatch-shared";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,9 @@ export interface BottlePromptPanelProps {
   onSkip: () => void;
 }
 
+/** A new side cannot be skipped this long: longer than a double tap (#853). */
+const SKIP_SETTLE_MS = 500;
+
 /** The guided bottle sequence's prompt: the current surface, its hint, step n of m, surface chips and "Can't see it". */
 export function BottlePromptPanel({
   view,
@@ -38,6 +42,13 @@ export function BottlePromptPanel({
   onSelectSurface,
   onSkip,
 }: BottlePromptPanelProps) {
+  // The next side's button takes the place of the last one's, where a second tap still lands.
+  const surface = view?.surface ?? null;
+  const [settled, setSettled] = useState<BottleSurface | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(surface), SKIP_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [surface]);
   return (
     <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 md:p-3" aria-live="polite">
       {view ? (
@@ -47,7 +58,7 @@ export function BottlePromptPanel({
               {view.prompt}
               {view.optional && <span className="ml-1 text-sm text-muted-foreground">(optional)</span>}
             </p>
-            <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={onSkip} disabled={disabled}>
+            <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={onSkip} disabled={disabled || settled !== surface}>
               Can&apos;t see it
             </Button>
           </div>

@@ -25,7 +25,8 @@
 --     name: case, spacing, punctuation, apostrophes, accents and & / and ignored), or
 --   * are equal after stripping a size ("0.5 oz") and a trailing "#code", or
 --   * are within similarity() > 0.85.
--- Vendor codes are not checked here: the job keeps pairs whose codes differ apart and lists them.
+-- Vendor codes are not checked here: the job keeps pairs whose codes differ apart and lists them
+-- (unless the copy's code is a SKU of the survivor's own brand-store listing).
 WITH named AS (
   SELECT
     sh.shade_id,

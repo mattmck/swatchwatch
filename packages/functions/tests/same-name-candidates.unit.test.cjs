@@ -7,12 +7,13 @@ const assert = require("node:assert/strict");
 const {
   pickSameNameCandidate,
   recordVendorCodeKey,
+  storeSkuKeys,
   vendorCodeKey,
   vendorCodeKeys,
   vendorCodesDiffer,
 } = require("../dist/lib/same-name-candidates");
 
-const candidate = (shadeId, finishesFit, aliases = []) => ({ shadeId, finishesFit, aliases });
+const candidate = (shadeId, finishesFit, aliases = [], storeSkus = undefined) => ({ shadeId, finishesFit, aliases, storeSkus });
 
 describe("vendor code keys", () => {
   it("reads only code-shaped values", () => {
@@ -64,6 +65,14 @@ describe("vendor code keys", () => {
     assert.equal(vendorCodesDiffer(new Set(["a100"]), new Set(["b200", "a100"])), false);
     assert.equal(vendorCodesDiffer(new Set(), new Set(["b200"])), false);
     assert.equal(vendorCodesDiffer(new Set(["a100"]), new Set()), false);
+  });
+});
+
+describe("store SKU keys", () => {
+  it("compares SKUs as vendor codes are compared, and never reads the shade's own name as one", () => {
+    assert.deepEqual([...storeSkuKeys(["41031", " #nl-n25 ", "ROUGE", "", "--"])], ["41031", "nln25", "rouge"]);
+    assert.deepEqual([...storeSkuKeys(["H2O", "NL77"], "h2o")], ["nl77"]);
+    assert.deepEqual([...storeSkuKeys(undefined)], []);
   });
 });
 
@@ -121,6 +130,47 @@ describe("pickSameNameCandidate", () => {
       pickSameNameCandidate([candidate(1, false, ["ZP1300"]), candidate(2, true, ["zp1300"]), candidate(3, true)], "zp1300").pick,
       { outcome: "adopt", shadeId: 2, by: "finishes" }
     );
+  });
+
+  it("a code equal to the brand store's SKU is the shade, whatever its aliases say (Liquid Leather)", () => {
+    // The store sells 10206 as SKU 41031; a retailer's older code 70576 is its only alias.
+    assert.deepEqual(pickSameNameCandidate([candidate(10206, false, ["70576"], ["41031"])], "41031"), {
+      pick: { outcome: "adopt", shadeId: 10206, by: "store_sku" },
+      keptApartShadeIds: [],
+    });
+    // The copy an earlier run made carries the code as an alias: the store's own shade wins.
+    assert.deepEqual(
+      pickSameNameCandidate([candidate(10206, false, ["70576"], ["41031"]), candidate(14238, true, ["41031"])], "41031").pick,
+      { outcome: "adopt", shadeId: 10206, by: "store_sku" }
+    );
+  });
+
+  it("a store SKU that differs or is missing changes nothing", () => {
+    // No other code: adopted as before, the SKU is no veto.
+    assert.deepEqual(pickSameNameCandidate([candidate(1, false, [], ["INT-0001"])], "41031"), {
+      pick: { outcome: "adopt", shadeId: 1, by: "single" },
+      keptApartShadeIds: [],
+    });
+    for (const skus of [undefined, [], ["INT-0001"]]) {
+      assert.deepEqual(pickSameNameCandidate([candidate(1, true, ["70576"], skus)], "41031"), {
+        pick: { outcome: "none" },
+        keptApartShadeIds: [1],
+      });
+    }
+    // A record without a code matches no SKU.
+    assert.equal(pickSameNameCandidate([candidate(1, true, [], ["41031"])], null).pick.by, "single");
+  });
+
+  it("keeps OPI NLN25 and ISLN25 apart unless the brand's listing has that SKU", () => {
+    assert.equal(pickSameNameCandidate([candidate(1, true, ["NLN25"], ["NLN25"])], "isln25").pick.outcome, "none");
+    assert.equal(pickSameNameCandidate([candidate(1, true, ["NLN25"], ["NLN25", "ISLN25"])], "isln25").pick.by, "store_sku");
+  });
+
+  it("several shades with the store SKU are told apart by their finishes", () => {
+    const pick = (a, b) =>
+      pickSameNameCandidate([candidate(1, a, ["7"], ["41031"]), candidate(2, b, [], ["41031"]), candidate(3, true)], "41031").pick;
+    assert.deepEqual(pick(false, true), { outcome: "adopt", shadeId: 2, by: "finishes" });
+    assert.deepEqual(pick(true, true), { outcome: "ambiguous" });
   });
 
   it("no candidates: create", () => {
