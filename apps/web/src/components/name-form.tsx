@@ -16,16 +16,19 @@ function refusedNameMessage(typed: string): string {
   return "That can't be used as a name. Try another one.";
 }
 
-const NOT_SAVED = "We couldn't save your name. Check your connection, then try again.";
+const NOT_SAVED = "We couldn't save your name. Your connection may be down. Wait a moment, then try again.";
 
 /** The one field that sets the account's name: on the first-run screen and on `/account`. */
 export function NameForm({
   initialName = "",
   submitLabel,
+  onChange,
   onSaved,
 }: {
   initialName?: string;
   submitLabel: string;
+  /** Each change to the field, before anything is saved. */
+  onChange?: (name: string) => void;
   onSaved: (profile: AccountProfile) => void;
 }) {
   const id = useId();
@@ -73,7 +76,10 @@ export function NameForm({
           maxLength={DISPLAY_NAME_MAX_LENGTH}
           required
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            onChange?.(event.target.value);
+          }}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
         />
