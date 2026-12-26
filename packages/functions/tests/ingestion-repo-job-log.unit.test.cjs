@@ -36,11 +36,15 @@ mockDistModule("ai-color-detection.js", {
 });
 
 let failUploadFor;
+let failUploadStep;
 mockDistModule("blob-storage.js", {
   ensureContainer: async () => {},
   uploadSourceImageToBlob: async ({ sourceImageUrl, externalId }) => {
     if (failUploadFor.has(sourceImageUrl)) {
       const { SourceImageUploadError } = require("../dist/lib/image-store-error");
+      if (failUploadStep === "image_processing") {
+        throw new SourceImageUploadError("image_processing", null, new Error("Unsupported image format: svg"));
+      }
       throw new SourceImageUploadError("blob_put", "acct.blob.core.windows.net", new Error("connect timeout"));
     }
     return { storageUrl: `https://blob.example/${externalId}.png`, checksumSha256: `sum-${externalId}` };
@@ -90,6 +94,7 @@ describe("materializeHoloTacoRecords job-log milestones", () => {
   beforeEach(() => {
     idSequence = 0;
     failUploadFor = new Set();
+    failUploadStep = "blob_put";
     detectHex = async (_url, options) => {
       options?.onLog?.("info", "[ai-color-detection] Config loaded, calling Azure OpenAI");
       return { hex: "#112233", finishes: ["creme"], usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } };
@@ -166,6 +171,23 @@ describe("materializeHoloTacoRecords job-log milestones", () => {
     assert.ok(warnings.some((msg) => /p1 \[ai-color-detection\] Rate limited/.test(msg)), warnings.join("\n"));
     assert.ok(warnings.some((msg) => /AI hex detection failed for p1/.test(msg)), warnings.join("\n"));
     assert.match(log.messages("info").at(-1), /Records 1–2: .*1 hex detection failures, 1 upload failures/);
+  });
+
+  it("still materializes a record whose image cannot be processed, and reports the image", async () => {
+    const log = captureLogger();
+    failUploadFor = new Set([primaryUrl(0)]);
+    failUploadStep = "image_processing";
+
+    await materializeHoloTacoRecords(7, [record(0), record(1)], {
+      detectHexFromImage: false,
+      progressLogger: log.progressLogger,
+      chunkLabel: "Records 1–2",
+    });
+
+    const warning = log.entries.find((entry) => /Primary image upload failed for p0 at image processing/.test(entry.msg));
+    assert.equal(warning.level, "warn");
+    assert.equal(warning.data.error, "Error: Unsupported image format: svg");
+    assert.match(log.messages("info").at(-1), /Records 1–2: 2 shades \(2 new\).*1 upload failures/);
   });
 
   it("warns for records skipped without a shade name", async () => {

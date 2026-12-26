@@ -19,6 +19,7 @@ import type { ProductCategory } from "swatchwatch-shared";
 import { classifyProductCategory } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
 import { isBundle, resolveConnectorBrand } from "./shopify-generic.js";
@@ -450,7 +451,7 @@ export class BigCartelConnector implements ProductConnector {
         if (response.ok || !isRetryableStatus(response.status)) {
           // A 403 body is kept so maintenance mode can be told apart from other refusals.
           const keepBody = response.ok || response.status === 403;
-          return { ok: response.ok, status: response.status, body: keepBody ? await response.text() : "" };
+          return { ok: response.ok, status: response.status, body: keepBody ? await readTextCapped(response, SOURCE_FEED_MAX_BYTES) : "" };
         }
         retryReason = `HTTP ${response.status}`;
         lastError = new Error(`${this.source} Big Cartel API request failed: HTTP ${response.status} ${response.statusText ?? ""}`.trim());
