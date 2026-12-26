@@ -247,7 +247,7 @@ VALUES
     'Storefront terms apply (verify metadata/image usage obligations)',
     NULL,
     true,
-    '{"displayName":"Olive Ave Polish","priority":"medium","mvp":"no","notes":"Olive Ave Polish Shopify store."}'::jsonb
+    '{"displayName":"Olive Ave Polish","vendorAliases":{"Oliveavepolish":"Olive Ave Polish"},"priority":"medium","mvp":"no","notes":"Olive Ave Polish Shopify store."}'::jsonb
   ),
   (
     'LightsLacquerShopify',
