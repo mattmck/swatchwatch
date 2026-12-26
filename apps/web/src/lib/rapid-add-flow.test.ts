@@ -1069,7 +1069,7 @@ describe("a photo the server cannot use (#675)", () => {
 });
 
 describe("isOwnBarcodeWhileCollecting", () => {
-  const scanned = { ...INITIAL_SESSION_STATE, barcode: { gtin: "1", format: "ean_13", engine: "native" as const } };
+  const scanned = { ...INITIAL_SESSION_STATE, barcode: { gtin: "1", format: "ean_13" as const, engine: "native" as const } };
   it("is the scan's own code, until there is a result", () => {
     assert.equal(isOwnBarcodeWhileCollecting(scanned, "1"), true);
     assert.equal(isOwnBarcodeWhileCollecting(scanned, "2"), false);
