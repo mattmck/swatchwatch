@@ -238,7 +238,7 @@ async function overlap(hold, requests) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     }
-    await blocker.query("COMMIT");
+    await blocker.query(hold.undo ? "ROLLBACK" : "COMMIT");
     return await Promise.all(running);
   } finally {
     await blocker.end();
@@ -447,6 +447,44 @@ dbTest("a photo's slot being taken does not deadlock with deleting the account (
     await deletion.end();
     await slot;
   }
+});
+
+dbTest("first adds of one shade from several scans at once all land on one row (#850)", async () => {
+  // Every add waits for a row that is then taken back, so they all find no row and insert together.
+  // Which of them collide is up to Postgres, hence several rounds.
+  for (let round = 0; round < 12; round += 1) {
+    const shadeId = await catalogShade(`Together ${round}`);
+    const scans = await Promise.all(Array.from({ length: 6 }, () => newSession()));
+    const answers = await overlap(
+      { sql: `INSERT INTO user_inventory_item (user_id, shade_id) VALUES ($1, $2)`, params: [users.owner, shadeId], undo: true },
+      scans.map((captureId) => () => put(shadeId, { status: "owned", quantity: 1, captureId }))
+    );
+    assert.deepEqual(answers.map((a) => a.status), scans.map(() => 200), `round ${round}`);
+    assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }]);
+  }
+});
+
+dbTest("a scan's Wishlist that lands after its Add leaves the bottle owned (#851)", async () => {
+  const shadeId = await catalogShade("Late");
+  const captureId = await newSession();
+  const answers = await overlap(sessionRow(captureId), [
+    () => put(shadeId, { status: "owned", quantity: 2, captureId }),
+    () => put(shadeId, { status: "wishlist", captureId }),
+  ]);
+  assert.deepEqual(answers.map((a) => [a.status, a.body.status, a.body.quantity]), [[200, "owned", 2], [200, "owned", 2]]);
+  assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 2, status: "owned" }]);
+  assert.equal((await storedSession(captureId)).outcome, "added");
+
+  // The create card's Wishlist sends quantity 0 with it, and here comes from another scan.
+  const other = await newSession();
+  const created = await create({ shadeId: String(shadeId), status: "wishlist", quantity: 0, captureId: other });
+  assert.deepEqual([created.status, created.body.status, created.body.quantity], [201, "owned", 2]);
+
+  // Moving an owned polish to the wishlist on purpose carries no scan, and still works; so does a
+  // scan's Wishlist for a polish that is not owned.
+  assert.equal((await put(shadeId, { status: "wishlist" })).body.status, "wishlist");
+  await put(shadeId, { status: "archived" });
+  assert.equal((await put(shadeId, { status: "wishlist", captureId: await newSession() })).body.status, "wishlist");
 });
 
 dbTest("a photo being saved, a dismissal and the hourly sweep do not deadlock with a finalize", async () => {
