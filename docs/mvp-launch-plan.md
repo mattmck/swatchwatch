@@ -933,3 +933,81 @@ For the owner, replacing the order above:
 3. The three steps before merging #908, as in pass 4.
 4. After the release: the 12 hand checks in the sign-in report, with a throwaway tester account and
    an iPhone, before any invite goes out.
+
+#### After pass 5 (2026-12-26, 18:10 to 21:30 UTC, with the owner)
+
+The owner was back and worked through the drafts with the sessions. Fifteen PRs went into `dev`,
+which is now at `17336fc1`, 49 commits ahead of `main`. **The release (#908) is not merged.**
+
+| Merged (UTC) | PR | What it is |
+|---|---|---|
+| 18:10 | #921 | Catalog repair jobs made safe to apply, and ingestion takes Orly's Breathable polishes again (#910) |
+| 18:10 | #918 | The deploy workflow finds the last deployed commit among all runs |
+| 18:14 | #939 | The Polishes reload loop (#937) and six other collection page defects |
+| 18:15 | #940 | 42 Orly polishes the ingestion gate had skipped |
+| 18:16 | #942 | The record of the Flex Consumption trial on dev |
+| 18:17 | #941 | The collection-name split gives the same result in any listing order (found by review after #921 merged) |
+| 20:56 | #930 | Unticking "apply" gives a plan-only infrastructure run (#922) |
+| 21:01 | #919 | Rapid Add: the wishlist message and the undo (#916, #917) and three leftovers |
+| 21:01 | #938 | Account screens (#934, #935, #936), and the time limits on deleting the account, loading the profile and saving a name now cover the token renewal too |
+| 21:02 | #944 | A list sorted by status is read again after a status change; the shared `Polish` type says which of the user's own fields can be null |
+| 21:13 | #947 | A "From the vendor" box by the finishes; the Backfills source field suggests stores |
+| 21:14 | #953 | Orly gel no longer gets in as toppers and coats (12 items did) |
+| 21:19 | #954 | Holo Taco is read through the shared Shopify connector |
+| 21:24 | #955 | Every data source has a stored display name |
+| 21:26 | #949 | Admin source lists show brand stores first, under the brand's name, then the other sources |
+
+The coordinating session merged #930, #919, #938 and #944 on the owner's word and read #944's
+diff first. The others were merged from the sessions that own them; whether each had the owner's
+word there was not checked here. #946 was closed as a duplicate of #930, and #943 as a duplicate
+of #941. Issue #945 duplicates #922 and is still open.
+
+Review:
+
+- **Copilot review works on this repository** and takes about four minutes
+  (`gh pr edit <n> --add-reviewer @copilot`). It was run on four PRs. #939: two findings, both
+  real, fixed in #944 (#939 had merged four minutes before the review landed). #938: one finding,
+  real, fixed in the same PR; fixing it showed the same gap on first sign-in and on the name
+  screen, reproduced with the real sign-in library and fixed too. #919: approved. #930: no code
+  finding.
+- Not reviewed by Copilot, and not read by the coordinating session: #940, #941, #947, #949,
+  #953, #954, #955, and the two later commits of #938.
+- CodeRabbit asks for changes on #908 over three known cases, filed together as #948. None
+  changed the catalog as counted that morning; the counts were not repeated.
+
+On dev, outside the repository:
+
+- **Flex Consumption is off.** Two infrastructure runs (18:29 and 18:31 UTC) succeeded and the
+  Flex app's address no longer resolves (checked). Reported by the session that did it: the four
+  Flex resources are deleted and nothing else, the app's instance limit is back to 3, production
+  was not touched. Two unused Flex variables remain in GitHub's `dev` environment.
+- Orly was refreshed after #921 and #940 (job #353, 18:36 to 18:52 UTC; reported): 648 of 1,051
+  products taken, where 423 were taken that morning; 23 new shades; 228 of 229 colours detected.
+  One image failed at Azure OpenAI and the owner set that shade's colour by hand. That run was
+  before #953, so it still took the 12 gel items.
+- The owner applied "Same-name duplicate shades" on dev: the 8 Orly pairs merged, and a fresh dry
+  run finds none left (reported).
+
+Left:
+
+- The release: #908 is open, its checks restart with every merge into `dev`, and the session that
+  watched it is archived. The three steps before merging it are as in pass 4. The plan-only run
+  is now to be started from `dev`, which has #930; `main` still applies with the box unticked.
+  What that plan should show was worked out before this afternoon's merges and was not rechecked.
+- #954 is in this release: the first Holo Taco run on production retires the listings the store
+  no longer sells (the shades stay) and asks the AI for up to about 400 name colours. Its session
+  ran both connectors on the whole shop (the same 397 polishes) and reports fixing one difference
+  that could have made duplicates of 227.
+- On dev after the deploy of #953: a dry run of "Products a brand store no longer accepts" for
+  Orly should list up to 12 gel items. Read the list before Apply.
+- A token renewal that hangs: Try again and Continue fail again until the page is reloaded, and a
+  hang at app start still shows only Reload. Both need a time limit on the renewal itself, which
+  every API call uses. Expected to be rare; suggested for after the beta starts.
+- The hidden "untried" filter does not read the list again when a polish is marked tried. Fix it
+  before the filter comes back.
+- Three suggestions from the archived Dashboard session have no issue: dev deploys restart the
+  app twice; the content filter of `rapid-add-reader` is not named in Terraform; the AI batch
+  check runs every minute even with no jobs.
+- #845 stays held: on the 161 labelled bottles it turns two correct matches into questions and
+  prevents no wrong match. Whether #798 came from a real wrong match was not checked.
+- Still nobody has done the hand checks: a real Entra account, a real phone, Safari.
