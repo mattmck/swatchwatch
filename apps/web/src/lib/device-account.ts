@@ -16,6 +16,7 @@ import {
   SAVED_LOOKS_PENDING_KEY,
 } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
+import { clearNameDraft } from "./name-draft";
 import { clearAllShelves, takeManualSave } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
 
@@ -49,14 +50,15 @@ function keepPendingLooks(storage: Storage | null | undefined, accountId: string
 
 /**
  * Removes the copies that are not safe to show to someone else: the saved-looks list, the Rapid
- * Add shelf, brand hints, saved API responses, what the manual form left for Rapid Add to say and
- * the dupe warnings silenced in this tab. Unsent
+ * Add shelf, brand hints, saved API responses, what the manual form left for Rapid Add to say, a
+ * half-typed name and the dupe warnings silenced in this tab. Unsent
  * looks stay, under their own account's key; so do skin tone and the getting-started list where they
  * are stored under the user's id. Their shared key, used while that id is not known, is removed (#745).
  */
 function forgetCopies(storage: Storage | null | undefined): void {
   clearApiCache();
   takeManualSave(safeSessionStorage());
+  clearNameDraft(safeSessionStorage());
   try {
     safeSessionStorage()?.setItem(ADD_GUARD_SESSION_KEY, "[]");
   } catch {

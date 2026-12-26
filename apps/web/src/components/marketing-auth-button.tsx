@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { postSignInStartPage, useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
+import { useSignInStart } from "@/hooks/use-sign-in-start";
 import { buildMsalConfig } from "@/lib/msal-config";
 import { isSignInStartFailure } from "@/lib/auth-screen";
 
@@ -41,6 +42,13 @@ function UnconfiguredButton() {
 
 function B2CButton() {
   const { isAuthenticated, login } = useAuth();
+  // Land on the dashboard after sign-in instead of back on the landing page (#525). If the sign-in
+  // page cannot be opened, the dashboard's sign-in card says so (#681).
+  const { opening, open } = useSignInStart(() =>
+    login({ redirectStartPage: postSignInStartPage() }).catch((error) => {
+      if (isSignInStartFailure(error)) window.location.assign(postSignInStartPage());
+    }),
+  );
 
   if (isAuthenticated) {
     return (
@@ -51,17 +59,8 @@ function B2CButton() {
   }
 
   return (
-    // Land on the dashboard after sign-in instead of back on the landing page (#525).
-    <Button
-      variant="brand"
-      onClick={() => {
-        // If the sign-in page cannot be opened, the dashboard's sign-in card says so (#681).
-        login({ redirectStartPage: postSignInStartPage() }).catch((error) => {
-          if (isSignInStartFailure(error)) window.location.assign(postSignInStartPage());
-        });
-      }}
-    >
-      Sign In
+    <Button variant="brand" onClick={open} aria-busy={opening}>
+      {opening ? "Opening sign-in…" : "Sign In"}
     </Button>
   );
 }

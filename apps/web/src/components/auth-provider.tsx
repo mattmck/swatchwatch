@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MsalProvider } from "@azure/msal-react";
 import { PublicClientApplication, EventType } from "@azure/msal-browser";
 import {
@@ -29,6 +29,7 @@ import {
   contactEmailFrom,
   type AuthFailure,
 } from "@/lib/auth-errors";
+import { signingOut } from "@/lib/signing-out";
 import { trackEvent } from "@/lib/telemetry";
 import { postSignInStartPage } from "@/hooks/use-auth";
 import { AuthErrorNotice } from "@/components/auth-error-notice";
@@ -70,6 +71,7 @@ function MsalAuthProvider({
   );
 
   const [isInitialized, setIsInitialized] = useState(false);
+  const signingOutWords = useSyncExternalStore(signingOut.subscribe, signingOut.get, () => null);
   // A sign-in redirect that came back with an error (#578). Shown as a full-page notice in place
   // of the app until dismissed; a cancel is recorded but shows nothing (authFailureCopy -> null).
   const [redirectFailure, setRedirectFailure] = useState<AuthFailure | null>(null);
@@ -301,6 +303,9 @@ function MsalAuthProvider({
   if (!isInitialized) {
     return <AuthLoading />;
   }
+  if (signingOutWords) {
+    return <AuthLoading label={signingOutWords} canReload={false} />;
+  }
 
   const failureCopy = redirectFailure ? authFailureCopy(redirectFailure.kind, CONTACT_EMAIL) : null;
 
@@ -311,7 +316,7 @@ function MsalAuthProvider({
 
   const retrySignIn = () => {
     redirectFailed.current = false;
-    msalInstance
+    return msalInstance
       .loginRedirect({
         scopes: buildLoginRequestScopes(),
         extraQueryParameters: buildPolicyQueryParameters(),

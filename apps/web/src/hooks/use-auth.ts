@@ -11,6 +11,7 @@ import { accountProfileStore } from "@/lib/account-profile-store";
 import { forgetDeviceAccount } from "@/lib/device-account";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
+import { signingOut } from "@/lib/signing-out";
 
 export interface AuthUser {
   name: string;
@@ -78,6 +79,8 @@ export function useAuth(): UseAuthReturn {
 
   // The one sign-out: the account menu and the sidebar's user card both call it.
   const logout = () => {
+    // Shown by AuthProvider in place of the page until the browser has left.
+    signingOut.start();
     // Nothing of this account stays for the next person on a shared phone or browser.
     forgetDeviceAccount(safeLocalStorage());
     // Target the active SwatchWatch account explicitly so sign-out is
