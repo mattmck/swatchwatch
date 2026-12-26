@@ -525,8 +525,9 @@ export function AdminJobsContent() {
   async function handleCancelJob(jobId: string) {
     const confirmed = await confirm({
       title: `Cancel job #${jobId}?`,
-      description: "It stops where it is and cannot be resumed. What it has already saved stays.",
+      description: "It stops where it is and cannot be resumed. What it has already saved stays; colors still being read by AI are lost.",
       confirmLabel: "Cancel job",
+      cancelLabel: "Keep running",
       destructive: true,
     });
     if (!confirmed) return;
@@ -813,7 +814,7 @@ export function AdminJobsContent() {
                 setRunDetectHex("true");
                 setRunOverwriteHex("true");
                 setRunError(null);
-                setRunMessage("Set to read every color again and replace the old ones. Nothing has started: press Run Job.");
+                setRunMessage("This run will read the colors of the products it fetches again and replace the old ones. Nothing has started: press Run Job.");
               }}
               disabled={runBusy}
             >

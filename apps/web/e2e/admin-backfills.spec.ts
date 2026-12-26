@@ -291,7 +291,7 @@ test.describe("applying a job", () => {
 test("the Apply question leaves out counters a dry run never fills", async ({ page }) => {
   await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.route("**/api/ingestion-admin/stranded-jobs/backfill", (route) =>
-    route.fulfill({ json: { dryRun: true, scanned: 3, requeued: 0, failed: 0, byAction: { requeue: 2, fail: 1 }, nextAfterJobId: null } })
+    route.fulfill({ json: { dryRun: true, scanned: 3, requeued: 0, failed: 0, byAction: { requeue: 1, fail: 1, none: 1 }, nextAfterJobId: null } })
   );
   await page.goto("/admin/?tab=backfills");
   const card = page.getByRole("region", { name: "Stranded ingestion jobs" });
@@ -299,7 +299,7 @@ test("the Apply question leaves out counters a dry run never fills", async ({ pa
   await expect(card.getByText("Dry run done")).toBeVisible();
   await card.getByRole("button", { name: "Apply changes" }).click();
   const question = page.getByRole("dialog");
-  await expect(question).toContainText("Older running jobs: 3 · would requeue: 2 · would fail: 1");
+  await expect(question).toContainText("Older running jobs: 3 · would requeue: 1 · would fail: 1 · left alone: 1");
   await expect(question).not.toContainText(": 0"); // "Marked failed: 0" would read as harmless
 });
 

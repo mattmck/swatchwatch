@@ -35,7 +35,9 @@ for (const [name, stats, line] of [
     const before = await next.boundingBox();
     const answered = page.waitForResponse("**/api/catalog/stats");
     release();
-    await answered;
+    await (await answered).finished();
+    // Two frames: whatever the answer changes has been drawn.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     if (line) await expect(page.getByText(line)).toBeVisible();
     else await expect(page.getByText(/polishes so far/)).toHaveCount(0);
     expect(await next.boundingBox()).toEqual(before);

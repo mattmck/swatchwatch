@@ -20,6 +20,8 @@ export interface ConfirmOptions {
   details?: ReactNode;
   /** The action's own verb ("Delete sample"), never "OK". */
   confirmLabel: string;
+  /** The "no" button, "Cancel" unless that could be read as the action itself. */
+  cancelLabel?: string;
   /** Red button: the action deletes something, or cannot be undone. */
   destructive?: boolean;
 }
@@ -75,7 +77,7 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
           {options.details}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => answer(false)}>
-              Cancel
+              {options.cancelLabel ?? "Cancel"}
             </Button>
             <Button type="button" variant={options.destructive ? "destructive" : "default"} onClick={() => answer(true)}>
               {options.confirmLabel}

@@ -930,7 +930,7 @@ function dryRunLine(definition: BackfillDefinition, totals: Record<string, unkno
     .filter((metric) => !metric.applyOnly)
     .map((metric) => `${metric.label}: ${Number(totals[metric.key] ?? 0).toLocaleString()}`);
   const planned = Object.entries((totals.byAction ?? {}) as Record<string, unknown>).map(
-    ([action, count]) => `would ${action.replace(/_/g, " ")}: ${String(count)}`
+    ([action, count]) => `${action === "none" ? "left alone" : `would ${action.replace(/_/g, " ")}`}: ${String(count)}`
   );
   return [...counts, ...planned].join(" · ");
 }

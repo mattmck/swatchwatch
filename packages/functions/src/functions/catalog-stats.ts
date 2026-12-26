@@ -45,12 +45,12 @@ function getStats(): Promise<CatalogStatsResponse> {
  * GET /api/catalog/stats
  *
  * How many brands and shades the shared catalog has, for the landing page. Anonymous: two totals,
- * nothing about any user. Up to two hours old (an hour here, an hour in the browser).
+ * nothing about any user. At most a few hours old (an hour each in Redis, on this instance and in the browser).
  */
 async function getCatalogStats(_request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   try {
     const stats = await getStats();
-    return { status: 200, headers: { "Cache-Control": `public, max-age=${CACHE_TTL_SECONDS}` }, jsonBody: stats };
+    return { status: 200, headers: { "Cache-Control": `public, max-age=${CACHE_TTL_SECONDS}`, Vary: "Origin" }, jsonBody: stats };
   } catch (error) {
     return internalServerError(context, error, "Failed to count the catalog", "catalog.stats");
   }
