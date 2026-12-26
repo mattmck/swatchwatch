@@ -580,8 +580,8 @@ async function applyArchiveEventPlan(
  * wishlist automatically: an update without `status` keeps the stored status, and running
  * out is an explicit `status: "archived"`.
  * The clearable fields (`triedAt`, `purchasePrice`, `purchaseCurrency`) are written whenever
- * they are present in the request, including `null`;
- * `$14` lists which ones were sent. `$15` is the status a new row gets.
+ * they are present in the request, including `null`; `null` also clears `rating`, `purchaseDate`,
+ * `notes`, `size` and `tags`. `$14` lists which ones were sent. `$15` is the status a new row gets.
  *
  * A wishlist request that carries a scan (`captureId`) keeps an owned row's status and quantity:
  * Rapid Add offers Wishlist only for a polish that is not owned, so by now an Add got there first.
@@ -620,13 +620,13 @@ export async function upsertInventoryItem(
      -- first adds at the same moment fail on that index.
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE SET
        quantity          = CASE WHEN $3::int IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.quantity ELSE EXCLUDED.quantity END,
-       notes             = CASE WHEN $4 IS NULL THEN user_inventory_item.notes ELSE EXCLUDED.notes END,
-       -- rating / purchase_date: an explicit null in the request clears them (listed in $14).
+       notes             = CASE WHEN 'notes' = ANY($14::text[]) OR $4 IS NOT NULL THEN EXCLUDED.notes ELSE user_inventory_item.notes END,
+       -- notes / tags / size / rating / purchase_date: an explicit null in the request clears them (listed in $14).
        purchase_date     = CASE WHEN 'purchaseDate' = ANY($14::text[]) OR $5 IS NOT NULL THEN EXCLUDED.purchase_date ELSE user_inventory_item.purchase_date END,
        expiration_date   = CASE WHEN $6 IS NULL THEN user_inventory_item.expiration_date ELSE EXCLUDED.expiration_date END,
        rating            = CASE WHEN 'rating' = ANY($14::text[]) OR $7 IS NOT NULL THEN EXCLUDED.rating ELSE user_inventory_item.rating END,
-       tags              = CASE WHEN $8 IS NULL THEN user_inventory_item.tags ELSE EXCLUDED.tags END,
-       size_display      = CASE WHEN $9 IS NULL THEN user_inventory_item.size_display ELSE EXCLUDED.size_display END,
+       tags              = CASE WHEN 'tags' = ANY($14::text[]) OR $8 IS NOT NULL THEN EXCLUDED.tags ELSE user_inventory_item.tags END,
+       size_display      = CASE WHEN 'size' = ANY($14::text[]) OR $9 IS NOT NULL THEN EXCLUDED.size_display ELSE user_inventory_item.size_display END,
        -- $16: a scan's Wishlist never takes a bottle out of the collection.
        status            = CASE WHEN $10::text IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.status ELSE EXCLUDED.status END,
        tried_at          = CASE WHEN 'triedAt' = ANY($14::text[]) THEN EXCLUDED.tried_at ELSE user_inventory_item.tried_at END,
@@ -649,7 +649,7 @@ export async function upsertInventoryItem(
       fields.triedAt ?? null,
       fields.purchasePrice ?? null,
       fields.purchaseCurrency ?? null,
-      providedInventoryFields(fields),
+      [...providedInventoryFields(fields), ...(["notes", "size", "tags"] as const).filter((field) => body[field] === null)],
       insertStatus,
       Boolean(body.captureId) && fields.status === "wishlist",
     ]

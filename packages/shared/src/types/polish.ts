@@ -275,14 +275,16 @@ export interface PolishCreateRequest {
   purchasePrice?: number | null;
   /** ISO 4217 three-letter currency code (normalized to upper case); `null` clears it. */
   purchaseCurrency?: string | null;
-  size?: string;
+  /** `null` clears it (a missing key keeps the stored value), like `notes` and `tags`. */
+  size?: string | null;
   /** `YYYY-MM-DD`; `null` clears it (a missing key keeps the stored value). */
   purchaseDate?: string | null;
   expirationDate?: string;
   /** Whole number 1-5; `null` clears it (a missing key keeps the stored value). */
   rating?: number | null;
-  notes?: string;
-  tags?: string[];
+  notes?: string | null;
+  /** An empty list keeps the stored tags; `null` clears them. */
+  tags?: string[] | null;
 }
 
 export type PolishUpdateRequest = Partial<PolishCreateRequest>;

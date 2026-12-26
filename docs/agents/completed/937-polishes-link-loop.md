@@ -1,0 +1,1 @@
+- ✅ The Polishes link no longer makes the list reload without end (#937, 2026-12-26) — with another view open, the page and its address kept undoing each other, about 100 list requests a second. The page now tells an outside change of the address from its own. `apps/web/src/app/(app)/polishes/page.tsx`.

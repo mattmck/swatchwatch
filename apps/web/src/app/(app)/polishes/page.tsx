@@ -180,6 +180,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const searchParams = useSearchParams();
   const searchParamsString = searchParams.toString();
   const skipNextPageResetRef = useRef(false);
+  // The address this page wrote last: its echo is not a navigation. And the address the write effect
+  // saw last, so it knows when a change came from outside.
+  const lastWrittenQueryRef = useRef<string | null>(null);
+  const seenQueryRef = useRef(searchParamsString);
   const [polishes, setPolishes] = useState<Polish[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -194,6 +198,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const [showingWarmCopy, setShowingWarmCopy] = useState(false);
   const { tick: retryTick, retry: retryNow } = useOnlineRetry();
   const hasLoadedRef = useRef(false);
+  // Bumped to read the page again after polishes left the list (#927).
+  const [refreshTick, setRefreshTick] = useState(0);
+  const pendingWritesRef = useRef(0);
+  const refreshDueRef = useRef(false);
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
   const knownFinishes = useMemo(() => knownFinishNames(finishTypes), [finishTypes]);
@@ -229,8 +237,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const [actionPendingById, setActionPendingById] = useState<Record<string, boolean>>({});
   const [debouncedSearch, setDebouncedSearch] = useState(initialState.search);
 
-  // Keep local state in sync with browser URL changes (back/forward).
+  // Keep local state in sync with browser URL changes (back/forward, the Polishes link).
   useEffect(() => {
+    if (searchParamsString === lastWrittenQueryRef.current) return;
+    lastWrittenQueryRef.current = null;
     const next = parsePolishesListState(new URLSearchParams(searchParamsString));
 
     // The URL only ever carries the debounced search, so compare against that: comparing the
@@ -252,8 +262,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       return;
     }
 
-    // Avoid resetting page to 1 when state updates are driven by URL navigation.
-    skipNextPageResetRef.current = true;
+    // Avoid resetting page to 1 when filter updates are driven by URL navigation. Only then: with the
+    // filters unchanged no reset follows, and the flag would swallow the next search's (#928).
+    if (filtersChangedFromUrl || searchChangedFromUrl) skipNextPageResetRef.current = true;
 
     if (searchChangedFromUrl) {
       setSearch(next.search);
@@ -382,7 +393,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [listState, page, pageSize, toneFilter, retryTick]);
+  }, [listState, page, pageSize, toneFilter, retryTick, refreshTick]);
 
   // Once per saved copy shown (a retry that fails again keeps the same copy).
   useEffect(() => {
@@ -419,7 +430,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => {
     const nextQuery = queryString;
     const currentQuery = searchParamsString;
+    const navigated = seenQueryRef.current !== currentQuery && lastWrittenQueryRef.current !== currentQuery;
+    seenQueryRef.current = currentQuery;
     if (nextQuery === currentQuery) return;
+    // A navigation: the state above is still the old view's and follows in the next render. Writing it
+    // now would undo the navigation, and the two effects would then take turns without end.
+    if (navigated) return;
+
+    lastWrittenQueryRef.current = nextQuery;
 
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
       scroll: false,
@@ -466,10 +484,29 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     if (nextPage !== null) setPage(nextPage); // eslint-disable-line react-hooks/set-state-in-effect
   }, [page, total, pageSize, hasLoaded, error, loading]);
 
+  /**
+   * A saved change that takes a polish off this list, or puts it back: the pages after it have
+   * moved, so read this one again. Waits for the other changes under way, which a page read in
+   * between would show as they were.
+   */
+  const settleWrite = useCallback(
+    (before: Polish["status"], after: Polish["status"]) => {
+      pendingWritesRef.current -= 1;
+      const listed = (status: Polish["status"]) => statusesKey === "" || statusesKey.split(",").includes(status ?? "");
+      if (listed(before) !== listed(after)) refreshDueRef.current = true;
+      if (pendingWritesRef.current > 0 || !refreshDueRef.current) return;
+      refreshDueRef.current = false;
+      setRefreshTick((tick) => tick + 1);
+    },
+    [statusesKey]
+  );
+
   /** The archive toast's reason / Undo answers (D5c): replace the row, keeping its buyUrl. */
   const applyArchiveToastUpdate = useCallback((updated: Polish) => {
     setPolishes((prev) => prev.map((p) => (p.id === updated.id ? keepBuyUrl(updated, p) : p)));
-  }, []);
+    pendingWritesRef.current += 1;
+    settleWrite("archived", updated.status);
+  }, [settleWrite]);
 
   // Optimistic inventory update (stepper, add guard). Rollback only touches the row if no newer
   // change replaced it (see lib/collection-actions.ts).
@@ -478,9 +515,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       const polishId = original.id;
       const optimistic = applyInventoryPatch(original, change);
       setPolishes((prev) => applyOptimistic(prev, polishId, optimistic));
+      pendingWritesRef.current += 1;
 
       updatePolish(polishId, change)
         .then((updated) => {
+          settleWrite(original.status, updated.status);
           setPolishes((prev) => commitOptimistic(prev, polishId, optimistic, keepBuyUrl(updated, original)));
           if (change.status !== undefined && change.status !== original.status) {
             trackEvent("collection.status_changed", statusChangeEvent(original.status, change.status, "stepper"));
@@ -490,11 +529,12 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           }
         })
         .catch(() => {
+          settleWrite(original.status, original.status);
           setPolishes((prev) => rollbackOptimistic(prev, polishId, optimistic, original));
           toast.error(`Couldn’t update ${original.brand} ${original.name}`);
         });
     },
-    [applyArchiveToastUpdate]
+    [applyArchiveToastUpdate, settleWrite]
   );
 
   const handleQuantityChange = useCallback(
@@ -540,6 +580,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       const optimistic = optimisticPolish(original, action);
       setPolishes((prev) => applyOptimistic(prev, polishId, optimistic));
       setActionPendingById((prev) => ({ ...prev, [polishId]: true }));
+      pendingWritesRef.current += 1;
 
       const settle = () =>
         setActionPendingById((prev) => {
@@ -555,6 +596,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
       send
         .then((updated) => {
+          settleWrite(original.status, updated.status);
           setPolishes((prev) => commitOptimistic(prev, polishId, optimistic, keepBuyUrl(updated, original)));
           if (action.kind === "set-tried") {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
@@ -570,13 +612,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           }
         })
         .catch((err: unknown) => {
+          settleWrite(original.status, original.status);
           setPolishes((prev) => rollbackOptimistic(prev, polishId, optimistic, original));
           const reason = err instanceof Error && err.message ? `: ${err.message}` : "";
           toast.error(`Couldn’t update ${original.brand} ${original.name}${reason}`);
         })
         .finally(settle);
     },
-    [applyArchiveToastUpdate]
+    [applyArchiveToastUpdate, settleWrite]
   );
 
   const handleCollectionAction = useCallback(

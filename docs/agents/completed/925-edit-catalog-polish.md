@@ -1,0 +1,1 @@
+- ✅ Editing a catalog polish offers only what is saved (#925, 2026-12-26) — brand, name, color, finishes and collection of a shared shade are shown, not editable, as on mobile; a changed name used to save a second polish and keep the first. The user's own submissions keep every field. "Edit" no longer shows for a catalog polish that is not on the user's list.

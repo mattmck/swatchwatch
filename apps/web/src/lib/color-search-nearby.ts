@@ -71,12 +71,14 @@ export interface NearbyQuery {
   nearHex: string[];
   brand?: string;
   finish?: string;
+  /** The Wishlist filter: ranks the user's wishlist instead of the whole catalog. */
+  wishlist?: boolean;
 }
 
 /** One key per distinct query; `null` when there is nothing to ask for. */
 export function nearbyQueryKey(query: NearbyQuery): string | null {
   if (query.nearHex.length === 0) return null;
-  return JSON.stringify([query.nearHex, query.brand ?? null, query.finish ?? null]);
+  return JSON.stringify([query.nearHex, query.brand ?? null, query.finish ?? null, query.wishlist ?? false]);
 }
 
 export interface LatestLoaderOptions<P, T> {
