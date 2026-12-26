@@ -58,6 +58,12 @@ Covers barcode resolution (#21, #325) and the guided bottle recognition flow (Bo
 - Each refusal is reported as `capture.rate_limited` (`userId`, `limit`, `windowSeconds`, `retryAfterSeconds`, `source`: `ledger`, or `fallback` when the in-process limiter decided).
 - **Clients tell the cap from any other 429 by the body's `code`.** The web shows the server's sentence in place of "Couldn't upload a frame … Tap Retry" only for `capture_rate_limited`; any other 429 gets its own fallback sentence (`frameUploadFailureMessage` in `apps/web/src/lib/rapid-add-flow.ts`). The Expo app does not auto-retry that 429 and shows the sentence without "Tap Retry on it" (`shouldRetryUpload` / `uploadFailureMessage` in `apps/mobile/src/lib/rapid-add.ts`); other 429s still retry after 1 s and 3 s.
 
+**Photos per scan (#870, `CAPTURE_MAX_SESSION_FRAMES` in `lib/capture-image.ts`):** one session holds at most 30 photos, however they arrive (upload, barcode frame, `imageId`). The clients stop at `guidanceConfig.maxFrames` (6), the bottle eval at 12, and 6 photos that each had to be sent three times are 18, so a normal scan never meets it.
+
+- **Refused with `409 { error, code: "capture_session_full" }`** before the hourly slot, the decode, storage and any model call. `assertSessionTakesFrame` counts again in the saving transaction, after `lockCaptureSession`, so photos that arrive together cannot pass 30; one that loses that race has been read by then, and its blob is deleted. A repeat (#713) of a saved photo is refused too once the scan is full. Each refusal is reported as `capture.session_full` (`captureId`, `limit`).
+- **Clients show the sentence as it is** ("Start a new scan to keep going"): no retry button for that photo on the web (`scanIsFull`), no "Tap Retry" in the Expo app.
+- **Matching reads the newest 30** (`getCaptureFrameEvidence`). Releasing a session's blobs is not limited: it must reach every photo.
+
 ## Label deployment for an evaluation
 
 **An evaluation picks its own label reader (#625, `lib/label-deployment.ts`):** `POST /api/capture/start` takes a top-level `labelDeployment`, the Azure OpenAI deployment that reads this session's labels in place of the `AZURE_OPENAI_DEPLOYMENT_LABEL` chain, so comparing models needs no app-setting change. A session that does not send it is read as before.

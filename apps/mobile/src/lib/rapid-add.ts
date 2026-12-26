@@ -197,6 +197,12 @@ export function isFrameCapError(error: unknown): boolean {
   return (failure.body as { code?: unknown } | null | undefined)?.code === CAPTURE_RATE_LIMITED_CODE;
 }
 
+/** The scan holds all the photos it can (409 `capture_session_full`, #870): sending again cannot work. */
+function isScanFullError(error: unknown): boolean {
+  const failure = error as { status?: unknown; body?: { code?: unknown } | null } | null | undefined;
+  return failure?.status === 409 && failure.body?.code === "capture_session_full";
+}
+
 /** Whether a failed upload is tried again automatically: a retryable status that is not the frame cap. */
 export function shouldRetryUpload(error: unknown): boolean {
   if (isFrameCapError(error)) return false;
@@ -206,11 +212,11 @@ export function shouldRetryUpload(error: unknown): boolean {
 
 /**
  * What a failed upload shows once the automatic retries are spent. The frame cap's own sentence
- * already says how long to wait, so it is shown as it is; "Tap Retry on it" would only fail
- * again. `message` is the error's text (`errorMessage` in `api/client.ts`).
+ * already says how long to wait, and a full scan's says to start a new one, so they are shown as
+ * they are; "Tap Retry on it" would only fail again. `message` is the error's text (`errorMessage` in `api/client.ts`).
  */
 export function uploadFailureMessage(error: unknown, message: string): string {
-  return isFrameCapError(error) ? message : `Couldn't upload a photo: ${message} Tap Retry on it.`;
+  return isFrameCapError(error) || isScanFullError(error) ? message : `Couldn't upload a photo: ${message} Tap Retry on it.`;
 }
 
 export interface FrameQualityInput {

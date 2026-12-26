@@ -182,6 +182,9 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: [], rowCount: asset ? 1 : 0 };
   }
 
+  if (/FROM capture_frame cf/i.test(norm) && /OFFSET \$3 LIMIT 1/i.test(norm)) {
+    return { rows: state.frames.slice(params[2]).slice(0, 1) };
+  }
   if (/FROM capture_frame/i.test(norm)) {
     return { rows: params[0] === SESSION_ID ? state.frames : [], rowCount: state.frames.length };
   }
