@@ -79,7 +79,7 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
         if (!disabled) handleFiles(event.dataTransfer.files);
       }}
       className={cn(
-        "flex min-h-[240px] flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+        "flex min-h-[240px] flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed px-4 py-6 sm:px-6 sm:py-10 text-center transition-colors",
         dragging
           ? "border-brand-purple bg-brand-pink-light/40 dark:bg-brand-purple/20"
           : "border-brand-purple/25 bg-muted/30",
@@ -89,10 +89,12 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
         <FileSpreadsheet className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
       </div>
       <div>
-        <p className="font-semibold">Drop a CSV file here</p>
+        <p className="font-semibold">
+          Choose a CSV file<span className="pointer-coarse:hidden">, or drop it here</span>
+        </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Export your spreadsheet as CSV (Google Sheets, Excel and Numbers all can). Up to{" "}
-          {POLISH_IMPORT_MAX_ROWS.toLocaleString()} rows, {POLISH_IMPORT_MAX_BYTES / 1024 / 1024} MB.
+          Google Sheets, Excel and Numbers can all save one. It needs the brand and the shade name. Up to{" "}
+          {POLISH_IMPORT_MAX_ROWS.toLocaleString()} rows, {POLISH_IMPORT_MAX_BYTES / 1024 / 1024}&nbsp;MB.
         </p>
       </div>
       <Button
@@ -117,10 +119,10 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
         }}
       />
       <p className="text-xs text-muted-foreground">
-        Columns we look for: brand, shade name, finish, quantity, price, currency, purchase date, status, tried, notes.
-        Rows without a status are added as owned; for quantity 0 you choose wishlist or archived.{" "}
+        We also read finish, quantity, price, currency, purchase date, status and notes. Rows without a status are added
+        as owned.{" "}
         <a
-          className="underline underline-offset-2"
+          className="inline-block py-2 underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           href={`data:text/csv;charset=utf-8,${encodeURIComponent(SAMPLE_CSV)}`}
           download="swatchwatch-import-template.csv"
         >
@@ -159,7 +161,7 @@ export function ColumnMappingTable({
           const field = fieldForColumn(mapping, column.index);
           return (
             <TableRow key={column.index}>
-              <TableCell className="max-w-[140px] font-medium sm:max-w-none">
+              <TableCell className="max-w-[120px] pl-0 font-medium sm:max-w-none sm:pl-2">
                 <span className="block truncate">{column.label}</span>
                 {/* Phones: the samples sit under the name so the "Import as" select stays on screen. */}
                 <span className="block truncate text-xs font-normal text-muted-foreground sm:hidden">
@@ -174,7 +176,7 @@ export function ColumnMappingTable({
                   value={field ?? IGNORE}
                   onValueChange={(value) => onChange(column.index, value === IGNORE ? null : (value as PolishImportField))}
                 >
-                  <SelectTrigger className="h-9 w-[150px] sm:h-8 sm:w-[190px]" aria-label={`Import ${column.label} as`}>
+                  <SelectTrigger className="h-9 w-full min-w-[140px] sm:h-8 sm:w-[190px]" aria-label={`Import ${column.label} as`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -299,14 +301,14 @@ export function ReviewTable({
         <TableRow>
           <TableHead className="hidden w-[64px] sm:table-cell">Row</TableHead>
           <TableHead>From your sheet</TableHead>
-          <TableHead className="min-w-[180px] sm:min-w-[320px]">Import as</TableHead>
+          <TableHead className="w-[55%] sm:w-auto sm:min-w-[320px]">Import as</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.rowNumber} className="align-top">
             <TableCell className="hidden text-muted-foreground sm:table-cell">{row.rowNumber}</TableCell>
-            <TableCell className="max-w-[120px] whitespace-normal break-words sm:max-w-[360px]">
+            <TableCell className="max-w-[120px] whitespace-normal break-words pl-0 sm:max-w-[360px] sm:pl-2">
               <div className="font-medium">
                 {row.values.brand || <span className="italic text-muted-foreground">no brand</span>} ·{" "}
                 {row.values.name || <span className="italic text-muted-foreground">no name</span>}
@@ -319,7 +321,7 @@ export function ReviewTable({
                 </div>
               ))}
             </TableCell>
-            <TableCell className="max-w-[200px] whitespace-normal sm:max-w-none">
+            <TableCell className="max-w-[170px] whitespace-normal pr-0 sm:max-w-none sm:pr-2">
               {row.matchState === "invalid" ? (
                 <span className="text-sm text-muted-foreground">Skipped</span>
               ) : readOnly ? (

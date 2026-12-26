@@ -1,0 +1,1 @@
+- ✅ Spreadsheet import on a phone (#823, 2026-12-25) — pickers fit 375 px, the Import button stays in view during the review, and a file that is not text is refused with what to do instead.
