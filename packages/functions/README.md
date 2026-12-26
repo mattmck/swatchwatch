@@ -96,7 +96,7 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   `tests/shade-name-key.e2e.test.cjs` runs `SHADE_NAME_KEY_EXAMPLES`, `SHADE_NAME_KEY_PAIRS` and a Unicode
   sweep through `shadeNameKey()` and SQL `shade_name_key()` (read-only), then seeds a throwaway brand in
   a rolled-back transaction and runs the identity lookups against it (private-shade rule, row order,
-  the key-collision skip) and the bottle resolver's global candidate query, and `tests/other-size.e2e.test.cjs` covers the minis, `tests/restorable-schema.e2e.test.cjs` that a dump's shade rows load, `tests/concurrent-ingestion.e2e.test.cjs` two jobs meeting on one new polish, `tests/manual-add.e2e.test.cjs` manual adds against the catalog and the `?tone=` SQL against `undertone()`, and `tests/name-duplicates.e2e.test.cjs` seeds
+  the key-collision skip) and the bottle resolver's global candidate query, and `tests/other-size.e2e.test.cjs` covers the minis, `tests/restorable-schema.e2e.test.cjs` that a dump's shade rows load, `tests/concurrent-ingestion.e2e.test.cjs` two jobs meeting on one new polish, `tests/safety-rules.e2e.test.cjs` what a shared wishlist shows, which photos the orphan sweep takes and that a failed transaction leaves nothing, `tests/manual-add.e2e.test.cjs` manual adds against the catalog and the `?tone=` SQL against `undertone()`, and `tests/name-duplicates.e2e.test.cjs` seeds
   two throwaway brands, runs the two #552 repair jobs as a dry run and for real, and rolls everything back.
   `tests/capture-overlap.e2e.test.cjs` (#648) runs the compiled finalize, answer, create and update handlers in
   the test process, two at a time on one capture session, with a third connection holding a row until both are
