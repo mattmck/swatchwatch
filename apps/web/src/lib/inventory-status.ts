@@ -126,3 +126,12 @@ export function summarizeCollection(
     wishlist: Math.max(0, Math.floor(Number.isFinite(wishlistTotal) ? wishlistTotal : 0)),
   };
 }
+
+/** The average of the ratings given, and how many there are. Unrated polishes do not count as 0. */
+export function averageRating(
+  rows: ReadonlyArray<Pick<Polish, "rating">>
+): { average: number; count: number } | null {
+  const ratings = rows.map((row) => row.rating).filter((rating): rating is number => Boolean(rating));
+  if (ratings.length === 0) return null;
+  return { average: ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length, count: ratings.length };
+}
