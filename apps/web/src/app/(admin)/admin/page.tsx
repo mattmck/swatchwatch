@@ -232,7 +232,7 @@ function AdminTabs() {
         <BottleEvalTab />
       </TabsPrimitive.Content>
 
-      {/* Force-mounted so a running backfill keeps looping while another tab is open. */}
+      {/* Force-mounted so the reports and form stay as they were while another tab is open. */}
       <TabsPrimitive.Content forceMount value="backfills" className="outline-none data-[state=inactive]:hidden">
         <BackfillsTab onOpenProductCategories={() => selectTab("review-queue")} />
       </TabsPrimitive.Content>

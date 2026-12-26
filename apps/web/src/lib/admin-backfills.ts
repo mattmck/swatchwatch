@@ -73,11 +73,3 @@ export function parseSourceNames(text: string): string[] | null {
     .filter(Boolean);
   return names.length > 0 ? [...new Set(names)] : null;
 }
-
-/** What to tell an admin who left the console mid-run: that it stopped, and how to carry on. */
-export function backfillLeftMessage(mode: string, resumeAfter: number, failure?: string): string {
-  return (
-    (failure ? `A batch failed (${failure}).` : "It stopped because you left the admin console.") +
-    ` To carry on, open Admin → Backfills, set “Start after id” to ${resumeAfter} and choose ${mode} with the same options.`
-  );
-}
