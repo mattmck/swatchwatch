@@ -13,6 +13,7 @@ import { getAccountProfile } from "@/lib/account-api";
 import { clearLocalAccountData } from "@/lib/account-deletion";
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { deleteAccount } from "@/lib/api";
+import { signingOut } from "@/lib/signing-out";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
@@ -112,6 +113,7 @@ function AccountView({
           // Nothing of the deleted account stays in this browser (a look waiting to upload would
           // otherwise land in the new, empty account the next time the app is used).
           clearLocalAccountData(safeLocalStorage());
+          signingOut.start("Your account was deleted. Signing you out…");
           onSignOut();
         }}
       />

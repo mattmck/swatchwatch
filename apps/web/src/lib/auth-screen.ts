@@ -29,3 +29,32 @@ export function guardScreen({
   if (starting) return "loading";
   return hasAccount ? "sign-in-again" : "sign-in";
 }
+
+/** Pages anyone may read: the landing page, privacy, terms, a shared wishlist and a shared look. */
+const PUBLIC_PATHS: ReadonlySet<string> = new Set(["/", "/privacy", "/terms", "/w", "/l"]);
+
+/** True for a page that needs no account, so it is shown without waiting for sign-in to start. */
+export function isPublicPath(pathname: string | null): boolean {
+  return pathname !== null && PUBLIC_PATHS.has(pathname.replace(/(.)\/$/, "$1"));
+}
+
+/** An address the sign-in page sends people back to: `#code=…&state=…` or `#error=…&state=…`. */
+const SIGN_IN_RESPONSE = /[#&](code|error)=.*&state=/;
+
+export function isSignInResponse(hash: string): boolean {
+  return SIGN_IN_RESPONSE.test(hash);
+}
+
+/** The `<html>` attribute that covers the page while a sign-in that has just come back is finished. */
+export const FINISHING_SIGN_IN_ATTRIBUTE = "data-finishing-sign-in";
+
+/**
+ * Runs in the page's HTML before it is drawn. Every sign-in comes back to the landing page, which is
+ * drawn long before the scripts have loaded: without this it would show for a moment to someone who
+ * has just signed in.
+ */
+export const FINISHING_SIGN_IN_SCRIPT = `if(${SIGN_IN_RESPONSE}.test(location.hash))document.documentElement.setAttribute("${FINISHING_SIGN_IN_ATTRIBUTE}","")`;
+
+export const FINISHING_SIGN_IN_STYLE =
+  `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body{visibility:hidden}` +
+  `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body::before{content:"Signing you in…";visibility:visible;position:fixed;inset:0;display:grid;place-items:center}`;

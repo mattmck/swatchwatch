@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { useSignInStart } from "@/hooks/use-sign-in-start";
 import { isSignInStartFailure } from "@/lib/auth-screen";
 
 const LINK_CLASS =
@@ -17,14 +18,13 @@ export function SignInCard({ expired }: { expired: boolean }) {
   const { login, logout } = useAuth();
   const [failed, setFailed] = useState(false);
 
-  const signIn = () => {
-    setFailed(false);
+  const { opening, open: signIn } = useSignInStart(() =>
     login().catch((error) => {
       if (!isSignInStartFailure(error)) return;
       console.warn("[Auth] sign-in could not start", error);
       setFailed(true);
-    });
-  };
+    }),
+  );
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -49,8 +49,8 @@ export function SignInCard({ expired }: { expired: boolean }) {
               Reload
             </Button>
           ) : (
-            <Button variant="brand" size="lg" onClick={signIn}>
-              Sign In
+            <Button variant="brand" size="lg" onClick={signIn} aria-busy={opening}>
+              {opening ? "Opening sign-in…" : "Sign In"}
             </Button>
           )}
           {expired && (
