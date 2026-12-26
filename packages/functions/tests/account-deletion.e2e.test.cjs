@@ -732,5 +732,24 @@ test("account deletion e2e: one user's delete removes their data and nobody else
       [[duplicate.id, kept.id]]
     );
     assert.deepEqual(user.rows, [{ name: "Dup Licate", externalId: duplicate.externalId }], "one account is left, with the name");
+
+    // The duplicate's photos keep its owner id; the kept account still sees and can use them (#715).
+    const manis = await api("/manicures", { headers: kept.headers });
+    assert.equal(manis.json.manicures.length, 2);
+    for (const mani of manis.json.manicures) {
+      assert.match(mani.photoUrl ?? "", /\/api\/images\/v3\./, "every mani photo shows, the merged one included");
+    }
+    const attach = (user) =>
+      api("/manicures", {
+        method: "POST",
+        headers: user.headers,
+        body: { photoImageId: duplicateData.mergedImageId, polishes: [{ shadeId: seedShadeId }] },
+      });
+    const attached = await attach(kept);
+    assert.equal(attached.status, 201, attached.text);
+    assert.match(attached.json.photoUrl ?? "", /\/api\/images\/v3\./);
+    const stranger = await createUser(db, "stranger");
+    createdUserIds.push(stranger.id);
+    assert.equal((await attach(stranger)).status, 404, "nobody else can use a merged account's photo");
   });
 });
