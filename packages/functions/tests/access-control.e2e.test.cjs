@@ -567,6 +567,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
       ["POST", `/shades-admin/review/${shadeId}/merge`],
       ["POST", `/shades-admin/review/${shadeId}/reject`],
       ["POST", "/shades-admin/retailer-code-names/backfill"],
+      ["POST", "/shades-admin/collection-names/backfill"],
       ["POST", "/shades-admin/name-duplicates/backfill"],
       ["POST", "/ingestion-admin/stranded-jobs/backfill"],
     ]) {

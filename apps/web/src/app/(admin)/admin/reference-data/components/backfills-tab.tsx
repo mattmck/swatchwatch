@@ -567,6 +567,66 @@ const BACKFILLS: BackfillDefinition[] = [
       "Merge the duplicate MakeupAPI shades and permanently delete the unused MakeupAPI-only shades? Each change is recorded in the admin audit log.",
   },
   {
+    id: "collection-names",
+    title: "Retailer shades named after a collection",
+    description:
+      "Splits retailer shades that carry a collection's name (\"OPIcons Spring 2026\") into the polishes their listing titles name (\"Big Apple Energy\", \"Queens Rule\"). Each polish gets its own shade with its listings, codes and barcodes; the old shade is hidden from the catalog, never deleted. New shades have no picture, color or finish until the store's next refresh and \"Empty shade finishes\". A shade is listed and left alone when anyone holds or used it, a user added or an admin approved or edited it, a brand store lists it, or one of its titles names no other polish. This job never merges: a new shade that shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
+    command: "npm run backfill:collection-names --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/collection-names/backfill",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 200,
+    metrics: [
+      {
+        key: "scanned",
+        label: "Collection-named shades",
+        hint: "Shades whose name is only the collection at the end of a listing title.",
+      },
+      {
+        key: "split",
+        label: "Split",
+        hint: "Of those, shades replaced by the polishes they held, then hidden from the catalog. A dry run counts what Apply would do.",
+      },
+      {
+        key: "shadesCreated",
+        label: "Shades created",
+        hint: "New shades, one for each polish named in the titles. A dry run counts what Apply would do.",
+      },
+      {
+        key: "listingsMoved",
+        label: "Listings moved",
+        hint: "Store product listings (buy links, prices, catalog data) moved from the old shade to the new ones.",
+      },
+      {
+        key: "barcodesMoved",
+        label: "Barcodes moved",
+        hint: "Barcodes that came from those listings, so scanning a bottle finds the right polish.",
+      },
+    ],
+    uncappedLists: ["splits"],
+    lists: [
+      {
+        key: "splits",
+        label: "Splits",
+        format: (s) =>
+          `${s.shadeId} ${s.brand} "${s.name}" → ${(Array.isArray(s.shades) ? s.shades : [])
+            .map((shade: { name: string; sameNameShadeIds?: number[] }) =>
+              shade.sameNameShadeIds?.length ? `"${shade.name}" (same name as ${shade.sameNameShadeIds.join(", ")})` : `"${shade.name}"`
+            )
+            .join(", ")}`,
+      },
+      {
+        key: "skipped",
+        label: "Skipped",
+        format: (s) => `${s.shadeId} ${s.brand} "${s.name}" (${Array.isArray(s.reasons) ? s.reasons.join(", ") : ""})`,
+      },
+    ],
+    applyConfirm:
+      "Split the collection-named shades? Each polish gets its own shade and the old one is hidden. Each split is recorded in the admin audit log.",
+  },
+  {
     id: "retailer-code-names",
     title: "Retailer shades named after a code",
     description:

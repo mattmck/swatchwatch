@@ -278,6 +278,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `POST` | `/api/images-admin/source-images/remove` | `removeSourceImages` | `source-images-admin.ts` | ✅ Working (admin-only; one keyset batch removing a **disabled** source's catalog images: swatches unlinked, `image_asset` rows, blobs and variants deleted; body `{ sources: [name], afterImageId?: 0, limit?: 100 (≤ 500), dryRun?: true }`, response `{ dryRun, scanned, swatchesUnlinked, imagesDeleted, blobsDeleted, kept: [{ imageId, reason: labeled \| color_features \| shared_blob }], failures: [{ imageId, error }], nextAfterImageId }`; 404 unknown source, 409 `source_enabled` (also when the source is re-enabled mid-batch: the body then carries `result`, the work done so far with each failure naming its blob URL and the cursor to resume from), 409 `source_busy` with `activeJobs` while an ingestion job of the source is queued or running (an in-flight job could store a new image or reuse a URL of a deleted blob; a disabled source cannot queue new jobs, so wait for them to finish), 503 without `AZURE_STORAGE_CONNECTION`; a batch stops after about 45 s with a cursor to continue) |
 | `POST` | `/api/barcodes-admin/backfill` | `backfillBarcodes` | `barcodes-admin.ts` | ✅ Working (admin-only; one keyset batch building catalog `barcode` rows from stored connector products, dry run by default, #21) |
 | `POST` | `/api/shades-admin/makeupapi-dedupe/backfill` | `backfillMakeupApiDedupe` | `makeupapi-dedupe-admin.ts` | ✅ Working (admin-only; one keyset batch of brands: merges duplicate MakeupAPI shades and deletes unused MakeupAPI-only ones, dry run by default; see "MakeupAPI cleanup") |
+| `POST` | `/api/shades-admin/collection-names/backfill` | `backfillCollectionNames` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of retailer shades named after a collection: gives each polish its listing titles name its own shade and excludes the old one; dry run by default; see Name-key repair jobs below) |
 | `POST` | `/api/shades-admin/retailer-code-names/backfill` | `backfillRetailerCodeNames` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of code-named retailer shades: renames a shade stored as `#CODE` to the name its listing title parses to, dry run by default; see "Name-key repair jobs") |
 | `POST` | `/api/shades-admin/name-duplicates/backfill` | `backfillNameDuplicates` | `name-duplicates-admin.ts` | ✅ Working (admin-only; one keyset batch of brands: merges a brand's active shades that share one `name_key`, dry run by default, nothing deleted; see "Name-key repair jobs") |
 | `POST` | `/api/shades-admin/brand-store-rejected/backfill` | `backfillBrandStoreRejected` | `brand-store-rejected-admin.ts` | ✅ Working (admin-only; one keyset batch of shades: excludes the active shades whose every listing is a brand-store product that store's current gate rejects, dry run by default; see "Brand-store re-runs") |
@@ -775,10 +776,21 @@ deletedShades[], keptShades[], nextAfterBrandId }`. Per brand:
 
 **Name-key repair jobs (#552).** Ingestion compares shade names by one key (`shade.name_key` =
 `shade_name_key()` = `shadeNameKey()` in `packages/shared`; see `docs/agents/ingestion-sources.md`), and a
-retailer or feed listing adopts the brand's single same-name shade whatever finishes it guessed. Two admin
-jobs in `name-duplicates-admin.ts` repair what was made before that. Both default to a dry run that runs
+retailer or feed listing adopts the brand's single same-name shade whatever finishes it guessed. Three admin
+jobs in `name-duplicates-admin.ts` repair what was made before that. All default to a dry run that runs
 the same statements and rolls them back, are idempotent, and run from the Backfills tab. Order: migrate,
-then job 1, then job 2.
+then the collection names, then job 1, then job 2.
+- `POST /api/shades-admin/collection-names/backfill` (rules in `src/lib/collection-names.ts`): body
+  `{ afterShadeId?: 0, limit?: 50 (≤ 200), dryRun?: true }`, response `{ dryRun, scanned, split, shadesCreated,
+  listingsMoved, barcodesMoved, splits[] ({ shadeId, brand, name, shades[] ({ shadeId, name, externalProductIds,
+  sameNameShadeIds }) }), skipped[] ({ shadeId, brand, name, reasons[] }), nextAfterShadeId }`. A candidate is an
+  `active` retailer shade whose name is what a listing title ends in after its `#CODE` ("OPIcons Spring 2026").
+  Every polish the titles name gets a new shade with its listings, code and title aliases and barcodes; the old
+  shade becomes `excluded`. Skipped, with the reason: a brand-store listing, a title that names no other polish,
+  and anything a person did (any row in a table that is not the shade's own catalog data, a user's photo, an
+  admin edit, a user-created or approved shade). New shades get picture and color from the store's next refresh
+  and finishes from the finish backfill. Never merges. Audit: `shade.catalog_correct` with `splitInto`.
+  `npm run backfill:collection-names` loops it.
 1. `POST /api/shades-admin/retailer-code-names/backfill` (rules in `src/lib/retailer-code-names.ts`): body
    `{ afterShadeId?: 0, limit?: 200 (≤ 1000 code-named shades), dryRun?: true }`, response `{ dryRun,
    scanned, renamed, renamedWithSameNameShade, renames[] ({ shadeId, brand, fromName, toName, vendorCode,
