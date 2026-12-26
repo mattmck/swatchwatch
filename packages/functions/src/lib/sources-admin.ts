@@ -50,10 +50,15 @@ export function needsStoreOk(name: string): boolean {
   return isFetchableSource(name) && materializesShadeProductsByName(name);
 }
 
-/** The name shown for a source: a non-empty `metadata.brand`, else the connector name without its suffix. */
+/**
+ * The name shown for a source: `metadata.displayName`, else `metadata.brand` (which connectors also
+ * read), else a guess from the stored name (a source registered without a display name).
+ */
 export function sourceListName(name: string, metadata: Record<string, unknown> | null): string {
-  const brand = metadata?.brand;
-  return typeof brand === "string" && brand.trim() !== "" ? brand.trim() : sourceDisplayName(name);
+  for (const stored of [metadata?.displayName, metadata?.brand]) {
+    if (typeof stored === "string" && stored.trim() !== "") return stored.trim();
+  }
+  return sourceDisplayName(name);
 }
 
 /** ISO-8601 UTC text of a timestamptz column, for the Sources/Brands API responses. */
