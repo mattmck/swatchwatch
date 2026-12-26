@@ -13,6 +13,7 @@ import { isLondontownPolish } from "./londontown.js";
 import { isManucuristPolish } from "./manucurist.js";
 import { isNoodlesPolish } from "./noodles.js";
 import { isOliveAndJunePolish } from "./olive-and-june.js";
+import { isOrlyPolish } from "./orly.js";
 import { isPahlishPolish } from "./pahlish.js";
 import { isPaintedPolishPolish } from "./painted-polish.js";
 import { isPenelopeLuzPolish } from "./penelope-luz.js";
@@ -69,6 +70,8 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   PotionPolishBigCartel: isPotionPolishPolish,
   // Brand store enabled 2026-11-13: polish next to body care and merch, most shades untyped.
   SwampGlossShopify: isSwampGlossPolish,
+  // Polishes tagged for a kit, untyped collaborations and FX lines; the rest defers.
+  OrlyShopify: isOrlyPolish,
 };
 
 /** The store filter's verdict for `product`, or null when `source` has none. */
