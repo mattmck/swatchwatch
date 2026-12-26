@@ -218,7 +218,7 @@ export default function DashboardPage() {
       )}
 
       {totalPolishes > 0 && (
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           <Card className="gap-3">
             <CardHeader className="px-5">
               <CardTitle>Recently added</CardTitle>

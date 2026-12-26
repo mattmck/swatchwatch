@@ -43,3 +43,16 @@ test("a server that cannot be reached is explained, not shown as a browser error
   await expect(page.getByText("Failed to fetch")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
+
+test("a long brand and shade name do not widen the page", async ({ page }) => {
+  const long = {
+    ...polish(1),
+    brand: "The Very Independent Lacquer Company of Somewhere",
+    name: "I Will Go Insane and I Will Take You With Me",
+    finishes: ["holographic"],
+  };
+  await mockCollection(page, [long]);
+  await page.goto("/dashboard/");
+  await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
