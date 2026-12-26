@@ -19,6 +19,7 @@ import {
 } from "@/lib/mani-log";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ColorDot } from "@/components/color-dot";
+import { useConfirm } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
@@ -51,6 +52,7 @@ export default function ManisPage() {
  * once the collection has loaded.
  */
 function ManisPageContent() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
   const searchParams = useSearchParams();
   // `?log=<shadeId>` (from the polish detail page) opens the form with that polish picked.
@@ -135,9 +137,13 @@ function ManisPageContent() {
   }
 
   async function handleDelete(manicure: Manicure) {
-    if (!confirm(`Delete the mani from ${formatWornOn(manicure.wornOn, todayIso)}? Wear counts will be updated.`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `Delete the mani from ${formatWornOn(manicure.wornOn, todayIso)}?`,
+      description: "Wear counts are updated. This cannot be undone.",
+      confirmLabel: "Delete mani",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeletingId(manicure.id);
     try {
       await deleteManicure(manicure.id);
@@ -174,6 +180,7 @@ function ManisPageContent() {
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="heading-page">Mani Log</h1>

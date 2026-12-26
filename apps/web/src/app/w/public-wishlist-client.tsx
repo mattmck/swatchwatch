@@ -9,6 +9,7 @@ import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
+import { SharePageFooter } from "@/components/share-page-footer";
 import { ApiError, getPublicWishlist } from "@/lib/api";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { publicWishlistErrorMessage, publicWishlistTitle, readShareToken } from "@/lib/wishlist-share";
@@ -21,6 +22,7 @@ type LoadState =
 export function PublicWishlistClient() {
   const searchParams = useSearchParams();
   const token = readShareToken(searchParams);
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   useEffect(() => {
@@ -36,7 +38,12 @@ export function PublicWishlistClient() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, attempt]);
+
+  const retry = () => {
+    setState({ kind: "loading" });
+    setAttempt((count) => count + 1);
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -56,10 +63,15 @@ export function PublicWishlistClient() {
         ) : state.kind === "loading" ? (
           <BrandSpinner label="Loading wishlist…" className="min-h-[320px]" />
         ) : state.kind === "error" ? (
-          <ErrorState title="Wishlist unavailable" message={publicWishlistErrorMessage(state.status)} />
+          <ErrorState
+            title="Wishlist unavailable"
+            message={publicWishlistErrorMessage(state.status)}
+            onRetry={state.status === 404 ? undefined : retry}
+          />
         ) : (
           <WishlistGrid data={state.data} />
         )}
+        {(!token || state.kind !== "loading") && <SharePageFooter />}
       </main>
     </div>
   );

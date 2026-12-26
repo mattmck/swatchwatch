@@ -1,15 +1,14 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { AppShell } from "@/components/app-shell";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { RequireAuth } from "@/components/require-auth";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
-import { type AdminTab, buildAdminTabSearch, getTabFromQuery } from "@/lib/admin-tabs";
+import { ADMIN_TAB_INFO, ADMIN_TABS, type AdminTab, buildAdminTabSearch, getTabFromQuery } from "@/lib/admin-tabs";
 import { buildMsalConfig } from "@/lib/msal-config";
 import { cn } from "@/lib/utils";
 import { AdminJobsContent } from "@/app/(app)/admin/jobs/page";
@@ -75,30 +74,14 @@ function AdminAccessRequired() {
 
 function AdminContent() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="heading-page">Admin</h1>
-        <p className="text-muted-foreground">
-          Manage reference configuration and monitor admin job activity from one place.
-        </p>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Admin Console</CardTitle>
-          <CardDescription>
-            Configuration manages reference data, Job Runs lists recent reference-data jobs, Admin Jobs controls ingestion, Sources records the permission of each store and turns ingestion sources on and off, User Management searches, edits, suspends and merges user accounts, Review Queue approves, merges, or rejects user-submitted shades, Hex Labeling builds ground-truth colours for the hex-detection eval, Bottle Eval photographs labeled bottles as private samples for bottle recognition, and Backfills runs the catalog backfills in batches.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {/* useSearchParams() needs a Suspense boundary under `output: "export"`: the prerendered
-              HTML holds the fallback and the tabs render on the client, so the active tab never
-              mismatches during hydration. */}
-          <Suspense fallback={<BrandSpinner label="Loading admin console…" />}>
-            <AdminTabs />
-          </Suspense>
-        </CardContent>
-      </Card>
+    <div className="space-y-4">
+      <h1 className="heading-page">Admin</h1>
+      {/* useSearchParams() needs a Suspense boundary under `output: "export"`: the prerendered
+          HTML holds the fallback and the tabs render on the client, so the active tab never
+          mismatches during hydration. */}
+      <Suspense fallback={<BrandSpinner label="Loading admin console…" />}>
+        <AdminTabs />
+      </Suspense>
     </div>
   );
 }
@@ -113,91 +96,38 @@ function AdminTabs() {
     window.history.replaceState(null, "", buildAdminTabSearch(window.location.search, tab));
   };
 
+  // A phone shows two or three of the tabs: keep the open one on screen, by scrolling only the strip.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const active = list?.querySelector<HTMLElement>('[data-state="active"]');
+    if (!list || !active) return;
+    const offset = active.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    list.scrollLeft += offset - (list.clientWidth - active.offsetWidth) / 2;
+  }, [activeTab]);
+
   return (
     <TabsPrimitive.Root value={activeTab} onValueChange={(value) => selectTab(value as AdminTab)} className="space-y-4">
-      <TabsPrimitive.List className="flex h-10 max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-muted-foreground sm:inline-flex sm:justify-center">
-        <TabsPrimitive.Trigger
-          value="configuration"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Configuration
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="job-runs"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Job Runs
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="admin-jobs"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Admin Jobs
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="sources"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Sources
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="users"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          User Management
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="review-queue"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Review Queue
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="hex-labeling"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Hex Labeling
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="bottle-eval"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Bottle Eval
-        </TabsPrimitive.Trigger>
-        <TabsPrimitive.Trigger
-          value="backfills"
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
-            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          )}
-        >
-          Backfills
-        </TabsPrimitive.Trigger>
+      <TabsPrimitive.List
+        ref={listRef}
+        aria-label="Admin sections"
+        className="flex h-11 max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-foreground/75 xl:inline-flex"
+      >
+        {ADMIN_TABS.map((tab) => (
+          <TabsPrimitive.Trigger
+            key={tab}
+            value={tab}
+            className={cn(
+              "inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-colors",
+              "outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+            )}
+          >
+            {ADMIN_TAB_INFO[tab].label}
+          </TabsPrimitive.Trigger>
+        ))}
       </TabsPrimitive.List>
+      <p className="text-sm text-muted-foreground">{ADMIN_TAB_INFO[activeTab].description}</p>
 
       <TabsPrimitive.Content value="configuration" className="outline-none">
         <ConfigTab />

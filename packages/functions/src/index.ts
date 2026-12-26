@@ -14,6 +14,7 @@ export * from './functions/admin-shade-finishes';
 export * from './functions/admin-reference';
 export * from './functions/capture';
 export * from './functions/catalog';
+export * from './functions/catalog-stats';
 export * from './functions/config-flags';
 export * from './functions/dupes';
 export * from './functions/hex-labels';

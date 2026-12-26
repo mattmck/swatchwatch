@@ -1,9 +1,8 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
-import { ScrollFadeIn } from "@/components/scroll-fade-in";
+import { MarketingSignInLink } from "@/components/marketing-sign-in-link";
 import { MarketingColorShowcase } from "@/components/marketing-color-showcase";
-import { Palette, Camera, LayoutGrid } from "lucide-react";
+import { MarketingCatalogCounts } from "@/components/marketing-catalog-counts";
+import { Palette, Camera, LayoutGrid, Grid3x3, Mic, Smartphone } from "lucide-react";
 
 const features = [
   {
@@ -24,6 +23,13 @@ const features = [
     description:
       "Brands, finishes, ratings, notes and a wishlist, easy to filter. If you already keep a spreadsheet, import it.",
   },
+];
+
+/** Not in the beta. Say only what the repository shows, with no dates; take a line out when it ships. */
+const inTheWorks = [
+  { icon: Smartphone, title: "iPhone app", stage: "In development", description: "SwatchWatch as an app on your phone." },
+  { icon: Grid3x3, title: "Gap Map", stage: "In development", description: "See which colors your collection is missing." },
+  { icon: Mic, title: "Hands-free adding", stage: "Planned", description: "Say the bottle's name instead of tapping." },
 ];
 
 export default function LandingPage() {
@@ -77,48 +83,61 @@ export default function LandingPage() {
 
           <div>
             <div className="mt-8 flex flex-col items-center gap-3 sm:mt-10 sm:flex-row sm:justify-center sm:gap-4">
-              <Button
-                asChild
-                variant="brand"
-                size="lg"
-                className="w-full px-8 sm:w-auto"
-              >
-                <Link href="/dashboard">Open App</Link>
-              </Button>
+              <MarketingSignInLink className="w-full px-8 sm:w-auto" />
             </div>
             <p className="mx-auto mt-4 max-w-md text-sm text-brand-purple-deep/75 dark:text-brand-lilac/80">
-              SwatchWatch is in invited beta. Sign-up is by invitation for now.
+              SwatchWatch is an invited beta. Sign in with the email address your invitation was
+              sent to.
             </p>
           </div>
+        </div>
+      </section>
+
+      {/* ── In the works ── */}
+      <section aria-labelledby="in-the-works" className="border-b border-border/70 bg-muted/35 py-6 sm:py-8">
+        <div className="mx-auto max-w-6xl px-5 sm:px-6">
+          <h2 id="in-the-works" className="text-sm font-semibold text-foreground">
+            In the works <span className="font-normal text-muted-foreground">(not in the beta yet)</span>
+          </h2>
+          <ul className="mt-3 grid gap-4 sm:grid-cols-3 sm:gap-6">
+            {inTheWorks.map((item) => (
+              <li key={item.title} className="flex items-start gap-3">
+                <item.icon className="mt-0.5 size-5 shrink-0 text-brand-purple dark:text-brand-lilac" aria-hidden="true" />
+                <div className="min-w-0 text-sm">
+                  <p className="font-medium text-foreground">
+                    {item.title} <span className="font-normal text-muted-foreground">· {item.stage}</span>
+                  </p>
+                  <p className="text-muted-foreground">{item.description}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
       {/* ── Features ── */}
       <section className="py-12 sm:py-24">
         <div className="mx-auto max-w-6xl px-5 sm:px-6">
-          <ScrollFadeIn>
-            <div className="text-center">
-              <h2 className="text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
-                What it does
-              </h2>
-            </div>
-          </ScrollFadeIn>
+          <div className="text-center">
+            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
+              What it does
+            </h2>
+            <MarketingCatalogCounts />
+          </div>
 
           <div className="mt-10 grid gap-4 sm:mt-16 sm:gap-8 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((feature, i) => (
-              <ScrollFadeIn key={feature.title} delay={i * 120}>
-                <div className="marketing-surface h-full p-6 sm:p-8">
-                  <div className="mb-4 inline-flex size-12 items-center justify-center rounded-xl bg-gradient-brand text-white">
-                    <feature.icon className="size-6" aria-hidden="true" />
-                  </div>
-                  <h3 className="mb-2 text-lg font-semibold text-foreground">
-                    {feature.title}
-                  </h3>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    {feature.description}
-                  </p>
+            {features.map((feature) => (
+              <div key={feature.title} className="marketing-surface h-full p-6 sm:p-8">
+                <div className="mb-4 inline-flex size-12 items-center justify-center rounded-xl bg-gradient-brand text-white">
+                  <feature.icon className="size-6" aria-hidden="true" />
                 </div>
-              </ScrollFadeIn>
+                <h3 className="mb-2 text-lg font-semibold text-foreground">
+                  {feature.title}
+                </h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {feature.description}
+                </p>
+              </div>
             ))}
           </div>
         </div>
@@ -127,46 +146,33 @@ export default function LandingPage() {
       {/* ── Color Showcase ── */}
       <section className="bg-muted/35 py-12 sm:py-24">
         <div className="mx-auto max-w-6xl px-5 sm:px-6">
-          <ScrollFadeIn>
-            <div className="text-center">
-              <h2 className="text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
-                See which colors go together
-              </h2>
-              <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground sm:mt-4 sm:text-base">
-                Choose a palette, then tap its dots to see each color.
-              </p>
-            </div>
-          </ScrollFadeIn>
+          <div className="text-center">
+            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl md:text-4xl">
+              See which colors go together
+            </h2>
+            <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground sm:mt-4 sm:text-base">
+              Choose a palette, then tap its dots to see each color.
+            </p>
+          </div>
 
-          <ScrollFadeIn delay={120}>
-            <MarketingColorShowcase />
-          </ScrollFadeIn>
+          <MarketingColorShowcase />
         </div>
       </section>
 
       {/* ── CTA ── */}
       <section className="bg-gradient-hero py-12 sm:py-24">
-        <ScrollFadeIn>
-          <div className="mx-auto max-w-3xl px-5 text-center sm:px-6">
-            <h2 className="text-2xl font-bold tracking-tight text-brand-ink dark:text-white sm:text-3xl md:text-4xl">
-              Have an invitation?
-            </h2>
-            <p className="mx-auto mt-3 max-w-xl text-sm text-brand-purple-deep/70 dark:text-brand-lilac/85 sm:mt-4 sm:text-base">
-              SwatchWatch is in invited beta, so sign-up is by invitation for
-              now. If you have one, sign in and start adding your collection.
-            </p>
-            <div className="mt-8">
-              <Button
-                asChild
-                variant="brand"
-                size="lg"
-                className="w-full px-10 sm:w-auto"
-              >
-                <Link href="/dashboard">Open App</Link>
-              </Button>
-            </div>
+        <div className="mx-auto max-w-3xl px-5 text-center sm:px-6">
+          <h2 className="text-2xl font-bold tracking-tight text-brand-ink dark:text-white sm:text-3xl md:text-4xl">
+            Have an invitation?
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm text-brand-purple-deep/70 dark:text-brand-lilac/85 sm:mt-4 sm:text-base">
+            Sign in with the email address it was sent to and start adding your collection.
+            For now, SwatchWatch is open only to people with an invitation.
+          </p>
+          <div className="mt-8">
+            <MarketingSignInLink className="w-full px-10 sm:w-auto" />
           </div>
-        </ScrollFadeIn>
+        </div>
       </section>
     </div>
   );

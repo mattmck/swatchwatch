@@ -15,6 +15,7 @@ import { setShadeProductCategory } from "@/lib/api";
 import { buildFinishOptions, resolveFinishLabel } from "@/lib/finish-options";
 import { applyCategoryResponse, finishesChanged, makePrimaryFinish, toggleFinish } from "@/lib/shade-classification";
 import { useReferenceData } from "@/hooks/use-reference-data";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,6 +76,7 @@ export function ShadeClassificationEditor({
   onItemChange,
 }: ShadeClassificationEditorProps) {
   const { finishTypes } = useReferenceData();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [savingCategory, setSavingCategory] = useState<ProductCategory | null>(null);
   const options = useMemo(() => buildFinishOptions(finishTypes, item.finishes), [finishTypes, item.finishes]);
   const dirty = finishesChanged(item.finishes, draftFinishes);
@@ -84,7 +86,11 @@ export function ShadeClassificationEditor({
     if (busy || category === item.productCategory) return;
     if (
       category === "accessory" &&
-      !window.confirm("Mark as an accessory? Accessories nobody holds are hidden from the catalog and search.")
+      !(await confirm({
+        title: `Mark ${item.name} as an accessory?`,
+        description: "Accessories nobody holds are hidden from the catalog and search.",
+        confirmLabel: "Mark as accessory",
+      }))
     ) {
       return;
     }
@@ -105,6 +111,7 @@ export function ShadeClassificationEditor({
 
   return (
     <div className="space-y-3 rounded-lg border border-border p-3">
+      {confirmDialog}
       <div className="space-y-1">
         <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
           Type
