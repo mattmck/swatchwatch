@@ -19,7 +19,9 @@ const catalogPolish = {
 test("a catalog polish can be added from its own page", async ({ page }) => {
   const updates: unknown[] = [];
   await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
-  await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ json: { shadeId: "7", dupes: [], dupeCount: 0 } }));
+  await page.route("**/api/polishes/7/dupes*", (route) => 
+    route.fulfill({ json: { target: { shadeId: "7", displayHex: "#C2185B", displayHexSource: "vendor", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+  );
   await page.route("**/api/polishes/7", (route) => {
     if (route.request().method() !== "PUT") return route.fulfill({ json: catalogPolish });
     updates.push(route.request().postDataJSON());
@@ -41,4 +43,37 @@ test("a catalog polish can be added from its own page", async ({ page }) => {
   expect(updates).toEqual([{ quantity: 1, status: "owned" }]);
   await expect(main.getByRole("button", { name: "Add to collection" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Remove" })).toBeVisible();
+});
+
+test("similar colors ask for color polishes only, and a guessed color is not graded", async ({ page }) => {
+  const queries: string[] = [];
+  await page.route("**/api/polishes?*", (route) => {
+    queries.push(new URL(route.request().url()).search);
+    const guessed = { ...catalogPolish, id: "8", shadeId: "8", name: "Mirage", vendorHex: undefined, nameHex: "#C2185C", colorDistance: 0.01 };
+    return route.fulfill({ json: { polishes: [guessed], total: 1, page: 1, pageSize: 6 } });
+  });
+  await page.route("**/api/polishes/7/dupes*", (route) =>
+    route.fulfill({ json: { target: { shadeId: "7", displayHex: "#C2185B", displayHexSource: "vendor", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 3 } })
+  );
+  await page.route("**/api/polishes/7", (route) => route.fulfill({ json: catalogPolish }));
+  await page.goto("/polishes/detail/?id=7");
+  const similar = page.getByRole("link", { name: /Mirage/ });
+  await expect(similar).toContainText("Estimated color");
+  await expect(similar).not.toContainText("%");
+  expect(queries.filter((query) => query.includes("nearHex="))).not.toHaveLength(0);
+  for (const query of queries.filter((q) => q.includes("nearHex="))) expect(query).toContain("category=color");
+  // The check ran and found nothing: no card about dupes at all.
+  await expect(page.getByTestId("dupes-unchecked")).toHaveCount(0);
+});
+
+test("a color guessed from the name says the dupe check could not run", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
+  await page.route("**/api/polishes/7/dupes*", (route) =>
+    route.fulfill({ json: { target: { shadeId: "7", displayHex: "#C2185B", displayHexSource: "name", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+  );
+  await page.route("**/api/polishes/7", (route) =>
+    route.fulfill({ json: { ...catalogPolish, vendorHex: undefined, nameHex: "#C2185B" } })
+  );
+  await page.goto("/polishes/detail/?id=7");
+  await expect(page.getByTestId("dupes-unchecked")).toContainText("only a guess from its name");
 });

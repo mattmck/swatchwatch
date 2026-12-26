@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
-import { COLOR_FAMILY_LABELS, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { ChevronLeft, Heart } from "lucide-react";
 import { getPolish, getPolishDupes, deletePolish, listPolishes, updatePolish } from "@/lib/api";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
@@ -15,6 +15,7 @@ import {
   DUPE_GRADE_META,
   FINISH_COMPATIBILITY_LABELS,
   dupeCalloutText,
+  dupesUncheckedText,
   dupeHref,
 } from "@/lib/dupes";
 import { useReferenceData } from "@/hooks/use-reference-data";
@@ -200,6 +201,7 @@ export default function PolishDetailClient({
   const isTopper = showsTopperSwatch(polish?.productCategory);
   const displayHex = polish && !isTopper ? resolveDisplayHex(polish) : undefined;
   const dupeCallout = dupeCalloutText(dupes);
+  const dupesUnchecked = polish ? dupesUncheckedText(dupes, polish.productCategory) : null;
 
   const colorProfile = useMemo(() => {
     if (!displayHex) return null;
@@ -227,8 +229,9 @@ export default function PolishDetailClient({
   useEffect(() => {
     if (!validDisplayHex) return;
     let cancelled = false;
+    // Color polishes only: a base coat's hex is the bottle, not a shade to compare.
     // One extra row: the polish itself comes back first (distance 0).
-    listPolishes({ nearHex: [validDisplayHex], pageSize: 6 })
+    listPolishes({ nearHex: [validDisplayHex], categories: ["color"], pageSize: 6 })
       .then((response) => {
         if (!cancelled) setNearbyState({ hex: validDisplayHex, polishes: response.polishes });
       })
@@ -355,7 +358,7 @@ export default function PolishDetailClient({
 
   const purchasePrice = formatPurchasePrice(polish.purchasePrice, polish.purchaseCurrency);
   // Only panels that always render a card: WearHistoryPanel hides itself while loading or on error.
-  const hasSidePanels = Boolean(polish.inventoryItemId || (dupes && dupeCallout));
+  const hasSidePanels = Boolean(polish.inventoryItemId || (dupes && dupeCallout) || dupesUnchecked);
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -516,6 +519,16 @@ export default function PolishDetailClient({
           wearCount={polish.wearCount ?? 0}
           logButton={<LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />}
         />
+      )}
+
+      {/* No answer is not "no dupes": say when there was no color to compare. */}
+      {dupesUnchecked && (
+        <Card data-testid="dupes-unchecked">
+          <CardHeader>
+            <CardTitle>Can&apos;t check for dupes</CardTitle>
+            <CardDescription>{dupesUnchecked}</CardDescription>
+          </CardHeader>
+        </Card>
       )}
 
       {dupes && dupeCallout && (
@@ -760,7 +773,7 @@ export default function PolishDetailClient({
                     </p>
                   </div>
                   <Badge variant="outline" className="shrink-0">
-                    {toSimilarityPercent(distance)}% match
+                    {isEstimatedDisplayHex(related) ? "Estimated color" : `${toSimilarityPercent(distance)}% match`}
                   </Badge>
                 </Link>
               ))}
