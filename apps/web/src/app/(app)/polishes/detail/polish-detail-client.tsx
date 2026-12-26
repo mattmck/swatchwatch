@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
 import { PolishTip } from "@/components/polish-tip";
-import { inkOn, paintFor } from "@/lib/polish-paint";
+import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useAddGuard } from "@/hooks/use-add-guard";
@@ -356,6 +356,8 @@ export default function PolishDetailClient({
     });
   }
 
+  const paint = isTopper ? "glitter" : paintFor(polish ? resolvePolishFinishes(polish) : []);
+
   const backToList = (
     <Button variant="outline" asChild>
       <Link href={listHref}>Back to {returnToLabel(listHref)}</Link>
@@ -400,16 +402,25 @@ export default function PolishDetailClient({
         {returnToLabel(listHref)}
       </Link>
 
-      {/* The page opens in the polish's own color; the words sit on the part the finish leaves plain. */}
+      {/* The page opens in the polish's own color. The finish shines in its own strip, never under the words. */}
       <div
-        data-paint={isTopper ? "glitter" : displayHex ? paintFor(resolvePolishFinishes(polish)) : undefined}
         className={cn(
-          "flex min-h-52 flex-col justify-end overflow-hidden rounded-2xl p-5 sm:min-h-72 sm:p-8",
-          displayHex || isTopper ? "polish-paint polish-flood animate-paint" : "bg-muted"
+          "relative flex min-h-52 flex-col justify-end overflow-hidden rounded-2xl border border-foreground/10 p-5 sm:min-h-72 sm:p-8",
+          (displayHex || isTopper) && "pt-24 sm:pt-8",
+          !displayHex && "bg-muted"
         )}
-        style={displayHex ? ({ "--paint": displayHex, color: inkOn(displayHex) } as CSSProperties) : undefined}
+        style={displayHex ? { backgroundColor: displayHex, color: inkOn(displayHex) } : undefined}
       >
-        <div className="relative z-10 max-w-3xl">
+        {(displayHex || isTopper) && (
+          <span
+            aria-hidden="true"
+            data-testid="polish-shine"
+            data-paint={paint}
+            className="polish-paint polish-flood animate-paint absolute! inset-x-0 top-0 h-20 sm:left-auto sm:h-full sm:w-2/5"
+            style={displayHex ? paintStyle(displayHex, paint) : undefined}
+          />
+        )}
+        <div className="relative sm:max-w-[60%]" data-testid="polish-words">
           <h1 className="text-balance break-words text-3xl font-bold leading-[1.05] font-stretch-expanded sm:text-5xl">
             {polish.name}
           </h1>

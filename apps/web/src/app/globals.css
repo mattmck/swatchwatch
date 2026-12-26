@@ -371,15 +371,24 @@
     );
   }
   .polish-paint[data-paint="multichrome"]::before {
-    background: linear-gradient(135deg, transparent 45%, oklch(from var(--paint) l max(c, 0.12) calc(h + 70)) 78%, oklch(from var(--paint) l max(c, 0.12) calc(h + 130)));
+    background: linear-gradient(135deg, transparent 45%, var(--paint-shift-1) 78%, var(--paint-shift-2));
   }
-  /* The polish page's flood: the light stays on the far side, away from the words. */
+  /* The light on the polish page's flood: a strip of its own beside the words (above them on a phone),
+     so they always stand on the plain color `inkOn()` was computed for. */
   .polish-flood::before,
   .polish-flood::after {
-    mask-image: linear-gradient(to bottom left, black 22%, transparent 46%);
-    -webkit-mask-image: linear-gradient(to bottom left, black 22%, transparent 46%);
+    box-shadow: none !important;
+    mask-image: linear-gradient(to bottom, black 35%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, black 35%, transparent);
   }
-  /* The wet shine of the flood, on the same far side; a matte polish has none. */
+  @media (width >= 40rem) {
+    .polish-flood::before,
+    .polish-flood::after {
+      mask-image: linear-gradient(to left, black 35%, transparent);
+      -webkit-mask-image: linear-gradient(to left, black 35%, transparent);
+    }
+  }
+  /* The wet shine of the flood; a matte polish has none. */
   .polish-flood:not([data-paint="matte"])::after {
     background: linear-gradient(104deg, transparent 66%, oklch(1 0 0 / 42%) 71%, oklch(1 0 0 / 10%) 79%, transparent 84%, oklch(1 0 0 / 22%) 88%, transparent 91%);
   }

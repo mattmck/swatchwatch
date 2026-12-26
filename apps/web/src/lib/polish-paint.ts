@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { hexToOklab, type ColorFamily, type OwnedSummaryStats } from "swatchwatch-shared";
 
 /** How a finish is painted on a tip and on the polish page (`.polish-paint[data-paint=…]` in globals.css). */
@@ -31,6 +33,22 @@ const PAINT_BY_FINISH: ReadonlyArray<readonly [string, Paint]> = [
 
 export function paintFor(finishes: readonly string[]): Paint {
   return PAINT_BY_FINISH.find(([finish]) => finishes.includes(finish))?.[1] ?? "creme";
+}
+
+/**
+ * The custom properties `.polish-paint` needs for a color. The two shifted hues of a multichrome are
+ * computed here: Safari before 18 drops a CSS relative color that adds a plain number to a hue.
+ */
+export function paintStyle(hex: string, paint: Paint): CSSProperties {
+  const style: Record<string, string> = { "--paint": hex };
+  if (paint === "multichrome" && /^#[0-9a-f]{6}$/i.test(hex)) {
+    const { L, C, h } = hexToOklch(hex);
+    const hue = Number.isNaN(h) ? 0 : h;
+    [70, 130].forEach((turn, index) => {
+      style[`--paint-shift-${index + 1}`] = oklchToHex({ L, C: Math.max(C, 0.12), h: (hue + turn) % 360 });
+    });
+  }
+  return style as CSSProperties;
 }
 
 function luminance(hex: string): number {

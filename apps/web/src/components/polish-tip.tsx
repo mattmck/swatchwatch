@@ -1,4 +1,4 @@
-import { paintFor, type Paint } from "@/lib/polish-paint";
+import { paintFor, paintStyle, type Paint } from "@/lib/polish-paint";
 import { cn } from "@/lib/utils";
 
 const SIZES = {
@@ -28,12 +28,13 @@ interface PolishTipProps {
  */
 export function PolishTip({ hex, finishes = [], paint, topper = false, size = "md", className }: PolishTipProps) {
   const color = topper ? null : hex;
+  const look: Paint = topper ? "glitter" : (paint ?? paintFor(finishes));
   return (
     <span
       aria-hidden="true"
-      data-paint={topper ? "glitter" : color ? (paint ?? paintFor(finishes)) : undefined}
+      data-paint={topper || color ? look : undefined}
       className={cn("polish-tip block aspect-[5/7] shrink-0", SIZES[size], (color || topper) && "polish-paint", className)}
-      style={color ? ({ "--paint": color } as React.CSSProperties) : undefined}
+      style={color ? paintStyle(color, look) : undefined}
     />
   );
 }

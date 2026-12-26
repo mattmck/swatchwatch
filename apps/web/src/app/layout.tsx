@@ -16,8 +16,6 @@ const monaSans = Mona_Sans({
   subsets: ["latin"],
   axes: ["wdth"],
   display: "swap",
-  // Only color codes use it: no page waits for it (40 KB on every first load).
-  preload: false,
 });
 
 /** What an invitation link shows in a message, and what search results show. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ColorFamily } from "swatchwatch-shared";
-import { contrastRatio, inkOn, paintFor, rackOf } from "./polish-paint";
+import { contrastRatio, inkOn, paintFor, paintStyle, rackOf } from "./polish-paint";
 
 const color = (hex: string, family: ColorFamily | null = null) => ({ hex, finishes: ["creme"], family });
 
@@ -20,6 +20,16 @@ describe("paintFor", () => {
     assert.equal(paintFor(["sheer"]), "jelly");
     assert.equal(paintFor([]), "creme");
     assert.equal(paintFor(["other"]), "creme");
+  });
+});
+
+describe("paintStyle", () => {
+  it("gives a multichrome two other hues as plain colors, and nothing extra to the rest", () => {
+    const style = paintStyle("#C2185B", "multichrome") as Record<string, string>;
+    assert.equal(style["--paint"], "#C2185B");
+    for (const key of ["--paint-shift-1", "--paint-shift-2"]) assert.match(style[key], /^#[0-9a-f]{6}$/i);
+    assert.notEqual(style["--paint-shift-1"], style["--paint-shift-2"]);
+    assert.deepEqual(paintStyle("#C2185B", "creme"), { "--paint": "#C2185B" });
   });
 });
 
