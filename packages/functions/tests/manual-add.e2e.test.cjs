@@ -13,7 +13,7 @@ const path = require("node:path");
 process.env.REDIS_URL = "";
 const { undertone } = require("swatchwatch-shared");
 const { findOrCreateShade } = require("../dist/functions/polishes");
-const { asAnotherBottle, catalogBrandName } = require("../dist/lib/manual-add");
+const { asAnotherBottle, catalogBrandName, findHeldShadeByName } = require("../dist/lib/manual-add");
 const { TONE_SQL } = require("../dist/lib/tone-filter");
 
 async function connect(t) {
@@ -136,6 +136,16 @@ test("a manual add takes the catalog's polish instead of making a private copy",
       fields: {},
     });
     assert.deepEqual(await again({ quantity: 1 }, { status: "wishlist" }), { body: { quantity: 2 }, fields: {} });
+    assert.deepEqual((await again({ quantity: 1, retry: true })).body.quantity, 2, "an add sent again may be saved already");
+    assert.deepEqual((await again({ quantity: 5, retry: true })).body.quantity, 5);
+
+    // On the list already, under a brand of the user's own: found before the catalog is asked.
+    const oldCopy = (await client.query(`SELECT shade_id FROM shade WHERE brand_id = $1`, [ownBrand])).rows[0].shade_id;
+    assert.equal(await findHeldShadeByName(client, me, tag, "old copy", []), null, "not on the list");
+    await client.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'owned')`, [me, oldCopy]);
+    assert.equal(await findHeldShadeByName(client, me, tag, "old copy", ["creme"]), Number(oldCopy));
+    assert.equal(await findHeldShadeByName(client, other, tag, "old copy", []), null, "another user's list");
+    assert.equal(await findHeldShadeByName(client, me, tag, "big apple red", ["matte"]), null, "another finish");
     const untouched = { body: { quantity: 1, notes: "x" }, fields: { status: "wishlist" } };
     assert.deepEqual(await asAnotherBottle(client, me, unknown, untouched.body, untouched.fields), untouched);
 

@@ -175,3 +175,21 @@ test("leaving a stuck edit for Add Polish gives an empty form, not the edit's sp
   await expect(page.getByRole("heading", { level: 1, name: "Add Polish" })).toBeVisible();
   await expect(page.getByLabel(/^Brand/)).toHaveValue("");
 });
+
+test("an add sent again after no answer says so, one the API refused does not", async ({ page }) => {
+  const bodies: Record<string, unknown>[] = [];
+  const answers = [400, 500, 400];
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 100 } }));
+  await page.route("**/api/polishes", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ status: answers[bodies.length - 1], json: { error: `Answer ${bodies.length}` } });
+  });
+  await page.goto("/polishes/new/");
+  await fillRequired(page);
+  for (const answer of [1, 2, 3]) {
+    await page.getByRole("button", { name: "Save Polish" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: `Answer ${answer}` })).toBeVisible();
+  }
+  expect(bodies.map((body) => body.retry)).toEqual([undefined, undefined, true]);
+});
