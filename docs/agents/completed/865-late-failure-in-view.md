@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a save that failed after "Scan next" is said on screen (#865, 2026-12-26) — the page scrolls to the line above the camera, which was out of sight with the page scrolled down. Covered by `apps/web/e2e/rapid-add-slow-requests.spec.ts`.
