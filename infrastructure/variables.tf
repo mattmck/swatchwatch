@@ -312,9 +312,21 @@ variable "azure_openai_eval_label_deployments" {
 }
 
 variable "openai_label_deployment_name" {
-  description = "Azure OpenAI deployment name used for label OCR structured extraction. Falls back to AZURE_OPENAI_DEPLOYMENT_HEX when empty."
+  description = "Azure OpenAI deployment for Rapid Add's model calls (AZURE_OPENAI_DEPLOYMENT_LABEL). With create_openai_resources=true, a name other than the hex and batch deployments is created by Terraform with openai_model_name; otherwise it must already exist. Empty = share the hex deployment."
   type        = string
   default     = ""
+}
+
+variable "openai_label_deployment_capacity" {
+  description = "Rate limit of the Terraform-managed Rapid Add deployment, in thousands of tokens per minute. Not billed: usage is billed per token."
+  type        = number
+  default     = 100
+}
+
+variable "monthly_budget_amount" {
+  description = "Monthly spend for the resource group, in the subscription's billing currency, that triggers budget emails (80% and 100% spent, 100% forecast). A warning only; nothing is stopped. 0 = no budget."
+  type        = number
+  default     = 200
 }
 
 variable "ingestion_ai_batch_poll_schedule" {

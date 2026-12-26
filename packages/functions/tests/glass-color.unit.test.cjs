@@ -210,6 +210,21 @@ describe("glass-color — buildGlassPalettePayload", () => {
 });
 
 describe("glass-color — measureGlassHex", () => {
+  it("asks Rapid Add's own deployment first, not the one ingestion uses", async () => {
+    const image = await skinAndMagenta();
+    let keys;
+    chatImpl = async (request) => {
+      keys = request.deploymentEnvKeys;
+      return answer('{"choice":"B","confidence":0.9}')();
+    };
+    await measureGlassHex(image, quiet);
+    assert.deepEqual(keys, [
+      "AZURE_OPENAI_DEPLOYMENT_LABEL",
+      "AZURE_OPENAI_DEPLOYMENT_HEX",
+      "AZURE_OPENAI_DEPLOYMENT",
+    ]);
+  });
+
   it("uses the chip the model picks", async () => {
     const image = await skinAndMagenta();
     chatImpl = async (request) => {
