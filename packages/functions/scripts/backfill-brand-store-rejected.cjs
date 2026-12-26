@@ -15,7 +15,10 @@
  */
 const fs = require("node:fs");
 
+const { requireKnownOptions } = require("./known-options.cjs");
+
 const args = process.argv.slice(2);
+requireKnownOptions(args, { values: ["sources", "after", "limit", "out"], flags: ["write", "verbose"] });
 function intOption(name, fallback) {
   const index = args.indexOf(`--${name}`);
   if (index === -1) return fallback;

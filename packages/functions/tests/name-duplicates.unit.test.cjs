@@ -62,6 +62,7 @@ describe("planNameDuplicateMerges", () => {
         target: { detectedHex: "#7A1F2B", finishes: ["holographic"], holders: 0, owners: 0, productLines: ["Nail Polish"] },
         hexDistance: 0.009,
         copiedFinishes: null,
+        copiedColor: null,
         review: ["product_line_unchecked", "owned"],
       },
     ]);
@@ -99,6 +100,23 @@ describe("planNameDuplicateMerges", () => {
       [4, 3, "brand_store_shade"],
       [6, 5, "brand_store_shade"],
     ]);
+  });
+
+  it("gives a survivor without a vendor or detected color the copy's, never replacing one (#912)", () => {
+    const copied = (survivor, copy) =>
+      planNameDuplicateMerges([
+        row(1, ILNP, "Moss", { authority: "brand_store", detectedHex: null, ...survivor }),
+        row(2, ILNP, "Moss", { detectedHex: null, ...copy }),
+      ]).merges.map((merge) => [merge.copiedColor, merge.review.includes("color_copied")])[0];
+    assert.deepEqual(copied({}, { detectedHex: "#446633", vendorHex: "#445533" }), [{ from: "detected", hex: "#446633" }, true]);
+    assert.deepEqual(copied({}, { vendorHex: "#445533", nameHex: "#00ff00" }), [{ from: "vendor", hex: "#445533" }, true]);
+    assert.deepEqual(copied({}, { nameHex: "#00ff00" }), [{ from: "name", hex: "#00ff00" }, true]);
+    // A guess from the name gives way to a picture's color, not to another guess.
+    assert.deepEqual(copied({ nameHex: "#111111" }, { detectedHex: "#446633" }), [{ from: "detected", hex: "#446633" }, true]);
+    assert.deepEqual(copied({ nameHex: "#111111" }, { nameHex: "#00ff00" }), [null, false]);
+    assert.deepEqual(copied({ vendorHex: "#445533" }, { detectedHex: "#446633" }), [null, false]);
+    assert.deepEqual(copied({ detectedHex: "#446633" }, { vendorHex: "#445533" }), [null, false]);
+    assert.deepEqual(copied({}, {}), [null, false]);
   });
 
   it("keeps a copy whose name differs by more than case, punctuation, accents and & / and", () => {

@@ -13,7 +13,13 @@
  * A batch with unreadable images stops the run before the cursor moves past it, so the batch can be
  * retried; pass --allow-unreadable to continue past images that stay unreadable (they are never removed).
  */
+const { requireKnownOptions } = require("./known-options.cjs");
+
 const args = process.argv.slice(2);
+requireKnownOptions(args, {
+  values: ["after", "limit", "shade"],
+  flags: ["write", "no-store-fingerprints", "verbose", "allow-unreadable"],
+});
 function intOption(name, fallback) {
   const index = args.indexOf(`--${name}`);
   if (index === -1) return fallback;

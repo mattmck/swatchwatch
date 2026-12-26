@@ -51,13 +51,17 @@
  *   `merged` with `merged_into_shade_id`. The job also re-points eval-sample references
  *   (`bottle_eval_sample`, `color_training_sample`; a manual hex label only when the survivor has
  *   none) and shades merged into the copy earlier (`merged_into_shade_id` never points at a
- *   retired row). The survivor's name, hexes and category never change, nor do finishes it has
+ *   retired row). The survivor's name and category never change, nor do finishes or hexes it has
  *   (#224), and no shade is ever deleted.
- * - The one exception to #224, for this job only: a survivor with no finishes takes the copy's
+ * - An exception to #224, for this job only: a survivor with no finishes takes the copy's
  *   (`copiedFinishes`, flagged `finish_copied`), or a holder of the copy would see the finish
  *   disappear. It keeps `finishes_source = 'rule'`, so the brand store's own can still replace it.
  *   Merged copies that disagree leave it empty (`finishes_disagree`), and so does a list an admin
  *   left empty. `mergeShadeInto` itself never changes the target's catalog data.
+ * - Likewise its color (#912): a survivor with no vendor and no detected hex takes one from the copy
+ *   (`copiedColor`, flagged `color_copied`), or holders of the copy would see the color disappear:
+ *   the detected hex with its provenance, else the vendor hex, else (when it has none of its own)
+ *   the guess from the name. The first copy that has one gives it; a hex the survivor has never changes.
  * - The survivor keeps its product image: when it already has a `source_product` swatch, the
  *   copy's product swatch arrives as a `source_gallery` swatch (dropped when the survivor already
  *   links that image), so a retailer's picture never replaces the brand store's and the retailer
@@ -82,6 +86,7 @@ const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 100;
 /** Pairs of one run, which reads at most two brands per pair and so is always one batch. */
 const MAX_APPROVED_PAIRS = 100;
+const REQUEST_FIELDS: ReadonlySet<string> = new Set(["afterBrandId", "limit", "dryRun", "approvedPairs"]);
 const MERGE_NOTE = "Name-key dedupe (#552)";
 
 /**
@@ -123,12 +128,22 @@ export interface NameDuplicateShadeRow {
   owners?: number;
   /** `shade.detected_hex`. */
   detectedHex?: string | null;
+  /** `shade.vendor_hex`. */
+  vendorHex?: string | null;
+  /** `shade.name_hex`. */
+  nameHex?: string | null;
   /** `shade.finishes`. */
   finishes?: readonly string[];
   /** An admin set the finishes (`finishes_source`), maybe to none on purpose. */
   finishesByAdmin?: boolean;
   /** Distinct `normalized_json.productLine` of the shade's listings. */
   productLines?: readonly string[];
+}
+
+/** A hex the survivor takes from a copy, and which of the copy's it is. */
+export interface CopiedColor {
+  from: "detected" | "vendor" | "name";
+  hex: string;
 }
 
 /** What a person needs to see of each side of a planned merge. */
@@ -158,6 +173,8 @@ export interface PlannedNameDuplicateMerge {
   hexDistance: number | null;
   /** The copy's finishes, when the survivor has none and takes them; else null. */
   copiedFinishes: string[] | null;
+  /** The copy's color, when the survivor has none and takes it; else null. */
+  copiedColor: CopiedColor | null;
   /** What a person should look at before a real run; empty when nothing stands out. */
   review: NameDuplicateReviewFlag[];
 }
@@ -180,6 +197,7 @@ export interface PlannedNameDuplicateMerge {
  * - `finish_copied`: the survivor has no finishes and takes the copy's;
  * - `finishes_disagree`: the survivor has no finishes and its copies give different ones, so it
  *   gets none;
+ * - `color_copied`: the survivor has no vendor or detected hex and takes the copy's color;
  * - `no_brand_store_shade`: the brand store has no shade of the name, so a copy folds into a copy.
  */
 export type NameDuplicateReviewFlag =
@@ -195,6 +213,7 @@ export type NameDuplicateReviewFlag =
   | "color_approved"
   | "finish_copied"
   | "finishes_disagree"
+  | "color_copied"
   | "no_brand_store_shade";
 
 export type NameDuplicateKeepReason =
@@ -253,7 +272,22 @@ function reportedDistance(distance: number | null): number | null {
 
 /** The shade's detected hex when it is a `#rrggbb` value, else null. */
 function detectedHexOf(row: NameDuplicateShadeRow): string | null {
-  return typeof row.detectedHex === "string" && /^#[0-9a-f]{6}$/i.test(row.detectedHex) ? row.detectedHex : null;
+  return validHex(row.detectedHex);
+}
+
+function validHex(hex: string | null | undefined): string | null {
+  return typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex) ? hex : null;
+}
+
+/** The color a copy can give a survivor that has no vendor and no detected hex; else null. */
+function colorToCopy(row: NameDuplicateShadeRow, target: NameDuplicateShadeRow): CopiedColor | null {
+  if (target.vendorHex || target.detectedHex) return null;
+  const detected = validHex(row.detectedHex);
+  if (detected) return { from: "detected", hex: detected };
+  const vendor = validHex(row.vendorHex);
+  if (vendor) return { from: "vendor", hex: vendor };
+  const name = target.nameHex ? null : validHex(row.nameHex);
+  return name ? { from: "name", hex: name } : null;
 }
 
 /** Both shades have listing product lines and none in common. */
@@ -449,6 +483,8 @@ export function planNameDuplicateMerges(
       }
       const review = reviewFlags(row, target, reason, storeSkuMatch);
       if (colorDiffers) review.push("color_approved");
+      const copiedColor = colorToCopy(row, target);
+      if (copiedColor) review.push("color_copied");
       groupMerges.push({
         brand,
         key,
@@ -461,6 +497,7 @@ export function planNameDuplicateMerges(
         target: shadeFacts(target),
         hexDistance: reportedDistance(hexDistance(row, target)),
         copiedFinishes: null,
+        copiedColor,
         review,
       });
     }
@@ -523,6 +560,9 @@ export interface NameDuplicateDeps {
 
 export function parseNameDuplicateBody(raw: unknown): Omit<NameDuplicateOptions, "adminUserId"> | string {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  // A mistyped `approvedPairs` must not become a run over the whole catalog (#915).
+  const unknown = Object.keys(body).filter((key) => !REQUEST_FIELDS.has(key));
+  if (unknown.length > 0) return `Unknown field ${unknown.join(", ")}: use ${[...REQUEST_FIELDS].join(", ")}`;
   const afterBrandId = body.afterBrandId ?? 0;
   const limit = body.limit ?? DEFAULT_BATCH_SIZE;
   const dryRun = body.dryRun ?? true;
@@ -601,6 +641,38 @@ async function copyFinishes(client: QueryClient, targetShadeId: number, finishes
        AND COALESCE(cardinality(finishes), 0) = 0
        AND finishes_source <> 'admin'`,
     [targetShadeId, finishes]
+  );
+  return (updated.rowCount ?? 0) > 0;
+}
+
+/**
+ * Writes a copy's color to a survivor that still has none (`colorToCopy`), with its provenance.
+ * False when an earlier copy of the group gave one.
+ */
+async function copyColor(client: QueryClient, sourceShadeId: number, targetShadeId: number, color: CopiedColor): Promise<boolean> {
+  const set = {
+    detected: `detected_hex = source.detected_hex,
+         detected_hex_confidence = source.detected_hex_confidence,
+         detected_hex_method = source.detected_hex_method,
+         detected_hex_model = source.detected_hex_model,
+         detected_hex_prompt_version = source.detected_hex_prompt_version,
+         detected_hex_at = source.detected_hex_at`,
+    vendor: `vendor_hex = source.vendor_hex,
+         vendor_hex_source = source.vendor_hex_source,
+         vendor_hex_set_at = now()`,
+    name: `name_hex = source.name_hex`,
+  }[color.from];
+  const updated = await client.query(
+    `UPDATE shade AS target
+     SET ${set},
+         updated_at = now()
+     FROM shade AS source
+     WHERE target.shade_id = $2
+       AND source.shade_id = $1
+       AND NULLIF(target.vendor_hex, '') IS NULL
+       AND NULLIF(target.detected_hex, '') IS NULL
+       ${color.from === "name" ? "AND NULLIF(target.name_hex, '') IS NULL" : ""}`,
+    [sourceShadeId, targetShadeId]
   );
   return (updated.rowCount ?? 0) > 0;
 }
@@ -725,6 +797,8 @@ export async function runNameDuplicateBatch(
       aliases: string[] | null;
       storeSkus: string[] | null;
       detectedHex: string | null;
+      vendorHex: string | null;
+      nameHex: string | null;
       finishes: string[] | null;
       finishesByAdmin: boolean;
       productLines: string[] | null;
@@ -752,6 +826,8 @@ export async function runNameDuplicateBatch(
               ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = s.shade_id ORDER BY sa.alias) AS aliases,
               ${storeSkusSql("s.shade_id")} AS "storeSkus",
               s.detected_hex AS "detectedHex",
+              s.vendor_hex AS "vendorHex",
+              s.name_hex AS "nameHex",
               s.finishes,
               (s.finishes_source = 'admin') AS "finishesByAdmin",
               ARRAY(
@@ -793,6 +869,8 @@ export async function runNameDuplicateBatch(
       aliases: row.aliases ?? [],
       storeSkus: row.storeSkus ?? [],
       detectedHex: row.detectedHex ?? null,
+      vendorHex: row.vendorHex ?? null,
+      nameHex: row.nameHex ?? null,
       finishes: row.finishes ?? [],
       finishesByAdmin: row.finishesByAdmin === true,
       productLines: row.productLines ?? [],
@@ -843,6 +921,10 @@ export async function runNameDuplicateBatch(
         merge.copiedFinishes = null;
         merge.review = merge.review.filter((flag) => flag !== "finish_copied");
       }
+      if (merge.copiedColor && !(await copyColor(client, merge.sourceShadeId, merge.targetShadeId, merge.copiedColor))) {
+        merge.copiedColor = null;
+        merge.review = merge.review.filter((flag) => flag !== "color_copied");
+      }
       const evalSamplesMoved = await moveEvalSamples(client, merge.sourceShadeId, merge.targetShadeId);
       await client.query(
         `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
@@ -866,6 +948,7 @@ export async function runNameDuplicateBatch(
             mergeChainsRepointed,
             hexDistance: merge.hexDistance,
             copiedFinishes: merge.copiedFinishes,
+            copiedColor: merge.copiedColor,
             colorApproved: merge.review.includes("color_approved"),
           }),
           MERGE_NOTE,
