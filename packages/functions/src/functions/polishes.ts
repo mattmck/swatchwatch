@@ -1159,7 +1159,9 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     // a tier nearest display hex first (OKLAB), shade id as the stable tiebreak, distance
     // returned as colorDistance.
     let listSelect = POLISH_LIST_SELECT;
-    let orderBy = `${sortColumn} ${sortOrder} NULLS LAST`;
+    // The shade id last: rows tied on the sort column (same brand, one import's added date) must
+    // keep one order across pages, or paging repeats some and never returns others (#800).
+    let orderBy = `${sortColumn} ${sortOrder} NULLS LAST, s.shade_id ASC`;
     const distanceParams: number[] = [];
     if (nearHexFilter.targets.length > 0) {
       const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
