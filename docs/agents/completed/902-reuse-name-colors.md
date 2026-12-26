@@ -1,0 +1,1 @@
+- ✅ Ingestion reuses stored name colors (#902, 2026-12-26) — a re-read store asks the AI only about new or renamed products and earlier failed lookups, instead of about 14,000 names a full run; an overwrite run still asks for all. Needed before the nightly refresh (#532), which stays off. Not yet measured on a deployed run.

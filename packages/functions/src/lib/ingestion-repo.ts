@@ -1,6 +1,6 @@
 import { query, transaction } from "./db";
 import { CONTINUATION_QUEUED_STAGE } from "./ingestion-continuation";
-import { ConnectorProductRecord } from "./connectors/types";
+import { ConnectorProductRecord, type StoredNameColor } from "./connectors/types";
 import { SUPPORTED_SOURCES } from "./connectors/types";
 import { isShopifyProductsSource } from "./connectors/registry";
 import { defaultShopifyBaseUrl, isShopifyRetailerSource, isShopifySourceEnabledByDefault } from "./connectors/shopify-generic";
@@ -2819,6 +2819,34 @@ export async function cancelIngestionJobsWaitingForMessage(cancelReason: string)
     [cancelReason, CONTINUATION_QUEUED_STAGE]
   );
   return result.rows.map((row) => Number(row.jobId));
+}
+
+/**
+ * The AI name colors stored for these products of a data source, by external id (#532). A builtin
+ * guess (the AI call failed) is left out, so the next run asks again. Rows stored before
+ * `nameHexSource` existed count when `hexSource` says the AI answered.
+ */
+export async function loadStoredNameColors(
+  dataSourceId: number,
+  externalIds: string[]
+): Promise<Map<string, StoredNameColor>> {
+  const result = await query<StoredNameColor & { externalId: string }>(
+    `SELECT external_id AS "externalId",
+            normalized_json ->> 'brand' AS "brand",
+            normalized_json ->> 'name' AS "name",
+            normalized_json ->> 'colorName' AS "colorName",
+            normalized_json ->> 'nameHex' AS "nameHex"
+     FROM external_product
+     WHERE data_source_id = $1
+       AND external_id = ANY($2::text[])
+       AND normalized_json ->> 'colorName' IS NOT NULL
+       AND normalized_json ->> 'nameHex' ~ '^#[0-9A-Fa-f]{6}$'
+       AND COALESCE(normalized_json ->> 'nameHexSource', normalized_json ->> 'hexSource') = 'ai-lookup'`,
+    [dataSourceId, externalIds]
+  );
+  return new Map(
+    result.rows.map(({ externalId, ...stored }) => [externalId, stored])
+  );
 }
 
 /** Inserts or updates the connector records as `external_product` rows of the data source, in one transaction. */
