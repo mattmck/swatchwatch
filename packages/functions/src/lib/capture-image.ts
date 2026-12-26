@@ -27,6 +27,12 @@ export const CAPTURE_MAX_ANSWER_CHARS = 1_000;
 export const CAPTURE_MAX_TEXT_FIELD_CHARS = 200;
 export const CAPTURE_LONG_TEXT_FIELD_ERROR = `A brand, name, finish or barcode can have at most ${CAPTURE_MAX_TEXT_FIELD_CHARS} characters`;
 
+/**
+ * Most photos one scan can hold (#870), and the most of them read back to match it. The apps stop at
+ * 6 and the bottle eval at 12; 6 photos that each had to be sent three times are 18.
+ */
+export const CAPTURE_MAX_SESSION_FRAMES = 30;
+
 /** Formats a photo may really be, whatever type the client declared: the raster ones the upload allows. */
 const PHOTO_FORMATS: ReadonlySet<string> = new Set(["jpeg", "png", "webp", "heif", "gif"]);
 

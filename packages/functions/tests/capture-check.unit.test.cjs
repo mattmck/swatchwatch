@@ -185,6 +185,9 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: [], rowCount: asset ? 1 : 0 };
   }
 
+  if (/FROM capture_frame cf/i.test(norm) && /OFFSET \$3 LIMIT 1/i.test(norm)) {
+    return { rows: state.frames.slice(params[2]).slice(0, 1) };
+  }
   if (/FROM capture_frame/i.test(norm)) {
     return { rows: params[0] === SESSION_ID ? state.frames : [], rowCount: state.frames.length };
   }
@@ -826,6 +829,28 @@ describe("functions/capture — frame retention", () => {
     assert.equal(blobDeletes.length, 1);
     assert.equal(blobDeletes[0].storageUrl, `${BLOB_ACCOUNT}/nail-photos/${blobUploads[0].blobName}`);
     assert.deepEqual(blobDeletes[0].options, { allowedContainers: ["nail-photos"] });
+  });
+
+  it("a photo that finds the scan full once it was read deletes its blob, and a full scan reads and stores none (#870)", async () => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+    state.frames = Array.from({ length: 29 }, () => ({ frameType: "label", quality: {} }));
+    const original = blobStorageMock.uploadBytesToBlob;
+    blobStorageMock.uploadBytesToBlob = async (...args) => {
+      state.frames.push({ frameType: "label", quality: {} }); // another photo takes the last place
+      return original(...args);
+    };
+    try {
+      const late = await addFrame(frameBody);
+      assert.equal(late.status, 409, JSON.stringify(late.jsonBody));
+      assert.equal(late.jsonBody.code, "capture_session_full");
+    } finally {
+      blobStorageMock.uploadBytesToBlob = original;
+    }
+    assert.deepEqual(blobDeletes.map((d) => d.storageUrl), [`${BLOB_ACCOUNT}/nail-photos/${blobUploads[0].blobName}`]);
+    assert.equal(insertedAsset().length, 0);
+
+    assert.equal((await addFrame(frameBody)).status, 409);
+    assert.equal(blobUploads.length, 1);
   });
 
   it("a retried frame with identical bytes whose transaction fails deletes only its own blob", async () => {

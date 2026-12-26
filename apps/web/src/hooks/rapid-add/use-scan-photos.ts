@@ -19,6 +19,7 @@ import {
   frameUploadFailureMessage,
   isDoneBottleInView,
   photoNeedsRetake,
+  scanIsFull,
   surfaceAlreadyPending,
   withTimeout,
   shouldCheckBarcodeFrame,
@@ -135,7 +136,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           type: "upload_failed",
           localId: frame.localId,
           error: errorMessage(error, "Upload failed"),
-          retake: photoNeedsRetake(error),
+          retake: photoNeedsRetake(error) || scanIsFull(error),
         });
         dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
       }

@@ -628,6 +628,93 @@ dbTest("a long text field is refused by start, frame and answer, and nothing is 
   assert.equal(await openQuestionId(captureId), questionId, "the question stays open");
 });
 
+/** Photos already saved with the session, oldest first; `quality(i)` is what was read off each. */
+async function savedPhotos(captureId, count, quality = () => ({})) {
+  await db.query(
+    `WITH image AS (
+       INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('user', $2, 'inline:overlap') RETURNING image_id
+     )
+     INSERT INTO capture_frame (capture_session_id, image_id, frame_type, quality_json, created_at)
+     SELECT cs.capture_session_id, image_id, 'barcode', q.quality, now() - interval '1 hour' + q.n * interval '1 second'
+     FROM image, capture_session cs, jsonb_array_elements($3::jsonb) WITH ORDINALITY AS q(quality, n)
+     WHERE cs.capture_uuid = $1::uuid`,
+    [captureId, users.owner, JSON.stringify(Array.from({ length: count }, (_, i) => quality(i)))]
+  );
+}
+
+/** What a photo leaves behind: its row, its image, and the slot it takes of the hour. */
+async function stored(captureId) {
+  const { rows } = await db.query(
+    `SELECT (SELECT count(*) FROM capture_frame JOIN capture_session cs USING (capture_session_id) WHERE cs.capture_uuid = $1::uuid)::int AS frames,
+            (SELECT count(*) FROM image_asset WHERE owner_type = 'user' AND owner_id = $2)::int AS images,
+            (SELECT count(*) FROM capture_frame_attempt WHERE user_id = $2)::int AS slots`,
+    [captureId, users.owner]
+  );
+  return rows[0];
+}
+
+const SCAN_FULL = {
+  status: 409,
+  body: { error: "This scan can't take any more photos. Start a new scan to keep going.", code: "capture_session_full" },
+};
+
+dbTest("a scan takes 30 photos, and the next is refused before any work with nothing stored (#870)", async () => {
+  const captureId = await newSession();
+  await savedPhotos(captureId, 29);
+  assert.equal((await (await photo(captureId, 50))()).status, 201, "the 30th");
+  const before = await stored(captureId);
+  assert.equal(before.frames, 30);
+
+  assert.deepEqual(await (await photo(captureId, 51))(), SCAN_FULL);
+  // Not looked at: bytes that are no photo get the same answer, not the 400 of a failed decode.
+  const junk = { frameType: "label", imageBlobUrl: `data:image/png;base64,${Buffer.from("junk").toString("base64")}` };
+  assert.deepEqual(await call("capture-frame", { params: { captureId }, body: junk }), SCAN_FULL);
+  // Nor is an image the caller already has a way round it.
+  const { rows } = await db.query(`SELECT image_id::int AS id FROM image_asset WHERE owner_type = 'user' AND owner_id = $1 LIMIT 1`, [users.owner]);
+  const attach = { frameType: "label", imageId: rows[0].id };
+  assert.deepEqual(await call("capture-frame", { params: { captureId }, body: attach }), SCAN_FULL);
+  assert.deepEqual(await stored(captureId), before);
+
+  assert.equal((await (await photo(await newSession(), 52))()).status, 201, "a new scan takes photos");
+});
+
+dbTest("of two photos that arrive together for the last place, one is saved (#870)", async () => {
+  const captureId = await newSession();
+  await savedPhotos(captureId, 29);
+  const before = await stored(captureId);
+  const answers = await overlap(sessionRow(captureId), [await photo(captureId, 60), await photo(captureId, 160)]);
+  assert.deepEqual(answers.map((a) => a.status).sort(), [201, 409], JSON.stringify(answers));
+  assert.deepEqual(answers.find((a) => a.status === 409), SCAN_FULL);
+  const after = await stored(captureId);
+  assert.deepEqual([after.frames, after.images], [30, before.images + 1]);
+  assert.equal((await storedSession(captureId)).metadata.pipeline.ingest.framesReceived, 1);
+});
+
+dbTest("a scan with every photo sent three times stays under the limit (#870)", async () => {
+  const started = await call("capture-start", { body: {} });
+  const { captureId, guidanceConfig } = started.body;
+  const sends = guidanceConfig.maxFrames * 3;
+  for (let i = 0; i < sends; i += 1) {
+    assert.equal((await (await photo(captureId, 10 + i))()).status, 201, `photo ${i + 1}`);
+  }
+  assert.equal((await stored(captureId)).frames, sends);
+});
+
+dbTest("a scan that already has more photos is matched on its newest 30 (#870)", async () => {
+  const shadeId = await catalogShade("Newest");
+  const gtin = nextGtin();
+  await linkCatalogBarcode(db, shadeId, gtin);
+  const matchedWith = async (count) => {
+    const captureId = await newSession();
+    await savedPhotos(captureId, count, (i) => (i === 0 ? { gtin, barcodeFormat: "ean_13" } : {}));
+    const checked = await call("capture-check", { params: { captureId } });
+    assert.equal(checked.status, 200, JSON.stringify(checked));
+    return checked.body.outcome;
+  };
+  assert.equal(await matchedWith(30), "matched", "the oldest of 30 still counts");
+  assert.notEqual(await matchedWith(31), "matched", "the oldest of 31 is not read");
+});
+
 dbTest("another user's session is not found on any of the routes, and nothing is written", async () => {
   const { shadeId, captureId } = await scannedSession("Foreign");
   const asks = await newSession({}, { status: "needs_question", question: { key: "candidate_select" } });
