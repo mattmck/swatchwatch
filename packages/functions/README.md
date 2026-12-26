@@ -1630,6 +1630,7 @@ Set locally in `local.settings.json` (git-ignored; copy `local.settings.json.exa
 |----------|---------|---------|
 | `FUNCTIONS_WORKER_RUNTIME` | — | Always `node` (Functions host setting). |
 | `AzureWebJobsStorage` | — | Host storage for triggers, queues and timers. Locally the Azurite connection string (`npm run dev:infra`). |
+| `FUNCTIONS_REQUEST_BODY_SIZE_LIMIT` | `20971520` in Azure | Terraform-managed, read by the Functions host: a request body over 20 MB is refused before any function runs (host default 210 MB in Azure, 100 MB in Core Tools). Raise it before a route accepts anything larger. |
 | `FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR` | `true` in Azure | Terraform-managed; makes entrypoint/import failures fail host startup instead of surfacing as route-level `404`s. |
 | `WEBSITE_HOSTNAME`, `WEBSITE_INSTANCE_ID` | set by Azure | Not set by us. `src/lib/runtime-env.ts` uses them to detect an Azure-hosted instance (which refuses `AUTH_DEV_BYPASS`); `WEBSITE_HOSTNAME` is also the fallback origin for AI image-proxy URLs. |
 
