@@ -281,6 +281,85 @@ describe("planNameDuplicateMerges", () => {
     ]);
   });
 
+  // `catalog_authority` defaults to 'brand_store', so a shade from before listings were recorded has
+  // it without a brand-store listing: it does not make the store list the name twice.
+  it("merges brand-store shades without a brand-store listing into the one that has it", () => {
+    const plan = planNameDuplicateMerges([
+      row(67, OPI, "Nightshade", { authority: "brand_store", hasBrandListing: false, holders: 9 }),
+      row(5770, OPI, "Nightshade", { authority: "brand_store", hasBrandListing: true }),
+      row(5771, OPI, "Nightshade", { hasBrandListing: false }),
+    ]);
+    assert.deepEqual(plan.skipped, []);
+    assert.deepEqual(pairs(plan), [
+      [67, 5770, "brand_store_shade"],
+      [5771, 5770, "brand_store_shade"],
+    ]);
+    assert.deepEqual(
+      plan.merges.map((merge) => merge.review.includes("no_store_listing")),
+      [true, false],
+      "only the copy marked brand_store is flagged"
+    );
+  });
+
+  it("folds brand-store shades into one copy when none has a brand-store listing (Dior 162 Miss Satin)", () => {
+    const unlisted = { authority: "brand_store", hasBrandListing: false };
+    const plan = planNameDuplicateMerges([
+      row(3075, OPI, "162 Miss Satin", unlisted),
+      row(3079, OPI, "162 Miss Satin", { ...unlisted, holders: 1 }),
+      row(3083, OPI, "162 Miss Satin", unlisted),
+    ]);
+    assert.deepEqual(plan.skipped, []);
+    assert.deepEqual(pairs(plan), [
+      [3075, 3079, "retailer_copy"],
+      [3083, 3079, "retailer_copy"],
+    ]);
+    for (const merge of plan.merges) {
+      assert.ok(merge.review.includes("no_store_listing"));
+      assert.ok(merge.review.includes("no_brand_store_shade"));
+    }
+  });
+
+  it("still skips a group when two shades have a brand-store listing, unlisted ones included", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Big Apple Red", { authority: "brand_store", hasBrandListing: true }),
+      row(2, OPI, "Big Apple Red", { authority: "brand_store", hasBrandListing: true }),
+      row(3, OPI, "Big Apple Red", { authority: "brand_store", hasBrandListing: false }),
+    ]);
+    assert.deepEqual(plan.merges, []);
+    assert.deepEqual(plan.skipped.map((group) => group.shadeIds), [[1, 2, 3]]);
+  });
+
+  it("every guard still keeps an unlisted brand-store copy", () => {
+    const unlisted = { authority: "brand_store", hasBrandListing: false };
+    const plan = planNameDuplicateMerges([
+      row(1, OPI, "Day Dream", { authority: "brand_store", hasBrandListing: true, detectedHex: "#B01030", aliases: ["NLN25"] }),
+      row(2, OPI, "Day Dream", { ...unlisted, detectedHex: "#1040B0" }),
+      row(3, OPI, "Daydream", unlisted),
+      row(4, OPI, "Day Dream", { ...unlisted, productCategory: "topper" }),
+      row(5, OPI, "Day Dream", { ...unlisted, userShade: true }),
+      row(6, OPI, "Day Dream", { ...unlisted, adminEdit: true }),
+      row(7, OPI, "Day Dream", { ...unlisted, aliases: ["ISLN25"] }),
+    ]);
+    assert.deepEqual(plan.merges, []);
+    assert.deepEqual(kept(plan), [
+      [2, 1, "color_differs"],
+      [3, 1, "name_differs"],
+      [4, 1, "category_mismatch"],
+      [5, 1, "user_or_approved_shade"],
+      [6, 1, "admin_edit"],
+      [7, 1, "vendor_code_differs"],
+    ]);
+  });
+
+  it("a lone brand-store shade survives without a listing, as before", () => {
+    const plan = planNameDuplicateMerges([
+      row(1, ILNP, "Mega", { holders: 5, hasBrandListing: false }),
+      row(2, ILNP, "Mega", { authority: "brand_store", hasBrandListing: false }),
+    ]);
+    assert.deepEqual(pairs(plan), [[1, 2, "brand_store_shade"]]);
+    assert.equal(plan.merges[0].review.includes("no_store_listing"), false);
+  });
+
   it("never merges away a user, approved or admin-edited shade", () => {
     const plan = planNameDuplicateMerges([
       row(1, ILNP, "Mega", { authority: "brand_store" }),
