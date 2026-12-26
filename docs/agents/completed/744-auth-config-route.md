@@ -1,0 +1,1 @@
+- ✅ `GET /api/auth/config` is gone (#744, 2026-12-25) — it answered anyone with the old `b2clogin.com` authority, which neither tenant uses, and nothing called it. The web and mobile apps take their sign-in settings from build-time variables (`apps/web/src/lib/msal-config.ts`, `apps/mobile/src/auth/entra-config.ts`).

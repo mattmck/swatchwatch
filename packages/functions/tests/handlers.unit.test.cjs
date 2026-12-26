@@ -439,7 +439,7 @@ describe("lib/auth — withAdmin wrapper", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// functions/auth — route registration, getAuthConfig
+// functions/auth — route registration
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("functions/auth — route registration", () => {
@@ -448,29 +448,8 @@ describe("functions/auth — route registration", () => {
     assert.equal(registeredRoutes["auth-validate"].route, "auth/validate");
   });
 
-  it("registers auth-config GET route", () => {
-    expectMethods("auth-config", ["GET"]);
-    assert.equal(registeredRoutes["auth-config"].route, "auth/config");
-  });
-});
-
-describe("functions/auth — getAuthConfig", () => {
-  it("returns 503 when B2C env vars not set", async () => {
-    const handler = registeredRoutes["auth-config"].handler;
-    const res = await handler(fakeRequest(), fakeContext());
-    assert.equal(res.status, 503);
-    assert.ok(res.jsonBody.error);
-  });
-
-  it("returns config when B2C env vars are set", async () => {
-    process.env.AZURE_AD_B2C_TENANT = "mytenant";
-    process.env.AZURE_AD_B2C_CLIENT_ID = "my-client-id";
-    const handler = registeredRoutes["auth-config"].handler;
-    const res = await handler(fakeRequest(), fakeContext());
-    assert.equal(res.status, 200);
-    assert.equal(res.jsonBody.clientId, "my-client-id");
-    assert.ok(res.jsonBody.authority.includes("mytenant"));
-    assert.ok(res.jsonBody.knownAuthorities[0].includes("mytenant"));
+  it("no longer publishes the old b2clogin settings (#744)", () => {
+    assert.equal(registeredRoutes["auth-config"], undefined);
   });
 });
 

@@ -56,40 +56,9 @@ async function validateToken(request: HttpRequest, context: InvocationContext): 
   }
 }
 
-async function getAuthConfig(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
-  context.log("GET /api/auth/config - Returning auth configuration");
-
-  // Return non-sensitive auth configuration for the frontend
-  const tenant = process.env.AZURE_AD_B2C_TENANT || "";
-  const clientId = process.env.AZURE_AD_B2C_CLIENT_ID || "";
-
-  if (!tenant || !clientId) {
-    return {
-      status: 503,
-      jsonBody: { error: "Auth configuration not available" },
-    };
-  }
-
-  return {
-    status: 200,
-    jsonBody: {
-      authority: `https://${tenant}.b2clogin.com/${tenant}.onmicrosoft.com`,
-      clientId,
-      knownAuthorities: [`${tenant}.b2clogin.com`],
-    },
-  };
-}
-
 app.http("auth-validate", {
   methods: ["POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "auth/validate",
   handler: withCors(validateToken),
-});
-
-app.http("auth-config", {
-  methods: ["GET", "OPTIONS"],
-  authLevel: "anonymous",
-  route: "auth/config",
-  handler: withCors(getAuthConfig),
 });
