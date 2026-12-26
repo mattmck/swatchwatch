@@ -246,11 +246,12 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
             {props.frameStrip}
           </div>
         ),
-        actions: (
-          <Button asChild variant="outline">
+        primaryAction: (
+          <Button asChild variant="brand">
             <Link href={manualAddHref({ ...verdict.evidence, captureId: props.captureId })}>Add manually</Link>
           </Button>
         ),
+        actions: null,
       };
     case "checked": {
       const viewLink = verdict.shadeId ? (
@@ -335,11 +336,15 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         eyebrow: verdict.dupeKind === "dupe-owned" ? "You own a close dupe" : "You own something similar",
         title: "New to you — but close",
         body: <NearDupeList verdict={verdict} onLink={props.onNearDupeLink} />,
+        // Where "Add to collection" is on the card for any other new shade: a thumb that has just
+        // added five bottles must not drop the sixth.
+        primaryAction: (
+          <Button type="button" variant="brand" onClick={props.onAddToCollection} disabled={saving}>
+            {adding ? "Adding…" : "Add anyway"}
+          </Button>
+        ),
         actions: (
           <>
-            <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={saving}>
-              {adding ? "Adding…" : "Add anyway"}
-            </Button>
             <Button
               type="button"
               variant="outline"

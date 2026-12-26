@@ -325,6 +325,13 @@ describe("lib/bottle-resolver — buildSuggestedShade", () => {
       gtin: "0123456789012",
     });
   });
+  it("leaves out digits that are no barcode, because the save would refuse them", () => {
+    // Read off labels of the bottle eval set: batch and phone numbers, and a misread code.
+    for (const gtin of ["883699", "B76562", "1007456220", "0123456789013"]) {
+      assert.equal(buildSuggestedShade(baseEvidence({ gtin }), null).gtin, null, gtin);
+    }
+    assert.equal(buildSuggestedShade(baseEvidence({ gtin: "04252614", gtinFormat: "upc_e" }), null).gtin, "04252614");
+  });
   it("nulls for everything missing", () => {
     assert.deepEqual(buildSuggestedShade(baseEvidence(), null), {
       brandId: null, brandName: null, brandSource: null, shadeName: null, hex: null, finish: null, gtin: null,

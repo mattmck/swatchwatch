@@ -510,6 +510,14 @@ export function planLiveBarcode(
   return "scan";
 }
 
+/** The barcode this scan already read, seen again while the bottle's photos are taken and checked. */
+export function isOwnBarcodeWhileCollecting(
+  session: Pick<RapidAddSessionState, "barcode" | "verdict" | "status" | "question">,
+  gtin: string,
+): boolean {
+  return session.barcode?.gtin === gtin && rapidAddPhase(session) === "collecting";
+}
+
 /** The barcode of a bottle just dealt with counts as still in view until it was not read for this long. */
 export const DONE_BARCODE_QUIET_MS = 4000;
 
