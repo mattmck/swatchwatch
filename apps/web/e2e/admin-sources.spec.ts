@@ -12,7 +12,7 @@ const source = (name: string, displayName: string, o: Record<string, unknown> = 
 const SOURCES = [
   source("BeyondPolishShopify", "Beyond Polish", { kind: "retailer" }),
   source("CndShopify", "Cnd", { brandName: "CND" }),
-  source("HoloTacoShopify", "Holo Taco", { brandName: "Holo Taco", connector: "HoloTaco" }),
+  source("HoloTacoShopify", "Holo Taco", { brandName: "Holo Taco" }),
   source("MakeupAPI", "Makeup API", { connector: "MakeupAPI", needsStoreOk: false }),
   source("OrlyShopify", "Orly", { brandName: "Orly" }),
   source("PotionPolishBigCartel", "Potion Polish", { brandName: "Potion Polish", connector: "BigCartel" }),

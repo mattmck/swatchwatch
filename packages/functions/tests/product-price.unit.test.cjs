@@ -217,10 +217,10 @@ describe("connectors write price and currency into normalized", () => {
     assert.equal(metaRequests, 0);
   });
 
-  it("HoloTacoShopifyConnector", async () => {
-    const { HoloTacoShopifyConnector } = require("../dist/lib/connectors/holo-taco-shopify");
+  it("the Holo Taco source", async () => {
+    const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
     stubShopify(fixture.products.map((p) => ({ ...p, vendor: "Holo Taco" })), { currency: "USD" });
-    const result = await pull(new HoloTacoShopifyConnector("https://holo.example.test"));
+    const result = await pull(new ShopifyGenericConnector("HoloTacoShopify", "https://holo.example.test"));
     const normalized = byId(result);
     assert.deepEqual([normalized["101"].price, normalized["101"].currency], ["14.00", "USD"]);
     assert.deepEqual([normalized["102"].price, normalized["102"].currency], ["9.00", "USD"]);

@@ -32,10 +32,10 @@ describe("sourceLabel and sourceTypeLabel", () => {
     assert.equal(sourceLabel(beyond), "Beyond Polish");
   });
 
-  it("names the shop system in plain words; Holo Taco is a Shopify store like the rest", () => {
-    const types = (["HoloTaco", "Shopify", "WooCommerce", "BigCartel", "ProductFeed", "SitemapJsonLd", "MakeupAPI"] as const)
+  it("names the shop system in plain words", () => {
+    const types = (["Shopify", "WooCommerce", "BigCartel", "ProductFeed", "SitemapJsonLd", "MakeupAPI"] as const)
       .map((connector) => sourceTypeLabel(source("x", { connector })));
-    assert.deepEqual(types, ["Shopify", "Shopify", "WooCommerce", "Big Cartel", "Product feed", "Sitemap", "Open data"]);
+    assert.deepEqual(types, ["Shopify", "WooCommerce", "Big Cartel", "Product feed", "Sitemap", "Open data"]);
     assert.equal(sourceTypeLabel(capture), "—");
   });
 });

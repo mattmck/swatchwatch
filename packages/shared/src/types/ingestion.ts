@@ -43,7 +43,6 @@ export type IngestionSourceName =
   | "openFDA_CosmeticEvents";
 
 export type ConnectorProtocol =
-  | "HoloTaco"
   | "Shopify"
   | "OpenBeautyFacts"
   | "MakeupAPI"

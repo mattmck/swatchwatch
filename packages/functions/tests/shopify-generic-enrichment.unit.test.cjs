@@ -69,6 +69,16 @@ describe("ShopifyGenericConnector — gate first, enrich only the page window", 
     );
   });
 
+  it("keeps Holo Taco's first finish as its own connector read it, so its shades keep their identity", async () => {
+    const product = { ...makeCatalog(2)[1], tags: ["collection:Retirement", "finish:creme", "type:nail-polish"] };
+    const finishesOf = async (source) => {
+      const connector = new ShopifyGenericConnector(source, "https://example.test", { currency: "USD" });
+      return (await pull(connector, [product], 1)).records[0].normalized.finishes;
+    };
+    assert.deepEqual(await finishesOf("HoloTacoShopify"), ["creme"]);
+    assert.deepEqual(await finishesOf("MooncatShopify"), ["Retirement", "creme", "nail-polish"]);
+  });
+
   it("gateShopifyProduct rejects accessories and accepts polish with its category", () => {
     const [accessory, polish] = [makeCatalog(1)[0], makeCatalog(2)[1]];
     assert.equal(gateShopifyProduct(accessory, "TestBrandShopify").accept, false);

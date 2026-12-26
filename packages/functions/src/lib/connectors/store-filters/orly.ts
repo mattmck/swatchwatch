@@ -13,7 +13,11 @@ import type { StoreFilterProduct } from "./types.js";
  * - Untyped products (FX Magnetic, Harry Potter) name the polish in the title only.
  * - A collaboration used as the type ("Kwame x ORLY") leaves the `Formula_Breathable` tag.
  *
- * Everything the gate already takes, or still rejects, defers to it (null), so sets, tools and gel
+ * Gel is refused while the source's `includeGel` is off (decision D26). The gate already rejects the
+ * gel colors, but takes 12 gel items for a topper, coats and a treatment. The title and type say
+ * gel, not the `GELFX` tag: Cuticle Oil+ carries it too and is for any manicure.
+ *
+ * Everything else the gate already takes, or still rejects, defers to it (null), so sets and tools
  * stay out.
  *
  * Fixture: tests/fixtures/orly-products.json.
@@ -21,6 +25,8 @@ import type { StoreFilterProduct } from "./types.js";
 
 const KIT_CHOICE_TAG = "mani-kit-lacquer";
 const POLISH_TITLE_REGEX = /\b(?:nail polish|nail tint|matte black polish)\b/i;
+// "Gel Color", "Overlay Gel", the store's own "Gels Essentials"; "GELFX No Cleanse Topcoat".
+const GEL_REGEX = /\bgel(?:s|fx)?\b/i;
 const COLLABORATION_TYPE_REGEX = /\bx orly$/i;
 const BREATHABLE_FORMULA_TAG = "formula_breathable";
 
@@ -34,10 +40,16 @@ function tagList(value: unknown): string[] {
   return tags.map(text).filter(Boolean);
 }
 
-/** Store filter for Orly (OrlyShopify): `true` keeps a polish the generic gate misses, else `null`. */
-export function isOrlyPolish(product: StoreFilterProduct): boolean | null {
+/** Store filter for Orly (OrlyShopify): `false` drops gel, `true` keeps a polish the generic gate misses, else `null`. */
+export function isOrlyPolish(
+  product: StoreFilterProduct,
+  settings: { includeGel: boolean } = { includeGel: false }
+): boolean | null {
   const title = text(product.title);
   const type = text(product.product_type);
+  if (!settings.includeGel && GEL_REGEX.test(`${title} ${type}`)) {
+    return false;
+  }
   const allTags = tagList(product.tags);
   if (classifyIngestedProduct({ title, productType: type, tags: allTags }).accept) {
     return null;

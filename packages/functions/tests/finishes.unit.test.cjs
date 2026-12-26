@@ -406,7 +406,7 @@ describe("connectors — finish extraction from Shopify tags", () => {
   }
 
   it("HoloTacoShopify keeps raw finish: values as the legacy key and resolves canonical finishes from tags", async () => {
-    const { HoloTacoShopifyConnector } = require("../dist/lib/connectors/holo-taco-shopify");
+    const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
     const { resolveIngestedShadeFinishes } = require("../dist/lib/ingestion-repo");
 
     stubShopifyFetch([
@@ -422,7 +422,7 @@ describe("connectors — finish extraction from Shopify tags", () => {
       },
     ]);
 
-    const connector = new HoloTacoShopifyConnector("https://example.test");
+    const connector = new ShopifyGenericConnector("HoloTacoShopify", "https://example.test");
     const result = await connector.pullProducts({ searchTerm: "", page: 1, pageSize: 10, maxRecords: 10 });
     assert.equal(result.records.length, 1);
     const normalized = result.records[0].normalized;

@@ -32,8 +32,6 @@ export function sourceLabel(source: Pick<AdminSourceListItem, "brandName" | "dis
 }
 
 const TYPE_LABELS: Record<ConnectorProtocol, string> = {
-  // Holo Taco has a connector of its own, but the store is a Shopify store.
-  HoloTaco: "Shopify",
   Shopify: "Shopify",
   WooCommerce: "WooCommerce",
   BigCartel: "Big Cartel",

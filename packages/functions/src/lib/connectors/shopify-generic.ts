@@ -314,6 +314,16 @@ export function extractHexFromProduct(product: ShopifyProduct): string | null {
   return null;
 }
 
+const FINISH_TAG_PREFIXES = ["finish:", "type:", "collection:"];
+
+/**
+ * Prefixes for the stores whose shades were first ingested with others: the first finish is part of
+ * a shade's stored identity (`shade.finish`), so a changed one would no longer find its shade.
+ */
+const SOURCE_FINISH_TAG_PREFIXES: Readonly<Record<string, string[]>> = {
+  HoloTacoShopify: ["finish:"],
+};
+
 /**
  * Extract raw finish/type values from tags (common patterns: finish:, type:, collection:).
  *
@@ -321,9 +331,9 @@ export function extractHexFromProduct(product: ShopifyProduct): string | null {
  * unchanged for dedup stability. Canonical multi-finish values (shade.finishes) are derived
  * from `tags` at materialization time via parseFinishesFromTags (lib/finishes.ts).
  */
-function extractFinishFromTags(tags: string[]): string[] {
+function extractFinishFromTags(tags: string[], source: string): string[] {
   const finishes: string[] = [];
-  const prefixes = ["finish:", "type:", "collection:"];
+  const prefixes = SOURCE_FINISH_TAG_PREFIXES[source] ?? FINISH_TAG_PREFIXES;
 
   for (const tag of tags) {
     const lowerTag = tag.toLowerCase();
@@ -559,7 +569,7 @@ export class ShopifyGenericConnector implements ProductConnector {
           ...tags,
           // The record's derived collections and finishes, as the enriched record carries them.
           ...(retailer ? [] : extractTaggedValues(tags, "collection:")),
-          ...(retailer ? [] : extractFinishFromTags(tags)),
+          ...(retailer ? [] : extractFinishFromTags(tags, this.source)),
         ].filter((entry): entry is string => Boolean(entry));
         return values.some((entry) => entry.toLowerCase().includes(textFilter));
       });
@@ -1176,7 +1186,7 @@ export async function enrichShopifyRecord(
   // never sets the legacy finish identity key: canonical finishes come from the tags at
   // materialization (tags, then descriptors, then description text).
   const collections = retailer ? [] : extractTaggedValues(tags, "collection:");
-  const finishes = retailer ? [] : extractFinishFromTags(tags);
+  const finishes = retailer ? [] : extractFinishFromTags(tags, source);
   const tagColors = extractColorFromTags(tags);
   const images = normalizeShopifyImages(product.images);
   const imageUrls = images.map((image) => image.url);
