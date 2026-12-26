@@ -150,8 +150,8 @@ The mobile build has its own values in `apps/mobile/eas.json`. They do not matte
   ```
 
   Use this workflow, **not** "Deploy Infrastructure Prod". That one applies even when "apply" is unticked.
-- [ ] **Worked when:** the plan adds five Function App settings (`CAPTURE_FRAMES_PER_HOUR`, `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` and the three `INGESTION_STRANDED_*`), plus any flag you changed, and destroys nothing.
-- [ ] **Stop** if it destroys or replaces anything, or touches Azure OpenAI or the sign-in app.
+- [ ] **Worked when:** the plan adds five Function App settings (`CAPTURE_FRAMES_PER_HOUR`, `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` and the three `INGESTION_STRANDED_*`), plus any flag you changed, and destroys nothing. That was the first release (#658). **For the next one (#908)** expect instead: the `rapid-add-reader` model deployment and the monthly budget created; the Function App, the Static Web App, the sign-in app's privacy and terms links, the web uptime check and its alert changed in place; nothing destroyed.
+- [ ] **Stop** if it destroys or replaces anything, or changes Azure OpenAI or the sign-in app in any way not listed above. `hex-detector`, `hex-detector-batch` and the OpenAI account must not change.
 
 ## 4. Migrations
 
