@@ -87,9 +87,9 @@ Next time you are in a shop, try this before you pay. Nothing is added until you
 ### 5. Search by color
 
 1. Tap the **Search** icon (the magnifying glass) at the top. The page is called Color Search.
-2. Tap a color on the wheel. Use the slider beside it for lighter or darker.
+2. Tap a color on the wheel. Use the slider beside it for lighter or darker. The list under it shows the closest polishes.
 3. Scroll down to the list of polishes and tap **My Collection** to see only your own.
-4. Go back up to **Harmonies**. Under **Recommended Palettes**, tap a palette. The list then shows polishes that suit it. "Have" is how much of the palette you already own.
+4. Go back up and open **Harmonies**. Under **Recommended Palettes**, tap a palette. The list then shows polishes that suit it. "Have" is how much of the palette you already own.
 
 ### What works
 
