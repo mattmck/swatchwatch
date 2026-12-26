@@ -553,7 +553,7 @@ Nobody has verified these. Watch them first.
 - [ ] Deleting a real account on a deployed site. It is tested in CI, where photo storage is not included.
 - [ ] What a person without an account sees when they try to sign in.
 - [ ] Whether a new invited person must change the password at first sign-in, and whether "Forgot password?" works.
-- [ ] People with an email-and-password account have no email stored in the app. Admin search by email will not find them, even with the Terraform setting on.
+- [ ] An email-and-password account's email being stored at its next sign-in, so admin search by email finds it (#661). It needs Deploy Infra to have run for production, so tokens carry the email. Not seen on a deployed site.
 - [ ] A device that is still signed in after its account was deleted continues in a new, empty account.
 
 **Matching**
