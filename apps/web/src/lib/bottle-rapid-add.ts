@@ -25,6 +25,7 @@ import {
   type NearDupeVerdict,
   type OwnedVerdict,
 } from "./capture-verdict";
+import { shelfQuantity } from "./rapid-add-shelf";
 
 /** What the scan learned about an unmatched bottle, carried to the manual add form. */
 export function bottleEvidence(check: CaptureCheckResponse, gtin?: string | null): CaptureEvidenceSummary {
@@ -114,8 +115,21 @@ export function verdictFromPickedCandidate(
   return verdictFromCheck({ ...check, outcome: "matched", match: candidate }, null);
 }
 
-/** Quantity a bottle-flow Add writes: one more bottle on an owned shade, else one. */
-export function bottleAddQuantity(verdict: CheckedVerdict | NearDupeVerdict): number {
+/**
+ * Quantity a bottle-flow Add writes: one more bottle on an owned shade, else one. `current`: the
+ * polish read again, when it may have changed since the card came up (#855); an add then never
+ * lowers its count.
+ */
+export function bottleAddQuantity(
+  verdict: CheckedVerdict | NearDupeVerdict,
+  current?: Pick<Polish, "status" | "quantity"> | null,
+): number {
+  if (current) {
+    return shelfQuantity(
+      current,
+      verdict.kind === "checked" && verdict.relationship === "owned" ? "bought_another" : "add",
+    );
+  }
   return verdict.kind === "checked" && verdict.relationship === "owned" ? (verdict.quantity ?? 0) + 1 : 1;
 }
 

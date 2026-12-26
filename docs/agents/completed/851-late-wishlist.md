@@ -1,0 +1,1 @@
+- ✅ A late Wishlist from Rapid Add no longer takes a bottle out of the collection (#851, 2026-12-26) — a wishlist request with a scan's `captureId` keeps an owned polish owned, with its quantity; a wishlist request without one still moves it on purpose.

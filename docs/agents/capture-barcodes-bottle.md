@@ -132,7 +132,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - **One tap skips one side (#853).** "Can't see it" is off for the first half second of each new side (`BottlePromptPanel`).
 - **Nothing is added without a tap.** The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
 - **One save at a time:** a card's Add and Wishlist are both off while either runs.
-- **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try.
+- **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try. "Add another bottle" on a card does the same, and so does any save on a card whose shade was saved from the shelf during the scan (`readIfStale`, #855); a plain "Add to collection" is not read first, to keep it fast.
 - **A photo answered with 400 or 413 asks for a retake** (`photoNeedsRetake`); sending the same bytes again cannot work.
 
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.

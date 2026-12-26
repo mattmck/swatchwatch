@@ -61,11 +61,14 @@ import {
 import { decodeDataUri } from "../lib/detection-image";
 import { createStageTimer, type StageTimer } from "../lib/capture-timing";
 import {
+  CAPTURE_LONG_TEXT_FIELD_ERROR,
   CAPTURE_MAX_ANSWER_CHARS,
   CAPTURE_MAX_FRAME_BODY_BYTES,
   CAPTURE_MAX_JSON_BODY_BYTES,
   CAPTURE_MAX_OBJECT_CHARS,
   CaptureBodyTooLargeError,
+  clipExtractedText,
+  hasLongTextField,
   jsonTooLarge,
   readCaptureJson,
   reencodeCapturePhoto,
@@ -586,7 +589,7 @@ async function runFrameAiExtraction(
   }
 
   // A decoded barcode GTIN outranks any GTIN read from the label text.
-  Object.assign(extracted, labelFields, extracted.gtin ? { gtin: extracted.gtin } : {});
+  Object.assign(extracted, clipExtractedText({ ...labelFields, ...(extracted.gtin ? { gtin: extracted.gtin } : {}) }));
 
   if (Object.keys(extracted).length === 0 && !stickerAudit) {
     // A parse that answered but found nothing is recorded (which deployment read it, #625) without
@@ -1758,6 +1761,9 @@ async function startCapture(
     if (jsonTooLarge(body.metadata, CAPTURE_MAX_OBJECT_CHARS)) {
       return { status: 400, jsonBody: { error: "metadata is too large" } };
     }
+    if (hasLongTextField(body.metadata)) {
+      return { status: 400, jsonBody: { error: CAPTURE_LONG_TEXT_FIELD_ERROR } };
+    }
 
     const captureId = randomUUID();
 
@@ -2024,6 +2030,9 @@ async function addCaptureFrame(
     // read's confidence) and the vision-derived `extracted` fields; a client never sets them.
     if (jsonTooLarge(body.quality, CAPTURE_MAX_OBJECT_CHARS)) {
       return { status: 400, jsonBody: { error: "quality is too large" } };
+    }
+    if (hasLongTextField(body.quality)) {
+      return { status: 400, jsonBody: { error: CAPTURE_LONG_TEXT_FIELD_ERROR } };
     }
     body.quality = stripServerOwnedQuality(body.quality);
     const frameQuality = toRecord(body.quality);
@@ -2968,6 +2977,9 @@ async function answerCaptureQuestion(
     }
 
     const normalizedAnswer = normalizeAnswerForQuestion(askedQuestion.key, body.answer);
+    if (hasLongTextField(normalizedAnswer)) {
+      return { status: 400, jsonBody: { error: "answer is too long" } };
+    }
     const answerJson = JSON.stringify(normalizedAnswer);
 
     let updatedStatus: CaptureStatus = "processing";
