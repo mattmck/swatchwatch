@@ -41,7 +41,7 @@ import type { PoolClient } from "pg";
 import { shadeNameKey } from "swatchwatch-shared";
 import { pickSameNameCandidate, recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
-import { mergeShadeInto, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
+import { mergeShadeInto, NailPhotosOnBothError, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 
 export type BrandStoreCorrectionSkipReason =
   /** A user's, review-approved or admin-edited shade, or one not active/excluded, merged or in a product line. */
@@ -56,6 +56,8 @@ export type BrandStoreCorrectionSkipReason =
   | "target_other_brand_source"
   /** The one fitting shade is a brand-store shade of another product category. */
   | "category_mismatch"
+  /** A user has a nail photo on both shades, and a merge can keep only one. */
+  | "nail_photos_on_both"
   /** Same-name shades exist under the target brand but none is the record's identity (an admin decides). */
   | "same_name_not_identity";
 
@@ -475,13 +477,26 @@ export async function correctBrandStoreShade(
     };
   }
 
-  const outcome = await deps.merge(client, {
-    sourceShadeId: shade.shadeId,
-    targetShadeId: plan.targetShadeId,
-    adminUserId: args.actorUserId,
-    sourceKind: "catalog",
-    note: `${AUDIT_NOTE}${args.sourceName ? ` (${args.sourceName})` : ""}`,
-  });
+  let outcome: MergeShadeOutcome;
+  try {
+    outcome = await deps.merge(client, {
+      sourceShadeId: shade.shadeId,
+      targetShadeId: plan.targetShadeId,
+      adminUserId: args.actorUserId,
+      sourceKind: "catalog",
+      note: `${AUDIT_NOTE}${args.sourceName ? ` (${args.sourceName})` : ""}`,
+    });
+  } catch (error) {
+    if (!(error instanceof NailPhotosOnBothError)) throw error;
+    return {
+      outcome: "skipped",
+      shadeId: shade.shadeId,
+      reason: "nail_photos_on_both",
+      ...base,
+      toName: record.name,
+      candidateShadeIds: [plan.targetShadeId],
+    };
+  }
   // The raw store title also names the survivor (the old name is copied by the merge).
   for (const alias of correctionAliases(plan.targetName, [shade.name, args.rawTitle]).filter(
     (value) => correctionNameKey(value) !== correctionNameKey(shade.name)

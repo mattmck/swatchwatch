@@ -163,6 +163,8 @@ async function fakeQuery(sql, params = []) {
   const text = String(sql).trim();
   statements.push({ sql: text, params });
 
+  if (/FROM user_inventory_item\s+WHERE shade_id IN/i.test(text)) return rowsResult([]);
+  if (/JOIN inventory_nail_photo tp/i.test(text)) return rowsResult(state.photosOnBoth ? [{}] : []);
   if (/FOR UPDATE/i.test(text) && /FROM shade/i.test(text)) {
     const ids = params[0].map(Number);
     return rowsResult(
@@ -458,6 +460,15 @@ describe("mergeShadeInto", () => {
     // Target catalog data never modified.
     assert.equal(state.shades.get(TARGET).name, "Big Apple Red");
     assert.ok(!mutations().some((m) => /^UPDATE shade\b/i.test(m.sql) && Number(m.params[0]) === TARGET));
+  });
+
+  it("changes nothing while a user has a nail photo on both shades, and says so", async () => {
+    state.photosOnBoth = true;
+    await assert.rejects(
+      mergeShadeInto(client, { sourceShadeId: SOURCE, targetShadeId: TARGET, adminUserId: ADMIN }),
+      (error) => error.status === 409 && error.details.code === "nail_photos_on_both" && /nail photo on both/.test(error.message)
+    );
+    assert.deepEqual(mutations(), []);
   });
 
   it("re-points references before deleting duplicate rows, all inside the caller's transaction", async () => {

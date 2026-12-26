@@ -20,7 +20,15 @@ function mockDistModule(relativePath, exports) {
 let mergeImpl = async () => {
   throw new Error("mergeShadeInto not expected");
 };
-mockDistModule("shade-review.js", { mergeShadeInto: (...args) => mergeImpl(...args) });
+class NailPhotosOnBothError extends Error {}
+let photosOnBoth = false;
+mockDistModule("shade-review.js", {
+  NailPhotosOnBothError,
+  mergeShadeInto: async (...args) => {
+    if (photosOnBoth) throw new NailPhotosOnBothError("nail photos on both");
+    return mergeImpl(...args);
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Pure planner
@@ -480,6 +488,7 @@ beforeEach(() => {
   audits = [];
   merges = [];
   invalidated = [];
+  photosOnBoth = false;
 });
 
 function cgShade(shadeId, name, extra = {}) {
@@ -548,6 +557,21 @@ describe("materializeHoloTacoRecords — brand store corrects its own shade", ()
     assert.deepEqual(audits.map((a) => [a.action, a.changes.sourceShadeId, a.changes.targetShadeId]), [["shade.catalog_merge", 3907, 5257]]);
     assert.deepEqual(invalidated.map((i) => i.userId), [11]);
     assert.ok(log.lines.info.some((l) => /Merged shade 3907 \(CG "FAIRY DUST"\) of p3907 into China Glaze shade 5257 "Fairy Dust"/.test(l.message)));
+  });
+
+  it("keeps both shades, and the run going, while a user has a nail photo on both", async () => {
+    cgShade(3907, "FAIRY DUST", { holders: new Set([11]) });
+    shades.push({ shadeId: 5257, brandId: 7, name: "Fairy Dust", finishes: [], authority: "retailer", holders: new Set([11]) });
+    listings.push({ shadeId: 5257, dataSourceId: 40, externalId: "bp-1", brandKind: false });
+    cgShade(3877, "ALPENGLOW");
+    photosOnBoth = true;
+
+    const metrics = await run([record("p3907", "Fairy Dust", "FAIRY DUST"), record("p3877", "Alpenglow", "ALPENGLOW")]);
+
+    assert.equal(shade(3907).mergedInto ?? null, null);
+    assert.equal(metrics.brandStoreCorrectionsSkipped, 1);
+    assert.equal(metrics.brandStoreShadesMerged, 0);
+    assert.equal(shade(3877).name, "Alpenglow", "the next record is still processed");
   });
 
   it("leaves a user's or admin-edited shade alone and logs it", async () => {
