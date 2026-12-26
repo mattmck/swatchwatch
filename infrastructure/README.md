@@ -92,6 +92,7 @@ Required GitHub Actions configuration (per GitHub environment):
 - OpenAI mode variable: `CREATE_OPENAI_RESOURCES` (`true` to let Terraform manage OpenAI account/deployment; default in workflow is `true`)
 - **OpenAI region (required when `CREATE_OPENAI_RESOURCES` is true):** `OPENAI_LOCATION` (single region the environment's account already lives in: **prod `centralus`, dev `eastus`**; exported as `TF_VAR_openai_location`) or `OPENAI_REGIONS` (JSON list, takes precedence; single-region e.g. `["centralus"]`, multi-region opt-in e.g. `["centralus","southcentralus","eastus","eastus2"]`). The workflow has **no default region** and fails before `terraform init` when neither is set. See [Azure OpenAI region and replacement guard](#azure-openai-region-and-replacement-guard)
 - OpenAI deployment variables (exported as `TF_VAR_*`): `OPENAI_DEPLOYMENT_NAME` (default `hex-detector`), `OPENAI_BATCH_DEPLOYMENT_NAME` (default `hex-detector-batch`), optional `OPENAI_BATCH_MODEL_NAME`, `OPENAI_BATCH_MODEL_VERSION`, `OPENAI_BATCH_DEPLOYMENT_SKU_NAME`, `OPENAI_BATCH_DEPLOYMENT_CAPACITY`
+- Rapid Add deployment: `OPENAI_LABEL_DEPLOYMENT_NAME` (default `rapid-add-reader`; no default when `CREATE_OPENAI_RESOURCES` is `false`; set it to `hex-detector` to go back to sharing, which needs `allow_openai_replace=true` because the plan guard sees the deleted deployment) and `OPENAI_LABEL_DEPLOYMENT_CAPACITY` (default `100`)
 - Optional variables for shared/external OpenAI accounts (used when `CREATE_OPENAI_RESOURCES=false`): `OPENAI_ENDPOINT`, `OPENAI_ACCOUNT_NAME`
 Recommended auth config (propagated to Terraform `TF_VAR_*` inputs):
 - Secrets: `AZURE_AD_B2C_CLIENT_ID`
@@ -104,6 +105,7 @@ Recommended auth config (propagated to Terraform `TF_VAR_*` inputs):
 - External ID service principal (opt-in, see [External ID service principal](#external-id-service-principal-opt-in)): variables `MANAGE_CIAM_SERVICE_PRINCIPAL` (default `false`), `CIAM_TENANT_ID`, `CIAM_TERRAFORM_CLIENT_ID` (exported as `TF_VAR_manage_ciam_service_principal`, `TF_VAR_ciam_tenant_id`, `TF_VAR_ciam_terraform_client_id`)
 - External ID app registration (opt-in, see [External ID app registration](#external-id-app-registration-opt-in)): variable `MANAGE_CIAM_APP_REGISTRATION` (default `false`, exported as `TF_VAR_manage_ciam_app_registration`); uses the same `CIAM_TENANT_ID` and `CIAM_TERRAFORM_CLIENT_ID`
 - Alerts (observability Phase 3, #281): `ALERT_EMAIL` (**secret** recommended so the address is masked in logs; a variable also works; exported as `TF_VAR_alert_email`, never committed to tfvars) and optional variable `ALERTS_ENABLED` (default `true` for `prod`, `false` otherwise; exported as `TF_VAR_alerts_enabled`). The daily cap and telemetry stopped alerts are created in every environment; they are left out only when both `TELEMETRY_ALERTS_ENABLED` (default `true`, exported as `TF_VAR_telemetry_alerts_enabled`) and `ALERTS_ENABLED` are `false`, so set `ALERT_EMAIL` in `dev` too
+- Monthly budget emails: `MONTHLY_BUDGET_AMOUNT` (default `200` for `prod`, `75` otherwise; `0` = off)
 The workflow creates the state container automatically if it does not exist.
 The workflow reads the `pg-password` secret from Key Vault and exports it as `TF_VAR_pg_admin_password` for Terraform.
 In external OpenAI mode (`CREATE_OPENAI_RESOURCES=false`), the workflow resolves the OpenAI account name from `OPENAI_ACCOUNT_NAME`, Terraform output, or endpoint hostname and loads that account key into `TF_VAR_openai_api_key` before Terraform runs.
@@ -171,6 +173,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Telemetry stopped alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.telemetry_stopped` | No `AppRequests` or `AppTraces` from the Function App for 30 min, for any reason (sev 2; `telemetry_alerts_enabled`) |
 | Availability tests *(alerts)* | `azurerm_application_insights_standard_web_test.availability["web"\|"api"]` | Standard tests every `availability_test_frequency_seconds` from `availability_test_locations`: web home page (custom domain) and `GET /api/reference/finishes`; expect 200 and an SSL cert valid for 7+ days. Billed per execution |
 | Availability alerts *(alerts)* | `azurerm_monitor_metric_alert.availability["web"\|"api"]` | Fires when the one configured test location fails, or when 2+ fail if `availability_test_locations` has 2 or more (sev 1) |
+| Monthly budget | `azurerm_consumption_budget_resource_group.monthly` | Emails `alert_email` (or the subscription Owners when it is empty) at 80% and 100% of `monthly_budget_amount` spent, and when the forecast reaches 100%. A warning only: nothing is stopped |
 | App Service Plan | `azurerm_service_plan.main` | Linux Consumption plan (Y1) |
 | Function App | `azurerm_linux_function_app.main` | Node 22 function host (Managed Identity enabled, `https_only`: plain HTTP is redirected to HTTPS); platform CORS (`site_config.cors`) must stay while the app uses the host-reserved `CORS_ALLOWED_ORIGINS` name (see [Function App CORS](#function-app-cors)) |
 | Static Web App | `azurerm_static_web_app.main` | Next.js frontend (Standard tier) |
@@ -179,6 +182,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Azure OpenAI Account(s) *(optional)* | `azurerm_cognitive_account.openai` | One OpenAI account per configured region for hex color detection (`create_openai_resources=true`; `openai_regions` list) |
 | Azure OpenAI Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_hex` | `hex-detector` deployment created in every Terraform-managed OpenAI region |
 | Azure OpenAI Batch Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_hex_batch` | `hex-detector-batch` deployment created in every Terraform-managed OpenAI region when batch deployment name differs |
+| Azure OpenAI Rapid Add Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_label` | `rapid-add-reader`: the same model as `hex-detector` with its own rate limit, for Rapid Add's label, sticker and glass reads, so bulk ingestion cannot throttle a scan. Billed per token, no standing charge |
 | Azure OpenAI Diagnostic Setting(s) *(optional)* | `azurerm_monitor_diagnostic_setting.openai` | Sends per-region OpenAI logs/metrics to Log Analytics (when OpenAI resources are provisioned) |
 | Custom Domain | `azurerm_static_web_app_custom_domain.dev` | Maps `dev.swatchwatch.app` in dev and `swatchwatch.app` in prod |
 | Azure AD Application | `azuread_application.github_actions` | GitHub Actions OIDC identity |
@@ -212,6 +216,8 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `openai_model_name` | `gpt-4o-mini` | Azure OpenAI model name for the hex detector deployment |
 | `openai_model_version` | `2024-07-18` | Azure OpenAI model version for the hex detector deployment |
 | `openai_deployment_capacity` | `100` | Provisioned throughput units for the OpenAI deployment (`GlobalStandard` SKU) |
+| `openai_label_deployment_name` | `""` (workflow: `rapid-add-reader`) | Deployment for Rapid Add's model calls (`AZURE_OPENAI_DEPLOYMENT_LABEL`). With `create_openai_resources=true` a name other than the hex and batch deployments is **created** by Terraform, so do not use the name of a deployment made by hand (import it first). In external mode it must already exist. Empty = share the hex deployment |
+| `openai_label_deployment_capacity` | `100` | Rate limit of that deployment, in thousands of tokens per minute; not billed |
 | `openai_batch_model_name` | `""` | Optional model name for the Terraform-managed batch deployment (falls back to `openai_model_name`). Only used when Terraform creates `azurerm_cognitive_deployment.openai_hex_batch` (`create_openai_resources=true` and `openai_batch_deployment_name` set and different from `openai_deployment_name`); has no effect for external OpenAI mode or the shared sync deployment. |
 | `openai_batch_model_version` | `""` | Optional model version for the Terraform-managed batch deployment (falls back to `openai_model_version`). Only used when Terraform creates `azurerm_cognitive_deployment.openai_hex_batch` (`create_openai_resources=true` and `openai_batch_deployment_name` set and different from `openai_deployment_name`); has no effect for external OpenAI mode or the shared sync deployment. |
 | `openai_batch_deployment_sku_name` | `GlobalBatch` | SKU name for Terraform-managed batch deployment |
@@ -299,6 +305,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `alerts_enabled` | `null` (→ `true` prod, `false` otherwise) | Create the action group, alert rules and availability tests (decision D16) |
 | `telemetry_alerts_enabled` | `true` | Create the action group plus the daily cap and telemetry stopped alerts even where `alerts_enabled` is false; about $1/month per environment (#644) |
 | `alert_email` | `""` | Address the action group emails. Comes from the `ALERT_EMAIL` GitHub secret/variable; do not commit it. Empty = alerts fire in the portal only (a `check` warns on plan) |
+| `monthly_budget_amount` | `200` (workflow: `200` prod, `75` otherwise) | Monthly spend of the resource group, in the billing currency, that triggers the budget emails; `0` = no budget |
 | `alert_api_5xx_threshold` | `5` | 5xx responses (per result code) in 5 min before the API alert fires |
 | `alert_server_exception_threshold` | `10` | Functions exceptions in 15 min before the exception spike alert fires |
 | `alert_browser_exception_threshold` | `25` | Browser exceptions in 15 min before the exception spike alert fires |

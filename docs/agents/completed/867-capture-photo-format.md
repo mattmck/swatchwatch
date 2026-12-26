@@ -1,0 +1,1 @@
+- ✅ Capture photos are checked by their decoded format (#867, 2026-12-26) — `reencodeCapturePhoto` (`packages/functions/src/lib/capture-image.ts`) accepts only real JPEG, PNG, WebP, HEIF/AVIF and GIF files, decodes at most two at once per instance and gives each at most 10 s; anything else is the existing 400 that asks for the photo again.
