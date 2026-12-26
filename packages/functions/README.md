@@ -806,7 +806,7 @@ then job 1, then job 2.
    `{ dryRun, scannedBrands, duplicateGroups, merged, mergedIntoBrandStoreShades, inventoryRowsMoved,
    inventoryRowsCombined, mergeChainsRepointed, listingsMoved, evalSamplesMoved, merges[] ({ brand, key,
    sourceShadeId, sourceName, targetShadeId, targetName, reason, source, target ({ detectedHex, finishes,
-   holders, owners, productLines } each), hexDistance, review[] }), keptShades[] ({ brand, key, shadeId, name, targetShadeId, reason }),
+   holders, owners, productLines } each), hexDistance, copiedFinishes, review[] }), keptShades[] ({ brand, key, shadeId, name, targetShadeId, reason }),
    skippedGroups[] ({ brand, key, shadeIds, reason }), nextAfterBrandId }`. A group is a brand's `active`,
    unmerged shades without a product line that share a non-empty `name_key`. The survivor is the group's
    one `brand_store` shade (`reason: "brand_store_shade"`); with none, one retailer copy: a protected one,
@@ -836,7 +836,8 @@ then job 1, then job 2.
    4 characters or without a letter), `non_ascii_name`, `hex_distance` (above 0.05), `color_unchecked`
    (a shade has no detected hex), `product_line_unchecked` (only one shade has a line), `store_sku_match`
    (no shared vendor code; the copy's code is a SKU of the survivor's brand-store listing), `owned` (a user
-   owns one of them), `no_brand_store_shade` (`retailer_copy`).
+   owns one of them), `finish_copied` / `finishes_disagree` (the survivor has no finish; see below),
+   `no_brand_store_shade` (`retailer_copy`).
    Merges run `mergeShadeInto` with `sourceKind: "catalog"` and `inventoryQuantity: "same_status"`
    (inventory with the higher status kept; quantities are added only when both of a user's rows have one
    status, otherwise the kept status's row decides, so a wishlist row never adds a bottle; this option is
@@ -848,7 +849,9 @@ then job 1, then job 2.
    (`mergeChainsRepointed`), so `merged_into_shade_id` never ends on a retired row. The survivor keeps its product image: when it already has a `source_product`
    swatch, the copy's arrives as a `source_gallery` swatch (dropped when the survivor already links that
    image), so a retailer's picture never replaces the brand store's; a survivor without one takes the copy's. The copy is retired (`excluded`, `merged`, `merged_into_shade_id`); no shade is
-   deleted and the survivor's name, finishes, hexes and category never change. Audit: `shade.catalog_merge`.
+   deleted and the survivor's name, hexes and category never change. Its finishes stay too, unless it has none:
+   then it takes the copy's (`copiedFinishes`, flag `finish_copied`), or none when the merged copies disagree
+   (`finishes_disagree`) or an admin left the list empty. Audit: `shade.catalog_merge`, with `copiedFinishes`.
    The polish caches of every user whose inventory moved are dropped. `npm run dedupe:name-duplicates`
    loops it (`--write`, `--after`, `--limit`, `--out`).
 
