@@ -1,9 +1,38 @@
 # Moving the API to Flex Consumption (plan, 2026-12-26)
 
-Status: **approved for dev on 2026-12-26; nothing created yet.** The Terraform for step 1 is in the repo, off by
-default (#885). Prod waits until the beta is open and dev has passed the checks below.
+Status: **tried on dev on 2026-12-26 and turned off the same day (owner's decision).** After quiet spells the new app
+was no faster than the current one, so it was not worth about $21 a month. See "Result" below. The Terraform and the
+deploy steps stay in the repo, off by default (#885). The rest of this document is the plan as it was written.
 
-## Recommendation
+## Result (dev, 2026-12-26)
+
+**Quiet spells.** Thirteen rounds, each three requests at once to both apps (`GET /api/reference/finishes`, not signed
+in) after about 30 minutes without visitors. Rounds 1 and 2 are left out, because ingestion or a deploy was too close.
+
+| Rounds 3 to 13 | Current app | New app, one always-ready instance |
+|---|---|---|
+| First requests | 0.36 to 0.64 s | 0.42 to 0.69 s |
+| Requests over 1.5 s | 0 of 33 | 0 of 33 |
+| Failed requests | 0 | 0 |
+
+**The current app does not go idle.** Its AI batch poller runs every minute, and one instance served everything through
+the night. That probably keeps it awake, so this test compared two warm apps. Making that timer rarer, or
+stopping it while no job waits, could bring cold starts back on the current app; not tested.
+
+**Signed-in use.** The same afternoon, about two hours after the last request from outside and eight hours after the
+last deploy, the owner's session made 74 API calls to the current app in ten minutes. None failed, the slowest took
+0.72 s on the server, and one instance served them all.
+
+**Deploys** are now the most likely cause of slow loads on dev. The new app with rolling updates failed no requests, but
+still made some wait more than 10 s, with one always-ready instance or two (see "Rolling deploys").
+
+**Not tested:** a Dashboard-sized burst that makes Azure start a second instance, the stats route with a pool of 3,
+bottle scans at once, and the timers and ingestion on the new app.
+
+**When to look again:** if slow loads come back without a deploy, if the every-minute timer goes away, or before Azure
+ends support for the current plan on 2028-09-30. To turn it on again, follow step 1 below.
+
+## Recommendation (before the test)
 
 Move the Function App from the Linux Consumption plan (Y1) to Flex Consumption with **one always-ready 2 GB
 instance for the HTTP routes**. Expected cost: about **$21 a month per environment that keeps the instance on**, plus
@@ -27,7 +56,7 @@ The same Dashboard on a warm app loads in 0.3 to 0.4 s. In 14 days of dev browse
 waited about 3 s for an instance that was already running, and 12 waited longer than 4.5 s, nearly all for a new one.
 
 Flex should fix both: the always-ready instance does not go away when idle, and a 2 GB instance takes 16 HTTP requests
-at once by default, so a whole page load fits on it. This is Azure's documented behavior; **we have not measured it**.
+at once by default, so a whole page load fits on it. This was Azure's documented behavior, not yet measured by us.
 Azure also ends support for the current plan on 2028-09-30, so the move has to happen at some point.
 
 ## Cost
@@ -125,23 +154,24 @@ needs the owner's yes**.
 | Database connections during that load | Never above 35 |
 | Each timer once, and one small ingestion job | Runs once, not twice |
 
-## First rolling deploy (dev, 2026-12-26)
+## Rolling deploys (dev, 2026-12-26)
 
-Two requests a second went to both apps during a normal dev deploy, with one always-ready instance on the new app.
+Two requests a second went to both apps during two normal dev deploys, the first with one always-ready instance on the
+new app and the second with two.
 
-| | Current app | New app, rolling |
-|---|---|---|
-| Failed requests | 0 | 0 |
-| Slowest answer | 14.1 s | 10.8 s |
-| Answers over 2 s | 16 | 23, all within about 18 s |
+| | Current app | New app, 1 always ready | New app, 2 always ready |
+|---|---|---|---|
+| Failed requests | 0 | 0 | 0 |
+| Slowest answer | 14 to 15 s | 10.8 s | 10.8 s |
+| Answers over 2 s | 16 in the first deploy | 23, all within about 18 s | 17 |
 
 **Not passed yet**, for two reasons:
 
 - **Waiting.** The one ready instance was replaced before its replacements were up. Azure does not promise that new
-  instances start first. Two always-ready instances (about $21 a month more) might fix it; not tried.
+  instances start first. A second always-ready instance (about $21 a month more) did not fix it.
 - **More instances than the limit.** About 10 ran during the hand-over and 8 still two minutes later, against a limit
-  of 1 always ready plus 1 extra. Connections peaked at 26 of 35, without errors, but 10 instances with a pool of 3 can
-  hold 30 on their own. **The connection check in Terraform does not cover a rolling deploy.** Solve this before the
+  of 1 always ready plus 1 extra; with two always ready, up to 19 ran. Connections peaked at 26 and 24 of 35, without
+  errors, but 10 instances with a pool of 3 can hold 30 on their own, and 19 can hold 57. **The connection check in Terraform does not cover a rolling deploy.** Solve this before the
   switch and before prod.
 
 ## Going back
@@ -163,6 +193,7 @@ that points at it is gone. The delete locks cover the database, storage and back
 1. Go ahead on dev, starting with the Terraform change. Creating the app still needs its own yes.
 2. Prod waits until the beta is open.
 3. Check AI batches every 5 minutes, as long as nothing a user waits for is held up. It is not, so the new app does.
+4. Turn the new app off on dev after the test, and keep the code.
 
 ## Sources
 
