@@ -97,7 +97,7 @@ Next time you are in a shop, try this before you pay. Nothing is added until you
 - Checking whether you own a bottle, or something close to it.
 - Browsing and filtering your collection, and keeping a wishlist.
 - Color search and harmonies.
-- Downloading your collection, with **Export** on the Polishes page.
+- Downloading your collection, with **Export** on the Polishes page. On a phone it is behind the three dots at the top.
 
 Your photos and your collection are private to your account, and you can delete the account at any time from the account menu (the round button at the top right); the details are at https://www.swatchwatch.app/privacy. Deleting the account removes your collection and photos but not your sign-in, so signing in again starts a new, empty account.
 

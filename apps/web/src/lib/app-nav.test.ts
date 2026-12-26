@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ADMIN_NAV_ITEMS,
   APP_NAV_ITEMS,
+  COLLECTION_HREF,
   RAPID_ADD_HREF,
   SHOW_NON_BETA_FEATURES,
   activeNavHref,
@@ -31,7 +32,7 @@ describe("APP_NAV_ITEMS", () => {
       APP_NAV_ITEMS.map((item) => item.href),
       [
         "/dashboard",
-        "/polishes",
+        "/polishes?status=owned",
         "/rapid-add",
         "/polishes/looks",
         "/polishes/search",
@@ -99,15 +100,15 @@ describe("activeNavHref", () => {
   });
 
   it("prefers the longest matching link", () => {
-    assert.equal(activeNavHref(items, "/polishes/"), "/polishes");
+    assert.equal(activeNavHref(items, "/polishes/"), COLLECTION_HREF);
     assert.equal(activeNavHref(items, "/polishes/looks/"), "/polishes/looks");
     assert.equal(activeNavHref(items, "/polishes/new/"), "/polishes/new");
-    assert.equal(activeNavHref(items, "/polishes/detail/"), "/polishes");
+    assert.equal(activeNavHref(items, "/polishes/detail/"), COLLECTION_HREF);
   });
 
   it("falls back to Polishes on a page whose own link is hidden", () => {
     const betaItems = appNavItems(false, false);
-    assert.equal(activeNavHref(betaItems, "/polishes/new/"), "/polishes");
+    assert.equal(activeNavHref(betaItems, "/polishes/new/"), COLLECTION_HREF);
     assert.equal(activeNavHref(betaItems, "/manis/"), null);
   });
 

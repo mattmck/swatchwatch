@@ -64,6 +64,7 @@ describe("polishesEmptyStateKind", () => {
     assert.equal(polishesEmptyStateKind({ ...base, toneFilter: "warm" }), "filtered");
     assert.equal(polishesEmptyStateKind({ ...base, finishFilter: "holo" }), "filtered");
     assert.equal(polishesEmptyStateKind({ ...base, familyFilter: "red" }), "filtered");
+    assert.equal(polishesEmptyStateKind({ ...base, categoryFilter: "topper" }), "filtered");
   });
 
   it("ignores a whitespace-only search", () => {
