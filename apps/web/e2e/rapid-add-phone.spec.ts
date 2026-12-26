@@ -159,6 +159,52 @@ const LONG_CARDS = [
   },
 ];
 
+// Sideways the "add it as new" form is taller than the screen: it scrolls, its buttons stay. Upright they sit at its end.
+const CREATE_CARD = {
+  check: {
+    captureId: CAPTURE_ID,
+    status: "processing",
+    outcome: "unmatched",
+    confidence: 0,
+    candidates: [],
+    brandConflict: {
+      hinted: { brandId: "1", name: "Holo Taco", source: "hint" },
+      read: { brandId: "2", name: "Cirque Colors", source: "read" },
+    },
+    suggestedShade: { brandName: "Tiny Brand", brandSource: "read", shadeName: "Night", hex: "#112233", finish: null, gtin: null },
+    nextFrame: null,
+  },
+};
+for (const viewport of [
+  { width: 667, height: 331 },
+  { width: 667, height: 375 },
+  { width: 812, height: 375 },
+]) {
+  test.describe(`a new shade, ${viewport.width} x ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("the form's buttons stay on screen, and its last field comes out from behind them", async ({ page }, info) => {
+      await mockRapidAddApi(page, { answers: CREATE_CARD });
+      await page.goto("/rapid-add/");
+      await uploadFrontPhoto(page);
+      const form = page.getByRole("region", { name: "Add it as new" });
+      await expect(form).toBeFocused();
+      // The page scrolls smoothly: look once it has come to rest.
+      await page.waitForTimeout(1_000);
+      await page.screenshot({ path: info.outputPath("create.png") });
+      for (const name of ["Add", "Wishlist", "Scan next"]) {
+        await expect(form.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1, timeout: 2_000 });
+      }
+      const finish = form.getByRole("combobox", { name: "Finish" });
+      await finish.evaluate((field) => field.scrollIntoView({ block: "end" }));
+      await page.waitForTimeout(500);
+      const field = (await finish.boundingBox())!;
+      const add = (await form.getByRole("button", { name: "Add", exact: true }).boundingBox())!;
+      expect(field.y + field.height).toBeLessThanOrEqual(add.y);
+    });
+  });
+}
+
 // A long card is taller than its space on a phone: it scrolls, its buttons stay, sideways (#856) and upright.
 for (const viewport of [
   { width: 667, height: 331 },

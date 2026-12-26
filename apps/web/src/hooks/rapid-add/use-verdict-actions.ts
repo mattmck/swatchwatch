@@ -101,7 +101,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
   /** The result of a save after which the next bottle starts by itself. */
   const advanceRef = useRef<CaptureVerdict | null>(null);
-  /** Bottle count a card's Add is setting: a retry sets the same one, never one more. */
+  /** Bottle count a card's Add or undo is setting: a retry sets the same one, never one more or less. */
   const cardTargetRef = useRef(new WeakMap<CaptureVerdict, number>());
   /** The pick list the user has already answered (a candidate, or "None of these"). */
   const answeredPickRef = useRef<PickVerdict | null>(null);
@@ -423,10 +423,21 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
         scanDispatch(scan)({ type: "failed", error: "You own this one now, so it stays in your collection." });
         return;
       }
-      await withTimeout(
+      const updated = await withTimeout(
         updatePolish(verdict.shadeId, { status: "wishlist", captureId: session.captureId ?? undefined }),
         QUICK_REQUEST_TIMEOUT_MS,
       );
+      // The API keeps an owned polish owned (#851): an Add whose answer was lost got there first (#916).
+      if (updated.status === "owned") {
+        void loadSnapshot();
+        verdictFunnel.outcome(verdict, "added");
+        if (scanRef.current !== scan) {
+          markLateSave(shelfEntry, "added", updated.quantity);
+          return;
+        }
+        showSaved(verdictAfterBottleAdd(verdict, updated.inventoryItemId), "Already in your collection");
+        return;
+      }
       verdictFunnel.outcome(verdict, "wishlisted");
       if (scanRef.current !== scan) {
         markLateSave(shelfEntry, "wishlisted");
@@ -456,14 +467,24 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     const shelfEntry = shelfRef.current.currentKey;
     dispatch({ type: "busy", busy: "undoing" });
     try {
-      await withTimeout(
-        updatePolish(verdict.shadeId, { quantity: verdict.previousQuantity }),
-        QUICK_REQUEST_TIMEOUT_MS,
-      );
+      let quantity = cardTargetRef.current.get(verdict);
+      if (quantity === undefined) {
+        quantity = verdict.previousQuantity;
+        if (shelfSavedRef.current.has(verdict.shadeId)) {
+          // The shelf may have added a bottle since: take back one, not every one after the card's (#917).
+          const current = await withTimeout(getPolish(verdict.shadeId), QUICK_REQUEST_TIMEOUT_MS);
+          quantity = Math.max(quantity, (current.quantity ?? 0) - 1);
+        }
+        cardTargetRef.current.set(verdict, quantity);
+      }
+      await withTimeout(updatePolish(verdict.shadeId, { quantity }), QUICK_REQUEST_TIMEOUT_MS);
       verdictFunnel.undone(verdict);
       if (scanRef.current !== scan) {
-        markLateSave(shelfEntry, undefined, verdict.previousQuantity);
+        markLateSave(shelfEntry, undefined, quantity);
         return;
+      }
+      if (quantity !== verdict.previousQuantity) {
+        dispatch({ type: "verdict_resolved", verdict: { ...verdict, previousQuantity: quantity } });
       }
       dispatch({ type: "quantity_restored" });
       const snapshot = await snapshotRef.current;
@@ -474,7 +495,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
             shadeId: verdict.shadeId,
             brand: "",
             name: verdict.display,
-            quantity: verdict.previousQuantity,
+            quantity,
             hex: verdict.hex,
           }),
         );
@@ -500,11 +521,12 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   /**
    * The result of a save. When it leaves nothing to do on its card, the line above the camera says
    * what was saved and the next bottle starts by itself (the effect below), one tap less.
+   * `text` replaces the line's own words.
    */
-  function showSaved(result: CaptureVerdict) {
+  function showSaved(result: CaptureVerdict, text?: string) {
     const saved = savedNotice(result);
     if (saved) {
-      setNotice(saved);
+      setNotice(text ? { ...saved, text } : saved);
       advanceRef.current = result;
     }
     dispatch({ type: "verdict_resolved", verdict: result });
