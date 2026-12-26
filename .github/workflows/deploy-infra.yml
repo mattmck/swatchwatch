@@ -137,7 +137,11 @@ jobs:
       TF_VAR_azure_openai_reasoning_deployments: ${{ vars.AZURE_OPENAI_REASONING_DEPLOYMENTS || '' }}
       TF_VAR_azure_openai_reasoning_effort: ${{ vars.AZURE_OPENAI_REASONING_EFFORT || 'minimal' }}
       TF_VAR_azure_openai_eval_label_deployments: ${{ vars.AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS || '' }}
-      TF_VAR_openai_label_deployment_name: ${{ vars.OPENAI_LABEL_DEPLOYMENT_NAME || '' }}
+      # Rapid Add's own deployment; no default for an external OpenAI account, where the name must
+      # already exist. Set OPENAI_LABEL_DEPLOYMENT_NAME=hex-detector to share the hex deployment.
+      TF_VAR_openai_label_deployment_name: ${{ vars.OPENAI_LABEL_DEPLOYMENT_NAME || (vars.CREATE_OPENAI_RESOURCES != 'false' && 'rapid-add-reader' || '') }}
+      TF_VAR_openai_label_deployment_capacity: ${{ vars.OPENAI_LABEL_DEPLOYMENT_CAPACITY || '100' }}
+      TF_VAR_monthly_budget_amount: ${{ vars.MONTHLY_BUDGET_AMOUNT || (inputs.environment == 'prod' && '200' || '75') }}
       TF_VAR_capture_frame_sweep_schedule: ${{ vars.CAPTURE_FRAME_SWEEP_SCHEDULE || '0 0 * * * *' }}
       TF_VAR_capture_frame_retention_seconds: ${{ vars.CAPTURE_FRAME_RETENTION_SECONDS || '86400' }}
       TF_VAR_capture_frame_sweep_batch_size: ${{ vars.CAPTURE_FRAME_SWEEP_BATCH_SIZE || '200' }}
