@@ -33,10 +33,12 @@ type CategoryFilter = ProductCategory | "all";
 export function ProductCategorySelect({
   shadeId,
   value,
+  disabled,
   onChanged,
 }: {
   shadeId: string;
   value: ProductCategory;
+  disabled?: boolean;
   onChanged?: (category: ProductCategory, status: string) => void;
 }) {
   const [current, setCurrent] = useState<ProductCategory>(value);
@@ -61,7 +63,7 @@ export function ProductCategorySelect({
 
   return (
     <div className="flex items-center gap-2">
-      <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={pending}>
+      <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={disabled || pending}>
         <SelectTrigger className="h-8 w-[130px]" aria-label="Product category">
           <SelectValue />
         </SelectTrigger>
@@ -273,6 +275,7 @@ export function ProductCategoryPanel() {
                           key={storedCategory(report, shade.shadeId, "accessory")}
                           shadeId={shade.shadeId}
                           value={storedCategory(report, shade.shadeId, "accessory")}
+                          disabled={running}
                         />
                       </li>
                     ))}
