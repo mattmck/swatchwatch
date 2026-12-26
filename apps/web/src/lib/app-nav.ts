@@ -4,13 +4,7 @@
  * icons and renders it (sidebar on desktop, icon row in the header on phones).
  */
 
-/**
- * The beta switch (docs/mvp-launch-plan.md, B7). `false`: the navigation shows only the beta's
- * happy path, and the dashboard, `/polishes` and the polish page hide their links and panels for
- * Looks, Photo Match, Gap Map, Mani Log and wear / spend stats. `true` brings all of it back.
- * Routes are never affected: every hidden page still loads by URL.
- */
-export const SHOW_NON_BETA_FEATURES: boolean = false;
+import type { UserFeatureName, UserFeatures } from "swatchwatch-shared";
 
 export type AppNavId =
   | "dashboard"
@@ -33,8 +27,8 @@ export interface AppNavItem {
    * page however far the row is scrolled.
    */
   pinnedOnPhone?: boolean;
-  /** `false`: not part of the beta, so shown only while `SHOW_NON_BETA_FEATURES` is on. */
-  beta?: false;
+  /** Shown only while this feature is on for the user (#969); left out for the links everyone has. */
+  feature?: UserFeatureName;
 }
 
 export const RAPID_ADD_HREF = "/rapid-add";
@@ -46,23 +40,20 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { id: "dashboard", href: "/dashboard", label: "Dashboard" },
   { id: "polishes", href: COLLECTION_HREF, label: "Polishes" },
   { id: "rapid-add", href: RAPID_ADD_HREF, label: "Rapid Add", pinnedOnPhone: true },
-  { id: "looks", href: "/polishes/looks", label: "Looks", beta: false },
+  { id: "looks", href: "/polishes/looks", label: "Looks", feature: "looks" },
   { id: "search", href: "/polishes/search", label: "Color Search" },
-  { id: "match", href: "/polishes/match", label: "Photo Match", beta: false },
-  { id: "gaps", href: "/polishes/gaps", label: "Gap Map", beta: false },
-  { id: "manis", href: "/manis", label: "Mani Log", beta: false },
-  { id: "new", href: "/polishes/new", label: "Add Polish", beta: false },
+  { id: "match", href: "/polishes/match", label: "Photo Match", feature: "photoMatch" },
+  { id: "gaps", href: "/polishes/gaps", label: "Gap Map", feature: "gapMap" },
+  { id: "manis", href: "/manis", label: "Mani Log", feature: "maniLog" },
+  { id: "new", href: "/polishes/new", label: "Add Polish", feature: "manualAdd" },
 ];
 
 export const ADMIN_NAV_ITEMS: readonly AppNavItem[] = [{ id: "admin", href: "/admin", label: "Admin" }];
 
-/**
- * The links a user sees: admins get the Admin link at the end, and items outside the beta are left
- * out unless `showNonBeta` is on.
- */
-export function appNavItems(isAdmin: boolean, showNonBeta: boolean = SHOW_NON_BETA_FEATURES): AppNavItem[] {
+/** The links a user sees: those of the features that are on, and for admins the Admin link at the end. */
+export function appNavItems(isAdmin: boolean, features: UserFeatures): AppNavItem[] {
   const items = isAdmin ? [...APP_NAV_ITEMS, ...ADMIN_NAV_ITEMS] : [...APP_NAV_ITEMS];
-  return items.filter((item) => showNonBeta || item.beta !== false);
+  return items.filter((item) => !item.feature || features[item.feature]);
 }
 
 /**

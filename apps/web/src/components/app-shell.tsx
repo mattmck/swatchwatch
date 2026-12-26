@@ -12,6 +12,7 @@ import { UserCard } from "@/components/user-card";
 import { useAuth, useDevAuth, useUnconfiguredAuth, type AuthUser } from "@/hooks/use-auth";
 import { RAPID_ADD_HREF, activeNavHref, appNavItems, splitPhoneNav, type AppNavId, type AppNavItem } from "@/lib/app-nav";
 import { buildMsalConfig } from "@/lib/msal-config";
+import { useUserFeatures } from "@/lib/use-user-features";
 import type { LucideIcon } from "lucide-react";
 
 const NAV_ICONS: Record<AppNavId, LucideIcon> = {
@@ -75,7 +76,7 @@ function AppShellLayout({
   onSignOut?: () => void;
 }) {
   const pathname = usePathname();
-  const navItems = appNavItems(isAdmin);
+  const navItems = appNavItems(isAdmin, useUserFeatures());
   const phoneNav = splitPhoneNav(navItems);
   const activeHref = activeNavHref(navItems, pathname);
 

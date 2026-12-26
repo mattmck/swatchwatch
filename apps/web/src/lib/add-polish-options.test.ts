@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ADD_POLISH_OPTIONS, PRIMARY_ADD_POLISH_OPTION } from "./add-polish-options";
+import { allUserFeatures } from "swatchwatch-shared";
+import { ADD_POLISH_OPTIONS, PRIMARY_ADD_POLISH_OPTION, addPolishOptions } from "./add-polish-options";
 import { GETTING_STARTED_STEPS } from "./onboarding";
 
 describe("ADD_POLISH_OPTIONS", () => {
@@ -40,5 +41,13 @@ describe("ADD_POLISH_OPTIONS", () => {
     const stepHref = (id: string) => GETTING_STARTED_STEPS.find((step) => step.id === id)?.href;
     assert.equal(ADD_POLISH_OPTIONS.find((option) => option.id === "scan")?.href, stepHref("scan"));
     assert.equal(ADD_POLISH_OPTIONS.find((option) => option.id === "import")?.href, stepHref("import"));
+  });
+});
+
+describe("addPolishOptions", () => {
+  it("leaves out only the manual form while adding by hand is off", () => {
+    const ids = (on: boolean) => addPolishOptions(allUserFeatures(on)).map((option) => option.id);
+    assert.deepEqual(ids(true), ["scan", "import", "manual"]);
+    assert.deepEqual(ids(false), ["scan", "import"]);
   });
 });

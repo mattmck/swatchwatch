@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/empty-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { GETTING_STARTED_STEPS } from "@/lib/onboarding";
 import { BarChart3 } from "lucide-react";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { cn } from "@/lib/utils";
 import { SpendByBrandPanel } from "./spend-by-brand-panel";
 import { SpendByMonthPanel } from "./spend-by-month-panel";
@@ -24,6 +25,7 @@ import { CostPerWearPanel } from "./cost-per-wear-panel";
  * every money panel (amounts are never combined across currencies).
  */
 export function CollectionStatsSection({ className }: { className?: string }) {
+  const { maniLog } = useUserFeatures();
   const [stats, setStats] = useState<CollectionStatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
@@ -111,7 +113,11 @@ export function CollectionStatsSection({ className }: { className?: string }) {
         <EmptyState
           icon={BarChart3}
           title="Stats fill in as you go"
-          description="Spend by brand and month, what you wear most and cost per wear appear here once you add polishes you own."
+          description={
+            maniLog
+              ? "Spend by brand and month, what you wear most and cost per wear appear here once you add polishes you own."
+              : "Spend by brand and month appears here once you add polishes you own."
+          }
           actionLabel="Scan a bottle"
           actionHref={scanStep?.href}
           onAction={() =>
@@ -129,9 +135,14 @@ export function CollectionStatsSection({ className }: { className?: string }) {
         <div className="grid gap-6 lg:grid-cols-2">
           <SpendByBrandPanel stats={stats} currency={currency} />
           <SpendByMonthPanel stats={stats} currency={currency} />
-          <WornVsWaitingPanel stats={stats} />
-          <CostPerWearPanel stats={stats} currency={currency} />
-          <MostWornPanel stats={stats} />
+          {/* Built from logged manis, so they come and go with the mani log (#969). */}
+          {maniLog && (
+            <>
+              <WornVsWaitingPanel stats={stats} />
+              <CostPerWearPanel stats={stats} currency={currency} />
+              <MostWornPanel stats={stats} />
+            </>
+          )}
         </div>
       )}
     </section>

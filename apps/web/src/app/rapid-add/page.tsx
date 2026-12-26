@@ -8,6 +8,7 @@ import { buildFinishOptions } from "@/lib/finish-options";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { useServerWarmUp } from "@/hooks/use-server-warm-up";
 import { trackEvent } from "@/lib/telemetry";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { manualAddHref, verdictHeadline } from "@/lib/capture-verdict";
 import { autoShutterArrival, canAddFrame, frameCapMessage } from "@/lib/rapid-add-flow";
 import { BottleReadPanel } from "@/components/rapid-add/bottle-read-panel";
@@ -58,6 +59,7 @@ export default function RapidAddPage() {
   const scanShelf = useScanShelf(scan);
   const actions = useVerdictActions(scan, check, scanShelf);
   const view = useCaptureView(scan);
+  const features = useUserFeatures();
   const {
     captureMode,
     flagsFailed,
@@ -206,9 +208,11 @@ export default function RapidAddPage() {
             Take photos of a bottle to see if you already own it — or add it in one tap.
           </p>
         </div>
-        <Button asChild variant="outline" size="sm">
-          <Link href={manualAddHref({})}>Manual Add</Link>
-        </Button>
+        {features.manualAdd && (
+          <Button asChild variant="outline" size="sm">
+            <Link href={manualAddHref({})}>Manual Add</Link>
+          </Button>
+        )}
       </div>
 
       {session.verdict && (

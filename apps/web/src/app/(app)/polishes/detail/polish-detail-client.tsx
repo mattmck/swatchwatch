@@ -46,7 +46,7 @@ import { ErrorState } from "@/components/error-state";
 import { NailPhotoPanel } from "@/components/nail-photo-panel";
 import { LogManiButton } from "@/components/log-mani-button";
 import { WearHistoryPanel } from "@/components/wear-history-panel";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { AdminHexSipSection, AdminVendorHexSourceHint } from "@/components/admin-hex-sip-panel";
 import { AdminCatalogSection } from "@/components/admin-catalog-panel";
 import { canLogPolish, formatWornOn, toLocalIsoDate } from "@/lib/mani-log";
@@ -92,6 +92,7 @@ export default function PolishDetailClient({
 }) {
   const router = useRouter();
   const { finishTypes } = useReferenceData();
+  const features = useUserFeatures();
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
@@ -454,7 +455,7 @@ export default function PolishDetailClient({
               price={polish}
               variant="button"
             />
-            {SHOW_NON_BETA_FEATURES && (
+            {features.maniLog && (
               <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
             )}
             {canRebuy(polish) && (
@@ -530,7 +531,7 @@ export default function PolishDetailClient({
         />
       )}
 
-      {SHOW_NON_BETA_FEATURES && canLogPolish(polish) && (
+      {features.maniLog && canLogPolish(polish) && (
         <WearHistoryPanel
           key={`wear-history-${polish.id}`}
           shadeId={polish.id}
@@ -648,7 +649,7 @@ export default function PolishDetailClient({
                 )}
               </DetailField>
             )}
-            {SHOW_NON_BETA_FEATURES && canLogPolish(polish) && (
+            {features.maniLog && canLogPolish(polish) && (
               <DetailField label="Worn">
                 {polish.wearCount
                   ? `${polish.wearCount}× · last ${formatWornOn(

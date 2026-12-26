@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle, WandSparkles } from "lucide-react";
-import type { ManicureWearStat, Polish } from "swatchwatch-shared";
+import type { ManicureWearStat, Polish, UserFeatures } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ import {
 } from "@/lib/pick-for-me";
 import { trackEvent } from "@/lib/telemetry";
 import { detailHref } from "@/lib/detail-href";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 
 /** Where the pick UI is shown; sent with every telemetry event. */
 type PickSource = "dashboard" | "polishes";
@@ -67,10 +67,12 @@ function applyWearStats(polishes: Polish[], stats: ManicureWearStat[]): Polish[]
   });
 }
 
-/** How the pick is made, without the wear history while the mani log is hidden for the beta. */
-const PICK_DESCRIPTION = SHOW_NON_BETA_FEATURES
-  ? "A random owned polish, favoring untried shades, ones you haven't worn lately, and thin spots in your collection."
-  : "A random polish you own, leaning toward colors you have fewer of.";
+/** How the pick is made, without the wear history while the mani log is off. */
+function pickDescription({ maniLog }: UserFeatures): string {
+  return maniLog
+    ? "A random owned polish, favoring untried shades, ones you haven't worn lately, and thin spots in your collection."
+    : "A random polish you own, leaning toward colors you have fewer of.";
+}
 
 interface PickForMePanelProps {
   /** The user's polishes; only `owned` ones are candidates. */
@@ -85,6 +87,7 @@ interface PickForMePanelProps {
  */
 export function PickForMePanel({ polishes: initialPolishes, source }: PickForMePanelProps) {
   const { finishTypes, harmonyTypes } = useReferenceData();
+  const features = useUserFeatures();
   const [polishes, setPolishes] = useState<Polish[]>(() => initialPolishes.filter(isOwnedPolish));
   const [state, setState] = useState<PickState>(() => draw(polishes, [], 1, false));
   const [pairings, setPairings] = useState<PairSuggestion[] | null>(null);
@@ -123,7 +126,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   const polish = pick.polish;
   const reasons = pick.reasons.filter(
     (reason) =>
-      SHOW_NON_BETA_FEATURES ||
+      features.maniLog ||
       (reason.kind !== "untried" && reason.kind !== "never-worn" && reason.kind !== "not-worn")
   );
   const hex = resolveDisplayHex(polish);
@@ -213,7 +216,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
           <Palette className="size-4" aria-hidden />
           Pair it
         </Button>
-        {SHOW_NON_BETA_FEATURES && (
+        {features.maniLog && (
           <LogManiButton
             // Remount per pick/pairing so the label and request always match what's shown.
             key={`${polish.id}:${companions.map((c) => c.id).join(",")}`}
@@ -230,6 +233,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
 
 /** Dashboard "Pick for me" card; `polishes` is the owned list the dashboard already loaded. */
 export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
+  const features = useUserFeatures();
   return (
     <Card className="gap-4">
       <CardHeader className="px-5">
@@ -237,8 +241,8 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
           <Dices className="size-5 text-brand-purple" aria-hidden />
           Pick for me
         </CardTitle>
-        <CardDescription>Can&apos;t decide? {PICK_DESCRIPTION}</CardDescription>
-        {SHOW_NON_BETA_FEATURES && (
+        <CardDescription>Can&apos;t decide? {pickDescription(features)}</CardDescription>
+        {features.looks && (
           <CardAction>
             <Button asChild size="sm" variant="ghost">
               <Link href="/polishes/looks">
@@ -258,12 +262,13 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
 
 /** The "Pick for me" dialog; loads the owned list when it opens. */
 export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const features = useUserFeatures();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Pick for me</DialogTitle>
-          <DialogDescription>{PICK_DESCRIPTION}</DialogDescription>
+          <DialogDescription>{pickDescription(features)}</DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so the collection loads on demand. */}
         {open && <OwnedPickLoader />}
