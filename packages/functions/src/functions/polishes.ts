@@ -1093,7 +1093,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     }
 
     if (normalizedBrandFilter) {
-      conditions.push(`b.name_canonical = $${paramIndex}`);
+      // The filter value is lower-cased, so the stored name ("ILNP") must be too (#801).
+      conditions.push(`LOWER(TRIM(b.name_canonical)) = $${paramIndex}`);
       params.push(normalizedBrandFilter);
       paramIndex++;
     }
