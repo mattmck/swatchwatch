@@ -511,7 +511,11 @@ async function runFrameAiExtraction(
     if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
       try {
         llmResult = await timer.time("parse", () =>
-          parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal })
+          parseLabelText(ocrResult.rawText, hints, {
+            deployment: labelDeployment,
+            signal,
+            onFailure: () => reportReadFailure("parse", signal),
+          })
         );
       } catch (error) {
         reportReadFailure("parse", signal);

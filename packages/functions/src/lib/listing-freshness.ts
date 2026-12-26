@@ -27,7 +27,7 @@ export interface ListingFreshnessResult {
 /** A small source may well replace most of its catalog; a larger one that loses over half is a bad fetch. */
 const GUARDED_LIVE_LISTINGS = 40;
 
-/** Whether the source's last run that looked at its listings (not this job) refused to retire them. */
+/** Whether the source's last finished run that looked at its listings (not this job) refused to retire them. */
 async function previousRunWasRefused(
   client: Pick<PoolClient, "query">,
   dataSourceId: number,
@@ -39,7 +39,8 @@ async function previousRunWasRefused(
      WHERE data_source_id = $1
        AND ingestion_job_id <> $2
        AND metrics_json ? 'listingsMarkedMissing'
-     ORDER BY ingestion_job_id DESC
+       AND finished_at IS NOT NULL
+     ORDER BY finished_at DESC
      LIMIT 1`,
     [dataSourceId, jobId ?? 0]
   );

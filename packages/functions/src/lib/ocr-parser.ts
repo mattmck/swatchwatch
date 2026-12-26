@@ -153,11 +153,13 @@ function buildUserMessage(
  *
  * `options.deployment` is called instead of the deployment the app settings name (#625).
  * `options.signal` is the caller's time budget; once it aborts the answer is `null`.
+ * `options.onFailure` is called when the call was made and gave no usable answer (an outage, throttling,
+ * broken JSON), so the caller can tell that `null` from "not configured".
  */
 export async function parseLabelText(
   rawText: string,
   hints?: { brand?: string; shadeName?: string; finish?: string },
-  options?: { deployment?: string | null; signal?: AbortSignal }
+  options?: { deployment?: string | null; signal?: AbortSignal; onFailure?: () => void }
 ): Promise<ParsedLabelFields | null> {
   // -----------------------------------------------------------------------
   // Resolve config — label-specific deployment first, then standard chain
@@ -218,6 +220,10 @@ export async function parseLabelText(
   // -----------------------------------------------------------------------
   // Call with single 429 retry
   // -----------------------------------------------------------------------
+  const failed = (): null => {
+    options?.onFailure?.();
+    return null;
+  };
   let response: Response;
   try {
     response = await fetchWithTimeout(requestUrl, requestInit);
@@ -234,7 +240,7 @@ export async function parseLabelText(
     console.error(
       `${LOG_PREFIX} Fetch error: ${error instanceof Error ? error.message : String(error)}`
     );
-    return null;
+    return failed();
   }
 
   if (!response.ok) {
@@ -243,7 +249,7 @@ export async function parseLabelText(
     console.error(
       `${LOG_PREFIX} Azure OpenAI non-OK response: status=${response.status}, requestId=${requestId}, body=${details || "n/a"}`
     );
-    return null;
+    return failed();
   }
 
   // -----------------------------------------------------------------------
@@ -259,13 +265,13 @@ export async function parseLabelText(
     console.error(
       `${LOG_PREFIX} Failed to parse response JSON: ${error instanceof Error ? error.message : String(error)}`
     );
-    return null;
+    return failed();
   }
 
   const content = body.choices?.[0]?.message?.content;
   if (!content || typeof content !== "string") {
     console.warn(`${LOG_PREFIX} Empty content in LLM response`);
-    return null;
+    return failed();
   }
 
   // -----------------------------------------------------------------------
@@ -283,7 +289,7 @@ export async function parseLabelText(
     console.error(
       `${LOG_PREFIX} Failed to parse LLM content as JSON: ${error instanceof Error ? error.message : String(error)}, sha256prefix=${contentHash}, len=${content.length}, snippet=${contentSnippet}`
     );
-    return null;
+    return failed();
   }
 
   // Store the full LLM response for audit

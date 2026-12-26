@@ -462,10 +462,12 @@ describe("color family — TS ↔ Postgres sync", () => {
   });
 
   it("docs/schema.sql has the current definitions (trim helper + both functions)", () => {
-    // Migration restorable-color-functions only added the schema to the calls.
-    const schema = fs.readFileSync(SCHEMA_PATH, "utf8").replace(/public\.(?=hex_to_oklab|shade_color_family)/g, "");
+    // Migration restorable-color-functions added the schema to the calls and nothing else.
+    const qualified = (definition) =>
+      definition.replace(/(?<!FUNCTION )(?<![.\w])(hex_to_oklab|shade_color_family_trim|shade_color_family_from_hex)\(/g, "public.$1(");
+    const schema = fs.readFileSync(SCHEMA_PATH, "utf8");
     assert.equal(trimFunction(schema), trimFunction(trimUp));
-    assert.equal(familyFunctions(schema), familyFunctions(trimUp));
+    assert.equal(familyFunctions(schema), qualified(familyFunctions(trimUp)));
   });
 
   it("the generated column uses vendor > detected > name and both finish columns", () => {

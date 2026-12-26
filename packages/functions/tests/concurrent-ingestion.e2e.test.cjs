@@ -64,7 +64,9 @@ test("two jobs that meet on a new polish create one shade", async (t) => {
         await upsertExternalProducts(source, records);
         await materializeHoloTacoRecords(source, records, { sourceKind: "retailer", sourceName: `${tag}`, detectHexFromImage: false });
       };
-      await Promise.all(sources.map(run));
+      // Every job ends before the rows are checked or cleaned up, also when one of them fails.
+      const ended = await Promise.allSettled(sources.map(run));
+      for (const job of ended) if (job.status === "rejected") throw job.reason;
       const shades = await query(
         `SELECT s.shade_id, (SELECT count(*)::int FROM shade_source_product p WHERE p.shade_id = s.shade_id) AS listings
          FROM shade s JOIN brand b USING (brand_id) WHERE b.name_canonical = $1 AND s.shade_name_canonical = $2`,
