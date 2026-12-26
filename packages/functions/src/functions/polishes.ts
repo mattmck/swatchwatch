@@ -100,6 +100,8 @@ import {
 } from "../lib/collection-export";
 import { PoolClient } from "pg";
 import { sourceKindRankSql } from "../lib/source-settings";
+import { parseIdText, parsePagingNumber, parsePolishBody, searchText } from "../lib/polish-request";
+import { RequestBodyError, readBytesCapped, readJsonObject } from "../lib/request-body";
 
 const FINISH_NORMALIZATION_MAP: Record<string, string> = {
   cream: "creme",
@@ -911,8 +913,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
   // Single polish by shade id
   if (id) {
     try {
-      const shadeId = parseInt(id, 10);
-      if (Number.isNaN(shadeId) || shadeId <= 0) {
+      const shadeId = parseIdText(id);
+      if (shadeId === null) {
         return { status: 400, jsonBody: { error: "Invalid polish id" } };
       }
       const detailCacheKey = buildPolishDetailCacheKey(userId, shadeId, requestOrigin);
@@ -985,7 +987,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
   try {
     const url = new URL(request.url);
 
-    const search = url.searchParams.get("search");
+    const search = searchText(url.searchParams.get("search"));
     const brandFilter = url.searchParams.get("brand");
     const finishFilter = url.searchParams.get("finish");
     const finishesParam = url.searchParams.get("finishes");
@@ -1005,8 +1007,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const tagsParam = url.searchParams.get("tags");
     const sortBy = url.searchParams.get("sortBy")?.trim() || "createdAt";
     const sortOrder = url.searchParams.get("sortOrder")?.toUpperCase() === "ASC" ? "ASC" : "DESC";
-    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10));
-    const pageSize = Math.min(250, Math.max(1, parseInt(url.searchParams.get("pageSize") || "50", 10)));
+    const page = parsePagingNumber(url.searchParams.get("page"), 1);
+    const pageSize = parsePagingNumber(url.searchParams.get("pageSize"), 50, 250);
     const offset = (page - 1) * pageSize;
     const normalizedSearch = normalizeFilterValue(search);
     const normalizedBrandFilter = normalizeFilterValue(brandFilter);
@@ -1149,7 +1151,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       paramIndex++;
     }
 
-    const sortColumn = SORT_COLUMNS[sortBy] || SORT_COLUMNS.createdAt;
+    const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
     const whereClause = conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
 
     // `nearHex` replaces sortBy/sortOrder: shades with a measured hex (vendor/detected) first,
@@ -1251,9 +1253,11 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
   context.log("POST /api/polishes");
 
   try {
-    const body = (await request.json()) as PolishCreateRequest;
+    const rawBody = await readJsonObject(request);
+    let body: PolishCreateRequest;
     let inventoryFields: InventoryFieldsUpdate;
     try {
+      body = parsePolishBody(rawBody);
       inventoryFields = parseInventoryFields(body);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
@@ -1267,8 +1271,8 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       return { status: 400, jsonBody: { error: "Either shadeId or brand + name are required" } };
     }
 
-    const shadeIdFromBody = adoptingExistingShade ? parseInt(body.shadeId!, 10) : null;
-    if (adoptingExistingShade && (shadeIdFromBody === null || Number.isNaN(shadeIdFromBody))) {
+    const shadeIdFromBody = adoptingExistingShade ? parseIdText(body.shadeId!.trim()) : null;
+    if (adoptingExistingShade && shadeIdFromBody === null) {
       return { status: 400, jsonBody: { error: "Invalid shadeId" } };
     }
 
@@ -1421,6 +1425,9 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     if (error instanceof CaptureSessionStateError) {
       return { status: 409, jsonBody: { error: "Capture session is cancelled" } };
     }
+    if (error instanceof RequestBodyError) {
+      return { status: error.status, jsonBody: { error: error.message } };
+    }
     return internalServerError(context, error, "Failed to create polish", "polishes.create");
   }
 }
@@ -1433,15 +1440,17 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     return { status: 400, jsonBody: { error: "Polish id is required" } };
   }
 
-  const shadeId = parseInt(id, 10);
-  if (Number.isNaN(shadeId) || shadeId <= 0) {
+  const shadeId = parseIdText(id);
+  if (shadeId === null) {
     return { status: 400, jsonBody: { error: "Invalid polish id" } };
   }
 
   try {
-    const body = (await request.json()) as PolishUpdateRequest;
+    const rawBody = await readJsonObject(request);
+    let body: PolishUpdateRequest;
     let inventoryFields: InventoryFieldsUpdate;
     try {
+      body = parsePolishBody(rawBody);
       inventoryFields = parseInventoryFields(body);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
@@ -1579,6 +1588,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    if (error instanceof RequestBodyError) {
+      return { status: error.status, jsonBody: { error: error.message } };
+    }
     return internalServerError(context, error, "Failed to update polish", "polishes.update");
   }
 }
@@ -1593,8 +1605,8 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
 
   try {
 
-    const shadeId = parseInt(id, 10);
-    if (Number.isNaN(shadeId) || shadeId <= 0) {
+    const shadeId = parseIdText(id);
+    if (shadeId === null) {
       return { status: 400, jsonBody: { error: "Invalid polish id" } };
     }
 
@@ -1644,8 +1656,8 @@ async function recalcHex(request: HttpRequest, context: InvocationContext, _user
     return { status: 400, jsonBody: { error: "Polish id is required" } };
   }
 
-  const shadeId = parseInt(id, 10);
-  if (Number.isNaN(shadeId) || shadeId <= 0) {
+  const shadeId = parseIdText(id);
+  if (shadeId === null) {
     return { status: 400, jsonBody: { error: "Invalid polish id" } };
   }
 
@@ -1885,19 +1897,13 @@ async function matchImage(
 ): Promise<HttpResponseInit> {
   context.log("POST /api/polishes/match-image");
 
-  const contentLength = parseInt(request.headers.get("content-length") || "", 10);
-  if (Number.isFinite(contentLength) && contentLength > MATCH_IMAGE_MAX_BODY_BYTES) {
-    return { status: 413, jsonBody: { error: "Image too large (max 5MB)" } };
-  }
-
   let body: unknown;
   try {
-    const raw = await request.arrayBuffer();
-    if (raw.byteLength > MATCH_IMAGE_MAX_BODY_BYTES) {
+    body = JSON.parse((await readBytesCapped(request, MATCH_IMAGE_MAX_BODY_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof RequestBodyError) {
       return { status: 413, jsonBody: { error: "Image too large (max 5MB)" } };
     }
-    body = JSON.parse(new TextDecoder().decode(raw));
-  } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
 

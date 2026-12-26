@@ -28,6 +28,7 @@ import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { releaseManicurePhoto } from "../lib/manicure-photo";
 import { deleteNailPhotoBlobs } from "../lib/nail-photos";
 import { trackEvent } from "../lib/telemetry";
+import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import {
   ManicureRequestError,
   lockInventoryRows,
@@ -241,16 +242,8 @@ async function lockOwnManicure(client: PoolClient, userId: number, manicureId: n
   return shades.rows.map((row) => Number(row.shadeId));
 }
 
-function requestErrorResponse(error: ManicureRequestError): HttpResponseInit {
+function requestErrorResponse(error: ManicureRequestError | RequestBodyError): HttpResponseInit {
   return { status: error.status, jsonBody: { error: error.message } };
-}
-
-async function readJsonBody(request: HttpRequest): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    throw new ManicureRequestError(400, "Request body must be valid JSON");
-  }
 }
 
 function parseIdParam(request: HttpRequest): number {
@@ -316,7 +309,7 @@ async function getManicures(request: HttpRequest, context: InvocationContext, us
     };
     return { status: 200, jsonBody: body };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to fetch manicures", "manicures.get");
   }
 }
@@ -334,7 +327,7 @@ async function finishWrite(
 
 async function createManicure(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
-    const body = parseManicureBody(await readJsonBody(request), "create");
+    const body = parseManicureBody(await readJsonObject(request), "create");
     const polishRefs = body.polishes!;
 
     const { manicureId, wearStats, shadeIds } = await transaction(async (client) => {
@@ -369,7 +362,7 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
     const responseBody: ManicureMutationResponse = { ...manicure, wearStats };
     return { status: 201, jsonBody: responseBody };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to log manicure", "manicures.create");
   }
 }
@@ -377,7 +370,7 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
 async function updateManicure(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
     const manicureId = parseIdParam(request);
-    const body = parseManicureBody(await readJsonBody(request), "update");
+    const body = parseManicureBody(await readJsonObject(request), "update");
 
     const { wearStats, affected, releasedPhotoUrl } = await transaction(async (client) => {
       const previousShadeIds = await lockOwnManicure(client, userId, manicureId);
@@ -426,7 +419,7 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
     const responseBody: ManicureMutationResponse = { ...manicure, wearStats };
     return { status: 200, jsonBody: responseBody };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to update manicure", "manicures.update");
   }
 }
@@ -458,7 +451,7 @@ async function deleteManicure(request: HttpRequest, context: InvocationContext, 
     };
     return { status: 200, jsonBody: responseBody };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to delete manicure", "manicures.delete");
   }
 }
