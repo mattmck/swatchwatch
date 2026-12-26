@@ -1,0 +1,1 @@
+- ✅ A capture photo sent twice is read once (#713, 2026-12-25) — a client's repeat of a frame request (same bytes, frame type and quality in the same session) gets the first request's frame and answer, also while the first is still being read, instead of a second paid read and a second frame (`lib/capture-frame-repeat.ts`, event `capture.frame_repeated`).
