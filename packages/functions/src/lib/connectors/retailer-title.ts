@@ -179,7 +179,7 @@ function stripBrand(segments: string[], brands: readonly string[]): string[] {
  * `usedSizedCode` tells whether it took a segment.
  */
 /** A collection named by its season and year ("OPIcons Spring 2026", "Fall '26"). */
-const DATED_COLLECTION_REGEX = /\b(?:spring|summer|fall|autumn|winter|holiday)\s+(?:20\d{2}|['\u2019]?\d{2})$/i;
+const DATED_COLLECTION_REGEX = /\b(?:spring|summer|fall|autumn|winter|holiday)\s+(?:20\d{2}|['\u2019]?2\d)$/i;
 
 function readSegments(
   segments: readonly string[],

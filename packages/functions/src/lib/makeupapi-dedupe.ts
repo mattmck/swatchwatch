@@ -425,9 +425,6 @@ export async function runMakeupApiDedupeBatch(
     const candidateIds = rows
       .filter((row) => row.makeupApiOnly || mergedAway.has(row.shadeId))
       .map((row) => row.shadeId);
-    // Locked first: an inventory row someone adds now waits, then fails on the missing shade, instead
-    // of slipping in after the check below and being deleted with it.
-    await client.query(`SELECT shade_id FROM shade WHERE shade_id = ANY($1::bigint[]) ORDER BY shade_id FOR UPDATE`, [candidateIds]);
     const blockers = await loadDeleteBlockers(client, candidateIds);
     const mergedInto = await client.query<{ shadeId: string; mergedIntoShadeId: string }>(
       `SELECT shade_id::text AS "shadeId", merged_into_shade_id::text AS "mergedIntoShadeId"

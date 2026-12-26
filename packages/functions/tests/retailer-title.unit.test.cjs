@@ -87,6 +87,7 @@ test("a code that comes before the name leaves the name where it is", () => {
   // Only a collection stands before the code: it is not a name, so the one after it is.
   partial(p("OPI - Fall 2024 - #NLB83 - No Room for the Blues", "OPI"), { shadeName: "No Room for the Blues" });
   partial(p("OPI - OPIcons Spring 2026 - #NLS072 - Big Apple Energy", "OPI"), { shadeName: "Big Apple Energy", vendorCode: "NLS072" });
+  partial(p("OPI - Endless Summer 69 - #NL123 - Retro", "OPI"), { shadeName: "Endless Summer 69" });
   // Only a dated name gives way: "Foxy" may be the shade, and two dated ones say nothing.
   partial(p("OPI - Foxy - #NLS072 - Big Apple Energy", "OPI"), { shadeName: "Foxy" });
   partial(p("OPI - Desert Spring 2026 - #NLS072 - OPIcons Spring 2026", "OPI"), { shadeName: "Desert Spring 2026" });
