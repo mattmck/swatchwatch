@@ -1,0 +1,1 @@
+- ✅ Dev and prod deploys each run one at a time (2026-12-26) — a newer merge replaces the waiting deploy, and the infra check covers every commit since that workflow's last successful run (`deploy-dev.yml`, `deploy-prod.yml`, `.github/scripts/detect-infra-changes.sh`).

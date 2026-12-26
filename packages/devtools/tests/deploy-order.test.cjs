@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { createScratchRepo, git, gitEnv } = require('./helpers/git.cjs');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const SCRIPT = path.join(ROOT, '.github/scripts/detect-dev-infra-changes.sh');
+const SCRIPT = path.join(ROOT, '.github/scripts/detect-infra-changes.sh');
 
 function makeRepo(t) {
   const cwd = createScratchRepo(t);
@@ -27,7 +27,7 @@ function makeRepo(t) {
   return { commit, detect };
 }
 
-test('deploy-dev: an infra change in a replaced run is picked up by the next run', (t) => {
+test('deploy order: an infra change in a replaced run is picked up by the next run', (t) => {
   const { commit, detect } = makeRepo(t);
   const deployed = commit('infrastructure/main.tf', 'a');
   commit('infrastructure/main.tf', 'b'); // its run was waiting and got replaced
@@ -35,7 +35,7 @@ test('deploy-dev: an infra change in a replaced run is picked up by the next run
   assert.equal(detect(deployed, newest), 'infra_changed=true');
 });
 
-test('deploy-dev: code-only commits skip infra', (t) => {
+test('deploy order: code-only commits skip infra', (t) => {
   const { commit, detect } = makeRepo(t);
   const deployed = commit('infrastructure/main.tf', 'a');
   const newest = commit('apps/web/page.tsx', 'x');
@@ -43,7 +43,7 @@ test('deploy-dev: code-only commits skip infra', (t) => {
   assert.equal(detect(newest, newest), 'infra_changed=false');
 });
 
-test('deploy-dev: an infra change that was reverted still runs infra', (t) => {
+test('deploy order: an infra change that was reverted still runs infra', (t) => {
   const { commit, detect } = makeRepo(t);
   const deployed = commit('infrastructure/main.tf', 'a');
   commit('infrastructure/main.tf', 'b');
@@ -51,14 +51,18 @@ test('deploy-dev: an infra change that was reverted still runs infra', (t) => {
   assert.equal(detect(deployed, reverted), 'infra_changed=true');
 });
 
-test('deploy-dev: an unknown last deploy runs infra', (t) => {
+test('deploy order: an unknown last deploy runs infra', (t) => {
   const { commit, detect } = makeRepo(t);
   const newest = commit('apps/web/page.tsx', 'x');
   assert.equal(detect('', newest), 'infra_changed=true');
   assert.equal(detect('1'.repeat(40), newest), 'infra_changed=true');
 });
 
-test('deploy-dev: runs one at a time without cancelling the running deploy', () => {
-  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/deploy-dev.yml'), 'utf8');
-  assert.match(workflow, /^concurrency:\n {2}group: deploy-dev\n {2}cancel-in-progress: false$/m);
-});
+for (const name of ['deploy-dev', 'deploy-prod']) {
+  test(`${name}: runs one at a time and compares with its own last successful run`, () => {
+    const workflow = fs.readFileSync(path.join(ROOT, `.github/workflows/${name}.yml`), 'utf8');
+    assert.ok(workflow.includes(`\nconcurrency:\n  group: ${name}\n  cancel-in-progress: false\n`));
+    assert.ok(workflow.includes(`/actions/workflows/${name}.yml/runs?status=success`));
+    assert.ok(workflow.includes('.github/scripts/detect-infra-changes.sh >>'));
+  });
+}
