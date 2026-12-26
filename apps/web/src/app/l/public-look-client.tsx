@@ -8,8 +8,8 @@ import { BrandSpinner } from "@/components/brand-spinner";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { FinishBadges } from "@/components/finish-badges";
+import { SharePageFooter } from "@/components/share-page-footer";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
-import { Button } from "@/components/ui/button";
 import { ApiError, getPublicLook } from "@/lib/api";
 import {
   publicLookDescription,
@@ -28,6 +28,7 @@ type LoadResult = { ok: true; look: PublicLookResponse } | { ok: false; status?:
 export function PublicLookClient() {
   const searchParams = useSearchParams();
   const token = readShareToken(searchParams);
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ token: string; value: LoadResult } | null>(null);
 
   useEffect(() => {
@@ -43,7 +44,12 @@ export function PublicLookClient() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, attempt]);
+
+  const retry = () => {
+    setResult(null);
+    setAttempt((count) => count + 1);
+  };
 
   const view = publicLookView(token, result?.token === token ? result.value : undefined);
 
@@ -63,10 +69,15 @@ export function PublicLookClient() {
         {view.kind === "loading" ? (
           <BrandSpinner label="Loading look…" className="min-h-[320px]" />
         ) : view.kind === "unavailable" ? (
-          <ErrorState title={view.title} message={view.message} />
+          <ErrorState
+            title={view.title}
+            message={view.message}
+            onRetry={view.reason === "error" || view.reason === "rate-limited" ? retry : undefined}
+          />
         ) : (
           <SharedLook look={view.look} />
         )}
+        {view.kind !== "loading" && <SharePageFooter />}
       </main>
     </div>
   );
@@ -148,16 +159,6 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
           </ul>
         )}
       </section>
-
-      <div className="rounded-xl border bg-card p-5 text-center">
-        <p className="font-medium">Build looks from your own collection</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          SwatchWatch keeps track of your nail polish and suggests looks from what you own.
-        </p>
-        <Button asChild className="mt-4">
-          <Link href="/">Get SwatchWatch</Link>
-        </Button>
-      </div>
     </article>
   );
 }

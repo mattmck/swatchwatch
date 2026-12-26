@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   PRODUCT_CATEGORIES,
   PRODUCT_CATEGORY_LABELS,
@@ -15,6 +16,7 @@ import {
   setShadeProductCategory,
 } from "@/lib/api";
 import { storedCategory } from "@/lib/shade-classification";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +43,7 @@ export function ProductCategorySelect({
   disabled?: boolean;
   onChanged?: (category: ProductCategory, status: string) => void;
 }) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [current, setCurrent] = useState<ProductCategory>(value);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,12 +51,23 @@ export function ProductCategorySelect({
   const handleChange = async (next: string) => {
     const category = next as ProductCategory;
     if (category === current) return;
+    if (
+      category === "accessory" &&
+      !(await confirm({
+        title: "Mark this shade as an accessory?",
+        description: "Accessories nobody holds are hidden from the catalog and search.",
+        confirmLabel: "Mark as accessory",
+      }))
+    ) {
+      return;
+    }
     setPending(true);
     setError(null);
     try {
       const result = await setShadeProductCategory(shadeId, category);
       setCurrent(result.productCategory);
       onChanged?.(result.productCategory, result.status);
+      toast.success(`Category set to ${PRODUCT_CATEGORY_LABELS[result.productCategory]}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
     } finally {
@@ -63,6 +77,7 @@ export function ProductCategorySelect({
 
   return (
     <div className="flex items-center gap-2">
+      {confirmDialog}
       <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={disabled || pending}>
         <SelectTrigger className="h-8 w-[130px]" aria-label="Product category">
           <SelectValue />
@@ -113,6 +128,7 @@ function downloadReport(report: ProductCategoryBackfillReport) {
 
 /** Backfill (dry run → apply) and a category browser with the admin override (#349, #347). */
 export function ProductCategoryPanel() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [report, setReport] = useState<ProductCategoryBackfillReport | null>(null);
   const [clearTopperHex, setClearTopperHex] = useState(false);
   const [running, setRunning] = useState(false);
@@ -157,9 +173,13 @@ export function ProductCategoryPanel() {
   const run = async (dryRun: boolean) => {
     if (
       !dryRun &&
-      !window.confirm(
-        `Apply product categories to the catalog${clearTopperHex ? " and clear suspicious topper hexes" : ""}? Every change is logged.`
-      )
+      !(await confirm({
+        title: "Apply product categories to the catalog?",
+        description: `The last dry run found ${report?.categoryChanges.length ?? 0} category changes, ${report?.excluded.length ?? 0} accessories to hide and ${report?.restored.length ?? 0} shades to bring back.${
+          clearTopperHex ? ` It also clears the detected color of ${report?.topperHexCandidates.length ?? 0} toppers.` : ""
+        } Every change is logged.`,
+        confirmLabel: "Apply changes",
+      }))
     ) {
       return;
     }
@@ -179,23 +199,24 @@ export function ProductCategoryPanel() {
 
   return (
     <section className="space-y-6 rounded-lg border p-4" aria-labelledby="product-category-heading">
+      {confirmDialog}
       <div className="space-y-1">
         <h3 id="product-category-heading" className="text-base font-semibold">
           Product categories
         </h3>
         <p className="text-sm text-muted-foreground">
-          Color polishes, toppers, coats, treatments and accessories (#349, #347). A category set here is sticky:
+          Color polishes, toppers, coats, treatments and accessories. A category you set here is kept:
           ingestion and the backfill never change it.
         </p>
       </div>
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="sm" variant="outline" onClick={() => void run(true)} disabled={running}>
-            {running ? "Running…" : "Dry run backfill"}
+          <Button size="sm" onClick={() => void run(true)} disabled={running}>
+            {running ? "Running…" : "Dry run"}
           </Button>
-          <Button size="sm" onClick={() => void run(false)} disabled={running || !report?.dryRun}>
-            Apply
+          <Button size="sm" variant="outline" onClick={() => void run(false)} disabled={running || !report?.dryRun}>
+            Apply changes
           </Button>
           <label className="flex items-center gap-2 text-sm">
             <Switch
@@ -215,13 +236,18 @@ export function ProductCategoryPanel() {
             </Button>
           )}
         </div>
-        {!report?.dryRun && <p className="text-xs text-muted-foreground">Run a dry run first; Apply uses the same options.</p>}
-        {runError && <p className="text-sm text-destructive">{runError}</p>}
+        {!report?.dryRun && (
+          <p className="text-xs text-muted-foreground">Do a dry run first: it lists the changes without making them, then Apply changes unlocks.</p>
+        )}
+        {runError && <p role="alert" className="text-sm text-destructive">{runError}</p>}
 
         {report && (
           <div className="space-y-4 rounded-md bg-muted/40 p-3">
             <p className="text-sm">
-              {report.dryRun ? "Dry run" : `Applied (run ${report.runId})`}: {report.scannedShades} shades,{" "}
+              <strong className="font-medium">
+                {report.dryRun ? "Dry run, nothing changed yet" : `Applied (run ${report.runId})`}
+              </strong>
+              : {report.scannedShades} shades,{" "}
               {report.categoryChanges.length} category changes, {report.excluded.length} to exclude,{" "}
               {report.restored.length} to restore,{" "}
               {report.heldAccessories.length} held accessories.
@@ -318,6 +344,7 @@ export function ProductCategoryPanel() {
           </Select>
           <Input
             className="h-8 max-w-xs"
+            aria-label="Search brand or shade"
             placeholder="Search brand or shade"
             value={search}
             onChange={(event) => {

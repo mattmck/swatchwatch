@@ -20,9 +20,15 @@ export const metadata: Metadata = {
     googleBot: { index: false, follow: false, noimageindex: true },
   },
   referrer: "no-referrer",
-  // Don't advertise the token-bearing URL in link previews.
-  openGraph: null,
-  twitter: null,
+  // The same card for every link: no address, because it holds the token, and nothing of the owner's.
+  openGraph: {
+    title: "A shared nail polish wishlist",
+    description: "Open the link to see the polishes on it.",
+    siteName: "SwatchWatch",
+    type: "website",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "SwatchWatch" }],
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function SharedWishlistPage() {

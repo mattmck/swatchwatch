@@ -10,6 +10,7 @@ import type {
   AdminUserState,
 } from "swatchwatch-shared";
 import { getAdminUser, getCurrentUserId, listAdminUsers, mergeAdminUsers } from "@/lib/api";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -101,18 +102,18 @@ function parseMergeIds(
   const targetValue = targetRaw.trim();
 
   if (!NUMERIC_ID_PATTERN.test(sourceValue) || !NUMERIC_ID_PATTERN.test(targetValue)) {
-    return { error: "Source and target user IDs must be numeric values." };
+    return { error: "Enter both user IDs as numbers. The number is under each name in the list." };
   }
 
   const source = Number.parseInt(sourceValue, 10);
   const target = Number.parseInt(targetValue, 10);
 
   if (source <= 0 || target <= 0) {
-    return { error: "Source and target user IDs must be positive numbers." };
+    return { error: "User IDs must be positive numbers." };
   }
 
   if (source === target) {
-    return { error: "Source and target user IDs must be different." };
+    return { error: "The two user IDs must be different." };
   }
 
   return { source, target };
@@ -166,14 +167,15 @@ export function describeUser(user: Pick<AdminUserListItem, "userId" | "displayNa
 }
 
 /** What an admin confirms before a merge: which person goes and which stays, by name (#705). */
-export function mergeConfirmation(source: AdminUserListItem, target: AdminUserListItem): string {
+export function mergeConfirmation(source: AdminUserListItem, target: AdminUserListItem) {
   const polishes = (count: number) => `${count} ${count === 1 ? "polish" : "polishes"}`;
-  return [
-    "Merge these accounts?",
-    `DELETE: ${describeUser(source)}, ${polishes(source.inventoryCount)}`,
-    `KEEP: ${describeUser(target)}, ${polishes(target.inventoryCount)}`,
-    "The deleted account's collection and sign-in move to the one you keep. Its share links stop working. This cannot be undone.",
-  ].join("\n\n");
+  return {
+    title: "Merge these accounts?",
+    deleted: `${describeUser(source)}, ${polishes(source.inventoryCount)}`,
+    kept: `${describeUser(target)}, ${polishes(target.inventoryCount)}`,
+    description:
+      "The deleted account's collection and sign-in move to the one you keep. Its share links stop working. This cannot be undone.",
+  };
 }
 
 /**
@@ -245,6 +247,7 @@ function StateBadge({ user }: { user: AdminUserListItem }) {
 export function UsersTab() {
   const mountedRef = useRef(true);
   const latestLoadRef = useRef(0);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [filters, setFilters] = useState<UserTableFilters>(DEFAULT_USER_TABLE_FILTERS);
   const [searchInput, setSearchInput] = useState("");
   const [result, setResult] = useState<AdminUserListResponse>({ users: [], total: 0 });
@@ -311,7 +314,25 @@ export function UsersTab() {
       targetUserId,
       confirm: async ({ source, target }) => {
         const [from, into] = await Promise.all([getAdminUser(source), getAdminUser(target)]);
-        return window.confirm(mergeConfirmation(from.user, into.user));
+        const question = mergeConfirmation(from.user, into.user);
+        return confirm({
+          title: question.title,
+          description: question.description,
+          details: (
+            <dl className="space-y-2 text-sm">
+              <div>
+                <dt className="font-medium text-destructive">Delete</dt>
+                <dd className="break-words">{question.deleted}</dd>
+              </div>
+              <div>
+                <dt className="font-medium">Keep</dt>
+                <dd className="break-words">{question.kept}</dd>
+              </div>
+            </dl>
+          ),
+          confirmLabel: "Merge and delete",
+          destructive: true,
+        });
       },
       mergeUsers: mergeAdminUsers,
       refreshUsers: loadUsers,
@@ -328,6 +349,7 @@ export function UsersTab() {
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Badge variant="outline">{total} {total === 1 ? "user" : "users"}</Badge>
@@ -339,11 +361,11 @@ export function UsersTab() {
           People appear here after their first sign-in. Someone you invited who is not listed has not signed in yet.
         </p>
 
-        <div className="grid gap-2 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
+        <div className="flex flex-wrap items-center gap-2 [&>input]:min-w-[14rem] [&>input]:flex-1">
           <Input
             type="search"
             aria-label="Search users"
-            placeholder="Search by name, email, handle, user id, or external id"
+            placeholder="Name, email or user id"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
           />
@@ -387,7 +409,7 @@ export function UsersTab() {
           </Button>
         </div>
 
-        {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+        {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
 
         <div className="rounded-md border">
           <Table>
@@ -397,7 +419,7 @@ export function UsersTab() {
                 <TableHead>Email</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>State</TableHead>
-                <TableHead>Linked identities</TableHead>
+                <TableHead className="text-right">Sign-ins</TableHead>
                 <TableHead className="text-right">Inventory</TableHead>
                 <TableHead>Last seen</TableHead>
                 <TableHead>First sign-in</TableHead>
@@ -405,7 +427,7 @@ export function UsersTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {!isLoading && users.length === 0 && (
+              {!isLoading && !loadError && users.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={9} className="text-center text-muted-foreground">
                     No users found.
@@ -439,12 +461,8 @@ export function UsersTab() {
                   <TableCell>
                     <StateBadge user={user} />
                   </TableCell>
-                  <TableCell className="max-w-[260px]">
-                    <div className="truncate text-xs text-muted-foreground" title={user.linkedExternalIds.join(", ")}>
-                      {user.linkedExternalIds.length > 0
-                        ? `${user.linkedExternalIds.length} · ${user.linkedExternalIds.join(", ")}`
-                        : "None"}
-                    </div>
+                  <TableCell className="text-right tabular-nums" title={user.linkedExternalIds.join(", ") || undefined}>
+                    {user.linkedExternalIds.length}
                   </TableCell>
                   <TableCell className="text-right">{user.inventoryCount}</TableCell>
                   <TableCell>{formatDateTime(user.lastSeenAt)}</TableCell>
@@ -494,27 +512,31 @@ export function UsersTab() {
         <div>
           <h3 className="font-medium">Merge duplicate accounts</h3>
           <p className="text-sm text-muted-foreground">
-            Moves the collection, photos, looks, mani log, scans and sign-in from the source account to the target, then
-            deletes the source. Its share links stop working.
+            Moves the collection, photos, looks, mani log, scans and sign-in of the first account to the second, then
+            deletes the first. Its share links stop working. You see both names before anything happens.
           </p>
         </div>
         <div className="grid gap-2 md:grid-cols-3">
           <Input
-            placeholder="Source user ID (to delete)"
+            aria-label="User ID to delete"
+            inputMode="numeric"
+            placeholder="User ID to delete"
             value={sourceUserId}
             onChange={(event) => setSourceUserId(event.target.value)}
           />
           <Input
-            placeholder="Target user ID (to keep)"
+            aria-label="User ID to keep"
+            inputMode="numeric"
+            placeholder="User ID to keep"
             value={targetUserId}
             onChange={(event) => setTargetUserId(event.target.value)}
           />
-          <Button onClick={() => void handleMerge()} disabled={mergePending}>
-            {mergePending ? "Merging…" : "Merge Users"}
+          <Button variant="outline" onClick={() => void handleMerge()} disabled={mergePending}>
+            {mergePending ? "Merging…" : "Merge…"}
           </Button>
         </div>
 
-        {mergeError && <p className="text-sm text-destructive">{mergeError}</p>}
+        {mergeError && <p role="alert" className="text-sm text-destructive">{mergeError}</p>}
 
         {lastMergeResult && (
           <div className="rounded-md border bg-muted/20 p-3 text-sm">

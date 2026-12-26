@@ -210,6 +210,9 @@ export function ShadeLabeler({
     function onKeyDown(event: Event) {
       if (!(event instanceof KeyboardEvent)) return;
       const target = event.target as HTMLElement | null;
+      // Typing in a dialog over the page (a confirmation) is not meant for the labeler.
+      const dialog = target instanceof HTMLElement ? target.closest('[role="dialog"]') : null;
+      if (dialog && !dialog.contains(rootRef.current)) return;
       // Let a focused button handle Enter/Space itself.
       if (event.key === "Enter" && target instanceof HTMLElement && ["BUTTON", "A"].includes(target.tagName)) return;
       const action: HexLabelKeyAction | null = hexLabelKeyAction(event, {

@@ -1,0 +1,81 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+export interface ConfirmOptions {
+  /** The question, naming the thing it is about. */
+  title: string;
+  /** What will change, in one or two sentences. */
+  description: string;
+  /** More to check before answering, e.g. the two accounts of a merge. */
+  details?: ReactNode;
+  /** The action's own verb ("Delete sample"), never "OK". */
+  confirmLabel: string;
+  /** Red button: the action deletes something, or cannot be undone. */
+  destructive?: boolean;
+}
+
+/**
+ * Asks before an action, inside the page. Use it instead of `window.confirm`, which an embedded
+ * browser pane or a "block more dialogs" choice answers "no" to without showing anything, so the
+ * button looks dead.
+ *
+ * Render `dialog` once, then `if (!(await confirm({ … }))) return;`. Closing the dialog, or leaving
+ * the page, answers "no".
+ */
+export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<boolean>; dialog: ReactNode } {
+  const [open, setOpen] = useState(false);
+  // Kept while the dialog closes, so its text does not vanish before it does.
+  const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  const settle = useRef<((answer: boolean) => void) | null>(null);
+
+  const answer = useCallback((value: boolean) => {
+    settle.current?.(value);
+    settle.current = null;
+    setOpen(false);
+  }, []);
+
+  useEffect(() => () => settle.current?.(false), []);
+
+  const confirm = useCallback((next: ConfirmOptions) => {
+    settle.current?.(false);
+    setOptions(next);
+    setOpen(true);
+    return new Promise<boolean>((resolve) => {
+      settle.current = resolve;
+    });
+  }, []);
+
+  const dialog = (
+    <Dialog open={open} onOpenChange={(next) => !next && answer(false)}>
+      {options && (
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{options.title}</DialogTitle>
+            <DialogDescription>{options.description}</DialogDescription>
+          </DialogHeader>
+          {options.details}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => answer(false)}>
+              Cancel
+            </Button>
+            <Button type="button" variant={options.destructive ? "destructive" : "default"} onClick={() => answer(true)}>
+              {options.confirmLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+
+  return { confirm, dialog };
+}

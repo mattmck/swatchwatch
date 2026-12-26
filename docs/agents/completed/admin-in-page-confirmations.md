@@ -1,0 +1,6 @@
+- ✅ Admin questions asked in the page, clearer public pages (MVP pass 6, 2026-12-26):
+  - Every admin tab except Admin Jobs asks with `useConfirm()` (`components/confirm-dialog.tsx`) instead of `window.confirm`, which an embedded browser pane answers "no" to without showing it.
+  - Backfills: one plain sentence per job (rules and shell command folded away), Dry run is the main button, Apply changes shows the numbers of the last dry run with the same options, results say whether the changes were made, and a search box.
+  - Sources: Run ingestion asks first (full catalog, AI billed per image); Record decline says that it also turns the store off.
+  - Job Runs shows brand and shop names, not stored source names. The open tab scrolls into view on a phone.
+  - Landing page: one-tap sign-in from the large button, no scroll-in animation, palette descriptions that match the colors shown. Shared wishlist and look: what SwatchWatch is, that it needs an invitation, "Try again" after a failed load, a link-preview card without token or name.
