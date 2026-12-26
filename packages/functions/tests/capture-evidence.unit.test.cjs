@@ -361,6 +361,41 @@ describe("collectCaptureEvidence: OCR lines as name evidence (#584)", () => {
   });
 });
 
+describe("collectCaptureEvidence — a name outside the outline (#795)", () => {
+  const guideRegion = { x: 0.3, y: 0.3, w: 0.4, h: 0.4 };
+  const inside = [0.4, 0.45, 0.6, 0.55];
+  const outside = [0.02, 0.05, 0.15, 0.1];
+  const nameOf = (shadeName, lines, over = {}) =>
+    collectCaptureEvidence(null, [
+      {
+        frameType: "label",
+        quality: {
+          surface: "bottom",
+          guideRegion,
+          extracted: { shadeName },
+          ai: { ocrLines: lines.map(([text, box]) => ({ text, box })), sticker: { confidence: 0.9, nameLocation: "off_guide" } },
+          ...over,
+        },
+      },
+    ]);
+
+  it("drops a name only the neighbour's text spells, one that spans both included", () => {
+    const evidence = nameOf("Morgana", [["PICTURE POLISH", inside], ["MORGANA", outside]]);
+    assert.equal(evidence.shadeName, undefined);
+    assert.equal(evidence.nameReads, undefined, "nor the create card's prefill");
+    assert.equal(nameOf("Moon Flower", [["MOON", inside], ["FLOWER", outside]]).shadeName, undefined);
+  });
+
+  it("keeps a name inside the outline, one no line spells, and any name without an outline or typed", () => {
+    assert.equal(nameOf("Morgana", [["MORGANA", inside], ["MORGANA", outside]]).shadeName, "Morgana");
+    assert.equal(nameOf("Moon Flower", [["MOON", inside], ["FLOWER", inside], ["OPI", outside]]).shadeName, "Moon Flower");
+    assert.equal(nameOf("Morgana", [["M0RGANA", outside]]).shadeName, "Morgana");
+    assert.equal(nameOf("Morgana", [["MORGANA", outside]], { guideRegion: undefined }).shadeName, "Morgana");
+    const typed = { extracted: { shadeName: "Morgana", source: "request_quality" } };
+    assert.equal(nameOf("Morgana", [["MORGANA", outside]], typed).shadeName, "Morgana");
+  });
+});
+
 describe("collectCaptureEvidence — reads that failed (#758)", () => {
   const label = (surface, extracted, ai = {}) => ({ frameType: "label", quality: { surface, extracted, ai } });
   const failed = { ocrFailed: true, sticker: { confidence: 0.9 } };
