@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface BackfillDefinition {
   id: string;
@@ -37,7 +38,8 @@ interface BackfillDefinition {
   sourcesHint?: string;
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
-  metrics: { key: string; label: string }[];
+  /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
+  metrics: { key: string; label: string; hint?: string }[];
   /** Object-valued report keys shown as `key value` chips. */
   maps?: { key: string; label: string; format?: (value: unknown) => string }[];
   /** List-valued report keys (findings to review). */
@@ -418,15 +420,51 @@ const BACKFILLS: BackfillDefinition[] = [
     defaultLimit: 10,
     maxLimit: 100,
     metrics: [
-      { key: "scannedBrands", label: "Brands with duplicates" },
-      { key: "duplicateGroups", label: "Duplicate groups" },
-      { key: "merged", label: "Merged" },
-      { key: "mergedIntoBrandStoreShades", label: "Into brand-store shades" },
-      { key: "inventoryRowsMoved", label: "Inventory rows moved" },
-      { key: "inventoryRowsCombined", label: "Inventory rows combined" },
-      { key: "mergeChainsRepointed", label: "Earlier merges re-pointed" },
-      { key: "listingsMoved", label: "Listings moved" },
-      { key: "evalSamplesMoved", label: "Eval samples moved" },
+      {
+        key: "scannedBrands",
+        label: "Brands with duplicates",
+        hint: "Brands with at least two active shades of the same name (ignoring case, spacing, punctuation and accents). Brands without duplicates are not counted.",
+      },
+      {
+        key: "duplicateGroups",
+        label: "Duplicate groups",
+        hint: "Sets of two or more shades of one brand with the same name. The lists below show which are merged, kept apart or skipped.",
+      },
+      {
+        key: "merged",
+        label: "Merged",
+        hint: "Duplicate shades retired into the shade that stays. A dry run counts what Apply would merge.",
+      },
+      {
+        key: "mergedIntoBrandStoreShades",
+        label: "Into brand-store shades",
+        hint: "The part of Merged that goes into the brand store's own shade. The rest goes into one retailer copy, because the brand store has none.",
+      },
+      {
+        key: "inventoryRowsMoved",
+        label: "Inventory rows moved",
+        hint: "Entries in users' collections and wishlists switched from the retired shade to the one that stays, for users who did not have that one yet.",
+      },
+      {
+        key: "inventoryRowsCombined",
+        label: "Inventory rows combined",
+        hint: "Entries joined into one because the user had both shades. Each is one entry fewer in that user's collection or wishlist.",
+      },
+      {
+        key: "mergeChainsRepointed",
+        label: "Earlier merges re-pointed",
+        hint: "Shades merged into a duplicate in the past that now point at the shade that stays, so old links still lead to the right polish.",
+      },
+      {
+        key: "listingsMoved",
+        label: "Listings moved",
+        hint: "Store product listings (buy links, prices, catalog data) moved to the shade that stays. A listing it already had is not counted.",
+      },
+      {
+        key: "evalSamplesMoved",
+        label: "Eval samples moved",
+        hint: "Bottle photos and color labels used to test and tune recognition, moved to the shade that stays.",
+      },
     ],
     uncappedLists: ["merges"],
     lists: [
@@ -526,6 +564,31 @@ function parseNonNegativeInt(text: string): number | null {
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number(trimmed);
   return Number.isSafeInteger(value) ? value : null;
+}
+
+/** A counter; with a hint, its whole tile (the `relative` parent) shows the hint on hover, focus or tap. */
+function MetricValue({ label, hint, value }: { label: string; hint?: string; value: string }) {
+  const [open, setOpen] = useState(false);
+  if (!hint) return value;
+  return (
+    <TooltipProvider>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger
+          type="button"
+          aria-label={`${label}: ${value}`}
+          className="cursor-help rounded-sm underline decoration-dotted underline-offset-4 outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={(event) => {
+            // Radix closes a tooltip on click and never opens one on touch: a tap must show it.
+            event.preventDefault();
+            setOpen(true);
+          }}
+        >
+          {value}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start">{hint}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
 }
 
 function downloadJson(name: string, data: unknown) {
@@ -804,9 +867,11 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
         <div className="space-y-3 rounded-md bg-muted/40 p-3">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
             {definition.metrics.map((metric) => (
-              <div key={metric.key}>
+              <div key={metric.key} className="relative">
                 <dt className="text-xs text-muted-foreground">{metric.label}</dt>
-                <dd className="text-sm font-medium tabular-nums">{Number(totals[metric.key] ?? 0).toLocaleString()}</dd>
+                <dd className="text-sm font-medium tabular-nums">
+                  <MetricValue label={metric.label} hint={metric.hint} value={Number(totals[metric.key] ?? 0).toLocaleString()} />
+                </dd>
               </div>
             ))}
           </dl>
