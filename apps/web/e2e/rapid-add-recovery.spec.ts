@@ -3,7 +3,7 @@
  * wrong, a camera that stops. The API is mocked in the browser.
  */
 import { expect, test } from "@playwright/test";
-import { alerts, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+import { alerts, FRONT, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
 
 /** Long enough for the auto-shutter to have fired several times on a still picture. */
 const AUTO_SHUTTER_WINDOW_MS = 6_000;
@@ -32,6 +32,39 @@ test("a scan that went wrong can be started over", async ({ page }) => {
   await expect(page.getByRole("list", { name: "Photos taken" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Find match" })).toBeDisabled();
   expect(api.count("frame")).toBe(1);
+});
+
+test("a photo still being read at Start over does not join the next scan", async ({ page }) => {
+  // The page looks for a barcode in each photo before it sends it. Here that takes a while.
+  await page.addInitScript(() => {
+    class SlowDetector {
+      static getSupportedFormats = async () => ["ean_13", "ean_8", "upc_a", "upc_e"];
+      detect = () => new Promise((resolve) => setTimeout(() => resolve([]), 1_500));
+    }
+    Object.assign(window, { BarcodeDetector: SlowDetector });
+  });
+  const api = await mockRapidAddApi(page, {
+    answers: {
+      frame: {
+        received: true,
+        frameId: "1",
+        status: "processing",
+        nextFrame: { surface: "bottom", frameType: "label", prompt: "Now the bottom", reason: "shade", optional: false },
+      },
+    },
+  });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await expect.poll(() => api.count("frame")).toBe(1);
+  await uploadFrontPhoto(page);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.waitForTimeout(2_500);
+  expect(api.count("start")).toBe(1);
+  expect(api.count("frame")).toBe(1);
+
+  // The next bottle's photo is sent.
+  await uploadFrontPhoto(page);
+  await expect.poll(() => api.count("frame")).toBe(2);
 });
 
 test("without the feature flags nothing starts, and Try again carries on", async ({ page }) => {
@@ -67,6 +100,26 @@ test("skipping every side with no photo says how to go on", async ({ page }) => 
   await uploadFrontPhoto(page);
   await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();
   expect(api.count("frame")).toBe(1);
+});
+
+test("a double tap on Can't see it skips one side", async ({ page }) => {
+  const api = await mockRapidAddApi(page, {
+    answers: { answer: { status: "processing", nextFrame: { ...FRONT, surface: "bottom", prompt: "Now the bottom" } } },
+  });
+  await page.goto("/rapid-add/");
+  const skip = page.getByRole("button", { name: "Can't see it" });
+  await skip.click({ trial: true });
+  const box = (await skip.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  // The second tap lands once the next side is up.
+  await page.getByText("Now the bottom").waitFor();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(700);
+  const skips = () => api.sent.filter((c) => c.call === "answer").map((c) => c.body?.skipSurface);
+  expect(skips()).toEqual(["front"]);
+
+  await skip.click();
+  await expect.poll(skips).toEqual(["front", "bottom"]);
 });
 
 test("a result waits for its answer when a barcode comes into view", async ({ page, context }) => {

@@ -1,0 +1,1 @@
+- ✅ Polishes list on a phone (#790, 2026-12-25) — the first polish is on the first screen at 375 x 667, filters fold behind "Filters (n)", the Polishes link opens My Collection, an empty search offers the whole catalog, and tried state is hidden for the beta.

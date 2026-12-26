@@ -249,6 +249,23 @@ export function hasActiveFilters(
 }
 
 /**
+ * How many filters are on, for the "Filters (2)" button. The search box and the All / My Collection /
+ * Wishlist switch are always in view and say so themselves, so they do not count.
+ */
+export function countActiveFilters(
+  state: Pick<PolishesListState, "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter" | "categoryFilter">
+): number {
+  return [
+    statusPresetFor(state.statuses) === "custom",
+    state.untried,
+    state.toneFilter !== "all",
+    state.finishFilter !== "all",
+    Boolean(state.familyFilter),
+    Boolean(state.categoryFilter),
+  ].filter(Boolean).length;
+}
+
+/**
  * API filters for the state (without page/pageSize/tone, which the page applies itself).
  * Only `status` and `untried` are sent for ownership; the server ANDs them with the rest.
  */

@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a double tap on "Can't see it" skips one side, not two (#853, 2026-12-26) — the next side's button appeared under the second tap; it now takes no taps for its first half second. Covered by `apps/web/e2e/rapid-add-recovery.spec.ts`.

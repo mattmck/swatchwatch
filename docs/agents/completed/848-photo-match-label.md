@@ -1,0 +1,1 @@
+- ✅ Photo Match labels guessed colors (#848, 2026-12-25) — a match whose color is only guessed from the shade's name says "Estimated color" instead of a grade and a match %, as Color Search does, and comes after every measured match in "All matches".

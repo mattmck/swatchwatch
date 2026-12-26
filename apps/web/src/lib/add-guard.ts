@@ -36,6 +36,7 @@ export type AddGuardChoice = "cancelled" | "wishlisted_instead" | "added_anyway"
 export type AddGuardSurface =
   | "polishes-list"
   | "color-search"
+  | "polish-detail"
   | "photo-match"
   | "rapid-add"
   | "polish-form-create"

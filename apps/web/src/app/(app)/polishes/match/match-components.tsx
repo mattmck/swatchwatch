@@ -4,7 +4,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNod
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
 import { Camera, Crop, EyeOff, ImageUp, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -296,6 +296,26 @@ export function ConfidenceBadge({ confidence }: { confidence: PolishMatch["confi
   );
 }
 
+/** Grade and match %, or "Estimated color" for a hex guessed from the shade's name, as in Color Search. */
+function MatchScore({ match }: { match: PolishMatch }) {
+  if (isEstimatedDisplayHex(match.polish)) {
+    return (
+      <span
+        className="text-xs italic text-muted-foreground"
+        title="Estimated color: guessed from the shade name, not measured from the bottle"
+      >
+        Estimated color
+      </span>
+    );
+  }
+  return (
+    <>
+      <ConfidenceBadge confidence={match.confidence} />
+      <span className="min-w-10 text-right text-xs tabular-nums text-muted-foreground">{matchPercent(match.distance)}%</span>
+    </>
+  );
+}
+
 /** What each confidence badge means, shown above the results. */
 export function ConfidenceLegend({ counts }: { counts?: Record<MatchConfidence, number> }) {
   const grades: MatchConfidence[] = ["high", "medium", "low"];
@@ -331,7 +351,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
   return (
     <ul className="@container space-y-1">
       {matches.map((match, index) => {
-        const { polish, matchedColor, distance, confidence } = match;
+        const { polish, matchedColor } = match;
         const polishHex = resolveDisplayHex(polish);
         const rank = index + 1;
         return (
@@ -370,8 +390,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
                 <div className="mt-1 flex items-center gap-2 @md:hidden">
-                  <ConfidenceBadge confidence={confidence} />
-                  <span className="text-xs tabular-nums text-muted-foreground">{matchPercent(distance)}%</span>
+                  <MatchScore match={match} />
                 </div>
               </div>
               {polish.status && polish.status !== "owned" && (
@@ -385,10 +404,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
                 </Badge>
               )}
               <span className="hidden shrink-0 items-center gap-2 @md:flex">
-                <ConfidenceBadge confidence={confidence} />
-                <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
-                  {matchPercent(distance)}%
-                </span>
+                <MatchScore match={match} />
               </span>
             </Link>
             {renderActions && <div className="ml-auto shrink-0 px-2 py-1">{renderActions(match, rank)}</div>}

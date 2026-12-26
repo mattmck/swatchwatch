@@ -1,0 +1,77 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** One finished dry run of "Same-name duplicate shades", answered here. */
+async function openDryRun(page: Page) {
+  await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.route("**/api/shades-admin/name-duplicates/backfill", (route) =>
+    route.fulfill({
+      json: {
+        dryRun: true,
+        scannedBrands: 14,
+        duplicateGroups: 148,
+        merged: 3,
+        mergedIntoBrandStoreShades: 2,
+        inventoryRowsMoved: 0,
+        inventoryRowsCombined: 0,
+        mergeChainsRepointed: 0,
+        listingsMoved: 5,
+        evalSamplesMoved: 0,
+        merges: [],
+        keptShades: [],
+        skippedGroups: [],
+        nextAfterBrandId: null,
+      },
+    })
+  );
+  await page.goto("/admin/?tab=backfills");
+  const card = page.getByRole("region", { name: "Same-name duplicate shades" });
+  await card.getByRole("button", { name: "Dry run" }).click();
+  await expect(card.getByText("Dry run done")).toBeVisible();
+  return card;
+}
+
+const HINTS: [string, RegExp][] = [
+  ["Brands with duplicates: 14", /at least two active shades of the same name/],
+  ["Duplicate groups: 148", /two or more shades of one brand/],
+  ["Merged: 3", /what Apply would merge/],
+  ["Into brand-store shades: 2", /brand store's own shade/],
+  ["Inventory rows moved: 0", /did not have that one yet/],
+  ["Inventory rows combined: 0", /the user had both shades/],
+  ["Earlier merges re-pointed: 0", /merged into a duplicate in the past/],
+  ["Listings moved: 5", /Store product listings/],
+  ["Eval samples moved: 0", /Bottle photos and color labels/],
+];
+
+test.describe("with a mouse", () => {
+  test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("every number of the same-name job explains itself on hover", async ({ page }) => {
+    const card = await openDryRun(page);
+    for (const [name, hint] of HINTS) {
+      await card.getByRole("button", { name, exact: true }).hover();
+      await expect(page.getByRole("tooltip")).toHaveText(hint);
+    }
+  });
+
+  test("the label shows the explanation too, and so does keyboard focus", async ({ page }) => {
+    const card = await openDryRun(page);
+    const label = await card.getByText("Listings moved", { exact: true }).boundingBox();
+    await page.mouse.move(label!.x + 10, label!.y + label!.height / 2);
+    await expect(page.getByRole("tooltip")).toHaveText(/Store product listings/);
+    // In steps, like a hand: Radix keeps the hint open until a second move outside it.
+    await page.mouse.move(0, 0, { steps: 5 });
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await card.getByRole("button", { name: "Download report" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("tooltip")).toHaveText(/at least two active shades/);
+  });
+});
+
+test("on a phone a tap shows the explanation, inside the screen", async ({ page }) => {
+  const card = await openDryRun(page);
+  await card.getByRole("button", { name: "Duplicate groups: 148" }).tap();
+  await expect(page.getByRole("tooltip")).toHaveText(/two or more shades of one brand/);
+  const box = await page.locator('[data-slot="tooltip-content"]').boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+});
