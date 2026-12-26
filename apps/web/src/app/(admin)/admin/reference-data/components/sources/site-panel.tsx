@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { bringIntoView } from "@/lib/bring-into-view";
 import { createReadGuard, historyDetail, refreshRead } from "@/lib/sources-admin-view";
 import { CONNECTOR_LABELS, KIND_LABELS, PermissionChip, relativeTime, todayIso } from "./sites-table";
 
@@ -205,7 +206,7 @@ export function SitePanel({
   const grantedAlready = perm.status === "granted";
 
   return (
-    <aside aria-label={`${source.displayName} details`} className="w-full shrink-0 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
+    <aside ref={bringIntoView} aria-label={`${source.displayName} details`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-base font-semibold">{source.displayName}</h3>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isStoreClosedIngestionJob, type IngestionJob } from "swatchwatch-shared";
 import { JOB_RUNS_PAGE_SIZE, jobRunsPageCount } from "@/lib/admin-jobs";
 import { listAdminJobs } from "@/lib/api";
+import { bringIntoView } from "@/lib/bring-into-view";
 import { ingestionJobStatusLabel, STORE_CLOSED_BADGE_CLASS, STORE_CLOSED_TITLE } from "@/lib/ingestion-job-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -271,7 +272,11 @@ export function JobsTab() {
       )}
 
       {selectedErrorJob && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3">
+        <div
+          key={selectedErrorJob.ingestionJobId}
+          ref={bringIntoView}
+          className="scroll-mt-4 rounded-md border border-destructive/30 bg-destructive/5 p-3"
+        >
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm font-medium text-destructive">
               Error details for job #{selectedErrorJob.ingestionJobId}
