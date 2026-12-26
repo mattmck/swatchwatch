@@ -15,6 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { app, HttpRequest, HttpResponseInit, InvocationContext, Timer } from "@azure/functions";
+import { registerTimer } from "../lib/background-functions";
 import type { PoolClient } from "pg";
 import {
   POLISH_IMPORT_MAX_BYTES,
@@ -793,7 +794,7 @@ app.http("polish-imports-commit", {
   handler: withCors(withAuth(commitImport)),
 });
 
-app.timer("polish-import-session-cleanup", {
+registerTimer("polish-import-session-cleanup", {
   schedule: CLEANUP_SCHEDULE,
   runOnStartup: false,
   handler: cleanupExpiredImportSessions,

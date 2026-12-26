@@ -723,6 +723,51 @@ variable "function_app_scale_limit" {
   }
 }
 
+variable "function_app_flex_enabled" {
+  description = "Create the Flex Consumption Function App beside the current one (#885). Costs money while function_app_flex_always_ready is above 0"
+  type        = bool
+  default     = false
+}
+
+variable "function_app_flex_background_enabled" {
+  description = "The Flex app runs the timers and queue functions, and the current app stops running them. Only one app may"
+  type        = bool
+  default     = false
+}
+
+variable "function_app_flex_always_ready" {
+  description = "Always-ready HTTP instances of the Flex app, 0-5. One 2 GB instance costs about $21 a month"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.function_app_flex_always_ready >= 0 && var.function_app_flex_always_ready <= 5 && floor(var.function_app_flex_always_ready) == var.function_app_flex_always_ready
+    error_message = "function_app_flex_always_ready must be a whole number between 0 and 5."
+  }
+}
+
+variable "function_app_flex_max_instances" {
+  description = "Most on-demand instances of the Flex app per scale group, 1-40: all HTTP routes are one group, each timer or queue function is its own"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.function_app_flex_max_instances >= 1 && var.function_app_flex_max_instances <= 40 && floor(var.function_app_flex_max_instances) == var.function_app_flex_max_instances
+    error_message = "function_app_flex_max_instances must be a whole number between 1 and 40."
+  }
+}
+
+variable "function_app_flex_pg_pool_max" {
+  description = "Postgres pool size per instance of the Flex app, 1-100 (its PG_POOL_MAX)"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.function_app_flex_pg_pool_max >= 1 && var.function_app_flex_pg_pool_max <= 100 && floor(var.function_app_flex_pg_pool_max) == var.function_app_flex_pg_pool_max
+    error_message = "function_app_flex_pg_pool_max must be a whole number between 1 and 100."
+  }
+}
+
 variable "pg_app_connection_limit" {
   description = "Postgres connections available to the app: the server's max_connections minus the reserved ones. B_Standard_B1ms allows 50 and reserves 15. Update it with the Postgres sku_name in main.tf"
   type        = number

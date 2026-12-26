@@ -1,4 +1,5 @@
-import { app, InvocationContext, Timer } from "@azure/functions";
+import { InvocationContext, Timer } from "@azure/functions";
+import { registerTimer } from "../lib/background-functions";
 import { INGESTION_STORE_CLOSED_STAGE } from "swatchwatch-shared";
 import {
   applyAiBatchShadeDetections,
@@ -799,7 +800,7 @@ async function ingestionAiBatchPoller(
   }
 }
 
-app.timer("ingestion-ai-batch-poller", {
+registerTimer("ingestion-ai-batch-poller", {
   schedule: BATCH_POLL_SCHEDULE,
   runOnStartup: false,
   handler: ingestionAiBatchPoller,
