@@ -1,0 +1,1 @@
+- ✅ Details opened from a long admin list scroll into view (#771, 2026-12-26) — a site or brand on the Sources tab, **Error** on Job Runs and a submission in the Review Queue used to open outside the window; what is already visible stays put. `bringIntoView` in `apps/web/src/lib/bring-into-view.ts`.

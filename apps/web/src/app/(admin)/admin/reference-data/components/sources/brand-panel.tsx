@@ -12,6 +12,7 @@ import {
   type BrandPlatform,
 } from "swatchwatch-shared";
 import { updateAdminBrandProfile } from "@/lib/api";
+import { bringIntoView } from "@/lib/bring-into-view";
 import { brandProfileForm, changedProfileFields, type BrandProfileForm } from "@/lib/sources-admin-view";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,7 +92,7 @@ export function BrandPanel({
   };
 
   return (
-    <aside aria-label={`${brand.name} profile`} className="w-full shrink-0 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
+    <aside ref={bringIntoView} aria-label={`${brand.name} profile`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold">{brand.name}</h3>

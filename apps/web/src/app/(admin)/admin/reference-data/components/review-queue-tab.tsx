@@ -31,6 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useReferenceData } from "@/hooks/use-reference-data";
+import { bringIntoView } from "@/lib/bring-into-view";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { cn } from "@/lib/utils";
 
@@ -282,6 +283,7 @@ function formatDate(value: string): string {
 export function ReviewQueueTab() {
   const mountedRef = useRef(true);
   const latestLoadRef = useRef(0);
+  const detailRef = useRef<HTMLDivElement>(null);
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
 
@@ -361,6 +363,7 @@ export function ReviewQueueTab() {
     setEditForm(null);
     setRejectNote("");
     setActionError(null);
+    bringIntoView(detailRef.current);
   }
 
   // The submission on screen, read when a candidate search returns.
@@ -569,7 +572,7 @@ export function ReviewQueueTab() {
 
         {/* Detail */}
         {selected ? (
-          <div className="space-y-4 rounded-md border p-4">
+          <div ref={detailRef} className="scroll-mt-4 space-y-4 rounded-md border p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-lg font-semibold">
