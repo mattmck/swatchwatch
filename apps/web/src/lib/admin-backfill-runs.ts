@@ -4,7 +4,7 @@
  * neither stops a run nor loses its report. Closing or reloading the browser tab still ends it.
  * Requests, notices and the unload warning are injected (`use-admin-backfills.ts` wires them).
  */
-import { type BackfillReport, mergeBackfillTotals, readBackfillCursor } from "./admin-backfills";
+import { type BackfillReport, mergeBackfillTotals, readBackfillCursor, type ShadePair } from "./admin-backfills";
 
 export interface BackfillJob {
   id: string;
@@ -22,6 +22,7 @@ export interface BackfillSettings {
   startAfterText: string;
   limitText: string;
   sourcesText: string;
+  pairsText?: string;
   options: Record<string, boolean>;
 }
 
@@ -32,6 +33,8 @@ export interface BackfillRequest {
   from: number;
   limit: number;
   sources: string[] | null;
+  /** Approved shade pairs (`approvedPairs`): the run touches only these. */
+  pairs?: ShadePair[] | null;
   settings: BackfillSettings;
   /** Carry on with the earlier totals instead of starting over. */
   resume?: boolean;
@@ -142,6 +145,7 @@ export function createBackfillRunStore(deps: BackfillRunDeps) {
           ...(job.dryRun ? { dryRun: request.dryRun } : {}),
           ...request.settings.options,
           ...(request.sources ? { sources: request.sources } : {}),
+          ...(request.pairs ? { approvedPairs: request.pairs } : {}),
         });
         const next = readBackfillCursor(report, job.nextKey);
         update(job.id, { ...addReport(report), cursor: next });

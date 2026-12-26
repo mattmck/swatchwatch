@@ -7,7 +7,10 @@
  *
  *   API_BASE_URL=https://<function-app>.azurewebsites.net/api \
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
- *   npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- [--write] [--after <brandId>] [--limit <1-100>] [--out report.json]
+ *   npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- [--write] [--after <brandId>] [--limit <1-100>] [--pairs 5-8378,3-14489] [--out report.json]
+ *
+ * --pairs merges only those pairs of shade ids, without the color check, for copies an admin has
+ * compared by picture (flag color_approved). Every other rule still holds.
  *
  * A dry run executes each batch's statements and rolls them back, so its report is exact. Every
  * planned merge is printed with both shades' detected hex, finishes, holders and listing product
@@ -45,6 +48,13 @@ if (!token) {
   process.exit(2);
 }
 
+const pairsText = args.includes("--pairs") ? String(stringOption("pairs") ?? "") : null;
+const approvedPairs = pairsText === null ? undefined : pairsText.split(",").map((pair) => pair.trim().split("-").map(Number));
+if (approvedPairs && !/^\s*\d+-\d+\s*(,\s*\d+-\d+\s*)*$/.test(pairsText)) {
+  console.error('--pairs needs shade ids like "5-8378,3-14489"');
+  process.exit(2);
+}
+
 let afterBrandId = intOption("after", 0);
 
 async function main() {
@@ -68,7 +78,7 @@ async function main() {
     const response = await fetch(`${apiBase}/shades-admin/name-duplicates/backfill`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ afterBrandId, limit, dryRun: !write }),
+      body: JSON.stringify({ afterBrandId, limit, dryRun: !write, approvedPairs }),
     });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
@@ -92,6 +102,9 @@ async function main() {
     }
     for (const kept of batch.keptShades) {
       console.log(`  kept ${kept.shadeId} ${kept.brand} "${kept.name}" beside ${kept.targetShadeId} (${kept.reason})`);
+    }
+    for (const pair of batch.unmatchedPairs ?? []) {
+      console.warn(`  not found ${pair.shadeIds.join("-")}: not a duplicate and the shade that stays`);
     }
     for (const group of batch.skippedGroups) {
       console.warn(`  skipped ${group.brand} "${group.key}" (${group.reason}): shades ${group.shadeIds.join(", ")}`);
