@@ -1903,6 +1903,99 @@ describe("lib/bottle-resolver — the front's name against the match (#582)", ()
   });
 });
 
+describe("lib/bottle-resolver — photos that disagree (#796)", () => {
+  const brands = {
+    "loud lacquer": loud,
+    "holo taco": holoTaco,
+  };
+  const shades = [
+    { id: 1, name: "Polly", trigram: 1 },
+    { id: 2, name: "Lolly", trigram: 0.3 },
+    { id: 3, name: "Moon Glow", trigram: 0.2 },
+  ];
+  const read = (text, surface = "bottom", complete = true) => ({ text, surface, complete });
+  const resolveIn = (evidence, over = {}) => {
+    const pool = over.shades ?? shades;
+    const { calls, deps } = recorder({
+      brands,
+      names: pool.map((s) => ({ shadeId: String(s.id), shadeName: s.name, collection: s.collection ?? null, aliases: [] })),
+      rows: pool.map((s) => row(s.id, s.name, { nameScore: s.trigram, colorDistance: s.colorDistance ?? null })),
+    });
+    return resolveBottle(baseEvidence(evidence), ctx({ hintBrand: hint(), ...over.ctx }), deps).then((decision) => ({ decision, calls }));
+  };
+  const conflict = (decision) => decision.metadataPatch.resolver.audit.nameRules.photoConflict;
+
+  it("an older photo that names another shade asks, with both listed", async () => {
+    const { decision, calls } = await resolveIn({ shadeName: "Polly", nameReads: [read("Polly", "box"), read("LOLLY")] });
+    assert.equal(decision.status, "needs_question");
+    assert.equal(decision.candidates[0].shadeId, 1, "the would-be match first");
+    assert.ok(decision.candidates.some((candidate) => candidate.shadeId === 2));
+    assert.deepEqual(conflict(decision), { kind: "name", text: "LOLLY", shadeId: 2 });
+    assert.ok(calls.query[0].params[8].includes(2), "never cut by the pool limit");
+  });
+
+  it("an older photo whose name the catalog lacks asks too, and so does a verified pick of another shade", async () => {
+    const lacks = await resolveIn({ shadeName: "Polly", nameReads: [read("Polly", "box"), read("Eventide")] });
+    assert.equal(lacks.decision.status, "needs_question");
+    const pick = await resolveIn(
+      { shadeName: "Polly", shadeNameListed: "Moon Glow", nameReads: [read("Polly", "box")] },
+      { ctx: { visionConfidence: 0.95 } }
+    );
+    assert.equal(pick.decision.status, "needs_question");
+    assert.equal(pick.decision.candidates[0].shadeId, 1);
+  });
+
+  it("still matches when the photos agree, or the older read is partial, label text, a collection or part of the name", async () => {
+    const agrees = [read("POLLY"), read("Lolly", "bottom", false), read("Vegan Nail Polish"), read("Tropical Punch"), read("Pol")];
+    const pool = [{ ...shades[0], collection: "Tropical Punch" }, ...shades.slice(1)];
+    for (const other of agrees) {
+      const { decision } = await resolveIn({ shadeName: "Polly", nameReads: [read("Polly", "box"), other] }, { shades: pool });
+      assert.equal(decision.status, "matched", other.text);
+      assert.equal(conflict(decision), undefined);
+    }
+    const typed = await resolveIn({ shadeName: "Polly", shadeNameTyped: true, nameReads: [read("Lolly")] });
+    assert.equal(typed.decision.status, "matched", "the user's own name is not doubted");
+  });
+
+  it("a partial name does not match because an older photo verified another shade", async () => {
+    const { decision } = await resolveIn(
+      { shadeName: "Moon", shadeNameIncomplete: true, shadeNameListed: "Moon Glow", nameReads: [read("Moon", "box", false), read("Moon Glow")] },
+      { shades: [{ id: 4, name: "Moon", trigram: 1 }, { ...shades[2], trigram: 0.5 }], ctx: { visionConfidence: 0.95 } }
+    );
+    assert.equal(decision.status, "needs_question");
+    const verified = await resolveIn(
+      { shadeName: "Moo", shadeNameIncomplete: true, shadeNameListed: "Moon Glow", nameReads: [read("Moo", "box", false), read("Moon Glow")] },
+      { shades: shades.slice(1), ctx: { visionConfidence: 0.95 } }
+    );
+    assert.equal(verified.decision.status, "matched", "the verified shade itself still does");
+    assert.equal(verified.decision.entityId, 3);
+  });
+
+  it("two photos of different catalog brands ask; an unsure or unknown one does not", async () => {
+    const evidence = (text, confidence) => ({
+      shadeName: "Polly", brand: "Loud Lacquer", brandSource: "read",
+      brandRead: { text: "Loud Lacquer", confidence: 0.9, source: "pipeline" },
+      olderBrandReads: [{ text, confidence }],
+    });
+    const run = async (text, confidence) => (await resolveIn(evidence(text, confidence), { ctx: { hintBrand: null } })).decision;
+    const asked = await run("Holo Taco", 0.95);
+    assert.equal(asked.status, "needs_question");
+    assert.equal(asked.candidates[0].shadeId, 1);
+    assert.deepEqual(conflict(asked), { kind: "brand", text: "Holo Taco", shadeId: null });
+    assert.equal((await run("Holo Taco", 0.5)).status, "matched");
+    assert.equal((await run("The Foxglove King", 1)).status, "matched");
+  });
+
+  it("a typed brand and a confident read of another brand ask", async () => {
+    const run = async (confidence, over) =>
+      (await resolveIn({ shadeName: "Polly", brandRead: { text: "Holo Taco", confidence, source: "pipeline" }, ...over })).decision;
+    const asked = await run(0.9);
+    assert.equal(asked.status, "needs_question");
+    assert.ok(asked.bottle.brandConflict);
+    assert.equal((await run(0.7)).status, "matched", "below the conflict bar");
+  });
+});
+
 describe("lib/bottle-resolver — unresolved brand text as the name (#582)", () => {
   const g = (shadeId, brand, shadeName, confidence) => ({
     entityType: "shade", entityId: shadeId, shadeId, display: `${brand} — ${shadeName}`, confidence, shadeName,
