@@ -1,0 +1,1 @@
+- ✅ A cold server no longer turns a first sign-in into "We couldn't reach SwatchWatch" (#746, 2026-12-25) — the account check after sign-in waits 30 s instead of 15; the slowest start recorded on dev in 30 days took 20.5 s. After 10 s the loading screen says it is slow and offers a reload. `apps/web/src/lib/account-api.ts`.

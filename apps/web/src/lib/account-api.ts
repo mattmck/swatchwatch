@@ -2,7 +2,11 @@
 import type { AccountProfile, AccountProfileUpdateRequest } from "swatchwatch-shared";
 import { API_BASE_URL, ApiError, getAuthHeaders } from "./api";
 
-const TIMEOUT_MS = 15_000;
+/**
+ * The first call after a sign-in often starts the server: that takes 12 s at the 95th percentile on
+ * dev, 20.5 s at worst in 30 days. Giving up sooner tells a first-timer to check their connection (#746).
+ */
+const TIMEOUT_MS = 30_000;
 
 async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
   const headers: Record<string, string> = await getAuthHeaders();
