@@ -309,7 +309,8 @@ interface StickerReadContext {
  */
 async function resolveSessionBrand(
   metadata: Record<string, unknown> | null,
-  evidence: CaptureEvidence
+  evidence: CaptureEvidence,
+  userId: number
 ): Promise<StickerReadContext["brand"]> {
   const hinted = toRecord(toRecord(metadata?.bottle).brand);
   const hintedId = Number(hinted.brandId);
@@ -318,7 +319,7 @@ async function resolveSessionBrand(
   }
   if (evidence.brandSource !== "read" || !evidence.brand) return null;
   try {
-    const resolved = await resolveBrandFromText(evidence.brand);
+    const resolved = await resolveBrandFromText(evidence.brand, userId);
     return resolved ? { brandId: resolved.brandId, name: resolved.name } : null;
   } catch (error) {
     console.warn(`[capture] Brand lookup for the sticker read failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -1466,7 +1467,7 @@ async function resolveFromEvidence(
       },
       {
         query,
-        resolveBrand: resolveBrandFromText,
+        resolveBrand: (text) => resolveBrandFromText(text, userId),
         globalCandidates: (frameEvidence) => loadBottleGlobalCandidates(frameEvidence, userId, { query }),
         colorDistances: (shadeIds, glassHex) => loadColorDistances(shadeIds, glassHex, userId, { query }),
         finishWords: async () => {
@@ -1789,7 +1790,7 @@ async function startCapture(
     if (bottleCapture && rawBrand) {
       let resolved = null;
       try {
-        resolved = await resolveBrandFromText(rawBrand, undefined, { mode: "hint" });
+        resolved = await resolveBrandFromText(rawBrand, userId, undefined, { mode: "hint" });
       } catch (error) {
         // A failed lookup must not block the capture: the hint is kept as typed.
         context.warn(`capture brand hint lookup failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -2110,7 +2111,7 @@ async function addCaptureFrame(
           ? {
               userId,
               surface: parseBottleSurface(frameQuality.surface),
-              brand: await resolveSessionBrand(session.metadata, existingEvidence),
+              brand: await resolveSessionBrand(session.metadata, existingEvidence, userId),
               guideRegion: parseGuideRegion(frameQuality.guideRegion),
             }
           : undefined;
