@@ -8,7 +8,7 @@ import type { buildFinishOptions } from "@/lib/finish-options";
 export interface ScanHintsFormProps {
   hints: ScanHints;
   finishOptions: ReturnType<typeof buildFinishOptions>;
-  /** The scan has started: hints were sent with it, so a change waits for the next one. */
+  /** The scan has started: hints were sent with it, so they cannot change now. */
   locked: boolean;
   onChange: (change: Partial<ScanHints>) => void;
 }
@@ -21,7 +21,7 @@ export function ScanHintsForm({ hints, finishOptions, locked, onChange }: ScanHi
       <div className="mt-3 space-y-3">
         <p className="text-xs text-muted-foreground">
           {locked
-            ? "Hints are sent when a scan starts; they'll apply to your next scan."
+            ? "Hints were sent when this scan started, so they can't be changed during it."
             : "Brand and shade help when the label is hard to read. With hints alone, Find match works without a photo."}
         </p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

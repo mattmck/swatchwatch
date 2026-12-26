@@ -77,6 +77,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     scanRef,
     scanDispatch,
     ensureSession,
+    clearHints,
     resetScan,
     dismissSession,
     framesRef,
@@ -107,7 +108,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
 
   /**
    * Leave a scan that has no result: a wrong photo, or one that is stuck. The server counts the
-   * session as abandoned, so nothing is sent.
+   * session as abandoned, so nothing is sent. Hints stay: it is still the same bottle.
    */
   function handleStartOver() {
     dispatchShelf({ type: "scan_ended" });
@@ -492,6 +493,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     doneBarcodeRef.current = barcode ? { gtin: barcode.gtin, at: Date.now() } : null;
     dispatchShelf({ type: "scan_ended" });
     setBottleKey((key) => key + 1);
+    clearHints();
     resetScan();
   }
 
