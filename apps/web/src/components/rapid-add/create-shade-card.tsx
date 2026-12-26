@@ -42,8 +42,8 @@ export interface CreateShadeCardProps {
 
 /**
  * The "add it as new" card for a bottle the catalog could not match, prefilled from what the
- * photos showed. Nothing is saved until Add or Wishlist is tapped; a brand only read off the
- * bottle has to be confirmed (or edited) first.
+ * photos showed. Nothing is saved until Add or Wishlist is tapped, and that tap also confirms a
+ * brand only read off the bottle: the field says to check it, and takes no tap of its own.
  */
 export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNext, onSwitchBrand }: CreateShadeCardProps) {
   const { finishTypes } = useReferenceData();
@@ -56,15 +56,17 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
     shadeName: card.shadeName,
     hex: card.hex,
     finish: card.finish,
-    brandConfirmed: false,
+    brandConfirmed: true,
   });
   const submittable = canSubmitCreateCard(card, edits);
-  const brandNeedsConfirm = card.brandNeedsConfirm && !edits.brandConfirmed && edits.brand.trim() === card.brand;
+  const brandToCheck = card.brandNeedsConfirm && edits.brand.trim() !== "" && edits.brand.trim() === card.brand;
+  /** Add stays off without a name, so the card says why. */
+  const nameMissing = card.shadeName === "" && edits.shadeName.trim() === "";
   const read = brandConflict?.read;
   const canSwitch = Boolean(read && edits.brand.trim() !== read.name);
 
   function switchBrand(ref: CaptureBrandRef) {
-    setEdits((current) => ({ ...current, brand: ref.name, brandConfirmed: true }));
+    setEdits((current) => ({ ...current, brand: ref.name }));
     onSwitchBrand(ref);
   }
 
@@ -75,25 +77,13 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
         <label htmlFor="create-card-brand" className="text-xs font-medium text-muted-foreground">
           Brand
         </label>
-        <div className="flex gap-2">
-          <Input
-            id="create-card-brand"
-            value={edits.brand}
-            onChange={(e) => setEdits({ ...edits, brand: e.target.value })}
-            placeholder="Brand"
-          />
-          {brandNeedsConfirm && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!edits.brand.trim()}
-              onClick={() => setEdits({ ...edits, brandConfirmed: true })}
-            >
-              Confirm
-            </Button>
-          )}
-        </div>
-        {brandNeedsConfirm && (
+        <Input
+          id="create-card-brand"
+          value={edits.brand}
+          onChange={(e) => setEdits({ ...edits, brand: e.target.value })}
+          placeholder="Brand"
+        />
+        {brandToCheck && (
           <p className="text-xs text-amber-700 dark:text-amber-400">Read from the bottle, check it.</p>
         )}
         {read && canSwitch && (
@@ -117,7 +107,13 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
           value={edits.shadeName}
           onChange={(e) => setEdits({ ...edits, shadeName: e.target.value })}
           placeholder="Shade name"
+          aria-describedby={nameMissing ? "create-card-name-missing" : undefined}
         />
+        {nameMissing && (
+          <p id="create-card-name-missing" className="text-xs text-amber-700 dark:text-amber-400">
+            We couldn&apos;t read the name. Type it to add the bottle.
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

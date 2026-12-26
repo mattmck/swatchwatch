@@ -3,6 +3,7 @@
 import { useCallback, useRef } from "react";
 import {
   onlyOptionalBoxLeft,
+  serverWantsNoMoreFrames,
   shouldAutoCheck,
   type BottleSurface,
   type CaptureCheckResponse,
@@ -56,8 +57,12 @@ export function useBottleCheck(scan: BottleScan) {
     scanRef,
     ensureSession,
     framesRef,
+    uploadChainRef,
+    bottleRef,
     applyBottle,
     setManualSurface,
+    queuedSkipsRef,
+    changeQueuedSkips,
     setReadSoFar,
     stickyRef,
     failAction,
@@ -155,7 +160,29 @@ export function useBottleCheck(scan: BottleScan) {
     [dispatch, presentVerdict, scanRef],
   );
 
-  async function handleSkipSurface(surface: BottleSurface) {
+  /**
+   * "Can't see it". The next side is asked for at once; the skip waits its turn behind the photos
+   * still being read, because the server plans each ask from what came before.
+   */
+  function handleSkipSurface(surface: BottleSurface) {
+    if (queuedSkipsRef.current.includes(surface)) return;
+    const scan = scanRef.current;
+    const ahead = framesRef.current.filter((f) => f.status === "uploading").map((f) => f.localId);
+    setManualSurface(null);
+    changeQueuedSkips([...queuedSkipsRef.current, surface]);
+    uploadChainRef.current = uploadChainRef.current.then(async () => {
+      // Another bottle, or the side was picked again meanwhile.
+      if (scanRef.current !== scan || !queuedSkipsRef.current.includes(surface)) return;
+      // A photo before it that ended the scan needs no skip. One that did not send keeps its message
+      // and "Try again" up, and this side is asked for again.
+      const ended = ahead.length > 0 && serverWantsNoMoreFrames(bottleRef.current);
+      const failed = framesRef.current.some((f) => f.status === "failed" && ahead.includes(f.localId));
+      if (!ended && !failed && !sessionRef.current.verdict) await skipSurface(surface);
+      if (scanRef.current === scan) changeQueuedSkips(queuedSkipsRef.current.filter((s) => s !== surface));
+    });
+  }
+
+  async function skipSurface(surface: BottleSurface) {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "skipping" });
     try {
@@ -170,16 +197,16 @@ export function useBottleCheck(scan: BottleScan) {
       trackEvent("rapid_add.bottle_skip", { surface });
       const next = applyBottle({ type: "surface_skipped", surface, nextFrame: res.nextFrame });
       if (res.readSoFar) setReadSoFar(res.readSoFar);
-      setManualSurface(null);
       dispatch({ type: "status_received", status: res.status, question: res.question });
       const uploaded = framesRef.current.filter((f) => f.status === "uploaded").length;
+      const waiting = framesRef.current.some((f) => f.status === "uploading");
       const done =
         shouldAutoCheck(next, uploaded) ||
-        (uploaded > 0 && onlyOptionalBoxLeft(next, { brandKnown: Boolean(stickyRef.current.brandId) }));
+        (uploaded > 0 && !waiting && onlyOptionalBoxLeft(next, { brandKnown: Boolean(stickyRef.current.brandId) }));
       if (done) await runBottleCheck();
     } catch (error) {
       if (scanRef.current !== scan) return;
-      failAction("skip", error, () => void handleSkipSurface(surface));
+      failAction("skip", error, () => handleSkipSurface(surface));
     }
   }
 

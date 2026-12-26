@@ -677,6 +677,7 @@ Pure, dependency-free OKLAB color math shared by the web app (`apps/web/src/lib/
 | `oklabToRgb(oklab)` | OKLAB → 0–255 sRGB `{ r, g, b }` (gamut-clipped per channel) |
 | `rgbToHexString(rgb)` | 0–255 sRGB `{ r, g, b }` → uppercase `#RRGGBB` |
 | `oklabToHex(oklab)` | OKLAB → uppercase `#RRGGBB` (gamut-clipped) |
+| `undertone(hex)`, `warmthScore(oklab)`, `UNDERTONES`, `UNDERTONE_LIMITS`, `Undertone` (`color/undertone.ts`) | Warm / cool / neutral lean of a color; the API's `?tone=` SQL is built from the same limits |
 | `clampOklchToSrgb(L, C, h)`, `clampChromaToSrgb`, `isOklchInSrgb` (`color/gamut.ts`) | Gamut mapping: binary-search chroma down at the same L and h until the color is inside sRGB, returns OKLAB. Use instead of `oklabToHex` clipping when generating hexes from OKLCH (clipping shifts hue, e.g. dark yellows toward orange) |
 
 Pinned-distance tests in `packages/functions/tests/color-match.unit.test.cjs` and `apps/web/src/lib/color-utils.test.ts` guard against numeric drift.

@@ -121,3 +121,47 @@ test("a price the browser rejects opens the folded details that hold it", async 
   await page.getByRole("button", { name: "Save Polish" }).click();
   await expect(price).toBeVisible();
 });
+
+test("the number of bottles can be replaced by typing", async ({ page }) => {
+  const bodies = await openEdit(page, heldPolish);
+  const quantity = page.getByLabel("Quantity");
+  await quantity.click();
+  await quantity.press("End");
+  await quantity.press("Backspace");
+  await expect(quantity).toHaveValue("");
+  await quantity.pressSequentially("3");
+  await expect(quantity).toHaveValue("3");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ quantity: 3 });
+});
+
+test("an edit whose polish could not be loaded shows no empty form to save over it", async ({ page }) => {
+  let down = true;
+  await page.route("**/api/polishes/7", (route) =>
+    down ? route.fulfill({ status: 500, json: { error: "Failed to fetch polish" } }) : route.fulfill({ json: heldPolish })
+  );
+  await page.goto("/polishes/new/?id=7");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Changes" })).toHaveCount(0);
+  down = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Notes")).toHaveValue("Three coats");
+});
+
+test("the collection name of the user's own polish is sent, also when emptied", async ({ page }) => {
+  const bodies = await openEdit(page, { ...heldPolish, ownSubmitted: true });
+  await page.getByLabel("Collection").fill("");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ collection: "" });
+});
+
+test("rating stars and color presets are finger sized", async ({ page }) => {
+  await page.goto("/polishes/new/");
+  await page.getByText("More details").click();
+  for (const name of ["Use color #E14F65", "Rate 3 stars"]) {
+    const box = await page.getByRole("button", { name }).boundingBox();
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0), name).toBeGreaterThanOrEqual(44);
+  }
+});

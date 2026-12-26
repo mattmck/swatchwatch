@@ -18,6 +18,7 @@ import {
 import { query, transaction } from "../lib/db";
 import { withAuth, withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
+import { withGzipJson } from "../lib/compress-json";
 import { internalServerError } from "../lib/errors";
 import { ImageProxyScopeError, toImageProxyUrl } from "../lib/image-proxy";
 import { detectHexWithAzureOpenAI } from "../lib/ai-color-detection";
@@ -78,6 +79,8 @@ import {
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
+import { catalogBrandName, findCatalogShadeByName } from "../lib/manual-add";
+import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
@@ -342,6 +345,20 @@ async function applyShadeColorUpdate(
   );
 }
 
+/** Save the collection name of the caller's own `user_submitted` shade; an empty one clears it. */
+async function applyShadeCollectionUpdate(
+  client: PoolClient,
+  shadeId: number,
+  collection: string | null | undefined,
+  ownSubmitted: boolean
+): Promise<void> {
+  if (!ownSubmitted || collection === undefined) return;
+  await client.query(`UPDATE shade SET collection = $2, updated_at = now() WHERE shade_id = $1`, [
+    shadeId,
+    collection?.trim() || null,
+  ]);
+}
+
 /**
  * Shared SELECT fragment — returns global shade data plus the requesting user's inventory fields.
  * `$1` is always the requesting user id so list/detail queries can join consistently.
@@ -447,6 +464,10 @@ ${POLISH_COLUMNS},
  * `colorData` and `finishUpdate` are written in full when a new shade is inserted. A matched
  * existing shade is left untouched unless it is the caller's own `user_submitted` shade (see the
  * catalog write rule above).
+ *
+ * `matchCatalogName` (a manual add) also takes the catalog shade with the same name key and no
+ * contradicting finish before creating one. The CSV import leaves it off: there the user has seen
+ * the candidates and asked for a new polish.
  */
 export async function findOrCreateShade(
   client: PoolClient,
@@ -456,7 +477,8 @@ export async function findOrCreateShade(
   finish?: string,
   collection?: string,
   colorData?: ShadeColorData,
-  finishUpdate?: ShadeFinishUpdate
+  finishUpdate?: ShadeFinishUpdate,
+  options: { matchCatalogName?: boolean } = {}
 ): Promise<number> {
   // Find or create brand
   await client.query(
@@ -502,6 +524,12 @@ export async function findOrCreateShade(
     }
     await applyShadeFinishUpdate(client, shadeId, finishUpdate, ownSubmitted);
     return shadeId;
+  }
+
+  if (options.matchCatalogName) {
+    const requested = finishUpdate?.values.length ? finishUpdate.values : [normalizeFinish(finish)].filter((f) => f !== null);
+    const catalogShadeId = await findCatalogShadeByName(client, brandId, shadeName, requested);
+    if (catalogShadeId !== null) return catalogShadeId;
   }
 
   // Create a new shade owned by the caller. It stays private ('user_submitted') until an admin
@@ -1050,6 +1078,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (!categoryFilter.ok) {
       return { status: 400, jsonBody: { error: categoryFilter.error } };
     }
+    const toneFilter = parseToneFilter(url.searchParams);
+    if (!toneFilter.ok) {
+      return { status: 400, jsonBody: { error: toneFilter.error } };
+    }
     const nearHexFilter = parseNearHexFilter(url.searchParams);
     if (!nearHexFilter.ok) {
       return { status: 400, jsonBody: { error: nearHexFilter.error } };
@@ -1067,6 +1099,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       // Only present when filtering so existing cache keys are unchanged.
       ...(familyFilter.families.length > 0 ? { family: familyFilter.families.join(",") } : {}),
       ...(categoryFilter.categories.length > 0 ? { category: categoryFilter.categories.join(",") } : {}),
+      ...(toneFilter.tone ? { tone: toneFilter.tone } : {}),
       ...(nearHexFilter.targets.length > 0 ? { nearHex: nearHexFilter.targets.join(",") } : {}),
       sortBy,
       sortOrder,
@@ -1166,6 +1199,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       conditions.push(`s.product_category = ANY($${paramIndex}::text[])`);
       params.push(categoryFilter.categories);
       paramIndex++;
+    }
+
+    if (toneFilter.tone) {
+      conditions.push(TONE_SQL[toneFilter.tone]);
     }
 
     const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
@@ -1282,7 +1319,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     }
     const adoptingExistingShade = typeof body.shadeId === "string" && body.shadeId.trim().length > 0;
 
-    if (!adoptingExistingShade && (!body.brand || !body.name)) {
+    if (!adoptingExistingShade && (!body.brand?.trim() || !body.name?.trim())) {
       return { status: 400, jsonBody: { error: "Either shadeId or brand + name are required" } };
     }
 
@@ -1347,12 +1384,13 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         (await findOrCreateShade(
           client,
           userId,
-          body.brand!,
-          body.name!,
+          await catalogBrandName(client, userId, body.brand!),
+          body.name!.trim(),
           primaryFinishForRequest(body, finishUpdate),
           body.collection,
           { colorName: body.color, vendorHex: body.vendorHex, detectedHex: body.detectedHex, nameHex: body.nameHex },
-          finishUpdate
+          finishUpdate,
+          { matchCatalogName: true }
         ));
 
       if (adoptingExistingShade) {
@@ -1545,6 +1583,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
           { colorName: body.color, vendorHex: body.vendorHex, detectedHex: body.detectedHex, nameHex: body.nameHex },
           targetShade!.ownSubmitted
         );
+        await applyShadeCollectionUpdate(client, targetShadeId, body.collection, targetShade!.ownSubmitted);
       }
 
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
@@ -2159,7 +2198,7 @@ app.http("polishes-list", {
   methods: ["GET", "OPTIONS"],
   authLevel: "anonymous",
   route: "polishes/{id?}",
-  handler: withCors(withAuth(getPolishes)),
+  handler: withCors(withGzipJson(withAuth(getPolishes))),
 });
 
 app.http("polishes-create", {
