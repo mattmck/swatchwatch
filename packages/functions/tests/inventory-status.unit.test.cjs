@@ -455,7 +455,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.equal(param(call, 13), "GBP");
     assert.deepEqual(param(call, 14), ["triedAt", "purchasePrice", "purchaseCurrency"]);
     assert.equal(param(call, 15), "destash", "a new row gets the requested status");
-    assert.match(call.text, /status\s+= CASE WHEN \$10::text IS NULL THEN user_inventory_item\.status ELSE EXCLUDED\.status END/);
+    assert.match(call.text, /status\s+= CASE WHEN \$10::text IS NULL OR \(\$16::boolean AND user_inventory_item\.status = 'owned'\) THEN user_inventory_item\.status ELSE EXCLUDED\.status END/);
   });
 
   it("PUT without status keeps the stored status (no quantity-derived status on update)", async () => {
