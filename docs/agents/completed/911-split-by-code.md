@@ -1,0 +1,1 @@
+- ✅ Splitting a collection-named shade keeps two codes apart (#911, 2026-12-26) — listings of one name with different vendor codes or product lines (`NLS066`, `ISLS066`) get a shade each; a listing without a code joins the one it fits, and when it fits several the shade is skipped (`listing_fits_several`). `packages/functions/src/lib/collection-names.ts`.
