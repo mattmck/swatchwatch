@@ -89,6 +89,8 @@ Deploy Dev and Deploy Prod each run one at a time (`concurrency` groups `deploy-
 
 These groups don't include a manually dispatched infra workflow or a manual `Deploy Application`, so rule 1 still applies to those.
 
+**To see a plan without applying it**, run `Deploy Infrastructure Dev` (or `Prod`) with "Apply Terraform changes" unticked and read the *Terraform plan* step. Such a run still refreshes the state (#945).
+
 State is stored in Azure Blob Storage using Terraform's native `azurerm` backend (configured in `main.tf` with `backend "azurerm" {}`).
 
 Required GitHub Actions configuration (per GitHub environment):
