@@ -2,7 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
-import { BsPlusLg } from "react-icons/bs";
+import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
 import { QuantityControls } from "@/components/quantity-controls";
@@ -47,7 +47,7 @@ interface ColorSearchResultsProps {
  * Rows rendered at first and per "Show more". The list holds the whole owned collection, so
  * rendering every row (thumbnail, controls) on each color change would grow with the collection.
  */
-export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 100;
+export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 30;
 
 /**
  * Render a searchable list of polishes with color swatches, match indicators, ownership and quantity controls.
@@ -94,7 +94,7 @@ export function ColorSearchResults({
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
         <p className="text-sm text-muted-foreground">
-          No polishes with color data found.
+          Nothing fits these filters.
         </p>
       </div>
     );
@@ -109,23 +109,27 @@ export function ColorSearchResults({
       className={`space-y-1 transition-opacity duration-200 ${provisional ? "opacity-60 delay-150" : "opacity-100"}`}
       aria-busy={provisional}
     >
-      <div className="flex items-center gap-2 pb-2">
-        {harmonyColors.map((hex, i) => (
-          <span
-            key={i}
-            className={`inline-block h-4 w-4 rounded-full cursor-pointer transition-all ${
-              focusedTargetHex === hex
-                ? "border-2 border-white ring-2 ring-brand-purple/75 shadow-glow-brand scale-125"
-                : "border border-border hover:scale-110 hover:shadow-glow-purple"
-            }`}
-            style={{ backgroundColor: hex }}
-            onMouseEnter={() => onSwatchHover?.(hex)}
-            onMouseLeave={onSwatchLeave}
-            onClick={() => onSwatchClick?.(hex)}
-          />
-        ))}
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        {showMatchDots &&
+          harmonyColors.map((hex, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`Show only polishes near ${hex}`}
+              aria-pressed={focusedTargetHex === hex}
+              className={`size-6 shrink-0 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8 ${
+                focusedTargetHex === hex
+                  ? "border-2 border-white ring-2 ring-brand-purple/75"
+                  : "border border-border"
+              }`}
+              style={{ backgroundColor: hex }}
+              onMouseEnter={() => onSwatchHover?.(hex)}
+              onMouseLeave={onSwatchLeave}
+              onClick={() => onSwatchClick?.(hex)}
+            />
+          ))}
         <p className="text-xs text-muted-foreground">
-          {polishes.length} {polishes.length === 1 ? "polish" : "polishes"}
+          {polishes.length.toLocaleString()} {polishes.length === 1 ? "polish" : "polishes"}
         </p>
       </div>
       {visiblePolishes.map((polish) => {
@@ -135,14 +139,9 @@ export function ColorSearchResults({
             key={polish.id}
             className="flex flex-wrap items-center gap-3 rounded-md p-2 transition-colors hover:bg-muted sm:flex-nowrap"
           >
-            {/* Ownership status icon */}
-            <span className="shrink-0 text-lg" title={owned ? "In collection" : "Not owned"}>
-              {owned ? "\u2714\uFE0F" : "\u2795"}
-            </span>
-
             <Link
               href={detailHref(polish.id, returnTo)}
-              className="flex min-w-0 flex-1 basis-[calc(100%-2.5rem)] items-center gap-3 sm:basis-auto"
+              className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto"
             >
               {polish.swatchImageUrl ? (
                 <SwatchThumbnail
@@ -184,11 +183,12 @@ export function ColorSearchResults({
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{polish.name}</p>
                 <p className="truncate text-sm text-muted-foreground">
+                  {owned && <span className="font-medium text-emerald-700 dark:text-emerald-300">Owned · </span>}
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
               </div>
-              <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="hidden shrink-0 justify-end sm:inline-flex" />
+              <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="hidden shrink-0 justify-end 2xl:inline-flex" />
               {polish.estimated ? (
                 <span
                   className="shrink-0 text-right text-xs italic text-muted-foreground"
@@ -210,16 +210,15 @@ export function ColorSearchResults({
                   <Button
                     type="button"
                     size="icon-sm"
-                    variant="outline"
-                    className="w-9"
-                    aria-label="Add to focused colors"
-                    title="Add to focused colors"
+                    variant="ghost"
+                    aria-label={`Add the color of ${polish.name} to your palette`}
+                    title="Add this color to your palette"
                     onClick={() => {
                       const h = resolveDisplayHex(polish);
                       if (h) onAddFocus(h);
                     }}
                   >
-                    <BsPlusLg className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Palette className="size-4" aria-hidden="true" />
                   </Button>
                 )}
               </div>

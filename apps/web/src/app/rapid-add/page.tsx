@@ -25,6 +25,7 @@ import {
   type CaptureFrameType,
   type CreateCardEdits,
   type FinishName,
+  type Polish,
   type StickyHints,
   resolveDisplayHex,
   batchHeaderLabel,
@@ -288,8 +289,17 @@ export default function RapidAddPage() {
   const [notice, setNotice] = useState<SavedNotice | null>(null);
   /** A save that failed after the user went on to the next bottle (#789). */
   const [lateFailure, setLateFailure] = useState<string | null>(null);
+  const lateFailureRef = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    // The user can be anywhere on the page by now (#865).
+    if (lateFailure) lateFailureRef.current?.scrollIntoView({ block: "nearest" });
+  }, [lateFailure]);
   /** Bottle count a shelf action is setting, by entry: a retry sets the same one, never one more. */
   const shelfTargetRef = useRef(new Map<string, number>());
+  /** Shades saved from the shelf during this scan: what its card says about them is out of date (#855). */
+  const shelfSavedRef = useRef(new Set<string>());
+  /** Bottle count a card's Add is setting: a retry sets the same one, never one more. */
+  const cardTargetRef = useRef(new WeakMap<CaptureVerdict, number>());
   /** The pick list the user has already answered (a candidate, or "None of these"). */
   const answeredPickRef = useRef<PickVerdict | null>(null);
   // `rapid_add.verdict`: one event per verdict shown and one for what the user did with it.
@@ -347,6 +357,8 @@ export default function RapidAddPage() {
   const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
   /** Bumped when a scan is abandoned, so a slow request of the old scan never lands on the next one. */
   const scanRef = useRef(0);
+  /** Changes when the user leaves a bottle: a photo the camera is still reading stays behind (#854). */
+  const [bottleKey, setBottleKey] = useState(0);
   /** The scan whose bottle check is running (`runCheckOnce`). */
   const bottleCheckRef = useRef<number | null>(null);
   const cameraSectionRef = useRef<HTMLDivElement | null>(null);
@@ -865,6 +877,7 @@ export default function RapidAddPage() {
    */
   function handleStartOver() {
     dispatchShelf({ type: "scan_ended" });
+    setBottleKey((key) => key + 1);
     resetScan();
     cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -1046,13 +1059,27 @@ export default function RapidAddPage() {
     if (key) dispatchShelf({ type: "acted", key, acted, quantity });
   }
 
+  /** The card's polish as it is now, when its count matters or the shelf changed it; else null. */
+  async function readIfStale(verdict: CheckedVerdict | NearDupeVerdict): Promise<Polish | null> {
+    const { shadeId } = verdict;
+    const counted = verdict.kind === "checked" && verdict.relationship === "owned";
+    if (!shadeId || !(counted || shelfSavedRef.current.has(shadeId))) return null;
+    return withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
+  }
+
   async function handleBottleAdd(verdict: CheckedVerdict | NearDupeVerdict) {
     if (!verdict.shadeId) return;
     const scan = scanRef.current;
     const shelfEntry = shelfRef.current.currentKey;
-    const quantity = bottleAddQuantity(verdict);
     dispatch({ type: "busy", busy: "finalizing" });
     try {
+      const current = await readIfStale(verdict);
+      const tried = cardTargetRef.current.get(verdict);
+      const quantity =
+        tried === undefined || !current
+          ? bottleAddQuantity(verdict, current)
+          : Math.max(tried, shelfQuantity(current, "add"));
+      cardTargetRef.current.set(verdict, quantity);
       // Safe to send again after a timeout: it sets the quantity, it does not count up.
       const updated = await withTimeout(
         updatePolish(verdict.shadeId, {
@@ -1068,7 +1095,10 @@ export default function RapidAddPage() {
         markLateSave(shelfEntry, quantity > 1 ? "bought_another" : "added", updated.quantity ?? quantity);
         return;
       }
-      const result = verdictAfterBottleAdd(verdict, updated.inventoryItemId);
+      const result = verdictAfterBottleAdd(
+        verdict.kind === "checked" && verdict.relationship === "owned" ? { ...verdict, quantity: quantity - 1 } : verdict,
+        updated.inventoryItemId,
+      );
       // "I didn't buy another" on the result card takes back this verdict's add.
       verdictFunnel.follows(result, verdict);
       showSaved(result);
@@ -1167,6 +1197,7 @@ export default function RapidAddPage() {
   /** The current scan is abandoned: a fresh session, photos and prompts for the next bottle. */
   function resetScan() {
     scanRef.current += 1;
+    shelfSavedRef.current.clear();
     sessionPromiseRef.current = null;
     // The next scan's photos do not wait behind a request of this one.
     uploadChainRef.current = Promise.resolve();
@@ -1248,6 +1279,11 @@ export default function RapidAddPage() {
     const shelfEntry = shelfRef.current.currentKey;
     dispatch({ type: "busy", busy: "wishlisting" });
     try {
+      const current = await readIfStale(verdict);
+      if (current?.status === "owned") {
+        scanDispatch(scan)({ type: "failed", error: "You own this one now, so it stays in your collection." });
+        return;
+      }
       await withTimeout(
         updatePolish(verdict.shadeId, { status: "wishlist", captureId: session.captureId ?? undefined }),
         QUICK_REQUEST_TIMEOUT_MS,
@@ -1315,6 +1351,7 @@ export default function RapidAddPage() {
 
   async function handleShelfAction(entry: ShelfEntry, action: Exclude<ShelfQuickAction, "manual">) {
     setShelfPendingKey(entry.key);
+    if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
     setShelfError(null);
     setLateFailure(null);
     trackShelf(action, entry);
@@ -1373,6 +1410,7 @@ export default function RapidAddPage() {
   function leaveBottle(barcode: ScannedBarcode | null) {
     doneBarcodeRef.current = barcode ? { gtin: barcode.gtin, at: Date.now() } : null;
     dispatchShelf({ type: "scan_ended" });
+    setBottleKey((key) => key + 1);
     resetScan();
   }
 
@@ -1640,7 +1678,8 @@ export default function RapidAddPage() {
           </div>
 
           {lateFailure && (
-            <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
+            // The margin keeps it clear of the page's sticky header.
+            <p ref={lateFailureRef} role="alert" className="flex scroll-my-20 items-start gap-2 text-sm text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1">{lateFailure}</span>
             </p>
@@ -1675,6 +1714,7 @@ export default function RapidAddPage() {
             onFrameTypeChange={setFrameType}
             hideFrameTypeOptions={bottleSequence || !captureMode.ready}
             onCapture={handleCapture}
+            scanKey={bottleKey}
             autoCaptureKey={autoCaptureKey}
             autoCaptureArrival={
               bottleSequence ? autoShutterArrival({ frames, surface: activeView?.surface ?? null }) : "empty"

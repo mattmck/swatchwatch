@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  countActiveFilters,
   DEFAULT_LIST_STATE,
   buildPolishesListQueryString,
   clampPageAfterLoad,
@@ -226,5 +227,17 @@ describe("clampPageAfterLoad (#348)", () => {
   it("goes back to page 1 when the loaded result is empty", () => {
     assert.equal(clampPageAfterLoad({ page: 5, total: 0, pageSize: 10, hasLoaded: true, loading: false }), 1);
     assert.equal(clampPageAfterLoad({ page: 1, total: 0, pageSize: 10, hasLoaded: true, loading: false }), null);
+  });
+});
+
+describe("countActiveFilters", () => {
+  it("does not count the list switch, and counts everything behind the Filters button", () => {
+    assert.equal(countActiveFilters(DEFAULT_LIST_STATE), 0);
+    assert.equal(countActiveFilters({ ...DEFAULT_LIST_STATE, statuses: ["owned"] }), 0);
+    assert.equal(countActiveFilters({ ...DEFAULT_LIST_STATE, statuses: ["owned", "archived"] }), 1);
+    assert.equal(
+      countActiveFilters({ ...DEFAULT_LIST_STATE, toneFilter: "warm", familyFilter: "red,pink", categoryFilter: "topper" }),
+      3
+    );
   });
 });

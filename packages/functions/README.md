@@ -176,7 +176,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `GET` | `/api/polishes/{id?}` | `getPolishes` | `polishes.ts` | ✅ Live |
 | `GET` | `/api/polishes/export?format=csv\|json` | `exportCollection` (dispatched from `polishes-list`) | `polishes.ts`, `lib/collection-export.ts` | ✅ Live |
 | `POST` | `/api/polishes` | `createPolish` | `polishes.ts` | ✅ Live (optional create-only `barcode` / `barcodeFormat`: remembered on the shade for the caller only via `user_shade_barcode`; 400 when not a valid EAN/UPC, #21; optional `captureId`, the bottle flow's one-tap create: 400 when not a UUID, 404 for an unknown or another user's session and 409 for a cancelled one, both rolling the create back; marks the session `matched` with the new shade in the same transaction, learns the session's scanned GTIN when no `barcode` is sent, and releases its frame blobs after commit, and records its outcome, `added` or `wishlisted`, #606; a create for a session that already saved a polish returns that polish, #648) |
-| `PUT` | `/api/polishes/{id}` | `updatePolish` | `polishes.ts` | ✅ Live (optional `captureId`, Rapid Add's Add / Wishlist: the caller's session gets the outcome `added` / `wishlisted` / `dismissed` in the same transaction when the row is `owned` / `wishlist` / anything else after a save that sends `status` or inserts the row; 400 when not a UUID, 404 for an unknown or another user's session, which rolls the update back, #606) |
+| `PUT` | `/api/polishes/{id}` | `updatePolish` | `polishes.ts` | ✅ Live (optional `captureId`, Rapid Add's Add / Wishlist: the caller's session gets the outcome `added` / `wishlisted` / `dismissed` in the same transaction when the row is `owned` / `wishlist` / anything else after a save that sends `status` or inserts the row; 400 when not a UUID, 404 for an unknown or another user's session, which rolls the update back, #606; with a `captureId`, `status: "wishlist"` leaves an owned polish owned and answers `200` with it, #851) |
 | `DELETE` | `/api/polishes/{id}` | `deletePolish` | `polishes.ts` | ✅ Live |
 | `POST` | `/api/polishes/{id}/recalc-hex` | `recalcHex` | `polishes.ts` | ✅ Live (admin-only) |
 | `GET` | `/api/polishes-admin/hex-review` | `getHexReview` | `polishes.ts` | ✅ Live (admin-only) |
@@ -350,6 +350,7 @@ Access control (issue #47):
 - Shades created through `POST/PUT /api/polishes` start as `status = 'user_submitted'` with `created_by_user_id` (migration 024) and are private until an admin promotes them (sets `status = 'active'`; no approval endpoint yet). A `user_submitted` shade is visible only to its creator and to users holding it in their inventory: it is excluded from other users' polish list/count/detail (`GET /api/polishes*`), `polishes/match-image`, `GET /api/catalog/shade/{id}` (404) and catalog search/capture matching (`status = 'active'` only). Adopting such a shade by id (`POST shadeId`, `PUT /polishes/{id}`, capture `candidate_select`) returns 404. A brand + name that only matches another user's private shade creates the caller's own row (idx_shade_unique includes the NULL `product_line_id`, so it does not block this). Ingestion promotes a matching `user_submitted` shade to `active`. New brand rows are still created immediately.
 - Account linking: a new external identity links to an existing `app_user` by email only when the token proves the email is verified: `email_verified` true, Entra `xms_edov` true, or the tenant's own email-and-password account (no `idp` claim, `email` equal to `preferred_username`; Entra checks those addresses by code at sign-up, and `xms_edov` is false for them). The rule is `isEmailVerifiedClaim` in `src/lib/email-claims.ts`. Otherwise (a federated address nobody vouched for, such as Facebook) a separate user is created with no stored email and `auth.email_link_skipped` is tracked. Identities already linked (by `external_id`) are unaffected.
 - `PUT /api/polishes/{id}` with an unchanged `brand` + `name` edits that shade in place (including a finish-only change); a different brand or name resolves to (or creates) the matching shade instead.
+- `POST /api/capture/start`, `/{captureId}/frame` and `/{captureId}/answer` answer `400` for a brand, name, finish or barcode over 200 characters (`CAPTURE_MAX_TEXT_FIELD_CHARS`, #861).
 - `POST /api/capture/{captureId}/frame` with an `imageId` only accepts image assets owned by the caller (`image_asset.owner_type='user' AND owner_id=<caller>`); anything else returns `404`.
 - `GET /api/images/{id}` is `authLevel: "anonymous"` and serves two id scopes, both minted only by the API (`src/lib/image-proxy.ts`). Each id carries an HMAC-SHA256 signature (key `IMAGE_PROXY_SIGNING_KEY`) over its version, expiry, owner (`v3` only) and storage URL, so none of these can be changed without the key. The scope is chosen at mint time from the URL: blobs in the catalog container (`SOURCE_IMAGE_CONTAINER`, `isCatalogStorageUrl` in `src/lib/blob-storage.ts`) get public ids, everything else gets a private id or nothing.
   - **Public** (catalog imagery): `v2.<base64url(storageUrl)>.<exp base36>.<base64url(HMAC(key, "swatchwatch:image-proxy:v2:" + exp + ":" + storageUrl))>`. Served to anyone, because catalog images are rendered in `<img src>` and fetched anonymously by Azure OpenAI vision (`INGESTION_AI_IMAGE_PROXY_ORIGIN`). Ids stay valid for at least `IMAGE_PROXY_ID_TTL_SECONDS` (default 3 days, well past the 24h Azure OpenAI batch window) and are bucketed to day boundaries so the same image keeps a stable, cacheable URL.
@@ -792,7 +793,8 @@ then job 1, then job 2.
    scan: the shades are locked, read and planned again before the write) and `name_shared_by_code_shades`
    (two or more code-named shades of the brand would take one name key, counted over every code-named
    shade of the brand and not only the batch, or the new name is already held by a shade of the brand
-   with another vendor code: two codes are two polishes). The parser's sized-code rule (`#Zp1300 .5 oz.`
+   with another vendor code, unless the code is a SKU of that shade's brand-store listing: two codes are
+   two polishes). The parser's sized-code rule (`#Zp1300 .5 oz.`
    is a code, not the shade) applies only to a code with a digit and never when it would leave a line,
    collection, size or no name at all as the shade; such titles are read as before #552 (`#Selfie .6 oz`
    stays a hashtag-style name). It never merges: `sameNameShadeIds` lists the shades job 2 will merge it with. Audit:
@@ -820,14 +822,17 @@ then job 1, then job 2.
    survivor's, or from another copy's (a protected one counts) when the survivor has no code to decide
    (`vendor_code_differs`; the same holds for copies that disagree with each other in product line or
    color when the survivor has none; an alias counts as a code when it has no whitespace and a digit,
-   so `401` / `S86` count, and never when it is another spelling of the shade's own name), or
+   so `401` / `S86` count, and never when it is another spelling of the shade's own name; a copy whose
+   code is a SKU of the survivor's own brand-store listing, `normalized_json.variants[].sku`, is not kept
+   for its code, while a SKU that differs or is missing never keeps a copy), or
    one user has a nail photo on both shades (`nail_photos_on_both`: an inventory row holds one photo, so
    the two rows cannot be combined without losing one). The candidate rows are locked (`FOR UPDATE`)
    for the batch, and a pair's inventory rows before the photo check. Each `merges[]` row shows both shades (`source` = the copy, `target` = the survivor),
    the `hexDistance` (null when either has no detected hex) and `review` flags for a person to read
    before a real run: `names_differ` (not the same text, case and spacing aside), `short_key` (key under
    4 characters or without a letter), `non_ascii_name`, `hex_distance` (above 0.05), `color_unchecked`
-   (a shade has no detected hex), `product_line_unchecked` (only one shade has a line), `owned` (a user
+   (a shade has no detected hex), `product_line_unchecked` (only one shade has a line), `store_sku_match`
+   (no shared vendor code; the copy's code is a SKU of the survivor's brand-store listing), `owned` (a user
    owns one of them), `no_brand_store_shade` (`retailer_copy`).
    Merges run `mergeShadeInto` with `sourceKind: "catalog"` and `inventoryQuantity: "same_status"`
    (inventory with the higher status kept; quantities are added only when both of a user's rows have one
@@ -1630,6 +1635,7 @@ Set locally in `local.settings.json` (git-ignored; copy `local.settings.json.exa
 |----------|---------|---------|
 | `FUNCTIONS_WORKER_RUNTIME` | — | Always `node` (Functions host setting). |
 | `AzureWebJobsStorage` | — | Host storage for triggers, queues and timers. Locally the Azurite connection string (`npm run dev:infra`). |
+| `FUNCTIONS_REQUEST_BODY_SIZE_LIMIT` | `20971520` in Azure | Terraform-managed, read by the Functions host: a request body over 20 MB is refused before any function runs (host default 210 MB in Azure, 100 MB in Core Tools). Raise it before a route accepts anything larger. |
 | `FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR` | `true` in Azure | Terraform-managed; makes entrypoint/import failures fail host startup instead of surfacing as route-level `404`s. |
 | `WEBSITE_HOSTNAME`, `WEBSITE_INSTANCE_ID` | set by Azure | Not set by us. `src/lib/runtime-env.ts` uses them to detect an Azure-hosted instance (which refuses `AUTH_DEV_BYPASS`); `WEBSITE_HOSTNAME` is also the fallback origin for AI image-proxy URLs. |
 

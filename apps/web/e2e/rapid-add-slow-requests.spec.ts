@@ -140,6 +140,8 @@ for (const lands of [true, false]) {
     await page.getByRole("button", { name: "Add to collection" }).click();
     await page.getByRole("button", { name: "Scan next" }).click();
     await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+    // Down at the shelf, where the failure's line is off screen (#865).
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     answer();
 
     const shelf = page.getByRole("region", { name: /This shelf/ });

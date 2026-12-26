@@ -85,6 +85,19 @@ export function claimOfflineShown(key: string): boolean {
   return true;
 }
 
+/**
+ * Error text for a load that failed: the server's own message, a plain "can't be reached" instead
+ * of the browser's "Failed to fetch", else `fallback`.
+ */
+export function loadErrorMessage(error: unknown, fallback: string, offline: boolean = isBrowserOffline()): string {
+  if (isApiUnreachable(error, offline)) {
+    return offline
+      ? "You're offline. Connect to the internet and try again."
+      : "SwatchWatch can't be reached right now. Try again in a moment.";
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 /** Error text when the API failed and no saved copy exists for the view. */
 export function unreachableMessage(what: "view" | "polish", offline: boolean = isBrowserOffline()): string {
   const saved = what === "view" ? "this view hasn't" : "this polish hasn't";

@@ -1185,7 +1185,7 @@ describe("POST /api/polish-imports/{id}/commit", () => {
     // The upsert is keyed on (user_id, shade_id): ON CONFLICT updates the existing row.
     const upserts = calls.filter((c) => /INSERT INTO user_inventory_item/.test(c.text));
     assert.equal(upserts.length, 2);
-    assert.match(upserts[0].text, /ON CONFLICT \(user_id, shade_id\) DO UPDATE/);
+    assert.match(upserts[0].text, /ON CONFLICT \(user_id, shade_id\) WHERE shade_id IS NOT NULL DO UPDATE/);
   });
 
   it("returns the stored result for an already committed session without writing again", async () => {

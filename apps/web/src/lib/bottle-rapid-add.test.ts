@@ -153,6 +153,10 @@ describe("bottle add verdicts", () => {
     assert.equal(bottleAddQuantity(owned), 3);
     assert.equal(bottleAddQuantity(fresh), 1);
     assert.equal(bottleAddQuantity({ ...owned, relationship: "wishlisted" }), 1);
+    // The card said 2 and nothing; the collection has moved on since.
+    assert.equal(bottleAddQuantity(owned, { status: "owned", quantity: 4 }), 5);
+    assert.equal(bottleAddQuantity(fresh, { status: "owned", quantity: 2 }), 2);
+    assert.equal(bottleAddQuantity(fresh, { status: "wishlist", quantity: 0 }), 1);
   });
 
   it("answers an owned add with the counted-another verdict that can be undone", () => {

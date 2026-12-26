@@ -101,6 +101,8 @@ export function lookColorLabHref(steps: readonly Pick<LookStep, "role" | "hex">[
   const base = steps.find((s) => s.role === "base");
   return colorSearchHref({
     ...DEFAULT_COLOR_SEARCH_STATE,
+    // A look is a palette: open on the harmonies, not on the base color's closest polishes.
+    harmony: "all",
     color: parseHexParam(base?.hex) ?? palette[0] ?? null,
     paletteAnchors: palette.slice(0, MAX_PALETTE_ANCHORS),
     returnTo,

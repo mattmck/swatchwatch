@@ -122,6 +122,59 @@ test("the shelf counts from what the user owns now, and a retry does not count t
   await expect.poll(() => saves).toEqual([4, 4]);
 });
 
+for (const { relationship, tap, expected } of [
+  { relationship: "owned", tap: "Add another bottle", expected: [2, 3, 3] },
+  { relationship: "notOwned", tap: "Add to collection", expected: [2, 2, 2] },
+]) {
+  test(`${tap} counts a bottle added from the shelf while the card was up`, async ({ page }) => {
+    await mockRapidAddApi(page, {
+      answers: {
+        check: {
+          status: "processing",
+          outcome: "matched",
+          confidence: 0.97,
+          match: { ...MATCH, ownership: { relationship, quantity: 1 } },
+          candidates: [],
+          nextFrame: null,
+        },
+      },
+    });
+    let quantity = 1;
+    const saves: number[] = [];
+    await page.route("**/api/polishes/7", async (route) => {
+      const request = route.request();
+      if (request.method() === "PUT") {
+        quantity = request.postDataJSON().quantity;
+        saves.push(quantity);
+        // The card's first save reaches the server, but its answer is lost.
+        if (saves.length === 2) return route.abort("connectionreset");
+      } else if (request.method() !== "GET") {
+        return route.fallback();
+      }
+      return route.fulfill({
+        headers: { "Access-Control-Allow-Origin": "*" },
+        json: { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity, inventoryItemId: "70" },
+      });
+    });
+    // An earlier scan of the same shade.
+    await page.addInitScript(() => {
+      const entry = { key: "capture:old", captureId: "old", verdict: "new", acted: "added", shadeId: "7", display: "E2E Smoke — Test Coral" };
+      const times = { firstScannedAt: 1, lastScannedAt: 1, scanCount: 1 };
+      localStorage.setItem("swatchwatch.rapid-add.shelf:1", JSON.stringify({ savedAt: Date.now(), entries: [{ ...entry, ...times }] }));
+    });
+    await page.goto("/rapid-add/");
+    await uploadFrontPhoto(page);
+    await expect(page.getByRole("button", { name: tap })).toBeVisible();
+    await page.getByRole("button", { name: /^I bought another/ }).click();
+    await expect.poll(() => saves).toEqual([2]);
+    await expect(page.getByRole("button", { name: /^I bought another/ })).toBeEnabled();
+
+    await page.getByRole("button", { name: tap }).click();
+    await alerts(page).getByRole("button", { name: "Try again" }).click();
+    await expect.poll(() => saves).toEqual(expected);
+  });
+}
+
 test("a photo the server cannot use asks for a new one, not for another try", async ({ page }) => {
   await mockRapidAddApi(page, { refuses: { frame: { status: 400, error: "That photo could not be read." } } });
   await page.goto("/rapid-add/");

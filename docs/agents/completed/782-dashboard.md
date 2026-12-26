@@ -1,0 +1,1 @@
+- ✅ Dashboard: correct average rating and one first step (#782, 2026-12-25) — the average covers only rated polishes, "Scan a bottle" is the one filled action for a new user, Polishes and Wishlist tiles link to their lists, and an unreachable API is explained in plain words (`loadErrorMessage`).

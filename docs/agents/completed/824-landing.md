@@ -1,0 +1,1 @@
+- ✅ Landing page (#824, 2026-12-25) — readable in dark mode, headline in the first paint without scripts, one action, plain copy.
