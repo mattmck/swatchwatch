@@ -13,6 +13,7 @@ Argument: `$ARGUMENTS` — a short kebab-case description (e.g. `add-shade-notes
 
 - **Never edit a migration that is already committed.** Applied migrations are immutable; add a new one. (A PreToolUse hook, `.claude/hooks/guard-protected-files.mjs`, blocks this when registered.)
 - Migrations are plain SQL in `packages/functions/migrations/`, named `<UTC timestamp>_<description>.sql`. The timestamp must sort **after** every existing file (`ls packages/functions/migrations | tail -3`); node-pg-migrate requires applied migrations to be an exact prefix of the files on disk.
+- **It must work with the code that is already live**, which keeps running for a while after the migration (infrastructure/README.md, "Rolling deploys"): add first, and drop or rename in a later release.
 - Renaming an already-applied migration needs an entry in `packages/functions/scripts/forget-renamed-migrations.cjs`, and only if every statement is idempotent. Avoid renames.
 
 ## Steps
