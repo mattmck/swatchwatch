@@ -744,7 +744,7 @@ describe("functions/images — signed id enforcement", () => {
     const calls = mockBlobFetch();
     const res = await handler()(fakeRequest(toBase64Url(BLOB_URL)), fakeContext());
     assert.equal(res.status, 500);
-    assert.deepEqual(res.jsonBody, { error: "Failed to serve image" });
+    assert.equal(res.jsonBody.error, "Failed to serve image");
     assert.equal(calls.length, 0);
   });
 });
@@ -977,7 +977,7 @@ describe("functions/images — owner-scoped v3 ids (#227)", () => {
     process.env.USER_MEDIA_CONTAINER = "source-images";
     const res = await handler()(fakeRequest(id, undefined, asUser(OWNER)), fakeContext());
     assert.equal(res.status, 500);
-    assert.deepEqual(res.jsonBody, { error: "Failed to serve image" });
+    assert.equal(res.jsonBody.error, "Failed to serve image");
     assert.equal(res.headers.get("Cache-Control"), "no-store");
     assert.equal(calls.length, 0);
   });

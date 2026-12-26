@@ -342,6 +342,15 @@ function asksForName(sticker: StickerReadContext): boolean {
  * Without a known brand the catalog's brand names are listed so the brand comes back in its
  * catalog spelling (`brandListed`). Never throws.
  */
+/**
+ * A model call that failed while the photo's text was still read: the person sees an unread label, so
+ * without this event an outage looks like bad photos. A read cut short by the time budget reports
+ * `capture.read_timed_out` instead.
+ */
+function reportReadFailure(read: "parse" | "sticker", signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) trackEvent("capture.read_failed", { frameType: "label", read });
+}
+
 async function runStickerRead(
   imageInput: string,
   ocrResult: OcrResult | null,
@@ -397,6 +406,7 @@ async function runStickerRead(
       onModelCall: () => {
         audit.modelCalls += 1;
       },
+      onFailure: () => reportReadFailure("sticker", signal),
     }
   );
   audit.closedSet = vision?.closedSet ?? shadeNames.length > 0;
@@ -504,6 +514,7 @@ async function runFrameAiExtraction(
           parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal })
         );
       } catch (error) {
+        reportReadFailure("parse", signal);
         console.warn(
           `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
         );

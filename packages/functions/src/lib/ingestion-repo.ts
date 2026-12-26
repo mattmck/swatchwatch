@@ -2862,6 +2862,9 @@ export async function upsertExternalProducts(
         skipped += 1;
         continue;
       }
+      // Postgres cannot store a NUL character: one in one product would fail the whole job, every run.
+      record.raw = withoutNul(record.raw);
+      record.normalized = withoutNul(record.normalized);
 
       const result = await client.query<{ inserted: boolean }>(
         `WITH upsert AS (
@@ -3884,6 +3887,16 @@ async function preResolveRecordShades(
   return out;
 }
 
+/** Seed of the per-brand advisory lock, so its keys never meet another lock's. */
+const CATALOG_BRAND_LOCK_SEED = 552_001;
+
+/** `value` with every NUL character taken out of its strings; the same object when it has none. */
+export function withoutNul<T>(value: T): T {
+  const json = JSON.stringify(value);
+  if (json === undefined || !json.includes("\\u0000")) return value;
+  return JSON.parse(json, (_key, entry: unknown) => (typeof entry === "string" ? entry.replaceAll("\u0000", "") : entry)) as T;
+}
+
 async function materializePreparedHoloTacoRecord(
   client: PoolClient,
   dataSourceId: number,
@@ -3940,6 +3953,12 @@ async function materializePreparedHoloTacoRecord(
     return delta;
   }
   const brandKey = brandName.toLowerCase();
+  // One record of a brand at a time, over all jobs: no unique index stops two same-name shades
+  // (product_line_id is NULL), so two sources listing one new polish at once would each create it. A
+  // record's transaction takes this one lock only, so two of them cannot block each other for ever.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, ${CATALOG_BRAND_LOCK_SEED}))`, [
+    shadeNameKey(brandName) || brandKey,
+  ]);
   let brandId = brandCache.get(brandKey);
 
   if (!brandId) {

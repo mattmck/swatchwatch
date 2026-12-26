@@ -374,7 +374,7 @@ async function enqueueIngestionJob(
 
   let body: Partial<IngestionJobRunRequest>;
   try {
-    body = (await request.json()) as Partial<IngestionJobRunRequest>;
+    body = ((await request.json()) ?? {}) as Partial<IngestionJobRunRequest>;
   } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
@@ -1243,9 +1243,15 @@ export async function processIngestionJobQueueMessage(
           );
           persistenceMetricsAggregate.listingsMarkedMissing = freshness.marked;
           persistenceMetricsAggregate.listingsCleared = freshness.cleared;
+          if (freshness.refused) {
+            logger.warn(
+              `Listing freshness refused: ${freshness.refused.wouldMark} of ${freshness.refused.live} live listings are not in this catalog. If the store really dropped them, mark them by hand`,
+              { ...freshness }
+            );
+          }
           logger.info(
             freshness.skipped
-              ? "Listing freshness skipped: the catalog fetch was incomplete or empty"
+              ? "Listing freshness skipped: the catalog fetch was incomplete, empty or far smaller than before"
               : `Listing freshness: ${freshness.marked} marked missing, ${freshness.cleared} cleared`,
             { ...freshness }
           );
@@ -1461,11 +1467,7 @@ async function handleListIngestionJobs(request: HttpRequest, context: Invocation
       jsonBody: result satisfies IngestionJobListResponse,
     };
   } catch (error) {
-    context.error("Error listing ingestion jobs:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list ingestion jobs" },
-    };
+    return internalServerError(context, error, "Failed to list ingestion jobs", "ingestion.list-ingestion-jobs");
   }
 }
 
@@ -1493,11 +1495,7 @@ async function handleGetIngestionJob(request: HttpRequest, context: InvocationCo
       jsonBody: { job } satisfies IngestionJobRunResponse,
     };
   } catch (error) {
-    context.error("Error fetching ingestion job:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to fetch ingestion job" },
-    };
+    return internalServerError(context, error, "Failed to fetch ingestion job", "ingestion.fetch-ingestion-job");
   }
 }
 
@@ -1545,7 +1543,7 @@ async function handleCancelIngestionJob(
 
   let body: Partial<{ reason: string }>;
   try {
-    body = (await request.json()) as typeof body;
+    body = ((await request.json()) ?? {}) as typeof body;
   } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }
@@ -1578,11 +1576,7 @@ async function handleCancelIngestionJob(
       jsonBody: { job: updatedJob },
     };
   } catch (error) {
-    context.error("Error cancelling ingestion job:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to cancel ingestion job" },
-    };
+    return internalServerError(context, error, "Failed to cancel ingestion job", "ingestion.cancel-ingestion-job");
   }
 }
 
@@ -1615,11 +1609,7 @@ async function handleListDataSources(_request: HttpRequest, context: InvocationC
       },
     };
   } catch (error) {
-    context.error("Error listing data sources:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list data sources" },
-    };
+    return internalServerError(context, error, "Failed to list data sources", "ingestion.list-data-sources");
   }
 }
 
@@ -1645,11 +1635,7 @@ async function handleGetSourcesWithSettings(_request: HttpRequest, context: Invo
       jsonBody: { sources },
     };
   } catch (error) {
-    context.error("Error listing data sources with settings:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list data sources" },
-    };
+    return internalServerError(context, error, "Failed to list data sources", "ingestion.list-data-sources");
   }
 }
 
@@ -1710,11 +1696,7 @@ async function handleUpdateSourceSettings(
       jsonBody: { success: true },
     };
   } catch (error) {
-    context.error("Error updating data source settings:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to update data source settings" },
-    };
+    return internalServerError(context, error, "Failed to update data source settings", "ingestion.update-data-source-settings");
   }
 }
 
@@ -1728,11 +1710,7 @@ async function handleGetGlobalSettings(_request: HttpRequest, context: Invocatio
       jsonBody: { settings },
     };
   } catch (error) {
-    context.error("Error getting global settings:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to get global settings" },
-    };
+    return internalServerError(context, error, "Failed to get global settings", "ingestion.get-global-settings");
   }
 }
 
@@ -1761,11 +1739,7 @@ async function handleUpdateGlobalSettings(
       jsonBody: { settings },
     };
   } catch (error) {
-    context.error("Error updating global settings:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to update global settings" },
-    };
+    return internalServerError(context, error, "Failed to update global settings", "ingestion.update-global-settings");
   }
 }
 
@@ -1809,11 +1783,7 @@ async function handleGetQueueStats(
       jsonBody: stats,
     };
   } catch (error) {
-    context.error("Error getting queue stats:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to get queue stats" },
-    };
+    return internalServerError(context, error, "Failed to get queue stats", "ingestion.get-queue-stats");
   }
 }
 
@@ -1845,11 +1815,7 @@ async function handlePurgeQueue(
       jsonBody: { ...result, cancelledJobs: cancelled.length },
     };
   } catch (error) {
-    context.error("Error purging queue:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to purge queue" },
-    };
+    return internalServerError(context, error, "Failed to purge queue", "ingestion.purge-queue");
   }
 }
 
@@ -1886,7 +1852,7 @@ async function bulkIngestionHandler(
 
   let body: Partial<BulkIngestionRequest>;
   try {
-    body = (await request.json()) as Partial<BulkIngestionRequest>;
+    body = ((await request.json()) ?? {}) as Partial<BulkIngestionRequest>;
   } catch {
     return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
   }

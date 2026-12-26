@@ -4,12 +4,13 @@ const assert = require("node:assert/strict");
 const { markExternalProductsMissing } = require("../dist/lib/listing-freshness");
 const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
 
-function fakeClient(rowCounts = []) {
+function fakeClient(rowCounts = [], listings = { live: 10, gone: 3 }) {
   const calls = [];
   return {
     calls,
     async query(sql, params) {
       calls.push({ sql, params });
+      if (/^\s*SELECT count/.test(sql)) return { rows: [listings], rowCount: 1 };
       return { rows: [], rowCount: rowCounts.shift() ?? 0 };
     },
   };
@@ -34,8 +35,9 @@ describe("lib/listing-freshness — markExternalProductsMissing", () => {
     const client = fakeClient([3, 2]);
     const result = await markExternalProductsMissing(client, 7, { externalIds: ["1", "2"], complete: true });
     assert.deepEqual(result, { marked: 3, cleared: 2, skipped: false });
-    assert.equal(client.calls.length, 2);
-    const [mark, clear] = client.calls;
+    assert.equal(client.calls.length, 3);
+    const [counted, mark, clear] = client.calls;
+    assert.match(counted.sql, /data_source_id = \$1[\s\S]*missing_since IS NULL/);
     assert.match(mark.sql, /COALESCE\(missing_since, now\(\)\)/);
     assert.match(mark.sql, /data_source_id = \$1/);
     assert.match(mark.sql, /external_id IS NOT NULL/);
@@ -46,6 +48,22 @@ describe("lib/listing-freshness — markExternalProductsMissing", () => {
     assert.match(clear.sql, /= ANY\(\$2/);
     assert.match(clear.sql, /missing_since IS NOT NULL/);
     assert.deepEqual(clear.params, [7, ["1", "2"]]);
+  });
+
+  it("refuses a complete-looking catalog that lost over half of a large source's live listings", async () => {
+    const catalog = { externalIds: ["1", "2"], complete: true };
+    const lost = fakeClient([], { live: 400, gone: 201 });
+    assert.deepEqual(await markExternalProductsMissing(lost, 7, catalog), {
+      marked: 0,
+      cleared: 0,
+      skipped: true,
+      refused: { wouldMark: 201, live: 400 },
+    });
+    assert.ok(lost.calls.every(({ sql }) => !/UPDATE/.test(sql)));
+    // Exactly half, and a small store that replaced everything, are believed.
+    for (const listings of [{ live: 400, gone: 200 }, { live: 39, gone: 39 }]) {
+      assert.equal((await markExternalProductsMissing(fakeClient([5, 0], listings), 7, catalog)).marked, 5);
+    }
   });
 });
 

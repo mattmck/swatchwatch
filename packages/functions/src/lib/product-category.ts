@@ -281,6 +281,12 @@ export interface IngestedProductClassification extends ProductCategoryResult {
 }
 
 /**
+ * The longest product title a connector reads (Shopify's own limit is 255). A longer one is no polish
+ * name, and the title rules' patterns get slow on it: 4,000 characters took one of them 10 seconds.
+ */
+export const MAX_PRODUCT_TITLE_LENGTH = 300;
+
+/**
  * Connector gate (#347): classify one source product and decide whether to ingest it. Accessories
  * are always skipped, and so is a product whose tags hit the June tag blocklist (`legacy-tag`).
  * Otherwise a product is ingested when its type or tags carry a polish signal, when it is a
@@ -288,6 +294,9 @@ export interface IngestedProductClassification extends ProductCategoryResult {
  * when it is called a "Treatment + Color" (Orly's Breathable line has no polish word either).
  */
 export function classifyIngestedProduct(input: IngestedProductInput): IngestedProductClassification {
+  if ((input.title?.length ?? 0) > MAX_PRODUCT_TITLE_LENGTH) {
+    return { category: "accessory", evidence: "text", accept: false };
+  }
   const tags = (input.tags ?? []).filter((tag): tag is string => typeof tag === "string");
   const result = classifyProductCategory({
     shadeName: input.title,

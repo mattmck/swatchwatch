@@ -1,4 +1,4 @@
-import { classifyIngestedProduct, type IngestedProductClassification } from "../product-category.js";
+import { classifyIngestedProduct, MAX_PRODUCT_TITLE_LENGTH, type IngestedProductClassification } from "../product-category.js";
 import {
   parseAlchemyLacquersTitle,
   parseBarryMTitle,
@@ -151,6 +151,7 @@ export function classifyWithStoreShadeName(
  * returns the input when stripping would leave nothing.
  */
 export function stripRetailerExclusiveSuffix(name: string): string {
+  if (name.length > MAX_PRODUCT_TITLE_LENGTH) return name;
   const stripped = name.replace(/(?:\s+PPU|\s*\(PPU\))\s*$/, "").trim();
   return stripped ? stripped : name;
 }

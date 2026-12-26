@@ -462,7 +462,8 @@ describe("color family — TS ↔ Postgres sync", () => {
   });
 
   it("docs/schema.sql has the current definitions (trim helper + both functions)", () => {
-    const schema = fs.readFileSync(SCHEMA_PATH, "utf8");
+    // Migration restorable-color-functions only added the schema to the calls.
+    const schema = fs.readFileSync(SCHEMA_PATH, "utf8").replace(/public\.(?=hex_to_oklab|shade_color_family)/g, "");
     assert.equal(trimFunction(schema), trimFunction(trimUp));
     assert.equal(familyFunctions(schema), familyFunctions(trimUp));
   });
