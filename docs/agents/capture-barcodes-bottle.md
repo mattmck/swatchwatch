@@ -125,6 +125,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 
 - **A save starts the next bottle.** After Add, "Add anyway", a wishlist save or the create card, the page shows "Added to your collection: …" with a View link above the camera (`savedNotice`) and resets for the next bottle; the shelf keeps the result. "Add another bottle" is the exception: its card stays, because "I didn't buy another" is on it. A saved scan is not dismissed.
 - **The bottle still in the hand is not a new scan.** After a save or "Scan next", live reads of the same barcode are ignored until it was out of view for `DONE_BARCODE_QUIET_MS` (4 s, `isDoneBottleInView`). A photo of it still works.
+- **A result waits for its answer (#785).** Another barcode in view never replaces it (`planLiveBarcode`: `finish_first`); the picture offers "Scan it instead". After photos alone the barcode is often the same bottle's own.
 - **Nothing is added without a tap.** The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
 - **One save at a time:** a card's Add and Wishlist are both off while either runs.
 - **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try.
