@@ -1,1 +1,1 @@
-- ✅ Two photos with different barcodes no longer match on the newest one (#794, 2026-12-25) — the label decides or Rapid Add asks, and neither code is remembered for the shade.
+- ✅ Two photos with different barcodes no longer match on the newest one (#794, 2026-12-25) — the label decides or Rapid Add asks.
