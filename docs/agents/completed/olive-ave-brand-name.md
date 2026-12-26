@@ -1,0 +1,1 @@
+- ✅ Brand "Oliveavepolish" is "Olive Ave Polish" (2026-12-26) — renamed with its shades (migration 20261226214917060), the old spelling kept as an alias, and a vendor alias on the store so an import never creates it again.
