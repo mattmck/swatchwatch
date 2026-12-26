@@ -1,0 +1,1 @@
+- ✅ A search starts on page 1 (#928, 2026-12-26) — following the Polishes link from a later page used to make the next search keep its page number.
