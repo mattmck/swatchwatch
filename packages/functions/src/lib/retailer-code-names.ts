@@ -41,7 +41,7 @@
 import { shadeNameKey } from "swatchwatch-shared";
 import { isGenericRetailerName, isVendorCodeSegment, parseRetailerTitle } from "./connectors/retailer-title";
 import { stripRetailerExclusiveSuffix } from "./connectors/shopify-title";
-import { recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
+import { recordVendorCodeKey, storeSkuKeys, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
 
 const DEFAULT_BATCH_SIZE = 200;
@@ -374,9 +374,10 @@ export async function runCodeNameRepairBatch(
         });
         continue;
       }
-      const sameName = await client.query<{ shadeId: string; aliases: string[] | null }>(
+      const sameName = await client.query<{ shadeId: string; aliases: string[] | null; storeSkus: string[] | null }>(
         `SELECT shade_id::text AS "shadeId",
-                ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id) AS aliases
+                ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id) AS aliases,
+                ${storeSkusSql("shade.shade_id")} AS "storeSkus"
          FROM shade
          WHERE brand_id = $1
            AND shade_id <> $2
@@ -390,12 +391,18 @@ export async function runCodeNameRepairBatch(
       );
       const sameNameShadeIds = sameName.rows.map((same) => Number(same.shadeId));
       // Another shade of the brand already has this name under another vendor code (renamed in an
-      // earlier batch, or the brand's own): two codes are two polishes, so this one keeps its code.
+      // earlier batch, or the brand's own): two codes are two polishes, so this one keeps its code,
+      // unless the code is a SKU of that shade's brand-store listing: then it is that polish.
       const ownCodes = new Set(
         [recordVendorCodeKey(row.name), recordVendorCodeKey(plan.vendorCode)].filter((code): code is string => code !== null)
       );
       const newKey = shadeNameKey(plan.toName);
-      if (sameName.rows.some((same) => vendorCodesDiffer(ownCodes, vendorCodeKeys(same.aliases ?? [], newKey, ownCodes)))) {
+      const otherPolish = (same: { aliases: string[] | null; storeSkus: string[] | null }) => {
+        const skus = storeSkuKeys(same.storeSkus, newKey);
+        if ([...ownCodes].some((code) => skus.has(code))) return false;
+        return vendorCodesDiffer(ownCodes, vendorCodeKeys(same.aliases ?? [], newKey, ownCodes));
+      };
+      if (sameName.rows.some(otherPolish)) {
         report.skipped.push({
           shadeId: row.shadeId,
           brand: row.brand,
