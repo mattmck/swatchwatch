@@ -185,7 +185,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Azure OpenAI Batch Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_hex_batch` | `hex-detector-batch` deployment created in every Terraform-managed OpenAI region when batch deployment name differs |
 | Azure OpenAI Rapid Add Deployment(s) *(optional)* | `azurerm_cognitive_deployment.openai_label` | `rapid-add-reader`: the same model as `hex-detector` with its own rate limit, for Rapid Add's label, sticker and glass reads, so bulk ingestion cannot throttle a scan. Billed per token, no standing charge |
 | Azure OpenAI Diagnostic Setting(s) *(optional)* | `azurerm_monitor_diagnostic_setting.openai` | Sends per-region OpenAI logs/metrics to Log Analytics (when OpenAI resources are provisioned) |
-| Custom Domain | `azurerm_static_web_app_custom_domain.dev` | Maps `dev.swatchwatch.app` in dev and `swatchwatch.app` in prod |
+| Custom Domain | `azurerm_static_web_app_custom_domain.dev` | Maps `dev.swatchwatch.app` in dev and `swatchwatch.app` in prod. In prod `www.swatchwatch.app` is the default domain, so the bare domain redirects there keeping path and query; that setting and the `www` domain are not in Terraform (#531) |
 | Azure AD Application | `azuread_application.github_actions` | GitHub Actions OIDC identity |
 | Service Principal | `azuread_service_principal.github_actions` | Grants GitHub Actions access |
 | Federated Credential | `azuread_application_federated_identity_credential.github_actions` | Passwordless OIDC trust |
@@ -599,7 +599,7 @@ Terraform can manage four settings of the web sign-in app registration in each E
 
 | Setting | Resource | Value |
 |---|---|---|
-| Privacy statement and terms of service URLs | `azuread_application_registration.ciam_web` | `https://<site>/privacy` and `https://<site>/terms` (`swatchwatch.app` in prod, `dev.swatchwatch.app` in dev) |
+| Privacy statement and terms of service URLs | `azuread_application_registration.ciam_web` | `https://<site>/privacy` and `https://<site>/terms` (`www.swatchwatch.app` in prod, `dev.swatchwatch.app` in dev) |
 | SPA redirect URIs | `azuread_application_redirect_uris.ciam_web_spa` | `<origin>/` and `<origin>/blank.html` for every web origin (`local.web_app_origins`), plus `http://localhost:3000` outside prod |
 | Native app redirect URI | `azuread_application_redirect_uris.ciam_web_public_client` | `swatchwatch://auth` |
 | Optional claims on the access token | `azuread_application_optional_claims.ciam_web` | `email` and `xms_edov` |

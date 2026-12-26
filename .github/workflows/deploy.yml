@@ -242,7 +242,7 @@ jobs:
           WEB_APP_URL='${{ inputs.web_app_url }}'
           if [ -z "$WEB_APP_URL" ]; then
             if [ '${{ inputs.environment }}' = 'prod' ]; then
-              WEB_APP_URL='https://swatchwatch.app'
+              WEB_APP_URL='https://www.swatchwatch.app'
             else
               WEB_APP_URL='https://dev.swatchwatch.app'
             fi

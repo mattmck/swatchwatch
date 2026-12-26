@@ -63,5 +63,5 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: prod
-      web_app_url: https://swatchwatch.app
+      web_app_url: https://www.swatchwatch.app
     secrets: inherit

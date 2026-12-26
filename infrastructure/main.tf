@@ -66,6 +66,14 @@ locals {
     ? ["https://${var.domain_name}", "https://www.${var.domain_name}"]
     : ["https://dev.${var.domain_name}"]
   )
+  # The address people end up on. In prod the bare domain redirects to www
+  # (#531), so links and checks use www; static_web_app_custom_domain_name
+  # stays the bare domain because it names the custom domain resource.
+  canonical_web_origin = (
+    var.environment == "prod"
+    ? "https://www.${var.domain_name}"
+    : "https://dev.${var.domain_name}"
+  )
   function_cors_allowed_origins = concat(
     local.web_app_origins,
     var.environment == "prod" ? [] : ["http://localhost:3000"],
@@ -706,7 +714,7 @@ locals {
   availability_tests = {
     web = {
       description = "Web home page"
-      url         = "https://${local.static_web_app_custom_domain_name}/"
+      url         = "${local.canonical_web_origin}/"
     }
     api = {
       description = "Anonymous API read (GET /api/reference/finishes)"
@@ -1705,8 +1713,8 @@ resource "azuread_application_registration" "ciam_web" {
   # Required by the provider; never changed from here (ignore_changes).
   display_name = data.azuread_application.ciam_web[0].display_name
 
-  privacy_statement_url = "https://${local.static_web_app_custom_domain_name}/privacy"
-  terms_of_service_url  = "https://${local.static_web_app_custom_domain_name}/terms"
+  privacy_statement_url = "${local.canonical_web_origin}/privacy"
+  terms_of_service_url  = "${local.canonical_web_origin}/terms"
 
   lifecycle {
     # Destroying this resource deletes the app registration: nobody could

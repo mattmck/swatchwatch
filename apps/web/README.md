@@ -443,7 +443,7 @@ All web settings are build-time `NEXT_PUBLIC_*` variables, inlined into the stat
 | Variable | Purpose |
 |----------|---------|
 | `NEXT_PUBLIC_API_URL` | API base URL used by `src/lib/api.ts` (default `http://localhost:7071/api`). Also the only host that receives telemetry correlation headers |
-| `NEXT_PUBLIC_SITE_URL` | Absolute site origin for `metadataBase` in `src/app/layout.tsx` (Open Graph / canonical URLs); default `https://swatchwatch.app` |
+| `NEXT_PUBLIC_SITE_URL` | Absolute site origin for `metadataBase` in `src/app/layout.tsx` (Open Graph / canonical URLs); default `https://www.swatchwatch.app`, the address the bare domain redirects to |
 | `NEXT_PUBLIC_APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables browser telemetry (`src/lib/telemetry.ts`). Unset = no-op (local dev default). Set at build time by `deploy.yml` from the Terraform output `application_insights_connection_string` |
 | `NEXT_PUBLIC_APPINSIGHTS_SAMPLING` | Browser telemetry sampling percentage, `(0, 100]`; default `100` |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on `/privacy` and `/terms` (`src/lib/legal.ts`). Optional: unset, blank or not a single plain email address → the pages say "reply to your beta invitation or ask the person who invited you" instead of showing an address. `deploy.yml` reads the GitHub environment variable of the same name |
