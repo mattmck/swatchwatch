@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a result card's buttons stay on screen with the phone upright too (follow-up to #856, 2026-12-26) — at 375 × 667 a five-shade pick list cut them in half. The row sticks to the bottom of the result sheet, which no longer leaves a 12 px gap under it. Covered by `apps/web/e2e/rapid-add-phone.spec.ts`.

@@ -93,15 +93,15 @@ const TONE_CLASSES: Record<VerdictLayout["tone"], string> = {
 };
 
 /**
- * With the phone sideways a long card is taller than the screen: its buttons stay at the bottom of
- * the screen (or of the result sheet) while the rest scrolls under them (#856). Below the
- * `TapShield`, which covers them too.
+ * On a phone a long card is taller than its space: its buttons stay at the bottom of the result
+ * sheet (or of the screen, sideways from 768 px) while the rest scrolls under them (#856). Below
+ * the `TapShield`, which covers them too.
  */
 const STICKY_FOOTER_CLASS =
-  "landscape:[@media(max-height:500px)]:sticky landscape:[@media(max-height:500px)]:bottom-0 landscape:[@media(max-height:500px)]:z-[1] landscape:[@media(max-height:500px)]:-mx-4 landscape:[@media(max-height:500px)]:-mb-4 landscape:[@media(max-height:500px)]:rounded-b-[10px] landscape:[@media(max-height:500px)]:border-t landscape:[@media(max-height:500px)]:bg-background landscape:[@media(max-height:500px)]:px-4 landscape:[@media(max-height:500px)]:pt-2 landscape:[@media(max-height:500px)]:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:landscape:[@media(max-height:500px)]:-mx-5 md:landscape:[@media(max-height:500px)]:-mb-5 md:landscape:[@media(max-height:500px)]:px-5";
+  "phone:sticky phone:bottom-0 phone:z-[1] phone:-mx-4 phone:-mb-4 phone:rounded-b-[10px] phone:border-t phone:bg-background phone:px-4 phone:pt-2 phone:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:phone:-mx-5 md:phone:-mb-5 md:phone:px-5";
 
-/** A list row reached with the keyboard stops above the buttons, not behind them. */
-const ABOVE_STICKY_FOOTER_CLASS = "landscape:[@media(max-height:500px)]:scroll-mb-24";
+/** A list row reached with the keyboard stops above the buttons (two lines of them upright), not behind them. */
+const ABOVE_STICKY_FOOTER_CLASS = "phone:scroll-mb-36";
 
 /**
  * A click with a modifier key opens the link in a new tab or window (or saves it): this tab

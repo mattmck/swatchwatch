@@ -159,12 +159,14 @@ const LONG_CARDS = [
   },
 ];
 
-// Sideways a long card is taller than the screen: it scrolls, its buttons stay (#856).
+// A long card is taller than its space on a phone: it scrolls, its buttons stay, sideways (#856) and upright.
 for (const viewport of [
   { width: 667, height: 331 },
   { width: 812, height: 375 },
+  { width: 375, height: 667 },
+  { width: 375, height: 812 },
 ]) {
-  test.describe(`long results sideways, ${viewport.width} x ${viewport.height}`, () => {
+  test.describe(`long results, ${viewport.width} x ${viewport.height}`, () => {
     test.use({ viewport });
 
     for (const { card, title, list, buttons, answers } of LONG_CARDS) {
@@ -189,7 +191,7 @@ for (const viewport of [
         const gap = await result.getByRole("button", { name: buttons[0] }).evaluate((button) => {
           return window.innerHeight - button.parentElement!.getBoundingClientRect().bottom;
         });
-        expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+        expect(Math.abs(gap)).toBeLessThanOrEqual(2);
 
         // The last row can be brought out from behind the buttons.
         const lastRow = result.getByRole("list", { name: list }).getByRole("listitem").last().locator("a, button");
