@@ -58,7 +58,7 @@ You MUST read the matching topic file before working in its area; this file only
 ```bash
 # From repo root — all use npm workspaces
 npm run setup            # Install workspace dependencies (npm ci)
-npm run setup:worktree   # Ready a new worktree: copy .env + local.settings.json from the primary checkout, npm ci if needed, build shared types
+npm run setup:worktree   # Ready a new worktree (see Agent Worktrees)
 npm run dev              # Shared types + Functions + web (parallel)
 npm run dev:infra        # Start local Postgres + Azurite containers
 npm run dev:web          # Next.js dev server (port 3000)
@@ -222,15 +222,15 @@ These worktrees start on a temporary `claude/*` branch with no `node_modules` an
 
 ```bash
 git fetch origin dev && git switch -c feat/42-new-feature origin/dev
-npm run setup:worktree   # copies .env + local.settings.json from the primary checkout, npm ci, builds shared types
+npm run setup:worktree   # copies .env, local.settings.json, apps/web/.env.local from the primary checkout; npm ci; builds shared types
 ```
 
 Skip the setup for work that only reads or edits docs: it costs about 3 GB of `node_modules` per worktree.
 
-`scripts/agent-worktree.sh <branch> [base]` (base defaults to `dev`) still creates a hand-made worktree at `../swatchwatch-worktrees/<branch>` and runs the same setup, but the app does not know about those worktrees (not in its sidebar or storage cleanup), so use it only when no Claude session owns the work.
+`scripts/agent-worktree.sh <branch> [base]` (base defaults to `dev`) still creates a hand-made worktree at `../swatchwatch-worktrees/<branch>` and runs the same setup, but the app does not track those worktrees (sidebar, storage cleanup), so use it only when no Claude session owns the work.
 
 **Rules:**
+- After switching branch, run `npm run build:shared` before committing (a stale build fails the hook's tests).
 - Never switch branches in the primary checkout during agent work — use a worktree.
-- Each worktree is independent: changes in one don't affect the other.
-- Run `git worktree list` to see active worktrees.
+- Worktrees are independent; `git worktree list` shows the active ones.
 - Remove worktrees after the branch is merged: archive the app session (its worktree goes with it), or `git worktree remove <path>` for a hand-made one.
