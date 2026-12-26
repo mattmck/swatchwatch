@@ -35,7 +35,7 @@
  *    scoring, within `CATALOG_MAX_DISTANCE`) and otherwise left as the template swatch; both are
  *    "Add" steps. `catalogQueriesForLooks` tells the page which color families to fetch.
  *    Toppers and flakies are never a base or accent; a swap never offers a polish another step of
- *    the same look uses.
+ *    the same look uses. Coats, treatments and accessories are in no look at all (`product_category`).
  * 6. **Diversity.** Looks are chosen greedily, one per round, from every remaining template,
  *    ranked by vibe score + jitter + `OWNED_BASE_BONUS` (owned base) + `OWNED_BONUS` × owned share.
  *    A base or accent may not be any polish an earlier look used (toppers may repeat), and a base must be at
@@ -64,6 +64,7 @@ import { TOPPER_FINISHES } from "../color/pair-it";
 import { hexToOklab, oklabDistance, colorDistance, type OKLab } from "../color/oklab";
 import type { ManicurePolishRole } from "../types/manicure";
 import { resolveDisplayHex, resolvePolishFinishes, type Polish } from "../types/polish";
+import { resolveProductCategory } from "../constants/product-categories";
 import type { LookFinish, LookMood, LookOccasion, LookStepRole, LookStepSource, LookVibe } from "../types/looks";
 import type { SkinTone } from "../types/looks";
 import { SKIN_TIE_BAND, skinToneAdjustment } from "./skin-tone";
@@ -558,13 +559,24 @@ interface Candidate {
   finishes: string[];
   /** Family of the primary finish (undefined when unknown). */
   family: string | undefined;
+  /** The product is a topper (`product_category`), whatever its finishes say. */
+  topperProduct: boolean;
 }
 
+/** Null for a polish without a usable color, and for coats, treatments and accessories (#805). */
 function toCandidate(polish: Polish): Candidate | null {
+  const category = resolveProductCategory(polish.productCategory);
+  if (category !== "color" && category !== "topper") return null;
   const hex = resolveDisplayHex(polish);
   if (!hex || !HEX_RE.test(hex)) return null;
   const finishes = resolvePolishFinishes(polish).map((f) => f.toLowerCase());
-  return { polish, hex: hex.toUpperCase(), finishes, family: finishes[0] ? finishFamily(finishes[0]) : undefined };
+  return {
+    polish,
+    hex: hex.toUpperCase(),
+    finishes,
+    family: finishes[0] ? finishFamily(finishes[0]) : undefined,
+    topperProduct: category === "topper",
+  };
 }
 
 /** 0 when the polish has a preferred finish; otherwise by the shared finish-compatibility rule. */
@@ -584,6 +596,8 @@ function finishPenalty(candidateFinishes: readonly string[], preferred: readonly
 }
 
 function topperRank(candidate: Candidate): number {
+  // A topper by category ranks with the `topper` finish, as in Pair it (#349).
+  if (candidate.topperProduct) return 0;
   const index = TOPPER_FINISHES.findIndex((f) => candidate.finishes.includes(f));
   return index < 0 ? Number.POSITIVE_INFINITY : index;
 }
@@ -592,9 +606,9 @@ function isTopperCandidate(candidate: Candidate): boolean {
   return Number.isFinite(topperRank(candidate));
 }
 
-/** Toppers and flakies only go on top; full-coverage glitters may still be a base or accent. */
+/** Toppers (by category or finish) and flakies only go on top; full-coverage glitters may still be a base or accent. */
 function isTopOnly(candidate: Candidate): boolean {
-  return candidate.finishes.includes("topper") || candidate.finishes.includes("flake");
+  return candidate.topperProduct || candidate.finishes.includes("topper") || candidate.finishes.includes("flake");
 }
 
 interface Scored {
