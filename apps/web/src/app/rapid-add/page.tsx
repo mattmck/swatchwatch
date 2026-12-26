@@ -629,14 +629,20 @@ export default function RapidAddPage() {
     [uploadFrame],
   );
 
-  /** A retake of a side replaces its photos that never sent, and takes their message with them. */
-  const dropSupersededFrames = useCallback((surface: BottleSurface | null) => {
-    const stale = new Set(supersededFrames(framesRef.current, surface));
+  /** Take failed photos off the page, and their message with the last one. */
+  const removeFailedFrames = useCallback((localIds: readonly string[]) => {
+    const stale = new Set(localIds);
     if (stale.size === 0) return;
     framesRef.current = framesRef.current.filter((f) => !stale.has(f.localId));
     for (const localId of stale) dispatchFrames({ type: "removed", localId });
     if (!framesRef.current.some((f) => f.status === "failed")) dispatch({ type: "error_dismissed" });
   }, []);
+
+  /** A retake of a side replaces its photos that never sent. */
+  const dropSupersededFrames = useCallback(
+    (surface: BottleSurface | null) => removeFailedFrames(supersededFrames(framesRef.current, surface)),
+    [removeFailedFrames],
+  );
 
   const handleCapture = useCallback(
     (event: CameraCaptureEvent) => {
@@ -724,7 +730,7 @@ export default function RapidAddPage() {
       if (bottleSequenceRef.current && event.trigger === "auto" && surfaceAlreadyPending(framesRef.current, target.surface)) {
         return;
       }
-      if (bottleSequenceRef.current) dropSupersededFrames(target.surface);
+      if (event.trigger !== "live-scan") dropSupersededFrames(target.surface);
       if (!canAddFrame(framesRef.current)) {
         setCameraFlash({ tone: "info", text: frameCapMessage({ bottleSequence: bottleSequenceRef.current }) });
         return;
@@ -1542,7 +1548,7 @@ export default function RapidAddPage() {
               <FrameStrip
                 frames={frames}
                 onRetry={handleRetryFrame}
-                onRemove={(localId) => dispatchFrames({ type: "removed", localId })}
+                onRemove={(localId) => removeFailedFrames([localId])}
               />
             ) : undefined
           }
@@ -1619,7 +1625,7 @@ export default function RapidAddPage() {
             <FrameStrip
               frames={frames}
               onRetry={handleRetryFrame}
-              onRemove={(localId) => dispatchFrames({ type: "removed", localId })}
+              onRemove={(localId) => removeFailedFrames([localId])}
             />
           )}
 
