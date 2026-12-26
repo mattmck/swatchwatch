@@ -1017,6 +1017,30 @@ function brandTextAsName(evidence: CaptureEvidence, finishWords: Iterable<string
   return isLabelTextOnly(text, finishWords) ? null : text;
 }
 
+/**
+ * Whether the name behind the best candidate says too little to match on (#797): another candidate
+ * carries the same name but for spacing and punctuation, or the read is only label text
+ * ("Holographic", "Top Coat"; the create card's rule, `suggestShadeName`). Label text does not count
+ * against a shade that the OCR lines, the front or a vendor code name.
+ */
+function isAmbiguousName(
+  evidence: CaptureEvidence,
+  scored: readonly ScoredBottleCandidate[],
+  ocrShadeId: number | null,
+  finishWords: Iterable<string>
+): boolean {
+  const top = scored[0];
+  const nameKey = (candidate: ScoredBottleCandidate) => normalizeMatchText(globalShadeName(candidate));
+  const topKey = nameKey(top);
+  if (topKey !== "" && scored.some((other) => other !== top && nameKey(other) === topKey)) return true;
+
+  const read = normalizeMatchText(evidence.shadeName ?? "");
+  if (read === "" || evidence.shadeNameTyped || ocrShadeId === top.shadeId) return false;
+  if (top.signals?.some((signal) => signal === "front_exact" || signal === "code")) return false;
+  const usable = suggestShadeName(evidence, finishWords).reads.filter((name) => name.usable);
+  return !usable.some((name) => normalizeMatchText(name.text) === read);
+}
+
 const HEX_PATTERN = /^#?[0-9a-f]{6}$/i;
 
 /** OKLAB distance from the glass hex to each shade's measured display color (null = none, or only a name guess). */
@@ -1322,30 +1346,6 @@ export async function resolveBottle(
   return weak ? withWeakBrandAudit(weak.decision ?? decision, weak.audit) : decision;
 }
 
-/**
- * Whether the name behind the best candidate says too little to match on (#797): another candidate
- * carries the same name but for spacing and punctuation, or the read is only label text
- * ("Holographic", "Top Coat"; the create card's rule, `suggestShadeName`). Label text does not count
- * against a shade that the OCR lines, the front or a vendor code name.
- */
-function isAmbiguousName(
-  evidence: CaptureEvidence,
-  scored: readonly ScoredBottleCandidate[],
-  ocrShadeId: number | null,
-  finishWords: Iterable<string>
-): boolean {
-  const top = scored[0];
-  const nameKey = (candidate: ScoredBottleCandidate) => normalizeMatchText(globalShadeName(candidate));
-  const topKey = nameKey(top);
-  if (topKey !== "" && scored.some((other) => other !== top && nameKey(other) === topKey)) return true;
-
-  const read = normalizeMatchText(evidence.shadeName ?? "");
-  if (read === "" || evidence.shadeNameTyped || ocrShadeId === top.shadeId) return false;
-  if (top.signals?.some((signal) => signal === "front_exact" || signal === "code")) return false;
-  const usable = suggestShadeName(evidence, finishWords).reads.filter((name) => name.usable);
-  return !usable.some((name) => normalizeMatchText(name.text) === read);
-}
-
 async function resolveWithPlan(
   evidence: CaptureEvidence,
   ctx: ResolveBottleContext,
@@ -1523,7 +1523,12 @@ async function resolveWithPlan(
     };
   }
 
+  const nameAmbiguous =
+    scored.length > 0 && isAmbiguousName(evidence, scored, ocrShadeId, (await loadFinishWords()) ?? defaultFinishWords());
+  if (nameAmbiguous) nameRules = { ...nameRules, nameAmbiguous };
+
   const decisionContext: BottleDecisionContext = {
+    nameAmbiguous,
     nameRead,
     nameFromBrandText,
     brandKnown,
@@ -1544,11 +1549,6 @@ async function resolveWithPlan(
     colorGuessed: evidence.glassHexGuessed === true,
   };
   let decision = decideBottleResolution(scored, decisionContext);
-  if (decision.kind === "matched" && isAmbiguousName(evidence, scored, ocrShadeId, (await loadFinishWords()) ?? defaultFinishWords())) {
-    decisionContext.nameAmbiguous = true;
-    nameRules = { ...nameRules, nameAmbiguous: true };
-    decision = decideBottleResolution(scored, decisionContext);
-  }
   // A match the front's own name contradicts is a question. The user's typed name is never doubted.
   if (decision.kind === "matched" && evidence.frontShadeName && !evidence.shadeNameTyped) {
     const matched = decision.candidate;
