@@ -149,7 +149,7 @@ The mobile build has its own values in `apps/mobile/eas.json`. They do not matte
   gh run watch <run id>
   ```
 
-  Use this workflow, **not** "Deploy Infrastructure Prod". That one applies even when "apply" is unticked.
+  "Deploy Infrastructure Prod" with "apply" unticked does the same, but **only on a branch that has the fix for #922**. Without it, that workflow applies even when the box is unticked.
 - [ ] **Worked when:** the plan adds five Function App settings (`CAPTURE_FRAMES_PER_HOUR`, `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` and the three `INGESTION_STRANDED_*`), plus any flag you changed, and destroys nothing.
 - [ ] **Stop** if it destroys or replaces anything, or touches Azure OpenAI or the sign-in app.
 
