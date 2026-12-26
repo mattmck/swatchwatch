@@ -157,7 +157,23 @@ describe("createAccessTokenProvider offline handling", () => {
     });
     assert.equal(await createAccessTokenProvider(d)(), null);
     assert.equal(calls.interactive, 1);
-    assert.deepEqual(offlineStates, []);
+    assert.deepEqual(offlineStates, [false]);
+  });
+
+  it("is no longer offline once the host answers that a sign-in is needed, even if none can start now", async () => {
+    let offline = true;
+    const { deps: d } = deps({
+      acquireSilent: async () => {
+        throw new Error("interaction_required");
+      },
+      claimRedirect: () => false,
+      isOfflineFailure: () => false,
+      onOffline: (now) => {
+        offline = now;
+      },
+    });
+    assert.equal(await createAccessTokenProvider(d)(), null);
+    assert.equal(offline, false);
   });
 
   it("renews normally once the connection is back", async () => {
