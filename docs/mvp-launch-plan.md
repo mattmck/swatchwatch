@@ -810,9 +810,10 @@ Checked by the coordinating session:
 Still open:
 
 - The eight held matcher PRs, and #898, which lets an admin merge named pairs the colour check keeps
-  apart. The title reader fix exists only as an unpushed commit in a session.
+  apart. The title reader fix exists only as an unpushed commit in a session. (Since settled: seven
+  of the eight, #898 and the title reader fix are merged; see the pass 4 part.)
 - The replay has not run since `a11c4bc6`. Besides what the pass 3 part lists, `dev` has gained
-  #887 and #881 since.
+  #887 and #881 since. (Since run on the second laptop; see the pass 4 part.)
 - The two small input checks in `functions/capture.ts`.
 
 For the owner, added by this part:
@@ -835,3 +836,69 @@ For the owner, added by this part:
   instances to 2 because both share the database's connections).
 - The dev account used for testing has several unfinished scans left by sessions' drawn-bottle
   tests.
+
+#### Pass 4 (2026-12-26, 08:20 to 10:05 UTC: the replay, the held matcher PRs, three review sessions)
+
+**The replay now runs on the second laptop.** The recording and its photos were copied from the
+audit laptop through the owner's private storage and verified by checksum. They sit beside the
+second laptop's own photo set, which is a different import, as `2026-11-1600-first-laptop` and
+`2026-11-1600-first-laptop-replay` (`BOTTLE_EVAL_PHOTOS` points the script at the first).
+
+| Replayed | Result against the baseline (161 bottles: 70 matched, 12 asked, 78 refused, 1 unmatched, 0 wrong) |
+|---|---|
+| `dev` at `6fca9116` | Identical |
+| `dev` and all eight held PRs | 68 matched, 14 asked, 0 wrong: Orly "Just Breathe" and Cracked Polish "Dark Like My Heart" go from matched to asked, both at `brand_not_read` |
+| `dev` and seven of them, without #845 | Identical; the 4,856 functions unit tests pass on that tree |
+| `dev` at `a2836d00`, by the Rapid Add session afterwards | Identical |
+
+On that evidence #814, #819, #831, #839, #843, #847 and #863 were merged at 09:39 to 09:40 UTC, with
+the owner's go-ahead, and `dev` then held exactly the tree that was replayed. **#845 stays open and
+unmerged, at the owner's word:** it turns two correct matches into questions.
+
+Merged in the same stretch by the sessions already running, each with its checks green: #898 (an
+admin can name pairs to merge without the colour check), #899 (a collection after the vendor code is
+not read as the shade name), #901 (a job that splits retailer shades named after a collection), #903
+and #907 (ingestion reuses stored name colours and asks for a colour by the shade's name, not
+"Default Title"), #905 (rolling updates kept on for the Flex app) and #909 (Orly "Breathable
+Treatment + Color" filed as a colour; see #910 below). On dev the owner applied the named-pairs
+merge for 36 pairs; a production test fill of three brand stores added 1,001 shades for about 30
+cents of model calls.
+
+Pass 4 itself was a review of what had been merged with no reading beyond CI. Three sessions, one
+draft PR each, **nothing merged overnight**:
+
+| Session | PR | Found and fixed | Left, or not verified |
+|---|---|---|---|
+| Rapid Add end to end | #919 (draft) | After an Add whose answer was lost, "Add to wishlist" said "Saved to your wishlist" for a bottle the API had kept in the collection (#916). "I didn't buy another" took back a bottle added from the shelf as well (#917). Both web only, each reproduced in a browser first | The create card's buttons start 12 to 20 px below the screen sideways; a hint over 200 characters gets the wrong advice; given back to the session to fix in the same PR. A real phone: camera, Safari's toolbars and home bar, mobile data. The page split (#877) was compared line by line with the old page and differs only in wiring |
+| Catalog jobs before production | #921 (draft) | **Since #909 ingestion rejects 183 of Orly's 626 products** (#910): the release must not go out before this. The split job could put a lacquer and an Infinite Shine of one name on one shade (#911). A merge could lose the survivor's colour (#912) or, with a copy held apart for its nail photo, its finish (#920). Resume ran with the form as edited, so a cleared pairs field meant the whole catalog (#913). The report stopped at 200 kept or skipped shades (#914). A mistyped script option widened a run to the whole catalog (#915) | A copy of production's data. Saved and shared looks keep a retired shade's id. Colour guesses stored from "Default Title" before #907 stay, including on the three stores already filled on production. #912 lets the job write a colour to a shared shade that has none: a second exception to the catalog write rule, for the owner to accept or not |
+| Release check for #908 | none: nothing in the repository breaks the deploy | Go, once a plan-only Terraform run against production has been read, no ingestion job is queued or running there, and its rollback steps are used in place of the line in #908. Expected plan: 2 to add (`rapid-add-reader`, a $200 budget alert), 5 to change in place, 0 to destroy; nothing Flex-related; no migration; no setting to set | The real production plan. Whether the uptime check updates in place. This month's spend |
+
+Checked by the coordinating session:
+
+- All three reports were read in full, and #919 as a diff. #919, #921 and #918 (a small workflow fix
+  from the sign-in session) are drafts with their checks passing or still running; no PR was merged
+  between 09:41 and 10:05 UTC, and `dev` stood at `a2836d00` with its deploy succeeded.
+- The release check could not find a record of the replay and listed the seven matcher PRs as
+  merged without one. The table above is that record.
+- Two things the release check found matter beyond this release: the workflow "Deploy Infrastructure
+  Prod" applies even with "apply" unticked, and reverting a release that added a model deployment is
+  stopped by the OpenAI guard, so the old code never deploys. Its report gives the rollback that
+  works: re-run the two code jobs of the last good production deploy.
+
+For the owner, in this order:
+
+1. Read and merge #921, then let dev deploy. Do not Apply "Products a brand store no longer
+   accepts" anywhere before that, and refresh Orly on dev afterwards.
+2. Read and merge #919 and #918. #908 then carries them.
+3. Before merging #908: `gh workflow run deploy-infra.yml --ref dev -f environment=prod -f
+   apply=false`, and read the plan against the release check's table; check that no ingestion job
+   is queued or running on production; do not merge Dependabot #514 first.
+4. After the release: sign in on production, scan one bottle on a phone, then the catalog fill in
+   the order of the release check's report. Do not merge into `main` while a fill is running.
+5. Still open and yours: #845; sign-up in the production tenant; whether Beyond Polish is closed or
+   blocks automated reads (from the second laptop it answers with a bot check, which nobody should
+   work around); the Flex test's result; the first-load and phone checks listed in every part above.
+
+Pass 5 began at 10:05 UTC in the same three sessions, since no new session could be started while
+the owner was away: sign-in, first run and the account; the collection pages and their API; and a
+fix for the infrastructure workflow. Same rules: drafts only, nothing merged.
