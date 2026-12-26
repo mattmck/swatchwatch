@@ -237,13 +237,15 @@ Shared heading scale utilities are defined in `src/app/globals.css` and reused a
 
 ### shadcn/ui (`src/components/ui/`)
 
-Installed components: `badge`, `button`, `card`, `dialog`, `dropdown-menu`, `input`, `select`, `separator`, `sonner`, `table`.
+Installed components: `badge`, `button`, `card`, `dialog`, `dropdown-menu`, `input`, `select`, `separator`, `sonner`, `switch`, `table`, `tooltip`.
 
 `button` includes a reusable `brand` variant for gradient CTAs shared across marketing and app surfaces.
 
 `dialog`'s `DialogContent` is capped at `100dvh − 2rem` and scrolls inside, with a single `minmax(0, 1fr)` grid column so long rows wrap or truncate instead of widening the dialog; the close button has a 32px hit area. Small controls that phones tap (row actions, filter chips, capture mode tabs) grow with the `pointer-coarse:` variant rather than at a breakpoint, so mouse layouts keep their compact sizes.
 
 `src/components/ui/sonner.tsx` provides the branded toast wrapper mounted in `src/app/layout.tsx`.
+
+`tooltip` opens on hover and keyboard focus only (Radix); for a hint a phone must reach too, control `open` and open it on click, as `MetricValue` in `backfills-tab.tsx` does.
 
 Add more with:
 ```bash
