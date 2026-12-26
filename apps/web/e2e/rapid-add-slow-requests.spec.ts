@@ -101,3 +101,26 @@ test("the create never answers: Try again sends it again and shows the polish th
   await page.screenshot({ path: info.outputPath("create-recovered.png"), fullPage: true });
   expect(api.count("create")).toBe(2);
 });
+
+test("coming back after a while wakes the server before the next photo", async ({ page }) => {
+  await page.clock.install();
+  const api = await mockRapidAddApi(page);
+  await page.goto("/rapid-add/");
+  await expect(page.getByRole("button", { name: "Upload photo" })).toBeEnabled();
+  // Opening the page has already asked the server for something.
+  expect(api.count("flags")).toBe(1);
+  const show = (state: "hidden" | "visible") =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+
+  await show("hidden");
+  await page.clock.fastForward("01:00");
+  await show("visible");
+  await show("hidden");
+  await page.clock.fastForward("05:00");
+  expect(api.count("flags")).toBe(1);
+  await show("visible");
+  await expect.poll(() => api.count("flags")).toBe(2);
+});
