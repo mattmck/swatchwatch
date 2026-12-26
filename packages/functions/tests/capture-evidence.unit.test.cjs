@@ -101,6 +101,18 @@ describe("collectCaptureEvidence", () => {
     assert.deepEqual(evidence.brandRead, { text: "Newest", confidence: 0.7, source: "pipeline" });
   });
 
+  it("two photos with different barcodes give none; the same one, or a misread, changes nothing (#794)", () => {
+    const own = "0012345678905";
+    const code = (gtin, over = {}) => labelFrame({ surface: "bottom", extracted: { gtin }, ...over });
+    const gtinOf = (metadata, ...frames) => collectCaptureEvidence(metadata, frames).gtin;
+    assert.equal(gtinOf(null, code("4006381333931"), code(own)), undefined);
+    assert.equal(gtinOf({ gtin: own }, code("4006381333931")), undefined, "scanned at the start");
+    assert.equal(gtinOf(null, code("4006381333931", { gtin: own })), undefined, "decoded and read in one photo");
+    assert.equal(gtinOf(null, code("012345678905"), code(own)), "012345678905", "one code in two spellings");
+    assert.equal(gtinOf(null, code(own), code("4006381333932")), own, "a wrong check digit");
+    assert.equal(gtinOf(null, code(own), code("96385074")), own, "an 8-digit number");
+  });
+
   it("accepts a glass hex only from a frame the pipeline marked source glass", () => {
     const glass = collectCaptureEvidence({}, [
       { frameType: "color", quality: { surface: "glass", extracted: { hex: "#AA3366", hexConfidence: 0.8, source: "glass" } } },

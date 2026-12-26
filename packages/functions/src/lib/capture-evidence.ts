@@ -9,6 +9,7 @@ import {
   CaptureSuggestedShade,
   parseBottleSurface,
 } from "swatchwatch-shared";
+import { normalizeGtin } from "./barcodes";
 import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
 
 export interface CaptureFrameEvidenceRow {
@@ -37,6 +38,7 @@ export interface CaptureOcrRead {
 }
 
 export interface CaptureEvidence {
+  /** The barcode read or scanned; absent too when the photos carry different ones (`barcodesDisagree`). */
   gtin?: string;
   /** Decoder format of `gtin` (`ean_13`, `upc_e`, …) when the client reported one. */
   gtinFormat?: string;
@@ -306,6 +308,20 @@ function labelUnread(quality: Record<string, unknown>): boolean {
 /** `quality.ai.glass.reason` values that mean the model never picked the color `palette-top` stands in for. */
 const GLASS_READ_FAILED_REASONS: readonly unknown[] = ["model_error", "missing_config"];
 
+/**
+ * Whether the session's barcodes name different products (#794): one of them is another bottle's, and
+ * a barcode matches without any other check. Only full-length codes with a right check digit count; a
+ * misread or an 8-digit lot number says nothing against a good code.
+ */
+function barcodesDisagree(metadata: Record<string, unknown> | null, frames: readonly CaptureFrameEvidenceRow[]): boolean {
+  const codes = new Set<string>();
+  for (const source of [metadata, ...frames.flatMap(({ quality }) => [quality, toRecord(quality?.extracted)])]) {
+    const code = normalizeGtin(getStringField(source, "gtin", "upc", "ean"), getStringField(source, "barcodeFormat", "gtinFormat"));
+    if (code?.checkDigitValid && code.gtin.length >= 13) codes.add(code.gtin);
+  }
+  return codes.size > 1;
+}
+
 export function collectCaptureEvidence(
   metadata: Record<string, unknown> | null,
   frames: CaptureFrameEvidenceRow[]
@@ -408,6 +424,11 @@ export function collectCaptureEvidence(
       evidence.glassHexConfidence = extracted.hexConfidence;
       if (GLASS_READ_FAILED_REASONS.includes(toRecord(toRecord(quality.ai).glass).reason)) evidence.glassHexGuessed = true;
     }
+  }
+
+  if (evidence.gtin && barcodesDisagree(metadata, frames)) {
+    evidence.gtin = undefined;
+    evidence.gtinFormat = undefined;
   }
 
   const failedChecks: NonNullable<CaptureEvidence["failedChecks"]> = [
