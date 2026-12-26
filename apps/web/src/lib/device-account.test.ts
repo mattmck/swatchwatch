@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_VIBE } from "swatchwatch-shared";
+import { DEFAULT_VIBE, gettingStartedStorageKey } from "swatchwatch-shared";
+import { readSuppressedGuardKeys, suppressGuardKey } from "./add-guard";
 import {
   claimDeviceForAccount,
   DEVICE_ACCOUNT_KEY,
@@ -9,6 +10,7 @@ import {
 } from "./device-account";
 import { clearLocalAccountData, isAccountDataKey } from "./account-deletion";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
+import { skinToneStorageKey } from "./looks-skin-tone";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const values = new Map(Object.entries(initial));
@@ -105,6 +107,34 @@ describe("forgetDeviceAccount", () => {
     claimDeviceForAccount(storage, "account-b");
     assert.deepEqual(pendingNames(storage, "account-b"), []);
     assert.deepEqual(pendingNames(storage, "account-a"), ["Unsent"]);
+  });
+
+  it("removes what was stored before the user id was known, and keeps what is stored under one (#745)", () => {
+    const storage = memoryStorage({
+      [skinToneStorageKey(null)]: '{"undertone":"warm","depth":"tan"}',
+      [skinToneStorageKey("7")]: '{"undertone":"cool","depth":"fair"}',
+      [gettingStartedStorageKey(null)]: "{}",
+      [DEVICE_ACCOUNT_KEY]: "account-a",
+    });
+    forgetDeviceAccount(storage);
+    assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, skinToneStorageKey("7")].sort());
+  });
+
+  it("forgets the dupe warnings silenced in this tab, on sign-out and on a change of account (#745)", (t) => {
+    const session = memoryStorage();
+    Object.assign(globalThis, { window: { sessionStorage: session } });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+
+    suppressGuardKey(session, "shade:1");
+    assert.equal(readSuppressedGuardKeys(session).size, 1);
+    forgetDeviceAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }));
+    assert.equal(readSuppressedGuardKeys(session).size, 0);
+
+    suppressGuardKey(session, "shade:1");
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-a");
+    assert.equal(readSuppressedGuardKeys(session).size, 1, "the same person keeps them");
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
+    assert.equal(readSuppressedGuardKeys(session).size, 0);
   });
 
   it("lets account deletion remove the deleted user's unsent looks, and no one else's", () => {
