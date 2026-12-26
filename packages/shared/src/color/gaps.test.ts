@@ -22,8 +22,39 @@ describe("classifyHexToGapCell", () => {
     assert.deepEqual(classifyHexToGapCell("#FFFFFF"), { hueFamily: "neutrals", lightnessBand: "light" });
     assert.deepEqual(classifyHexToGapCell("#000000"), { hueFamily: "neutrals", lightnessBand: "dark" });
     assert.equal(classifyHexToGapCell("#008B8B")?.hueFamily, "blues-teals");
-    assert.equal(classifyHexToGapCell("#0000FF")?.hueFamily, "purples-violets");
+    assert.equal(classifyHexToGapCell("#0000FF")?.hueFamily, "blues-teals");
     assert.equal(classifyHexToGapCell("#00AA00")?.hueFamily, "greens");
+  });
+  it("files a color where a person would look for it (#804)", () => {
+    const expected: Record<string, string[]> = {
+      reds: ["#FF0000", "#C8102E", "#5E1224", "#4A0E0E"], // true red, OPI red, bordeaux, oxblood
+      "oranges-corals": ["#FF7F50", "#FF8C00", "#B7410E", "#FFCBA4", "#4B2E20"], // coral, orange, rust, peach, chocolate
+      "yellows-golds": ["#FFF44F", "#E1AD01", "#D4AF37"], // lemon, mustard, gold
+      greens: ["#A4DE02", "#6B7B2A", "#046307", "#AAF0D1"], // lime, olive, emerald, mint
+      "blues-teals": ["#008080", "#87CEEB", "#4169E1", "#1B2A4E", "#8E9BEF"], // teal, sky, royal, navy, periwinkle
+      "purples-violets": ["#7F00FF", "#C3B1E1"], // violet, lavender
+      "pinks-magentas": ["#FF69B4", "#F4C2C2", "#C2187A", "#C08081"], // hot, baby, magenta, dusty rose
+      neutrals: ["#0B0B0B", "#FAFAF7", "#C0C0C0", "#B8ADA0"], // black, white, silver, greige
+    };
+    for (const [family, hexes] of Object.entries(expected)) {
+      for (const hex of hexes) assert.equal(classifyHexToGapCell(hex)?.hueFamily, family, hex);
+    }
+  });
+  it("agrees with the color filters on red, yellow, green, teal and blue", () => {
+    const same: Record<string, string> = {
+      red: "reds", yellow: "yellows-golds", green: "greens", teal: "blues-teals", blue: "blues-teals",
+    };
+    for (let r = 0; r < 256; r += 15) {
+      for (let g = 0; g < 256; g += 15) {
+        for (let b = 0; b < 256; b += 15) {
+          const hex = `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+          const cell = classifyHexToGapCell(hex);
+          const family = classifyHexColorFamily(hex) as string;
+          if (!same[family] || cell?.hueFamily === "neutrals") continue;
+          assert.equal(cell?.hueFamily, same[family], `${hex} is ${family}`);
+        }
+      }
+    }
   });
   it("rejects invalid hexes", () => {
     assert.equal(classifyHexToGapCell("red"), null);
@@ -32,16 +63,16 @@ describe("classifyHexToGapCell", () => {
 });
 
 describe("gapCellToSeedHex", () => {
-  // Gap hue families are coarser/different from product color families (the "yellows-golds" hue
-  // range 40-80 is orange/brown/nude in OKLCH), so classifyColorFamily is asserted against these
-  // allowed sets rather than equality; the cell round trip below is the real contract.
+  // A seed is a muted color of the family's hue at every lightness, so a pale red reads as nude and
+  // a dark yellow as brown: classifyHexColorFamily is asserted against these allowed sets rather
+  // than equality; the cell round trip below is the real contract.
   const ALLOWED_COLOR_FAMILIES: Record<string, string[]> = {
-    reds: ["red", "pink"],
-    "oranges-corals": ["red", "coral", "orange", "nude"],
-    "yellows-golds": ["brown", "nude", "orange", "yellow"],
+    reds: ["red", "nude"],
+    "oranges-corals": ["brown", "nude"],
+    "yellows-golds": ["brown", "nude"],
     greens: ["green"],
     "blues-teals": ["blue", "teal"],
-    "purples-violets": ["blue", "purple"],
+    "purples-violets": ["purple"],
     "pinks-magentas": ["purple", "pink"],
     neutrals: ["black", "grey", "white"],
   };
@@ -79,7 +110,7 @@ describe("gapCellToSeedHex", () => {
   it("dark yellows-golds keeps its hue instead of clipping toward orange", () => {
     const hex = gapCellToSeedHex("yellows-golds", "dark");
     assert.deepEqual(classifyHexToGapCell(hex), { hueFamily: "yellows-golds", lightnessBand: "dark" });
-    assert.ok(Math.abs(hexToOklch(hex).h - 52) < 3);
+    assert.ok(Math.abs(hexToOklch(hex).h - 92) < 3);
   });
 
   it("neutral seeds are achromatic", () => {

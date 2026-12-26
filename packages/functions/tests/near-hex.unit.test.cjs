@@ -158,6 +158,20 @@ describe("GET /api/polishes?nearHex=", () => {
     return calls;
   }
 
+  it("compares the brand filter without regard to case, as color search sends it (#801)", async () => {
+    process.env.AUTH_DEV_BYPASS = "true";
+    const calls = recordListQueries([{ id: "5", brand: "ILNP", name: "Mega", swatchImageUrl: null, totalCount: "1" }]);
+    const res = await registeredRoutes["polishes-list"].handler(
+      fakeRequest("http://localhost:7071/api/polishes?nearHex=C8102E&brand=ILNP&category=color", AUTH),
+      fakeContext()
+    );
+    assert.equal(res.status, 200);
+    const { text, params } = calls[0];
+    const placeholder = /LOWER\(TRIM\(b\.name_canonical\)\) = \$(\d+)/.exec(text);
+    assert.ok(placeholder, text);
+    assert.equal(params[Number(placeholder[1]) - 1], "ilnp");
+  });
+
   it("orders by distance (nulls last, shade id tiebreak) after every filter and returns colorDistance", async () => {
     process.env.AUTH_DEV_BYPASS = "true";
     const calls = recordListQueries([

@@ -1,0 +1,1 @@
+- ✅ A scan saved while the same polish is being deleted stays saved (#815, 2026-12-26) — finalize and a picked candidate lock the inventory row they are about to count up, so a delete that got there first makes them insert the bottle instead of updating a row that is gone.

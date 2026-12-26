@@ -1348,6 +1348,9 @@ async function advanceBottleFlow(
 
     let state = readBottleFlowState(locked.metadata);
     if (step.kind === "skip") {
+      // The same skip again (its answer was lost): the current ask, not counted as shown once more,
+      // or a few retries would use up the asks for the next side and pass it over.
+      if (state.skipped.includes(step.surface)) return readLastNextFrame(locked.metadata);
       state = recordSkip(state, step.surface);
     } else {
       const warnings = frameQualityWarningsFromQuality(step.quality);
@@ -1580,12 +1583,15 @@ async function addToInventoryFromMatch(
 
     // A user has at most one row per shade, so the caller's row for the SKU's shade is the one
     // to bump, with or without a sku_id. A row already carrying this SKU wins over a shade row.
+    // Locked, so a delete that got there first gives no row here (and an insert below) instead of
+    // an update that changes nothing.
     const existing = await client.query<{ id: number }>(
       `SELECT inventory_item_id AS id
        FROM user_inventory_item
        WHERE user_id = $1 AND (sku_id = $2 OR shade_id = $3)
        ORDER BY (sku_id = $2) DESC NULLS LAST, created_at ASC
-       LIMIT 1`,
+       LIMIT 1
+       FOR NO KEY UPDATE`,
       [userId, entityId, shadeId]
     );
 
@@ -1643,12 +1649,14 @@ async function addToInventoryFromMatch(
     throw new CaptureShadeNotFoundError();
   }
 
+  // Locked for the same reason as a SKU's row above.
   const existing = await client.query<{ id: number }>(
     `SELECT inventory_item_id AS id
      FROM user_inventory_item
      WHERE user_id = $1 AND shade_id = $2
      ORDER BY created_at ASC
-     LIMIT 1`,
+     LIMIT 1
+     FOR NO KEY UPDATE`,
     [userId, entityId]
   );
 

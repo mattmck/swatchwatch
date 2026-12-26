@@ -124,3 +124,34 @@ test("coming back after a while wakes the server before the next photo", async (
   await show("visible");
   await expect.poll(() => api.count("flags")).toBe(2);
 });
+
+for (const lands of [true, false]) {
+  test(`Scan next before the add is back, and it ${lands ? "lands: the shelf shows it" : "fails: the page says so"}`, async ({ page }) => {
+    await mockRapidAddApi(page);
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/polishes/7", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      await waiting;
+      return lands ? route.fallback() : route.abort("connectionreset");
+    });
+    await page.goto("/rapid-add/");
+    await uploadFrontPhoto(page);
+    await page.getByRole("button", { name: "Add to collection" }).click();
+    await page.getByRole("button", { name: "Scan next" }).click();
+    await expect(page.getByText("Show the front of the bottle")).toBeVisible();
+    answer();
+
+    const shelf = page.getByRole("region", { name: /This shelf/ });
+    if (lands) {
+      await expect(shelf.getByRole("button", { name: /^I bought another/ })).toBeVisible();
+      await expect(alert(page)).toHaveCount(0);
+    } else {
+      await expect(alert(page)).toHaveText(
+        "Couldn't add E2E Smoke — Test Coral to your collection: no connection. Check it on the shelf below.",
+      );
+      await expect(alert(page)).toBeInViewport();
+      await expect(shelf.getByRole("button", { name: /^Add:/ })).toBeVisible();
+    }
+  });
+}

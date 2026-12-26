@@ -263,6 +263,52 @@ export function assertReviewable(shade: LockedShade | undefined): LockedShade {
 // Merge
 // ---------------------------------------------------------------------------
 
+/** Thrown by `mergeShadeInto` before it changes anything; a batch or ingestion run skips the pair. */
+export class NailPhotosOnBothError extends ShadeReviewError {
+  constructor() {
+    super(
+      409,
+      "Someone has a nail photo on both shades, and a merged polish can keep only one. The shades stay apart until one of the photos is removed.",
+      { code: "nail_photos_on_both" }
+    );
+    this.name = "NailPhotosOnBothError";
+  }
+}
+
+/**
+ * True when some user holds both shades and has a nail photo on each inventory row. An inventory
+ * row has one photo (`inventory_nail_photo.inventory_item_id` is its primary key), so combining
+ * the two rows cannot keep both: the copy stays until someone decides which photo to keep.
+ *
+ * The inventory rows of both shades are locked first, in the merge's own transaction: a photo
+ * upload locks its row too, so none can land between this check and the merge.
+ */
+export async function nailPhotosOnBoth(
+  client: { query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }> },
+  sourceShadeId: number,
+  targetShadeId: number
+): Promise<boolean> {
+  await client.query(
+    `SELECT inventory_item_id
+     FROM user_inventory_item
+     WHERE shade_id IN ($1, $2)
+     ORDER BY inventory_item_id
+     FOR UPDATE`,
+    [sourceShadeId, targetShadeId]
+  );
+  const both = await client.query(
+    `SELECT 1
+     FROM user_inventory_item s
+     JOIN user_inventory_item t ON t.user_id = s.user_id AND t.shade_id = $2
+     JOIN inventory_nail_photo sp ON sp.inventory_item_id = s.inventory_item_id
+     JOIN inventory_nail_photo tp ON tp.inventory_item_id = t.inventory_item_id
+     WHERE s.shade_id = $1
+     LIMIT 1`,
+    [sourceShadeId, targetShadeId]
+  );
+  return both.rows.length > 0;
+}
+
 export interface MergeShadeOptions {
   sourceShadeId: number;
   targetShadeId: number;
@@ -320,6 +366,7 @@ export function assertMergeableCatalogShade(shade: LockedShade | undefined): Loc
  * (`transaction()` from lib/db): any failure rolls every step back.
  *
  * 1. Lock both shades; the source must be reviewable, the target an active, non-retired shade.
+ *    Refused (`NailPhotosOnBothError`) while one user has a nail photo on both.
  * 2. Users holding BOTH shades: fold the source row into their target row (see
  *    `inventoryCombineExpression`; one row per user+shade is enforced by a unique index), move
  *    every row that references the source row (e.g. inventory_event) to the target row, then
@@ -356,6 +403,8 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
       targetStatus: target.status,
     });
   }
+
+  if (await nailPhotosOnBoth(client, sourceShadeId, targetShadeId)) throw new NailPhotosOnBothError();
 
   // 2. Duplicates: the user already holds the target.
   const columns = await loadInventoryColumns(client);

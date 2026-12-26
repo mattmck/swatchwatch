@@ -298,6 +298,33 @@ describe("lib/color-match — extractImagePalette", () => {
   });
 });
 
+describe("lib/color-match — colors guessed from the name (#848)", () => {
+  const colors = [{ hex: "#6A7BA8", fraction: 1 }];
+  const guess = polish(1, undefined, { name: "Guess", nameHex: "#6A7BA8" });
+  const measured = polish(2, "#7B6C72", { name: "Measured" });
+  const close = polish(3, undefined, { name: "Close", detectedHex: "#6A7BA8", nameHex: "#FF0000" });
+
+  it("ranks a guess after every measured color and never grades it above low", () => {
+    const { matches, candidateCount } = rankPolishMatches([guess, measured, close], colors, 10);
+    assert.deepEqual(matches.map((m) => [m.polish.name, m.confidence]), [
+      ["Close", "high"],
+      ["Measured", "medium"],
+      ["Guess", "low"],
+    ]);
+    assert.equal(candidateCount, 3);
+    assert.deepEqual(Object.keys(matches[0]).sort(), ["confidence", "distance", "matchedColor", "polish"]);
+  });
+
+  it("does the same per color", () => {
+    const [group] = rankColorMatches([guess, measured, close], colors, 10);
+    assert.deepEqual(group.matches.map((m) => [m.polish.name, m.confidence]), [
+      ["Close", "high"],
+      ["Measured", "medium"],
+      ["Guess", "low"],
+    ]);
+  });
+});
+
 // ── #105: per-color matches, palette quality, scope / filter parsing ─────────
 
 describe("lib/color-match — rankColorMatches", () => {
