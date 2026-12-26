@@ -79,7 +79,7 @@ import {
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
-import { asAnotherBottle, catalogBrandName, findCatalogShadeByName } from "../lib/manual-add";
+import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
@@ -1381,6 +1381,13 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
 
       const resolvedShadeId =
         shadeIdFromBody ??
+        (await findHeldShadeByName(
+          client,
+          userId,
+          body.brand!,
+          body.name!,
+          finishUpdate?.values ?? [normalizeFinish(body.finish)].filter((finish) => finish !== null)
+        )) ??
         (await findOrCreateShade(
           client,
           userId,

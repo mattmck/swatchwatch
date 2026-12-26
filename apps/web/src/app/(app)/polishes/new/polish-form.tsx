@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FinishName, PolishCreateRequest, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
@@ -9,7 +9,7 @@ import { buildFinishOptions } from "@/lib/finish-options";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
-import { createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
+import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
 import {
   dupesForNewShade,
   newShadeGuardKey,
@@ -107,6 +107,8 @@ function PolishFormFields() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // The last add ended without an answer from the API: it may have been saved all the same.
+  const unansweredRef = useRef(false);
   const [loadingExisting, setLoadingExisting] = useState(isEditing);
   // Edit mode: the polish could not be loaded. The form is not shown then: saving it would write its
   // empty fields over the stored ones.
@@ -299,7 +301,13 @@ function PolishFormFields() {
           `${detailHref(updated.id, listHref)}${archived}`
         );
       } else {
-        const created = await createPolish({ ...payload, brand: form.brand, name: form.name, color: form.color });
+        const created = await createPolish({
+          ...payload,
+          brand: form.brand,
+          name: form.name,
+          color: form.color,
+          ...(unansweredRef.current ? { retry: true } : {}),
+        });
         if (created?.id && listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
           leaveManualSave(safeSessionStorage(), {
@@ -321,6 +329,7 @@ function PolishFormFields() {
         }
       }
     } catch (err: unknown) {
+      unansweredRef.current = !(err instanceof ApiError) || err.status >= 500;
       setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
     } finally {
       setSubmitting(false);
