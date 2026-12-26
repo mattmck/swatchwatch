@@ -289,6 +289,11 @@ export default function RapidAddPage() {
   const [notice, setNotice] = useState<SavedNotice | null>(null);
   /** A save that failed after the user went on to the next bottle (#789). */
   const [lateFailure, setLateFailure] = useState<string | null>(null);
+  const lateFailureRef = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    // The user can be anywhere on the page by now (#865).
+    if (lateFailure) lateFailureRef.current?.scrollIntoView({ block: "nearest" });
+  }, [lateFailure]);
   /** Bottle count a shelf action is setting, by entry: a retry sets the same one, never one more. */
   const shelfTargetRef = useRef(new Map<string, number>());
   /** Shades saved from the shelf during this scan: what its card says about them is out of date (#855). */
@@ -1673,7 +1678,8 @@ export default function RapidAddPage() {
           </div>
 
           {lateFailure && (
-            <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
+            // The margin keeps it clear of the page's sticky header.
+            <p ref={lateFailureRef} role="alert" className="flex scroll-my-20 items-start gap-2 text-sm text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1">{lateFailure}</span>
             </p>
