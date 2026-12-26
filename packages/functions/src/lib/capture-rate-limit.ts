@@ -1,5 +1,6 @@
 import type { HttpResponseInit } from "@azure/functions";
 import type { query as dbQuery, transaction as dbTransaction } from "./db";
+import { LOCK_SCAN_OWNER_SQL } from "./capture-session";
 import { TokenBucketLimiter } from "./rate-limit";
 
 /**
@@ -143,6 +144,9 @@ export async function reserveCaptureFrame(
   const { row, now } = await deps.transaction(async (client) => {
     await client.query(CAPTURE_FRAME_LOCK_TIMEOUT_SQL);
     await client.query(CAPTURE_FRAME_LOCK_SQL, [CAPTURE_FRAME_LOCK_NAMESPACE, caller.userId]);
+    // The user before the ledger, as account deletion and the account merge lock them: the insert
+    // needs this lock anyway (foreign key), but after removing old rows, which they then wait for.
+    await client.query(LOCK_SCAN_OWNER_SQL, [caller.userId]);
     const lockedAt = (deps.now ?? Date.now)();
     const result = await client.query<{ reserved: number | string; oldestCountedMs: number | string | null }>(
       RESERVE_CAPTURE_FRAME_SQL,

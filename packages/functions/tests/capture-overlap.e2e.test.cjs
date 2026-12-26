@@ -419,6 +419,36 @@ dbTest("two Adds and two renaming saves through PUT stay one bottle and one shad
   assert.equal((await submittedShades(name)).length, 1);
 });
 
+dbTest("a photo's slot being taken does not deadlock with deleting the account (#828)", async () => {
+  const { rows } = await db.query(`INSERT INTO app_user (external_id) VALUES ($1) RETURNING user_id AS id`, [`overlap-gone-${RUN_ID}`]);
+  users.gone = Number(rows[0].id);
+  // Older than the window, so taking a slot also removes it.
+  await db.query(`INSERT INTO capture_frame_attempt (user_id, created_at) VALUES ($1, now() - interval '2 hours')`, [users.gone]);
+  const { transaction } = require("../dist/lib/db");
+  const { reserveCaptureFrame } = require("../dist/lib/capture-rate-limit");
+  const { deleteAccountRows, LOCK_ACCOUNT_SQL } = require("../dist/lib/account-deletion");
+  const deletion = new Client(pgConfig());
+  await deletion.connect();
+  let slot;
+  try {
+    await deletion.query("BEGIN");
+    await deletion.query("SET LOCAL deadlock_timeout = '50ms'");
+    await deletion.query(LOCK_ACCOUNT_SQL, [users.gone]);
+    const { rows: self } = await deletion.query("SELECT pg_backend_pid() AS pid");
+    slot = reserveCaptureFrame({ userId: users.gone }, { transaction }).then(() => "taken", () => "refused");
+    const deadline = Date.now() + 1500;
+    while ((await db.query(WAITING_SQL, [self[0].pid])).rows[0].n < 1) {
+      assert.ok(Date.now() < deadline, "the reservation never waited: they did not overlap");
+    }
+    assert.equal((await deleteAccountRows(deletion, users.gone)).status, "deleted");
+    await deletion.query("COMMIT");
+    assert.equal(await slot, "refused", "there is no account to take a slot for");
+  } finally {
+    await deletion.end();
+    await slot;
+  }
+});
+
 dbTest("a photo being saved, a dismissal and the hourly sweep do not deadlock with a finalize", async () => {
   const { shadeId, captureId } = await scannedSession("Photo");
   await db.query(`UPDATE capture_session SET updated_at = now() - interval '25 hours' WHERE capture_uuid = $1::uuid`, [captureId]);
