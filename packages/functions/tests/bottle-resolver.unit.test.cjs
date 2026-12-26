@@ -913,8 +913,9 @@ describe("lib/bottle-resolver — SQL", () => {
   it("never measures color against a hex that is only guessed from the shade name", async () => {
     // A name_hex is a guess from the color name ("High Dive" -> slate blue). Compared with the
     // glass photo it vetoed perfect name reads (bottle eval 2026-11-10: 5 of 18 samples).
-    const guard = /CASE WHEN NULLIF\(s\.vendor_hex, ''\) IS NULL AND NULLIF\(s\.detected_hex, ''\) IS NULL THEN NULL ELSE sqrt\(/;
-    assert.match(sql, /NULLIF\(s\.vendor_hex, ''\) IS NULL AND NULLIF\(s\.detected_hex, ''\) IS NULL THEN NULL ELSE sqrt\(/);
+    // Nor does a topper's or coat's hex count, with a brand pool or without (#799).
+    const guard = /CASE WHEN s\.product_category <> 'color' THEN NULL WHEN NULLIF\(s\.vendor_hex, ''\) IS NULL AND NULLIF\(s\.detected_hex, ''\) IS NULL THEN NULL ELSE sqrt\(/;
+    assert.match(sql, guard);
     const calls = [];
     const db = { query: async (text) => (calls.push(text), { rows: [], rowCount: 0 }) };
     await loadColorDistances([5], "#B4004E", USER, db);
