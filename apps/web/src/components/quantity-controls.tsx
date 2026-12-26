@@ -31,7 +31,7 @@ export function QuantityControls({
         <Button
           variant="outline"
           size="xs"
-          className="w-[88px] pointer-coarse:h-9"
+          className="w-[88px] pointer-coarse:h-11"
           onClick={onAdd}
           disabled={disabled || addPending}
           aria-busy={addPending || undefined}
@@ -47,7 +47,7 @@ export function QuantityControls({
       <Button
         variant="outline"
         size="icon-xs"
-        className="pointer-coarse:size-9"
+        className="pointer-coarse:size-11"
         onClick={onDecrement}
         disabled={disabled}
         aria-label={quantity <= 1 ? "Remove last bottle (moves to Archived)" : "Decrease quantity"}
@@ -69,7 +69,7 @@ export function QuantityControls({
       <Button
         variant="outline"
         size="icon-xs"
-        className="pointer-coarse:size-9"
+        className="pointer-coarse:size-11"
         onClick={onIncrement}
         disabled={disabled}
         aria-label="Increase quantity"

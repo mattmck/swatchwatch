@@ -194,7 +194,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
         <CardTitle>On the nail</CardTitle>
         <CardDescription className="flex items-center gap-1.5">
           <Lock className="size-3.5" aria-hidden="true" />
-          Private to you. Bottle shots lie; your own photo doesn&apos;t.
+          Your own photo of it, private to you.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -203,9 +203,9 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
             <div className="size-36 overflow-hidden rounded-xl border shadow-sm sm:size-40">{photoTile}</div>
             <figcaption className="text-[11px] text-muted-foreground">Your nail photo</figcaption>
           </figure>
-          {vendorHex && <SwatchTile hex={vendorHex} label="Vendor" />}
-          {detectedHex && <SwatchTile hex={detectedHex} label="AI detected" />}
-          {!vendorHex && !detectedHex && <SwatchTile hex={nameHex} label="From name" />}
+          {vendorHex && <SwatchTile hex={vendorHex} label="Brand's color" />}
+          {detectedHex && <SwatchTile hex={detectedHex} label="From a picture" />}
+          {!vendorHex && !detectedHex && <SwatchTile hex={nameHex} label="From the name" />}
         </div>
 
         <PhotoPickerButtons

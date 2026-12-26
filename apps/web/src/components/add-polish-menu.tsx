@@ -31,10 +31,13 @@ export function AddPolishMenu({
   disabled = false,
   align = "end",
   triggerClassName,
+  triggerVariant = "default",
 }: {
   disabled?: boolean;
   /** Extra classes for the "+ Add Polish" button (e.g. an empty state's primary look). */
   triggerClassName?: string;
+  /** "outline" where the page has another primary action. */
+  triggerVariant?: "default" | "outline";
   /** Which edge of the button the menu lines up with. */
   align?: "start" | "center" | "end";
 }) {
@@ -45,7 +48,7 @@ export function AddPolishMenu({
   return (
     <DropdownMenu open={open && !disabled} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button disabled={disabled} className={triggerClassName}>
+        <Button disabled={disabled} variant={triggerVariant} className={triggerClassName}>
           + Add Polish
         </Button>
       </DropdownMenuTrigger>

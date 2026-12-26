@@ -793,7 +793,8 @@ then job 1, then job 2.
    scan: the shades are locked, read and planned again before the write) and `name_shared_by_code_shades`
    (two or more code-named shades of the brand would take one name key, counted over every code-named
    shade of the brand and not only the batch, or the new name is already held by a shade of the brand
-   with another vendor code: two codes are two polishes). The parser's sized-code rule (`#Zp1300 .5 oz.`
+   with another vendor code, unless the code is a SKU of that shade's brand-store listing: two codes are
+   two polishes). The parser's sized-code rule (`#Zp1300 .5 oz.`
    is a code, not the shade) applies only to a code with a digit and never when it would leave a line,
    collection, size or no name at all as the shade; such titles are read as before #552 (`#Selfie .6 oz`
    stays a hashtag-style name). It never merges: `sameNameShadeIds` lists the shades job 2 will merge it with. Audit:
@@ -821,14 +822,17 @@ then job 1, then job 2.
    survivor's, or from another copy's (a protected one counts) when the survivor has no code to decide
    (`vendor_code_differs`; the same holds for copies that disagree with each other in product line or
    color when the survivor has none; an alias counts as a code when it has no whitespace and a digit,
-   so `401` / `S86` count, and never when it is another spelling of the shade's own name), or
+   so `401` / `S86` count, and never when it is another spelling of the shade's own name; a copy whose
+   code is a SKU of the survivor's own brand-store listing, `normalized_json.variants[].sku`, is not kept
+   for its code, while a SKU that differs or is missing never keeps a copy), or
    one user has a nail photo on both shades (`nail_photos_on_both`: an inventory row holds one photo, so
    the two rows cannot be combined without losing one). The candidate rows are locked (`FOR UPDATE`)
    for the batch, and a pair's inventory rows before the photo check. Each `merges[]` row shows both shades (`source` = the copy, `target` = the survivor),
    the `hexDistance` (null when either has no detected hex) and `review` flags for a person to read
    before a real run: `names_differ` (not the same text, case and spacing aside), `short_key` (key under
    4 characters or without a letter), `non_ascii_name`, `hex_distance` (above 0.05), `color_unchecked`
-   (a shade has no detected hex), `product_line_unchecked` (only one shade has a line), `owned` (a user
+   (a shade has no detected hex), `product_line_unchecked` (only one shade has a line), `store_sku_match`
+   (no shared vendor code; the copy's code is a SKU of the survivor's brand-store listing), `owned` (a user
    owns one of them), `no_brand_store_shade` (`retailer_copy`).
    Merges run `mergeShadeInto` with `sourceKind: "catalog"` and `inventoryQuantity: "same_status"`
    (inventory with the higher status kept; quantities are added only when both of a user's rows have one
@@ -1631,6 +1635,7 @@ Set locally in `local.settings.json` (git-ignored; copy `local.settings.json.exa
 |----------|---------|---------|
 | `FUNCTIONS_WORKER_RUNTIME` | — | Always `node` (Functions host setting). |
 | `AzureWebJobsStorage` | — | Host storage for triggers, queues and timers. Locally the Azurite connection string (`npm run dev:infra`). |
+| `FUNCTIONS_REQUEST_BODY_SIZE_LIMIT` | `20971520` in Azure | Terraform-managed, read by the Functions host: a request body over 20 MB is refused before any function runs (host default 210 MB in Azure, 100 MB in Core Tools). Raise it before a route accepts anything larger. |
 | `FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR` | `true` in Azure | Terraform-managed; makes entrypoint/import failures fail host startup instead of surfacing as route-level `404`s. |
 | `WEBSITE_HOSTNAME`, `WEBSITE_INSTANCE_ID` | set by Azure | Not set by us. `src/lib/runtime-env.ts` uses them to detect an Azure-hosted instance (which refuses `AUTH_DEV_BYPASS`); `WEBSITE_HOSTNAME` is also the fallback origin for AI image-proxy URLs. |
 

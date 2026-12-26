@@ -149,3 +149,24 @@ export function dupeVerdict(
 export function dupeHref(dupe: Pick<PolishDupe, "shadeId">, returnTo?: string | null): string {
   return detailHref(dupe.shadeId, returnTo);
 }
+
+/**
+ * Why the dupe check had nothing to compare, for the polish page; null when it ran, or for a coat,
+ * treatment or accessory, which never has dupes. A color guessed from the shade's name is never
+ * compared (#832), so an empty list then does not mean "no dupes".
+ */
+export function dupesUncheckedText(
+  response: Pick<PolishDupesResponse, "target"> | null | undefined,
+  productCategory: unknown
+): string | null {
+  const category = resolveProductCategory(productCategory);
+  if (!response || (category !== "color" && category !== "topper")) return null;
+  switch (response.target.displayHexSource) {
+    case "none":
+      return "This polish has no known color yet, so it can't be compared with the ones you own.";
+    case "name":
+      return "This polish's color is only a guess from its name, so it isn't compared with the ones you own.";
+    default:
+      return null;
+  }
+}

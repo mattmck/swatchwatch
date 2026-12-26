@@ -990,6 +990,10 @@ resource "azurerm_linux_function_app" "main" {
   # token unencrypted. Azure redirects such a request to https:// instead (#752).
   https_only = true
 
+  # FTP is already disabled on the app (the provider default); this turns off its publishing password
+  # too. Deploys do not use it: they sign in through OIDC.
+  ftp_publish_basic_authentication_enabled = false
+
   identity {
     type = "SystemAssigned"
   }
@@ -1066,6 +1070,9 @@ resource "azurerm_linux_function_app" "main" {
     # Entrypoint/import failures hard-fail host startup instead of surfacing as
     # route-level 404s. Was set by deploy.yml, which Terraform kept removing.
     FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR = "true"
+    # The host refuses a larger request before a function sees it (Azure's default is 210 MB). 20 MB
+    # is above the largest body we accept, an 8 MB nail photo as base64 (about 11 MB).
+    FUNCTIONS_REQUEST_BODY_SIZE_LIMIT = "20971520"
     # Optional Redis read-through cache. Empty when create_redis = false; the app
     # caching layer (lib/cache.ts) no-ops gracefully when these are unset.
     REDIS_URL = var.create_redis ? "rediss://${azurerm_managed_redis.main[0].hostname}:10000" : ""

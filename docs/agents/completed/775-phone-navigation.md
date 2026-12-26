@@ -1,0 +1,1 @@
+- ✅ Labelled phone navigation, 44 px touch targets and no dark-mode flash (#775, 2026-12-25) — the phone header names every link and stays in view on long pages; buttons, inputs, selects and menu rows grow to 44 px on touch screens; the theme choice moved into the account menu on phones and is one shared store; animations respect "reduce motion".

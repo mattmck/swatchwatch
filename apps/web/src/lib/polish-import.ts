@@ -47,6 +47,16 @@ export function checkImportFile(file: { name: string; size: number }): string | 
   return null;
 }
 
+/**
+ * False for a file that is not text at all, such as a photo or a spreadsheet renamed to .csv. A few
+ * unreadable characters are fine: Excel's older CSV formats store accents in another encoding.
+ */
+export function looksLikeText(text: string): boolean {
+  if (text.includes("\u0000")) return false;
+  const unreadable = text.split("\uFFFD").length - 1;
+  return unreadable <= text.length * 0.05;
+}
+
 export interface ImportColumn {
   index: number;
   /** Header cell, or "Column N" for a headerless sheet. */

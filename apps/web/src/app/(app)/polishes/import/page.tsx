@@ -12,7 +12,7 @@ import type {
   PolishImportSession,
   PolishImportStatusChoice,
 } from "swatchwatch-shared";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ChevronLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ARCHIVE_REASON_LABELS } from "swatchwatch-shared";
 import { commitPolishImport, createPolishImport, getPolishImport } from "@/lib/api";
@@ -29,6 +29,7 @@ import {
   importDataRowCount,
   importMappingError,
   importableCount,
+  looksLikeText,
   pickSearchResult,
   rowsForTab,
   rowsNeedingStatus,
@@ -53,9 +54,14 @@ import {
   ReviewTable,
 } from "./import-components";
 import { cn } from "@/lib/utils";
+import { loadErrorMessage } from "@/lib/offline";
 
 type Step = "upload" | "mapping" | "matching" | "review" | "committing" | "summary";
 const ROWS_PER_PAGE = 100;
+const COLLECTION_HREF = "/polishes?status=owned";
+
+const rowCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? "row" : "rows"}`;
+const polishCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? "polish" : "polishes"}`;
 
 export default function PolishImportPage() {
   return (
@@ -112,7 +118,7 @@ function PolishImportWizard() {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Couldn't load that import");
+        setError(loadErrorMessage(err, "That import could not be opened. Choose the file again."));
         setStep("upload");
         router.replace(pathname);
       });
@@ -141,6 +147,10 @@ function PolishImportWizard() {
     }
     try {
       const text = await file.text();
+      if (!looksLikeText(text)) {
+        setError("That file isn't a readable CSV. In your spreadsheet app, save or export it as CSV (UTF-8) and choose that file.");
+        return;
+      }
       const built = buildImportPreview(text);
       if (built.records.length === 0) {
         setError("That file has no rows.");
@@ -178,7 +188,7 @@ function PolishImportWizard() {
       showSession(created);
       router.replace(`${pathname}?session=${created.id}`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Import failed");
+      setError(loadErrorMessage(err, "The file could not be matched. Try again."));
       setStep("mapping");
     }
   }, [csvText, fileName, mapping, headerRowIndex, pathname, router, showSession]);
@@ -192,10 +202,10 @@ function PolishImportWizard() {
       trackImportCompleted(response);
       showSession(response.session);
       toast.success(
-        `Imported ${response.result.created + response.result.updated} polishes (${response.result.created} new, ${response.result.updated} updated)`
+        `Imported ${polishCount(response.result.created + response.result.updated)} (${response.result.created} new, ${response.result.updated} updated)`
       );
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Commit failed");
+      setError(loadErrorMessage(err, "The import did not finish. Try again: polishes already added are not doubled."));
       setStep("review");
     }
   }, [session, rows, showSession]);
@@ -219,21 +229,17 @@ function PolishImportWizard() {
   }, []);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="heading-page">Import from Spreadsheet</h1>
-          <p className="text-muted-foreground">
-            Bring your collection over from a CSV. Re-importing the same sheet updates polishes instead of
-            duplicating them.
-          </p>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/polishes">
-            <ArrowLeft aria-hidden="true" />
-            Back to polishes
-          </Link>
-        </Button>
+    <div className="space-y-4 sm:space-y-6">
+      <div>
+        <Link
+          href={COLLECTION_HREF}
+          className="-ml-1 inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+        >
+          <ChevronLeft className="size-4" aria-hidden="true" />
+          Polishes
+        </Link>
+        <h1 className="heading-page">Import a Spreadsheet</h1>
+        <p className="text-muted-foreground">Importing the same file again updates your polishes, it never doubles them.</p>
       </div>
 
       <StepIndicator step={step} />
@@ -245,17 +251,17 @@ function PolishImportWizard() {
       {step === "upload" && <CsvDropZone onFile={handleFile} />}
 
       {step === "mapping" && preview && (
-        <Card>
-          <CardHeader>
+        <Card className="gap-4 py-4 sm:gap-6 sm:py-6">
+          <CardHeader className="px-4 sm:px-6">
             <CardTitle>Check your columns</CardTitle>
             <CardDescription>
-              {fileName} · {dataRows} rows.{" "}
+              {fileName}, {rowCount(dataRows)}.{" "}
               {preview.confident && headerRowIndex === preview.headerRowIndex
                 ? "We recognized your columns; adjust anything that looks off."
                 : "We couldn't recognize every column. Pick what each column holds; brand and shade name are required."}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 px-4 sm:px-6">
             <div className="space-y-1">
               <p className="text-sm font-medium">Header row</p>
               <HeaderRowSelect records={preview.records} value={headerRowIndex} onChange={setHeaderRowIndex} />
@@ -275,7 +281,7 @@ function PolishImportWizard() {
                 Choose another file
               </Button>
               <Button disabled={Boolean(mappingProblem)} onClick={upload}>
-                Match {dataRows} rows
+                Match {rowCount(dataRows)}
               </Button>
             </div>
           </CardContent>
@@ -286,14 +292,14 @@ function PolishImportWizard() {
       {step === "committing" && <BrandSpinner label="Adding polishes to your collection…" />}
 
       {(step === "review" || step === "summary") && session && (
-        <Card>
-          <CardHeader>
+        <Card className="gap-4 py-4 sm:gap-6 sm:py-6">
+          <CardHeader className="px-4 sm:px-6">
             <CardTitle>{step === "summary" ? "Import complete" : "Review matches"}</CardTitle>
             <CardDescription>
-              {session.fileName ?? "Uploaded file"} · {rows.length} rows
+              {session.fileName ?? "Uploaded file"}, {rowCount(rows.length)}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 px-4 sm:px-6">
             {step === "summary" && session.result && (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <SummaryStat label="Added" value={session.result.created} />
@@ -304,8 +310,8 @@ function PolishImportWizard() {
             )}
             {step === "summary" && session.result && session.result.shadesCreated > 0 && (
               <p className="text-sm text-muted-foreground">
-                {session.result.shadesCreated} polishes weren&apos;t in the catalog and were added as private shades only
-                you can see.
+                {polishCount(session.result.shadesCreated)} not in the catalog{" "}
+                {session.result.shadesCreated === 1 ? "was" : "were"} added as private shades only you can see.
               </p>
             )}
 
@@ -417,19 +423,22 @@ function PolishImportWizard() {
             )}
 
             {step === "review" ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-b-xl border-t bg-card px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:py-4">
                 <p className="text-sm text-muted-foreground">
-                  {actions.match} matched · {actions.create} new private shades · {actions.skip} skipped
-                  {actions.pending > 0 && (
+                  <span className="max-sm:hidden">
+                    {actions.match} matched
+                    {actions.create > 0 && <>, {actions.create} new private</>}
+                    {actions.skip > 0 && <>, {actions.skip} skipped</>}.{" "}
+                  </span>
+                  {actions.pending + statusUndecided > 0 && (
                     <span className="text-amber-700 dark:text-amber-300">
-                      {" "}
-                      · {actions.pending} undecided (will be skipped)
-                    </span>
-                  )}
-                  {statusUndecided > 0 && (
-                    <span className="text-amber-700 dark:text-amber-300">
-                      {" "}
-                      · {statusUndecided} need wishlist or archived (will be skipped)
+                      {[
+                        actions.pending > 0 && `${rowCount(actions.pending)} without a match`,
+                        statusUndecided > 0 && `${rowCount(statusUndecided)} without a status`,
+                      ]
+                        .filter(Boolean)
+                        .join(" and ")}{" "}
+                      will be skipped.
                     </span>
                   )}
                 </p>
@@ -438,7 +447,7 @@ function PolishImportWizard() {
                     Start over
                   </Button>
                   <Button disabled={importable === 0} onClick={commit}>
-                    Import {importable} polishes
+                    Import {polishCount(importable)}
                   </Button>
                 </div>
               </div>
@@ -448,7 +457,7 @@ function PolishImportWizard() {
                   Import another file
                 </Button>
                 <Button asChild>
-                  <Link href="/polishes?scope=collection">View my collection</Link>
+                  <Link href={COLLECTION_HREF}>View my collection</Link>
                 </Button>
               </div>
             )}
@@ -471,13 +480,13 @@ const STEPS: Array<{ key: Step[]; label: string }> = [
 function StepIndicator({ step }: { step: Step }) {
   const current = STEPS.findIndex((entry) => entry.key.includes(step));
   return (
-    <ol className="flex flex-wrap items-center gap-2 text-sm" aria-label="Import steps">
+    <ol className="flex items-center gap-1.5 text-xs sm:gap-2 sm:text-sm" aria-label="Import steps">
       {STEPS.map((entry, index) => (
         <li
           key={entry.label}
           aria-current={index === current ? "step" : undefined}
           className={cn(
-            "flex items-center gap-2 rounded-full border px-3 py-1",
+            "flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1 sm:px-3",
             index === current
               ? "border-brand-purple bg-brand-pink-light/40 font-medium dark:bg-brand-purple/20"
               : index < current

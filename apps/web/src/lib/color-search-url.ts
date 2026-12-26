@@ -47,7 +47,7 @@ export const MAX_PALETTE_ANCHORS = 8;
 
 export const DEFAULT_COLOR_SEARCH_STATE: ColorSearchUrlState = {
   color: null,
-  harmony: "all",
+  harmony: "similar",
   wheelMode: "free",
   harmonyColorSet: "any",
   resultsScope: "all",
@@ -98,7 +98,7 @@ export function parseColorSearchState(params: ReadableParams): ColorSearchUrlSta
   const harmony = params.get("harmony");
   return {
     color: parseHexParam(params.get("color")),
-    harmony: harmony === "all" ? "all" : oneOf<ColorSearchHarmony>(harmony, HARMONIES, "all"),
+    harmony: harmony === "all" ? "all" : oneOf<ColorSearchHarmony>(harmony, HARMONIES, "similar"),
     wheelMode: oneOf<ColorSearchWheelMode>(params.get("wheel"), ["free", "snap"], "free"),
     harmonyColorSet: oneOf<ColorSearchHarmonyColorSet>(params.get("set"), ["any", "all", "collection"], "any"),
     resultsScope: oneOf<ColorSearchResultsScope>(params.get("scope"), ["all", "collection"], "all"),
@@ -118,7 +118,7 @@ export function buildColorSearchQueryString(state: ColorSearchUrlState): string 
   const params = new URLSearchParams();
   const color = parseHexParam(state.color);
   if (color) params.set("color", color.slice(1));
-  if (state.harmony !== "all") params.set("harmony", state.harmony);
+  if (state.harmony !== "similar") params.set("harmony", state.harmony);
   if (state.wheelMode !== "free") params.set("wheel", state.wheelMode);
   if (state.harmonyColorSet !== "any") params.set("set", state.harmonyColorSet);
   if (state.resultsScope !== "all") params.set("scope", state.resultsScope);

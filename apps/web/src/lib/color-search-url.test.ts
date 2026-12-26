@@ -40,6 +40,12 @@ describe("parseColorSearchState (#348)", () => {
     } satisfies ColorSearchUrlState);
   });
 
+  it("ranks by the picked color unless the link asks for a harmony", () => {
+    assert.equal(parseColorSearchState(qs("color=c2185b")).harmony, "similar");
+    assert.equal(parseColorSearchState(qs("color=c2185b&harmony=all")).harmony, "all");
+    assert.match(buildColorSearchQueryString({ ...DEFAULT_COLOR_SEARCH_STATE, harmony: "all" }), /harmony=all/);
+  });
+
   it("accepts a color with a leading #, and the gap map's similar harmony", () => {
     const state = parseColorSearchState(qs("color=%23a1b2c3&harmony=similar"));
     assert.equal(state.color, "#A1B2C3");
