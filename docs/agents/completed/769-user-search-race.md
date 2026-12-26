@@ -1,0 +1,1 @@
+- ✅ The admin user list always matches its search (#769, 2026-12-26) — an answer that a newer search, filter or page has overtaken is dropped. `latestLoadRef` in `apps/web/src/app/(admin)/admin/reference-data/components/users-tab.tsx`.

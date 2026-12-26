@@ -60,7 +60,7 @@ describe("UsersTab helpers", () => {
         return { users: [buildUser({ userId: 42, email: "a@test.dev" })], total: 1 };
       },
       query: { q: "a@test", limit: 50, offset: 0 },
-      isMounted: () => true,
+      isCurrent: () => true,
       setIsLoading: (loading) => loadingStates.push(loading),
       setLoadError: (message) => errorStates.push(message),
       setResult: (next) => {
@@ -83,7 +83,7 @@ describe("UsersTab helpers", () => {
         throw new Error("boom");
       },
       query: {},
-      isMounted: () => true,
+      isCurrent: () => true,
       setIsLoading: (loading) => loadingStates.push(loading),
       setLoadError: (message) => errorStates.push(message),
       setResult: () => {},
@@ -91,6 +91,34 @@ describe("UsersTab helpers", () => {
 
     assert.deepEqual(loadingStates, [true, false]);
     assert.deepEqual(errorStates, [null, "boom"]);
+  });
+
+  it("loadUsersState drops an answer that a newer load has overtaken", async () => {
+    let latest = 0;
+    const shown: number[] = [];
+    const errors: Array<string | null> = [];
+    const load = (listUsers: () => Promise<AdminUserListResponse>) => {
+      const id = ++latest;
+      return loadUsersState({
+        listUsers,
+        query: {},
+        isCurrent: () => id === latest,
+        setIsLoading: () => {},
+        setLoadError: (message) => errors.push(message),
+        setResult: (next) => shown.push(next.users[0].userId),
+      });
+    };
+    let answerSlow!: (response: AdminUserListResponse) => void;
+    let failSlow!: (error: Error) => void;
+    const slow = load(() => new Promise((resolve) => (answerSlow = resolve)));
+    const slowFailure = load(() => new Promise((_resolve, reject) => (failSlow = reject)));
+    await load(async () => ({ users: [buildUser({ userId: 2 })], total: 1 }));
+    answerSlow({ users: [buildUser({ userId: 1 })], total: 1 });
+    failSlow(new Error("late"));
+    await Promise.all([slow, slowFailure]);
+
+    assert.deepEqual(shown, [2]);
+    assert.deepEqual(errors, [null, null, null]);
   });
 
   it("buildUserListQuery omits 'all' filters and turns the page into an offset", () => {
