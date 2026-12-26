@@ -19,5 +19,5 @@ jobs:
     with:
       environment: prod
       openai_location: centralus
-      apply: ${{ github.event_name == 'workflow_dispatch' && inputs.apply || true }}
+      apply: ${{ inputs.apply }}
     secrets: inherit

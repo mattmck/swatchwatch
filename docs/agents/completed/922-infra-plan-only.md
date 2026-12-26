@@ -1,0 +1,1 @@
+- ✅ Unticking "apply" on Deploy Infrastructure Dev / Prod gives a plan-only run (2026-12-26, #922) — both workflows used to apply whatever the box said; `packages/devtools/tests/infra-plan-only.test.cjs` pins it.
