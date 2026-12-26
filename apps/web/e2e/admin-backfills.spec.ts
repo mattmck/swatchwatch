@@ -75,3 +75,37 @@ test("on a phone a tap shows the explanation, inside the screen", async ({ page 
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(375);
 });
+
+test.describe("every other job", () => {
+  test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("explains each of its numbers too", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    // Finished after one batch, whatever the job calls its cursor; a missing counter shows as 0.
+    const report = Object.fromEntries(
+      ["ImageId", "ExternalProductId", "ShadeId", "InventoryItemId", "CaptureSessionId", "IngestionJobId", "JobId", "BrandId"].map(
+        (id) => [`nextAfter${id}`, null]
+      )
+    );
+    await page.route(/\/api\/[a-z]+-admin\//, (route) =>
+      route.request().method() === "POST" ? route.fulfill({ json: report }) : route.fallback()
+    );
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.goto("/admin/?tab=backfills");
+    const cards = page.getByRole("region").filter({ has: page.getByRole("button", { name: /^(Dry run|Run)$/ }) });
+    await expect(cards).toHaveCount(14);
+
+    let numbers = 0;
+    for (const card of await cards.all()) {
+      await card.getByRole("button", { name: /^(Dry run|Run)$/ }).click();
+      await expect(card.getByText(/^(Dry run done|Done)$/)).toBeVisible();
+      for (const tile of await card.locator("dl > div").all()) {
+        const label = await tile.locator("dt").innerText();
+        await tile.getByRole("button", { name: `${label}: 0`, exact: true }).hover();
+        await expect(page.getByRole("tooltip")).toHaveText(/\w{3,}.*\.$/);
+        numbers += 1;
+      }
+    }
+    expect(numbers).toBe(64);
+  });
+});
