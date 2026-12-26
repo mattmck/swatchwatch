@@ -49,6 +49,7 @@ import {
 } from "@/lib/api";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { useReferenceData } from "@/hooks/use-reference-data";
+import { useServerWarmUp } from "@/hooks/use-server-warm-up";
 import { trackEvent } from "@/lib/telemetry";
 import { createVerdictFunnel, isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import {
@@ -215,6 +216,7 @@ const VERDICT_SHEET_CLASS =
 const CAMERA_FLASH_MS = 2500;
 
 export default function RapidAddPage() {
+  useServerWarmUp();
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
   const { flags, loaded: flagsLoaded } = useFeatureFlagsState();
