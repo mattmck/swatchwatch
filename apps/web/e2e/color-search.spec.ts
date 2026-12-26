@@ -57,3 +57,29 @@ test("a color can be picked without the wheel", async ({ page }) => {
   await expect(names(page).first()).toContainText("Hot Pink");
   await expect(page).toHaveURL(/color=/);
 });
+
+test("the Wishlist filter asks for the wishlist nearest the color (#926)", async ({ page }) => {
+  const WISHED = shade(3, "Wished Teal", "#108080", "wishlist");
+  await page.route("**/api/polishes?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    // Far from the picked pink, so it is not among the nearest catalog shades.
+    const polishes = query.get("status") === "wishlist" ? [WISHED] : query.has("nearHex") ? [PINK] : [GREEN];
+    return route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 120 } });
+  });
+  await page.goto("/polishes/search/?color=c2185b");
+  await expect(names(page).first()).toContainText("Hot Pink");
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("combobox", { name: "Status" }).click();
+  await page.getByRole("option", { name: "Wishlist" }).click();
+  await expect(names(page)).toHaveCount(1);
+  await expect(names(page)).toContainText("Wished Teal");
+});
+
+test("a color guessed from the name is not one the user has (#929)", async ({ page }) => {
+  const guess = { ...shade(4, "Mirage", "", "owned"), vendorHex: undefined, nameHex: "#C2185B" };
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [guess], total: 1, page: 1, pageSize: 120 } }));
+  await page.goto("/polishes/search/?color=c2185b");
+  await expect(names(page).first()).toContainText("Estimated color");
+  await page.getByRole("button", { name: "Expand harmonies panel" }).click();
+  await expect(page.getByRole("button", { name: /^Complementary Have 0%/ })).toBeVisible();
+});

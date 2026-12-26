@@ -1,0 +1,1 @@
+- ✅ Color Search's Wishlist filter ranks the whole wishlist (#926, 2026-12-26) — the list query sends `status=wishlist` with `nearHex=`; it used to filter the 120 nearest catalog shades. `apps/web/src/lib/color-search-nearby.ts`.

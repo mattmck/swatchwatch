@@ -1,0 +1,1 @@
+- ✅ Color Search's Have / Buy ignores guessed colors (#929, 2026-12-26) — like the match %, photo match and the dupe check.
