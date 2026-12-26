@@ -2,7 +2,7 @@
  * Rapid Add (#675): Add is the last tap for a bottle, and no save counts a bottle twice or lowers
  * a count. The API is mocked in the browser.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { alerts, MATCH, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
 
 test.use({ viewport: { width: 375, height: 667 } });
@@ -175,6 +175,76 @@ for (const { relationship, tap, expected } of [
     await expect.poll(() => saves).toEqual(expected);
   });
 }
+
+/** `PUT` / `GET /api/polishes/7` with a count that lasts; the save numbered `lost` arrives, but its answer does not. */
+async function mockOwnedPolish(page: Page, { quantity, lost }: { quantity: number; lost: number }) {
+  const saves: number[] = [];
+  await page.route("**/api/polishes/7", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      quantity = request.postDataJSON().quantity ?? quantity;
+      saves.push(quantity);
+      if (saves.length === lost) return route.abort("connectionreset");
+    } else if (request.method() !== "GET") {
+      return route.fallback();
+    }
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity, inventoryItemId: "70" },
+    });
+  });
+  return saves;
+}
+
+test("Wishlist after an add whose answer was lost says the bottle is in the collection", async ({ page }) => {
+  await mockRapidAddApi(page);
+  const saves = await mockOwnedPolish(page, { quantity: 0, lost: 1 });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await page.getByRole("button", { name: "Add to collection" }).click();
+  await expect(alerts(page)).toContainText("Couldn't add it to your collection");
+  // The API keeps an owned polish owned, whatever a scan's Wishlist asks (#851).
+  await page.getByRole("button", { name: "Add to wishlist" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Already in your collection: E2E Smoke — Test Coral" })).toBeVisible();
+  const shelf = page.getByRole("region", { name: /This shelf/ });
+  await expect(shelf.getByText("Added · 1")).toBeVisible();
+  await expect(shelf.getByText("On wishlist")).toHaveCount(0);
+  expect(saves).toEqual([1, 1]);
+});
+
+test("I didn't buy another keeps a bottle added from the shelf, and a retry takes back only one", async ({ page }) => {
+  await mockRapidAddApi(page, {
+    answers: {
+      check: {
+        status: "processing",
+        outcome: "matched",
+        confidence: 0.97,
+        match: { ...MATCH, ownership: { relationship: "owned", quantity: 1 } },
+        candidates: [],
+        nextFrame: null,
+      },
+    },
+  });
+  const saves = await mockOwnedPolish(page, { quantity: 1, lost: 3 });
+  await page.addInitScript(() => {
+    const entry = { key: "capture:old", captureId: "old", verdict: "new", acted: "added", shadeId: "7", display: "E2E Smoke — Test Coral" };
+    const times = { firstScannedAt: 1, lastScannedAt: 1, scanCount: 1 };
+    localStorage.setItem("swatchwatch.rapid-add.shelf:1", JSON.stringify({ savedAt: Date.now(), entries: [{ ...entry, ...times }] }));
+  });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await page.getByRole("button", { name: "Add another bottle" }).click();
+  const undo = page.getByRole("button", { name: "I didn't buy another" });
+  await expect(undo).toBeVisible();
+  await page.getByRole("button", { name: /^I bought another/ }).click();
+  await expect.poll(() => saves).toEqual([2, 3]);
+  await expect(page.getByRole("button", { name: /^I bought another/ })).toBeEnabled();
+
+  await undo.click();
+  await alerts(page).getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("you still have 2")).toBeVisible();
+  expect(saves).toEqual([2, 3, 2, 2]);
+});
 
 test("a photo the server cannot use asks for a new one, not for another try", async ({ page }) => {
   await mockRapidAddApi(page, { refuses: { frame: { status: 400, error: "That photo could not be read." } } });

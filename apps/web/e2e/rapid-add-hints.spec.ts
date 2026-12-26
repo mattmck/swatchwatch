@@ -57,3 +57,19 @@ test("Start over keeps the hints, for the same bottle, and lets them be changed"
   await expect(shadeHint(page)).toHaveValue("Test Coral");
   await expect(shadeHint(page)).toBeEnabled();
 });
+
+test("a hint stops at the length the API takes", async ({ page }) => {
+  const api = await mockRapidAddApi(page);
+  await page.goto("/rapid-add/");
+  await openHints(page);
+  for (const name of ["Brand hint", "Shade hint", "Collection hint"]) {
+    const field = page.getByRole("textbox", { name });
+    await field.click();
+    await field.pressSequentially("x".repeat(205));
+    await expect(field).toHaveValue("x".repeat(200));
+  }
+  await uploadFrontPhoto(page);
+  await expect.poll(() => api.count("start")).toBe(1);
+  const { metadata } = api.sent.find(({ call }) => call === "start")!.body as { metadata: Record<string, string> };
+  expect([metadata.brand.length, metadata.shadeName.length]).toEqual([200, 200]);
+});

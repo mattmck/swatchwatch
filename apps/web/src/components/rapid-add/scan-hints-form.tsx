@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ScanHints } from "@/hooks/rapid-add/use-bottle-scan";
 import type { buildFinishOptions } from "@/lib/finish-options";
+import { HINT_MAX_CHARS } from "@/lib/rapid-add-flow";
 
 export interface ScanHintsFormProps {
   hints: ScanHints;
@@ -29,6 +30,7 @@ export function ScanHintsForm({ hints, finishOptions, locked, onChange }: ScanHi
             aria-label="Brand hint"
             value={hints.brand}
             disabled={locked}
+            maxLength={HINT_MAX_CHARS}
             onChange={(e) => onChange({ brand: e.target.value })}
             placeholder="Brand (e.g. OPI)"
           />
@@ -36,6 +38,7 @@ export function ScanHintsForm({ hints, finishOptions, locked, onChange }: ScanHi
             aria-label="Shade hint"
             value={hints.shadeName}
             disabled={locked}
+            maxLength={HINT_MAX_CHARS}
             onChange={(e) => onChange({ shadeName: e.target.value })}
             placeholder="Shade (e.g. Big Apple Red)"
           />
@@ -55,6 +58,7 @@ export function ScanHintsForm({ hints, finishOptions, locked, onChange }: ScanHi
             aria-label="Collection hint"
             value={hints.collection}
             disabled={locked}
+            maxLength={HINT_MAX_CHARS}
             onChange={(e) => onChange({ collection: e.target.value })}
             placeholder="Collection (optional)"
           />

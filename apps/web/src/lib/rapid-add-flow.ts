@@ -24,6 +24,9 @@ import { candidateOptionLabel } from "./capture-verdict";
 /** The barcode-check and still-frame decisions are shared with the Expo app (`swatchwatch-shared`). */
 export { shouldCheckBarcodeFrame, stillFrameTarget } from "swatchwatch-shared";
 
+/** Longest brand, shade name or collection a scan can start with (the API's `CAPTURE_MAX_TEXT_FIELD_CHARS`). */
+export const HINT_MAX_CHARS = 200;
+
 /** Matches the capture API's `guidanceConfig.maxFrames`. */
 export const MAX_CAPTURE_FRAMES = 6;
 
@@ -649,6 +652,9 @@ export function scanIsFull(error: unknown): boolean {
   return failure?.status === 409 && failure.body?.code === CAPTURE_SESSION_FULL_CODE;
 }
 
+/** The API's own sentence says "Start a new scan", which no button here is called. */
+const SCAN_FULL_MESSAGE = "This scan can't take any more photos. Tap Start over to keep going.";
+
 /** Shown for a 429 that is not the frame cap's own (a proxy's, say) or carries no sentence. */
 export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
 
@@ -663,12 +669,12 @@ export function photoNeedsRetake(error: unknown): boolean {
  * `capture_rate_limited`, #568) answers with a whole sentence that says how long to wait, so it
  * is shown as it is. Any other 429 gets the fallback sentence: its message is whatever
  * `handleResponse` (`lib/api.ts`) could make of the body, down to "Unknown error". Trying again at
- * once would only fail for either. A scan that is full (`scanIsFull`) shows the API's sentence too. Anything else says the photo did not send and why.
+ * once would only fail for either. A scan that is full (`scanIsFull`) names this page's button. Anything else says the photo did not send and why.
  */
 export function frameUploadFailureMessage(error: unknown): string {
   if (photoNeedsRetake(error)) return "That photo couldn't be used. Take it again, or upload a different one.";
   const reason = error instanceof Error ? error.message.trim() : "";
-  if (scanIsFull(error) && reason) return reason;
+  if (scanIsFull(error)) return SCAN_FULL_MESSAGE;
   const failure = error as { status?: unknown; body?: unknown } | null;
   if (failure?.status === 429) {
     const code = (failure.body as { code?: unknown } | null | undefined)?.code;
