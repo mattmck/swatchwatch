@@ -116,6 +116,8 @@ test("splits a collection-named shade into its polishes and leaves used ones alo
     const skuId = await insertId(client, `INSERT INTO sku (brand_id, shade_id) VALUES ($1, $2) RETURNING sku_id AS id`, [brandId, icons]);
     const gtin = String(Date.now()).padStart(13, "9").slice(-13);
     await client.query(`INSERT INTO barcode (sku_id, gtin, source, external_product_id) VALUES ($1, $2, 'ingestion', $3)`, [skuId, gtin, queens]);
+    // Another product of the same name: its own shade, never both codes on one (#911).
+    const queensShine = await listing(icons, "Queens Rule", "ISLS066", " - Icons Spring 2026");
     const queensStore = await shade("Queens Rule", { authority: "brand_store" });
     // Held, admin-edited, listed by the brand store, or simply well named: never split.
     const held = await shade("Icons Fall 2026");
@@ -142,17 +144,18 @@ test("splits a collection-named shade into its polishes and leaves used ones alo
       shades: [
         { to: "Big Apple Energy", externalProductIds: [energy], sameNameShadeIds: [] },
         { to: "Queens Rule", externalProductIds: [queens], sameNameShadeIds: [queensStore] },
+        { to: "Queens Rule", externalProductIds: [queensShine], sameNameShadeIds: [queensStore] },
       ],
     }]);
     assert.deepEqual(facts(dry), facts(run), "the dry run reports what the run does");
-    assert.deepEqual([run.split, run.shadesCreated, run.listingsMoved, run.barcodesMoved], [1, 2, 2, 1]);
+    assert.deepEqual([run.split, run.shadesCreated, run.listingsMoved, run.barcodesMoved], [1, 3, 3, 1]);
     assert.deepEqual(run.skipped.map(({ shadeId, reasons }) => [shadeId, reasons]), [
       [held, ["user_inventory_item"]],
       [edited, ["admin edit"]],
       [store, ["brand_store_listing"]],
     ]);
 
-    const [energyShade, queensShade] = run.splits[0].shades.map((created) => created.shadeId);
+    const [energyShade, queensShade, shineShade] = run.splits[0].shades.map((created) => created.shadeId);
     const created = await one(client, `SELECT shade_name_canonical AS name, status, catalog_authority AS authority FROM shade WHERE shade_id = $1`, [queensShade]);
     assert.deepEqual(created, { name: "Queens Rule", status: "active", authority: "retailer" });
     const linked = async (id) => (await client.query(`SELECT external_product_id::int AS id FROM shade_source_product WHERE shade_id = $1`, [id])).rows.map((r) => r.id);
@@ -163,9 +166,9 @@ test("splits a collection-named shade into its polishes and leaves used ones alo
     assert.equal(owner.id, queensShade, "a barcode follows its product");
     assert.equal(await statusOf(icons), "excluded");
     for (const untouched of [held, edited, store, fine, queensStore]) assert.equal(await statusOf(untouched), "active");
-    assert.deepEqual(run.changedShadeIds, [icons, energyShade, queensShade]);
+    assert.deepEqual(run.changedShadeIds, [icons, energyShade, queensShade, shineShade]);
     const audit = await one(client, `SELECT changes FROM admin_audit_event WHERE actor_user_id = $1 AND action = 'shade.catalog_correct'`, [adminUserId]);
-    assert.deepEqual(audit.changes.splitInto.map((entry) => entry.shadeId), [energyShade, queensShade]);
+    assert.deepEqual(audit.changes.splitInto.map((entry) => entry.shadeId), [energyShade, queensShade, shineShade]);
 
     const again = await runCollectionNameBatch(db, { ...options, dryRun: false });
     assert.equal(again.split, 0, "idempotent");

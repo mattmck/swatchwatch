@@ -65,7 +65,7 @@ async function main() {
       console.log(`  split ${split.shadeId} ${split.brand} "${split.name}"`);
       for (const shade of split.shades) {
         const same = shade.sameNameShadeIds.length > 0 ? `, same name as ${shade.sameNameShadeIds.join(", ")}` : "";
-        console.log(`    "${shade.name}" (${shade.externalProductIds.length} listings${same})`);
+        console.log(`    "${shade.name}" ${shade.vendorCodes.join("/")} (${shade.externalProductIds.length} listings${same})`);
       }
     }
     for (const skip of batch.skipped) console.warn(`  skipped ${skip.shadeId} ${skip.brand} "${skip.name}" (${skip.reasons.join(", ")})`);

@@ -21,16 +21,36 @@ describe("planCollectionSplit", () => {
       {
         action: "split",
         shades: [
-          { name: "Big Apple Energy", externalProductIds: [10], aliases: ["NLS072", title("Big Apple Energy", "NLS072")] },
-          { name: "Queens Rule", externalProductIds: [11], aliases: ["NLS066", title("Queens Rule", "NLS066")] },
+          { name: "Big Apple Energy", externalProductIds: [10], vendorCodes: ["NLS072"], aliases: ["NLS072", title("Big Apple Energy", "NLS072")] },
+          { name: "Queens Rule", externalProductIds: [11], vendorCodes: ["NLS066"], aliases: ["NLS066", title("Queens Rule", "NLS066")] },
         ],
       }
     );
   });
 
   it("keeps two listings of one polish together", () => {
-    const plan = planCollectionSplit(row([listing(10, title("Queens Rule", "NLS066")), listing(11, title("QUEENS RULE", "ISLS066"))]));
+    const plan = planCollectionSplit(row([listing(10, title("Queens Rule", "NLS066")), listing(11, title("QUEENS RULE", "nls066"))]));
     assert.deepEqual(plan.shades.map((shade) => [shade.name, shade.externalProductIds]), [["Queens Rule", [10, 11]]]);
+  });
+
+  it("gives two codes or two product lines of one name a shade each (#911)", () => {
+    const shine = "OPI Infinite Shine - Queens Rule 0.5 oz - #ISLS066 - OPIcons Spring 2026";
+    const split = (...listings) =>
+      planCollectionSplit(row(listings)).shades.map((shade) => [shade.name, shade.externalProductIds, shade.vendorCodes]);
+    assert.deepEqual(split(listing(10, title("Queens Rule", "NLS066")), listing(11, shine), listing(12, title("Queens Rule", "NLS066"))), [
+      ["Queens Rule", [10, 12], ["NLS066"]],
+      ["Queens Rule", [11], ["ISLS066"]],
+    ]);
+    // A listing without a code joins the only shade it fits, by line; with two it fits, nothing is guessed.
+    const uncoded = (line) => listing(9, `OPI${line} - Queens Rule 0.5 oz`);
+    assert.deepEqual(split(uncoded(" Infinite Shine"), listing(10, title("Queens Rule", "NLS066")), listing(11, shine)), [
+      ["Queens Rule", [9, 11], ["ISLS066"]],
+      ["Queens Rule", [10], ["NLS066"]],
+    ]);
+    assert.deepEqual(planCollectionSplit(row([uncoded(""), listing(10, title("Queens Rule", "NLS066")), listing(11, shine)])), {
+      action: "skip",
+      reason: "listing_fits_several",
+    });
   });
 
   it("leaves the shade alone when any listing does not clearly name another polish", () => {

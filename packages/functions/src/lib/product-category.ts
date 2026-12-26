@@ -131,6 +131,9 @@ const TOP_COAT_REGEX = /\b(?:top ?coats?|topcoats?|sealer|sealant|quick ?dry top
 const TREATMENT_REGEX =
   /\b(?:treatments?(?! ?(?:\+|&|and|plus) ?colou?rs?\b)|strengthener|hardener|cuticle oil|cuticle|growth serum|nail recovery)\b/;
 
+/** That phrase itself: a polish signal of its own for the connector gate (#910). */
+const TREATMENT_AND_COLOR_REGEX = /\btreatments? ?(?:\+|&|and|plus) ?colou?rs?\b/;
+
 const BREATHABLE_REGEX = /\bbreathable\b/;
 
 /**
@@ -272,8 +275,9 @@ export interface IngestedProductClassification extends ProductCategoryResult {
 /**
  * Connector gate (#347): classify one source product and decide whether to ingest it. Accessories
  * are always skipped, and so is a product whose tags hit the June tag blocklist (`legacy-tag`).
- * Otherwise a product is ingested when its type or tags carry a polish signal, or when it is a
- * topper, coat or treatment (base coats are often typed "Base Coat" with no polish word; D-E).
+ * Otherwise a product is ingested when its type or tags carry a polish signal, when it is a
+ * topper, coat or treatment (base coats are often typed "Base Coat" with no polish word; D-E), or
+ * when it is called a "Treatment + Color" (Orly's Breathable line has no polish word either).
  */
 export function classifyIngestedProduct(input: IngestedProductInput): IngestedProductClassification {
   const tags = (input.tags ?? []).filter((tag): tag is string => typeof tag === "string");
@@ -292,8 +296,11 @@ export function classifyIngestedProduct(input: IngestedProductInput): IngestedPr
   if (result.category !== "accessory" && LEGACY_TAG_BLOCKLIST_REGEX.test(tagText)) {
     return { category: "accessory", evidence: "legacy-tag", accept: false };
   }
+  const treatmentAndColor = TREATMENT_AND_COLOR_REGEX.test(
+    joinText([input.title, input.productType, ...tags]).toLowerCase().replace(/[_-]+/g, " ")
+  );
   const accept =
     result.category !== "accessory" &&
-    (result.category !== "color" || hasPolishSignal(input.productType, tags));
+    (result.category !== "color" || treatmentAndColor || hasPolishSignal(input.productType, tags));
   return { ...result, accept };
 }

@@ -570,7 +570,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "collection-names",
     title: "Retailer shades named after a collection",
     description:
-      "Splits retailer shades that carry a collection's name (\"OPIcons Spring 2026\") into the polishes their listing titles name (\"Big Apple Energy\", \"Queens Rule\"). Each polish gets its own shade with its listings, codes and barcodes; the old shade is hidden from the catalog, never deleted. New shades have no picture, color or finish until the store's next refresh and \"Empty shade finishes\". A shade is listed and left alone when anyone holds or used it, a user added or an admin approved or edited it, a brand store lists it, or one of its titles names no other polish. This job never merges: a new shade that shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
+      "Splits retailer shades that carry a collection's name (\"OPIcons Spring 2026\") into the polishes their listing titles name (\"Big Apple Energy\", \"Queens Rule\"). Each polish gets its own shade with its listings, codes and barcodes, and two codes or product lines of one name are two polishes; the old shade is hidden from the catalog, never deleted. New shades have no picture, color or finish until the store's next refresh and \"Empty shade finishes\". A shade is listed and left alone when anyone holds or used it, a user added or an admin approved or edited it, a brand store lists it, one of its titles names no other polish, or a listing without a code fits several of them. This job never merges: a new shade that shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
     command: "npm run backfill:collection-names --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/collection-names/backfill",
     cursorKey: "afterShadeId",
@@ -605,15 +605,19 @@ const BACKFILLS: BackfillDefinition[] = [
         hint: "Barcodes that came from those listings, so scanning a bottle finds the right polish.",
       },
     ],
-    uncappedLists: ["splits"],
+    uncappedLists: ["splits", "skipped"],
     lists: [
       {
         key: "splits",
         label: "Splits",
         format: (s) =>
           `${s.shadeId} ${s.brand} "${s.name}" → ${(Array.isArray(s.shades) ? s.shades : [])
-            .map((shade: { name: string; sameNameShadeIds?: number[] }) =>
-              shade.sameNameShadeIds?.length ? `"${shade.name}" (same name as ${shade.sameNameShadeIds.join(", ")})` : `"${shade.name}"`
+            .map((shade: { name: string; vendorCodes?: string[]; sameNameShadeIds?: number[] }) =>
+              [
+                `"${shade.name}"`,
+                ...(shade.vendorCodes ?? []),
+                ...(shade.sameNameShadeIds?.length ? [`(same name as ${shade.sameNameShadeIds.join(", ")})`] : []),
+              ].join(" ")
             )
             .join(", ")}`,
       },
@@ -655,7 +659,7 @@ const BACKFILLS: BackfillDefinition[] = [
         hint: "The part of Renamed that now has the same name as another shade of the brand. Same-name duplicate shades looks at those next.",
       },
     ],
-    uncappedLists: ["renames"],
+    uncappedLists: ["renames", "skipped"],
     lists: [
       {
         key: "renames",
@@ -677,7 +681,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "name-duplicates",
     title: "Same-name duplicate shades",
     description:
-      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, hexes and product picture never change. Its finishes stay too, unless it has none: then it takes the copy's, or none when the copies disagree. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. To merge copies kept apart only for their color, compare their pictures and enter the pairs below: the run then touches nothing else, and every other check still holds. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name and product picture never change. Its finishes and color stay too, unless it has none: then it takes the copy's (no finishes when the copies disagree). Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. To merge copies kept apart only for their color, compare their pictures and enter the pairs below: the run then touches nothing else, and every other check still holds. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
     command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/name-duplicates/backfill",
     cursorKey: "afterBrandId",
@@ -733,7 +737,7 @@ const BACKFILLS: BackfillDefinition[] = [
         hint: "Bottle photos and color labels used to test and tune recognition, moved to the shade that stays.",
       },
     ],
-    uncappedLists: ["merges"],
+    uncappedLists: ["merges", "keptShades", "unmatchedPairs", "skippedGroups"],
     lists: [
       {
         key: "merges",
@@ -744,10 +748,11 @@ const BACKFILLS: BackfillDefinition[] = [
             const list = (items: unknown) => (Array.isArray(items) && items.length > 0 ? items.join("/") : "none");
             return `hex ${side.detectedHex ?? "none"}, finishes ${list(side.finishes)}, ${side.holders ?? 0} holders (${side.owners ?? 0} own), lines ${list(side.productLines)}`;
           };
+          const copiedColor = m.copiedColor as { hex?: string; from?: string } | null | undefined;
           const review = Array.isArray(m.review) && m.review.length > 0 ? m.review.join(", ") : "nothing flagged";
           return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"}${
             Array.isArray(m.copiedFinishes) ? ` · survivor takes finish ${m.copiedFinishes.join("/")}` : ""
-          } · look at: ${review}`;
+          }${copiedColor?.hex ? ` · survivor takes color ${copiedColor.hex} (${copiedColor.from})` : ""} · look at: ${review}`;
         },
       },
       {
@@ -896,12 +901,18 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
   const canResume = (status === "stopped" || status === "failed") && cursor !== null;
 
   const run = (runDryRun: boolean, resume: boolean) => {
-    if (!limitValid || limit === null || pairs === "invalid") return;
+    if (!limitValid || limit === null) return;
     const from = resume ? cursor : startAfter;
     if (from === null) return;
+    if (resume && settings) {
+      // The run carries on with the options it was started with; show them again.
+      setSourcesText(settings.sourcesText);
+      setPairsText(settings.pairsText ?? "");
+      setOptions(settings.options);
+    } else if (pairs === "invalid") return;
     const applying = !definition.dryRun || !runDryRun;
     const mode = !definition.dryRun ? "Run" : runDryRun ? "Dry run" : "Apply";
-    const confirmText = pairs
+    const confirmText = Array.isArray(pairs)
       ? `Merge only these approved pairs, whatever their detected colors: ${pairs.map((pair) => pair.join("-")).join(", ")}? Each merge is recorded in the admin audit log.`
       : definition.applyConfirm;
     if (applying && !resume && !window.confirm(confirmText)) return;
@@ -912,7 +923,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       from,
       limit,
       sources: definition.sources ? parseSourceNames(sourcesText) : null,
-      pairs,
+      pairs: pairs === "invalid" ? null : pairs,
       settings: { startAfterText, limitText, sourcesText, pairsText, options },
       resume,
     });
@@ -1041,7 +1052,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
           </Button>
         )}
         {canResume && !running && (
-          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid || pairs === "invalid"}>
+          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid}>
             Resume after {cursor}
           </Button>
         )}
@@ -1113,7 +1124,7 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
                 {count > shown.length && (
                   <p className="text-xs text-muted-foreground">
                     First {shown.length} shown;{" "}
-                    {items.length > shown.length ? "the full list is in the downloaded report." : "the rest were counted, not kept (the server log has them)."}
+                    {items.length > shown.length ? "the full list is in the downloaded report." : "the rest were only counted."}
                   </p>
                 )}
               </div>

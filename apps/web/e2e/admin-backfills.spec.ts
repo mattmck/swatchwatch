@@ -143,3 +143,63 @@ test.describe("approved pairs", () => {
     expect(bodies).toHaveLength(1);
   });
 });
+
+test.describe("the downloaded report and Resume", () => {
+  test.use({ viewport: { width: 1100, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("the report holds every shade a job kept apart or skipped (#914)", async ({ page }) => {
+    const many = <T,>(item: (id: number) => T) => Array.from({ length: 250 }, (_, index) => item(index + 1));
+    await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/shades-admin/name-duplicates/backfill", (route) =>
+      route.fulfill({
+        json: {
+          keptShades: many((shadeId) => ({ brand: "OPI", key: "k", shadeId, name: "N", targetShadeId: 900, reason: "color_differs" })),
+          skippedGroups: many((id) => ({ brand: "OPI", key: "k", shadeIds: [id, 900], reason: "several_brand_store_shades" })),
+          nextAfterBrandId: null,
+        },
+      })
+    );
+    await page.route("**/api/shades-admin/collection-names/backfill", (route) =>
+      route.fulfill({
+        json: { skipped: many((shadeId) => ({ shadeId, brand: "OPI", name: "N", reasons: ["title_not_parsed"] })), nextAfterShadeId: null },
+      })
+    );
+    await page.goto("/admin/?tab=backfills");
+    for (const [job, lists] of [
+      ["Same-name duplicate shades", ["keptShades", "skippedGroups"]],
+      ["Retailer shades named after a collection", ["skipped"]],
+    ] as const) {
+      const card = page.getByRole("region", { name: job });
+      await card.getByRole("button", { name: "Dry run" }).click();
+      await expect(card.getByText("Dry run done")).toBeVisible();
+      const download = page.waitForEvent("download");
+      await card.getByRole("button", { name: "Download report" }).click();
+      const chunks: Buffer[] = [];
+      for await (const chunk of await (await download).createReadStream()) chunks.push(chunk as Buffer);
+      const { totals } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      for (const list of lists) expect(totals[list], `${job}: ${list}`).toHaveLength(250);
+    }
+  });
+
+  test("Resume keeps to the approved pairs after the field is cleared (#913)", async ({ page }) => {
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/shades-admin/name-duplicates/backfill", (route) => {
+      bodies.push(route.request().postDataJSON());
+      return bodies.length === 1
+        ? route.fulfill({ status: 502, json: { error: "restarted" } })
+        : route.fulfill({ json: { dryRun: false, merged: 1, nextAfterBrandId: null } });
+    });
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.goto("/admin/?tab=backfills");
+    const card = page.getByRole("region", { name: "Same-name duplicate shades" });
+    const field = card.getByLabel(/Only these approved pairs/);
+    await field.fill("5-8378");
+    await card.getByRole("button", { name: "Apply" }).click();
+    await field.fill("");
+    await card.getByRole("button", { name: /Resume/ }).click();
+    await expect(card.getByText("Done", { exact: true })).toBeVisible();
+    expect(bodies[1]).toEqual(bodies[0]);
+    await expect(field).toHaveValue("5-8378");
+  });
+});
