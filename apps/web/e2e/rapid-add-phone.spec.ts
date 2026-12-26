@@ -3,7 +3,7 @@
  * scrolling. The API is mocked in the browser.
  */
 import { expect, test } from "@playwright/test";
-import { alerts, CAPTURE_ID, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+import { alerts, CAPTURE_ID, MATCH, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
 
 // An iPhone SE / 13 mini with the browser's toolbars showing.
 test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
@@ -101,6 +101,122 @@ for (const { name, viewport, answers } of [
       await page.waitForTimeout(1_000);
       await expect(page.getByLabel("Live camera preview")).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole("button", { name: "Capture", exact: true })).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
+const DUPES = ["Coral Reef Sunset", "Peach on the Beach", "Tangerine Dream"].map((name, i) => ({
+  shadeId: String(20 + i),
+  brand: "E2E Smoke",
+  name,
+  finishes: ["creme"],
+  displayHex: ["#FF7A66", "#FF8570", "#FB7560"][i],
+  displayHexSource: "vendor",
+  distance: 0.01 * (i + 1),
+  colorGrade: "high",
+  grade: "high",
+  finishCompatibility: "same",
+}));
+const FIVE_SHADES = ["Test Coral", "Coral Reef Sunset", "Peach on the Beach", "Tangerine Dream", "Salmon Run"].map((name, i) => ({
+  ...MATCH,
+  entityId: String(7 + i),
+  shadeId: String(7 + i),
+  display: `E2E Smoke — ${name}`,
+  confidence: 0.7 - i * 0.05,
+}));
+const LONG_CARDS = [
+  {
+    card: "a near-dupe card with three dupes",
+    title: "New to you — but close",
+    list: "Owned dupes",
+    buttons: ["Cancel", "Add anyway", "Wishlist instead"],
+    answers: {
+      dupes: {
+        target: { shadeId: "7", displayHex: "#FF7F6A", displayHexSource: "vendor", finishes: ["creme"] },
+        dupes: DUPES,
+        dupeCount: 3,
+        highCount: 3,
+        candidateCount: 3,
+      },
+    },
+  },
+  {
+    card: "a pick list of five shades",
+    title: "Which one is it?",
+    list: "Possible shades",
+    buttons: ["Scan next", "None of these"],
+    answers: {
+      check: {
+        captureId: CAPTURE_ID,
+        status: "needs_question",
+        outcome: "needs_question",
+        questionKey: "candidate_select",
+        confidence: 0.7,
+        candidates: FIVE_SHADES,
+        nextFrame: null,
+      },
+    },
+  },
+];
+
+// Sideways a long card is taller than the screen: it scrolls, its buttons stay (#856).
+for (const viewport of [
+  { width: 667, height: 331 },
+  { width: 812, height: 375 },
+]) {
+  test.describe(`long results sideways, ${viewport.width} x ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    for (const { card, title, list, buttons, answers } of LONG_CARDS) {
+      test(`the buttons of ${card} stay on screen while it scrolls`, async ({ page }, info) => {
+        await mockRapidAddApi(page, { answers });
+        await page.goto("/rapid-add/");
+        await uploadFrontPhoto(page);
+        const result = page.getByRole("region", { name: title });
+        await expect(result).toBeFocused();
+        // The page scrolls smoothly: look once it has come to rest.
+        await page.waitForTimeout(1_000);
+        await page.screenshot({ path: info.outputPath("top.png") });
+        const allButtonsOnScreen = async () => {
+          for (const name of buttons) {
+            const button = result.getByRole("button", { name });
+            await expect(button).toBeInViewport({ ratio: 1, timeout: 2_000 });
+            expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+          }
+        };
+        await allButtonsOnScreen();
+        // The buttons are at the very bottom: nothing of the card shows under them.
+        const gap = await result.getByRole("button", { name: buttons[0] }).evaluate((button) => {
+          return window.innerHeight - button.parentElement!.getBoundingClientRect().bottom;
+        });
+        expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+
+        // The last row can be brought out from behind the buttons.
+        const lastRow = result.getByRole("list", { name: list }).getByRole("listitem").last().locator("a, button");
+        await lastRow.evaluate((row) => row.scrollIntoView({ block: "end" }));
+        await page.waitForTimeout(1_000);
+        await page.screenshot({ path: info.outputPath("last-row.png") });
+        await allButtonsOnScreen();
+        await lastRow.click({ trial: true });
+        const row = await lastRow.boundingBox();
+        const button = await result.getByRole("button", { name: buttons[0] }).boundingBox();
+        expect(row!.y).toBeGreaterThanOrEqual(0);
+        expect(row!.y + row!.height).toBeLessThanOrEqual(button!.y);
+      });
+    }
+
+    test("a failed add says so on screen", async ({ page }, info) => {
+      const api = await mockRapidAddApi(page, { answers: LONG_CARDS[0].answers });
+      await page.goto("/rapid-add/");
+      await uploadFrontPhoto(page);
+      const result = page.getByRole("region", { name: LONG_CARDS[0].title });
+      await expect(result).toBeFocused();
+      api.offline.add("7");
+      await result.getByRole("button", { name: "Add anyway" }).click();
+      await expect(alerts(page).getByRole("button", { name: "Try again" })).toBeInViewport({ ratio: 1, timeout: 5_000 });
+      await page.waitForTimeout(1_000);
+      await page.screenshot({ path: info.outputPath("failed.png") });
+      await expect(result.getByRole("button", { name: "Add anyway" })).toBeInViewport({ ratio: 1 });
     });
   });
 }

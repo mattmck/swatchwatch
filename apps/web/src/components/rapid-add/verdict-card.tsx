@@ -92,7 +92,17 @@ const TONE_CLASSES: Record<VerdictLayout["tone"], string> = {
   dupe: "border-orange-400/70 bg-orange-50 dark:bg-orange-950/30",
 };
 
-/** Owned near-dupes of the scanned shade as swatch pairs with grade and finish compatibility. */
+/**
+ * With the phone sideways a long card is taller than the screen: its buttons stay at the bottom of
+ * the screen (or of the result sheet) while the rest scrolls under them (#856). Below the
+ * `TapShield`, which covers them too.
+ */
+const STICKY_FOOTER_CLASS =
+  "landscape:[@media(max-height:500px)]:sticky landscape:[@media(max-height:500px)]:bottom-0 landscape:[@media(max-height:500px)]:z-[1] landscape:[@media(max-height:500px)]:-mx-4 landscape:[@media(max-height:500px)]:-mb-4 landscape:[@media(max-height:500px)]:rounded-b-[10px] landscape:[@media(max-height:500px)]:border-t landscape:[@media(max-height:500px)]:bg-background landscape:[@media(max-height:500px)]:px-4 landscape:[@media(max-height:500px)]:pt-2 landscape:[@media(max-height:500px)]:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:landscape:[@media(max-height:500px)]:-mx-5 md:landscape:[@media(max-height:500px)]:-mb-5 md:landscape:[@media(max-height:500px)]:px-5";
+
+/** A list row reached with the keyboard stops above the buttons, not behind them. */
+const ABOVE_STICKY_FOOTER_CLASS = "landscape:[@media(max-height:500px)]:scroll-mb-24";
+
 /**
  * A click with a modifier key opens the link in a new tab or window (or saves it): this tab
  * keeps the card, so the user has not left it.
@@ -106,6 +116,7 @@ export function opensLinkElsewhere(event: {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 }
 
+/** Owned near-dupes of the scanned shade as swatch pairs with grade and finish compatibility. */
 function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: (verdict: NearDupeVerdict) => void }) {
   const { finishTypes } = useReferenceData();
   const shown = verdict.dupes.dupes.slice(0, NEAR_DUPE_CARD_MAX);
@@ -127,7 +138,10 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
                   // Only a link followed in this tab leaves the card (and cancels the add).
                   if (!opensLinkElsewhere(event)) onLink?.(verdict);
                 }}
-                className="flex items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                className={cn(
+                  "flex items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                  ABOVE_STICKY_FOOTER_CLASS,
+                )}
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
                   <ColorDot hex={targetHex} size="lg" className="ring-2 ring-white/80" />
@@ -395,7 +409,10 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                       type="button"
                       onClick={() => props.onPick?.(verdict, candidate)}
                       disabled={answering}
-                      className="flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60 pointer-coarse:py-3"
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60 pointer-coarse:py-3",
+                        ABOVE_STICKY_FOOTER_CLASS,
+                      )}
                     >
                       <ColorDot hex={row.hex} size="lg" />
                       <span className="min-w-0 flex-1">
@@ -507,7 +524,7 @@ export function VerdictCard(props: VerdictCardProps) {
       </div>
       <div className="text-sm text-muted-foreground">{layout.body}</div>
       {!layout.hideFooter && (
-        <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
+        <div className={cn("flex flex-wrap gap-2 max-md:[&>*]:grow", STICKY_FOOTER_CLASS)}>
           {layout.primaryAction}
           <Button type="button" variant={layout.primaryAction || layout.quietScanNext ? "outline" : "brand"} onClick={props.onScanNext}>
             {layout.scanNextLabel ? <X aria-hidden /> : <ScanBarcode aria-hidden />}{" "}

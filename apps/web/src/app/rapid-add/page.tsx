@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { batchHeaderLabel } from "swatchwatch-shared";
 import { cn } from "@/lib/utils";
 import { buildFinishOptions } from "@/lib/finish-options";
@@ -37,9 +37,12 @@ import {
 import { ScanHintsForm } from "@/components/rapid-add/scan-hints-form";
 import { FindMatchBar } from "@/components/rapid-add/find-match-bar";
 
-/** On a phone the result sits over the page, so it is seen without scrolling and the camera stays put. */
+/**
+ * On a phone the result sits over the page, so it is seen without scrolling and the camera stays put.
+ * Sideways it is taller, and has no padding under the card's buttons, which stick to its end (#856).
+ */
 const VERDICT_SHEET_CLASS =
-  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:max-h-[70dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
+  "max-md:landscape:[@media(max-height:500px)]:mb-0 max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:landscape:[@media(max-height:500px)]:pb-0 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:max-h-[70dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
 
 /**
  * Rapid Add. The page only lays things out: the scan lives in `useBottleScan`, and the other hooks
@@ -133,6 +136,12 @@ export default function RapidAddPage() {
     if (document.activeElement?.matches("input, textarea")) return;
     verdictRef.current?.querySelector("section")?.focus({ preventScroll: true });
   }, [resultHeadline, scrollToVerdict, verdictRef]);
+  // Sideways the card's buttons stay on screen while its end does not (#856): a failed save is said
+  // under the card, so it is brought into view.
+  const verdictErrorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (session.error) verdictErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [session.error]);
   const showAddFrames = bottleSequence && session.verdict?.kind === "add";
   const batchBrandConfirmed = batchHeaderLabel(sticky) !== null;
   const batchBrandField = bottleSequence ? (
@@ -186,7 +195,7 @@ export default function RapidAddPage() {
       className={cn(
         "mx-auto max-w-3xl space-y-3 pb-16 md:space-y-5 pointer-coarse:[&_button]:min-h-11",
         // Room to scroll everything out from under the result sheet.
-        verdictAsSheet && "max-md:pb-[70dvh]",
+        verdictAsSheet && "max-md:pb-[70dvh] max-md:landscape:[@media(max-height:500px)]:pb-[90dvh]",
       )}
     >
       <div className="flex items-center justify-between gap-3 md:items-start">
@@ -222,7 +231,11 @@ export default function RapidAddPage() {
             onScanNext={handleScanNext}
           />
           {/* A failed Add / Wishlist / create shows right under the card whose buttons retry it. */}
-          {errorAlert && <div className="mt-3">{errorAlert}</div>}
+          {errorAlert && (
+            <div ref={verdictErrorRef} className="mt-3 scroll-mb-3 max-md:landscape:[@media(max-height:500px)]:pb-3">
+              {errorAlert}
+            </div>
+          )}
         </div>
       )}
 
