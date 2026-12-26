@@ -1,0 +1,1 @@
+- ✅ Signed-in API calls no longer write to the database every time (#727, 2026-12-25) — the caller is resolved with one read; the write transaction runs only for a first sign-in, a changed email or role, or a last-seen time over an hour old. Suspension, merge and deletion are still read on every call. `findUnchangedUser` in `packages/functions/src/lib/auth.ts`.
