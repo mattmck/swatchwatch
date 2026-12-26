@@ -274,6 +274,22 @@ dbTest("two finalizes of a SKU without a shade make one inventory row", async ()
   assert.deepEqual(saved.rows, [{ quantity: 1 }]);
 });
 
+dbTest("a skip sent again asks for the same photo, however often (#827)", async () => {
+  process.env.BOTTLE_CAPTURE_ENABLED = "true";
+  try {
+    const captureId = await newSession();
+    const answers = await overlap(sessionRow(captureId), [() => skip(captureId, "front"), () => skip(captureId, "front")]);
+    answers.push(await skip(captureId, "front"), await skip(captureId, "front"));
+    assert.deepEqual(answers.map((a) => a.status), [200, 200, 200, 200], JSON.stringify(answers));
+    const asked = answers.map((a) => a.body.nextFrame?.surface);
+    assert.deepEqual(asked, Array(4).fill(asked[0]));
+    const { metadata } = await storedSession(captureId);
+    assert.deepEqual(Object.values(metadata.bottle.prompts), [1], "one ask is counted once");
+  } finally {
+    delete process.env.BOTTLE_CAPTURE_ENABLED;
+  }
+});
+
 dbTest("two answers picking a candidate add one bottle and answer the same", async () => {
   const shadeId = await catalogShade("Pick");
   const question = { key: "candidate_select", options: [`${shadeId}: Pick`, "skip"] };

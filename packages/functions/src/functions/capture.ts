@@ -1348,6 +1348,9 @@ async function advanceBottleFlow(
 
     let state = readBottleFlowState(locked.metadata);
     if (step.kind === "skip") {
+      // The same skip again (its answer was lost): the current ask, not counted as shown once more,
+      // or a few retries would use up the asks for the next side and pass it over.
+      if (state.skipped.includes(step.surface)) return readLastNextFrame(locked.metadata);
       state = recordSkip(state, step.surface);
     } else {
       const warnings = frameQualityWarningsFromQuality(step.quality);
