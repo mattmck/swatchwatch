@@ -11,6 +11,7 @@ import {
 import { clearLocalAccountData, isAccountDataKey } from "./account-deletion";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
+import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const values = new Map(Object.entries(initial));
@@ -118,6 +119,25 @@ describe("forgetDeviceAccount", () => {
     });
     forgetDeviceAccount(storage);
     assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, skinToneStorageKey("7")].sort());
+  });
+
+  it("forgets what the manual form saved for Rapid Add to say, on sign-out and on a change of account (#935)", (t) => {
+    const session = memoryStorage();
+    Object.assign(globalThis, { window: { sessionStorage: session } });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+    const save = { shadeId: "7", display: "OPI — Big Apple Red" };
+
+    leaveManualSave(session, save);
+    forgetDeviceAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }));
+    assert.equal(takeManualSave(session), null);
+
+    leaveManualSave(session, save);
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
+    assert.equal(takeManualSave(session), null);
+
+    leaveManualSave(session, save);
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-a");
+    assert.deepEqual(takeManualSave(session), save, "the same person still sees it");
   });
 
   it("forgets the dupe warnings silenced in this tab, on sign-out and on a change of account (#745)", (t) => {

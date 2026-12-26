@@ -1,0 +1,1 @@
+- ✅ Account deletion gives up after 60 s (#936, 2026-12-26): the dialog says it could not confirm the delete and can be closed or tried again, instead of "Deleting…" for ever.
