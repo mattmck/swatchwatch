@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Sparkles, WandSparkles } from "lucide-react";
+import { WandSparkles } from "lucide-react";
 import { generateHarmonyPalette, type HarmonyType } from "@/lib/color-harmonies";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +118,7 @@ export function MarketingColorShowcase() {
           <div>
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand-purple/20 bg-background/70 px-3 py-1 text-xs font-medium text-brand-purple">
               <WandSparkles className="size-3.5" />
-              Interactive harmony preview
+              Try it
             </div>
             <div className="relative mx-auto aspect-square w-full max-w-xs">
               <div className="absolute inset-0 rounded-full border border-brand-purple/25 bg-[conic-gradient(from_0deg,#FF4FB822,#C5A6FF38,#7B2EFF33,#FF4FB822)]" />
@@ -150,7 +150,7 @@ export function MarketingColorShowcase() {
                   onFocus={() => setActiveDotIndex(index)}
                   onClick={() => setActiveDotIndex(index)}
                   className={cn(
-                    "absolute size-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-glow-brand transition-transform hover:scale-110",
+                    "absolute size-7 pointer-coarse:size-11 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-glow-brand transition-transform hover:scale-110",
                     index === activeDotIndex && "scale-110 ring-2 ring-brand-purple/45 ring-offset-2 ring-offset-background",
                   )}
                   style={{
@@ -163,8 +163,8 @@ export function MarketingColorShowcase() {
               ))}
             </div>
             <div className="mt-5 rounded-xl border border-brand-purple/15 bg-background/75 p-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-purple/80">
-                Focus shade
+              <p className="text-xs font-semibold text-brand-purple dark:text-brand-lilac">
+                This color
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <span
@@ -178,7 +178,7 @@ export function MarketingColorShowcase() {
 
           <div>
             <p className="text-sm font-medium text-foreground">
-              Pick a collection vibe to see harmony lines and auto-curated swatches.
+              Choose a palette
             </p>
             <div className="mt-3 grid gap-2">
               {PALETTE_PRESETS.map((preset) => {
@@ -187,12 +187,13 @@ export function MarketingColorShowcase() {
                   <button
                     key={preset.id}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => {
                       setActivePresetId(preset.id);
                       setActiveDotIndex(0);
                     }}
                     className={cn(
-                      "rounded-xl border p-3 text-left transition-all",
+                      "rounded-xl border p-3 text-left transition-colors",
                       isActive
                         ? "border-brand-purple/40 bg-brand-pink-light/35 shadow-glow-brand dark:bg-brand-purple/20"
                         : "border-border/80 bg-background/70 hover:border-brand-purple/25 hover:bg-brand-pink-light/15",
@@ -200,7 +201,7 @@ export function MarketingColorShowcase() {
                   >
                     <p className="text-sm font-semibold text-foreground">{preset.label}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{preset.description}</p>
-                    <p className="mt-2 text-[11px] font-medium uppercase tracking-[0.15em] text-brand-purple/70">
+                    <p className="mt-2 text-xs font-medium text-brand-purple dark:text-brand-lilac">
                       {HARMONY_LABELS[preset.harmony]}
                     </p>
                   </button>
@@ -209,7 +210,7 @@ export function MarketingColorShowcase() {
             </div>
 
             <div className="mt-4 rounded-xl border border-border/70 bg-background/70 p-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-purple/80">
+              <p className="text-xs font-semibold text-brand-purple dark:text-brand-lilac">
                 Suggested set
               </p>
               <div key={activePreset.id} className="mt-3 grid grid-cols-2 gap-2">
@@ -233,16 +234,12 @@ export function MarketingColorShowcase() {
       </div>
 
       <div className="marketing-surface p-5 sm:p-6">
-        <p className="marketing-kicker inline-flex items-center gap-2">
-          <Sparkles className="size-3.5" />
-          Why this matters
-        </p>
-        <h3 className="mt-3 text-xl font-semibold tracking-tight text-foreground">
+        <h3 className="text-xl font-semibold tracking-tight text-foreground">
           Color tools that help you avoid duplicate buys
         </h3>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          SwatchWatch compares shades by perceptual (OKLAB) color distance, and works out
-          harmonies such as complementary, analogous and triadic from any color you pick.
+          SwatchWatch compares polishes the way your eyes do, so it can tell a new shade from one
+          that only has a new name.
         </p>
         <div className="mt-5 space-y-2.5 text-sm text-foreground">
           <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
@@ -252,7 +249,7 @@ export function MarketingColorShowcase() {
             Search your own collection by color.
           </div>
           <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            See harmony matches for any shade you pick.
+            See which colors go with any shade you pick.
           </div>
         </div>
       </div>
