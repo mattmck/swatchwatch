@@ -12,6 +12,7 @@ import {
 import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
 
 export interface CaptureFrameEvidenceRow {
+  frameId?: string;
   frameType: CaptureFrameType;
   quality: Record<string, unknown> | null;
   createdAt?: string;

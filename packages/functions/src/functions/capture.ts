@@ -47,6 +47,7 @@ import {
   recordCaptureOutcome,
 } from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
+import { capturePhotoKey, findRepeatedFrame, PhotosBeingRead, withPhotoKey } from "../lib/capture-frame-repeat";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import { chooseLabelDeployment, labelDeploymentsFromFrames, sessionLabelDeployment } from "../lib/label-deployment";
@@ -908,6 +909,7 @@ function toCaptureQuestion(row: CaptureQuestionRow | undefined): CaptureQuestion
 async function getCaptureFrameEvidence(sessionId: number): Promise<CaptureFrameEvidenceRow[]> {
   const result = await query<CaptureFrameEvidenceRow>(
     `SELECT
+       capture_frame_id::text AS "frameId",
        frame_type   AS "frameType",
        quality_json AS quality
      FROM capture_frame
@@ -1853,6 +1855,49 @@ async function releaseSessionFrames(
   }
 }
 
+/** Photos being read right now, so a client's repeat waits for the first answer (#713). */
+const photosBeingRead = new PhotosBeingRead();
+
+/**
+ * The answer to a photo the session already holds (#713): the frame stored for it, and what to do
+ * next judged from the session as it is now. Reads nothing and writes nothing.
+ */
+async function answerRepeatedFrame(
+  context: InvocationContext,
+  session: CaptureSessionRow,
+  userId: number,
+  frameId: string,
+  options: { bottleOn: boolean; barcodeDecoded: boolean }
+): Promise<HttpResponseInit> {
+  let status = session.status;
+  let computed: CaptureCheckResponse | null = null;
+  try {
+    const current = await getCaptureSession(session.captureId, userId);
+    if (current) {
+      status = current.status;
+      if (options.bottleOn && current.status !== "cancelled") {
+        computed = (await computeCaptureCheckWithResolution(current, userId)).response;
+      }
+    }
+  } catch (error) {
+    // The frame is saved; the client can still call /check, as after a failed plan.
+    context.warn(`capture repeated frame check failed: ${error instanceof Error ? error.message : String(error)}`);
+    trackException(error, { area: "capture", stage: "repeated-frame" });
+  }
+  const response: CaptureFrameResponse = {
+    received: true,
+    captureId: session.captureId,
+    frameId,
+    status,
+    ...(computed && options.barcodeDecoded ? { check: computed } : {}),
+    ...(options.bottleOn
+      ? { nextFrame: isTerminalCaptureStatus(status) ? null : (computed?.nextFrame ?? null) }
+      : {}),
+    ...(computed?.readSoFar ? { readSoFar: computed.readSoFar } : {}),
+  };
+  return { status: 201, jsonBody: response };
+}
+
 async function addCaptureFrame(
   request: HttpRequest,
   context: InvocationContext,
@@ -1874,6 +1919,8 @@ async function addCaptureFrame(
   const timer = createStageTimer();
   // Blob stored for this frame but not yet referenced by a committed row; removed on failure.
   let uploadedFrameUrl: string | null = null;
+  // Set while this request is the one reading its photo; called with the answer, or null.
+  let finishPhoto: ((answer: HttpResponseInit | null) => void) | null = null;
   try {
     if (declaredBodyTooLarge(request, CAPTURE_MAX_FRAME_BODY_BYTES)) {
       return { status: 413, jsonBody: { error: "That photo is too large. Send one under 5 MB." } };
@@ -1971,11 +2018,6 @@ async function addCaptureFrame(
     // A wrong check digit is evidence worth looking up but not worth skipping OCR for.
     const decodedBarcode = scannedBarcode?.checkDigitValid ? scannedBarcode : null;
 
-    // What the session knew before this frame (bottle flow: to tell whether the frame added any).
-    const priorEvidence = bottleOn
-      ? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id))
-      : null;
-
     // Pre-transaction: normalize image and run AI extraction pipeline
     let normalizedImage: PreparedImageInput | null = null;
     let preQualityJson: Record<string, unknown> | null = body.quality ?? null;
@@ -1990,6 +2032,39 @@ async function addCaptureFrame(
       }
     }
 
+    // The same photo again (#713): a repeat takes the first request's answer instead of being read.
+    // Nothing is awaited between the last look and the claim, so only one request reads it.
+    const photoKey =
+      !body.imageId && normalizedImage?.checksumSha256
+        ? capturePhotoKey(normalizedImage.checksumSha256, body.frameType, body.quality)
+        : null;
+    if (photoKey) {
+      const readingKey = `${session.id}:${photoKey}`;
+      for (let running = photosBeingRead.answerOf(readingKey); running; running = photosBeingRead.answerOf(readingKey)) {
+        const answer = await running;
+        if (answer) {
+          trackEvent("capture.frame_repeated", { captureId: session.captureId, frameType: body.frameType, stillReading: true });
+          return { ...answer };
+        }
+      }
+      finishPhoto = photosBeingRead.begin(readingKey);
+    }
+
+    // What the session knew before this frame (bottle flow: to tell whether the frame added any).
+    const willRead = Boolean(normalizedImage && !decodedBarcode);
+    const priorFrames = bottleOn || willRead ? await getCaptureFrameEvidence(session.id) : [];
+    const repeatedFrameId = photoKey ? findRepeatedFrame(priorFrames, photoKey) : null;
+    if (repeatedFrameId) {
+      trackEvent("capture.frame_repeated", { captureId: session.captureId, frameType: body.frameType, stillReading: false });
+      const answer = await answerRepeatedFrame(context, session, userId, repeatedFrameId, {
+        bottleOn,
+        barcodeDecoded: decodedBarcode !== null,
+      });
+      finishPhoto?.(answer);
+      return answer;
+    }
+    const priorEvidence = bottleOn ? collectCaptureEvidence(session.metadata, priorFrames) : null;
+
     // Run AI extraction on label/barcode frames (outside transaction to avoid long locks).
     // Only normalized input is forwarded: EXIF-stripped, whitespace-free data URLs or
     // allowlisted storage-account URLs.
@@ -1997,7 +2072,7 @@ async function addCaptureFrame(
     let aiExtraction: FrameAiExtractionResult | null = null;
     if (imageInputForAi && !decodedBarcode) {
       const existingEvidence =
-        priorEvidence ?? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id));
+        priorEvidence ?? collectCaptureEvidence(session.metadata, priorFrames);
       // Bottle capture reads a data-URL label frame with vision too; a remote URL is OCR-only.
       const stickerContext: StickerReadContext | undefined =
         body.frameType === "label" && bottleOn && imageInputForAi.startsWith("data:")
@@ -2027,6 +2102,10 @@ async function addCaptureFrame(
         trackEvent("capture.read_timed_out", { captureId: session.captureId, frameType: body.frameType });
       }
     }
+    // Only a frame that needs no second read can answer for its photo: one whose reads were cut
+    // short or found nothing (throttled, an outage) is worth reading again.
+    const readDone = !readSignal.aborted && Object.keys(aiExtraction?.extracted ?? {}).length > 0;
+    if (photoKey && (readDone || !willRead)) preQualityJson = withPhotoKey(preQualityJson, photoKey);
 
     // Bottle capture keeps the EXIF-stripped bytes as a private blob until the session is
     // resolved (or the sweep expires it). Flag off, no data-URL bytes, an attached imageId, or a
@@ -2194,7 +2273,9 @@ async function addCaptureFrame(
       ...(readSoFar ? { readSoFar } : {}),
     };
 
-    return { status: 201, jsonBody: response };
+    const answer: HttpResponseInit = { status: 201, jsonBody: response };
+    finishPhoto?.(answer);
+    return answer;
   } catch (error: any) {
     if (uploadedFrameUrl) {
       // Not linked to any row: remove it so a failed frame leaves no private media behind.
@@ -2210,6 +2291,8 @@ async function addCaptureFrame(
       return { status: 400, jsonBody: { error: error.message } };
     }
     return internalServerError(context, error, "Failed to save capture frame", "capture.frame");
+  } finally {
+    finishPhoto?.(null); // no-op once answered
   }
 }
 
