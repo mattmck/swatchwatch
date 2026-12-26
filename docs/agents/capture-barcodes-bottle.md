@@ -105,7 +105,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 **Never stuck (web, #673):**
 
 - A photo that did not send stops the auto-shutter until it is sent again or removed. The error box has its own "Try again", which sends every failed photo, and a new photo of the same side replaces the failed one (`supersededFrames`). Without this, a phone with no connection took and sent photos until the frame cap.
-- "Start over" (under "Find match", once the scan has a photo, a skipped side or a session) drops the scan on the page. It does not call dismiss: an abandoned session is closed by the sweep.
+- "Start over" (under "Find match", once the scan has a photo, a skipped side or a session) drops the scan on the page. It does not call dismiss: an abandoned session is closed by the sweep. A photo the phone is still reading for a barcode then is dropped, not sent to the next scan (`scanKey` of `CameraCapture`, #854).
 - A camera the browser takes back while live (permission revoked, another app) shows "The camera stopped" with "Try again" (the track's `ended` event).
 - Failure messages name the reason in plain words (`failureReason`): no connection, an expired sign-in (reload to sign in again), or the server's sentence; never the browser's "Failed to fetch" or "Load failed".
 

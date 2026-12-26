@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a photo stays with the scan it was taken in (#854, 2026-12-26) — one still being read for a barcode at "Start over" became the first photo of the next scan; it is now dropped. Covered by `apps/web/e2e/rapid-add-recovery.spec.ts`.
