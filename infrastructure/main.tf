@@ -1242,9 +1242,10 @@ resource "azurerm_key_vault_access_policy" "function_app" {
 # off by default. Azure cannot convert an app between the two plans. Splats, not [0]: the deploy
 # refreshes state before it plans, when these are not in state yet.
 
-resource "azurerm_storage_container" "function_releases" {
-  count                 = local.flex_enabled ? 1 : 0
-  name                  = "function-releases"
+resource "azurerm_storage_container" "flex_releases" {
+  count = local.flex_enabled ? 1 : 0
+  # Not "function-releases": Azure's own deploy tooling already created that one (#892).
+  name                  = "flex-releases"
   storage_account_id    = azurerm_storage_account.main.id
   container_access_type = "private"
 }
@@ -1266,7 +1267,7 @@ resource "azurerm_function_app_flex_consumption" "main" {
   service_plan_id     = one(azurerm_service_plan.flex[*].id)
 
   storage_container_type      = "blobContainer"
-  storage_container_endpoint  = "${azurerm_storage_account.main.primary_blob_endpoint}${one(azurerm_storage_container.function_releases[*].name)}"
+  storage_container_endpoint  = "${azurerm_storage_account.main.primary_blob_endpoint}${one(azurerm_storage_container.flex_releases[*].name)}"
   storage_authentication_type = "StorageAccountConnectionString"
   storage_access_key          = azurerm_storage_account.main.primary_access_key
 
