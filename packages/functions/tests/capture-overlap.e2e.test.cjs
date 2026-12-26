@@ -122,6 +122,7 @@ const finalize = (captureId, user) => call("capture-finalize", { user, params: {
 const answer = (captureId, body, user) => call("capture-answer", { user, params: { captureId }, body });
 const create = (body, user) => call("polishes-create", { user, body });
 const put = (id, body, user) => call("polishes-mutate", { user, method: "PUT", params: { id: String(id) }, body });
+const remove = (id) => call("polishes-mutate", { method: "DELETE", params: { id: String(id) } });
 const skip = (captureId, surface) => answer(captureId, { skipSurface: surface });
 /** A photo whose barcode the phone decoded, so nothing has to read it. `shade` makes each a different picture. */
 async function photo(captureId, shade, quality) {
@@ -493,6 +494,32 @@ dbTest("a photo and a skip, or two photos, that overlap both count (#807)", asyn
     assert.equal(metadata.pipeline.ingest.frameTypeCounts.barcode, 2);
   } finally {
     delete process.env.BOTTLE_CAPTURE_ENABLED;
+  }
+});
+
+dbTest("a save that meets a delete of the same polish leaves the bottle in the collection (#815)", async () => {
+  for (const saver of ["finalize", "answer"]) {
+    const { shadeId, captureId } = await scannedSession(`Deleted ${saver}`);
+    await db.query(`INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 1, 'archived')`, [
+      users.owner,
+      shadeId,
+    ]);
+    await db.query(
+      `INSERT INTO capture_question (capture_session_id, question_key, prompt, question_type, options_json, status)
+       SELECT capture_session_id, 'candidate_select', '?', 'single_select', $2::jsonb, 'open'
+       FROM capture_session WHERE capture_uuid = $1::uuid`,
+      [captureId, JSON.stringify([`${shadeId}: x`, "skip"])]
+    );
+    const questionId = await openQuestionId(captureId);
+    const save = saver === "finalize" ? () => finalize(captureId) : () => answer(captureId, { questionId, answer: `${shadeId}:x` });
+    const answers = await overlap(
+      { sql: `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`, params: [users.owner, shadeId] },
+      [() => remove(shadeId), save]
+    );
+    assert.deepEqual(answers.map((a) => a.status), [200, 200], JSON.stringify(answers));
+    assert.equal(answers[1].body.status, "matched");
+    assert.deepEqual(await inventory(shadeId), [{ shadeId, quantity: 1, status: "owned" }], saver);
+    assert.equal((await storedSession(captureId)).outcome, "added");
   }
 });
 
