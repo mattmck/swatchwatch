@@ -1341,8 +1341,12 @@ export default function RapidAddPage() {
     if (!saved || !shelfKey || advanceRef.current !== saved) return;
     advanceRef.current = null;
     leaveBottle(session.barcode);
-    cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
+  // Once the result is off the page: scrolling while it still sits above the camera goes past it.
+  const readyForNext = notice !== null && session.verdict === null;
+  useEffect(() => {
+    if (readyForNext) cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [readyForNext]);
 
   function handleScanNext() {
     // Cancel on a near-dupe verdict: nothing is added.
