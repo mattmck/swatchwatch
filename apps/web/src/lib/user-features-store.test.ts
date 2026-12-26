@@ -122,6 +122,18 @@ describe("the user features store", () => {
     assert.equal(requests.length, 3, "not with nobody subscribed");
   });
 
+  it("a page opened in a background tab asks until it has an answer, and then rests", async () => {
+    const { store, page, requests } = setup();
+    page.visibilityState = "hidden";
+    store.subscribe(() => {});
+    assert.equal(requests.length, 1);
+    requests[0].answer({ features: ON });
+    await settle();
+    assert.equal(store.get().features.looks, true);
+    mock.timers.tick(FEATURES_REFRESH_MS + 50);
+    assert.equal(requests.length, 1);
+  });
+
   it("an answer to an older request does not undo a newer one", async () => {
     const { store, requests } = setup();
     store.subscribe(() => {});

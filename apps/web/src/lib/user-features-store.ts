@@ -111,7 +111,8 @@ export function createUserFeaturesStore(options: {
   }
 
   function refreshIfDue(): void {
-    if (pending || options.page()?.visibilityState === "hidden") return;
+    // A page opened in a background tab still asks once, so that it is ready when it is looked at.
+    if (pending || (get().answered && options.page()?.visibilityState === "hidden")) return;
     if (Date.now() - askedAt >= FEATURES_REFRESH_MS) void ask();
   }
 

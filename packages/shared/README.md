@@ -400,7 +400,11 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/DELETE /api/look
 |---|---|
 | `FEATURE_FLAG_NAMES` | `["shareableWishlist", "shareableLooks", "bottleCapture"]` — the flags `GET /api/config/flags` reports (internal flags never appear) |
 | `PublicFeatureFlagName` | Union of `FEATURE_FLAG_NAMES` |
-| `FeatureFlagsResponse` | `{ flags: Record<PublicFeatureFlagName, boolean>; aiReplayMode?: "record" \| "replay" }` (`aiReplayMode` only from a local host running the AI record/replay harness) |
+| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, with the label and description the admin reads |
+| `FEATURE_AUDIENCES` / `FeatureAudience` / `FEATURE_MAX_USERS` | Who sees a feature that is on: `everyone`, `admins` or `users` (at most 200 listed people) |
+| `UserFeatures` | `Record<UserFeatureName, boolean>`; `allUserFeatures(on)`, `parseUserFeatures(raw)` (known names, on only for `true`) and `isUserFeatureName(value)` go with it |
+| `AdminFeatureFlag` / `AdminFeatureFlagListResponse` / `AdminFeatureFlagUpdateRequest` | `/api/feature-flags-admin` payloads |
+| `FeatureFlagsResponse` | `{ flags: Record<PublicFeatureFlagName, boolean>; features: UserFeatures; featuresUnavailable?: true; aiReplayMode?: "record" \| "replay" }` (`featuresUnavailable`: the features could not be read, keep the last answer; `aiReplayMode` only from a local host running the AI record/replay harness) |
 
 ### `types/wishlist-share.ts`
 
