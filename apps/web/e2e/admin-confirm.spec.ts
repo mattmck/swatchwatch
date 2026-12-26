@@ -47,3 +47,26 @@ test("a failed user list says so, and not that there are no users", async ({ pag
   await expect(page.getByRole("alert").filter({ hasText: /\w/ }).first()).toBeVisible();
   await expect(page.getByText("No users found.")).toHaveCount(0);
 });
+
+test("Escape in a question over another dialog closes only the question", async ({ page }) => {
+  await openAdmin(page, "users");
+  const ada = user(3, "Ada");
+  const patches: unknown[] = [];
+  await page.route("**/api/users-admin?*", (route) => route.fulfill({ json: { users: [ada], total: 1 } }));
+  await page.route("**/api/users-admin/3", (route) => {
+    if (route.request().method() === "PATCH") patches.push(route.request().postDataJSON());
+    return route.fulfill({ json: { user: ada, identities: [], auditEvents: [] } });
+  });
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("button", { name: "Manage" }).click();
+  await page.getByLabel("Suspended").click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  const question = page.getByRole("dialog", { name: "Suspend ada@example.test?" });
+  await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+  // Opened fully: in its first moments the dialog below still takes the Escape key.
+  await question.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "User #3" })).toBeVisible();
+  expect(patches).toEqual([]);
+});
