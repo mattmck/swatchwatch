@@ -1,0 +1,1 @@
+- ✅ CSV import matches a big sheet faster (2026-12-25) — each row now reads the aliases of the matched brand's shades instead of every alias in the catalog; matching 1,000 rows went from 10.9 s to 1.7 s on a local copy with the same matches (`shadeHitQuery`, `functions/polish-imports.ts`).
