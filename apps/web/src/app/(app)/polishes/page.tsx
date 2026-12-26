@@ -485,20 +485,21 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   }, [page, total, pageSize, hasLoaded, error, loading]);
 
   /**
-   * A saved change that takes a polish off this list, or puts it back: the pages after it have
-   * moved, so read this one again. Waits for the other changes under way, which a page read in
+   * A saved change that takes a polish off this list, puts it back, or moves it in a list sorted
+   * by status: the pages after it have moved, so read this one again. Waits for the other changes under way, which a page read in
    * between would show as they were.
    */
   const settleWrite = useCallback(
     (before: Polish["status"], after: Polish["status"]) => {
       pendingWritesRef.current -= 1;
       const listed = (status: Polish["status"]) => statusesKey === "" || statusesKey.split(",").includes(status ?? "");
-      if (listed(before) !== listed(after)) refreshDueRef.current = true;
+      const moved = sortKey === "status" && before !== after;
+      if (moved || listed(before) !== listed(after)) refreshDueRef.current = true;
       if (pendingWritesRef.current > 0 || !refreshDueRef.current) return;
       refreshDueRef.current = false;
       setRefreshTick((tick) => tick + 1);
     },
-    [statusesKey]
+    [statusesKey, sortKey]
   );
 
   /** The archive toast's reason / Undo answers (D5c): replace the row, keeping its buyUrl. */
