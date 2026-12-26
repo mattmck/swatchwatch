@@ -13,6 +13,8 @@ import {
 import { blobStorageRetry, blobStorageTransport, getBlobStorageDispatcher } from "./storage-http";
 import { SourceImageUploadError, type SourceImageUploadStep } from "./image-store-error";
 import { logItem } from "./console-log";
+import { fetchSourceUrl, readResponseCapped } from "./source-fetch";
+import { SOURCE_IMAGE_MAX_INPUT_PIXELS } from "./source-image-limits";
 
 const AZURE_STORAGE_API_VERSION = "2023-11-03";
 const DEFAULT_SOURCE_IMAGE_CONTAINER = "source-images";
@@ -94,6 +96,8 @@ const DEFAULT_SOURCE_IMAGE_MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_SOURCE_IMAGE_MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 /** Quality for the WebP fallback used when the format-preserving re-encode is still too big. */
 const OVERSIZE_WEBP_QUALITY = 85;
+/** Formats (as sharp names them) a source image may really be, whatever type the store declared. */
+const SOURCE_IMAGE_FORMATS: ReadonlySet<string> = new Set(["jpeg", "png", "webp", "gif", "heif"]);
 
 export interface SourceImageLimits {
   /** Long edge (px) above which an ingested source image is downscaled before storage. */
@@ -147,7 +151,10 @@ export interface NormalizedSourceImage {
  * downscale a long edge over `maxEdgePx`, and, if the format-preserving result is still over
  * `maxStoredBytes` (large PNGs), re-encode it as WebP. An image within both limits goes through
  * exactly the `stripImageMetadata` pipeline, so its checksum (and checksum-named blob) is
- * unchanged. Undecodable input is returned as-is for the caller's size check to judge.
+ * unchanged. An empty `contentType` (the store declared none) becomes the detected one.
+ *
+ * @throws when sharp cannot decode the bytes, they are not a raster image we accept, or the image
+ *   has more than `SOURCE_IMAGE_MAX_INPUT_PIXELS` pixels.
  */
 export async function normalizeSourceImage(
   bytes: Buffer,
@@ -155,75 +162,38 @@ export async function normalizeSourceImage(
   options: { maxEdgePx: number; maxStoredBytes?: number }
 ): Promise<NormalizedSourceImage> {
   const maxStoredBytes = options.maxStoredBytes ?? UPLOAD_LIMITS.maxSizeBytes;
-  try {
-    const sharpModule = await import("sharp");
-    const sharp = sharpModule.default;
-    const metadata = await sharp(bytes, { failOn: "none" }).metadata();
-    const longEdge = Math.max(metadata.width ?? 0, metadata.height ?? 0);
-    const resized = longEdge > options.maxEdgePx;
-    const pipeline = () => {
-      const image = sharp(bytes, { failOn: "none" }).rotate();
-      return resized
-        ? image.resize({
-            width: options.maxEdgePx,
-            height: options.maxEdgePx,
-            fit: "inside",
-            withoutEnlargement: true,
-          })
-        : image;
-    };
-
-    const output = await pipeline().toBuffer();
-    if (output.length <= maxStoredBytes) {
-      return { bytes: output, contentType, resized, reencoded: false };
-    }
-    const webp = await pipeline().webp({ quality: OVERSIZE_WEBP_QUALITY }).toBuffer();
-    return { bytes: webp, contentType: "image/webp", resized, reencoded: true };
-  } catch (error) {
-    console.warn("[blob-storage] Failed to normalize source image, using original bytes:", error);
-    return { bytes, contentType, resized: false, reencoded: false };
+  const sharpModule = await import("sharp");
+  const sharp = sharpModule.default;
+  const decodeOptions = { failOn: "none", limitInputPixels: SOURCE_IMAGE_MAX_INPUT_PIXELS } as const;
+  const metadata = await sharp(bytes, decodeOptions).metadata();
+  if (!SOURCE_IMAGE_FORMATS.has(metadata.format ?? "")) {
+    throw new Error(`Unsupported image format: ${metadata.format ?? "unknown"}`);
   }
+  const sourceType = contentType || assertAllowedImageType(metadata.mediaType ?? "");
+  const longEdge = Math.max(metadata.width ?? 0, metadata.height ?? 0);
+  const resized = longEdge > options.maxEdgePx;
+  const pipeline = () => {
+    const image = sharp(bytes, decodeOptions).rotate();
+    return resized
+      ? image.resize({
+          width: options.maxEdgePx,
+          height: options.maxEdgePx,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+      : image;
+  };
+
+  const output = await pipeline().toBuffer();
+  if (output.length <= maxStoredBytes) {
+    return { bytes: output, contentType: sourceType, resized, reencoded: false };
+  }
+  const webp = await pipeline().webp({ quality: OVERSIZE_WEBP_QUALITY }).toBuffer();
+  return { bytes: webp, contentType: "image/webp", resized, reencoded: true };
 }
 
 function formatMb(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1);
-}
-
-function downloadTooLarge(sizeBytes: number | null, maxBytes: number): Error {
-  const size = sizeBytes === null ? `more than ${formatMb(maxBytes)}MB` : `${formatMb(sizeBytes)}MB`;
-  return new Error(`Image too large to download: ${size} exceeds ${formatMb(maxBytes)}MB download limit`);
-}
-
-/**
- * Read a fetch response body, never buffering more than `maxBytes`: a declared Content-Length
- * over the cap is refused without reading, and a streamed body is cancelled once it passes it.
- */
-async function readResponseCapped(response: Response, maxBytes: number): Promise<Buffer> {
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
-    throw downloadTooLarge(declared, maxBytes);
-  }
-  if (!response.body) {
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > maxBytes) throw downloadTooLarge(bytes.length, maxBytes);
-    return bytes;
-  }
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw downloadTooLarge(null, maxBytes);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks, total);
 }
 
 /** Re-encodes image bytes with sharp (orientation applied, metadata dropped); returns the original bytes when sharp fails. */
@@ -369,21 +339,6 @@ function authorizationHeader(
 
   const signature = createHmac("sha256", accountKey).update(stringToSign, "utf8").digest("base64");
   return `SharedKey ${accountName}:${signature}`;
-}
-
-async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  let timeoutHandle: NodeJS.Timeout | null = null;
-  const timeoutPromise = new Promise<T>((_, reject) => {
-    timeoutHandle = setTimeout(() => reject(new Error(`${label} timed out`)), timeoutMs);
-  });
-
-  try {
-    return await Promise.race([promise, timeoutPromise]);
-  } finally {
-    if (timeoutHandle) {
-      clearTimeout(timeoutHandle);
-    }
-  }
 }
 
 /**
@@ -937,28 +892,34 @@ export async function uploadSourceImageToBlob(
   const limits = resolveSourceImageLimits();
   let sourceType = "";
   let bytes: Buffer = Buffer.alloc(0);
-  // Each attempt gets its own REQUEST_TIMEOUT_MS; transient network errors (also while reading the
-  // body, which is why the capped read happens inside the attempt) and 429/5xx are retried.
+  // Each attempt gets its own REQUEST_TIMEOUT_MS, body included; transient network errors (also
+  // while reading the body, which is why the capped read happens inside the attempt) and 429/5xx
+  // are retried.
   const sourceResponse = await atUploadStep("source_download", sourceHost, () => fetchWithRetry(
-    async () => {
-      const response = await runWithTimeout(
-        fetch(params.sourceImageUrl, {
-          method: "GET",
-          headers: { "User-Agent": "SwatchWatch/source-image-ingestion" },
-        }),
-        REQUEST_TIMEOUT_MS,
-        "Source image download"
-      );
-      if (!response.ok) return response;
-      try {
-        sourceType = assertAllowedImageType(response.headers.get("content-type") || "image/jpeg");
-      } catch (error) {
-        await response.body?.cancel().catch(() => undefined);
-        throw error;
+    () => fetchSourceUrl(
+      params.sourceImageUrl,
+      {
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        label: "Source image download",
+        headers: { "User-Agent": "SwatchWatch/source-image-ingestion" },
+      },
+      async (response) => {
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          return response;
+        }
+        try {
+          // A store that sends no type at all gets the one sharp detects (normalizeSourceImage).
+          const declaredType = response.headers.get("content-type");
+          sourceType = declaredType ? assertAllowedImageType(declaredType) : "";
+        } catch (error) {
+          await response.body?.cancel().catch(() => undefined);
+          throw error;
+        }
+        bytes = await readResponseCapped(response, limits.maxDownloadBytes);
+        return response;
       }
-      bytes = await readResponseCapped(response, limits.maxDownloadBytes);
-      return response;
-    },
+    ),
     { label: "Source image download" }
   ));
 
@@ -983,7 +944,7 @@ export async function uploadSourceImageToBlob(
   const cleanBytes = normalized.bytes;
   if (normalized.resized || normalized.reencoded) {
     logItem(
-      `[blob-storage] Normalized oversize image for ${params.source}:${params.externalId}: ${formatMb(bytes.length)}MB ${sourceType} → ${formatMb(cleanBytes.length)}MB ${contentType}${normalized.resized ? ` (long edge capped at ${limits.maxEdgePx}px)` : ""}`
+      `[blob-storage] Normalized oversize image for ${params.source}:${params.externalId}: ${formatMb(bytes.length)}MB ${sourceType || "undeclared type"} → ${formatMb(cleanBytes.length)}MB ${contentType}${normalized.resized ? ` (long edge capped at ${limits.maxEdgePx}px)` : ""}`
     );
   }
 

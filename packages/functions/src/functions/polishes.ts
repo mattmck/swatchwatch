@@ -393,12 +393,14 @@ const POLISH_COLUMNS = `
     COALESCE(ui.created_at, s.created_at)        AS "createdAt",
     COALESCE(ui.updated_at, s.updated_at)        AS "updatedAt"`;
 
-const POLISH_FROM = `
-  FROM shade s
+/** What a list filters and sorts by: the shade (joined by the caller as `s`), its brand and the caller's row. */
+const POLISH_JOINS = `
   JOIN brand b ON s.brand_id = b.brand_id
   LEFT JOIN user_inventory_item ui
     ON ui.shade_id = s.shade_id
-   AND ui.user_id = $1
+   AND ui.user_id = $1`;
+
+const SWATCH_IMAGE_JOIN = `
   LEFT JOIN LATERAL (
     SELECT ia.storage_url
     FROM swatch sw
@@ -411,17 +413,31 @@ const POLISH_FROM = `
 const POLISH_SELECT = `
   SELECT
 ${POLISH_COLUMNS}
-${POLISH_FROM}`;
+  FROM shade s${POLISH_JOINS}${SWATCH_IMAGE_JOIN}`;
 
 /**
- * List variant of POLISH_SELECT: carries the filtered total as a window column so a page
- * and its total come from one scan instead of a separate COUNT(*) query per page.
+ * One page of the polish list. The inner query filters, counts (`totalCount`, so a page and its
+ * total come from one scan) and sorts on the shade, brand and inventory columns alone; the swatch
+ * photo is looked up only for the shades of the page, not for every shade that matches.
+ * `limitSql` holds the LIMIT / OFFSET placeholders. The outer query sorts the page again: a join
+ * does not keep the order of its input.
  */
-const POLISH_LIST_SELECT = `
+function buildPolishPageSql(parts: { where: string; orderBy: string; limitSql: string; distanceSql?: string }): string {
+  const distance = parts.distanceSql ? `, ${parts.distanceSql} AS "colorDistance"` : "";
+  return `
   SELECT
 ${POLISH_COLUMNS},
-    COUNT(*) OVER()                              AS "totalCount"
-${POLISH_FROM}`;
+    page."totalCount"${parts.distanceSql ? ',\n    page."colorDistance"' : ""}
+  FROM (
+    SELECT s.shade_id, COUNT(*) OVER() AS "totalCount"${distance}
+    FROM shade s${POLISH_JOINS}
+    WHERE ${parts.where}
+    ORDER BY ${parts.orderBy}
+    ${parts.limitSql}
+  ) AS page
+  JOIN shade s ON s.shade_id = page.shade_id${POLISH_JOINS}${SWATCH_IMAGE_JOIN}
+  ORDER BY ${parts.orderBy}`;
+}
 
 /**
  * Find or create a brand + shade, returning the shade_id.
@@ -1158,27 +1174,25 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     // then estimated name-only hexes, then shades without a usable hex (NEAR_HEX_TIER_SQL); within
     // a tier nearest display hex first (OKLAB), shade id as the stable tiebreak, distance
     // returned as colorDistance.
-    let listSelect = POLISH_LIST_SELECT;
-    let orderBy = `${sortColumn} ${sortOrder} NULLS LAST`;
+    let distanceSql: string | undefined;
+    // The id settles ties, so a row is never on two pages or on none.
+    let orderBy = `${sortColumn} ${sortOrder} NULLS LAST, s.shade_id ${sortOrder}`;
     const distanceParams: number[] = [];
     if (nearHexFilter.targets.length > 0) {
       const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
-      listSelect = `
-  SELECT
-${POLISH_COLUMNS},
-    COUNT(*) OVER()                              AS "totalCount",
-    ${distance.sql} AS "colorDistance"
-${POLISH_FROM}`;
+      distanceSql = distance.sql;
       orderBy = `${NEAR_HEX_TIER_SQL} ASC, "colorDistance" ASC NULLS LAST, s.shade_id ASC`;
       distanceParams.push(...distance.params);
       paramIndex += distance.params.length;
     }
 
     const result = await query<Polish & { totalCount: string }>(
-      `${listSelect}
-       WHERE ${whereClause}
-       ORDER BY ${orderBy}
-       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+      buildPolishPageSql({
+        where: whereClause,
+        orderBy,
+        limitSql: `LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+        distanceSql,
+      }),
       [...params, ...distanceParams, pageSize, offset]
     );
 

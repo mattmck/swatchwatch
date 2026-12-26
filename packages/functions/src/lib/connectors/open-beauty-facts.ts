@@ -6,6 +6,7 @@ import {
 } from "./types";
 import { openBeautyFactsProductText } from "../product-text";
 import { classifyIngestedProduct } from "../product-category";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
 
 const DEFAULT_BASE_URL = "https://world.openbeautyfacts.org";
 const REQUEST_TIMEOUT_MS = 15000;
@@ -174,7 +175,7 @@ export class OpenBeautyFactsConnector implements ProductConnector {
         throw new Error(`OpenBeautyFacts request failed: ${response.status} ${response.statusText}`);
       }
 
-      return response.json();
+      return JSON.parse(await readTextCapped(response, SOURCE_FEED_MAX_BYTES)) as unknown;
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         throw new Error("OpenBeautyFacts request timed out");

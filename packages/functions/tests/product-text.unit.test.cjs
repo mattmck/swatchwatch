@@ -223,7 +223,7 @@ describe("connectors write descriptionText and descriptors into normalized", () 
     global.fetch = async () => ({
       ok: true,
       status: 200,
-      json: async () => [
+      text: async () => JSON.stringify([
         {
           id: 5,
           brand: "zoya",
@@ -233,7 +233,7 @@ describe("connectors write descriptionText and descriptors into normalized", () 
           tag_list: ["Vegan"],
           product_colors: [],
         },
-      ],
+      ]),
     });
     const result = await new MakeupApiConnector().pullProducts({ searchTerm: "", page: 1, pageSize: 10, maxRecords: 10 });
     const { normalized } = result.records[0];
@@ -246,7 +246,7 @@ describe("connectors write descriptionText and descriptors into normalized", () 
     global.fetch = async () => ({
       ok: true,
       status: 200,
-      json: async () => ({
+      text: async () => JSON.stringify({
         products: [
           {
             code: "0123456789012",

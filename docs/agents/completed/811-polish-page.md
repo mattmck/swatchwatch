@@ -1,0 +1,1 @@
+- ✅ Add a catalog polish from its own page (#811, 2026-12-25) — "Add to collection" and "Wishlist" with the near-dupe check, six pictures before "Show all", and plain wording for where a color comes from.

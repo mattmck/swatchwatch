@@ -1,0 +1,1 @@
+- ✅ A photo that finishes late no longer undoes a skip (#807, 2026-12-26) — the frame and skip routes take the session's lock and update its current guided-flow state and photo counters, instead of writing back the copy they read before the photo was read.

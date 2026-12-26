@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a manual save goes back to the next bottle (#786, 2026-12-25) — saving the form opened from Rapid Add returns there with "Added to your collection: …" (it went to the polish page), and the scan's shelf entry shows it as added instead of still offering "Add manually". Covered by `apps/web/e2e/rapid-add-recovery.spec.ts`.
