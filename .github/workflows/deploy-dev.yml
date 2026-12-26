@@ -46,7 +46,7 @@ jobs:
           LAST_DEPLOYED_SHA="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-dev.yml/runs?status=success&per_page=20" \
             --jq '.workflow_runs | max_by(.run_started_at) | .head_sha // ""')" || LAST_DEPLOYED_SHA=""
           export LAST_DEPLOYED_SHA
-          .github/scripts/detect-dev-infra-changes.sh >> "$GITHUB_OUTPUT"
+          .github/scripts/detect-infra-changes.sh >> "$GITHUB_OUTPUT"
 
   deploy-infra:
     name: Deploy Infrastructure First
