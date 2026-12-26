@@ -1,0 +1,1 @@
+- ✅ The Sources tab shows when it cannot refresh (#742, 2026-12-26) — a failed 5-second poll says that the job status may be out of date and that it tries again; a failed read after **Run ingestion** no longer says the run did not start. `apps/web/src/app/(admin)/admin/reference-data/components/sources/site-panel.tsx`, `refreshRead` in `apps/web/src/lib/sources-admin-view.ts`.
