@@ -51,6 +51,8 @@ export interface ScanHints {
   collection: string;
 }
 
+const EMPTY_HINTS: ScanHints = { brand: "", shadeName: "", finish: "", collection: "" };
+
 /**
  * The scan in progress: its capture session, photos, prompts and messages, and how it is reset for
  * the next bottle. The other Rapid Add hooks take what this returns. A `…Ref` holds the latest
@@ -75,7 +77,7 @@ export function useBottleScan() {
   /** A surface the user jumped to with a chip, until the next photo is taken. */
   const [manualSurface, setManualSurface] = useState<BottleSurface | null>(null);
 
-  const [hints, setHints] = useState<ScanHints>({ brand: "", shadeName: "", finish: "", collection: "" });
+  const [hints, setHints] = useState(EMPTY_HINTS);
   const [frameType, setFrameType] = useState<CaptureFrameType>("label");
   const [qualityHint, setQualityHint] = useState<string | null>(null);
   /** A short-lived message over the camera (repeat read, still checking), cleared after a moment. */
@@ -140,6 +142,12 @@ export function useBottleScan() {
     const message = actionFailureMessage(action, error);
     setFailedAction({ message, retry });
     dispatch({ type: "failed", error: message });
+  }, []);
+
+  /** Hints name one bottle. The ref too: the next scan can start before the render. */
+  const clearHints = useCallback(() => {
+    hintsRef.current = EMPTY_HINTS;
+    setHints(EMPTY_HINTS);
   }, []);
 
   /** Sticky hints in state and ref; `persist` also stores them for this user. */
@@ -330,6 +338,7 @@ export function useBottleScan() {
     setQualityHint,
     hints,
     setHints,
+    clearHints,
     sticky,
     stickyRef,
     stickyUserRef,

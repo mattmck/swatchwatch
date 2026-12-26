@@ -351,6 +351,7 @@ Access control (issue #47):
 - Account linking: a new external identity links to an existing `app_user` by email only when the token proves the email is verified: `email_verified` true, Entra `xms_edov` true, or the tenant's own email-and-password account (no `idp` claim, `email` equal to `preferred_username`; Entra checks those addresses by code at sign-up, and `xms_edov` is false for them). The rule is `isEmailVerifiedClaim` in `src/lib/email-claims.ts`. Otherwise (a federated address nobody vouched for, such as Facebook) a separate user is created with no stored email and `auth.email_link_skipped` is tracked. Identities already linked (by `external_id`) are unaffected.
 - `PUT /api/polishes/{id}` with an unchanged `brand` + `name` edits that shade in place (including a finish-only change); a different brand or name resolves to (or creates) the matching shade instead.
 - `POST /api/capture/start`, `/{captureId}/frame` and `/{captureId}/answer` answer `400` for a brand, name, finish or barcode over 200 characters (`CAPTURE_MAX_TEXT_FIELD_CHARS`, #861).
+- `POST /api/capture/{captureId}/frame` answers `409 { error, code: "capture_session_full" }` once the scan holds 30 photos (`CAPTURE_MAX_SESSION_FRAMES`, #870), before the photo is decoded, stored or read and without taking an hourly slot. Matching reads at most the newest 30.
 - `POST /api/capture/{captureId}/frame` with an `imageId` only accepts image assets owned by the caller (`image_asset.owner_type='user' AND owner_id=<caller>`); anything else returns `404`.
 - `GET /api/images/{id}` is `authLevel: "anonymous"` and serves two id scopes, both minted only by the API (`src/lib/image-proxy.ts`). Each id carries an HMAC-SHA256 signature (key `IMAGE_PROXY_SIGNING_KEY`) over its version, expiry, owner (`v3` only) and storage URL, so none of these can be changed without the key. The scope is chosen at mint time from the URL: blobs in the catalog container (`SOURCE_IMAGE_CONTAINER`, `isCatalogStorageUrl` in `src/lib/blob-storage.ts`) get public ids, everything else gets a private id or nothing.
   - **Public** (catalog imagery): `v2.<base64url(storageUrl)>.<exp base36>.<base64url(HMAC(key, "swatchwatch:image-proxy:v2:" + exp + ":" + storageUrl))>`. Served to anyone, because catalog images are rendered in `<img src>` and fetched anonymously by Azure OpenAI vision (`INGESTION_AI_IMAGE_PROXY_ORIGIN`). Ids stay valid for at least `IMAGE_PROXY_ID_TTL_SECONDS` (default 3 days, well past the 24h Azure OpenAI batch window) and are bucketed to day boundaries so the same image keeps a stable, cacheable URL.
@@ -1688,6 +1689,12 @@ A single statement on this pool is cancelled after 4 minutes (`STATEMENT_TIMEOUT
 | `ORPHAN_MEDIA_SWEEP_GRACE_SECONDS` | `86400` (24h) | Minimum age (by `image_asset.captured_at`) before an unreferenced owner-scoped asset may be swept, clamped 3600–2592000. Rows without `captured_at` are never swept. |
 | `ORPHAN_MEDIA_SWEEP_BATCH_SIZE` | `100` | Candidates fetched per scan query, clamped 1–1000. |
 | `ORPHAN_MEDIA_SWEEP_MAX_PER_RUN` | `2000` | Most candidates one run examines, clamped 1–20000; the rest wait for the next run (`truncated: true` in the completed event). |
+
+### Background functions (`src/lib/background-functions.ts`, #885)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `BACKGROUND_FUNCTIONS_DISABLED` | `false` | `true` leaves every timer and queue consumer out of this app, for the time two Function Apps share one database and queue. Set by Terraform. |
 
 ### Nightly catalog refresh (`src/lib/catalog-refresh.ts`, #532)
 

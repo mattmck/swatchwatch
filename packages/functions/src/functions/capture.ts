@@ -39,6 +39,8 @@ import {
 } from "../lib/blob-storage";
 import { keepPhotoVerdict, reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
 import {
+  assertSessionTakesFrame,
+  CaptureSessionFullError,
   CaptureSessionNotFoundError,
   captureOutcomeForStatus,
   isScanSaved,
@@ -66,6 +68,7 @@ import {
   CAPTURE_MAX_FRAME_BODY_BYTES,
   CAPTURE_MAX_JSON_BODY_BYTES,
   CAPTURE_MAX_OBJECT_CHARS,
+  CAPTURE_MAX_SESSION_FRAMES,
   CaptureBodyTooLargeError,
   clipExtractedText,
   hasLongTextField,
@@ -923,8 +926,9 @@ async function getCaptureFrameEvidence(sessionId: number): Promise<CaptureFrameE
        quality_json AS quality
      FROM capture_frame
      WHERE capture_session_id = $1
-     ORDER BY created_at DESC`,
-    [sessionId]
+     ORDER BY created_at DESC
+     LIMIT $2`,
+    [sessionId, CAPTURE_MAX_SESSION_FRAMES]
   );
 
   return result.rows;
@@ -1994,6 +1998,10 @@ async function addCaptureFrame(
       body.imageId = requestedImageId;
     }
 
+    // A full scan (#870) is refused here, before it takes a slot or any work is done on the photo.
+    const frameBound = { sessionId: session.id, userId, max: CAPTURE_MAX_SESSION_FRAMES };
+    await assertSessionTakesFrame({ query }, frameBound);
+
     // Per-user cap (#568): once the request is known to be the caller's own and well formed,
     // take one of their frame slots for this hour, before any image work or paid vision call, so
     // the attempt counts whatever happens to the frame after this. Admins are exempt (the bottle
@@ -2175,6 +2183,7 @@ async function addCaptureFrame(
       // was before the photo was read.
       const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
       if (!locked) throw new CaptureSessionNotFoundError();
+      await assertSessionTakesFrame(client, frameBound);
       let imageId = body.imageId ?? null;
       let qualityJson = preQualityJson;
       const hasAiExtracted = Boolean(aiExtraction && Object.keys(aiExtraction.extracted).length > 0);
@@ -2324,6 +2333,10 @@ async function addCaptureFrame(
     }
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    if (error instanceof CaptureSessionFullError) {
+      trackEvent("capture.session_full", { captureId, limit: CAPTURE_MAX_SESSION_FRAMES });
+      return { status: 409, jsonBody: { error: error.message, code: "capture_session_full" } };
     }
     return internalServerError(context, error, "Failed to save capture frame", "capture.frame");
   } finally {
