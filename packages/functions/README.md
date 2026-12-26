@@ -810,8 +810,10 @@ then job 1, then job 2.
    skippedGroups[] ({ brand, key, shadeIds, reason }), nextAfterBrandId }`. A group is a brand's `active`,
    unmerged shades without a product line that share a non-empty `name_key`. The survivor is the group's
    one `brand_store` shade (`reason: "brand_store_shade"`); with none, one retailer copy: a protected one,
-   then the most holders, then the lowest id (`"retailer_copy"`). Several `brand_store` shades skip the group
-   (`several_brand_store_shades`). A copy stays (`keptShades`) when a user created it or an admin approved it
+   then the most holders, then the lowest id (`"retailer_copy"`). Several `brand_store` shades: only those a
+   brand source lists count (the column's default is `brand_store`, so older shades carry it with no such
+   listing). One listed is the survivor, none folds the group into one copy, two or more skip it
+   (`several_brand_store_shades`); a merged copy marked `brand_store` is flagged `no_store_listing`. A copy stays (`keptShades`) when a user created it or an admin approved it
    (`user_or_approved_shade`), it has an admin category, admin finishes or a promoted manual-label hex
    (`admin_edit`), its product category differs (`category_mismatch`), its name differs from the
    survivor's by more than case, accents, apostrophes, punctuation and `&` / `and` (`name_differs`, compared

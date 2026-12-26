@@ -12,8 +12,13 @@
  * - The survivor is the group's one brand-store shade (`catalog_authority = 'brand_store'`).
  *   Several brand-store shades with one key are the store's own listings (a re-release, a second
  *   line): the whole group is skipped and listed for a person to look at.
- * - With no brand-store shade the retailer copies fold into one of them: a protected shade first
- *   (below), then the most holders, then the lowest id.
+ * - Of several, only those with a listing from a brand source count (`hasBrandListing`).
+ *   `catalog_authority` defaults to 'brand_store', so shades from before listings were recorded (the
+ *   dev seed, the first Holo Taco and Mooncat runs, MakeupAPI's Dior copies) carry it with no such
+ *   listing: they are copies of the one shade that has it, flagged `no_store_listing`. The listing
+ *   is read only to decide between several; a lone brand-store shade survives without one.
+ * - With no brand-store shade (or several, none listed by the store) the copies fold into one of
+ *   them: a protected shade first (below), then the most holders, then the lowest id.
  * - A shade is never merged away when a user created it or an admin approved it from the review
  *   queue, or when it carries an admin edit (admin category or finishes, a promoted manual-label
  *   hex). It stays and is listed.
@@ -62,6 +67,7 @@ import {
 } from "swatchwatch-shared";
 import { storeSkuKeys, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { mergeShadeInto, nailPhotosOnBoth, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
+import { isBrandSourceSql } from "./source-settings";
 
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 100;
@@ -87,6 +93,8 @@ export interface NameDuplicateShadeRow {
   nameKey: string;
   productCategory: string;
   authority: CatalogAuthority;
+  /** A brand source lists the shade; false = `authority` is only the column's default. Unset counts as true. */
+  hasBrandListing?: boolean;
   /** Created by a user or approved from the review queue. */
   userShade: boolean;
   /** Admin category or finishes, or a promoted manual-label hex. */
@@ -148,7 +156,9 @@ export interface PlannedNameDuplicateMerge {
  * - `store_sku_match`: the shades share no vendor code, but the copy's code is a SKU of the
  *   survivor's brand-store listing;
  * - `owned`: a user owns one of the two shades (their collection changes);
- * - `no_brand_store_shade`: a retailer copy folds into another retailer copy.
+ * - `no_store_listing`: the copy is marked `brand_store` but no brand source lists it (an older
+ *   shade; the group was skipped before this was read);
+ * - `no_brand_store_shade`: the brand store has no shade of the name, so a copy folds into a copy.
  */
 export type NameDuplicateReviewFlag =
   | "names_differ"
@@ -159,6 +169,7 @@ export type NameDuplicateReviewFlag =
   | "product_line_unchecked"
   | "store_sku_match"
   | "owned"
+  | "no_store_listing"
   | "no_brand_store_shade";
 
 export type NameDuplicateKeepReason =
@@ -251,6 +262,8 @@ function reviewFlags(
   }
   if (storeSkuMatch) flags.push("store_sku_match");
   if ((row.owners ?? 0) > 0 || (target.owners ?? 0) > 0) flags.push("owned");
+  // Only a group with several brand-store shades merges one of them away.
+  if (row.authority === "brand_store") flags.push("no_store_listing");
   if (reason === "retailer_copy") flags.push("no_brand_store_shade");
   return flags;
 }
@@ -287,7 +300,10 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
     const group = [...unsorted].sort((a, b) => a.shadeId - b.shadeId);
     const { brand, nameKey: key } = group[0];
 
-    const brandStore = group.filter((row) => row.authority === "brand_store");
+    const markedBrandStore = group.filter((row) => row.authority === "brand_store");
+    // Several: the default authority of older shades proves nothing, a brand source's listing does.
+    const brandStore =
+      markedBrandStore.length > 1 ? markedBrandStore.filter((row) => row.hasBrandListing !== false) : markedBrandStore;
     if (brandStore.length > 1) {
       skipped.push({ brand, key, shadeIds: group.map((row) => row.shadeId), reason: "several_brand_store_shades" });
       continue;
@@ -591,6 +607,7 @@ export async function runNameDuplicateBatch(
       nameKey: string;
       productCategory: string;
       authority: string;
+      hasBrandListing: boolean;
       userShade: boolean;
       adminEdit: boolean;
       holders: string | number;
@@ -608,6 +625,14 @@ export async function runNameDuplicateBatch(
               s.name_key AS "nameKey",
               s.product_category AS "productCategory",
               s.catalog_authority AS authority,
+              EXISTS (
+                SELECT 1
+                FROM shade_source_product brand_ssp
+                JOIN external_product brand_ep ON brand_ep.external_product_id = brand_ssp.external_product_id
+                JOIN data_source brand_ds ON brand_ds.data_source_id = brand_ep.data_source_id
+                WHERE brand_ssp.shade_id = s.shade_id
+                  AND ${isBrandSourceSql("brand_ds.metadata")}
+              ) AS "hasBrandListing",
               (s.created_by_user_id IS NOT NULL OR s.review_status = 'approved') AS "userShade",
               (s.product_category_source = 'admin' OR s.finishes_source = 'admin' OR s.vendor_hex_source = 'manual_label') AS "adminEdit",
               (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id) AS holders,
@@ -648,6 +673,7 @@ export async function runNameDuplicateBatch(
       nameKey: row.nameKey,
       productCategory: row.productCategory,
       authority: row.authority === "retailer" ? "retailer" : "brand_store",
+      hasBrandListing: row.hasBrandListing === true,
       userShade: row.userShade === true,
       adminEdit: row.adminEdit === true,
       holders: Number(row.holders),
