@@ -537,9 +537,10 @@ function suggestedShadeWithName(
   };
 }
 
-const MEASURED_DISTANCE_SQL = buildMeasuredHexDistanceSql(["#000000"], 4).sql;
-/** Color distance for color shades only: a topper's or coat's stored hex says nothing about the glass. */
-const CANDIDATE_COLOR_DISTANCE_SQL = `CASE WHEN s.product_category <> 'color' THEN NULL ${MEASURED_DISTANCE_SQL.replace(/^CASE /, "")}`;
+/** A measured distance (`buildMeasuredHexDistanceSql`) for color shades only: a topper's or coat's stored hex says nothing about the glass. */
+const forColorShades = (distanceSql: string) =>
+  `CASE WHEN s.product_category <> 'color' THEN NULL ${distanceSql.replace(/^CASE /, "")}`;
+const CANDIDATE_COLOR_DISTANCE_SQL = forColorShades(buildMeasuredHexDistanceSql(["#000000"], 4).sql);
 
 /**
  * $1 brand_id[] (bigint[]), $2 user_id, $3 printed shade name text or null, $4–$6 glass OKLAB
@@ -1015,7 +1016,7 @@ function brandTextAsName(evidence: CaptureEvidence, finishWords: Iterable<string
 
 const HEX_PATTERN = /^#?[0-9a-f]{6}$/i;
 
-/** OKLAB distance from the glass hex to each shade's measured display color (null = none, or only a name guess). */
+/** OKLAB distance from the glass hex to each shade's measured display color (null = none, only a name guess, or no color shade). */
 export async function loadColorDistances(
   shadeIds: number[],
   glassHex: string,
@@ -1027,7 +1028,7 @@ export async function loadColorDistances(
 
   const distance = buildMeasuredHexDistanceSql([glassHex], 2);
   const result = await db.query(
-    `SELECT s.shade_id::text AS "shadeId", ${distance.sql} AS distance
+    `SELECT s.shade_id::text AS "shadeId", ${forColorShades(distance.sql)} AS distance
      FROM shade s
      WHERE s.shade_id = ANY($1::bigint[])
        AND (s.status = 'active' OR (s.status = 'user_submitted' AND s.created_by_user_id = $5))`,
