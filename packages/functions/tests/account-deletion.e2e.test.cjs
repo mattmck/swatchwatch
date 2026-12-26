@@ -792,4 +792,37 @@ test("account deletion e2e: one user's delete removes their data and nobody else
       { id: onlyDuplicateHolds, wears: 1, last: "2026-11-04", tried: "2026-11-04" },
     ]);
   });
+
+  await t.test("a merge adds bottles only when both rows have the same status (#857)", async () => {
+    const duplicate = await createUser(db, "bottles-duplicate");
+    const kept = await createUser(db, "bottles-kept");
+    createdUserIds.push(duplicate.id, kept.id);
+    // [duplicate status, bottles, kept status, bottles, expected status, bottles]
+    const cases = [
+      ["archived", 2, "owned", 1, "owned", 1],
+      ["owned", 1, "archived", 2, "owned", 1],
+      ["owned", 2, "owned", 1, "owned", 3],
+      ["destash", 1, "wishlist", 0, "destash", 1],
+    ];
+    const shades = await db.query(`SELECT shade_id::int AS id FROM shade ORDER BY shade_id LIMIT $1`, [cases.length]);
+    for (const [index, [fromStatus, from, toStatus, to]] of cases.entries()) {
+      await db.query(
+        `INSERT INTO user_inventory_item (user_id, shade_id, status, quantity) VALUES ($1, $3, $4, $5), ($2, $3, $6, $7)`,
+        [duplicate.id, kept.id, shades.rows[index].id, fromStatus, from, toStatus, to]
+      );
+    }
+    const merge = (body) =>
+      api("/users-admin/merge", { method: "POST", headers: { Authorization: "Bearer dev:2" }, body });
+    assert.equal((await merge(null)).status, 400, "a body of null is a bad request");
+    const merged = await merge({ sourceUserId: duplicate.id, targetUserId: kept.id });
+    assert.equal(merged.status, 200, merged.text);
+    const rows = await db.query(
+      `SELECT status, quantity FROM user_inventory_item WHERE user_id = $1 ORDER BY shade_id`,
+      [kept.id]
+    );
+    assert.deepEqual(
+      rows.rows,
+      cases.map(([, , , , status, quantity]) => ({ status, quantity }))
+    );
+  });
 });

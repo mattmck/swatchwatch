@@ -13,6 +13,8 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { recomputeWearStats } from "../lib/manicure";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
+import { RequestBodyError, readJsonObject } from "../lib/request-body";
+import { INVENTORY_STATUS_MERGE_PRIORITY } from "../lib/shade-review";
 import { trackEvent } from "../lib/telemetry";
 import {
   ADMIN_USER_FROM,
@@ -75,6 +77,9 @@ async function lockWithActor(client: Pick<PoolClient, "query">, actorUserId: num
   }
 }
 
+/** The statuses from strongest to weakest, as a SQL array. */
+const STATUS_ORDER_SQL = `ARRAY[${INVENTORY_STATUS_MERGE_PRIORITY.map((status) => `'${status}'`).join(", ")}]`;
+
 async function mergeUsers(
   request: HttpRequest,
   context: InvocationContext,
@@ -84,9 +89,10 @@ async function mergeUsers(
 
   let body: Partial<AdminUserMergeRequest>;
   try {
-    body = (await request.json()) as Partial<AdminUserMergeRequest>;
-  } catch {
-    return { status: 400, jsonBody: { error: "Request body must be valid JSON" } };
+    body = (await readJsonObject(request)) as Partial<AdminUserMergeRequest>;
+  } catch (error) {
+    if (!(error instanceof RequestBodyError)) throw error;
+    return { status: error.status, jsonBody: { error: error.message } };
   }
 
   const sourceUserId = parsePositiveInteger(body.sourceUserId);
@@ -187,7 +193,14 @@ async function mergeUsers(
 
       const mergeDuplicateInventory = await client.query(
         `UPDATE user_inventory_item target
-         SET quantity = target.quantity + source.quantity,
+         SET -- Bottles add up only when both rows say the same about them; otherwise the row whose
+             -- status is kept decides, so an archived bottle never becomes an owned one (#857).
+             quantity = CASE
+               WHEN source.status = target.status THEN target.quantity + source.quantity
+               WHEN array_position(${STATUS_ORDER_SQL}, source.status)
+                  < array_position(${STATUS_ORDER_SQL}, target.status) THEN source.quantity
+               ELSE target.quantity
+             END,
              -- Strongest status on either account wins: owned > destash (still has the
              -- bottle) > wishlist > archived.
              status = CASE
