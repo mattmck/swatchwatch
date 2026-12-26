@@ -70,7 +70,13 @@ const PRESET_SWATCHES = [
 
 const RATING_STARS = [1, 2, 3, 4, 5] as const;
 
+/** Add and edit share an address path, so the router keeps this mounted from one to the other: start over. */
 export default function PolishForm() {
+  const editId = useSearchParams().get("id");
+  return <PolishFormFields key={editId ?? "new"} />;
+}
+
+function PolishFormFields() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");

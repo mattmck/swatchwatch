@@ -3,8 +3,11 @@
  * type it: any capitals or punctuation, a known other spelling of the brand, with or without a finish.
  * Without this the add became the user's private copy, with no picture, buy link or duplicate check.
  */
+import type { PolishCreateRequest } from "swatchwatch-shared";
 import type { PoolClient } from "pg";
 import { visibleBrandSql } from "./brand-resolve";
+import type { InventoryFieldsUpdate } from "./inventory";
+import { POLISH_MAX_QUANTITY } from "./polish-request";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -17,7 +20,9 @@ export async function catalogBrandName(client: Db, userId: number, typed: string
      WHERE (lower(b.name_canonical) = lower($1)
         OR EXISTS (SELECT 1 FROM brand_alias ba WHERE ba.brand_id = b.brand_id AND lower(ba.alias) = lower($1)))
        AND ${visibleBrandSql("$2")}
-     ORDER BY (b.name_canonical = $1) DESC, (lower(b.name_canonical) = lower($1)) DESC, b.brand_id
+     -- The catalog's brand first: an earlier add may have left the user a brand of their own ("opi").
+     ORDER BY EXISTS (SELECT 1 FROM shade cs WHERE cs.brand_id = b.brand_id AND cs.status = 'active' AND cs.merged_into_shade_id IS NULL) DESC,
+              (b.name_canonical = $1) DESC, (lower(b.name_canonical) = lower($1)) DESC, b.brand_id
      LIMIT 1`,
     [brand, userId]
   );
@@ -53,4 +58,57 @@ export async function findCatalogShadeByName(
     [brandId, shadeName, [...finishes]]
   );
   return result.rows.length === 1 ? Number(result.rows[0].shade_id) : null;
+}
+
+/**
+ * What an add by name saves when it turns out to be a polish the caller already owns: another bottle.
+ * The bottles are added up, it stays owned, and what is already written on it (notes, rating, size,
+ * tags, price) wins over what was typed this time. Every other add is returned as it came.
+ */
+export async function asAnotherBottle(
+  client: Db,
+  userId: number,
+  shadeId: number,
+  body: PolishCreateRequest,
+  fields: InventoryFieldsUpdate
+): Promise<{ body: PolishCreateRequest; fields: InventoryFieldsUpdate }> {
+  const result = await client.query<{
+    quantity: number;
+    notes: string | null;
+    rating: number | null;
+    size: string | null;
+    tags: string[] | null;
+    purchaseDate: unknown;
+    purchasePrice: unknown;
+  }>(
+    `SELECT quantity, notes, rating, size_display AS size, tags,
+            purchase_date AS "purchaseDate", purchase_price AS "purchasePrice"
+     FROM user_inventory_item
+     WHERE user_id = $1 AND shade_id = $2 AND status = 'owned'
+     FOR UPDATE`,
+    [userId, shadeId]
+  );
+  const held = result.rows[0];
+  if (!held) return { body, fields };
+
+  const added = (fields.status ?? "owned") === "owned" ? (body.quantity ?? 1) : 0;
+  const nextBody: PolishCreateRequest = { ...body, quantity: Math.min(POLISH_MAX_QUANTITY, held.quantity + added) };
+  const nextFields: InventoryFieldsUpdate = { ...fields };
+  delete nextFields.status;
+  if (held.notes) delete nextBody.notes;
+  if (held.size) delete nextBody.size;
+  if (held.tags?.length) delete nextBody.tags;
+  if (held.rating !== null) {
+    delete nextBody.rating;
+    delete nextFields.rating;
+  }
+  if (held.purchaseDate !== null) {
+    delete nextBody.purchaseDate;
+    delete nextFields.purchaseDate;
+  }
+  if (held.purchasePrice !== null) {
+    delete nextFields.purchasePrice;
+    delete nextFields.purchaseCurrency;
+  }
+  return { body: nextBody, fields: nextFields };
 }
