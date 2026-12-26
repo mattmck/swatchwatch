@@ -1,0 +1,1 @@
+- ✅ Merging same-name duplicates no longer loses the color (#912, 2026-12-26) — a surviving shade with no vendor and no detected hex takes the copy's (`copiedColor` in the report and the audit event, flag `color_copied`), detected hex first, with its provenance; a hex the survivor has never changes. This job only. `packages/functions/src/lib/name-duplicates.ts`.

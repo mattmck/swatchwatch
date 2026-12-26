@@ -1,0 +1,1 @@
+- ✅ A copy kept apart for its nail photo no longer decides the merged finish (#920, 2026-12-26) — the plan now finds the pairs where one user has a photo on both shades, following photos earlier copies bring along, before it copies finishes. Found by review on #908. `packages/functions/src/lib/name-duplicates.ts`.

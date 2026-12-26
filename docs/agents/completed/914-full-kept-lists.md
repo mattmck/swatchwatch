@@ -1,0 +1,1 @@
+- ✅ The backfill report lists every shade kept apart or skipped (#914, 2026-12-26) — for the same-name, collection-name and code-name jobs; the lists used to stop at 200 and point to a server log that has only counts. `apps/web/src/app/(admin)/admin/reference-data/components/backfills-tab.tsx`.

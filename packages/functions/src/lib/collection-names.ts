@@ -11,6 +11,10 @@
  *   in the shade's own name after a `#CODE`.
  * - Every listing of the shade must be a retailer's or feed's and must name another polish when its
  *   title is parsed again; otherwise the whole shade is skipped and listed.
+ * - One name can be two products (OPI's lacquer `NLS066` and Infinite Shine `ISLS066`): listings
+ *   whose vendor codes or product lines differ get a shade each, as ingestion and the
+ *   name-duplicates job keep them apart (#911). A listing without a code joins the one shade it
+ *   fits; when it fits several the whole shade is skipped.
  * - Each polish gets a new shade (`catalog_authority = 'retailer'`, no finish) with its listings,
  *   its code and title as aliases, and the barcodes that came from those listings. The old shade is
  *   set to `excluded`, never deleted; its picture and color belong to one unknown polish of the
@@ -25,10 +29,11 @@
  * A dry run (the default) runs the same statements and rolls them back, so its report is exact but
  * for the ids of shades it would create. Keyset-paginated over `shade_id`; idempotent.
  */
-import { shadeNameKey } from "swatchwatch-shared";
+import { normalizeMatchText, shadeNameKey } from "swatchwatch-shared";
 import { isGenericRetailerName, isVendorCodeSegment, parseRetailerTitle } from "./connectors/retailer-title";
 import { stripRetailerExclusiveSuffix } from "./connectors/shopify-title";
 import { loadDeleteBlockers } from "./makeupapi-dedupe";
+import { recordVendorCodeKey } from "./same-name-candidates";
 import { isBrandSourceSql } from "./source-settings";
 
 const DEFAULT_BATCH_SIZE = 50;
@@ -59,11 +64,13 @@ export interface CollectionNamedShadeRow {
 export interface PlannedSplitShade {
   name: string;
   externalProductIds: number[];
+  /** The vendor code its listings carry (more than one only as spellings of the same code). */
+  vendorCodes: string[];
   /** Vendor codes and listing titles, as ingestion records them for a retailer's shade. */
   aliases: string[];
 }
 
-export type CollectionSplitSkipReason = "brand_store_listing" | "title_not_parsed" | "name_still_read";
+export type CollectionSplitSkipReason = "brand_store_listing" | "title_not_parsed" | "name_still_read" | "listing_fits_several";
 
 export type CollectionSplitPlan =
   | { action: "split"; shades: PlannedSplitShade[] }
@@ -73,7 +80,7 @@ export type CollectionSplitPlan =
 export function planCollectionSplit(row: CollectionNamedShadeRow): CollectionSplitPlan {
   if (row.listings.some((listing) => listing.brandSource)) return { action: "skip", reason: "brand_store_listing" };
   if (row.listings.length === 0) return { action: "skip", reason: "title_not_parsed" };
-  const shades = new Map<string, PlannedSplitShade>();
+  const read: ReadListing[] = [];
   for (const listing of [...row.listings].sort((a, b) => a.externalProductId - b.externalProductId)) {
     const listingTitle = listing.listingTitle?.trim() ?? "";
     const prefixes = [row.brand, listing.rawVendor].filter(
@@ -86,14 +93,57 @@ export function planCollectionSplit(row: CollectionNamedShadeRow): CollectionSpl
       return { action: "skip", reason: "title_not_parsed" };
     }
     if (key === shadeNameKey(row.name)) return { action: "skip", reason: "name_still_read" };
-    const shade = shades.get(key) ?? { name, externalProductIds: [], aliases: [] };
-    shade.externalProductIds.push(listing.externalProductId);
-    for (const alias of [parsed?.vendorCode?.trim() ?? "", listingTitle]) {
-      if (alias && !shade.aliases.includes(alias)) shade.aliases.push(alias);
-    }
-    shades.set(key, shade);
+    read.push({
+      externalProductId: listing.externalProductId,
+      listingTitle,
+      name,
+      key,
+      vendorCode: parsed?.vendorCode?.trim() ?? "",
+      codeKey: recordVendorCodeKey(parsed?.vendorCode),
+      lineKey: normalizeMatchText(parsed?.productLine ?? ""),
+    });
   }
-  return { action: "split", shades: [...shades.values()] };
+
+  // Codes first: a listing without one is then placed among the products they tell apart.
+  const products: ReadListing[][] = [];
+  const linesDiffer = (a: ReadListing, b: ReadListing) => a.lineKey !== "" && b.lineKey !== "" && a.lineKey !== b.lineKey;
+  for (const listing of [...read.filter((one) => one.codeKey !== null), ...read.filter((one) => one.codeKey === null)]) {
+    const fits = products.filter(
+      (product) =>
+        product[0].key === listing.key &&
+        (listing.codeKey !== null
+          ? product[0].codeKey === listing.codeKey
+          : !product.some((other) => linesDiffer(listing, other)))
+    );
+    if (fits.length > 1) return { action: "skip", reason: "listing_fits_several" };
+    if (fits.length === 1) fits[0].push(listing);
+    else products.push([listing]);
+  }
+
+  const distinct = (values: string[]) => [...new Set(values.filter((value) => value !== ""))];
+  const shades = products
+    .map((product) => [...product].sort((a, b) => a.externalProductId - b.externalProductId))
+    .sort((a, b) => a[0].externalProductId - b[0].externalProductId)
+    .map((product) => ({
+      name: product[0].name,
+      externalProductIds: product.map((listing) => listing.externalProductId),
+      vendorCodes: distinct(product.map((listing) => listing.vendorCode)),
+      aliases: distinct(product.flatMap((listing) => [listing.vendorCode, listing.listingTitle])),
+    }));
+  return { action: "split", shades };
+}
+
+/** One listing's title as today's parser reads it. */
+interface ReadListing {
+  externalProductId: number;
+  listingTitle: string;
+  name: string;
+  key: string;
+  vendorCode: string;
+  /** Null when the title has no code. */
+  codeKey: string | null;
+  /** Empty when the title names no product line. */
+  lineKey: string;
 }
 
 export interface CollectionNameOptions {
@@ -111,8 +161,9 @@ export interface CollectionNameSplit {
     /** The new shade; in a dry run the id it would have had, rolled back. */
     shadeId: number;
     name: string;
+    vendorCodes: string[];
     externalProductIds: number[];
-    /** Other active or excluded shades of the brand with this name key (the name-duplicates job's work). */
+    /** Other active or excluded shades of the brand with this name key, from before this split (the name-duplicates job's work). */
     sameNameShadeIds: number[];
   }>;
 }
@@ -279,8 +330,9 @@ export async function runCollectionNameBatch(
              AND merged_into_shade_id IS NULL
              AND status IN ('active', 'excluded')
              AND name_key = shade_name_key($2::text)
+             AND shade_id <> ALL($3::bigint[])
            ORDER BY shade_id`,
-          [row.brandId, shade.name]
+          [row.brandId, shade.name, split.shades.map((sibling) => sibling.shadeId)]
         );
         const created = await client.query<{ shadeId: string }>(
           `INSERT INTO shade (brand_id, shade_name_canonical, status, product_category, catalog_authority)
@@ -304,6 +356,7 @@ export async function runCollectionNameBatch(
         split.shades.push({
           shadeId,
           name: shade.name,
+          vendorCodes: shade.vendorCodes,
           externalProductIds: shade.externalProductIds,
           sameNameShadeIds: sameName.rows.map((same) => Number(same.shadeId)),
         });

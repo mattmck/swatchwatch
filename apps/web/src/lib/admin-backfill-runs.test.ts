@@ -85,6 +85,19 @@ describe("createBackfillRunStore", () => {
     assert.equal(store.get("barcodes").batches, 2);
   });
 
+  it("resumes with the options the run was started with, whatever the form says now (#913)", async () => {
+    const { store, bodies, fail } = setup();
+    store.watch();
+    const pairs: [number, number][] = [[5, 8378]];
+    void store.start(JOB, { ...REQUEST, pairs });
+    await fail(new Error("restarted"));
+    const cleared = { startAfterText: "0", limitText: "20", sourcesText: "", pairsText: "", options: { force: false } };
+    void store.start(JOB, { ...REQUEST, mode: "Dry run", dryRun: true, limit: 20, sources: null, pairs: null, settings: cleared, resume: true });
+    assert.deepEqual(bodies[1], { ...bodies[0], limit: 20 });
+    assert.equal(store.get("barcodes").dryRun, false);
+    assert.deepEqual(store.get("barcodes").settings, { ...SETTINGS, limitText: "20" });
+  });
+
   it("reports a failed batch while away, folding in its partial result", async () => {
     const { store, notices, guard, fail } = setup();
     void store.start(JOB, REQUEST);
