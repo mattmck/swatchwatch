@@ -1,0 +1,1 @@
+- ✅ The stranded-job unit test no longer depends on the date it runs (#721, 2026-12-26) — it ages every timestamp on the row, not only those of 2026-12-24 and 25.

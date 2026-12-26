@@ -400,7 +400,7 @@ describe("recoverStrandedJobsBatch", () => {
       assert.equal((await run()).requeued, 1, `round ${round}`);
       assert.equal(job.metrics.strandedRecovery.count, round);
       // The worker dies again without progress: age everything the sweep just wrote.
-      job.metrics = JSON.parse(JSON.stringify(job.metrics).replace(/2026-12-2[45]T[\d:.]+Z/g, minutesAgo(500)));
+      job.metrics = JSON.parse(JSON.stringify(job.metrics).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, minutesAgo(500)));
     }
     assert.equal((await run()).failed, 1);
     assert.equal(job.status, "failed");
