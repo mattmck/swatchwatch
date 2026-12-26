@@ -315,38 +315,6 @@ export function extractHexFromProduct(product: ShopifyProduct): string | null {
 }
 
 /**
- * Extract color name from variant options when no hex is available
- */
-function extractColorNameFromProduct(product: ShopifyProduct): string | null {
-  // Try variant options first
-  if (product.variants && Array.isArray(product.variants)) {
-    for (const variant of product.variants) {
-      // Skip if it looks like a hex value
-      const option1 = variant.option1;
-      if (option1 && !option1.match(HEX_COLOR_REGEX)) {
-        return asNonEmptyString(option1);
-      }
-      const option2 = variant.option2;
-      if (option2 && !option2.match(HEX_COLOR_REGEX)) {
-        return asNonEmptyString(option2);
-      }
-    }
-  }
-
-  // Fallback to title (strip hex if present)
-  const title = asNonEmptyString(product.title);
-  if (title) {
-    // Remove hex patterns from title to get color name
-    const cleanTitle = title.replace(HEX_COLOR_REGEX, "").trim();
-    if (cleanTitle.length > 0) {
-      return cleanTitle;
-    }
-  }
-
-  return null;
-}
-
-/**
  * Extract raw finish/type values from tags (common patterns: finish:, type:, collection:).
  *
  * Legacy: the first value becomes the shade identity key (shade.finish), so this is kept
@@ -1175,13 +1143,13 @@ export interface ShopifyEnrichContext {
   category: ProductCategory;
   /** The retailer listing `gateShopifyProduct` returned (retailer mode only). */
   retailer?: RetailerListing;
-  /** The AI's stored answer for this product, reused while its brand and names are the same. */
+  /** The AI's stored answer for this product, reused while its brand and name are the same. */
   storedNameColor?: StoredNameColor;
 }
 
 /**
  * Builds the record for a product `gateShopifyProduct` accepted, including the AI color-name lookup
- * (skipped when `storedNameColor` still answers for the same brand and names).
+ * (skipped when `storedNameColor` still answers for the same brand and name).
  */
 export async function enrichShopifyRecord(
   product: ShopifyProduct,
@@ -1216,7 +1184,6 @@ export async function enrichShopifyRecord(
 
   // Extract vendor hex from variant options (stored as-is, even if suspicious)
   const vendorHex = extractHexFromProduct(product);
-  let colorName: string | null = null;
   let nameHex: string | null = null;
   let nameHexSource: "ai-lookup" | "builtin-lookup" | null = null;
   let hexSource: string | null = null;
@@ -1225,18 +1192,13 @@ export async function enrichShopifyRecord(
     hexSource = "variant-option";
   }
 
-  // Always try color name detection for name_hex (independent of vendor hex). A retailer listing
-  // title carries brand, line, size and code, so its lookup uses the parsed shade name.
-  colorName = retailer ? name : extractColorNameFromProduct(product);
-  if (
-    colorName &&
-    storedNameColor?.colorName === colorName &&
-    storedNameColor.name === name &&
-    storedNameColor.brand === vendor
-  ) {
+  // Always try color name detection for name_hex (independent of vendor hex), with the shade's own
+  // name. Never a variant option: that is a size, or Shopify's "Default Title" placeholder.
+  const colorName = name;
+  if (storedNameColor?.colorName === colorName && storedNameColor.brand === vendor) {
     nameHex = storedNameColor.nameHex;
     nameHexSource = "ai-lookup";
-  } else if (colorName) {
+  } else {
     // Brand-aware lookup: "Mooncat Wildberry" is a specific product, not the
     // generic word, so hand the model the vendor, collection, description and tags.
     const aiResult = await detectHexFromColorName(colorName, {
@@ -1301,7 +1263,7 @@ export async function enrichShopifyRecord(
       currency,
       variants,
       // Color data - three independent hex sources
-      colorName: colorName || null,
+      colorName,
       vendorHex: vendorHex || null,
       nameHex: nameHex || null,
       // Who answered for nameHex: only an AI answer is reused by later runs, a builtin guess is not.
