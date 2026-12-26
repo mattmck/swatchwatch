@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  loadErrorMessage,
   formatSavedAt,
   isApiUnreachable,
   isBrowserOffline,
@@ -104,5 +105,17 @@ describe("claimOfflineShown / unreachableMessage", () => {
     const { unreachableMessage } = await import("./offline");
     assert.match(unreachableMessage("view", true), /^You're offline/);
     assert.match(unreachableMessage("polish", false), /^SwatchWatch can't be reached/);
+  });
+});
+
+describe("loadErrorMessage", () => {
+  it("never shows the browser's own network error", () => {
+    assert.match(loadErrorMessage(new TypeError("Failed to fetch"), "Fallback", false), /^SwatchWatch can't be reached/);
+    assert.match(loadErrorMessage(new TypeError("Failed to fetch"), "Fallback", true), /^You're offline/);
+  });
+
+  it("keeps the server's message, and falls back when there is none", () => {
+    assert.equal(loadErrorMessage(new Error("Polish not found"), "Fallback", false), "Polish not found");
+    assert.equal(loadErrorMessage("odd", "Fallback", false), "Fallback");
   });
 });
