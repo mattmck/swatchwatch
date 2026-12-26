@@ -74,13 +74,14 @@ export interface CaptureEvidence {
   /** Glass color read from a frame the pipeline marked `extracted.source === "glass"`; never client-supplied. */
   glassHex?: string;
   glassHexConfidence?: number;
-  /** True when the model call that picks the lacquer failed, so `glassHex` is a rule's guess: it confirms nothing (#758). */
+  /** True when no model pick stands behind `glassHex` (the call failed, declined or picked the hand): a rule's guess confirms nothing (#758, #793). */
   glassHexGuessed?: true;
   /**
    * Reads that failed and with them a check on the name (#758): `name_ocr` the OCR of the photo the
-   * name was read from, `front` every read of the front. Absent when all completed.
+   * name was read from, `name_sticker` its sticker read (#793), `front` every read of the front.
+   * Absent when all completed.
    */
-  failedChecks?: Array<"name_ocr" | "front">;
+  failedChecks?: Array<"name_ocr" | "name_sticker" | "front">;
   /** Frames per photographed surface (`quality.surface`); unknown surfaces are not counted. */
   surfaces: Partial<Record<BottleSurface, number>>;
   /** Surfaces the user chose to skip (`metadata.bottle.skipped`). */
@@ -298,13 +299,24 @@ function ocrFailed(quality: Record<string, unknown>): boolean {
   return toRecord(quality.ai).ocrFailed === true;
 }
 
-/** Whether no read of the frame's text completed: OCR failed and the sticker read answered nothing. */
-function labelUnread(quality: Record<string, unknown>): boolean {
-  return ocrFailed(quality) && typeof toRecord(toRecord(quality.ai).sticker).confidence !== "number";
+/** Whether the sticker read was asked and did not answer; one that was not needed or not configured made no call. */
+function stickerFailed(quality: Record<string, unknown>): boolean {
+  const sticker = toRecord(toRecord(quality.ai).sticker);
+  return typeof sticker.modelCalls === "number" && sticker.modelCalls > 0 && typeof sticker.confidence !== "number";
 }
 
-/** `quality.ai.glass.reason` values that mean the model never picked the color `palette-top` stands in for. */
-const GLASS_READ_FAILED_REASONS: readonly unknown[] = ["model_error", "missing_config"];
+/**
+ * Whether nothing read the frame's text although something tried: neither the sticker read nor the
+ * text parse answered, and OCR failed, OCR found text to parse, or the sticker read was asked.
+ */
+function labelUnread(quality: Record<string, unknown>): boolean {
+  const ai = toRecord(quality.ai);
+  const answered =
+    typeof toRecord(ai.sticker).confidence === "number" ||
+    typeof ai.llmConfidence === "number" ||
+    typeof ai.llmDeployment === "string";
+  return !answered && (ocrFailed(quality) || getStringField(ai, "ocrRawText") !== undefined || stickerFailed(quality));
+}
 
 export function collectCaptureEvidence(
   metadata: Record<string, unknown> | null,
@@ -343,6 +355,8 @@ export function collectCaptureEvidence(
   };
   if (evidence.shadeName) evidence.shadeNameTyped = true;
   let nameOcrFailed = false;
+  let nameStickerFailed = false;
+  const stickers = { answered: 0, failed: 0 };
   const fronts = { read: 0, unread: 0 };
 
   for (const frame of frames) {
@@ -355,6 +369,8 @@ export function collectCaptureEvidence(
     }
 
     if (surface === "front") fronts[labelUnread(quality) ? "unread" : "read"] += 1;
+    else if (stickerFailed(quality)) stickers.failed += 1;
+    else if (typeof toRecord(toRecord(quality.ai).sticker).confidence === "number") stickers.answered += 1;
 
     const ocrRead = ocrReadFromFrame(quality, surface);
     if (ocrRead) (evidence.ocrReads ??= []).push(ocrRead);
@@ -386,6 +402,7 @@ export function collectCaptureEvidence(
       const givesName =
         (!evidence.shadeName && extracted.shadeName) || (!evidence.shadeNameListed && extracted.shadeNameListed);
       if (givesName && extracted.source === "pipeline" && ocrFailed(quality)) nameOcrFailed = true;
+      if (givesName && extracted.source === "pipeline" && stickerFailed(quality)) nameStickerFailed = true;
       if (!evidence.shadeName && extracted.shadeName) {
         evidence.shadeName = extracted.shadeName;
         if (extracted.shadeNameComplete === false) evidence.shadeNameIncomplete = true;
@@ -406,12 +423,17 @@ export function collectCaptureEvidence(
     if (!evidence.glassHex && extracted.hex) {
       evidence.glassHex = extracted.hex;
       evidence.glassHexConfidence = extracted.hexConfidence;
-      if (GLASS_READ_FAILED_REASONS.includes(toRecord(toRecord(quality.ai).glass).reason)) evidence.glassHexGuessed = true;
+      // The audit has a reason exactly when the model's pick was not used (`measureGlassHex`).
+      if (getStringField(toRecord(toRecord(quality.ai).glass), "reason")) evidence.glassHexGuessed = true;
     }
   }
 
+  // Without a name read, a name can still come from the OCR lines or the front, unchecked by any sticker read.
+  if (!evidence.shadeName && !evidence.shadeNameListed && stickers.failed > 0 && stickers.answered === 0) nameStickerFailed = true;
+
   const failedChecks: NonNullable<CaptureEvidence["failedChecks"]> = [
     ...(nameOcrFailed ? (["name_ocr"] as const) : []),
+    ...(nameStickerFailed ? (["name_sticker"] as const) : []),
     ...(fronts.unread > 0 && fronts.read === 0 ? (["front"] as const) : []),
   ];
   if (failedChecks.length > 0) evidence.failedChecks = failedChecks;
