@@ -56,6 +56,7 @@ import {
   NEAR_DUPE_OUTCOMES,
   buildOwnershipSnapshot,
   checkedFromNearDupe,
+  manualAddHref,
   ownedEntryAfterVerdict,
   resolveCaptureVerdict,
   verdictHeadline,
@@ -1508,7 +1509,7 @@ export default function RapidAddPage() {
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link href="/polishes/new">Manual Add</Link>
+          <Link href={manualAddHref({})}>Manual Add</Link>
         </Button>
       </div>
 
