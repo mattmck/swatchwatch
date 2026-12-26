@@ -1,0 +1,1 @@
+- ✅ A job whose poison-queue message cannot be handled is reported (#729, 2026-12-26) — the handler's fifth and last try emits `ingestion.job_failed` with the job id, which the failure alert watches, and says to cancel the job; before, the job stayed `queued` or `running` with no signal. `packages/functions/src/functions/ingestion-worker.ts`.
