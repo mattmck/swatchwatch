@@ -163,7 +163,6 @@ class FakeConnector {
     return { source: this.source, records: page.records, metadata: { ...page.metadata }, ...(page.catalog ? { catalog: page.catalog } : {}) };
   }
 }
-registerMock("connectors/holo-taco-shopify", { HoloTacoShopifyConnector: FakeConnector });
 registerMock("connectors/shopify-generic", { ShopifyGenericConnector: FakeConnector });
 registerMock("connectors/open-beauty-facts", { OpenBeautyFactsConnector: FakeConnector });
 registerMock("connectors/makeup-api", { MakeupApiConnector: FakeConnector });

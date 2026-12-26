@@ -131,7 +131,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   GlistenAndGlowBigCartel: "BigCartel",
   GreatLakesLacquerShopify: "Shopify",
   HarlowAndCoShopify: "Shopify",
-  HoloTacoShopify: "HoloTaco",
+  HoloTacoShopify: "Shopify",
   HypnoticPolishShopify: "Shopify",
   IlnpWooCommerce: "WooCommerce",
   ImpactAffiliateNetwork: "Custom",

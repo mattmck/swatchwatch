@@ -1,7 +1,6 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { HoloTacoShopifyConnector } = require("../dist/lib/connectors/holo-taco-shopify");
 const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
 const { OpenBeautyFactsConnector } = require("../dist/lib/connectors/open-beauty-facts");
 const { MakeupApiConnector } = require("../dist/lib/connectors/makeup-api");
@@ -69,7 +68,7 @@ describe("connectors classify products and skip accessories (#347, #349)", () =>
 
   it("HoloTacoShopify uses the shared gate", async () => {
     globalThis.fetch = fakeFetch({ products: SHOPIFY_CATALOG });
-    const result = await new HoloTacoShopifyConnector("https://www.holotaco.com").pullProducts(pull);
+    const result = await new ShopifyGenericConnector("HoloTacoShopify", "https://www.holotaco.com").pullProducts(pull);
     assert.deepEqual(categories(result), EXPECTED);
   });
 

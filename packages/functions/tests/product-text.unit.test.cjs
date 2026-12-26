@@ -206,10 +206,10 @@ describe("connectors write descriptionText and descriptors into normalized", () 
     assert.equal(raw.body_html, shopifyProduct.body_html, "raw_json keeps the original payload");
   });
 
-  it("HoloTacoShopifyConnector", async () => {
-    const { HoloTacoShopifyConnector } = require("../dist/lib/connectors/holo-taco-shopify");
+  it("the Holo Taco source", async () => {
+    const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
     stubShopifyFetch([{ ...shopifyProduct, vendor: "Holo Taco" }]);
-    const connector = new HoloTacoShopifyConnector("https://example.test");
+    const connector = new ShopifyGenericConnector("HoloTacoShopify", "https://example.test");
     const result = await connector.pullProducts({ searchTerm: "", page: 1, pageSize: 10, maxRecords: 10 });
     assert.equal(result.records.length, 1);
     const { normalized } = result.records[0];

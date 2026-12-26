@@ -3,7 +3,6 @@ import type { ConnectorProtocol } from "swatchwatch-shared";
 // ends in "connectors/<name>", the key the worker unit tests mock them by.
 import { OpenBeautyFactsConnector } from "../connectors/open-beauty-facts";
 import { MakeupApiConnector } from "../connectors/makeup-api";
-import { HoloTacoShopifyConnector } from "../connectors/holo-taco-shopify";
 import { ShopifyGenericConnector } from "../connectors/shopify-generic";
 import { assertAuthedFeedUsesHttps, ProductFeedConnector } from "../connectors/product-feed";
 import { WooCommerceStoreConnector } from "../connectors/woocommerce-store";
@@ -36,7 +35,6 @@ type ConnectorFactory = (
 const CONNECTOR_FACTORIES: Partial<Record<ConnectorProtocol, ConnectorFactory>> = {
   OpenBeautyFacts: (_source, baseUrl) => new OpenBeautyFactsConnector(baseUrl),
   MakeupAPI: (_source, baseUrl) => new MakeupApiConnector(baseUrl),
-  HoloTaco: (_source, baseUrl, settings) => new HoloTacoShopifyConnector(baseUrl, { currency: settings.currency }),
   Shopify: (source, baseUrl, settings) =>
     new ShopifyGenericConnector(source, baseUrl, { currency: settings.currency, settings }),
   // The feed URL is data_source.base_url unless metadata.feedUrl overrides it.

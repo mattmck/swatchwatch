@@ -15,7 +15,6 @@ export const KIND_LABELS: Record<AdminSourceKind, string> = {
 };
 
 export const CONNECTOR_LABELS: Record<string, string> = {
-  HoloTaco: "Holo Taco",
   Shopify: "Shopify",
   OpenBeautyFacts: "OpenBeautyFacts",
   MakeupAPI: "MakeupAPI",
