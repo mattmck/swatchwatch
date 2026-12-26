@@ -61,13 +61,16 @@ test("a search with no match in the collection can go on in the whole catalog", 
   await expect(page.getByRole("textbox", { name: "Search polishes" })).toHaveValue("shade");
 });
 
-/** A collection the mock keeps, paged like the API. */
+const STATUS_ORDER = ["owned", "wishlist", "destash", "archived"];
+
+/** A collection the mock keeps, sorted by status and paged like the API. */
 async function mockCollection(page: Page, count: number) {
   const rows = Array.from({ length: count }, (_, index) => polish(index + 1));
   await page.route("**/api/polishes?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
     const status = query.get("status");
     const matching = rows.filter((row) => (!status || status.split(",").includes(row.status)) && (!query.get("search") || row.name.includes("Shade")));
+    if (query.get("sortBy") === "status") matching.sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
     const size = Number(query.get("pageSize"));
     const from = (Number(query.get("page")) - 1) * size;
     return route.fulfill({ json: { polishes: matching.slice(from, from + size), total: matching.length, page: 1, pageSize: size } });
@@ -92,6 +95,21 @@ test("a polish that leaves the list makes room, so the next page skips none (#92
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText("Shade 12");
+});
+
+test("a new status moves a polish to its place in a list sorted by status (#927)", async ({ page }) => {
+  await mockCollection(page, 12);
+  await page.goto("/polishes/?sort=status&dir=asc");
+  const cards = page.getByTestId("polish-card");
+  await expect(cards).toHaveCount(10);
+  await page.getByRole("button", { name: "More actions for OPI Shade 1", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Archived" }).click();
+  await expect(cards.filter({ hasText: "Shade 11" })).toHaveCount(1);
+  await expect(cards.getByRole("link", { name: "Shade 1", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toContainText("Shade 12");
+  await expect(cards.nth(1).getByRole("link", { name: "Shade 1", exact: true })).toBeVisible();
 });
 
 test("a search starts on its first page after the Polishes link was used on a later one (#928)", async ({ page }) => {
