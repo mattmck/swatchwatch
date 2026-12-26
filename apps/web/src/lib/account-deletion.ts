@@ -1,0 +1,72 @@
+import { gettingStartedStorageKey } from "swatchwatch-shared";
+import { ACCOUNT_READY_KEY } from "./account-gate";
+import { clearApiCache, clearCache } from "./api-cache";
+import { readDeviceAccount } from "./device-account";
+import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
+import { skinToneStorageKey } from "./looks-skin-tone";
+import { clearAllShelves } from "./rapid-add-shelf";
+import { clearStickyHints } from "./sticky-hints-store";
+
+/**
+ * Self-serve account deletion (#539): the pure parts of the `/account` page.
+ *
+ * `DELETE /api/account` removes the server data. The browser also holds copies of the user's own
+ * data (saved looks waiting to upload, the Rapid Add shelf, saved API responses, skin tone), and a
+ * look still waiting to upload would be sent to the new, empty account the next time the app is used. So the
+ * page clears them with `clearLocalAccountData` once the server has confirmed the delete.
+ */
+
+// The confirmation check and the failure messages are shared with the mobile app.
+export {
+  ACCOUNT_DELETE_UNCONFIRMED_MESSAGE,
+  ACCOUNT_NOT_DELETED_MESSAGE,
+  accountDeleteErrorMessage,
+  isDeleteConfirmationTyped,
+} from "swatchwatch-shared";
+
+type AccountDataStore = Pick<Storage, "length" | "key" | "removeItem">;
+
+/** Keys that hold one user's data, exactly or as `<key>:<userId>`. Device settings (theme, install prompt, reference data) are not listed. */
+const ACCOUNT_DATA_KEYS = [
+  SAVED_LOOKS_PENDING_KEY,
+  SAVED_LOOKS_CACHE_KEY,
+  skinToneStorageKey(null),
+  gettingStartedStorageKey(null),
+  ACCOUNT_READY_KEY,
+];
+
+export function isAccountDataKey(key: string): boolean {
+  return ACCOUNT_DATA_KEYS.some((base) => key === base || key.startsWith(`${base}:`));
+}
+
+/**
+ * Removes the deleted user's data from this browser: saved looks (pending and cached), skin tone,
+ * the getting-started checklist, the Rapid Add shelf, the sticky brand hints and the saved API
+ * responses. Never throws (storage can be blocked). Returns how many keys it removed itself.
+ */
+export function clearLocalAccountData(storage: (AccountDataStore & Storage) | null | undefined): number {
+  let removed = 0;
+  try {
+    clearAllShelves(storage);
+    clearStickyHints(storage);
+    // Looks another account on this browser has not uploaded yet are not the deleted user's.
+    const ownPending = pendingLooksKey(readDeviceAccount(storage));
+    // Forgets the in-memory cache owner and wipes the browser's saved API responses.
+    clearApiCache();
+    if (!storage) return 0;
+    clearCache(storage);
+    const keys: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      const someoneElses = key?.startsWith(`${SAVED_LOOKS_PENDING_KEY}:`) && key !== ownPending;
+      if (key && isAccountDataKey(key) && !someoneElses) keys.push(key);
+    }
+    for (const key of keys) {
+      storage.removeItem(key);
+      removed += 1;
+    }
+  } catch {
+    // Blocked storage holds nothing we could have cleared.
+  }
+  return removed;
+}

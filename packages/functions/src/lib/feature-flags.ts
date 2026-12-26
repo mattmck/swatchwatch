@@ -22,6 +22,8 @@ export const FEATURE_FLAGS = {
   hexDetectionSnap: { env: "HEX_DETECTION_SNAP_ENABLED", public: false },
   /** Nightly catalog refresh timer (#532); internal, never sent to clients. */
   catalogRefresh: { env: "CATALOG_REFRESH_ENABLED", public: false },
+  /** Timer that recovers stranded ingestion jobs (#630); internal, never sent to clients. */
+  ingestionStrandedSweep: { env: "INGESTION_STRANDED_SWEEP_ENABLED", public: false },
 } as const satisfies Record<string, FeatureFlagDefinition>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

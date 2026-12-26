@@ -151,7 +151,7 @@ jobs:
       - name: Shared unit tests
         run: npm run test --workspace=swatchwatch-shared
 
-  # The API end-to-end suites (npm run test:e2e: api, access-control, capture-replay) against a
+  # The API end-to-end suites (npm run test:e2e: api, access-control, account-deletion, capture-replay) against a
   # real Functions host: Postgres with the migrated dev seed, Azurite for the host's own storage
   # (timer/queue triggers need AzureWebJobsStorage), dev-bypass auth, the bottle flow on, and every
   # AI call answered from the committed eval/ai-replay fixtures (placeholder Azure settings on the
@@ -230,8 +230,8 @@ jobs:
           AI_REPLAY_MODE: replay
           AZURE_OPENAI_ENDPOINT: https://ai-replay.invalid
           AZURE_OPENAI_KEY: replay
-          AZURE_OPENAI_DEPLOYMENT: gpt-4o-mini
-          AZURE_OPENAI_DEPLOYMENT_HEX: gpt-4o-mini
+          AZURE_OPENAI_DEPLOYMENT: hex-detector
+          AZURE_OPENAI_DEPLOYMENT_HEX: hex-detector
           AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT: https://ai-replay.invalid
           AZURE_DOCUMENT_INTELLIGENCE_KEY: replay
         run: |
@@ -256,6 +256,26 @@ jobs:
         env:
           E2E_REQUIRE_HOST: 'true'
         run: npm run test:e2e --workspace=swatchwatch-functions
+
+      # Rapid Add in Chromium against the same host (#534): two uploaded photos, then a barcode on
+      # a fake camera; each gets a matched verdict, Add, and the polish in the collection. Playwright builds and serves the static export with
+      # the dev-bypass sign-in (apps/web/playwright.config.ts).
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps --no-shell chromium
+
+      - name: Rapid Add browser smoke test
+        run: npm run test:e2e --workspace=apps/web
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          if-no-files-found: ignore
 
       - name: Upload the Functions host log
         if: failure()

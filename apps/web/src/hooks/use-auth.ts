@@ -1,11 +1,16 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { useMsal, useIsAuthenticated } from "@azure/msal-react";
 import {
   buildLoginRequestScopes,
   buildPolicyQueryParameters,
 } from "@/lib/msal-config";
-import { clearApiCache } from "@/lib/api-cache";
+import { accountDisplayName } from "@/lib/account-menu";
+import { accountProfileStore } from "@/lib/account-profile-store";
+import { forgetDeviceAccount } from "@/lib/device-account";
+import { safeLocalStorage } from "@/lib/sticky-hints-store";
+import { signOutOrLeave } from "@/lib/sign-out";
 
 export interface AuthUser {
   name: string;
@@ -17,7 +22,8 @@ export interface UseAuthReturn {
   user: AuthUser | null;
   role: "admin" | "user" | null;
   isAdmin: boolean;
-  login: (options?: LoginOptions) => void;
+  /** Leaves for the sign-in page. Rejects when that cannot start, so callers must say so. */
+  login: (options?: LoginOptions) => Promise<void>;
   logout: () => void;
 }
 
@@ -43,8 +49,10 @@ export function postSignInStartPage(): string {
 export function useAuth(): UseAuthReturn {
   const { instance, accounts } = useMsal();
   const isAuthenticated = useIsAuthenticated();
+  // The stored name wins over the sign-in's (#701).
+  const profile = useSyncExternalStore(accountProfileStore.subscribe, accountProfileStore.get, () => null);
 
-  const account = accounts[0] ?? null;
+  const account = instance.getActiveAccount() ?? accounts[0] ?? null;
   const roleClaimsRaw = (account?.idTokenClaims as { roles?: string[] | string } | undefined)?.roles;
   const roleClaims = Array.isArray(roleClaimsRaw)
     ? roleClaimsRaw
@@ -56,22 +64,22 @@ export function useAuth(): UseAuthReturn {
 
   const user: AuthUser | null = account
     ? {
-        name: account.name || account.username || "User",
+        name: profile?.displayName ?? accountDisplayName(account.name, account.username),
         email: account.username || undefined,
       }
     : null;
 
-  const login = (options?: LoginOptions) => {
+  const login = (options?: LoginOptions) =>
     instance.loginRedirect({
       scopes: buildLoginRequestScopes(),
       extraQueryParameters: buildPolicyQueryParameters(),
       ...(options?.redirectStartPage ? { redirectStartPage: options.redirectStartPage } : {}),
     });
-  };
 
+  // The one sign-out: the account menu and the sidebar's user card both call it.
   const logout = () => {
-    // Saved copies of the collection must not outlive the session (shared browsers).
-    clearApiCache();
+    // Nothing of this account stays for the next person on a shared phone or browser.
+    forgetDeviceAccount(safeLocalStorage());
     // Target the active SwatchWatch account explicitly so sign-out is
     // deterministic in multi-account browser sessions, and redirect back to
     // the app root. `logoutHint` (sourced from the `login_hint` optional
@@ -83,10 +91,18 @@ export function useAuth(): UseAuthReturn {
         activeAccount?.idTokenClaims as { login_hint?: string } | undefined
       )?.login_hint ?? activeAccount?.username;
 
-    instance.logoutRedirect({
-      ...(activeAccount ? { account: activeAccount } : {}),
-      postLogoutRedirectUri: window.location.origin + "/",
-      ...(logoutHint ? { logoutHint } : {}),
+    const home = window.location.origin + "/";
+    // A redirect that fails to start or is cancelled must not leave the caller where it was (the
+    // account page shows "Signing you out…"): forget the account here and load the landing page.
+    void signOutOrLeave({
+      redirect: () =>
+        instance.logoutRedirect({
+          ...(activeAccount ? { account: activeAccount } : {}),
+          postLogoutRedirectUri: home,
+          ...(logoutHint ? { logoutHint } : {}),
+        }),
+      forgetLocally: () => instance.clearCache(activeAccount ? { account: activeAccount } : undefined),
+      goHome: () => window.location.assign(home),
     });
   };
 
@@ -103,7 +119,7 @@ export function useUnconfiguredAuth(): UseAuthReturn {
     user: null,
     role: null,
     isAdmin: false,
-    login: () => {
+    login: async () => {
       console.warn("[Auth] Cannot login: B2C is not configured");
     },
     logout: () => {},
@@ -120,7 +136,7 @@ export function useDevAuth(): UseAuthReturn {
     user: { name: "Dev User", email: "dev@swatchwatch.app" },
     role: "admin",
     isAdmin: true,
-    login: () => {},
+    login: async () => {},
     logout: () => {},
   };
 }

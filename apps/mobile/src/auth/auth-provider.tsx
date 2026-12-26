@@ -35,7 +35,7 @@ import { entraApiScopes, entraExtraParams, entraIssuer, entraLoginScopes, entraR
 import { clearApiCache } from "@/lib/api-cache";
 import { clearExportFiles } from "@/lib/share-export";
 import { clearPrivateImages } from "@/lib/private-image-loader";
-import { claimString, decodeJwtPayload } from "./jwt";
+import { claimString, decodeJwtPayload, nameClaim } from "./jwt";
 
 // Completes a pending auth popup when the web preview reloads on the redirect URI.
 WebBrowser.maybeCompleteAuthSession();
@@ -166,10 +166,11 @@ function DevBypassAuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setDevSignedIn(false);
     setUser(null);
-    await clearStoredAuth();
     clearPrivateImages();
     clearExportFiles();
     await clearApiCache();
+    // Last: this is the only step that can fail, and the saved data must be gone either way.
+    await clearStoredAuth();
     setStatus("signedOut");
   }, []);
 
@@ -221,7 +222,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
       const result = await validateAuth(bearerFor(tokens.accessToken));
       const claims = decodeJwtPayload(tokens.idToken);
       const next = userFromValidation(result, {
-        name: claimString(claims, "name", "given_name"),
+        name: nameClaim(claims),
         email: claimString(claims, "email", "emails", "preferred_username"),
       });
       if (typeof next === "string") {
@@ -332,8 +333,9 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     setUser(null);
     clearPrivateImages();
     clearExportFiles();
-    await clearStoredAuth();
     await clearApiCache();
+    // Last: this is the only step that can fail, and the saved data must be gone either way.
+    await clearStoredAuth();
     setStatus("signedOut");
     // Best effort: end the Entra browser session too, so the next sign-in can pick an account.
     const endSession = discoveryRef.current?.endSessionEndpoint;

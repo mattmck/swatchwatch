@@ -9,6 +9,7 @@ import {
   CaptureBrandRef,
   CaptureCheckCandidate,
   CaptureCheckResponse,
+  CaptureDismissResponse,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameRequestSpec,
@@ -20,6 +21,7 @@ import {
   CaptureFrameType,
   CaptureStatus,
   CaptureStatusResponse,
+  PolishStatus,
   BOTTLE_SURFACES,
   frameQualityWarningsFromQuality,
   parseBottleSurface,
@@ -28,17 +30,27 @@ import {
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
-import { withAuth } from "../lib/auth";
+import { withAuth, type AuthResult } from "../lib/auth";
 import {
   checkStorageImageUrl,
   deleteBlobFromStorageUrl,
-  stripImageMetadata,
   userMediaContainer,
   validateImageUpload,
 } from "../lib/blob-storage";
-import { isValidUuid } from "../lib/capture-session";
+import { keepPhotoVerdict, reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
+import {
+  CaptureSessionNotFoundError,
+  captureOutcomeForStatus,
+  isScanSaved,
+  isValidUuid,
+  lockCaptureSession,
+  recordCaptureOutcome,
+} from "../lib/capture-session";
+import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
+import { capturePhotoKey, findRepeatedFrame, PhotosBeingRead, withPhotoKey } from "../lib/capture-frame-repeat";
 import { inlineCaptureFrameUrl, releaseCaptureFrames, storeCaptureFrameBytes } from "../lib/capture-frame-store";
 import { isFeatureEnabled } from "../lib/feature-flags";
+import { chooseLabelDeployment, labelDeploymentsFromFrames, sessionLabelDeployment } from "../lib/label-deployment";
 import {
   listBrandShadeNames,
   listCatalogBrandNames,
@@ -47,6 +59,20 @@ import {
   toBrandRef,
 } from "../lib/brand-resolve";
 import { decodeDataUri } from "../lib/detection-image";
+import { createStageTimer, type StageTimer } from "../lib/capture-timing";
+import {
+  CAPTURE_LONG_TEXT_FIELD_ERROR,
+  CAPTURE_MAX_ANSWER_CHARS,
+  CAPTURE_MAX_FRAME_BODY_BYTES,
+  CAPTURE_MAX_JSON_BODY_BYTES,
+  CAPTURE_MAX_OBJECT_CHARS,
+  CaptureBodyTooLargeError,
+  clipExtractedText,
+  hasLongTextField,
+  jsonTooLarge,
+  readCaptureJson,
+  reencodeCapturePhoto,
+} from "../lib/capture-image";
 import { measureGlassHex, type GlassHexAudit } from "../lib/glass-color";
 import { guideRegionFor, parseGuideRegion, type NormalizedRegion } from "../lib/frame-region";
 import {
@@ -60,7 +86,7 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
-import { extractTextFromImage, OcrResult } from "../lib/ocr";
+import { extractTextFromImage, OcrLine, OcrResult } from "../lib/ocr";
 import { parseLabelText, ParsedLabelFields } from "../lib/ocr-parser";
 import { loadInventoryOwnership } from "../lib/inventory-relationship";
 import { gtinLookupKeys, gtinSpellings, normalizeGtin, rememberUserShadeBarcode } from "../lib/barcodes";
@@ -111,6 +137,10 @@ const GUIDANCE_CONFIG = {
 
 // Maximum chars stored in quality_json.ai.ocrRawText to keep jsonb rows bounded
 const MAX_CAPTURE_AI_RAW_TEXT_CHARS = 2000;
+// Most OCR lines, and characters of one line, kept in quality_json.ai.ocrLines for the same reason.
+// A photo with more lines keeps none: the dropped ones could name a second shade, which must ask.
+const MAX_CAPTURE_OCR_LINES = 200;
+const MAX_CAPTURE_OCR_LINE_CHARS = 200;
 
 interface CaptureSessionRow {
   id: number;
@@ -209,9 +239,15 @@ function buildImageIngestionPatch(details: {
 interface FrameAiExtractionResult {
   extracted: Record<string, unknown>;
   ocrRawText?: string;
+  /** Bottle-capture bottom and box frames only: the lines the resolver reads as name evidence (#584). */
+  ocrLines?: Array<Pick<OcrLine, "text" | "box">>;
+  /** OCR ran out of time or failed; the resolver then asks where the lines would have checked the name (#758). */
+  ocrFailed?: true;
   ocrConfidence?: number;
   ocrBarcodeCount?: number;
   llmConfidence?: number;
+  /** Deployment that parsed the OCR text (stored as `quality_json.ai.llmDeployment`). */
+  llmDeployment?: string;
   /** Color frames only: how the lacquer hex was measured (stored as `quality_json.ai.glass`). */
   glass?: GlassHexAudit;
   /** Bottle-capture label frames only: the sticker vision read audit (stored as `quality_json.ai.sticker`). */
@@ -229,6 +265,8 @@ interface StickerReadAudit {
   confidence: number | null;
   /** Calls that were sent to the model (0 when the read was not needed, unconfigured or skipped; 2 when the closed pick call ran). */
   modelCalls: number;
+  /** Azure OpenAI deployment that answered the read; absent when none did. */
+  deployment?: string;
   /** The model's `nameComplete` for the printed name (false = partly hidden). */
   nameComplete?: boolean | null;
   /** Whether the closed-set pick was verified by the printed name; null on an open read. */
@@ -242,6 +280,14 @@ interface StickerReadAudit {
   /** Where the read located its printed name; `off_bottle` / `off_guide` = dropped (another object). */
   nameLocation?: string;
 }
+
+/**
+ * Time one photo's OCR and model reads may take together, counted from the start of the request
+ * (#670). The web client gives up on an upload after 45 s (`FRAME_UPLOAD_TIMEOUT_MS`, #643), and
+ * that clock also covers sending the photo and storing it. A read that runs out yields nothing: the
+ * frame is stored and answered, and the planner asks for what is still missing.
+ */
+export const CAPTURE_READ_BUDGET_MS = 25_000;
 
 /** What a label frame's vision read needs to know; present only when the bottle-capture flag is on and the frame is a data URL. */
 interface StickerReadContext {
@@ -278,6 +324,14 @@ async function resolveSessionBrand(
 }
 
 /**
+ * A known brand makes the sticker read a closed question about the name, which the front never
+ * answers. Such a read does not depend on what OCR found, so it need not wait for it.
+ */
+function asksForName(sticker: StickerReadContext): boolean {
+  return sticker.brand !== null && sticker.surface !== "front";
+}
+
+/**
  * Closed-set vision read of the sticker, when needed (known brand, or unusable OCR). A brand
  * with more shades than the prompt list holds is read open: a partial list would force wrong
  * picks. The front is read for its brand only, so it is read (open) only when OCR is unusable.
@@ -287,7 +341,9 @@ async function resolveSessionBrand(
 async function runStickerRead(
   imageInput: string,
   ocrResult: OcrResult | null,
-  sticker: StickerReadContext
+  sticker: StickerReadContext,
+  labelDeployment: string | null,
+  signal?: AbortSignal
 ): Promise<{ vision: StickerReadResult | null; audit: StickerReadAudit }> {
   const audit: StickerReadAudit = {
     promptVersion: STICKER_READ_PROMPT_VERSION,
@@ -296,8 +352,7 @@ async function runStickerRead(
     confidence: null,
     modelCalls: 0,
   };
-  // A known brand makes the read a closed question about the name, which the front never answers.
-  const nameQuestion = sticker.brand !== null && sticker.surface !== "front";
+  const nameQuestion = asksForName(sticker);
   if (!shouldVisionRead({ brandKnown: nameQuestion, ocr: ocrResult })) {
     return { vision: null, audit };
   }
@@ -332,6 +387,8 @@ async function runStickerRead(
       guideRegion: sticker.guideRegion,
     },
     {
+      deployment: labelDeployment,
+      signal,
       onLog: (level, message) => console.warn(`[capture] sticker read (${level}): ${message}`),
       onModelCall: () => {
         audit.modelCalls += 1;
@@ -343,6 +400,7 @@ async function runStickerRead(
   audit.brandListedCount = brandNames.length;
   audit.confidence = vision?.confidence ?? null;
   if (vision) {
+    if (vision.deployment) audit.deployment = vision.deployment;
     audit.nameComplete = vision.nameComplete;
     audit.pickVerified = vision.pickVerified;
     audit.pickAgreement = vision.pickAgreement;
@@ -363,9 +421,13 @@ function glassMissAudit(reason: "no_candidates" | "remote_url"): GlassHexAudit {
  * showed (`quality.guideRegion`, else the default glass outline). Only a data-URL frame is
  * measured; `extracted` stays empty when nothing could be, so no hex evidence is claimed.
  */
-async function runGlassExtraction(imageInput: string, region: NormalizedRegion): Promise<FrameAiExtractionResult> {
+async function runGlassExtraction(
+  imageInput: string,
+  region: NormalizedRegion,
+  signal?: AbortSignal
+): Promise<FrameAiExtractionResult> {
   const bytes = decodeDataUri(imageInput);
-  const glass = bytes ? await measureGlassHex(bytes, { region }) : null;
+  const glass = bytes ? await measureGlassHex(bytes, { region, signal }) : null;
   if (!glass) {
     return { extracted: {}, glass: glassMissAudit(bytes ? "no_candidates" : "remote_url") };
   }
@@ -387,6 +449,13 @@ async function runGlassExtraction(imageInput: string, region: NormalizedRegion):
  * 2. LLM structured parsing of OCR text (extracts brand, shade, finish, etc.)
  * 3. Barcode GTIN extraction from OCR barcodes
  *
+ * `labelDeployment` (an admin's evaluation session, #625) replaces the configured deployment in
+ * both label reads: the OCR text parse and the sticker vision read. `signal` is the frame's time
+ * budget (`CAPTURE_READ_BUDGET_MS`), shared by every read.
+ *
+ * The sticker read runs beside OCR and the parse (#671): it never uses the parse, and it waits for
+ * OCR only when OCR decides whether to read at all (`asksForName` false).
+ *
  * Returns extracted fields for quality_json.extracted, or null if no AI services are configured.
  */
 async function runFrameAiExtraction(
@@ -394,23 +463,61 @@ async function runFrameAiExtraction(
   frameType: string,
   hints?: { brand?: string; shadeName?: string; finish?: string },
   sticker?: StickerReadContext,
-  quality?: Record<string, unknown>
+  quality?: Record<string, unknown>,
+  labelDeployment: string | null = null,
+  signal?: AbortSignal,
+  timer: StageTimer = createStageTimer()
 ): Promise<FrameAiExtractionResult | null> {
   if (frameType === "color") {
-    return isFeatureEnabled("bottleCapture") ? runGlassExtraction(imageInput, guideRegionFor("glass", quality)) : null;
+    return isFeatureEnabled("bottleCapture")
+      ? timer.time("glass", () => runGlassExtraction(imageInput, guideRegionFor("glass", quality), signal))
+      : null;
   }
   if (frameType !== "label" && frameType !== "barcode") {
     return null;
   }
 
-  let ocrResult: OcrResult | null = null;
-  try {
-    ocrResult = await extractTextFromImage(imageInput);
-  } catch (error) {
-    console.warn(
-      `[capture] OCR extraction failed: ${error instanceof Error ? error.message : String(error)}`
+  let ocrFailed = false;
+  const ocr = timer.time("ocr", async (): Promise<OcrResult | null> => {
+    try {
+      return await extractTextFromImage(imageInput, { signal, onFailure: () => (ocrFailed = true) });
+    } catch (error) {
+      ocrFailed = true;
+      console.warn(
+        `[capture] OCR extraction failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return null;
+    }
+  });
+
+  // Run LLM parsing on label frames
+  const readText = async () => {
+    const ocrResult = await ocr;
+    let llmResult: ParsedLabelFields | null = null;
+    if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
+      try {
+        llmResult = await timer.time("parse", () =>
+          parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal })
+        );
+      } catch (error) {
+        console.warn(
+          `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }
+    return { ocrResult, llmResult };
+  };
+
+  // Bottle capture: read the sticker with vision when the brand is known or OCR is unusable.
+  const readSticker = async () => {
+    if (!sticker || frameType !== "label") return null;
+    const ocrResult = asksForName(sticker) ? null : await ocr;
+    return timer.time("sticker", () =>
+      runStickerRead(imageInput, ocrResult, sticker, labelDeployment, signal)
     );
-  }
+  };
+
+  const [{ ocrResult, llmResult }, stickerRead] = await Promise.all([readText(), readSticker()]);
 
   // Without OCR a bottle-capture label frame can still be read by vision.
   if (!ocrResult && !sticker) {
@@ -462,18 +569,6 @@ async function runFrameAiExtraction(
     extracted.gtin = gtin;
   }
 
-  // Run LLM parsing on label frames
-  let llmResult: ParsedLabelFields | null = null;
-  if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
-    try {
-      llmResult = await parseLabelText(ocrResult.rawText, hints);
-    } catch (error) {
-      console.warn(
-        `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
   let labelFields: Record<string, unknown> = {};
   if (llmResult) {
     if (llmResult.brand) labelFields.brand = llmResult.brand;
@@ -484,33 +579,53 @@ async function runFrameAiExtraction(
     if (llmResult.sizeMl) labelFields.sizeMl = llmResult.sizeMl;
   }
 
-  // Bottle capture: read the sticker with vision when the brand is known or OCR is unusable,
-  // and merge it with the OCR fields (the more confident read wins each field).
-  let stickerAudit: StickerReadAudit | undefined;
-  if (sticker && frameType === "label") {
-    const { vision, audit } = await runStickerRead(imageInput, ocrResult, sticker);
-    stickerAudit = audit;
+  // Merge the sticker read with the OCR fields (the more confident read wins each field).
+  const stickerAudit: StickerReadAudit | undefined = stickerRead?.audit;
+  if (stickerRead) {
     labelFields = mergeLabelExtraction(
       llmResult ? { fields: labelFields, confidence: llmResult.confidence } : null,
-      vision
+      stickerRead.vision
     ).extracted;
   }
 
   // A decoded barcode GTIN outranks any GTIN read from the label text.
-  Object.assign(extracted, labelFields, extracted.gtin ? { gtin: extracted.gtin } : {});
+  Object.assign(extracted, clipExtractedText({ ...labelFields, ...(extracted.gtin ? { gtin: extracted.gtin } : {}) }));
 
   if (Object.keys(extracted).length === 0 && !stickerAudit) {
-    return null;
+    // A parse that answered but found nothing is recorded (which deployment read it, #625) without
+    // the OCR text and lines: the resolver reads the lines as name evidence.
+    return llmResult
+      ? { extracted, llmConfidence: llmResult.confidence, llmDeployment: llmResult.deployment }
+      : null;
   }
 
+  // Not the sticker context's surface: a remote-URL frame has OCR but no sticker read.
+  const surface = parseBottleSurface(quality?.surface);
   return {
     extracted,
     ocrRawText: ocrResult?.rawText,
+    ...(ocrResult && frameType === "label" && (surface === "bottom" || surface === "box") && isFeatureEnabled("bottleCapture")
+      ? { ocrLines: toStoredOcrLines(ocrResult.lines) }
+      : {}),
+    ...(ocrFailed ? { ocrFailed: true as const } : {}),
     ocrConfidence: ocrResult?.confidence,
     ocrBarcodeCount: ocrResult?.barcodes.length,
     llmConfidence: llmResult?.confidence,
+    llmDeployment: llmResult?.deployment,
     ...(stickerAudit ? { sticker: stickerAudit } : {}),
   };
+}
+
+/** The OCR lines worth storing: text, and the box rounded to three decimals. */
+function toStoredOcrLines(lines: readonly OcrLine[]): Array<Pick<OcrLine, "text" | "box">> {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  if (lines.length > MAX_CAPTURE_OCR_LINES) return [];
+  return lines.map(({ text, box }) => ({
+    // A long line is cut and a blank one kept as "", never left out: the lines around it would
+    // become adjacent and could be joined into a name.
+    text: text.trim().slice(0, MAX_CAPTURE_OCR_LINE_CHARS),
+    ...(box ? { box: [round(box[0]), round(box[1]), round(box[2]), round(box[3])] as const } : {}),
+  }));
 }
 
 async function normalizeCaptureImageInput(
@@ -559,15 +674,17 @@ async function normalizeCaptureImageInput(
     }
 
     // Strip EXIF (and any other) metadata before the bytes are checksummed,
-    // referenced, or forwarded to third-party AI/OCR services. stripImageMetadata
-    // degrades gracefully to the original bytes if the payload can't be decoded.
-    const cleanBytes = await stripImageMetadata(bytes);
+    // referenced, or forwarded to third-party AI/OCR services. A photo that cannot be
+    // decoded is refused (#672).
+    const cleanBytes = await reencodeCapturePhoto(bytes);
+    if (!cleanBytes) {
+      throw new CaptureInputError("That photo could not be read. Take it again, or send it as a JPEG.");
+    }
     try {
       validateImageUpload(normalizedMimeType, cleanBytes.length);
     } catch (error) {
       throw new CaptureInputError(error instanceof Error ? error.message : "Invalid capture frame image");
     }
-    const exifStripped = cleanBytes !== bytes;
 
     const checksumSha256 = createHash("sha256").update(cleanBytes).digest("hex");
     const extension = getImageExtension(normalizedMimeType);
@@ -586,7 +703,7 @@ async function normalizeCaptureImageInput(
         mimeType: normalizedMimeType,
         byteSize: cleanBytes.length,
         checksumSha256,
-        exifStripped,
+        exifStripped: true,
       }),
     };
   }
@@ -770,7 +887,8 @@ function buildStartCaptureMetadata(
         ...ingest,
         status: typeof ingest.status === "string" ? ingest.status : "awaiting_frames",
         createdAt: typeof ingest.createdAt === "string" ? ingest.createdAt : nowIso,
-        framesReceived: toNumber(ingest.framesReceived) ?? 0,
+        // Counted by the server only: the failure report takes it for photos received (#537).
+        framesReceived: 0,
         frameTypeCounts: toRecord(ingest.frameTypeCounts),
       },
     },
@@ -800,6 +918,7 @@ function toCaptureQuestion(row: CaptureQuestionRow | undefined): CaptureQuestion
 async function getCaptureFrameEvidence(sessionId: number): Promise<CaptureFrameEvidenceRow[]> {
   const result = await query<CaptureFrameEvidenceRow>(
     `SELECT
+       capture_frame_id::text AS "frameId",
        frame_type   AS "frameType",
        quality_json AS quality
      FROM capture_frame
@@ -842,6 +961,11 @@ function extractSelectedEntityId(answer: unknown): number | null {
   }
 
   return null;
+}
+
+/** Whether `shadeId` is one of the shades a `candidate_select` question listed (`"<id>: <name>"` options). */
+function isOfferedShade(options: unknown, shadeId: number): boolean {
+  return Array.isArray(options) && options.some((option) => extractSelectedEntityId(option) === shadeId);
 }
 
 function normalizeBrandShadeAnswer(answer: unknown): Record<string, unknown> {
@@ -1140,6 +1264,11 @@ async function resolveCaptureSession(session: CaptureSessionRow, userId: number)
   const hintBrand = isFeatureEnabled("bottleCapture") ? hintBrandFromMetadata(session.metadata) : null;
   const bottle: BottleResolverInput | null = isFeatureEnabled("bottleCapture") ? { hintBrand, frames, modelCalls } : null;
   const outcome = await resolveFromEvidence(evidence, frames.length, userId, bottle);
+  // Which deployment read the labels (#625), next to `modelCalls`, so two eval runs can be told apart.
+  const labelDeployments = labelDeploymentsFromFrames(frames);
+  if (labelDeployments.length > 0) {
+    outcome.metadataPatch.resolver = { ...toRecord(outcome.metadataPatch.resolver), labelDeployments };
+  }
   return { ...outcome, evidence, frameCount: frames.length, brandLocked: hintBrand !== null, modelCalls };
 }
 
@@ -1208,40 +1337,47 @@ async function advanceBottleFlow(
   resolution?: SessionResolution | null
 ): Promise<{ nextFrame: CaptureFrameRequestSpec | null; readSoFar: CaptureReadSummary }> {
   const resolved = resolution ?? (await resolveCaptureSession(session, userId));
-  let state = readBottleFlowState(session.metadata);
+  const surface = step.kind === "skip" ? step.surface : parseBottleSurface(step.quality?.surface);
+  const frameType = step.kind === "skip" ? BOTTLE_SURFACE_FRAME_TYPE[step.surface] : step.frameType;
+  const extracted = step.kind === "frame" && evidenceAdded(step.priorEvidence, resolved.evidence);
 
-  let surface: BottleSurface | null;
-  let frameType: CaptureFrameType;
-  let extracted = false;
-  if (step.kind === "skip") {
-    surface = step.surface;
-    frameType = BOTTLE_SURFACE_FRAME_TYPE[surface];
-    state = recordSkip(state, surface);
-  } else {
-    surface = parseBottleSurface(step.quality?.surface);
-    frameType = step.frameType;
-    extracted = evidenceAdded(step.priorEvidence, resolved.evidence);
-    const warnings = frameQualityWarningsFromQuality(step.quality);
-    // A poor photo that added nothing is retried; one that read something is not.
-    state = recordRejected(state, surface && warnings.length > 0 && !extracted ? { surface, warning: warnings[0] } : null);
-  }
+  // `session` was read before the photo was: a skip or another photo can have changed the flow
+  // since (a client that gave up on this photo and moved on), so the counters are taken from the
+  // row as it is now, under the session's lock.
+  const nextFrame = await transaction(async (client) => {
+    const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+    // Saved while this photo was being read: keep the resolver step the save wrote, ask nothing.
+    if (!locked || isTerminalCaptureStatus(locked.status)) return null;
 
-  const nextFrame = planFromResolution(state, resolved);
-  if (nextFrame) state = recordPrompt(state, nextFrame);
+    let state = readBottleFlowState(locked.metadata);
+    if (step.kind === "skip") {
+      // The same skip again (its answer was lost): the current ask, not counted as shown once more,
+      // or a few retries would use up the asks for the next side and pass it over.
+      if (state.skipped.includes(step.surface)) return readLastNextFrame(locked.metadata);
+      state = recordSkip(state, step.surface);
+    } else {
+      const warnings = frameQualityWarningsFromQuality(step.quality);
+      // A poor photo that added nothing is retried; one that read something is not.
+      state = recordRejected(state, surface && warnings.length > 0 && !extracted ? { surface, warning: warnings[0] } : null);
+    }
+    const planned = planFromResolution(state, resolved);
+    if (planned) state = recordPrompt(state, planned);
 
-  await query(
-    `UPDATE capture_session
-     SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
-         updated_at = now()
-     WHERE capture_session_id = $1`,
-    [
-      session.id,
-      {
-        ...bottleFlowMetadataPatch(state, nextFrame, toRecord(session.metadata?.bottle)),
-        resolver: resolved.metadataPatch.resolver,
-      },
-    ]
-  );
+    await client.query(
+      `UPDATE capture_session
+       SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb,
+           updated_at = now()
+       WHERE capture_session_id = $1`,
+      [
+        locked.id,
+        {
+          ...bottleFlowMetadataPatch(state, planned, toRecord(locked.metadata?.bottle)),
+          resolver: resolved.metadataPatch.resolver,
+        },
+      ]
+    );
+    return planned;
+  });
 
   if (surface) {
     trackEvent("capture.surface_captured", {
@@ -1438,7 +1574,7 @@ async function addToInventoryFromMatch(
   userId: number,
   entityType: "shade" | "sku",
   entityId: number
-): Promise<number> {
+): Promise<{ inventoryItemId: number; status: PolishStatus }> {
   if (entityType === "sku") {
     const skuResult = await client.query<{ shadeId: number | null }>(
       `SELECT shade_id AS "shadeId"
@@ -1450,33 +1586,37 @@ async function addToInventoryFromMatch(
 
     // A user has at most one row per shade, so the caller's row for the SKU's shade is the one
     // to bump, with or without a sku_id. A row already carrying this SKU wins over a shade row.
+    // Locked, so a delete that got there first gives no row here (and an insert below) instead of
+    // an update that changes nothing.
     const existing = await client.query<{ id: number }>(
       `SELECT inventory_item_id AS id
        FROM user_inventory_item
        WHERE user_id = $1 AND (sku_id = $2 OR shade_id = $3)
        ORDER BY (sku_id = $2) DESC NULLS LAST, created_at ASC
-       LIMIT 1`,
+       LIMIT 1
+       FOR NO KEY UPDATE`,
       [userId, entityId, shadeId]
     );
 
     if (existing.rows.length > 0) {
-      await client.query(
+      const bumped = await client.query<{ status: PolishStatus }>(
         `UPDATE user_inventory_item
          SET quantity = quantity + 1,
              sku_id = COALESCE(sku_id, $3),
              -- Capturing a bottle means the caller has it: a wishlist/archived row becomes owned.
              status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
              updated_at = now()
-         WHERE inventory_item_id = $1 AND user_id = $2`,
+         WHERE inventory_item_id = $1 AND user_id = $2
+         RETURNING status`,
         [existing.rows[0].id, userId, entityId]
       );
-      return existing.rows[0].id;
+      return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
     }
 
     // ON CONFLICT covers a concurrent finalize that inserted the same shade first. The predicate
     // makes the partial idx_user_inventory_unique_shade an arbiter too; without it the race
     // fails on that index instead of bumping.
-    const inserted = await client.query<{ id: number }>(
+    const inserted = await client.query<{ id: number; status: PolishStatus }>(
       `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, notes)
        VALUES ($1, $2, $3, 1, 'owned', $4)
        ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
@@ -1485,15 +1625,15 @@ async function addToInventoryFromMatch(
              status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                            ELSE user_inventory_item.status END,
              updated_at = now()
-       RETURNING inventory_item_id AS id`,
+       RETURNING inventory_item_id AS id, status`,
       [userId, entityId, shadeId, "Added via Rapid Add capture"]
     );
 
-    return inserted.rows[0].id;
+    return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
   }
 
-  // The entity id can come from the client (candidate_select), so refuse shades the caller
-  // cannot see: another user's private `user_submitted` shade (or one retired by an admin merge)
+  // A shade offered earlier can have changed since, so refuse shades the caller cannot see (any
+  // more): another user's private `user_submitted` shade (or one retired by an admin merge)
   // must not be claimable by id.
   const visible = await client.query(
     `SELECT 1
@@ -1512,28 +1652,31 @@ async function addToInventoryFromMatch(
     throw new CaptureShadeNotFoundError();
   }
 
+  // Locked for the same reason as a SKU's row above.
   const existing = await client.query<{ id: number }>(
     `SELECT inventory_item_id AS id
      FROM user_inventory_item
      WHERE user_id = $1 AND shade_id = $2
      ORDER BY created_at ASC
-     LIMIT 1`,
+     LIMIT 1
+     FOR NO KEY UPDATE`,
     [userId, entityId]
   );
 
   if (existing.rows.length > 0) {
-    await client.query(
+    const bumped = await client.query<{ status: PolishStatus }>(
       `UPDATE user_inventory_item
        SET quantity = quantity + 1,
            status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
            updated_at = now()
-       WHERE inventory_item_id = $1 AND user_id = $2`,
+       WHERE inventory_item_id = $1 AND user_id = $2
+       RETURNING status`,
       [existing.rows[0].id, userId]
     );
-    return existing.rows[0].id;
+    return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
   }
 
-  const inserted = await client.query<{ id: number }>(
+  const inserted = await client.query<{ id: number; status: PolishStatus }>(
     `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes)
      VALUES ($1, $2, 1, 'owned', $3)
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
@@ -1541,10 +1684,33 @@ async function addToInventoryFromMatch(
            status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                          ELSE user_inventory_item.status END,
            updated_at = now()
-     RETURNING inventory_item_id AS id`,
+     RETURNING inventory_item_id AS id, status`,
     [userId, entityId, "Added via Rapid Add capture"]
   );
-  return inserted.rows[0].id;
+  return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
+}
+
+/**
+ * Run `write` (the result of a search) in a transaction that holds the session's lock, unless
+ * another request on the scan got there first: a bottle was saved, or the session went from the
+ * status this request read (`readStatus`) to a result or a question. Then nothing is written and
+ * the session's status comes back, for the caller to answer with (#648).
+ */
+async function writeScanResult(
+  session: { captureId: string; readStatus: CaptureStatus },
+  userId: number,
+  write: (client: PoolClient) => Promise<void>
+): Promise<{ written: true } | { written: false; status: CaptureStatus }> {
+  return transaction(async (client) => {
+    const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+    if (!locked) throw new CaptureSessionNotFoundError();
+    if (isScanSaved(locked)) return { written: false, status: "matched" };
+    if (locked.status !== session.readStatus && locked.status !== "processing") {
+      return { written: false, status: locked.status };
+    }
+    await write(client);
+    return { written: true };
+  });
 }
 
 async function getOpenQuestion(sessionId: number): Promise<CaptureQuestionRow | undefined> {
@@ -1571,16 +1737,32 @@ async function getOpenQuestion(sessionId: number): Promise<CaptureQuestionRow | 
 async function startCapture(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/start");
 
   try {
     let body: CaptureStartRequest = {};
     try {
-      body = ((await request.json()) ?? {}) as CaptureStartRequest;
-    } catch {
+      body = ((await readCaptureJson(request, CAPTURE_MAX_JSON_BODY_BYTES)) ?? {}) as CaptureStartRequest;
+    } catch (error) {
+      if (error instanceof CaptureBodyTooLargeError) return { status: 413, jsonBody: { error: error.message } };
       body = {};
+    }
+
+    // An evaluation may name the deployment that reads this session's labels (#625): admins only,
+    // from the allow-list. Refused before anything is stored.
+    const labelReader = chooseLabelDeployment(body.labelDeployment, auth?.role);
+    if (!labelReader.ok) {
+      return { status: labelReader.status, jsonBody: { error: labelReader.error } };
+    }
+
+    if (jsonTooLarge(body.metadata, CAPTURE_MAX_OBJECT_CHARS)) {
+      return { status: 400, jsonBody: { error: "metadata is too large" } };
+    }
+    if (hasLongTextField(body.metadata)) {
+      return { status: 400, jsonBody: { error: CAPTURE_LONG_TEXT_FIELD_ERROR } };
     }
 
     const captureId = randomUUID();
@@ -1594,6 +1776,11 @@ async function startCapture(
     // `metadata.bottle` is server-owned; a client-sent one is never kept (flag on or off, so it
     // is not waiting to be read when the flag is turned on).
     delete metadata.bottle;
+    // So is the resolver verdict, which the failure report reads (#537).
+    delete metadata.resolver;
+    // And the label deployment, which only `body.labelDeployment` (checked above) can set.
+    delete metadata.labelReader;
+    if (labelReader.deployment) metadata.labelReader = { deployment: labelReader.deployment };
     const rawBrand = typeof metadata.brand === "string" ? metadata.brand.trim() : "";
     if (bottleCapture && rawBrand) {
       let resolved = null;
@@ -1650,6 +1837,7 @@ async function startCapture(
       if (brandHint) response.brandHint = brandHint;
       response.nextFrame = nextFrame;
     }
+    if (labelReader.deployment) response.labelDeployment = labelReader.deployment;
 
     return { status: 201, jsonBody: response };
   } catch (error: any) {
@@ -1687,10 +1875,54 @@ async function releaseSessionFrames(
   }
 }
 
+/** Photos being read right now, so a client's repeat waits for the first answer (#713). */
+const photosBeingRead = new PhotosBeingRead();
+
+/**
+ * The answer to a photo the session already holds (#713): the frame stored for it, and what to do
+ * next judged from the session as it is now. Reads nothing and writes nothing.
+ */
+async function answerRepeatedFrame(
+  context: InvocationContext,
+  session: CaptureSessionRow,
+  userId: number,
+  frameId: string,
+  options: { bottleOn: boolean; barcodeDecoded: boolean }
+): Promise<HttpResponseInit> {
+  let status = session.status;
+  let computed: CaptureCheckResponse | null = null;
+  try {
+    const current = await getCaptureSession(session.captureId, userId);
+    if (current) {
+      status = current.status;
+      if (options.bottleOn && current.status !== "cancelled") {
+        computed = (await computeCaptureCheckWithResolution(current, userId)).response;
+      }
+    }
+  } catch (error) {
+    // The frame is saved; the client can still call /check, as after a failed plan.
+    context.warn(`capture repeated frame check failed: ${error instanceof Error ? error.message : String(error)}`);
+    trackException(error, { area: "capture", stage: "repeated-frame" });
+  }
+  const response: CaptureFrameResponse = {
+    received: true,
+    captureId: session.captureId,
+    frameId,
+    status,
+    ...(computed && options.barcodeDecoded ? { check: computed } : {}),
+    ...(options.bottleOn
+      ? { nextFrame: isTerminalCaptureStatus(status) ? null : (computed?.nextFrame ?? null) }
+      : {}),
+    ...(computed?.readSoFar ? { readSoFar: computed.readSoFar } : {}),
+  };
+  return { status: 201, jsonBody: response };
+}
+
 async function addCaptureFrame(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/frame");
 
@@ -1703,13 +1935,20 @@ async function addCaptureFrame(
   }
 
   const bottleOn = isFeatureEnabled("bottleCapture");
+  const readSignal = AbortSignal.timeout(CAPTURE_READ_BUDGET_MS);
+  const timer = createStageTimer();
   // Blob stored for this frame but not yet referenced by a committed row; removed on failure.
   let uploadedFrameUrl: string | null = null;
+  // Set while this request is the one reading its photo; called with the answer, or null.
+  let finishPhoto: ((answer: HttpResponseInit | null) => void) | null = null;
   try {
     let body: CaptureFrameRequest;
     try {
-      body = (await request.json()) as CaptureFrameRequest;
-    } catch {
+      body = (await readCaptureJson(request, CAPTURE_MAX_FRAME_BODY_BYTES)) as CaptureFrameRequest;
+    } catch (error) {
+      if (error instanceof CaptureBodyTooLargeError) {
+        return { status: 413, jsonBody: { error: "That photo is too large. Send one under 5 MB." } };
+      }
       return { status: 400, jsonBody: { error: "Invalid JSON body" } };
     }
 
@@ -1755,21 +1994,52 @@ async function addCaptureFrame(
       body.imageId = requestedImageId;
     }
 
+    // Per-user cap (#568): once the request is known to be the caller's own and well formed,
+    // take one of their frame slots for this hour, before any image work or paid vision call, so
+    // the attempt counts whatever happens to the frame after this. Admins are exempt (the bottle
+    // eval). The cap fails open: if the reservation cannot be made (a missing table, a saturated
+    // pool, a lock timeout) the fault is reported and this instance's in-process limiter decides,
+    // so a fault in the cap never stops Rapid Add for everyone.
+    const frameLimit = await reserveCaptureFrameFailOpen(
+      { userId, role: auth?.role },
+      {
+        transaction,
+        onError: (error) => {
+          context.warn(
+            `capture frame cap could not be checked, using the in-process limiter: ${error instanceof Error ? error.message : String(error)}`
+          );
+          trackException(error, { area: "capture", stage: "rate-limit" });
+        },
+      }
+    );
+    if (!frameLimit.allowed) {
+      context.warn(`capture frame limit reached for user ${userId}: retry after ${frameLimit.retryAfterSeconds}s`);
+      trackEvent("capture.rate_limited", {
+        userId,
+        limit: frameLimit.limit,
+        windowSeconds: frameLimit.windowSeconds,
+        retryAfterSeconds: frameLimit.retryAfterSeconds,
+        source: frameLimit.source ?? "ledger",
+      });
+      return captureFrameLimitResponse(frameLimit);
+    }
+
     // A barcode the client already decoded on-device (BarcodeDetector / zxing) is trusted
     // evidence when it is a valid GTIN: no OCR, and the verdict goes back in this response.
     // The server owns `quality.ai` (model audits, read back as model calls and the sticker
     // read's confidence) and the vision-derived `extracted` fields; a client never sets them.
+    if (jsonTooLarge(body.quality, CAPTURE_MAX_OBJECT_CHARS)) {
+      return { status: 400, jsonBody: { error: "quality is too large" } };
+    }
+    if (hasLongTextField(body.quality)) {
+      return { status: 400, jsonBody: { error: CAPTURE_LONG_TEXT_FIELD_ERROR } };
+    }
     body.quality = stripServerOwnedQuality(body.quality);
     const frameQuality = toRecord(body.quality);
     const scannedBarcode =
       body.frameType === "barcode" ? normalizeGtin(frameQuality.gtin, frameQuality.barcodeFormat) : null;
     // A wrong check digit is evidence worth looking up but not worth skipping OCR for.
     const decodedBarcode = scannedBarcode?.checkDigitValid ? scannedBarcode : null;
-
-    // What the session knew before this frame (bottle flow: to tell whether the frame added any).
-    const priorEvidence = bottleOn
-      ? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id))
-      : null;
 
     // Pre-transaction: normalize image and run AI extraction pipeline
     let normalizedImage: PreparedImageInput | null = null;
@@ -1778,11 +2048,45 @@ async function addCaptureFrame(
     // Always validate imageBlobUrl when present (even alongside imageId) so an unvalidated
     // remote URL can never reach the AI services.
     if (body.imageBlobUrl) {
-      normalizedImage = await normalizeCaptureImageInput(body.imageBlobUrl, session.captureId);
+      const imageBlobUrl = body.imageBlobUrl;
+      normalizedImage = await timer.time("prepare", () => normalizeCaptureImageInput(imageBlobUrl, session.captureId));
       if (!body.imageId) {
         preQualityJson = mergeQualityJson(body.quality, normalizedImage.qualityPatch);
       }
     }
+
+    // The same photo again (#713): a repeat takes the first request's answer instead of being read.
+    // Nothing is awaited between the last look and the claim, so only one request reads it.
+    const photoKey =
+      !body.imageId && normalizedImage?.checksumSha256
+        ? capturePhotoKey(normalizedImage.checksumSha256, body.frameType, body.quality)
+        : null;
+    if (photoKey) {
+      const readingKey = `${session.id}:${photoKey}`;
+      for (let running = photosBeingRead.answerOf(readingKey); running; running = photosBeingRead.answerOf(readingKey)) {
+        const answer = await running;
+        if (answer) {
+          trackEvent("capture.frame_repeated", { captureId: session.captureId, frameType: body.frameType, stillReading: true });
+          return { ...answer };
+        }
+      }
+      finishPhoto = photosBeingRead.begin(readingKey);
+    }
+
+    // What the session knew before this frame (bottle flow: to tell whether the frame added any).
+    const willRead = Boolean(normalizedImage && !decodedBarcode);
+    const priorFrames = bottleOn || willRead ? await getCaptureFrameEvidence(session.id) : [];
+    const repeatedFrameId = photoKey ? findRepeatedFrame(priorFrames, photoKey) : null;
+    if (repeatedFrameId) {
+      trackEvent("capture.frame_repeated", { captureId: session.captureId, frameType: body.frameType, stillReading: false });
+      const answer = await answerRepeatedFrame(context, session, userId, repeatedFrameId, {
+        bottleOn,
+        barcodeDecoded: decodedBarcode !== null,
+      });
+      finishPhoto?.(answer);
+      return answer;
+    }
+    const priorEvidence = bottleOn ? collectCaptureEvidence(session.metadata, priorFrames) : null;
 
     // Run AI extraction on label/barcode frames (outside transaction to avoid long locks).
     // Only normalized input is forwarded: EXIF-stripped, whitespace-free data URLs or
@@ -1791,7 +2095,7 @@ async function addCaptureFrame(
     let aiExtraction: FrameAiExtractionResult | null = null;
     if (imageInputForAi && !decodedBarcode) {
       const existingEvidence =
-        priorEvidence ?? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id));
+        priorEvidence ?? collectCaptureEvidence(session.metadata, priorFrames);
       // Bottle capture reads a data-URL label frame with vision too; a remote URL is OCR-only.
       const stickerContext: StickerReadContext | undefined =
         body.frameType === "label" && bottleOn && imageInputForAi.startsWith("data:")
@@ -1811,9 +2115,24 @@ async function addCaptureFrame(
           finish: existingEvidence.finish,
         },
         stickerContext,
-        frameQuality
+        frameQuality,
+        sessionLabelDeployment(session.metadata, auth?.role),
+        readSignal,
+        timer
       );
+      if (readSignal.aborted) {
+        context.warn(`capture frame reads ran out of time (${CAPTURE_READ_BUDGET_MS} ms)`);
+        trackEvent("capture.read_timed_out", { captureId: session.captureId, frameType: body.frameType });
+      }
     }
+    // Only a frame that needs no second read can answer for its photo: one whose reads were cut
+    // short, failed or found nothing (throttled, an outage) is worth reading again.
+    const failedRead = aiExtraction?.ocrFailed ? "ocr" : aiExtraction?.glass?.reason === "model_error" ? "glass" : null;
+    if (failedRead) {
+      trackEvent("capture.read_failed", { captureId: session.captureId, frameType: body.frameType, read: failedRead });
+    }
+    const readDone = !readSignal.aborted && !failedRead && Object.keys(aiExtraction?.extracted ?? {}).length > 0;
+    if (photoKey && (readDone || !willRead)) preQualityJson = withPhotoKey(preQualityJson, photoKey);
 
     // Bottle capture keeps the EXIF-stripped bytes as a private blob until the session is
     // resolved (or the sweep expires it). Flag off, no data-URL bytes, an attached imageId, or a
@@ -1830,27 +2149,32 @@ async function addCaptureFrame(
       !body.imageId &&
       bottleOn
     ) {
-      const stored = await storeCaptureFrameBytes(
-        {
-          userId,
-          captureId: session.captureId,
-          bytes: normalizedImage.bytes,
-          contentType: normalizedImage.contentType,
-          checksum: normalizedImage.checksumSha256,
-          extension: normalizedImage.extension,
-        },
+      const upload = {
+        userId,
+        captureId: session.captureId,
+        bytes: normalizedImage.bytes,
+        contentType: normalizedImage.contentType,
+        checksum: normalizedImage.checksumSha256,
+        extension: normalizedImage.extension,
+      };
+      const stored = await timer.time("store", () => storeCaptureFrameBytes(
+        upload,
         {
           warn: (message, error) => {
             context.warn(`${message}${error ? `: ${error instanceof Error ? error.message : String(error)}` : ""}`);
             if (error) trackException(error, { area: "capture", stage: "store-frame" });
           },
         }
-      );
+      ));
       frameStorageUrl = stored.storageUrl;
       if (stored.stored) uploadedFrameUrl = stored.storageUrl;
     }
 
-    const result = await transaction(async (client) => {
+    const result = await timer.time("save", () => transaction(async (client) => {
+      // First, as for every write to a scan; its metadata is the session's as it is now, not as it
+      // was before the photo was read.
+      const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+      if (!locked) throw new CaptureSessionNotFoundError();
       let imageId = body.imageId ?? null;
       let qualityJson = preQualityJson;
       const hasAiExtracted = Boolean(aiExtraction && Object.keys(aiExtraction.extracted).length > 0);
@@ -1868,9 +2192,12 @@ async function addCaptureFrame(
           ...(hasAiExtracted ? { extracted: aiExtraction.extracted } : {}),
           ai: {
             ocrRawText,
+            ocrLines: aiExtraction.ocrLines,
+            ...(aiExtraction.ocrFailed ? { ocrFailed: true } : {}),
             ocrConfidence: aiExtraction.ocrConfidence,
             ocrBarcodeCount: aiExtraction.ocrBarcodeCount,
             llmConfidence: aiExtraction.llmConfidence,
+            llmDeployment: aiExtraction.llmDeployment,
             glass: aiExtraction.glass,
             sticker: aiExtraction.sticker,
             processedAt: new Date().toISOString(),
@@ -1888,7 +2215,7 @@ async function addCaptureFrame(
         });
       }
       const ingestMetadataPatch = buildIngestMetadataPatch(
-        session.metadata,
+        locked.metadata,
         body.frameType,
         Boolean(normalizedExtraction || hasAiExtracted),
         hasAiExtracted ? "pipeline" : normalizedExtraction ? "request_quality" : "none"
@@ -1923,7 +2250,7 @@ async function addCaptureFrame(
       );
 
       return frameResult.rows[0];
-    });
+    }));
     uploadedFrameUrl = null; // committed: the blob is now referenced
 
     let check: CaptureCheckResponse | undefined;
@@ -1951,17 +2278,22 @@ async function addCaptureFrame(
     let readSoFar: CaptureReadSummary | undefined;
     if (bottleOn && priorEvidence && !isTerminalCaptureStatus(session.status)) {
       try {
-        ({ nextFrame, readSoFar } = await advanceBottleFlow(
-          session,
-          userId,
-          { kind: "frame", frameType: body.frameType, quality: preQualityJson, priorEvidence },
-          checkResolution
+        const step = { kind: "frame" as const, frameType: body.frameType, quality: preQualityJson, priorEvidence };
+        ({ nextFrame, readSoFar } = await timer.time("plan", () =>
+          advanceBottleFlow(session, userId, step, checkResolution)
         ));
       } catch (error) {
         context.warn(`capture next-frame planning failed: ${error instanceof Error ? error.message : String(error)}`);
         trackException(error, { area: "capture", stage: "next-frame" });
       }
     }
+
+    trackEvent("capture.frame_timing", {
+      captureId: session.captureId,
+      frameType: body.frameType,
+      surface: parseBottleSurface(frameQuality.surface),
+      ...timer.timings(),
+    });
 
     const response: CaptureFrameResponse = {
       received: true,
@@ -1973,7 +2305,9 @@ async function addCaptureFrame(
       ...(readSoFar ? { readSoFar } : {}),
     };
 
-    return { status: 201, jsonBody: response };
+    const answer: HttpResponseInit = { status: 201, jsonBody: response };
+    finishPhoto?.(answer);
+    return answer;
   } catch (error: any) {
     if (uploadedFrameUrl) {
       // Not linked to any row: remove it so a failed frame leaves no private media behind.
@@ -1988,7 +2322,12 @@ async function addCaptureFrame(
     if (error instanceof CaptureInputError) {
       return { status: 400, jsonBody: { error: error.message } };
     }
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     return internalServerError(context, error, "Failed to save capture frame", "capture.frame");
+  } finally {
+    finishPhoto?.(null); // no-op once answered
   }
 }
 
@@ -2040,9 +2379,22 @@ async function finalizeCapture(
     });
     trackCaptureResolved(session.captureId, outcome);
 
+    const scan = { captureId: session.captureId, readStatus: session.status };
+    /** Another request on the scan finished first: its result, with nothing written by this one. */
+    const answerWithCurrent = async (status: CaptureStatus): Promise<HttpResponseInit> => {
+      if (status === "matched") await invalidatePolishCachesForUser(userId);
+      const response: CaptureFinalizeResponse = {
+        captureId: session.captureId,
+        status,
+        question: status === "needs_question" ? toCaptureQuestion(await getOpenQuestion(session.id)) : undefined,
+      };
+      return { status: 200, jsonBody: response };
+    };
+
     if (outcome.status === "matched") {
-      await transaction(async (client) => {
-        const inventoryItemId = await addToInventoryFromMatch(
+      let ended: EndedCaptureSession | null = null;
+      const result = await writeScanResult(scan, userId, async (client) => {
+        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
           userId,
           outcome.entityType,
@@ -2086,7 +2438,15 @@ async function finalizeCapture(
             inventoryItemId,
           ]
         );
+        const recorded = await recordCaptureOutcome(client, {
+          userId,
+          captureId: session.captureId,
+          outcome: captureOutcomeForStatus(savedStatus),
+        });
+        ended = recorded?.ended ?? null;
       });
+      if (!result.written) return answerWithCurrent(result.status);
+      reportScanEnded(ended);
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
       await releaseSessionFrames(context, session, userId);
@@ -2099,7 +2459,8 @@ async function finalizeCapture(
     }
 
     if (outcome.status === "needs_question") {
-      const question = await transaction(async (client) => {
+      let question: CaptureQuestionRow | undefined;
+      const result = await writeScanResult(scan, userId, async (client) => {
         await client.query(
           `UPDATE capture_question
            SET status = 'expired'
@@ -2141,8 +2502,9 @@ async function finalizeCapture(
           ]
         );
 
-        return inserted.rows[0];
+        question = inserted.rows[0];
       });
+      if (!result.written) return answerWithCurrent(result.status);
 
       const response: CaptureFinalizeResponse = {
         captureId: session.captureId,
@@ -2152,7 +2514,7 @@ async function finalizeCapture(
       return { status: 200, jsonBody: response };
     }
 
-    await transaction(async (client) => {
+    const result = await writeScanResult(scan, userId, async (client) => {
       await client.query(
         `UPDATE capture_question
          SET status = 'expired'
@@ -2173,6 +2535,7 @@ async function finalizeCapture(
         [session.id, outcome.confidence, metadataPatch]
       );
     });
+    if (!result.written) return answerWithCurrent(result.status);
 
     await releaseSessionFrames(context, session, userId);
 
@@ -2182,6 +2545,9 @@ async function finalizeCapture(
     };
     return { status: 200, jsonBody: response };
   } catch (error: any) {
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     return internalServerError(context, error, "Failed to finalize capture", "capture.finalize");
   }
 }
@@ -2412,6 +2778,51 @@ async function checkCapture(
   }
 }
 
+/**
+ * POST /api/capture/{captureId}/dismiss — the user moved on from the scan without saving it.
+ * Adds and wishlists are recorded by the routes that perform them, so this is the only ending a
+ * client reports; it never replaces one of those, whichever request lands first.
+ */
+async function dismissCapture(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number
+): Promise<HttpResponseInit> {
+  context.log("POST /api/capture/{captureId}/dismiss");
+
+  const captureId = request.params.captureId;
+  if (!captureId) {
+    return { status: 400, jsonBody: { error: "Capture id is required" } };
+  }
+  if (!isValidUuid(captureId)) {
+    return { status: 400, jsonBody: { error: "Capture id must be a valid UUID" } };
+  }
+
+  try {
+    const session = await getCaptureSession(captureId, userId);
+    // The lock is a statement of its own, before the update, as for every save (#766): see
+    // `RECORD_CAPTURE_OUTCOME_SQL`.
+    const recorded = session
+      ? await transaction(async (client) =>
+          (await lockCaptureSession(client, { userId, captureId: session.captureId }))
+            ? recordCaptureOutcome(client, { userId, captureId: session.captureId, outcome: "dismissed" })
+            : null
+        )
+      : null;
+    if (!session || !recorded) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    reportScanEnded(recorded.ended);
+    const response: CaptureDismissResponse = {
+      captureId: session.captureId,
+      outcome: recorded.outcome ?? "dismissed",
+    };
+    return { status: 200, jsonBody: response };
+  } catch (error: any) {
+    return internalServerError(context, error, "Failed to dismiss capture", "capture.dismiss");
+  }
+}
+
 async function getCaptureStatus(
   request: HttpRequest,
   context: InvocationContext,
@@ -2499,8 +2910,9 @@ async function answerCaptureQuestion(
   try {
     let body: CaptureAnswerRequest;
     try {
-      body = (await request.json()) as CaptureAnswerRequest;
-    } catch {
+      body = (await readCaptureJson(request, CAPTURE_MAX_JSON_BODY_BYTES)) as CaptureAnswerRequest;
+    } catch (error) {
+      if (error instanceof CaptureBodyTooLargeError) return { status: 413, jsonBody: { error: error.message } };
       return { status: 400, jsonBody: { error: "Invalid JSON body" } };
     }
     if (body?.skipSurface !== undefined) {
@@ -2523,6 +2935,9 @@ async function answerCaptureQuestion(
     if (body?.answer === undefined) {
       return { status: 400, jsonBody: { error: "answer is required" } };
     }
+    if (jsonTooLarge(body.answer, CAPTURE_MAX_ANSWER_CHARS)) {
+      return { status: 400, jsonBody: { error: "answer is too long" } };
+    }
     let requestedQuestionId: number | null = null;
     if (body.questionId !== undefined) {
       requestedQuestionId = parseInt(body.questionId, 10);
@@ -2536,64 +2951,103 @@ async function answerCaptureQuestion(
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
 
-    const openQuestion = await (async () => {
-      if (body.questionId) {
-        const result = await query<CaptureQuestionRow>(
-          `SELECT
-             capture_question_id::text AS id,
-             question_key              AS key,
-             prompt,
-             question_type             AS type,
-             options_json              AS options,
-             status,
-             created_at::text          AS "createdAt"
-           FROM capture_question
-           WHERE capture_question_id = $1
-             AND capture_session_id = $2
-             AND status = 'open'`,
-          [requestedQuestionId, session.id]
-        );
-        return result.rows[0];
-      }
-      return getOpenQuestion(session.id);
-    })();
+    // The question that was asked, also when it is closed by now: a repeat of an answer that went
+    // through gets the scan's result below, not a 404. Without an id, the open one, else the newest.
+    const askedQuestion = (
+      await query<CaptureQuestionRow>(
+        `SELECT
+           capture_question_id::text AS id,
+           question_key              AS key,
+           prompt,
+           question_type             AS type,
+           options_json              AS options,
+           status,
+           created_at::text          AS "createdAt"
+         FROM capture_question
+         WHERE capture_session_id = $1
+           AND ($2::bigint IS NULL OR capture_question_id = $2::bigint)
+         ORDER BY (status = 'open') DESC, capture_question_id DESC
+         LIMIT 1`,
+        [session.id, requestedQuestionId]
+      )
+    ).rows[0];
 
-    if (!openQuestion) {
+    if (!askedQuestion) {
       return { status: 404, jsonBody: { error: "No open question found for this capture session" } };
     }
 
-    const normalizedAnswer = normalizeAnswerForQuestion(openQuestion.key, body.answer);
+    const normalizedAnswer = normalizeAnswerForQuestion(askedQuestion.key, body.answer);
+    if (hasLongTextField(normalizedAnswer)) {
+      return { status: 400, jsonBody: { error: "answer is too long" } };
+    }
     const answerJson = JSON.stringify(normalizedAnswer);
 
     let updatedStatus: CaptureStatus = "processing";
     // A picked candidate can teach the scanned GTIN (#21); read the evidence before writing.
     const answerEvidence =
-      openQuestion.key === "candidate_select"
+      askedQuestion.key === "candidate_select"
         ? collectCaptureEvidence(session.metadata, await getCaptureFrameEvidence(session.id))
         : null;
 
+    let ended: EndedCaptureSession | null = null;
+    // The typed answer is stored but its search may not have run yet.
+    let searchAgain = body.answer !== "skip" && askedQuestion.key !== "candidate_select";
+    const selectedShadeId =
+      askedQuestion.key === "candidate_select" && body.answer !== "skip"
+        ? extractSelectedEntityId(normalizedAnswer)
+        : null;
+    // Only a shade the scan offered can be picked (#712). Refused before anything is written, so the
+    // question stays open.
+    if (
+      askedQuestion.key === "candidate_select" &&
+      body.answer !== "skip" &&
+      !(selectedShadeId && isOfferedShade(askedQuestion.options, selectedShadeId))
+    ) {
+      return { status: 400, jsonBody: { error: "answer must be one of the shades offered, or skip" } };
+    }
     await transaction(async (client) => {
+      const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
+      if (!locked) throw new CaptureSessionNotFoundError();
+      const question = (
+        await client.query<{ status: string; newest: boolean }>(
+          `SELECT q.status,
+                  NOT EXISTS (
+                    SELECT 1 FROM capture_question later
+                    WHERE later.capture_session_id = q.capture_session_id
+                      AND later.capture_question_id > q.capture_question_id
+                  ) AS newest
+           FROM capture_question q
+           WHERE q.capture_question_id = $1`,
+          [parseInt(askedQuestion.id, 10)]
+        )
+      ).rows[0];
+      if (question?.status !== "open" || (selectedShadeId && isScanSaved(locked))) {
+        // Another request on the scan answered first (#648): nothing is written again. If it has
+        // not finished the search that follows a typed answer (or died before it), this one runs
+        // it too, and whichever ends first saves (`writeScanResult`). A question that others came
+        // after had its search long ago.
+        updatedStatus = isScanSaved(locked) ? "matched" : locked.status;
+        searchAgain =
+          askedQuestion.key !== "candidate_select" && question?.status === "answered" && question.newest;
+        return;
+      }
+
       await client.query(
         `INSERT INTO capture_answer (capture_question_id, user_id, answer_json)
          VALUES ($1, $2, $3::jsonb)`,
-        [parseInt(openQuestion.id, 10), userId, answerJson]
+        [parseInt(askedQuestion.id, 10), userId, answerJson]
       );
 
       await client.query(
         `UPDATE capture_question
          SET status = CASE WHEN $2::jsonb = '"skip"'::jsonb THEN 'skipped' ELSE 'answered' END
          WHERE capture_question_id = $1`,
-        [parseInt(openQuestion.id, 10), answerJson]
+        [parseInt(askedQuestion.id, 10), answerJson]
       );
 
-      const selectedShadeId =
-        openQuestion.key === "candidate_select"
-          ? extractSelectedEntityId(normalizedAnswer)
-          : null;
-
-      if (selectedShadeId && body.answer !== "skip") {
+      if (selectedShadeId) {
         updatedStatus = "matched";
-        const inventoryItemId = await addToInventoryFromMatch(
+        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
           client,
           userId,
           "shade",
@@ -2618,8 +3072,14 @@ async function answerCaptureQuestion(
                  || jsonb_build_object('inventoryItemId', $5::bigint),
                updated_at = now()
            WHERE capture_session_id = $1`,
-          [session.id, selectedShadeId, openQuestion.key, answerJson, inventoryItemId]
+          [session.id, selectedShadeId, askedQuestion.key, answerJson, inventoryItemId]
         );
+        const recorded = await recordCaptureOutcome(client, {
+          userId,
+          captureId: session.captureId,
+          outcome: captureOutcomeForStatus(savedStatus),
+        });
+        ended = recorded?.ended ?? null;
 
         await client.query(
           `UPDATE capture_question
@@ -2642,9 +3102,10 @@ async function answerCaptureQuestion(
                   ),
              updated_at = now()
          WHERE capture_session_id = $1`,
-        [session.id, openQuestion.key, answerJson]
+        [session.id, askedQuestion.key, answerJson]
       );
     });
+    reportScanEnded(ended);
     if ((updatedStatus as CaptureStatus) === "matched") {
       // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
       await invalidatePolishCachesForUser(userId);
@@ -2652,15 +3113,16 @@ async function answerCaptureQuestion(
     }
 
     // Re-resolve after non-selection answers (e.g., brand_shade free-text)
-    if (body.answer !== "skip" && openQuestion.key !== "candidate_select") {
+    if (searchAgain) {
       const refreshedSession = await getCaptureSession(captureId, userId);
       if (refreshedSession && refreshedSession.status === "processing") {
         const reResolveRunId = randomUUID();
         const reResolveStartedAt = new Date().toISOString();
         const outcome = await resolveCaptureSession(refreshedSession, userId);
+        const scan = { captureId: refreshedSession.captureId, readStatus: refreshedSession.status };
         const metadataPatch = withFinalizeAuditPatch(
           refreshedSession.metadata,
-          outcome.metadataPatch,
+          keepPhotoVerdict(refreshedSession.metadata, outcome.metadataPatch),
           outcome.status,
           reResolveRunId,
           reResolveStartedAt
@@ -2670,14 +3132,14 @@ async function answerCaptureQuestion(
           captureId: refreshedSession.captureId,
           outcome: outcome.status,
           confidence: outcome.confidence,
-          trigger: openQuestion.key,
+          trigger: askedQuestion.key,
           runId: reResolveRunId,
         });
 
         if (outcome.status === "matched") {
-          updatedStatus = "matched";
-          await transaction(async (client) => {
-            const inventoryItemId = await addToInventoryFromMatch(
+          let endedByAnswer: EndedCaptureSession | null = null;
+          const result = await writeScanResult(scan, userId, async (client) => {
+            const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
               client,
               userId,
               outcome.entityType,
@@ -2707,13 +3169,19 @@ async function answerCaptureQuestion(
                WHERE capture_session_id = $1`,
               [refreshedSession.id, outcome.confidence, outcome.entityType, outcome.entityId, metadataPatch, inventoryItemId]
             );
+            const recorded = await recordCaptureOutcome(client, {
+              userId,
+              captureId: refreshedSession.captureId,
+              outcome: captureOutcomeForStatus(savedStatus),
+            });
+            endedByAnswer = recorded?.ended ?? null;
           });
+          updatedStatus = result.written ? "matched" : result.status;
+          reportScanEnded(endedByAnswer);
           // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
           await invalidatePolishCachesForUser(userId);
-          await releaseSessionFrames(context, refreshedSession, userId);
         } else if (outcome.status === "needs_question") {
-          updatedStatus = "needs_question";
-          await transaction(async (client) => {
+          const result = await writeScanResult(scan, userId, async (client) => {
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]
@@ -2730,9 +3198,9 @@ async function answerCaptureQuestion(
               [refreshedSession.id, outcome.question.key, outcome.question.prompt, outcome.question.type, serializeQuestionOptions(outcome.question.options)]
             );
           });
+          updatedStatus = result.written ? "needs_question" : result.status;
         } else {
-          updatedStatus = "unmatched";
-          await transaction(async (client) => {
+          const result = await writeScanResult(scan, userId, async (client) => {
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]
@@ -2744,8 +3212,12 @@ async function answerCaptureQuestion(
               [refreshedSession.id, outcome.confidence, metadataPatch]
             );
           });
-          await releaseSessionFrames(context, refreshedSession, userId);
+          updatedStatus = result.written ? "unmatched" : result.status;
         }
+        if (isTerminalCaptureStatus(updatedStatus)) await releaseSessionFrames(context, refreshedSession, userId);
+      } else if (refreshedSession) {
+        // Another request finished the scan between the answer and here.
+        updatedStatus = refreshedSession.status;
       }
     }
 
@@ -2758,6 +3230,9 @@ async function answerCaptureQuestion(
 
     return { status: 200, jsonBody: response };
   } catch (error: any) {
+    if (error instanceof CaptureSessionNotFoundError) {
+      return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
     if (error instanceof CaptureShadeNotFoundError) {
       return { status: 404, jsonBody: { error: "Shade not found" } };
     }
@@ -2793,6 +3268,13 @@ app.http("capture-check", {
   authLevel: "anonymous",
   route: "capture/{captureId}/check",
   handler: withCors(withAuth(checkCapture)),
+});
+
+app.http("capture-dismiss", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "capture/{captureId}/dismiss",
+  handler: withCors(withAuth(dismissCapture)),
 });
 
 app.http("capture-status", {

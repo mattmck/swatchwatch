@@ -82,6 +82,7 @@ require("../dist/functions/polishes");
 const {
   MARK_SESSION_CREATED_SHADE_SQL,
   LOCK_CAPTURE_SESSION_SQL,
+  SELECT_SAVED_SHADE_SQL,
   SELECT_SESSION_FRAME_GTIN_SQL,
 } = require("../dist/lib/capture-session");
 
@@ -125,10 +126,11 @@ function mockPool() {
 
 /**
  * Transaction client recording every statement. `session` is what the locked-session query
- * returns (null = no row for this caller); `frameGtin` the newest frame's decoded GTIN.
+ * returns (null = no row for this caller); `frameGtin` the newest frame's decoded GTIN;
+ * `savedShadeId` the polish saved for the session, if the caller still has it.
  * A throw inside the callback skips the "committed" event, like the real transaction().
  */
-function mockTransaction({ session, frameGtin = null } = {}) {
+function mockTransaction({ session, frameGtin = null, savedShadeId = null } = {}) {
   const calls = [];
   transactionMock = async (cb) => {
     const result = await cb({
@@ -138,6 +140,7 @@ function mockTransaction({ session, frameGtin = null } = {}) {
         if (/INSERT INTO shade\b/.test(text)) return { rows: [{ shade_id: 9 }] };
         if (/INSERT INTO user_inventory_item/.test(text)) return { rows: [{ inventoryItemId: "42" }] };
         if (text === LOCK_CAPTURE_SESSION_SQL) return { rows: session ? [session] : [] };
+        if (text === SELECT_SAVED_SHADE_SQL) return { rows: savedShadeId ? [{ shadeId: String(savedShadeId) }] : [] };
         if (text === SELECT_SESSION_FRAME_GTIN_SQL) return { rows: frameGtin ? [{ gtin: frameGtin, format: null }] : [] };
         return { rows: [] };
       },
@@ -225,8 +228,7 @@ describe("functions/polishes — create with a captureId", () => {
     const { res, tx } = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: null });
     assert.equal(res.status, 404);
     assert.equal(res.jsonBody.error, "Capture session not found");
-    // The shade and inventory rows are written before the session is checked; the thrown error
-    // must reach transaction() so they roll back instead of committing.
+    assert.equal(shadeWrites(tx).length + inventoryWrites(tx).length, 0);
     assert.equal(sessionWrites(tx).length, 0);
     assert.equal(learned(tx).length, 0);
     assert.ok(!events.includes("committed"), "the transaction must roll back");
@@ -253,13 +255,49 @@ describe("functions/polishes — create with a captureId", () => {
     assert.equal(queries.length, 0);
   });
 
-  it("re-marks a session a legacy finalize already matched", async () => {
+  it("re-marks a matched session that names no saved polish", async () => {
     const { res, tx } = await post(
       { ...NEW_SHADE, captureId: CAPTURE_ID },
       { session: { id: SESSION_ID, status: "matched", metadata: { inventoryItemId: 5 } } }
     );
     assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
     assert.deepEqual(sessionWrites(tx)[0].params, [SESSION_ID, 9, 1]);
+  });
+
+  const CREATED_SESSION = {
+    id: SESSION_ID,
+    status: "matched",
+    outcome: "added",
+    acceptedEntityType: "shade",
+    acceptedEntityId: "9",
+    metadata: { gtin: "4006381333931", resolver: { step: "created_from_capture", createdShadeId: 9 } },
+  };
+
+  it("answers a repeat with the polish the first create saved, and writes nothing (#648)", async () => {
+    // Also with a name edited since: one scan is one bottle.
+    for (const body of [NEW_SHADE, { ...NEW_SHADE, name: "X edited" }]) {
+      const first = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: { id: SESSION_ID, status: "processing", metadata: {} } });
+      const { res, tx, queries } = await post({ ...body, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: 9 });
+      assert.deepEqual([res.status, res.jsonBody], [first.res.status, first.res.jsonBody]);
+      assert.deepEqual(tx.find((c) => c.text === SELECT_SAVED_SHADE_SQL).params, ["9", 1, "shade"]);
+      assert.deepEqual(tx.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text)), []);
+      assert.deepEqual(queries.find((c) => /WHERE s\.shade_id = \$2/.test(c.text)).params, [1, 9]);
+    }
+  });
+
+  it("creates again when the caller deleted the polish the first create saved", async () => {
+    const { res, tx } = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: null });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(shadeWrites(tx).length, 1);
+    assert.equal(sessionWrites(tx).length, 1);
+  });
+
+  it("locks the user, then the session, before it touches anything else", async () => {
+    const { tx } = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: { id: SESSION_ID, status: "processing", metadata: {} } });
+    assert.match(tx[0].text, /FROM app_user WHERE user_id = \$1 FOR KEY SHARE$/);
+    assert.equal(tx[1].text, LOCK_CAPTURE_SESSION_SQL);
+    // A plain FOR UPDATE waits for a photo being saved, which then waits for this transaction.
+    assert.match(LOCK_CAPTURE_SESSION_SQL, /FOR NO KEY UPDATE$/);
   });
 
   it("is today's path without a captureId: no session query, no release", async () => {

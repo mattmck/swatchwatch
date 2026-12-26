@@ -62,6 +62,9 @@ async function fakeQuery(sql) {
   if (/FROM\s+app_user/i.test(text)) {
     return { rows: [{ user_id: USER_ID, external_id: "e", email: "u@test.dev", role: "user" }], rowCount: 1 };
   }
+  // The per-user frame cap (#568) takes a slot before each frame: this caller is under the limit.
+  if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
+  if (/^SET LOCAL lock_timeout/i.test(text)) return { rows: [], rowCount: 0 };
   if (/FROM\s+capture_session/i.test(text)) return { rows: [SESSION], rowCount: 1 };
   if (/FROM\s+image_asset/i.test(text)) return { rows: [{ imageId: "777" }], rowCount: 1 };
   return { rows: [], rowCount: 0 };

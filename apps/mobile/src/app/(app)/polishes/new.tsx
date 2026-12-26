@@ -45,7 +45,13 @@ function loadOwnedForGuard(): Promise<Polish[] | null> {
  */
 export default function NewPolishScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ barcode?: string; barcodeFormat?: string; brand?: string; name?: string }>();
+  const params = useLocalSearchParams<{
+    barcode?: string;
+    barcodeFormat?: string;
+    brand?: string;
+    name?: string;
+    capture?: string;
+  }>();
   const [prefill] = useState(() => manualAddPrefillFromParams(params));
   const [form, setForm] = useState<ManualAddForm>(() => initialManualAddForm(prefill));
   const [errors, setErrors] = useState<ManualAddErrors>({});

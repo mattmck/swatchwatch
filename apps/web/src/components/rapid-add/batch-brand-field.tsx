@@ -58,20 +58,23 @@ export function BatchBrandField({ hints, finishOptions, onConfirm, onDone }: Bat
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-2">
+    <form onSubmit={handleSubmit} className="space-y-2 rounded-xl border border-border/60 p-4">
+      <p className="text-sm font-medium" aria-hidden>
+        Going through one brand?
+      </p>
       <div className="flex gap-2">
         <Input
           aria-label="Brand for this batch"
           value={brand}
           onChange={(e) => setBrand(e.target.value)}
-          placeholder="Going through one brand? Type it (e.g. OPI)"
+          placeholder="Brand (e.g. OPI)"
         />
         <Button type="submit" variant="outline" disabled={!canConfirm}>
           Confirm
         </Button>
       </div>
       <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground">More hints</summary>
+        <summary className="cursor-pointer py-1 text-xs text-muted-foreground pointer-coarse:py-3">More hints</summary>
         <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
           <Select value={finish} onValueChange={setFinish}>
             <SelectTrigger aria-label="Finish for this batch">

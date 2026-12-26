@@ -11,6 +11,8 @@ const Module = require("node:module");
 
 const registeredRoutes = {};
 let queryMock = async () => ({ rows: [] });
+const activeRows = (ids) => ids.map((id) => ({ lockedUserId: String(id), isSuspended: false }));
+let lockRows = activeRows;
 let transactionMock = async (cb) => cb({ query: async () => ({ rows: [] }) });
 let jwtPayload = null;
 
@@ -25,7 +27,15 @@ Module._resolveFilename = function (request, parent, ...rest) {
 
 const dbMock = {
   query: (...args) => queryMock(...args),
-  transaction: (...args) => transactionMock(...args),
+  // The actor/target lock every admin change takes first (#705) is answered here.
+  transaction: (cb) =>
+    transactionMock((client) =>
+      cb({
+        ...client,
+        query: async (sql, params) =>
+          /AS "lockedUserId"/.test(sql) ? { rows: lockRows(params[0]) } : client.query(sql, params),
+      })
+    ),
   getPool: () => ({}),
   closePool: async () => {},
 };
@@ -69,6 +79,7 @@ beforeEach(() => {
   }
   process.env.AUTH_DEV_BYPASS = "true";
   jwtPayload = null;
+  lockRows = activeRows;
   queryMock = async () => ({ rows: [] });
   transactionMock = async (cb) => cb({ query: async () => ({ rows: [] }) });
 });
@@ -659,6 +670,19 @@ describe("functions/admin-users — merge guards", () => {
     assert.equal(statements.length, 0);
   });
 
+  it("answers 400 to a JSON body that is not an object (#857)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    for (const body of [null, [], "x", 5]) {
+      const res = await registeredRoutes["admin-users-merge"].handler(
+        { ...fakeRequest({ method: "POST", url: "http://x", headers: { authorization: `Bearer dev:${ADMIN}` } }), json: async () => body },
+        fakeContext()
+      );
+      assert.equal(res.status, 400, JSON.stringify(body));
+    }
+    assert.equal(statements.length, 0);
+  });
+
   it("carries a source suspension onto the target and audits it", async () => {
     queryMock = adminQueryMock(async () => ({ rows: [] }));
     const statements = mergeTx(true);
@@ -669,6 +693,78 @@ describe("functions/admin-users — merge guards", () => {
     assert.deepEqual(carry.params, [20, "2026-10-01T00:00:00.000Z", "spam", "2"]);
     const audit = statements.find((s) => /INSERT INTO admin_audit_event/.test(s.sql));
     assert.deepEqual(JSON.parse(audit.params[3]).suspended, { from: false, to: true });
+  });
+
+  it("refuses to suspend the acting admin by merging a suspended account into theirs", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = [];
+    transactionMock = async (cb) =>
+      cb({
+        query: async (sql) => {
+          statements.push(sql);
+          return {
+            rows: [
+              { userId: "10", role: "user", suspendedAt: "2026-10-01T00:00:00.000Z" },
+              { userId: String(ADMIN), role: "admin", suspendedAt: null },
+            ],
+          };
+        },
+      });
+    const res = await merge({ sourceUserId: 10, targetUserId: ADMIN });
+    assert.equal(res.status, 409);
+    assert.equal(res.jsonBody.code, "cannot_modify_self");
+    assert.ok(!statements.some((sql) => /^\s*(UPDATE|DELETE|INSERT)/.test(sql)), "nothing was changed");
+  });
+
+  it("changes nothing for an admin who was suspended or removed meanwhile", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    for (const rows of [[{ lockedUserId: String(ADMIN), isSuspended: true }], []]) {
+      lockRows = () => rows;
+      const statements = mergeTx(false);
+      assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 403);
+      assert.equal(statements.length, 0);
+    }
+  });
+
+  it("moves looks, barcodes, imports and private shades before deleting the source", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 200);
+    const at = (pattern) => statements.findIndex((s) => pattern.test(s.sql));
+    const deleted = at(/DELETE FROM app_user/);
+    for (const pattern of [
+      /UPDATE user_look /,
+      /UPDATE user_shade_barcode /,
+      /UPDATE polish_import_session /,
+      /UPDATE shade SET created_by_user_id/,
+    ]) {
+      assert.ok(at(pattern) >= 0 && at(pattern) < deleted, String(pattern));
+    }
+    assert.ok(at(/UPDATE inventory_nail_photo/) < at(/DELETE FROM user_inventory_item/));
+  });
+
+  it("recomputes wear stats from the mani log for every polish the source held or wore (#765)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    const run = transactionMock;
+    transactionMock = (cb) =>
+      run((client) =>
+        cb({
+          query: async (sql, params) => {
+            const result = await client.query(sql, params);
+            return /UNION\s+SELECT mp\.shade_id/.test(sql) ? { rows: [{ shadeId: "5" }, { shadeId: "9" }] } : result;
+          },
+        })
+      );
+    assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 200);
+    const at = (pattern) => statements.findIndex((s) => pattern.test(s.sql));
+    const collected = at(/FROM user_inventory_item WHERE user_id = \$1[\s\S]+UNION[\s\S]+WHERE m\.user_id = \$1/);
+    const recomputed = at(/SET wear_count\s+= COALESCE\(w\.wear_count, 0\)/);
+    assert.deepEqual(statements[collected].params, [10]);
+    assert.deepEqual(statements[recomputed].params, [20, [5, 9], true]);
+    assert.ok(collected < at(/UPDATE user_inventory_item target/), "read before the rows move");
+    assert.ok(recomputed > at(/UPDATE manicure\s/) && recomputed < at(/DELETE FROM app_user/), "after the mani log moved");
+    assert.doesNotMatch(statements[at(/UPDATE user_inventory_item target/)].sql, /wear_count|last_worn_at/);
   });
 
   it("leaves the target's state alone when the source is active", async () => {

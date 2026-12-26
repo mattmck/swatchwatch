@@ -1,0 +1,1 @@
+- ✅ A held accessory can be confirmed from the product category dry run (#748, 2026-12-26) — its Category control shows the category the shade is stored with until Apply, so choosing Accessory saves it. `storedCategory` in `apps/web/src/lib/shade-classification.ts`.

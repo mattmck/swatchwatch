@@ -22,7 +22,7 @@ function mockDistModule(relativePath, exports) {
 let calls;
 // Brands that exist (lower-cased name → id); a missing brand is inserted.
 let brands;
-// Shades of brand 1: { shadeId, name, finish, collection, finishes, status, mergedInto,
+// Shades of brand 1: { shadeId, name, finish, collection, finishes, aliases, status, mergedInto,
 // authority (`catalog_authority`, default brand_store), brandListed (a brand-source listing points
 // at it; set when a run writes a listing), adminCategory, vendorHex, detectedHex, detectedFinishes }.
 let shades;
@@ -79,27 +79,34 @@ const transactionClient = {
       return { rows: [{ brandId: 50 }] };
     }
     if (sql.includes("FROM shade") && sql.includes("coalesce(finish, '') = coalesce($3, '')")) {
-      // Exact identity match: brand + name + legacy finish + collection.
-      const found = shades.find(
-        (s) =>
-          s.name.toLowerCase() === String(params[1]).toLowerCase() &&
-          (s.finish ?? "") === (params[2] ?? "") &&
-          (s.collection ?? "") === (params[3] ?? "")
-      );
+      // Exact identity match: brand + name key + legacy finish + collection (never a merged row),
+      // the stored spelling equal to the record's first.
+      assert.ok(sql.includes("name_key = shade_name_key($2::text)"), "identity lookup compares the name key");
+      assert.ok(sql.includes("merged_into_shade_id IS NULL"), "identity lookup skips merged rows");
+      const found = shades
+        .filter(
+          (s) =>
+            !s.mergedInto &&
+            shadeNameKey(s.name) === shadeNameKey(String(params[1])) &&
+            (s.finish ?? "") === (params[2] ?? "") &&
+            (s.collection ?? "") === (params[3] ?? "")
+        )
+        .sort((a, b) => Number(b.name === params[1]) - Number(a.name === params[1]) || a.shadeId - b.shadeId)[0];
       return { rows: found ? [{ shadeId: found.shadeId }] : [] };
     }
     if (sql.includes("FROM shade") && sql.includes("merged_into_shade_id IS NULL") && sql.includes("status IN ('active', 'excluded')")) {
       // Same-name candidates; honour the brand-source filters when the SQL carries them.
       const brandOnly = sql.includes("finish IS NULL AND collection IS NULL");
       const retailerOnly = sql.includes("catalog_authority = 'retailer'");
+      assert.ok(sql.includes("name_key = shade_name_key($2::text)"), "candidate lookup compares the name key");
       const rows = shades
-        .filter((s) => s.name.toLowerCase() === String(params[1]).toLowerCase())
+        .filter((s) => shadeNameKey(s.name) === shadeNameKey(String(params[1])))
         .filter((s) => ["active", "excluded"].includes(s.status ?? "active") && !s.mergedInto)
         .filter((s) => !brandOnly || (s.finish === null && s.collection === null))
         .filter((s) => !retailerOnly || s.authority === "retailer")
         // Brand step 2 also requires that no brand listing points at the shade.
         .filter((s) => !sql.includes("kssp.shade_id = shade.shade_id") || !s.brandListed)
-        .map((s) => ({ shadeId: s.shadeId, finishes: s.finishes }));
+        .map((s) => ({ shadeId: s.shadeId, finishes: s.finishes, aliases: s.aliases ?? [] }));
       return { rows };
     }
     if (sql.startsWith("INSERT INTO shade ")) {
@@ -159,7 +166,7 @@ const transactionClient = {
 };
 
 // Finish catalog: the built-ins with their families, plus a finish that has no family.
-const { CANONICAL_FINISHES, DUPE_FINISH_FAMILIES } = require("swatchwatch-shared");
+const { CANONICAL_FINISHES, DUPE_FINISH_FAMILIES, shadeNameKey } = require("swatchwatch-shared");
 const finishTypeRows = [
   ...CANONICAL_FINISHES.map((name) => ({ kind: "type", sourceValue: name, normalizedFinishName: name, family: DUPE_FINISH_FAMILIES[name] ?? null })),
   { kind: "type", sourceValue: "magnetic-flakie", normalizedFinishName: "magnetic-flakie", family: null },
@@ -378,8 +385,10 @@ describe("materializeHoloTacoRecords — retailer source adopts the brand's shad
     assert.equal(warning.data.name, "Velvet Dreams");
   });
 
-  it("skips the exact-match shortcut: a holographic listing never lands on a same-identity creme shade", async () => {
-    // Retailer records carry no legacy finish or collection, like a retailer-created shade.
+  it("adopts the brand's single same-name shade whatever finishes the listing guessed (#552)", async () => {
+    // Retailer records carry no legacy finish or collection, like a retailer-created shade. Two
+    // sources read different finishes out of their own text for one polish (KBShimmer "After
+    // Midnight"): the guess no longer makes a second shade.
     shades = [{ shadeId: 51, name: "Velvet Dreams", finish: null, collection: null, finishes: ["creme"] }];
     const log = logger();
 
@@ -391,10 +400,82 @@ describe("materializeHoloTacoRecords — retailer source adopts the brand's shad
     retailer.normalized.finishes = [];
     await materialize(retailer, { ...RETAILER, progressLogger: log });
 
-    assert.equal(shadeInserts().length, 1);
+    assert.equal(shadeInserts().length, 0, "no second shade for a different finish guess");
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [51]);
     assert.ok(!calls.some((c) => c.sql.includes("coalesce(finish, '') = coalesce($3, '')")), "no exact-match lookup");
+    assert.equal(log.lines.warn.length, 0);
+    // Catalog write rule: a fill-only listing never replaces the brand-store shade's finishes.
+    assert.deepEqual(catalogUpdates()[0].params[7], ["creme"]);
+  });
+
+  it("adopts a shade spelled differently: apostrophes, a trailing !, & and 'and' (#552)", async () => {
+    const cases = [
+      ["You\u2019re A Doll", "You're A Doll"],
+      ["After Midnight", "After Midnight!"],
+      ["Sip Back & Relax", "Sip Back And Relax"],
+      ["E=mc^2", "E = mc\u00B2"],
+      ["Cr\u00E8me Br\u00FBl\u00E9e", "CREME  BRULEE"],
+    ];
+    for (const [stored, listed] of cases) {
+      calls = [];
+      shades = [{ shadeId: 61, name: stored, finish: "creme", collection: "Summer", finishes: ["creme"] }];
+      await materialize(record({ name: listed }), RETAILER);
+      assert.equal(shadeInserts().length, 0, `${listed} adopts ${stored}`);
+      assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [61], listed);
+    }
+  });
+
+  it("keeps same-name shades apart when their vendor codes differ, and creates the listing's own shade (#552)", async () => {
+    // OPI sells "Big Apple Red" as lacquer NLN25 and as Infinite Shine ISLN25: two products.
+    shades = [{ shadeId: 71, name: "Big Apple Red", finish: null, collection: null, finishes: ["creme"], aliases: ["NLN25", "OPI Nail Lacquer - Big Apple Red - #NLN25"] }];
+    const log = logger();
+    const rec = record({ name: "Big Apple Red" });
+    rec.normalized.vendorCode = "ISLN25";
+    await materialize(rec, { ...RETAILER, progressLogger: log });
+
+    assert.equal(shadeInserts().length, 1, "another vendor code is another product");
+    const warning = log.lines.warn.find((line) => Array.isArray(line.data?.keptApartShadeIds));
+    assert.deepEqual(warning?.data.keptApartShadeIds, [71]);
+    assert.deepEqual(warning?.data.candidateShadeIds, [71]);
+
+    // The same code, written differently, is the same product.
+    calls = [];
+    const same = record({ name: "Big Apple Red", finishes: ["holographic"] });
+    same.normalized.finishes = [];
+    same.normalized.vendorCode = "nl-n25";
+    await materialize(same, RETAILER);
+    assert.equal(shadeInserts().length, 0);
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [71]);
+  });
+
+  it("tells several same-name shades apart by the listing's vendor code before its finishes (#552)", async () => {
+    shades = [
+      { shadeId: 81, name: "Big Apple Red", finish: null, collection: null, finishes: ["creme"], aliases: ["NLN25"] },
+      { shadeId: 82, name: "Big Apple Red", finish: null, collection: null, finishes: ["creme"], aliases: ["ISLN25"] },
+      { shadeId: 83, name: "Big Apple Red", finish: null, collection: null, finishes: ["shimmer"], aliases: [] },
+    ];
+    const rec = record({ name: "Big Apple Red", finishes: ["shimmer"] });
+    rec.normalized.finishes = [];
+    rec.normalized.vendorCode = "ISLN25";
+    await materialize(rec, RETAILER);
+    assert.equal(shadeInserts().length, 0);
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [82]);
+  });
+
+  it("still creates a shade when several same-name shades exist and none fits the listing's finishes", async () => {
+    shades = [
+      { shadeId: 91, name: "Velvet Dreams", finish: "creme", collection: null, finishes: ["creme"] },
+      { shadeId: 92, name: "Velvet Dreams", finish: "glitter", collection: "Holiday", finishes: ["glitter"] },
+    ];
+    const log = logger();
+    const retailer = record({ finishes: ["holographic"] });
+    retailer.normalized.finishes = [];
+    await materialize(retailer, { ...RETAILER, progressLogger: log });
+
+    assert.equal(shadeInserts().length, 1);
     const warning = log.lines.warn.find((line) => Array.isArray(line.data?.candidateShadeIds));
-    assert.deepEqual(warning?.data.candidateShadeIds, [51]);
+    assert.deepEqual(warning?.data.candidateShadeIds, [91, 92]);
+    assert.equal(warning?.data.keptApartShadeIds, undefined);
   });
 
   it("adopts a same-name shade that has no finishes yet", async () => {

@@ -102,8 +102,8 @@ describe("safeReturnTo", () => {
 
 describe("returnToLabel", () => {
   it("names the page the back link returns to", () => {
-    assert.equal(returnToLabel("/polishes?page=3"), "Collection");
-    assert.equal(returnToLabel("/polishes/?status=owned"), "Collection");
+    assert.equal(returnToLabel("/polishes?page=3"), "Polishes");
+    assert.equal(returnToLabel("/polishes/?status=owned"), "Polishes");
     assert.equal(returnToLabel("/polishes/gaps/?cell=1-2"), "Gap Map");
     assert.equal(returnToLabel("/polishes/search?hex=ff0000"), "Color search");
     assert.equal(returnToLabel("/polishes/match"), "Photo Match");

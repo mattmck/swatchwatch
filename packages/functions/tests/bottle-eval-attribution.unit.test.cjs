@@ -185,6 +185,14 @@ describe("attributeFailure", () => {
     assert.match(got.detail, /read only in part/);
   });
 
+  it("name_ambiguous: a match the front's name contradicted (#582), not color", () => {
+    const st = status({ top5: [top(42, 1, 0.38), top(9, 0.2, 0.4)] });
+    st.metadata.resolver.audit.nameRules = { frontCheck: { shadeId: 42, verdict: "disagrees", similarity: 0 } };
+    const got = attribute(LABEL, check("needs_question", [42, 9]), st);
+    assert.equal(got.stage, "name_ambiguous");
+    assert.match(got.detail, /front's name disagrees/);
+  });
+
   it("name_ambiguous: the label ranked first but tied with another match-band name", () => {
     const got = attribute(LABEL, check("needs_question", [42, 9]), status({ top5: [top(42, 1, 0.02), top(9, 1, 0.4)] }));
     assert.equal(got.stage, "name_ambiguous");
@@ -300,7 +308,7 @@ describe("runSample attribution", () => {
 });
 
 describe("failure stage summary and report", () => {
-  const base = { shadeName: "S", inCatalog: true, status: "needs_question", topEntityId: 9, candidateIds: [9], frames: 3, ms: 100, finishFamily: "solid", modelCalls: 2, promptsFollowed: 3, adaptive: true, createCard: false };
+  const base = { shadeName: "S", inCatalog: true, status: "needs_question", topEntityId: 9, candidateIds: [9], frames: 3, ms: 100, finishFamily: "solid", modelCalls: 2, labelDeployments: [], promptsFollowed: 3, adaptive: true, createCard: false };
   const results = [
     { ...base, sampleId: 1, brand: "Holo Taco", outcome: "matched_correct", failureStage: null },
     { ...base, sampleId: 2, brand: "Holo Taco", outcome: "asked_has_correct", failureStage: "name_ambiguous", failureDetail: "label #2" },

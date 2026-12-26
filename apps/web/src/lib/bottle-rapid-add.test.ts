@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { CaptureCheckCandidate, CaptureCheckResponse, CaptureReadSummary, CreateCardEdits, CreateCardModel } from "swatchwatch-shared";
+import type { CaptureCheckCandidate, CaptureCheckResponse, CreateCardEdits, CreateCardModel } from "swatchwatch-shared";
 import { EMPTY_STICKY_HINTS } from "swatchwatch-shared";
 import type { CheckedVerdict, NearDupeVerdict } from "./capture-verdict";
 import {
@@ -8,7 +8,7 @@ import {
   bottleEvidence,
   echoMatchesBatch,
   pickRowView,
-  readPanelRows,
+  savedNotice,
   surfaceChipStatus,
   verdictAfterBottleAdd,
   verdictAfterCreate,
@@ -153,6 +153,10 @@ describe("bottle add verdicts", () => {
     assert.equal(bottleAddQuantity(owned), 3);
     assert.equal(bottleAddQuantity(fresh), 1);
     assert.equal(bottleAddQuantity({ ...owned, relationship: "wishlisted" }), 1);
+    // The card said 2 and nothing; the collection has moved on since.
+    assert.equal(bottleAddQuantity(owned, { status: "owned", quantity: 4 }), 5);
+    assert.equal(bottleAddQuantity(fresh, { status: "owned", quantity: 2 }), 2);
+    assert.equal(bottleAddQuantity(fresh, { status: "wishlist", quantity: 0 }), 1);
   });
 
   it("answers an owned add with the counted-another verdict that can be undone", () => {
@@ -243,55 +247,23 @@ describe("echoMatchesBatch", () => {
   });
 });
 
-describe("readPanelRows", () => {
-  const summary: CaptureReadSummary = {
-    gtin: "4006381333931",
-    brand: { name: "Holo Taco", source: "read", catalogMatch: true },
-    shadeName: "Unicorn Skn",
-    shadeNameListed: "Unicorn Skin",
-    hex: "#C8A2D6",
-    finish: "holographic",
-    newFields: ["shadeName", "hex"],
-  };
-  const byField = (rows: ReturnType<typeof readPanelRows>) => Object.fromEntries(rows.map((r) => [r.field, r]));
-
-  it("lists barcode, brand, shade name, color and finish in that order", () => {
-    assert.deepEqual(readPanelRows(summary, null).map((r) => r.label), ["Barcode", "Brand", "Shade name", "Color", "Finish"]);
-  });
-
-  it("shows each value, marks what the latest photo added, and names the catalog pick", () => {
-    const rows = byField(readPanelRows(summary, null));
-    assert.equal(rows.gtin.value, "4006381333931");
-    assert.equal(rows.brand.value, "Holo Taco");
-    assert.equal(rows.brand.detail, "Matched in the catalog");
-    assert.equal(rows.shadeName.value, "Unicorn Skn");
-    assert.equal(rows.shadeName.detail, "Closest catalog name: Unicorn Skin");
-    assert.equal(rows.hex.hex, "#C8A2D6");
+describe("savedNotice (#675)", () => {
+  it("names what a save did, when the card has nothing left to ask", () => {
     assert.deepEqual(
-      Object.values(rows).filter((r) => r.isNew).map((r) => r.field),
-      ["shadeName", "hex"],
+      savedNotice({ kind: "added", display: "OPI — Red", shadeId: "1", priorOwnership: "none" }),
+      { text: "Added to your collection", display: "OPI — Red", shadeId: "1" },
+    );
+    assert.deepEqual(
+      savedNotice({ kind: "checked", relationship: "wishlisted", wishlistedNow: true, display: "OPI — Red", gtin: "" }),
+      { text: "Saved to your wishlist", display: "OPI — Red" },
     );
   });
 
-  it("nothing read: every value null; a barcode read on the device shows before the server answers", () => {
-    assert.ok(readPanelRows(null, null).every((r) => r.value === null && !r.isNew));
-    const live = byField(readPanelRows(null, "4006381333931"));
-    assert.equal(live.gtin.value, "4006381333931");
-    assert.equal(live.gtin.detail, "Scanned on this device");
-  });
-
-  it("a brand read off the bottle that matched no catalog brand asks to be checked; a typed one does not", () => {
-    const read = byField(readPanelRows({ ...summary, brand: { name: "Loud", source: "read", catalogMatch: false } }, null));
-    assert.equal(read.brand.needsCheck, true);
-    assert.equal(read.brand.detail, "Read from the bottle — check it");
-    const typed = byField(readPanelRows({ ...summary, brand: { name: "Loud", source: "hint", catalogMatch: false } }, null));
-    assert.equal(typed.brand.needsCheck, false);
-    assert.equal(typed.brand.detail, "Your brand (not in the catalog yet)");
-  });
-
-  it("a listed pick alone is the shade name", () => {
-    const rows = byField(readPanelRows({ ...summary, shadeName: null }, null));
-    assert.equal(rows.shadeName.value, "Unicorn Skin");
-    assert.equal(rows.shadeName.detail, "Matched to the brand's catalog list");
+  it("is nothing for a card the user still has to read or answer", () => {
+    assert.equal(savedNotice({ kind: "checked", relationship: "wishlisted", display: "x", gtin: "" }), null);
+    assert.equal(
+      savedNotice({ kind: "owned", display: "x", inventoryItemId: "1", previousQuantity: 1, quantity: 2 }),
+      null,
+    );
   });
 });

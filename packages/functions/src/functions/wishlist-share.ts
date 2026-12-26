@@ -49,6 +49,9 @@ const PUBLIC_HEADERS = {
 };
 const NO_STORE_HEADERS = { "Cache-Control": "no-store", ...PUBLIC_HEADERS };
 
+/** Largest accepted owner request body: one display name. */
+const MAX_BODY_BYTES = 8_000;
+
 /** Longest raw token string we bother to hash for the per-token bucket (valid tokens are 43). */
 const MAX_TOKEN_PARAM_LENGTH = 128;
 
@@ -143,7 +146,9 @@ async function buildStatus(userId: number, row: ShareRow | null): Promise<Wishli
 }
 
 async function readJsonBody(request: HttpRequest): Promise<Record<string, unknown> | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return null;
   const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) return null;
   if (!text.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(text);

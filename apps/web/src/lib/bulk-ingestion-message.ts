@@ -8,8 +8,15 @@ function skippedSentence(skipped: ReadonlyArray<{ source: string }>): string {
 }
 
 /** Status line after `POST /api/ingestion/bulk` queued at least one job. */
-export function bulkRunSuccessMessage(response: Pick<BulkIngestionResponse, "enqueued" | "skipped">): string {
-  return `${response.enqueued} job${response.enqueued !== 1 ? "s" : ""} queued.` + skippedSentence(response.skipped ?? []);
+export function bulkRunSuccessMessage(
+  response: Pick<BulkIngestionResponse, "enqueued" | "skipped" | "failed">
+): string {
+  const failed = response.failed?.length ? ` Could not be queued (marked failed): ${response.failed.join(", ")}.` : "";
+  return (
+    `${response.enqueued} job${response.enqueued !== 1 ? "s" : ""} queued.` +
+    skippedSentence(response.skipped ?? []) +
+    failed
+  );
 }
 
 /**

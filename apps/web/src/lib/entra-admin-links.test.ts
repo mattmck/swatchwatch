@@ -31,10 +31,10 @@ describe("entraUserAdminUrl", () => {
 });
 
 describe("passwordResetInstructions", () => {
-  it("covers the email + password path and the federated providers", () => {
+  it("covers the email and password reset, the only way to sign in", () => {
     const text = passwordResetInstructions();
     assert.match(text, /Forgot password\?/);
-    assert.match(text, /Google or Facebook/);
+    assert.doesNotMatch(text, /Google|Facebook/);
     assert.doesNotMatch(text, /https?:\/\//, "no links an attacker could imitate");
   });
 });

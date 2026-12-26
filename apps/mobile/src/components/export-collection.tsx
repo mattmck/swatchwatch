@@ -5,7 +5,7 @@ import { errorMessage } from "@/api/client";
 import { shareCollectionExport } from "@/lib/share-export";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
-import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
 
 const FORMAT_LABELS: Record<CollectionExportFormat, string> = { csv: "CSV", json: "JSON" };
 
@@ -73,13 +73,13 @@ export function ExportCollectionCard() {
       </AppText>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
         {(Object.keys(FORMAT_LABELS) as CollectionExportFormat[]).map((f) => (
-          <Chip key={f} label={FORMAT_LABELS[f]} selected={format === f} onPress={() => setFormat(f)} />
+          <Chip key={f} label={FORMAT_LABELS[f]} selected={format === f} fullTouchTarget onPress={() => setFormat(f)} />
         ))}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
-        <Chip label="Everything" selected={status === null} onPress={() => setStatus(null)} />
+        <Chip label="Everything" selected={status === null} fullTouchTarget onPress={() => setStatus(null)} />
         {POLISH_STATUSES.map((s) => (
-          <Chip key={s} label={POLISH_STATUS_LABELS[s]} selected={status === s} onPress={() => setStatus(s)} />
+          <Chip key={s} label={POLISH_STATUS_LABELS[s]} selected={status === s} fullTouchTarget onPress={() => setStatus(s)} />
         ))}
       </View>
       {error && <ErrorBanner message={error} onRetry={() => void run(format, status ? [status] : [])} />}
@@ -92,6 +92,7 @@ export function ExportCollectionCard() {
         title={`Export ${FORMAT_LABELS[format]}`}
         variant="outline"
         loading={exporting}
+        style={{ minHeight: MIN_TOUCH_TARGET }}
         onPress={() => void run(format, status ? [status] : [])}
         testID="export-collection"
       />

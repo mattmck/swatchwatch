@@ -54,7 +54,7 @@ const RETURN_TO_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["/polishes/match", "Photo Match"],
   ["/polishes/looks", "Looks"],
   ["/polishes/detail", "Previous polish"],
-  ["/polishes", "Collection"],
+  ["/polishes", "Polishes"],
   ["/dashboard", "Dashboard"],
   ["/manis", "Mani Log"],
   ["/rapid-add", "Rapid Add"],

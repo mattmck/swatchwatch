@@ -1,0 +1,1 @@
+- ✅ The API checks the database server's certificate (2026-12-25) — `lib/db.ts` verifies Azure Postgres against Node's built-in roots, and image responses are sent with `X-Content-Type-Options: nosniff`.

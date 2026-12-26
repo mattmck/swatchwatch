@@ -7,13 +7,17 @@ const path = require("node:path");
 // ---------------------------------------------------------------------------
 
 let rows = [];
+let lastSql = "";
 const dbPath = path.resolve(__dirname, "../dist/lib/db.js");
 require.cache[dbPath] = {
   id: dbPath,
   filename: dbPath,
   loaded: true,
   exports: {
-    query: async () => ({ rows }),
+    query: async (sql) => {
+      lastSql = sql;
+      return { rows };
+    },
     transaction: async (cb) => cb({ query: async () => ({ rows: [] }) }),
   },
 };
@@ -38,5 +42,14 @@ describe("listIngestionJobsAwaitingAiBatch", () => {
     assert.equal(job.jobId, 147);
     assert.equal(job.dataSourceId, 31);
     assert.deepEqual(job.metrics, {});
+  });
+
+  it("takes every awaiting_ai job, least recently polled first (#630)", async () => {
+    rows = [];
+    await listIngestionJobsAwaitingAiBatch(10);
+    // A job whose row lost `aiBatch` must still reach the poller, and a full page of waiting jobs
+    // must not keep the later ones from being polled.
+    assert.doesNotMatch(lastSql, /aiBatch/);
+    assert.match(lastSql, /ORDER BY j\.metrics_json -> 'pipeline' ->> 'updatedAt' ASC NULLS FIRST/);
   });
 });

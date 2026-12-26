@@ -24,16 +24,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Sparkles, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { LogManiButton } from "@/components/log-mani-button";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { WishlistShareCard } from "@/components/wishlist-share-card";
 import { WishlistValue } from "@/components/wishlist-value";
 import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
 import { StatusChip, UntriedBadge } from "@/components/status-chip";
-import { StatusFilter } from "@/components/status-filter";
-import { CollectionExportMenu } from "@/components/collection-export-menu";
-import { PickForMeButton } from "@/components/pick-for-me";
+import { StatusMenu, StatusPresets } from "@/components/status-filter";
+import { PolishesPageActions } from "@/components/polishes-page-actions";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
 import {
@@ -49,13 +49,14 @@ import {
 import {
   buildPolishesListQueryString,
   clampPageAfterLoad,
-  hasActiveFilters as listHasActiveFilters,
+  countActiveFilters,
   parsePolishesListState,
   statusPresetFor,
   toApiFilters,
   type PolishesListState,
   type SortDirection,
   type SortKey,
+  type StatusPreset,
 } from "@/lib/polish-list-url";
 import { trackEvent } from "@/lib/telemetry";
 import { currentCacheContext, ownedListCacheQuery, readOwnedList, writeOwnedList } from "@/lib/api-cache";
@@ -72,7 +73,7 @@ import { Pagination } from "@/components/pagination";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { PolishesEmptyState } from "@/components/polishes-empty-state";
-import { polishesEmptyStateKind, shouldFocusSearch } from "@/lib/onboarding";
+import { emptyStateOffersImport, polishesEmptyStateKind, shouldFocusSearch } from "@/lib/onboarding";
 import { buildFinishOptions, knownFinishNames } from "@/lib/finish-options";
 import { FinishBadges } from "@/components/finish-badges";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
@@ -86,9 +87,16 @@ import { runRecalcHexFlow } from "@/lib/recalc-hex-flow";
 import { useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { buildMsalConfig } from "@/lib/msal-config";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { detailHref } from "@/lib/detail-href";
 
+const LIST_TITLES: Record<StatusPreset, string> = {
+  all: "All Polishes",
+  collection: "My Collection",
+  wishlist: "Wishlist",
+  custom: "Polishes",
+};
 /** Idle time after the last keystroke before the search box triggers a fetch. */
 const SEARCH_DEBOUNCE_MS = 350;
 /** Sort choices for the mobile card list (the table's column headers are not shown there). */
@@ -418,7 +426,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     });
   }, [pathname, queryString, router, searchParamsString]);
 
-  const hasActiveFilters = listHasActiveFilters({ search, statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
+  const statusPreset = statusPresetFor(statuses);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = countActiveFilters({ statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
 
   const handleSort = useCallback((key: SortKey) => {
     if (sortKey === key) {
@@ -625,9 +635,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     setPolishes((prev) => prev.map((p) => (p.id === polishId ? { ...p, productCategory } : p)));
   }, []);
 
+  // Which list is shown (All / My Collection / Wishlist) is not a filter to clear; an odd
+  // combination of statuses from the menu is.
   const clearAllFilters = () => {
     setSearch("");
-    setStatuses([]);
+    if (statusPreset === "custom") setStatuses([]);
     setUntried(false);
     setToneFilter("all");
     setFinishFilter("all");
@@ -643,11 +655,19 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const showEmptyState = hasLoaded && pageItems.length === 0;
+  const emptyStateKind = polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
+  // One Import button on the page: the header's, unless the empty state below has its own.
+  const showHeaderImport = !(showEmptyState && emptyStateOffersImport(emptyStateKind));
 
   // Full-page spinner only before the first result: unmounting the page on every refetch
   // would drop the search input (and its focus) mid-typing.
   if (loading && !hasLoaded) {
-    return <BrandSpinner label="Loading polishes…" />;
+    return (
+      <div>
+        <h1 className="heading-page">{LIST_TITLES[statusPreset]}</h1>
+        <BrandSpinner label="Loading polishes…" />
+      </div>
+    );
   }
 
   if (error) {
@@ -658,7 +678,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // handlers (add guard, optimistic updates, mani logging).
   const renderRowActions = (polish: Polish) => (
     <>
-      {isOwnedPolish(polish) && <LogManiButton polish={polish} variant="icon" disabled={offline} />}
+      {SHOW_NON_BETA_FEATURES && isOwnedPolish(polish) && (
+        <LogManiButton polish={polish} variant="icon" disabled={offline} />
+      )}
       <CollectionQuickActions
         polish={polish}
         pending={offline || showingWarmCopy || actionPendingById[polish.id] === true || isGuardChecking(shadeGuardKey(polish.id))}
@@ -670,120 +692,112 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="space-y-4">
-      {/* Page header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="heading-page">All Polishes</h1>
-          <p className="text-muted-foreground">
-            {total} polishes &middot; {polishes.length} shown
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="heading-page">{LIST_TITLES[statusPreset]}</h1>
+          <p className="text-muted-foreground tabular-nums">
+            {total.toLocaleString()} {total === 1 ? "polish" : "polishes"}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <PickForMeButton disabled={offline} />
-          <CollectionExportMenu disabled={offline} />
-          {offline ? (
-            <>
-              <Button variant="outline" disabled>
-                <Upload aria-hidden="true" />
-                Import
-              </Button>
-              <Button disabled>+ Add Polish</Button>
-            </>
-          ) : (
-            <>
-              <Button asChild variant="outline">
-                <Link href="/polishes/import">
-                  <Upload aria-hidden="true" />
-                  Import
-                </Link>
-              </Button>
-              <Button asChild>
-                <Link href="/polishes/new">+ Add Polish</Link>
-              </Button>
-            </>
-          )}
-        </div>
+        <PolishesPageActions offline={offline} showImport={showHeaderImport} />
       </div>
 
       {savedAt !== null && (
         <SavedCopyBanner savedAt={savedAt} subject="collection" retrying={loading} onRetry={retryNow} />
       )}
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          ref={searchInputRef}
-          autoFocus={focusSearchOnLoad}
-          aria-label="Search polishes"
-          placeholder="Search by name, brand, or color..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="max-w-xs"
-        />
-
-        <StatusFilter
-          statuses={statuses}
-          untried={untried}
-          onStatusesChange={setStatuses}
-          onUntriedChange={setUntried}
-        />
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={toneFilter} onValueChange={(v) => setToneFilter(v as Undertone | "all")}>
-            <SelectTrigger className="h-8 w-[140px]">
-              <SelectValue placeholder="Tone" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Tones</SelectItem>
-              <SelectItem value="warm">Warm</SelectItem>
-              <SelectItem value="cool">Cool</SelectItem>
-              <SelectItem value="neutral">Neutral</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={finishFilter} onValueChange={setFinishFilter}>
-            <SelectTrigger className="h-8 w-[160px]">
-              <SelectValue placeholder="Finish" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Finishes</SelectItem>
-              {finishOptions.map((finish) => (
-                <SelectItem key={finish.value} value={finish.value}>
-                  {finish.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
+          <div className="flex min-w-0 flex-1 basis-full items-center gap-2 lg:max-w-sm lg:basis-auto">
+            <Input
+              ref={searchInputRef}
+              enterKeyHint="search"
+              autoComplete="off"
+              autoFocus={focusSearchOnLoad}
+              aria-label="Search polishes"
+              placeholder="Brand, name or color"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <Button
+              type="button"
+              variant={filterCount > 0 ? "secondary" : "outline"}
+              className="lg:hidden"
+              aria-expanded={filtersOpen}
+              aria-controls="polish-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              Filters
+              {filterCount > 0 && <span className="tabular-nums">({filterCount})</span>}
+            </Button>
+          </div>
+          <StatusPresets statuses={statuses} onStatusesChange={setStatuses} className="max-md:w-full" />
         </div>
 
-        {hasActiveFilters && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-brand-purple hover:bg-brand-pink-light/30"
-            onClick={clearAllFilters}
-          >
-            Clear filters
-          </Button>
-        )}
+        {/* Narrow screens: folded behind the Filters button, so the list is on the first screen. */}
+        <div id="polish-filters" className={cn("space-y-3", !filtersOpen && "max-lg:hidden")}>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusMenu
+              statuses={statuses}
+              untried={untried}
+              onStatusesChange={setStatuses}
+              onUntriedChange={setUntried}
+            />
+            <Select value={toneFilter} onValueChange={(v) => setToneFilter(v as Undertone | "all")}>
+              <SelectTrigger size="sm" className="w-[130px]" aria-label="Undertone">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any tone</SelectItem>
+                <SelectItem value="warm">Warm</SelectItem>
+                <SelectItem value="cool">Cool</SelectItem>
+                <SelectItem value="neutral">Neutral</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={finishFilter} onValueChange={setFinishFilter}>
+              <SelectTrigger size="sm" className="w-[150px]" aria-label="Finish">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any finish</SelectItem>
+                {finishOptions.map((finish) => (
+                  <SelectItem key={finish.value} value={finish.value}>
+                    {finish.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {filterCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-brand-purple dark:text-brand-lilac"
+                onClick={clearAllFilters}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+          <ColorFamilyChips
+            value={selectedFamilies}
+            onChange={(next) => setFamilyFilter(serializeColorFamilies(next))}
+          />
+          <ProductCategoryChips value={selectedCategories} onChange={(next) => setCategoryFilter(next.join(","))} />
+        </div>
       </div>
 
-      <ColorFamilyChips
-        value={selectedFamilies}
-        onChange={(next) => setFamilyFilter(serializeColorFamilies(next))}
-      />
-      <ProductCategoryChips value={selectedCategories} onChange={(next) => setCategoryFilter(next.join(","))} />
       {/* Opt-in public wishlist link (#268); hidden unless the server flag is on. */}
-      {statusPresetFor(statuses) === "wishlist" && <WishlistShareCard />}
+      {statusPreset === "wishlist" && <WishlistShareCard />}
       {/* What the wishlist adds up to (brand list prices, per currency; all wishlist rows, not the page). */}
-      {statusPresetFor(statuses) === "wishlist" && <WishlistValue refreshKey={total} />}
+      {statusPreset === "wishlist" && <WishlistValue refreshKey={total} />}
 
       {showEmptyState && (
         <PolishesEmptyState
-          kind={polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter })}
+          kind={emptyStateKind}
           onBrowseCatalog={browseCatalog}
           onClearFilters={clearAllFilters}
+          onSearchCatalog={statuses.length > 0 ? () => setStatuses([]) : undefined}
         />
       )}
 
@@ -798,8 +812,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           aria-hidden
           className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
         />
-        {/* Phones: one card per polish with its actions inline (below md). */}
-        <div className="md:hidden">
+        {/* Narrow screens: one card per polish with its actions inline (below lg). */}
+        <div className="lg:hidden">
           <div className="flex items-center gap-2 border-b border-border/60 py-2 pl-4 pr-3">
             <span className="text-xs font-medium text-muted-foreground">Sort</span>
             <Select value={sortKey} onValueChange={(v) => setSortKey(v as SortKey)}>
@@ -831,6 +845,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 const dupeHint = isOwnedPolish(polish) ? undefined : dupeHints[polish.id];
                 const dupeLabel = dupeHintLabel(dupeHint);
                 const displayHex = resolveDisplayHex(polish);
+                const isTopper = showsTopperSwatch(polish.productCategory);
                 return (
                   <li key={polish.id} className="space-y-2 py-3 pl-4 pr-3" data-testid="polish-card">
                     <div className="flex items-start gap-3">
@@ -849,8 +864,13 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                             className="h-12 w-12 rounded-md border object-cover"
                           />
                         </a>
+                      ) : isTopper ? (
+                        <TopperSwatch size="lg" className="size-12 rounded-md" />
                       ) : (
-                        <div className="h-12 w-12 shrink-0 rounded-md border bg-muted/40" />
+                        <div
+                          className={cn("size-12 shrink-0 rounded-md border", !displayHex && "bg-muted/40")}
+                          style={displayHex ? { backgroundColor: displayHex } : undefined}
+                        />
                       )}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs text-muted-foreground">{polish.brand}</p>
@@ -860,9 +880,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         >
                           {polish.name}
                         </Link>
+                        <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <StatusChip status={polish.status} />
-                          {polish.isUntried && <UntriedBadge />}
+                          {SHOW_NON_BETA_FEATURES && polish.isUntried && <UntriedBadge />}
                           <FinishBadges polish={polish} finishTypes={finishTypes} max={2} />
                         </div>
                         {(polish.buyUrl || (dupeLabel && dupeHint?.best)) && (
@@ -888,20 +909,26 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           </div>
                         )}
                       </div>
-                      <ColorDot
-                        hex={displayHex}
-                        size="md"
-                        className="shrink-0 ring-2 ring-white/80 shadow-[0_0_0_1px_rgba(66,16,126,0.18),0_8px_20px_rgba(66,16,126,0.16)]"
-                      />
+                      {/* Without a picture the color already fills its place. */}
+                      {polish.swatchImageUrl &&
+                        (isTopper ? (
+                          <TopperSwatch size="md" />
+                        ) : (
+                          <ColorDot
+                            hex={displayHex}
+                            size="md"
+                            className="shrink-0 ring-2 ring-white/80 shadow-[0_0_0_1px_rgba(66,16,126,0.18)]"
+                          />
+                        ))}
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      {displayHex && (
+                      {displayHex && !isTopper && (
                         <Link
                           href={`/polishes/search?color=${displayHex.replace("#", "")}`}
-                          className="mr-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-primary"
+                          className="mr-auto inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs pointer-coarse:h-11 text-muted-foreground hover:text-primary"
                           aria-label={`Find colors similar to ${polish.name}`}
                         >
-                          <span aria-hidden="true">🔍</span> Similar
+                          <Search className="size-3.5" aria-hidden="true" /> Similar
                         </Link>
                       )}
                       {isAdmin && (
@@ -913,7 +940,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           onClick={() => handleRecalcHex(polish.id)}
                         >
                           {recalcPending ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}
-                          {recalcPending ? "Submitting..." : "Recalc"}
+                          {recalcPending ? "Submitting…" : "Recalc"}
                         </Button>
                       )}
                       {isAdmin && (
@@ -933,8 +960,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           )}
         </div>
 
-        {/* md and up: the full sortable table. */}
-        <div className="hidden md:block">
+        {/* lg and up: the full sortable table. */}
+        <div className="hidden lg:block">
         <Table>
           <TableHeader className="sticky top-0 z-10">
             <TableRow className="glass border-b border-border/60">
@@ -949,7 +976,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("status")}
                 </button>
               </TableHead>
-              <TableHead className="w-12">Image</TableHead>
+              <TableHead className="w-12 text-xs">Image</TableHead>
               <TableHead aria-sort={getAriaSort("brand")}>
                 <button
                   type="button"
@@ -972,8 +999,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("name")}
                 </button>
               </TableHead>
-              <TableHead className="w-14">Color</TableHead>
-              <TableHead className="w-12">Find</TableHead>
+              <TableHead className="w-14 text-xs">Color</TableHead>
+              <TableHead className="w-12 text-xs">Similar</TableHead>
               <TableHead aria-sort={getAriaSort("finish")}>
                 <button
                   type="button"
@@ -985,7 +1012,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("finish")}
                 </button>
               </TableHead>
-              <TableHead aria-sort={getAriaSort("collection")}>
+              <TableHead className="hidden xl:table-cell" aria-sort={getAriaSort("collection")}>
                 <button
                   type="button"
                   className="flex items-center gap-1 text-xs font-medium"
@@ -999,7 +1026,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
               {isAdmin && (
                 <TableHead className="w-36 text-right">Admin</TableHead>
               )}
-              <TableHead className="w-40 text-right">Actions</TableHead>
+              <TableHead className="w-40 text-right text-xs">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1017,7 +1044,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
                         <StatusChip status={polish.status} />
-                        {polish.isUntried && <UntriedBadge />}
+                        {SHOW_NON_BETA_FEATURES && polish.isUntried && <UntriedBadge />}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -1090,17 +1117,17 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                       {resolveDisplayHex(polish) && !showsTopperSwatch(polish.productCategory) && (
                         <Link
                           href={`/polishes/search?color=${resolveDisplayHex(polish)!.replace("#", "")}`}
-                          className="text-muted-foreground hover:text-primary"
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:text-primary pointer-coarse:size-11"
                           aria-label={`Find colors similar to ${polish.name}`}
                         >
-                          <span aria-hidden="true">🔍</span>
+                          <Search className="size-4" aria-hidden="true" />
                         </Link>
                       )}
                     </TableCell>
                     <TableCell>
                       <FinishBadges polish={polish} finishTypes={finishTypes} max={3} />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className="hidden text-muted-foreground xl:table-cell">
                       {polish.collection ?? "\u2014"}
                     </TableCell>
                     {isAdmin && (
@@ -1119,7 +1146,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           ) : (
                             <Sparkles className="size-3" />
                           )}
-                          {recalcPending ? "Submitting..." : "Recalc"}
+                          {recalcPending ? "Submitting…" : "Recalc"}
                         </Button>
                         <MarkAccessoryButton
                           shadeId={polish.id}

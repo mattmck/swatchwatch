@@ -1,0 +1,1 @@
+- ✅ Capture input limits (#672, 2026-12-25) — a Rapid Add photo that cannot be decoded is refused instead of being stored with its metadata (GPS included), decoding is capped at 50 megapixels, and the start, frame and answer requests have size limits (`lib/capture-image.ts`).

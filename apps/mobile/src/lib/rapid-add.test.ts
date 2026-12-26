@@ -10,9 +10,15 @@ import {
   deriveBottleVerdict,
   deriveVerdict,
   framesReducer,
+  CAPTURE_RATE_LIMITED_CODE,
+  isFrameCapError,
   isRetryableStatus,
+  shouldRetryUpload,
+  uploadFailureMessage,
   MAX_CAPTURE_FRAMES,
+  nativeShotTarget,
   normalizeNativeBarcode,
+  shouldCheckLiveBarcode,
   summarizeFrames,
   verdictForCandidate,
   withDupes,
@@ -107,6 +113,57 @@ describe("isRetryableStatus", () => {
   });
 });
 
+describe("the capture API's per-user frame cap (429 capture_rate_limited)", () => {
+  /** What `request` in `api/client.ts` throws: an `ApiError` with the status, the server's sentence and the parsed body. */
+  const apiError = (status: number, message: string, body?: unknown) => Object.assign(new Error(message), { status, body });
+  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+  const capped = apiError(429, sentence, { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 });
+
+  it("is recognised by status and body code together", () => {
+    assert.equal(CAPTURE_RATE_LIMITED_CODE, "capture_rate_limited");
+    assert.equal(isFrameCapError(capped), true);
+    assert.equal(isFrameCapError(apiError(429, "Too Many Requests", { error: "Too Many Requests" })), false);
+    assert.equal(isFrameCapError(apiError(429, "Request failed (429)", null)), false);
+    assert.equal(isFrameCapError(apiError(429, "Request failed (429)")), false);
+    assert.equal(isFrameCapError(apiError(500, sentence, { code: "capture_rate_limited" })), false);
+    assert.equal(isFrameCapError(new Error("offline")), false);
+    assert.equal(isFrameCapError(null), false);
+    assert.equal(isFrameCapError("boom"), false);
+  });
+
+  it("is not retried, while every other 429 still is", () => {
+    assert.equal(shouldRetryUpload(capped), false);
+    assert.equal(shouldRetryUpload(apiError(429, "Too Many Requests", { error: "Too Many Requests" })), true);
+    assert.equal(shouldRetryUpload(apiError(429, "Request failed (429)", null)), true);
+  });
+
+  it("leaves the other retry rules as they were", () => {
+    assert.deepEqual(
+      [0, 408, 500, 503, 400, 401, 413].map((status) => shouldRetryUpload(apiError(status, "x", null))),
+      [true, true, true, true, false, false, false],
+    );
+    // No status at all (the request never reached the API): retried like a network failure.
+    assert.equal(shouldRetryUpload({}), true);
+    assert.equal(shouldRetryUpload(null), true);
+  });
+
+  it("shows the server's sentence as it is, without the Retry hint", () => {
+    assert.equal(uploadFailureMessage(capped, sentence), sentence);
+  });
+
+  it("keeps the upload wording and the Retry hint for every other failure", () => {
+    assert.equal(
+      uploadFailureMessage(apiError(429, "Too Many Requests", { error: "Too Many Requests" }), "Too Many Requests"),
+      "Couldn't upload a photo: Too Many Requests Tap Retry on it.",
+    );
+    assert.equal(
+      uploadFailureMessage(apiError(500, "Failed to save capture frame", { error: "Failed to save capture frame" }), "Failed to save capture frame"),
+      "Couldn't upload a photo: Failed to save capture frame Tap Retry on it.",
+    );
+    assert.equal(uploadFailureMessage(new Error("offline"), "Upload failed"), "Couldn't upload a photo: Upload failed Tap Retry on it.");
+  });
+});
+
 describe("buildStartMetadata", () => {
   it("tags the source and carries the barcode and trimmed hints", () => {
     assert.deepEqual(
@@ -153,6 +210,12 @@ describe("buildFrameQuality surface", () => {
 
   it("tags the bottle surface when given", () => {
     assert.equal(buildFrameQuality({ ...base, surface: "bottom" }).surface, "bottom");
+  });
+
+  it("sends the drawn outline as guideRegion only when there is one", () => {
+    const region = { x: 0.3, y: 0.2, w: 0.4, h: 0.6 };
+    assert.deepEqual(buildFrameQuality({ ...base, surface: "front", guideRegion: region }).guideRegion, region);
+    assert.equal("guideRegion" in buildFrameQuality({ ...base, surface: "front", guideRegion: null }), false);
   });
 
   it("omits the surface key when absent or null", () => {
@@ -279,5 +342,49 @@ describe("createdCandidate", () => {
     const candidate = createdCandidate({ id: "7", brand: "Essie", name: "Ballet Slippers" }, "wishlist", null);
     assert.deepEqual(candidate.ownership, { relationship: "wishlisted" });
     assert.equal("hex" in candidate, false);
+  });
+});
+
+describe("shouldCheckLiveBarcode", () => {
+  const scanned = normalizeNativeBarcode({ data: "012345678905", type: "upc_a" })!;
+
+  it("flag off: a live barcode is checked at once, as before", () => {
+    assert.equal(shouldCheckLiveBarcode(scanned, { bottleSequence: false }), true);
+  });
+
+  it("bottle sequence: never, so an unknown barcode goes on to the prompts (#553)", () => {
+    assert.equal(shouldCheckLiveBarcode(scanned, { bottleSequence: true }), false);
+  });
+});
+
+describe("nativeShotTarget", () => {
+  const scanned = normalizeNativeBarcode({ data: "012345678905", type: "upc_a" })!;
+  const bottom = { surface: "bottom" as const, frameType: "label" as const };
+  const base = { chipType: "barcode" as const, manualType: null, view: bottom, barcode: scanned };
+
+  it("flag off: the chip's type, a library photo never a barcode frame", () => {
+    assert.deepEqual(nativeShotTarget({ ...base, bottleSequence: false, trigger: "shutter" }), { frameType: "barcode", surface: null });
+    assert.deepEqual(nativeShotTarget({ ...base, bottleSequence: false, trigger: "file" }), { frameType: "label", surface: null });
+  });
+
+  it("bottle sequence: a shutter or library photo with a barcode in view is the prompted surface", () => {
+    for (const trigger of ["shutter", "file"] as const) {
+      assert.deepEqual(nativeShotTarget({ ...base, bottleSequence: true, trigger }), { frameType: "label", surface: "bottom" });
+    }
+  });
+
+  it("bottle sequence: a live read stays a barcode frame with no surface", () => {
+    assert.deepEqual(nativeShotTarget({ ...base, bottleSequence: true, trigger: "live-scan" }), { frameType: "barcode", surface: null });
+  });
+
+  it("a More options type is a plain frame; nothing asked takes a label photo", () => {
+    assert.deepEqual(nativeShotTarget({ ...base, bottleSequence: true, manualType: "color", trigger: "shutter" }), {
+      frameType: "color",
+      surface: null,
+    });
+    assert.deepEqual(nativeShotTarget({ ...base, bottleSequence: true, view: null, trigger: "shutter" }), {
+      frameType: "label",
+      surface: null,
+    });
   });
 });

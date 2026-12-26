@@ -8,17 +8,25 @@
  * / "new to you" without anything being written, and only an explicit tap adds it.
  */
 import type {
+  BottleCameraView,
   BottleSurface,
   CaptureBrandConflict,
   CaptureCheckCandidate,
   CaptureCheckResponse,
   CaptureFrameType,
+  CaptureGuideRegion,
   CreateCardModel,
   NormalizedBarcode,
   PolishDupesResponse,
   StickyHints,
 } from "swatchwatch-shared";
-import { deriveCreateCard, hintsToStartMetadata, normalizeScannedBarcode } from "swatchwatch-shared";
+import {
+  deriveCreateCard,
+  hintsToStartMetadata,
+  normalizeScannedBarcode,
+  shouldCheckBarcodeFrame,
+  stillFrameTarget,
+} from "swatchwatch-shared";
 
 /** Matches the capture API's `guidanceConfig.maxFrames`. */
 export const MAX_CAPTURE_FRAMES = 6;
@@ -44,6 +52,51 @@ export function normalizeNativeBarcode(raw: { data: string; type: string }): Sca
   }
   const normalized = normalizeScannedBarcode({ rawValue, format });
   return normalized ? { ...normalized, engine: "expo-camera" } : null;
+}
+
+/**
+ * Whether a barcode read off the live preview is checked at once. Flag off it is (the one-round-trip
+ * barcode verdict, as before). In the guided bottle sequence it never is (web parity, #553): the
+ * barcode is uploaded as one more frame and the server's `nextFrame` decides; a catalog barcode
+ * match plans no further photo, so the auto-check (`shouldAutoCheck`) matches it straight away.
+ * The camera is hidden while a verdict shows, so there is never one here.
+ */
+export function shouldCheckLiveBarcode(scanned: ScannedBarcode, opts: { bottleSequence: boolean }): boolean {
+  return shouldCheckBarcodeFrame({ labelRequested: false, verdict: null }, scanned, opts);
+}
+
+export type NativeShotTrigger = "live-scan" | "shutter" | "file";
+
+/**
+ * The frame type and surface a photo is sent as (`stillFrameTarget`, shared with the web).
+ * Flag off: the photo-type chip. Bottle sequence: the prompt's surface, even with a barcode in
+ * view (the bottom's sticker is still read and the GTIN rides along in `quality.gtin`); a "More
+ * options" type is a plain frame with no surface; a live barcode read stays a barcode frame. A
+ * library photo is never a barcode frame (the decoder only reads the live preview).
+ */
+export function nativeShotTarget(input: {
+  bottleSequence: boolean;
+  /** The photo-type chip (flag off). */
+  chipType: CaptureFrameType;
+  /** A type picked under "More options", for the next photo only. */
+  manualType: CaptureFrameType | null;
+  /** The prompt shown, or null. */
+  view: Pick<BottleCameraView, "surface" | "frameType"> | null;
+  barcode: ScannedBarcode | null;
+  trigger: NativeShotTrigger;
+}): { frameType: CaptureFrameType; surface: BottleSurface | null } {
+  let target: { frameType: CaptureFrameType; surface: BottleSurface | null };
+  if (input.trigger === "live-scan") {
+    target = stillFrameTarget({ frameType: "barcode", barcode: input.barcode, trigger: "live-scan" }, input.bottleSequence ? input.view : null);
+  } else if (!input.bottleSequence) {
+    target = { frameType: input.chipType, surface: null };
+  } else if (input.manualType) {
+    target = stillFrameTarget({ frameType: input.manualType, barcode: input.barcode, trigger: input.trigger }, null);
+  } else {
+    target = stillFrameTarget({ frameType: input.view?.frameType ?? "label", barcode: input.barcode, trigger: input.trigger }, input.view);
+  }
+  if (input.trigger === "file" && target.frameType === "barcode") return { ...target, frameType: "label" };
+  return target;
 }
 
 // ---------------------------------------------------------------------------
@@ -121,12 +174,43 @@ export function summarizeFrames(frames: readonly CaptureFrameEntry[]): FrameSumm
 
 /**
  * Automatic retries for one upload: network failures (status 0), 408, 429 and 5xx are
- * retried after these delays; anything else (e.g. 400 "image too large") fails at once.
+ * retried after these delays; anything else (e.g. 400 "image too large") fails at once. The
+ * capture API's per-user frame cap is a 429 that is never retried: see `shouldRetryUpload`.
  */
 export const UPLOAD_RETRY_DELAYS_MS = [1000, 3000] as const;
 
 export function isRetryableStatus(status: number): boolean {
   return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+/** `code` of the capture API's 429 body when the per-user frame cap refuses a photo (#568). */
+export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
+
+/**
+ * True for the frame cap's refusal: HTTP 429 whose body carries `code: "capture_rate_limited"`.
+ * It lasts until the oldest photos of the last hour age out (up to an hour), so trying again in
+ * a few seconds cannot work. Takes an `ApiError` (`api/client.ts`) or anything shaped like one.
+ */
+export function isFrameCapError(error: unknown): boolean {
+  const failure = error as { status?: unknown; body?: unknown } | null | undefined;
+  if (failure?.status !== 429) return false;
+  return (failure.body as { code?: unknown } | null | undefined)?.code === CAPTURE_RATE_LIMITED_CODE;
+}
+
+/** Whether a failed upload is tried again automatically: a retryable status that is not the frame cap. */
+export function shouldRetryUpload(error: unknown): boolean {
+  if (isFrameCapError(error)) return false;
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return isRetryableStatus(typeof status === "number" ? status : 0);
+}
+
+/**
+ * What a failed upload shows once the automatic retries are spent. The frame cap's own sentence
+ * already says how long to wait, so it is shown as it is; "Tap Retry on it" would only fail
+ * again. `message` is the error's text (`errorMessage` in `api/client.ts`).
+ */
+export function uploadFailureMessage(error: unknown, message: string): string {
+  return isFrameCapError(error) ? message : `Couldn't upload a photo: ${message} Tap Retry on it.`;
 }
 
 export interface FrameQualityInput {
@@ -138,6 +222,8 @@ export interface FrameQualityInput {
   barcode?: ScannedBarcode | null;
   /** Which side of the bottle this photo shows (bottle flow). */
   surface?: BottleSurface | null;
+  /** The outline drawn over the preview, in fractions of this photo (`lib/guide-outline.ts`); bottle flow only. */
+  guideRegion?: CaptureGuideRegion | null;
 }
 
 /** The `quality` object sent with a frame; a scanned barcode rides along as `gtin` (web parity). */
@@ -155,6 +241,7 @@ export function buildFrameQuality(input: FrameQualityInput): Record<string, unkn
     quality.barcodeDecoder = input.barcode.engine;
   }
   if (input.surface) quality.surface = input.surface;
+  if (input.guideRegion) quality.guideRegion = { ...input.guideRegion };
   return quality;
 }
 

@@ -18,7 +18,8 @@ import {
 } from "./types.js";
 import { detectHexFromColorName, stripHtmlToText } from "./color-name-detection.js";
 import { shopifyProductText } from "../product-text.js";
-import { classifyIngestedProduct, classifyProductCategory } from "../product-category.js";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
+import { classifyIngestedProduct, classifyProductCategory, namesNoShade } from "../product-category.js";
 import type { ProductCategory } from "swatchwatch-shared";
 import type { SourceKind, SourceSettings } from "../source-settings.js";
 import { parseRetailerTitle, type RetailerTitle } from "./retailer-title.js";
@@ -719,7 +720,7 @@ export class ShopifyGenericConnector implements ProductConnector {
           });
         }
 
-        const bodyText = await response.text();
+        const bodyText = await readTextCapped(response, SOURCE_FEED_MAX_BYTES);
         if (!response.ok) {
           const bodyPreview = summarizeResponseBody(bodyText);
           const statusMessage = `${this.source} request failed: ${response.status} ${response.statusText}`;
@@ -1111,11 +1112,12 @@ export function gateShopifyProduct(
 
   // Skip accessories, non-nail products and bundles; keep coats/toppers with their category (#347).
   // A store-specific filter decides first for stores the generic gate cannot classify; null defers
-  // to the classifier. Sets and bundles are skipped either way.
+  // to the classifier. Sets, bundles and listings that name no shade (a "Mystery Bag" typed "Nail
+  // Polishes", #622) are skipped either way.
   const gate = classifyIngestedProduct({ title: asNonEmptyString(product.title), productType, tags });
   const storeVerdict = shopifyStoreProductVerdict(source, product, settings);
   const isPolish = storeVerdict ?? gate.accept;
-  if (!isPolish || isBundle(tags) || gate.evidence === "set") {
+  if (!isPolish || isBundle(tags) || gate.evidence === "set" || namesNoShade(asNonEmptyString(product.title), productType)) {
     return reject;
   }
   // A store filter that keeps a product the June tag blocklist rejected (Cirque tags shades and

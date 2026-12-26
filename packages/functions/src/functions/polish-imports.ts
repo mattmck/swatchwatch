@@ -202,12 +202,14 @@ const SHADE_HIT_COLUMNS = `
   (s.status = 'user_submitted') AS "userSubmitted",
   (ui.inventory_item_id IS NOT NULL) AS "inCollection"`;
 
+/**
+ * The best shades for each sheet row: of one brand (`brandBound`), else of any brand by name alone.
+ * A shade's aliases are read once per shade of that brand; a sheet row never searches the aliases
+ * of the whole catalog.
+ */
 function shadeHitQuery(brandBound: boolean): string {
   const nameMatch = brandBound
-    ? `(s.shade_name_canonical % i.q
-          OR lower(s.shade_name_canonical) = lower(i.q)
-          OR EXISTS (SELECT 1 FROM shade_alias sa
-                     WHERE sa.shade_id = s.shade_id AND (sa.alias % i.q OR lower(sa.alias) = lower(i.q))))`
+    ? `(s.shade_name_canonical % i.q OR lower(s.shade_name_canonical) = lower(i.q) OR alias.matches)`
     : `s.shade_name_canonical % i.q`;
   const input = brandBound
     ? `unnest($2::int[], $3::bigint[], $4::text[]) AS i(idx, brand_id, q)`
@@ -217,13 +219,16 @@ function shadeHitQuery(brandBound: boolean): string {
     FROM ${input}
     CROSS JOIN LATERAL (
       SELECT ${SHADE_HIT_COLUMNS},
-             GREATEST(
-               similarity(s.shade_name_canonical, i.q),
-               COALESCE((SELECT MAX(similarity(sa.alias, i.q)) FROM shade_alias sa WHERE sa.shade_id = s.shade_id), 0)
-             )::float8 AS "nameSimilarity"
+             GREATEST(similarity(s.shade_name_canonical, i.q), COALESCE(alias.similarity, 0))::float8 AS "nameSimilarity"
       FROM shade s
       JOIN brand b ON b.brand_id = s.brand_id
       LEFT JOIN user_inventory_item ui ON ui.shade_id = s.shade_id AND ui.user_id = $1
+      LEFT JOIN LATERAL (
+        SELECT MAX(similarity(sa.alias, i.q)) AS similarity,
+               bool_or(sa.alias % i.q OR lower(sa.alias) = lower(i.q)) AS matches
+        FROM shade_alias sa
+        WHERE sa.shade_id = s.shade_id
+      ) alias ON true
       WHERE ${brandBound ? "s.brand_id = i.brand_id AND " : ""}${SHADE_VISIBLE_SQL}
         AND ${nameMatch}
       ORDER BY "nameSimilarity" DESC, s.shade_id
@@ -670,8 +675,8 @@ async function commitRows(
       }
 
       const { body, fields } = buildUpsertRequest(row.values, existing, now, row);
-      const inventoryItemId = await upsertInventoryItem(client, userId, Number(shadeId), body, fields);
-      if (!inventoryItemId) throw new Error("Inventory upsert returned no row");
+      const saved = await upsertInventoryItem(client, userId, Number(shadeId), body, fields);
+      if (!saved) throw new Error("Inventory upsert returned no row");
       // Same as POST/PUT /api/polishes: a re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [Number(shadeId)], { fillTriedAt: false });
       await client.query("RELEASE SAVEPOINT polish_import_row");

@@ -19,7 +19,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { createReadGuard, historyDetail } from "@/lib/sources-admin-view";
+import { bringIntoView } from "@/lib/bring-into-view";
+import { createReadGuard, historyDetail, refreshRead } from "@/lib/sources-admin-view";
 import { CONNECTOR_LABELS, KIND_LABELS, PermissionChip, relativeTime, todayIso } from "./sites-table";
 
 type Mode = "asked" | "granted" | "declined" | "not_needed" | null;
@@ -67,6 +68,7 @@ export function SitePanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [showNotes, setShowNotes] = useState(false);
 
   const perm = source.permission;
@@ -86,6 +88,19 @@ export function SitePanel({
   // Every local write invalidates reads when it starts and again when it succeeds, so a load or
   // poll begun before or during a write never lands after it.
   const [reads] = useState(createReadGuard);
+  // A refresh whose failure is shown apart from `error`: it says nothing about the last action.
+  const refresh = useCallback(
+    () =>
+      refreshRead(reads, () => getAdminSource(source.dataSourceId), {
+        onData: (res) => {
+          apply(res);
+          setRefreshError(null);
+          if (!isActive(res.source.lastJob?.status)) setPolling(false);
+        },
+        onError: (err) => setRefreshError(errorMessage(err, "the request failed")),
+      }),
+    [reads, source.dataSourceId, apply]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -100,18 +115,9 @@ export function SitePanel({
   const jobActive = isActive(source.lastJob?.status);
   useEffect(() => {
     if (!polling && !jobActive) return;
-    const timer = setInterval(() => {
-      const isCurrent = reads.beginRead();
-      getAdminSource(source.dataSourceId)
-        .then((res) => {
-          if (!isCurrent()) return;
-          apply(res);
-          if (!isActive(res.source.lastJob?.status)) setPolling(false);
-        })
-        .catch(() => undefined);
-    }, 5000);
+    const timer = setInterval(() => void refresh(), 5000);
     return () => clearInterval(timer);
-  }, [polling, jobActive, source.dataSourceId, apply, reads]);
+  }, [polling, jobActive, refresh]);
 
   const write = async (fn: () => Promise<AdminSourceDetailResponse>, success: string): Promise<boolean> => {
     setBusy(true);
@@ -166,9 +172,8 @@ export function SitePanel({
       toast.success(`Queued ${source.displayName}`);
       setPolling(true);
       reads.invalidate();
-      const isCurrent = reads.beginRead();
-      const res = await getAdminSource(source.dataSourceId);
-      if (isCurrent()) apply(res);
+      // The run is queued: a failure from here on is a failed refresh, not a failed run.
+      await refresh();
     } catch (err) {
       setError(runErrorMessage(err));
     } finally {
@@ -201,7 +206,7 @@ export function SitePanel({
   const grantedAlready = perm.status === "granted";
 
   return (
-    <aside aria-label={`${source.displayName} details`} className="w-full shrink-0 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
+    <aside ref={bringIntoView} aria-label={`${source.displayName} details`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-base font-semibold">{source.displayName}</h3>
@@ -413,6 +418,12 @@ export function SitePanel({
       )}
 
       {error && <p role="alert" className="text-destructive">{error}</p>}
+      {refreshError && (
+        <p role="alert" className="text-destructive">
+          Could not refresh this source ({refreshError}). The job status shown may be out of date
+          {polling || jobActive ? "; trying again every 5 seconds" : ""}.
+        </p>
+      )}
 
       {detail?.notes && (
         <div className="border-t pt-3">

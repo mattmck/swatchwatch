@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "key": "a052a7aebb70de8fc8afe839f2ddf161237fac8f1283f68dc9f3a7b96ffe3b52",
+  "service": "azure-openai",
+  "recordedAt": "2026-12-25T07:07:37.205Z",
+  "deployment": "hex-detector",
+  "model": "gpt-4o-mini-2024-07-18",
+  "request": {
+    "method": "POST",
+    "path": "/openai/deployments/hex-detector/chat/completions",
+    "query": [
+      [
+        "api-version",
+        "2024-05-01-preview"
+      ]
+    ],
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "max_tokens": 100,
+      "messages": [
+        {
+          "content": "You identify the lacquer color of a nail polish bottle. The image shows a close-up of a nail polish bottle held in a hand on the left (cropped to the outline the bottle was held in, so fingers may show at the edges) and a strip of labeled solid color chips (A) on the right; each chip is a color measured from the close-up. Choose the ONE chip that is the lacquer seen through the glass of the bottle. Never choose the cap, the label, the hand, skin, nails, the background or glare and reflections on the glass. For glitter, shimmer, flake, holographic, duochrome or multichrome finishes, choose the chip matching the underlying lacquer rather than sparkle particles or highlights. ALWAYS respond with valid JSON: {\"choice\":\"<letter>\",\"confidence\":0..1,\"finishes\":[\"creme\",...]}. \"choice\" must be exactly one of the chip letters.",
+          "role": "system"
+        },
+        {
+          "content": [
+            {
+              "text": "Which labeled chip (A) is the lacquer inside the bottle? Also list the finishes visible or implied (creme, sheer, jelly, shimmer, metallic, glitter, holographic, duochrome, multichrome, flake, matte, topper, magnetic, thermal, crelly, glow). If no chip is a good match, still pick the closest one and lower the confidence. Return JSON only.",
+              "type": "text"
+            },
+            {
+              "image_url": {
+                "detail": "low",
+                "url": "sha256:143cd40563c04651d00b7f19de2cdf0afce8ecbc0f80ea356eb64d77f4033cb9"
+              },
+              "type": "image_url"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "response_format": {
+        "type": "json_object"
+      },
+      "temperature": 0
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "bodyJson": {
+      "choices": [
+        {
+          "content_filter_results": {
+            "hate": {
+              "filtered": false,
+              "severity": "safe"
+            },
+            "self_harm": {
+              "filtered": false,
+              "severity": "safe"
+            },
+            "sexual": {
+              "filtered": false,
+              "severity": "safe"
+            },
+            "violence": {
+              "filtered": false,
+              "severity": "safe"
+            }
+          },
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "annotations": [],
+            "content": "{\"choice\":\"A\",\"confidence\":0.9,\"finishes\":[\"creme\"]}",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1798182456,
+      "id": "chatcmpl-Eytgm0MEGUN5S9xCGIRvGpMRL0ZcJ",
+      "model": "gpt-4o-mini-2024-07-18",
+      "object": "chat.completion",
+      "prompt_filter_results": [
+        {
+          "prompt_index": 0,
+          "content_filter_results": {
+            "hate": {
+              "filtered": false,
+              "severity": "safe"
+            },
+            "self_harm": {
+              "filtered": false,
+              "severity": "safe"
+            },
+            "sexual": {
+              "filtered": false,
+              "severity": "safe"
+            },
+            "violence": {
+              "filtered": false,
+              "severity": "safe"
+            }
+          }
+        }
+      ],
+      "routing": {
+        "serving_endpoint": "n-gptc8-use-h1-oai-oe-0gl50d",
+        "serving_pipereplica": "d20261212001430-ea5b7adb-default-r2-dp0-default"
+      },
+      "service_tier": "default",
+      "system_fingerprint": "fp_12d3b0b987",
+      "usage": {
+        "completion_tokens": 18,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": 0,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": 0
+        },
+        "prompt_tokens": 3117,
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cached_tokens": 0
+        },
+        "total_tokens": 3135
+      }
+    },
+    "bodyText": null
+  }
+}

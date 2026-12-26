@@ -8,6 +8,7 @@ import {
 import { normalizeShopifyImages, type ShopifyProductImage } from "./shopify-images";
 import { detectShopifyStoreClosed, isStoreClosedError, releaseResponseBody, StoreClosedError } from "./store-closed";
 import { shopifyProductText } from "../product-text";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch";
 import { classifyIngestedProduct } from "../product-category";
 import {
   normalizeCurrencyCode,
@@ -492,7 +493,7 @@ export class HoloTacoShopifyConnector implements ProductConnector {
           });
         }
 
-        const bodyText = await response.text();
+        const bodyText = await readTextCapped(response, SOURCE_FEED_MAX_BYTES);
         if (!response.ok) {
           const bodyPreview = summarizeResponseBody(bodyText);
           const statusMessage = `HoloTacoShopify request failed: ${response.status} ${response.statusText}`;

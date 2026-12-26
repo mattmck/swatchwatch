@@ -455,7 +455,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.equal(param(call, 13), "GBP");
     assert.deepEqual(param(call, 14), ["triedAt", "purchasePrice", "purchaseCurrency"]);
     assert.equal(param(call, 15), "destash", "a new row gets the requested status");
-    assert.match(call.text, /status\s+= CASE WHEN \$10::text IS NULL THEN user_inventory_item\.status ELSE EXCLUDED\.status END/);
+    assert.match(call.text, /status\s+= CASE WHEN \$10::text IS NULL OR \(\$16::boolean AND user_inventory_item\.status = 'owned'\) THEN user_inventory_item\.status ELSE EXCLUDED\.status END/);
   });
 
   it("PUT without status keeps the stored status (no quantity-derived status on update)", async () => {
@@ -670,6 +670,7 @@ describe("functions/admin-users — merge inventory status", () => {
       cb({
         query: async (text) => {
           const sql = String(text);
+          if (/lockedUserId/.test(sql)) return { rows: [{ lockedUserId: "2", isSuspended: false }] };
           if (/FROM app_user/.test(sql) && /WHERE user_id = ANY/.test(sql)) {
             return {
               rows: [
@@ -721,6 +722,19 @@ describe("functions/admin-users — merge inventory status", () => {
         assert.equal(merged(source, target), expected, `source=${source} target=${target}`);
       }
     }
+  });
+
+  it("adds bottles only when both rows have the same status (#857)", async () => {
+    const sql = (await mergeDuplicateInventorySql()).replace(/\s+/g, " ");
+    const order = "ARRAY\\['owned', 'destash', 'wishlist', 'archived'\\]";
+    assert.match(
+      sql,
+      new RegExp(
+        "quantity = CASE WHEN source\\.status = target\\.status THEN target\\.quantity \\+ source\\.quantity " +
+          `WHEN array_position\\(${order}, source\\.status\\) < array_position\\(${order}, target\\.status\\) THEN source\\.quantity ` +
+          "ELSE target\\.quantity END"
+      )
+    );
   });
 
   it("a destash bottle merged with a wishlist row stays destash, in either direction", async () => {

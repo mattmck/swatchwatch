@@ -167,7 +167,7 @@ describe("lib/auth — authenticateRequestReadOnly (JWT mode)", () => {
 
   it("propagates token verification failures and does not touch the DB", async () => {
     jwtError = Object.assign(new Error("signature verification failed"), { code: "ERR_JWS_SIGNATURE_VERIFICATION_FAILED" });
-    await assert.rejects(authenticateJwt({ oid: "ext-original" }), /signature verification failed/);
+    await assert.rejects(authenticateJwt({ oid: "ext-original" }), AuthError);
     assert.equal(statements.length, 0);
   });
 

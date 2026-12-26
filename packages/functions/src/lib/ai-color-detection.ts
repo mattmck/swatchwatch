@@ -5,10 +5,12 @@ import {
   type FinishCatalog,
 } from "./finishes";
 import { trackMetric } from "./telemetry";
+import { sleepUnlessAborted } from "./abortable-sleep";
 import { aiReplayFetch, isAiReplayMissError } from "./ai-replay";
 import { normalizeDescriptors, truncateText } from "./product-text";
 import { resolveAzureOpenAiConfig } from "./azure-openai-config";
 import { describeFetchError } from "./fetch-retry";
+import { logItem } from "./console-log";
 import {
   applyChatCompletionModelParams,
   chatCompletionsApiVersion,
@@ -83,6 +85,8 @@ export interface HexDetectionTokenUsage {
 export type HexDetectionLogLevel = "info" | "warn" | "error";
 
 export interface HexDetectionOptions {
+  /** The caller's time budget: once it aborts, the call in flight is dropped and not retried. */
+  signal?: AbortSignal;
   onLog?: (
     level: HexDetectionLogLevel,
     message: string,
@@ -162,7 +166,7 @@ function emitLog(
   } else if (level === "warn") {
     console.warn(message, data ?? "");
   } else {
-    console.log(message, data ?? "");
+    logItem(message, data ?? "");
   }
 
   options?.onLog?.(level, message, data);
@@ -401,10 +405,6 @@ function normalizeTemperature(value: number | undefined): number {
   return Math.max(0, Math.min(2, value));
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function parseRetryAfter(response: Response): number | null {
   const retryAfter = response.headers.get("retry-after");
   if (!retryAfter) {
@@ -492,10 +492,8 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await aiReplayFetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
+    const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+    return await aiReplayFetch(url, { ...init, signal });
   } finally {
     clearTimeout(timeout);
   }
@@ -510,8 +508,9 @@ async function fetchWithRetry(
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     const attemptNumber = attempt + 1;
+    options?.signal?.throwIfAborted();
     try {
-      const response = await fetchWithTimeout(url, init);
+      const response = await fetchWithTimeout(url, { ...init, signal: options?.signal });
 
       if (response.status === 429) {
         const retryAfter = parseRetryAfter(response) || RATE_LIMIT_DELAY_MS;
@@ -529,7 +528,7 @@ async function fetchWithRetry(
             requestId,
           }
         );
-        await sleep(delay);
+        await sleepUnlessAborted(delay, options?.signal);
         continue;
       }
 
@@ -550,7 +549,7 @@ async function fetchWithRetry(
             body: bodySnippet || undefined,
           }
         );
-        await sleep(delay);
+        await sleepUnlessAborted(delay, options?.signal);
         continue;
       }
 
@@ -574,7 +573,7 @@ async function fetchWithRetry(
         }
       );
       if (attempt < MAX_RETRIES - 1) {
-        await sleep(delay);
+        await sleepUnlessAborted(delay, options?.signal);
       }
     }
   }
@@ -628,7 +627,7 @@ const DEFAULT_DEPLOYMENT_ENV_KEYS = ["AZURE_OPENAI_DEPLOYMENT_HEX", "AZURE_OPENA
  */
 export async function requestAzureOpenAIChatCompletion(
   request: AzureOpenAIChatCompletionRequest,
-  options?: Pick<HexDetectionOptions, "onLog" | "deployment">
+  options?: Pick<HexDetectionOptions, "onLog" | "deployment" | "signal">
 ): Promise<AzureOpenAIChatCompletionResponse> {
   const resolved = resolveAzureOpenAiConfig({
     deploymentEnvKeys: request.deploymentEnvKeys ?? DEFAULT_DEPLOYMENT_ENV_KEYS,

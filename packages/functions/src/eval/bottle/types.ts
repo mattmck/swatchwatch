@@ -92,6 +92,11 @@ export interface SampleResult {
   finishFamily: string;
   /** Model calls the resolver made (`metadata.resolver.modelCalls` of the session); `null` when not reported or unreadable. */
   modelCalls: number | null;
+  /**
+   * Deployments that read the bottle's labels (`metadata.resolver.labelDeployments` of the
+   * session); empty when no label was read or the status was unreadable.
+   */
+  labelDeployments: string[];
   /** Frames sent because the server asked for their surface (`nextFrame`); 0 when the replay was not adaptive. */
   promptsFollowed: number;
   /** The server returned a `nextFrame` on start, so the frames were sent as it asked. */
@@ -125,6 +130,8 @@ export interface EvalSummary {
   byFinishFamily: Record<string, Record<Outcome, number>>;
   /** Model calls per bottle over scored samples that reported a number (zeros when none did). */
   modelCalls: { mean: number; median: number; samples: number };
+  /** Bottles whose labels each deployment read (see `SampleResult.labelDeployments`). */
+  byLabelDeployment: Record<string, number>;
   /** Median frames sent over the scored samples (0 when there are none). */
   medianFramesNeeded: number;
   /** Scored not-in-catalog samples whose check carried a create card / scored not-in-catalog samples (0 when there are none). */

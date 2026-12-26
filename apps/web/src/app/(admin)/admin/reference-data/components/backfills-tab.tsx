@@ -1,18 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ApiError, runAdminBackfillBatch } from "@/lib/api";
-import {
-  type BackfillReport,
-  MAX_BACKFILL_LIST_ITEMS,
-  mergeBackfillTotals,
-  parseSourceNames,
-  readBackfillCursor,
-} from "@/lib/admin-backfills";
+import { useState } from "react";
+import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-admin-backfills";
+import { MAX_BACKFILL_LIST_ITEMS, parseSourceNames } from "@/lib/admin-backfills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface BackfillDefinition {
   id: string;
@@ -35,7 +30,8 @@ interface BackfillDefinition {
   sourcesHint?: string;
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
-  metrics: { key: string; label: string }[];
+  /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
+  metrics: { key: string; label: string; hint?: string }[];
   /** Object-valued report keys shown as `key value` chips. */
   maps?: { key: string; label: string; format?: (value: unknown) => string }[];
   /** List-valued report keys (findings to review). */
@@ -64,6 +60,7 @@ const BACKFILLS: BackfillDefinition[] = [
       { key: "complete", label: "Already complete" },
       { key: "variantsWritten", label: "Variants written" },
       { key: "skipped", label: "Skipped" },
+      { key: "failed", label: "Failed" },
     ],
     lists: [{ key: "failures", label: "Failures", format: (f) => `image ${f.imageId}: ${f.error}` }],
     applyConfirm: "Generate the missing catalog thumbnails? This writes blobs to storage.",
@@ -274,6 +271,59 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Delete the untouched imported wishlist rows?",
   },
   {
+    id: "capture-sessions",
+    title: "Open Rapid Add sessions",
+    description:
+      "Records how old Rapid Add scans ended. A session with no activity for 24 hours and no outcome is closed: matched ones as added or wishlisted (dismissed when the row is destash or archived now), the rest as abandoned. The hourly timer applies the same rule, so this only brings it forward. Inventory is never changed.",
+    command: "npm run backfill:capture-sessions --workspace=swatchwatch-functions -- --write",
+    path: "capture-admin/sessions/backfill",
+    cursorKey: "afterCaptureSessionId",
+    nextKey: "nextAfterCaptureSessionId",
+    dryRun: true,
+    defaultLimit: 500,
+    maxLimit: 2000,
+    metrics: [
+      { key: "scanned", label: "Stale sessions" },
+      { key: "closed", label: "Closed" },
+    ],
+    maps: [
+      { key: "byOutcome", label: "By outcome" },
+      { key: "byStatus", label: "By stored status" },
+    ],
+    applyConfirm: "Close the capture sessions left open for more than a day?",
+  },
+  {
+    id: "stranded-jobs",
+    title: "Stranded ingestion jobs",
+    description:
+      "Recovers ingestion jobs left running with nothing to finish them, which keeps their source from ever refreshing again. A running job with no progress for 6 hours (INGESTION_STRANDED_AFTER_MINUTES) is handed to the AI batch poller when batches are pending, queued again from its checkpoint (at most 3 times), or marked failed. The dry run lists each job, its age and what would happen. The hourly timer applies the same rule when it is switched on.",
+    command: "npm run backfill:stranded-jobs --workspace=swatchwatch-functions -- --write",
+    path: "ingestion-admin/stranded-jobs/backfill",
+    cursorKey: "afterJobId",
+    nextKey: "nextAfterJobId",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 200,
+    metrics: [
+      { key: "scanned", label: "Older running jobs" },
+      { key: "handedToPoller", label: "Handed to the poller" },
+      { key: "requeued", label: "Queued again" },
+      { key: "failed", label: "Marked failed" },
+      { key: "movedOn", label: "Moved on meanwhile" },
+    ],
+    maps: [{ key: "byAction", label: "Planned action" }],
+    lists: [
+      {
+        key: "jobs",
+        label: "Stranded jobs",
+        format: (j) => `job ${j.jobId} ${j.source}: ${j.action}, no progress for ${j.minutesSinceProgress} min (${j.reason})`,
+      },
+      { key: "leftAlone", label: "Left alone", format: (j) => `job ${j.jobId} ${j.source}: ${j.reason}` },
+      { key: "errors", label: "Errors", format: (e) => `job ${e.jobId}: ${e.error}` },
+    ],
+    applyConfirm: "Recover the stranded ingestion jobs? They are handed to the batch poller, queued again or marked failed.",
+  },
+  {
     id: "makeupapi-dedupe",
     title: "MakeupAPI duplicates",
     description:
@@ -315,10 +365,133 @@ const BACKFILLS: BackfillDefinition[] = [
       "Merge the duplicate MakeupAPI shades and permanently delete the unused MakeupAPI-only shades? Each change is recorded in the admin audit log.",
   },
   {
+    id: "retailer-code-names",
+    title: "Retailer shades named after a code",
+    description:
+      "Renames retailer shades stored under a vendor code (\"#Zp1300\") to the shade name their listing title parses to now (\"Merritt\"). The old code stays as an alias; finishes, hexes, listings and inventory are untouched. Shades a user created, an admin approved or a brand store lists are skipped, and so is a shade whose titles do not agree on one name, whose title gives only a product line, collection or size (\"Nail Lacquer\", \"Fall 2024\"), or whose new name another code-named shade of the brand would take too (two codes are two polishes). This job never merges: a renamed shade that now shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
+    command: "npm run backfill:retailer-code-names --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/retailer-code-names/backfill",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 200,
+    maxLimit: 1000,
+    metrics: [
+      { key: "scanned", label: "Code-named shades" },
+      { key: "renamed", label: "Renamed" },
+      { key: "renamedWithSameNameShade", label: "Now share a name" },
+    ],
+    uncappedLists: ["renames"],
+    lists: [
+      {
+        key: "renames",
+        label: "Renames",
+        format: (r) =>
+          `${r.shadeId} ${r.brand} "${r.fromName}" → "${r.toName}" (code ${r.vendorCode ?? "none"}, ${r.holders} holders${
+            Array.isArray(r.sameNameShadeIds) && r.sameNameShadeIds.length > 0 ? `, same name as ${r.sameNameShadeIds.join(", ")}` : ""
+          })`,
+      },
+      {
+        key: "skipped",
+        label: "Skipped",
+        format: (k) => `${k.shadeId} ${k.brand} "${k.name}" (${k.reason})${Array.isArray(k.titles) && k.titles.length > 0 ? `: ${k.titles.join(" | ")}` : ""}`,
+      },
+    ],
+    applyConfirm: "Rename the code-named retailer shades? Each rename is recorded in the admin audit log.",
+  },
+  {
+    id: "name-duplicates",
+    title: "Same-name duplicate shades",
+    description:
+      "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one retailer copy when the brand store has none. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name, finishes, hexes and product picture never change. Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
+    command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/name-duplicates/backfill",
+    cursorKey: "afterBrandId",
+    nextKey: "nextAfterBrandId",
+    dryRun: true,
+    defaultLimit: 10,
+    maxLimit: 100,
+    metrics: [
+      {
+        key: "scannedBrands",
+        label: "Brands with duplicates",
+        hint: "Brands with at least two active shades of the same name (ignoring case, spacing, punctuation and accents). Brands without duplicates are not counted.",
+      },
+      {
+        key: "duplicateGroups",
+        label: "Duplicate groups",
+        hint: "Sets of two or more shades of one brand with the same name. The lists below show which are merged, kept apart or skipped.",
+      },
+      {
+        key: "merged",
+        label: "Merged",
+        hint: "Duplicate shades retired into the shade that stays. A dry run counts what Apply would merge.",
+      },
+      {
+        key: "mergedIntoBrandStoreShades",
+        label: "Into brand-store shades",
+        hint: "The part of Merged that goes into the brand store's own shade. The rest goes into one retailer copy, because the brand store has none.",
+      },
+      {
+        key: "inventoryRowsMoved",
+        label: "Inventory rows moved",
+        hint: "Entries in users' collections and wishlists switched from the retired shade to the one that stays, for users who did not have that one yet.",
+      },
+      {
+        key: "inventoryRowsCombined",
+        label: "Inventory rows combined",
+        hint: "Entries joined into one because the user had both shades. Each is one entry fewer in that user's collection or wishlist.",
+      },
+      {
+        key: "mergeChainsRepointed",
+        label: "Earlier merges re-pointed",
+        hint: "Shades merged into a duplicate in the past that now point at the shade that stays, so old links still lead to the right polish.",
+      },
+      {
+        key: "listingsMoved",
+        label: "Listings moved",
+        hint: "Store product listings (buy links, prices, catalog data) moved to the shade that stays. A listing it already had is not counted.",
+      },
+      {
+        key: "evalSamplesMoved",
+        label: "Eval samples moved",
+        hint: "Bottle photos and color labels used to test and tune recognition, moved to the shade that stays.",
+      },
+    ],
+    uncappedLists: ["merges"],
+    lists: [
+      {
+        key: "merges",
+        label: "Merges",
+        format: (m) => {
+          const facts = (value: unknown) => {
+            const side = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+            const list = (items: unknown) => (Array.isArray(items) && items.length > 0 ? items.join("/") : "none");
+            return `hex ${side.detectedHex ?? "none"}, finishes ${list(side.finishes)}, ${side.holders ?? 0} holders (${side.owners ?? 0} own), lines ${list(side.productLines)}`;
+          };
+          const review = Array.isArray(m.review) && m.review.length > 0 ? m.review.join(", ") : "nothing flagged";
+          return `${m.brand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} "${m.targetName}" (${m.reason}) · copy: ${facts(m.source)} · survivor: ${facts(m.target)} · hex distance ${m.hexDistance ?? "not compared"} · look at: ${review}`;
+        },
+      },
+      {
+        key: "keptShades",
+        label: "Kept apart",
+        format: (k) => `${k.shadeId} ${k.brand} "${k.name}" beside ${k.targetShadeId} (${k.reason})`,
+      },
+      {
+        key: "skippedGroups",
+        label: "Skipped groups",
+        format: (g) => `${g.brand} "${g.key}" (${g.reason}): ${Array.isArray(g.shadeIds) ? g.shadeIds.join(", ") : ""}`,
+      },
+    ],
+    applyConfirm:
+      "Merge the same-name duplicate shades? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
+  },
+  {
     id: "brand-store-rejected",
     title: "Products a brand store no longer accepts",
     description:
-      "Re-runs each brand store's current product filter on the stored product of every listing and excludes the shades whose every listing it now rejects (gel and LED lines while includeGel is off, another vendor's items on the store). A retailer listing or one product still accepted keeps the shade. Held, user, approved and admin-edited shades are kept and listed. Each exclusion is logged in the category change log so it can be undone; listings stay, so turning a filter back on finds the same shade. Brands left without an active shade are listed, never deleted.",
+      "Re-runs each brand store's current product filter on the stored product of every listing and excludes the shades whose every listing it now rejects (gel and LED lines while includeGel is off, another vendor's items on the store, mystery bags, stickers and merch). Shopify and Big Cartel stores only. A retailer listing or one product still accepted keeps the shade. Held, user, approved and admin-edited shades are kept and listed. Each exclusion is logged in the category change log so it can be undone; listings stay, so turning a filter back on finds the same shade. Brands left without an active shade are listed, never deleted.",
     command: "npm run backfill:brand-store-rejected --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/brand-store-rejected/backfill",
     cursorKey: "afterShadeId",
@@ -369,20 +542,36 @@ const BACKFILLS: BackfillDefinition[] = [
   },
 ];
 
-type RunStatus = "idle" | "running" | "done" | "stopped" | "failed";
-
-/** The partial batch report an `ApiError` body carries as `result` (object), or null. */
-function partialBatchResult(err: unknown): BackfillReport | null {
-  if (!(err instanceof ApiError) || typeof err.body !== "object" || err.body === null) return null;
-  const result = (err.body as { result?: unknown }).result;
-  return typeof result === "object" && result !== null && !Array.isArray(result) ? (result as BackfillReport) : null;
-}
-
 function parseNonNegativeInt(text: string): number | null {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number(trimmed);
   return Number.isSafeInteger(value) ? value : null;
+}
+
+/** A counter; with a hint, its whole tile (the `relative` parent) shows the hint on hover, focus or tap. */
+function MetricValue({ label, hint, value }: { label: string; hint?: string; value: string }) {
+  const [open, setOpen] = useState(false);
+  if (!hint) return value;
+  return (
+    <TooltipProvider>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger
+          type="button"
+          aria-label={`${label}: ${value}`}
+          className="cursor-help rounded-sm underline decoration-dotted underline-offset-4 outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={(event) => {
+            // Radix closes a tooltip on click and never opens one on touch: a tap must show it.
+            event.preventDefault();
+            setOpen(true);
+          }}
+        >
+          {value}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start">{hint}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
 }
 
 function downloadJson(name: string, data: unknown) {
@@ -396,111 +585,41 @@ function downloadJson(name: string, data: unknown) {
 }
 
 function BackfillCard({ definition }: { definition: BackfillDefinition }) {
-  const [status, setStatus] = useState<RunStatus>("idle");
-  const [stopping, setStopping] = useState(false);
-  const [dryRun, setDryRun] = useState(true);
-  const [totals, setTotals] = useState<BackfillReport>({});
-  const [batches, setBatches] = useState(0);
-  const [startedAfter, setStartedAfter] = useState(0);
-  // Where a stopped or failed run resumes; null once a run reaches the end.
-  const [cursor, setCursor] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [startAfterText, setStartAfterText] = useState("0");
-  const [limitText, setLimitText] = useState(String(definition.defaultLimit));
-  const [sourcesText, setSourcesText] = useState("");
-  const [options, setOptions] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries((definition.options ?? []).map((option) => [option.key, option.defaultValue]))
+  const { status, stopping, dryRun, totals, batches, startedAfter, cursor, error, settings } = useBackfillRun(definition.id);
+  // A run outlives this page: coming back shows the options it was started with, so Resume matches.
+  const [startAfterText, setStartAfterText] = useState(settings?.startAfterText ?? "0");
+  const [limitText, setLimitText] = useState(settings?.limitText ?? String(definition.defaultLimit));
+  const [sourcesText, setSourcesText] = useState(settings?.sourcesText ?? "");
+  const [options, setOptions] = useState<Record<string, boolean>>(
+    () =>
+      settings?.options ??
+      Object.fromEntries((definition.options ?? []).map((option) => [option.key, option.defaultValue]))
   );
-  const stopRequested = useRef(false);
 
   const running = status === "running";
-
-  // Leaving the page drops the loop between batches; warn first.
-  useEffect(() => {
-    if (!running) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [running]);
-
-  useEffect(
-    () => () => {
-      stopRequested.current = true;
-    },
-    []
-  );
 
   const limit = parseNonNegativeInt(limitText);
   const limitValid = limit !== null && limit >= 1 && limit <= definition.maxLimit;
   const startAfter = parseNonNegativeInt(startAfterText);
   const canResume = (status === "stopped" || status === "failed") && cursor !== null;
 
-  const run = async (runDryRun: boolean, resume: boolean) => {
+  const run = (runDryRun: boolean, resume: boolean) => {
     if (!limitValid || limit === null) return;
     const from = resume ? cursor : startAfter;
     if (from === null) return;
     const applying = !definition.dryRun || !runDryRun;
+    const mode = !definition.dryRun ? "Run" : runDryRun ? "Dry run" : "Apply";
     if (applying && !resume && !window.confirm(definition.applyConfirm)) return;
 
-    stopRequested.current = false;
-    setStopping(false);
-    setStatus("running");
-    setError(null);
-    setDryRun(runDryRun);
-    let runTotals = resume ? totals : {};
-    let runBatches = resume ? batches : 0;
-    if (!resume) {
-      setTotals({});
-      setBatches(0);
-      setStartedAfter(from);
-    }
-    const sources = definition.sources ? parseSourceNames(sourcesText) : null;
-    let after = from;
-    try {
-      for (;;) {
-        const report = await runAdminBackfillBatch(definition.path, {
-          [definition.cursorKey]: after,
-          limit,
-          ...(definition.dryRun ? { dryRun: runDryRun } : {}),
-          ...options,
-          ...(sources ? { sources } : {}),
-        });
-        runTotals = mergeBackfillTotals(runTotals, report, [definition.nextKey, "dryRun"], {
-          uncapped: definition.uncappedLists,
-        });
-        runBatches += 1;
-        const next = readBackfillCursor(report, definition.nextKey);
-        setTotals(runTotals);
-        setBatches(runBatches);
-        setCursor(next);
-        if (next === null) {
-          setStatus("done");
-          return;
-        }
-        after = next;
-        if (stopRequested.current) {
-          setStatus("stopped");
-          return;
-        }
-      }
-    } catch (err) {
-      // A batch that stopped part-way (the removal job's source re-enabled mid-batch answers 409
-      // with `result`) still did work: fold it in and resume from its cursor, not the batch start.
-      const partial = partialBatchResult(err);
-      if (partial) {
-        runTotals = mergeBackfillTotals(runTotals, partial, [definition.nextKey, "dryRun"], {
-          uncapped: definition.uncappedLists,
-        });
-        setTotals(runTotals);
-        setBatches(runBatches + 1);
-        const resumeAt = readBackfillCursor(partial, definition.nextKey);
-        setCursor(resumeAt ?? after);
-      } else {
-        setCursor(after);
-      }
-      setError(err instanceof Error ? err.message : "Batch failed");
-      setStatus("failed");
-    }
+    void backfillRuns.start(definition, {
+      mode,
+      dryRun: runDryRun,
+      from,
+      limit,
+      sources: definition.sources ? parseSourceNames(sourcesText) : null,
+      settings: { startAfterText, limitText, sourcesText, options },
+      resume,
+    });
   };
 
   const modeLabel = !definition.dryRun ? "Run" : dryRun ? "Dry run" : "Apply";
@@ -588,15 +707,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
       <div className="flex flex-wrap items-center gap-2">
         {definition.dryRun ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => void run(true, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !limitValid || startAfter === null}>
               Dry run
             </Button>
-            <Button size="sm" onClick={() => void run(false, false)} disabled={running || !limitValid || startAfter === null}>
+            <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
               Apply
             </Button>
           </>
         ) : (
-          <Button size="sm" onClick={() => void run(false, false)} disabled={running || !limitValid || startAfter === null}>
+          <Button size="sm" onClick={() => run(false, false)} disabled={running || !limitValid || startAfter === null}>
             Run
           </Button>
         )}
@@ -605,16 +724,13 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
             size="sm"
             variant="ghost"
             disabled={stopping}
-            onClick={() => {
-              stopRequested.current = true;
-              setStopping(true);
-            }}
+            onClick={() => backfillRuns.requestStop(definition.id)}
           >
             Stop
           </Button>
         )}
         {canResume && !running && (
-          <Button size="sm" variant="outline" onClick={() => void run(dryRun, true)} disabled={!limitValid}>
+          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid}>
             Resume after {cursor}
           </Button>
         )}
@@ -646,9 +762,11 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
         <div className="space-y-3 rounded-md bg-muted/40 p-3">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
             {definition.metrics.map((metric) => (
-              <div key={metric.key}>
+              <div key={metric.key} className="relative">
                 <dt className="text-xs text-muted-foreground">{metric.label}</dt>
-                <dd className="text-sm font-medium tabular-nums">{Number(totals[metric.key] ?? 0).toLocaleString()}</dd>
+                <dd className="text-sm font-medium tabular-nums">
+                  <MetricValue label={metric.label} hint={metric.hint} value={Number(totals[metric.key] ?? 0).toLocaleString()} />
+                </dd>
               </div>
             ))}
           </dl>
@@ -700,13 +818,15 @@ function BackfillCard({ definition }: { definition: BackfillDefinition }) {
  * Admin console Backfills tab: runs the catalog backfills that otherwise need a shell
  * (`npm run backfill:*`), one keyset batch per request, looping until the scan is finished.
  * Stop ends a run after the current batch; a stopped or failed run resumes from its cursor.
+ * The loops live in `backfillRuns`, so they carry on when the admin console is left.
  */
 export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategories?: () => void }) {
+  useWatchBackfills();
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Each backfill runs in batches from this browser tab and is safe to repeat. Keep the page open while one runs
-        (switching admin tabs is fine). Dry run reports what would change without writing anything.
+        Each backfill runs in batches from this browser tab and is safe to repeat. You can use the
+        rest of the app while one runs; closing or reloading this browser tab ends it. Dry run reports what would change without writing anything.
         {onOpenProductCategories && (
           <>
             {" "}

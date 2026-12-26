@@ -5,6 +5,19 @@ export type CaptureStatus =
   | "unmatched"
   | "cancelled";
 
+/**
+ * How a capture session ended, weakest first: a later, stronger ending replaces an earlier one
+ * (a dismissed bottle added from the shelf is `added`), never the other way round.
+ * - `abandoned`: no activity for 24 hours (set by the hourly timer)
+ * - `dismissed`: the user scanned the next bottle or left the verdict without saving, or the save left the
+ *   polish as `destash` / `archived`
+ * - `wishlisted` / `added`: the bottle went onto the wishlist / into the collection
+ *
+ * Separate from `CaptureStatus`, which says what the resolver made of the photos.
+ */
+export const CAPTURE_SESSION_OUTCOMES = ["abandoned", "dismissed", "wishlisted", "added"] as const;
+export type CaptureSessionOutcome = (typeof CAPTURE_SESSION_OUTCOMES)[number];
+
 export type CaptureFrameType = "barcode" | "label" | "color" | "other";
 
 /** Photographed surfaces of one bottle. */
@@ -102,6 +115,11 @@ export interface CaptureQuestion {
 
 export interface CaptureStartRequest {
   metadata?: Record<string, unknown>;
+  /**
+   * Admin only (403 for anyone else): the Azure OpenAI deployment that reads this session's
+   * labels, one of the host's `AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS` (else 400). For evaluations.
+   */
+  labelDeployment?: string;
 }
 
 export interface CaptureStartResponse {
@@ -113,6 +131,8 @@ export interface CaptureStartResponse {
   brandHint?: CaptureBrandHintEcho;
   /** First photo to take; present only while `BOTTLE_CAPTURE_ENABLED` is on. */
   nextFrame?: CaptureFrameRequestSpec | null;
+  /** The request's `labelDeployment`, echoed when it was accepted; absent without one. */
+  labelDeployment?: string;
 }
 
 /**
@@ -211,6 +231,13 @@ export interface CaptureAnswerResponse {
   nextFrame?: CaptureFrameRequestSpec | null;
   /** Bottle flow only: what the session has read so far. */
   readSoFar?: CaptureReadSummary;
+}
+
+/** Response of `POST /api/capture/{captureId}/dismiss`. */
+export interface CaptureDismissResponse {
+  captureId: string;
+  /** The session's stored outcome: `dismissed`, or `wishlisted` / `added` when it was saved first. */
+  outcome: CaptureSessionOutcome;
 }
 
 /**

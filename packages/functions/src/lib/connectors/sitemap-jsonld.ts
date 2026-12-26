@@ -44,6 +44,7 @@ import { classifyIngestedProduct } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
 import { isPathDisallowed } from "../robots.js";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES, SOURCE_PAGE_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
 import { resolveConnectorBrand } from "./shopify-generic.js";
@@ -1081,7 +1082,10 @@ export class SitemapJsonLdConnector implements ProductConnector {
           signal: controller.signal,
           redirect: "manual",
         });
-        if (response.ok) return { status: "ok", body: await response.text() };
+        if (response.ok) {
+          const maxBytes = kind === "sitemap" ? SOURCE_FEED_MAX_BYTES : SOURCE_PAGE_MAX_BYTES;
+          return { status: "ok", body: await readTextCapped(response, maxBytes) };
+        }
         const location = response.status >= 300 && response.status < 400 ? response.headers?.get("location") : null;
         if (location) return { status: "redirect", httpStatus: response.status, location };
         if (!isRetryableStatus(response.status)) return { status: "http", httpStatus: response.status };

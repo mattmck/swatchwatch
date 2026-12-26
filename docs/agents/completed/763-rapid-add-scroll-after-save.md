@@ -1,0 +1,1 @@
+- ✅ Rapid Add: after a save the camera is on screen for the next bottle (#763, 2026-12-25) — where the result sits above the camera (768 px and wider, so most phones held sideways) the page scrolled before the result went away and ended up past the camera; it now scrolls once the result is gone. Covered by `apps/web/e2e/rapid-add-phone.spec.ts`.

@@ -87,6 +87,8 @@ function resetState() {
       { shadeId: SOURCE, externalProductId: 901, firstSeenAt: "2026-02-01" },
     ],
     userBarcodes: [{ userId: 1, gtin: "0012345678905", shadeId: SOURCE }],
+    knownBrandId: null,
+    brandsInserted: [],
   };
 }
 
@@ -161,6 +163,8 @@ async function fakeQuery(sql, params = []) {
   const text = String(sql).trim();
   statements.push({ sql: text, params });
 
+  if (/FROM user_inventory_item\s+WHERE shade_id IN/i.test(text)) return rowsResult([]);
+  if (/JOIN inventory_nail_photo tp/i.test(text)) return rowsResult(state.photosOnBoth ? [{}] : []);
   if (/FOR UPDATE/i.test(text) && /FROM shade/i.test(text)) {
     const ids = params[0].map(Number);
     return rowsResult(
@@ -330,8 +334,13 @@ async function fakeQuery(sql, params = []) {
     Object.assign(shade, { reviewStatus: "rejected", reviewedBy: params[1], note: params[2] });
     return rowsResult([{ reviewedAt: "2026-10-17T00:00:00.000Z" }]);
   }
-  if (/^INSERT INTO brand/i.test(text)) return { rows: [], rowCount: 1 };
-  if (/^SELECT brand_id/i.test(text)) return rowsResult([{ brandId: "7" }]);
+  if (/^UPDATE brand SET name_canonical/i.test(text)) return { rows: [], rowCount: 0 };
+  if (/^INSERT INTO brand/i.test(text)) {
+    state.brandsInserted.push(params[0]);
+    state.knownBrandId = "7";
+    return { rows: [], rowCount: 1 };
+  }
+  if (/^SELECT \(SELECT candidate\.brand_id/i.test(text)) return rowsResult([{ brandId: state.knownBrandId }]);
   if (/s\.status = 'active'/i.test(text) && /lower\(s\.shade_name_canonical\) = lower\(\$3\)/i.test(text)) {
     const [selfId, brandId, name, finish] = params;
     const self = state.shades.get(Number(selfId));
@@ -453,6 +462,15 @@ describe("mergeShadeInto", () => {
     assert.ok(!mutations().some((m) => /^UPDATE shade\b/i.test(m.sql) && Number(m.params[0]) === TARGET));
   });
 
+  it("changes nothing while a user has a nail photo on both shades, and says so", async () => {
+    state.photosOnBoth = true;
+    await assert.rejects(
+      mergeShadeInto(client, { sourceShadeId: SOURCE, targetShadeId: TARGET, adminUserId: ADMIN }),
+      (error) => error.status === 409 && error.details.code === "nail_photos_on_both" && /nail photo on both/.test(error.message)
+    );
+    assert.deepEqual(mutations(), []);
+  });
+
   it("re-points references before deleting duplicate rows, all inside the caller's transaction", async () => {
     await mergeShadeInto(client, { sourceShadeId: SOURCE, targetShadeId: TARGET, adminUserId: ADMIN });
     const order = statements.map((s) => s.sql.split(/\s+/).slice(0, 3).join(" "));
@@ -559,6 +577,39 @@ describe("mergeShadeInto", () => {
 });
 
 describe("approve / reject", () => {
+  it("approves into the brand the catalog already has, however it is typed, without adding one", async () => {
+    state.knownBrandId = "7";
+    await approveShade(client, SOURCE, { brand: "opi" }, ADMIN);
+    assert.deepEqual(state.brandsInserted, []);
+    const lookup = statements.find((s) => /candidate\.brand_id/.test(String(s.text ?? s.sql ?? s)));
+    assert.ok(lookup, "the brand is looked up with the ingestion rule");
+  });
+
+  it("approving without edits moves a submission off its own \"opi\" onto the catalog's OPI", async () => {
+    state.knownBrandId = "7";
+    await approveShade(client, OTHER_PENDING, {}, ADMIN);
+    const shade = state.shades.get(OTHER_PENDING);
+    assert.match(shade.lastApproveSql, /brand_id = \$\d+/);
+    assert.ok(shade.lastApproveParams.includes(7));
+    assert.deepEqual(state.brandsInserted, []);
+  });
+
+  it("refuses (409) an unedited duplicate that differs only in the brand's case", async () => {
+    state.shades.get(TARGET).brandId = 7;
+    state.shades.get(SOURCE).name = "Big Apple Red";
+    state.knownBrandId = "7";
+    await assert.rejects(
+      approveShade(client, SOURCE, {}, ADMIN),
+      (e) => e instanceof ShadeReviewError && e.status === 409 && e.details.conflictShadeId === String(TARGET)
+    );
+    assert.equal(state.shades.get(SOURCE).status, "user_submitted");
+  });
+
+  it("creates a brand only when none matches", async () => {
+    await approveShade(client, SOURCE, { brand: "Brand New Co" }, ADMIN);
+    assert.deepEqual(state.brandsInserted, ["Brand New Co"]);
+  });
+
   it("parseApproveEdits validates finishes, hexes and text", () => {
     const edits = parseApproveEdits(
       { brand: "  OPI ", name: "Big Apple Red", finishes: ["Holo", "creme", "creme"], vendorHex: "c4113c", nameHex: null, collection: "", note: " ok " },

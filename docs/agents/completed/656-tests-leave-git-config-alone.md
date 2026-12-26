@@ -1,0 +1,1 @@
+- ✅ Tests run from a git hook leave the repository's git config alone (#656, 2026-12-25) — tests run git only through `packages/devtools/tests/helpers/git.cjs`, which drops every inherited `GIT_*` variable and never writes an identity to a config file; the `pre-commit` and `pre-push` hooks unset the same variables before npm; `git-env.test.cjs` checks both.

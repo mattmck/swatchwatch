@@ -4,17 +4,18 @@ import type { PolishStatus } from "swatchwatch-shared";
 import {
   CATALOG_SEARCH_HREF,
   GETTING_STARTED_STEPS,
+  emptyStateOffersImport,
   polishesEmptyStateKind,
   shouldFocusSearch,
 } from "./onboarding";
 
 describe("web step routes", () => {
-  it("maps the three ways in to web routes", () => {
+  it("maps the three ways in to web routes, scanning first", () => {
     assert.deepEqual(
       GETTING_STARTED_STEPS.map((step) => [step.id, step.href]),
       [
-        ["import", "/polishes/import"],
         ["scan", "/rapid-add"],
+        ["import", "/polishes/import"],
         ["search", CATALOG_SEARCH_HREF],
       ]
     );
@@ -63,6 +64,7 @@ describe("polishesEmptyStateKind", () => {
     assert.equal(polishesEmptyStateKind({ ...base, toneFilter: "warm" }), "filtered");
     assert.equal(polishesEmptyStateKind({ ...base, finishFilter: "holo" }), "filtered");
     assert.equal(polishesEmptyStateKind({ ...base, familyFilter: "red" }), "filtered");
+    assert.equal(polishesEmptyStateKind({ ...base, categoryFilter: "topper" }), "filtered");
   });
 
   it("ignores a whitespace-only search", () => {
@@ -71,5 +73,14 @@ describe("polishesEmptyStateKind", () => {
 
   it("falls back to an empty catalog when nothing is filtered", () => {
     assert.equal(polishesEmptyStateKind(base), "catalog");
+  });
+});
+
+describe("emptyStateOffersImport", () => {
+  it("is true only for the empty collection, whose empty state has its own Import button", () => {
+    assert.equal(emptyStateOffersImport("collection"), true);
+    for (const kind of ["wishlist", "status", "filtered", "catalog"] as const) {
+      assert.equal(emptyStateOffersImport(kind), false, kind);
+    }
   });
 });

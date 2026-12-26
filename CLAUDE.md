@@ -51,7 +51,7 @@ You MUST read the matching topic file before working in its area; this file only
 | Web routes and pages | `docs/agents/web-routes.md` |
 | Environment variables, flags, Terraform app settings | `docs/agents/environment-variables.md` |
 | npm scripts beyond the everyday ones (evals, backfills, dedupes) | `docs/agents/dev-commands.md` |
-| What has shipped already | `docs/agents/completed-work.md` |
+| What has shipped already | `docs/agents/completed/`, older: `docs/agents/completed-work.md` |
 
 ## Dev Commands
 
@@ -71,7 +71,7 @@ npm run migrate          # Run Postgres migrations
 npm run test --workspace=swatchwatch-functions      # Functions unit tests (no DB)
 npm run test --workspace=swatchwatch-shared         # Shared unit tests
 npm run test --workspace=apps/mobile                 # Mobile unit tests
-npm run test:e2e --workspace=swatchwatch-functions  # E2E API tests (api, access control, Rapid Add capture) against a running local host; CI's "API E2E" job runs them on every PR (E2E_REQUIRE_HOST=true fails instead of skipping)
+npm run test:e2e --workspace=swatchwatch-functions  # E2E API suites against a running local host; CI's "API E2E" job runs them on every PR (E2E_REQUIRE_HOST=true fails instead of skipping)
 ```
 
 Every other script (`build:*`, `migrate:down`, `migrate:create`, `sync:design-tokens`, `generate:*`, `eval:*`, `backfill:*`, `dedupe:*`, `remove:source-images`, `roster:*`, the web and devtools tests, lifecycle hooks) is in `docs/agents/dev-commands.md`.
@@ -103,7 +103,7 @@ npm run build:shared
 - **Web app** uses `@/*` path alias pointing to `apps/web/src/*`. Styling uses Tailwind v4 via `@tailwindcss/postcss`.
 - **UI components:** shadcn/ui primitives in `apps/web/src/components/ui/`. Custom components in `apps/web/src/components/`. Add new shadcn components with `cd apps/web && npx shadcn@latest add <name>`.
 - **Color utilities:** use OKLAB for any color matching/sorting logic. Pure color rules shared by web and mobile (harmonies, gaps, dupes, Looks) live in `packages/shared/src/color/` and `packages/shared/src/looks/`; the web files are re-export shims. Full rules: `docs/agents/color.md`.
-- **Mock data:** All pages now use the live API. The old `mock-data.ts` is no longer used. Dev DB is seeded with realistic data via migration 003.
+- **Mock data:** all pages use the live API (`mock-data.ts` is unused). Dev DB is seeded via migration 003.
 - **Infrastructure as Code:** All Azure resources defined in `infrastructure/main.tf`. Resource naming follows `${base_name}-${environment}-{resource}-${random_suffix}` convention.
 
 ## Web App Routes
@@ -113,12 +113,14 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 | Route | File |
 |-------|------|
 | `/` | `src/app/(marketing)/page.tsx` |
+| `/privacy`, `/terms` | `src/app/(marketing)/<route>/page.tsx` |
 | `/dashboard` | `src/app/(app)/dashboard/page.tsx` |
 | `/admin` | `src/app/(admin)/admin/page.tsx` (tabs via `?tab=`) |
 | `/admin/reference-data`, `/admin/jobs` | legacy redirects to `/admin?tab=…` |
 | `/polishes` | `src/app/(app)/polishes/page.tsx` |
 | `/polishes/<sub>` for `new`, `detail`, `looks`, `gaps`, `match`, `import`, `search` | `src/app/(app)/polishes/<sub>/page.tsx` |
 | `/manis` | `src/app/(app)/manis/page.tsx` |
+| `/account` | `src/app/(app)/account/page.tsx` |
 | `/rapid-add` | `src/app/rapid-add/page.tsx` |
 | `/w/?token=…` | `src/app/w/page.tsx` (shared wishlist) |
 | `/l/?token=…` | `src/app/l/page.tsx` (shared look) |
@@ -130,10 +132,8 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 
 ## Known State & TODOs
 
-This project is in early development. The web UI is now fully API-driven. Backend handlers have placeholder/stub implementations marked with `TODO` comments:
+Early development. The web UI is fully API-driven. Backend stubs are marked with `TODO` comments:
 - Voice processing in `voice.ts` stubs Speech-to-text and OpenAI parsing (returns empty transcription + zero-confidence parsed details)
-
-Everything already shipped is listed in `docs/agents/completed-work.md`.
 
 ## Environment Variables
 
@@ -179,7 +179,7 @@ When you add, remove, or modify functionality, update the relevant docs as part 
 | Infrastructure change | `infrastructure/README.md` resource table |
 | New dev command or workflow | `docs/agents/dev-commands.md` (and the Dev Commands list above if it is an everyday command) + root `README.md` |
 | New backfill / catalog data-repair job (`backfill:*`, `dedupe:*`) | Admin batch endpoint (body `after…Id` / `limit` / `dryRun`, response `nextAfter…Id`, `null` when done) + an entry in `BACKFILLS` in `apps/web/src/app/(admin)/admin/reference-data/components/backfills-tab.tsx` so it runs from `/admin?tab=backfills`; the npm script loops the same batch step |
-| Shipped feature | a line in `docs/agents/completed-work.md` |
+| Shipped feature | a new file `docs/agents/completed/<issue#>-<slug>.md`, never a line in `completed-work.md` |
 | Architectural decision | the matching `docs/agents/` file, plus a line in this file's "Rules that are easy to break" only if it is a cross-cutting invariant |
 
 Documentation files in this project:
@@ -191,7 +191,7 @@ Documentation files in this project:
 - `docs/schema.sql` — canonical Postgres DDL (pg_trgm, pgvector, all tables + indexes)
 - `docs/seed_data_sources.sql` — idempotent seed data for external sources (OpenBeautyFacts, CosIng, etc.)
 - Plans, specs, runbooks, retros, evaluations, queries and the backlog: listed in `docs/agents/README.md` → Other documentation files
-- `docs/decisions-2026-10.md` — decision log (D1–D25) for the M2 batch: product rules, observability, release, follow-up tickets, catalog categories (D23), Expo/Looks early start and the overnight merge-to-`dev` rule (D24), Azure OpenAI APIM gateway removal (D25)
+- `docs/decisions-2026-10.md` — decision log (D1–D25) for the M2 batch: product rules, catalog categories (D23), overnight merge-to-`dev` rule (D24), APIM gateway removal (D25)
 - `apps/web/README.md` — web app routes, components, conventions
 - `apps/mobile/README.md` — mobile (Expo) app: run, env, auth + redirect URI, routes, Rapid Add, design tokens
 - `packages/functions/README.md` — API routes, handler patterns

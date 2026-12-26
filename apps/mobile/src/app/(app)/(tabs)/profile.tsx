@@ -1,20 +1,16 @@
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { ScrollView, View } from "react-native";
-import { API_BASE_URL } from "@/config/env";
+import { ScrollView } from "react-native";
 import { useAuth } from "@/auth/auth-provider";
+import { AccountMenuCard } from "@/components/account-menu";
 import { ExportCollectionCard } from "@/components/export-collection";
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText, Button, Card, MIN_TOUCH_TARGET } from "@/components/ui";
 import { useTheme } from "@/theme/theme";
 
-const MODE_LABELS = {
-  "dev-bypass": "Dev bypass (Bearer dev:<id>)",
-  entra: "Microsoft Entra External ID",
-  unconfigured: "Not configured",
-} as const;
+const APP_VERSION = Constants.expoConfig?.version ?? "dev";
 
 export default function ProfileScreen() {
-  const { user, mode, signOut } = useAuth();
+  const { user } = useAuth();
   const theme = useTheme();
   const router = useRouter();
 
@@ -27,18 +23,7 @@ export default function ProfileScreen() {
         <AppText variant="heading" testID="profile-name">
           {user?.name ?? "—"}
         </AppText>
-        {user?.email ? <AppText muted>{user.email}</AppText> : null}
-        <Row label="User id" value={user ? String(user.userId) : "—"} />
-        <Row label="Role" value={user?.role ?? "—"} />
-      </Card>
-
-      <Card>
-        <AppText variant="label" muted>
-          Connection
-        </AppText>
-        <Row label="API" value={API_BASE_URL} />
-        <Row label="Sign-in" value={MODE_LABELS[mode]} />
-        <Row label="App version" value={Constants.expoConfig?.version ?? "dev"} />
+        {user?.email && user.email !== user.name ? <AppText muted>{user.email}</AppText> : null}
       </Card>
 
       <Card>
@@ -48,26 +33,22 @@ export default function ProfileScreen() {
         <AppText variant="small" muted>
           Bring in a spreadsheet of your polishes as a CSV file.
         </AppText>
-        <Button title="Import from CSV" variant="outline" onPress={() => router.push("/import")} testID="profile-import" />
+        <Button
+          title="Import from CSV"
+          variant="outline"
+          onPress={() => router.push("/import")}
+          style={{ minHeight: MIN_TOUCH_TARGET }}
+          testID="profile-import"
+        />
       </Card>
 
       <ExportCollectionCard />
 
-      <Button title="Sign out" variant="outline" onPress={() => void signOut()} />
-    </ScrollView>
-  );
-}
+      <AccountMenuCard version={APP_VERSION} />
 
-function Row({ label, value }: { label: string; value: string }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.spacing(3) }}>
-      <AppText variant="small" muted>
-        {label}
+      <AppText variant="small" muted selectable style={{ textAlign: "center" }} testID="profile-version">
+        Version {APP_VERSION}
       </AppText>
-      <AppText variant="small" style={{ flexShrink: 1, textAlign: "right" }} selectable>
-        {value}
-      </AppText>
-    </View>
+    </ScrollView>
   );
 }

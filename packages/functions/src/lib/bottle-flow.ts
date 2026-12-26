@@ -106,7 +106,12 @@ export function promptKey(spec: Pick<CaptureFrameRequestSpec, "surface" | "reaso
   return `${spec.surface}:${spec.reason}`;
 }
 
-export type PlanDecision = "barcode_matched" | "matched" | "candidates" | "candidates_tied" | "create_card" | "unmatched" | "none";
+/**
+ * `exact_matched`: a match that rests on the exact printed name (`exact`, `alias`, `ocr_exact`)
+ * inside a brand that is not in dispute; `matched`: any other match (a near name, a listed pick, a
+ * name or weak signal the color confirmed).
+ */
+export type PlanDecision = "barcode_matched" | "exact_matched" | "matched" | "candidates" | "candidates_tied" | "create_card" | "unmatched" | "none";
 
 export interface PlanNextFrameInput {
   state: BottleFlowState;
@@ -168,12 +173,17 @@ const SEQUENCE: ReadonlyArray<{ surface: BottleSurface; reason: CaptureFrameRequ
  * The next photo to ask for, or null when there is nothing (more) to ask. A candidate ask is
  * dropped when the frame cap is reached, its prompt was already shown
  * `BOTTLE_MAX_PROMPTS_PER_KEY` times, or its surface was skipped; the first remaining candidate
- * of the first row that has one wins. A name match does not end the walk: only a barcode match
- * identifies the bottle exactly, so every other session sees each photo of `SEQUENCE` taken or
- * skipped before it is compared.
+ * of the first row that has one wins. Two matches end the walk early: a barcode match, and an
+ * exact printed name (`exact_matched`) with the brand known once the front was photographed or
+ * skipped, because the front's own name is the check on a sticker read off a neighbouring bottle
+ * (`checkFrontName`). Every other session sees each photo of `SEQUENCE` taken or skipped before
+ * it is compared.
  */
-export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpec | null {
-  const { state } = input;
+export function planNextFrame(known: PlanNextFrameInput): CaptureFrameRequestSpec | null {
+  const { state } = known;
+  const exactName = known.decision === "exact_matched" && known.brandKnown;
+  // An exact name that only the OCR lines spell (`ocr_exact`) is a name read too: the bottom is done.
+  const input = exactName ? { ...known, nameRead: true } : known;
   if (input.frameCount >= input.maxFrames) return null;
 
   const usable = (candidate: CaptureFrameRequestSpec): boolean =>
@@ -183,14 +193,18 @@ export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpe
   // 1. A barcode match: the flow is over, whatever the last photo looked like.
   if (input.decision === "barcode_matched") return null;
 
-  // 2. A poor photo that produced nothing: the same surface again.
+  // 2. The exact printed name of a known brand, and the front had its say: the flow is over too.
+  const frontDone = (input.surfaces.front ?? 0) > 0 || state.skipped.includes("front");
+  if (exactName && frontDone) return null;
+
+  // 3. A poor photo that produced nothing: the same surface again.
   const rejected = state.lastRejected;
   if (rejected && !surfaceProducedEvidence(rejected.surface, input)) {
     const retry = firstUsable(spec(rejected.surface, "retry_quality", { hint: RETRY_HINTS[rejected.warning] }));
     if (retry) return retry;
   }
 
-  // 3. No brand: the front, else the box barcode.
+  // 4. No brand: the front, else the box barcode.
   if (!input.brandKnown) {
     const ask = firstUsable(
       spec("front", "need_brand", { hint: FRONT_BOX_HINT }),
@@ -199,13 +213,20 @@ export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpe
     if (ask) return ask;
   }
 
-  // 4. Brand known, no name read: the bottom sticker.
+  // 5. Brand known, no name read: the bottom sticker.
   if (input.brandKnown && !input.nameRead) {
     const ask = firstUsable(spec("bottom", "need_name"));
     if (ask) return ask;
   }
 
-  // 5. The walk: the first surface of the sequence not yet photographed (nor skipped, nor at
+  // 6. An exact name with the front not seen yet (a typed brand never asks for it): the front in
+  // place of the glass, since it ends the flow. With the glass already in, the walk is as short.
+  if (exactName && !(input.surfaces.glass ?? 0) && !state.skipped.includes("glass")) {
+    const ask = firstUsable(spec("front", "need_name"));
+    if (ask) return ask;
+  }
+
+  // 7. The walk: the first surface of the sequence not yet photographed (nor skipped, nor at
   // its cap) that could still add something.
   const wanted: Record<BottleSurface, boolean> = {
     front: !input.brandKnown,
@@ -219,7 +240,7 @@ export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpe
     if (ask) return ask;
   }
 
-  // 6. Candidates the color could not separate: look at the glass again, differently.
+  // 8. Candidates the color could not separate: look at the glass again, differently.
   if (input.decision === "candidates_tied") {
     const count = input.state.prompts[promptKey({ surface: "glass", reason: "tie_break" })] ?? 0;
     const ask = firstUsable(
@@ -228,7 +249,7 @@ export function planNextFrame(input: PlanNextFrameInput): CaptureFrameRequestSpe
     if (ask) return ask;
   }
 
-  // 7. Nothing left to ask.
+  // 9. Nothing left to ask.
   return null;
 }
 
@@ -268,7 +289,10 @@ export function bottleFlowMetadataPatch(
 
 /** What the planner needs to know about the resolver's verdict. */
 export function decisionForPlan(decision: ResolverDecision): PlanDecision {
-  if (decision.status === "matched") return decision.barcodeVia ? "barcode_matched" : "matched";
+  if (decision.status === "matched") {
+    if (decision.barcodeVia) return "barcode_matched";
+    return decision.bottle?.exactName && !decision.bottle.brandConflict ? "exact_matched" : "matched";
+  }
   if (decision.status === "needs_question") {
     const resolver = asRecord(decision.metadataPatch.resolver);
     if (resolver.step === "awaiting_frames") return "none";

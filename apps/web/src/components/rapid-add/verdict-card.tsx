@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, PackageCheck, ScanBarcode, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, ScanBarcode, X } from "lucide-react";
 import type { CaptureBrandRef, CaptureCheckCandidate, CreateCardEdits } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
@@ -21,11 +21,14 @@ import {
 import { pickRowView } from "@/lib/bottle-rapid-add";
 import { CreateShadeCard } from "@/components/rapid-add/create-shade-card";
 import type { RapidAddBusy } from "@/lib/rapid-add-flow";
+import { isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import { cn } from "@/lib/utils";
 import { detailHref } from "@/lib/detail-href";
 
 export interface VerdictCardProps {
   verdict: CaptureVerdict;
+  /** The scan's capture session, carried to the manual add form. */
+  captureId?: string | null;
   /** The owned-verdict quantity bump has been undone. */
   quantityRestored: boolean;
   undoing: boolean;
@@ -69,6 +72,13 @@ interface VerdictLayout {
   eyebrow: string;
   title: string;
   body: ReactNode;
+  /**
+   * The highlighted button when the likely next step is not "Scan next": it comes first, and
+   * "Scan next" is then drawn as a secondary button. Without it "Scan next" is the highlighted one.
+   */
+  primaryAction?: ReactNode;
+  /** "Scan next" is secondary although there is no primary button: the card itself asks for a tap. */
+  quietScanNext?: boolean;
   actions: ReactNode;
   /** The body carries its own buttons (the create card), so the shared footer is left out. */
   hideFooter?: boolean;
@@ -83,6 +93,19 @@ const TONE_CLASSES: Record<VerdictLayout["tone"], string> = {
 };
 
 /** Owned near-dupes of the scanned shade as swatch pairs with grade and finish compatibility. */
+/**
+ * A click with a modifier key opens the link in a new tab or window (or saves it): this tab
+ * keeps the card, so the user has not left it.
+ */
+export function opensLinkElsewhere(event: {
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}
+
 function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: (verdict: NearDupeVerdict) => void }) {
   const { finishTypes } = useReferenceData();
   const shown = verdict.dupes.dupes.slice(0, NEAR_DUPE_CARD_MAX);
@@ -100,7 +123,10 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
             <li key={dupe.shadeId}>
               <Link
                 href={dupeHref(dupe, "/rapid-add")}
-                onClick={() => onLink?.(verdict)}
+                onClick={(event) => {
+                  // Only a link followed in this tab leaves the card (and cancels the add).
+                  if (!opensLinkElsewhere(event)) onLink?.(verdict);
+                }}
                 className="flex items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
@@ -143,6 +169,8 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
 function layoutFor(props: VerdictCardProps): VerdictLayout {
   const { verdict, quantityRestored, undoing, onUndoQuantity, busy } = props;
   const adding = busy === "finalizing" || busy === "resolving";
+  // One save at a time: Add and Wishlist tapped together would race, and the later one would win.
+  const saving = isSavingVerdict(busy ?? null) || undoing;
   switch (verdict.kind) {
     case "owned":
       return {
@@ -206,7 +234,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         ),
         actions: (
           <Button asChild variant="outline">
-            <Link href={manualAddHref(verdict.evidence)}>Add manually</Link>
+            <Link href={manualAddHref({ ...verdict.evidence, captureId: props.captureId })}>Add manually</Link>
           </Button>
         ),
       };
@@ -216,8 +244,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
           <Link href={detailHref(verdict.shadeId)}>View polish</Link>
         </Button>
       ) : null;
-      const addButton = (label: string) => (
-        <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={adding}>
+      const addButton = (label: string, variant: "brand" | "outline" = "outline") => (
+        <Button type="button" variant={variant} onClick={props.onAddToCollection} disabled={saving}>
           {adding ? "Adding…" : label}
         </Button>
       );
@@ -265,15 +293,17 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         eyebrow: "Found it",
         title: "You don't own this yet",
         body: <p>Add it to your collection, or save it to your wishlist for later.</p>,
+        // A matched bottle the user does not own: adding is the likely next step (#570), so Add
+        // is the highlighted button and "Scan next" moves on without adding.
+        primaryAction: addButton("Add to collection", "brand"),
         actions: (
           <>
-            {addButton("Add to collection")}
             {verdict.shadeId && (
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => props.onAddToWishlist?.(verdict)}
-                disabled={busy === "wishlisting"}
+                disabled={saving}
               >
                 <Heart aria-hidden /> {busy === "wishlisting" ? "Saving…" : "Add to wishlist"}
               </Button>
@@ -293,14 +323,14 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         body: <NearDupeList verdict={verdict} onLink={props.onNearDupeLink} />,
         actions: (
           <>
-            <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={adding}>
+            <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={saving}>
               {adding ? "Adding…" : "Add anyway"}
             </Button>
             <Button
               type="button"
               variant="outline"
               onClick={() => props.onAddToWishlist?.(verdict)}
-              disabled={busy === "wishlisting"}
+              disabled={saving}
             >
               <Heart aria-hidden /> {busy === "wishlisting" ? "Saving…" : "Wishlist instead"}
             </Button>
@@ -328,15 +358,18 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
               <Camera aria-hidden /> Photograph the label
             </Button>
             <Button asChild variant="outline">
-              <Link href={manualAddHref({ gtin: verdict.gtin, format: verdict.format })}>Add manually</Link>
+              <Link href={manualAddHref({ gtin: verdict.gtin, format: verdict.format, captureId: props.captureId })}>Add manually</Link>
             </Button>
           </>
         ),
       };
     case "pick": {
       const conflict = verdict.brandConflict;
+      // The answer is being checked (the near-dupe lookup of the picked shade): one answer only.
+      const answering = busy === "checking";
       return {
         tone: "add",
+        quietScanNext: true,
         icon: <ListChecks className="size-7 text-brand-purple" aria-hidden />,
         eyebrow: "Could be a few shades",
         title: "Which one is it?",
@@ -361,11 +394,12 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                     <button
                       type="button"
                       onClick={() => props.onPick?.(verdict, candidate)}
-                      className="flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 pointer-coarse:py-3"
+                      disabled={answering}
+                      className="flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60 pointer-coarse:py-3"
                     >
                       <ColorDot hex={row.hex} size="lg" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{row.display}</span>
+                        <span className="line-clamp-2 font-medium">{row.display}</span>
                         <span className="block truncate text-xs text-muted-foreground">{details}</span>
                       </span>
                       {row.ownershipLabel && (
@@ -378,10 +412,20 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                 );
               })}
             </ul>
+            {answering && (
+              <p role="status" className="flex items-center gap-2 text-xs">
+                <Loader2 className="size-3 animate-spin" aria-hidden /> Checking…
+              </p>
+            )}
           </div>
         ),
         actions: (
-          <Button type="button" variant="outline" onClick={() => props.onNoneOfThese?.(verdict)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => props.onNoneOfThese?.(verdict)}
+            disabled={answering}
+          >
             None of these
           </Button>
         ),
@@ -412,6 +456,22 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
   }
 }
 
+/** A result takes no taps this long: longer than a double tap, shorter than anyone can read it. */
+const CARD_SETTLE_MS = 500;
+
+/**
+ * Covers a card that has just appeared. It comes up by itself, or in place of the last one, so a
+ * tap already on its way was meant for what was there before and must not add a bottle (#788).
+ */
+function TapShield({ verdict }: { verdict: CaptureVerdict }) {
+  const [settled, setSettled] = useState<CaptureVerdict | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(verdict), CARD_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [verdict]);
+  return settled === verdict ? null : <div aria-hidden className="absolute inset-0 z-10" />;
+}
+
 export function VerdictCard(props: VerdictCardProps) {
   const layout = layoutFor(props);
   const display = props.verdict.display;
@@ -421,10 +481,13 @@ export function VerdictCard(props: VerdictCardProps) {
 
   return (
     <section
-      aria-live="polite"
+      // Focused by the page when a result arrives, which is what announces it.
+      tabIndex={-1}
       aria-labelledby="rapid-add-verdict-title"
-      className={cn("space-y-4 rounded-xl border-2 p-5", TONE_CLASSES[layout.tone])}
+      className={cn("relative space-y-3 rounded-xl border-2 p-4 outline-none md:space-y-4 md:p-5", TONE_CLASSES[layout.tone])}
     >
+      {/* First, so that `space-y` keeps the rest where it is when this goes away. */}
+      <TapShield verdict={props.verdict} />
       <div className="flex items-start gap-3">
         {layout.icon}
         <div className="min-w-0 space-y-1">
@@ -435,17 +498,18 @@ export function VerdictCard(props: VerdictCardProps) {
             {layout.title}
           </h2>
           {display && (
-            <p className="flex items-center gap-2 truncate text-sm font-medium">
+            <p className="flex items-center gap-2 text-sm font-medium">
               {hex && <ColorDot hex={hex} size="sm" />}
-              <span className="truncate">{display}</span>
+              <span className="line-clamp-2 min-w-0">{display}</span>
             </p>
           )}
         </div>
       </div>
       <div className="text-sm text-muted-foreground">{layout.body}</div>
       {!layout.hideFooter && (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="brand" onClick={props.onScanNext}>
+        <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
+          {layout.primaryAction}
+          <Button type="button" variant={layout.primaryAction || layout.quietScanNext ? "outline" : "brand"} onClick={props.onScanNext}>
             {layout.scanNextLabel ? <X aria-hidden /> : <ScanBarcode aria-hidden />}{" "}
             {layout.scanNextLabel ?? "Scan next"}
           </Button>

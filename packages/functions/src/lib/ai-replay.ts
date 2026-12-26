@@ -11,7 +11,8 @@
  * Modes (`AI_REPLAY_MODE`, see {@link resolveAiReplayMode}):
  * - `off` (default, and forced on a hosted Azure instance): plain pass-through.
  * - `record`: the real call is made and its response stored (overwriting an existing fixture), or,
- *   with `AI_REPLAY_RECORD_MISSING_ONLY=true`, a stored fixture is reused and only misses call out.
+ *   with `AI_REPLAY_RECORD_MISSING_ONLY=true`, a stored fixture is reused and only misses call out
+ *   (a Document Intelligence submit without its stored poll counts as a miss).
  * - `replay`: answered from the store only; a miss throws {@link AiReplayMissError} (and logs the
  *   key and request summary) — never a silent network fallback.
  *
@@ -365,6 +366,18 @@ export function resetAiReplayStateForTests(): void {
   recordedPollTargets.clear();
 }
 
+/**
+ * False for a stored Document Intelligence submit whose final poll was never stored (the poll timed
+ * out while recording). Its real operation is unknown by now, so `AI_REPLAY_RECORD_MISSING_ONLY`
+ * has to submit again instead of reusing it.
+ */
+function hasStoredPoll(fixture: AiReplayFixture, env: Env): boolean {
+  const pollUrl = fixture.response.headers["operation-location"];
+  if (!pollUrl) return true;
+  const key = aiReplayKey(canonicalizeAiRequest(pollUrl));
+  return existsSync(fixturePath(resolveAiReplayDir(env), "document-intelligence", key));
+}
+
 export interface AiReplayFetchOptions {
   env?: Env;
   /** The real fetch (defaults to the global one); injectable for tests. */
@@ -392,7 +405,7 @@ export async function aiReplayFetch(
 
   if (mode === "replay" || recordMissingOnly(env)) {
     const fixture = readFixture(file);
-    if (fixture) return responseFromFixture(fixture);
+    if (fixture && (mode === "replay" || hasStoredPoll(fixture, env))) return responseFromFixture(fixture);
     if (mode === "replay") {
       const error = new AiReplayMissError(key, describeAiRequest(request), file);
       console.error(error.message);

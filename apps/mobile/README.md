@@ -72,6 +72,8 @@ public and must never hold secrets. Restart the bundler after changing them.
 | Variable | Default | Meaning |
 |---|---|---|
 | `EXPO_PUBLIC_API_URL` | `http://localhost:7071/api` | Functions API base URL. On the Android emulator `localhost` is rewritten to `10.0.2.2`; on a phone use your computer's LAN address. |
+| `EXPO_PUBLIC_WEB_URL` | — | Origin of the web site (`https://…`, no path) whose `/privacy/` and `/terms/` pages Profile opens. Unset, or not a plain http(s) origin = both entries are hidden. `localhost` is rewritten on the Android emulator like the API's. |
+| `EXPO_PUBLIC_CONTACT_EMAIL` | — | Address "Send feedback" on Profile writes to (same rules as the web's `NEXT_PUBLIC_CONTACT_EMAIL`). Unset, or not one plain address = the entry is hidden. |
 | `EXPO_PUBLIC_AUTH_DEV_BYPASS` | unset | `true` = dev bypass (`Bearer dev:<id>`). Unset = dev bypass in development builds that have no Entra settings. `false` = off. |
 | `EXPO_PUBLIC_AUTH_DEV_USER_ID` | `1` | User id for the dev-bypass token. |
 | `EXPO_PUBLIC_B2C_TENANT` | — | Tenant subdomain (same value as the web's `NEXT_PUBLIC_B2C_TENANT`). |
@@ -93,7 +95,8 @@ in `local.settings.json`. Native builds are not subject to CORS.
   dev:<id>` to `POST /api/auth/validate`; the session is stored and re-validated on launch.
   Needs the local Functions host with `AUTH_DEV_BYPASS=true` (never works against Azure).
 - **Entra External ID** — authorization code + PKCE with `expo-auth-session` against the same
-  tenant and app registration as the web (`https://<tenant-id>.ciamlogin.com/<tenant-id>/v2.0`,
+  tenant and app registration as the web (`https://<tenant>.ciamlogin.com/<tenant-id>/v2.0`: the
+  tenant name as the host, so the sign-in page and saved passwords match the web, never the GUID host;
   scopes `openid profile offline_access api://<client-id>/access_as_user`), so the access token
   has the web's shape. Tokens live in the Keychain / Keystore (`expo-secure-store`), the access
   token is refreshed a minute before it expires, and every new session is checked with
@@ -116,6 +119,57 @@ a public client using PKCE. Expo Go uses a per-network `exp://<ip>:8081/--/auth`
 be registered reliably, so test sign-in with a development build (`npx expo run:ios`). The same
 registration must keep exposing the `access_as_user` scope the web already uses.
 
+## Building for TestFlight
+
+`eas.json` has two EAS Build profiles. Its `env` values are compiled into the app, so they are
+public: never put a secret there.
+
+| Profile | Distribution | Points at |
+|---|---|---|
+| `preview` | internal (registered devices only) | dev API, `dev.swatchwatch.app`, `devswatchwatch` tenant |
+| `production` | App Store / TestFlight | prod API, `www.swatchwatch.app`, `prodswatchwatch` tenant |
+
+Both use the bundle id `app.swatchwatch.mobile`, so installing one replaces the other. Dev bypass
+is off in both. The build stops at the start while a value the chosen profile uses is still
+`REPLACE_WITH_…` (`eas-build-pre-install`); `eas-build-post-install` builds `packages/shared`,
+whose `dist` is not in git.
+
+Owner's steps, in order (run commands from `apps/mobile`):
+
+1. **Accounts:** join the Apple Developer Program, create an Expo account, and create the App Store
+   Connect app record with the bundle id `app.swatchwatch.mobile`. If Apple says the id is taken,
+   change it in `app.json` before the first build.
+2. **Expo project:** `npx eas-cli@latest login`, then `npx eas-cli@latest init`. It writes
+   `extra.eas.projectId` to `app.json`; commit that.
+3. **Placeholders in `eas.json`:**
+   - `REPLACE_WITH_PROD_FUNCTION_APP_HOST`: the prod Function App's default hostname (Azure portal →
+     Function App → Overview), without `https://`.
+   - `REPLACE_WITH_PROD_TENANT_ID`: `gh variable get NEXT_PUBLIC_B2C_TENANT_ID --env prod`.
+   - `REPLACE_WITH_PROD_WEB_CLIENT_ID`: Application (client) ID of the "SwatchWatch" app registration
+     in the prod tenant.
+   - `REPLACE_WITH_DEV_WEB_CLIENT_ID` (only for `preview`): the same for "SwatchWatch Dev" in the dev tenant.
+   - Optional: once a contact address is chosen, add `EXPO_PUBLIC_CONTACT_EMAIL` to both profiles.
+     Until then "Send feedback" is hidden.
+4. **Redirect URI:** register `swatchwatch://auth` on the prod app registration (see
+   [Redirect URI to register](#redirect-uri-to-register-owner-action); Terraform can do it, see
+   `infrastructure/README.md` → External ID app registration). Dev already has it.
+5. **Build:** `npx eas-cli@latest build --platform ios --profile production`. Let EAS create the
+   signing credentials when it asks.
+6. **Submit:** `npx eas-cli@latest submit --platform ios --profile production`, then add testers in
+   App Store Connect → TestFlight.
+
+For a `preview` build, register each iPhone first with `npx eas-cli@latest device:create`, then
+build with `--profile preview`.
+
+**Build number:** EAS keeps it (`appVersionSource: "remote"`) and `autoIncrement` raises it on every
+production build, so `app.json` has no `ios.buildNumber` and there is nothing to bump by hand. To set
+it, run `npx eas-cli@latest build:version:set`. Change the user-facing `version` in `app.json` for a
+new release.
+
+**Export compliance:** `ios.config.usesNonExemptEncryption: false` in `app.json` says the app uses only
+exempt encryption (HTTPS through the operating system). Review it if a library that brings its own
+encryption is added.
+
 ## Structure
 
 ```
@@ -123,7 +177,7 @@ src/
   app/                    Expo Router routes (mirror the web's route groups)
     _layout.tsx           providers + Stack.Protected: (app) when signed in, sign-in otherwise (each guard sets `redirectTo`: the default fallback is `/auth`, which redirects into `(app)` and looped)
     sign-in.tsx
-    (app)/_layout.tsx     stack over the tabs (detail, add a polish, match, looks, gaps, insights, import)
+    (app)/_layout.tsx     stack over the tabs (detail, add a polish, match, looks, gaps, insights, import, account)
     (app)/(tabs)/         Collection (index), Search, Add (Rapid Add), Profile
     (app)/polishes/[id].tsx   polish detail (web /polishes/detail?id=); owned polishes show `WearHistory` (newest 5 manis, "See all" → Manis tab with `?shade=<id>`; thumbnails via the in-memory private image loader only); "My details" card (rating, notes, "Paid $12.00 · 2026-03-04") with an **Edit details** sheet (`components/edit-details-sheet.tsx`, `lib/polish-edit.ts`: rating, notes, bottles for owned, price with locale-safe parsing + currency chips defaulting to the last used or device locale, validated `YYYY-MM-DD` date; optimistic `PUT /polishes/{id}` with rollback, brand/shade/finishes/color read-only because the catalog is shared, except for the caller's own private shade (`ownSubmitted` on the polish response, #224), where they are editable (a rename keeps the shade id on the server; a name another shade already has answers `409 shade_identity_taken`, shown under the name field with the draft kept) with the add form's finish chips and color picker (`FinishField`/`ColorField` in `components/polish-form-fields.tsx`); a saved rating or purchase date is cleared with a Clear button, sent as `null`)
     (app)/polishes/new.tsx    manual Add a polish (web /polishes/new)
@@ -132,6 +186,7 @@ src/
     (app)/gaps.tsx        Collection gaps heatmap (web /polishes/gaps)
     (app)/insights.tsx    Insights: collection stats + export (web /dashboard panels, /polishes Export)
     (app)/import.tsx      CSV import wizard (web /polishes/import)
+    (app)/account.tsx     Delete account (web /account and its dialog)
   api/client.ts           typed API client (mirrors apps/web/src/lib/api.ts)
   auth/                   auth provider, token holder, Entra config, secure storage
   components/             UI primitives, swatch, polish row, verdict card, frame strip,
@@ -144,6 +199,8 @@ src/
                           color search (By color), Goes with, brand list price line
                           for the buy link (`buy-price.ts`), import file reading (`read-import-file.ts`),
                           wishlist value (`use-wishlist-value.ts`), polish edit (`polish-edit.ts`),
+                          the Profile entries (`account-menu.ts`, `feedback.ts`, `web-pages.ts`),
+                          account deletion (`account-deletion.ts`),
                           feature flags (`feature-flags.ts`: `useFeatureFlags()` reads `bottleCapture`
                           and the share flags from `GET /api/config/flags` via `getFeatureFlags()` in
                           `src/api/client.ts`, fetched once per launch and cached in `api-cache`;
@@ -164,7 +221,8 @@ src/
 | `/looks` | Looks: vibe chips (occasion, mood, finish, Owned only, Include toppers), three looks from your owned polishes (`recommendLooks` from `swatchwatch-shared`, seeded; Shuffle changes the seed), steps marked Owned ✓ or Add with Add / ♡ behind the add guard, Save and a Saved tab, Wear this opens the mani sheet with the owned steps and roles; per-step Swap (owned alternatives), a Details sheet (application order, finish notes, owned and catalog substitutions), "Add missing items" (Buy from brand with the list price and as-of date, ♡ Wishlist behind the add guard, per-currency subtotals, Copy list) and Copy look (the web's share text, without the vibe/seed link) | `GET /polishes?status=owned`, `GET /polishes?family=&nearHex=` (catalog gaps), `GET/POST/DELETE /looks`, `PUT /polishes/{id}`, `POST /manicures` |
 | `/gaps` | Collection gaps (Home → "Collection gaps"): hue × lightness heatmap of the owned color polishes (touchable cells with count, swatch tint, missing = dashed, thin = amber), legend, and "What to add next" (missing cells, then the thinnest) with "Find in catalog"; a cell or next buy opens By color seeded with its representative hex (`/search?hex=`). Fewer than 5 owned colors: empty state with Browse the catalog / Import / Scan. Owned hexes cached per user (stale-while-revalidate) | `GET /polishes?category=color&status=owned` |
 | `/match` | Match a photo to your collection, wishlist or the catalog; Add / ♡ Wishlist on matches | `POST /polishes/match-image`, `PUT /polishes/{id}` |
-| `/profile` (tab) | Signed-in user, API URL, sign-in mode, **Import from CSV** (opens `/import`), **Export collection** (CSV or JSON, every status or one, via the share sheet), sign out | `GET /polishes/export?format=&status=` |
+| `/profile` (tab) | Signed-in user (name, email), **Import from CSV** (opens `/import`), **Export collection** (CSV or JSON, every status or one, via the share sheet), then the web account menu's entries in its order (`components/account-menu.tsx`, `src/lib/account-menu.ts`): **Send feedback** (prefilled email with the screen and app version; only with `EXPO_PUBLIC_CONTACT_EMAIL`), **Privacy** and **Terms** (the web pages in the in-app browser; only with `EXPO_PUBLIC_WEB_URL`), **Delete account** (opens `/account`), **Sign out**; one "Version" line | `GET /polishes/export?format=&status=` |
+| `/account` | Delete account (web: `/account` and its dialog, #539; `src/lib/account-deletion.ts`): what is deleted → Continue → type `DELETE` → Delete my account. Admins see why they can't and Continue is off. On success the user is signed out, which clears the tokens, cached lists, shelf and private photos. A refusal shows the API's message and any other failure the web's wording, still signed in (except a 401, which ends the session as on every request); going back is blocked while the request runs | `DELETE /account` |
 | `/import` | CSV import wizard (web: `/polishes/import`, #263): pick a `.csv`/`.tsv`/`.txt` with the document picker, map columns (auto-detected header, tap a column to change its field), review Matched / Needs review / Not in catalog / Can't import (candidate picker, add as private shade, skip, bulk actions), choose wishlist or used up for quantity-0 rows (D5), commit, summary (added / updated / skipped) | `POST /polish-imports`, `POST /polish-imports/{id}/commit` |
 
 ## Rapid Add (Add tab)
@@ -176,7 +234,10 @@ src/
   `barcode` frame as evidence and immediately asks `POST /api/capture/{id}/check`.
 - The shutter adds `label` / `color` / `barcode` frames (≤ 6 per scan, JPEG ≤ 1600 px, EXIF
   dropped by re-encoding) to `POST /api/capture/{id}/frame`. Network errors, 408, 429 and 5xx
-  retry automatically (1 s, 3 s); then the frame shows Retry / Remove.
+  retry automatically (1 s, 3 s); then the frame shows Retry / Remove. The API's per-user frame
+  cap (#568: a 429 whose body `code` is `capture_rate_limited`) is the exception: it is not
+  retried, and its own sentence ("… Try again in about 12 minutes.") is shown without
+  "Tap Retry on it" (`shouldRetryUpload` / `uploadFailureMessage` in `src/lib/rapid-add.ts`).
   With the server's `BOTTLE_CAPTURE_ENABLED` flag on, the API keeps frames as private blobs for up
   to 24 hours (released once the scan is resolved); they are never sent back to the app.
 - **Check, don't add:** unlike the web (which finalizes and offers an undo), mobile uses the
@@ -190,7 +251,9 @@ src/
     `/polishes/new` with the GTIN, its format and any typed brand/shade hints; the barcode is
     sent with `POST /api/polishes` so the next scan of the bottle matches, for this user only).
   Adding uses `PUT /api/polishes/{shadeId}`; a barcode (SKU) match with no catalog shade is
-  added through `POST /api/capture/{id}/finalize`.
+  added through `POST /api/capture/{id}/finalize`. The verdict card's saves and **Add manually**
+  send the scan's `captureId`, and "Scan next" calls `POST /api/capture/{id}/dismiss`, so the
+  session records how it ended (#606; an add already recorded is kept).
 - **Shelf mode** (`src/lib/shelf.ts`, `components/shelf-list.tsx`; web #426): every final verdict
   (own it / wishlist / near-dupe / new / not found; a pick waits for the choice) is appended to a
   shelf under the camera, newest first, with swatch, brand + shade, verdict chip and age. Entries
@@ -206,12 +269,27 @@ src/
   `nextFrame` ("Show the front of the bottle", "Now the bottom", "Turn it so we see the color",
   with a hint, "Step n of m" and **Can't see it**, which calls `POST /api/capture/{id}/answer`
   with `skipSurface`). The shutter and "Choose a photo" take the asked-for surface (sent as
-  `quality.surface`; no `quality.guideRegion` is sent: the native preview draws no outline and
-  the `expo-camera` preview-to-picture crop is not established per platform, so the server uses
-  its default outline); the Barcode / Label / Color chips move under **More options** and apply to
-  the next photo only. The barcode scanner keeps running and still short-circuits to a verdict.
+  `quality.surface`). The prompted surface's **outline** (the shared `DEFAULT_GUIDE_REGIONS`) is
+  drawn over the preview, and a shutter photo of that surface sends it as `quality.guideRegion`,
+  mapped through the preview's aspect-fill crop (`expo-camera` is `resizeAspectFill` on iOS and
+  `FILL_CENTER` on Android while no `ratio` is set) by the shared `guideRegionInFrame`
+  (`src/lib/guide-outline.ts`; library photos, live barcode reads and a landscape photo send none,
+  and the server falls back to its default outline). The Barcode / Label / Color chips move under
+  **More options** and apply to the next photo only, with no outline. A barcode read off the preview never checks at once here (#553, web
+  parity): it is uploaded as a barcode frame and the server's `nextFrame` decides, so an unknown
+  barcode goes on to the front / bottom / glass prompts while a catalog barcode match asks for
+  nothing more and is matched by the auto-check. A shutter or library photo with the barcode in
+  view is still the prompted surface's frame (the bottom's sticker is read; the GTIN rides along
+  in `quality.gtin`). Both decisions are `shouldCheckLiveBarcode` / `nativeShotTarget` in
+  `src/lib/rapid-add.ts`, on the shared `shouldCheckBarcodeFrame` / `stillFrameTarget`.
   When the server asks for nothing more and a photo is in, the check runs on its own (read-only,
-  no `finalize`). The pure state is `bottleFlowReducer` / `deriveBottleCameraView` /
+  no `finalize`). **What we've read** under the camera (`components/bottle-read-panel.tsx`, rows
+  from the shared `readPanelRows`) shows the barcode, brand, shade name, color and finish from
+  the latest `readSoFar` of a frame, check or skip response, with what the last photo added
+  marked New. There is no **auto-shutter** (the web fires the shutter once the bottle is held
+  steady in the outline): `expo-camera` exposes no preview frames to measure, and polling
+  `takePictureAsync` for samples would be slow, noisy and battery-hungry; it needs a frame
+  processor (e.g. `react-native-vision-camera`), a new native dependency. The pure state is `bottleFlowReducer` / `deriveBottleCameraView` /
   `shouldAutoCheck` in `swatchwatch-shared`; the UI is `components/bottle-prompt.tsx`.
   - **Batch mode:** a brand field above the camera ("Going through one brand?") becomes
     "Going through: Loud Lacquer · **Done**". The brand is sent as the start hint of every scan

@@ -1,6 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
-import { AccountSuspendedError, authenticateRequest, AuthError } from "../lib/auth";
+import { AccountSuspendedError, authenticateRequest, AuthError, authUnavailableResponse } from "../lib/auth";
 import { withCors } from "../lib/http";
+import { trackException } from "../lib/telemetry";
 
 interface TokenValidationResult {
   valid: boolean;
@@ -8,7 +9,7 @@ interface TokenValidationResult {
   email?: string;
   role?: string;
   error?: string;
-  /** `account_suspended` when an admin suspended the account (issue #45; status 403). */
+  /** `account_suspended` (issue #45; status 403) or `auth_unavailable` (status 503). */
   code?: string;
 }
 
@@ -38,42 +39,21 @@ async function validateToken(request: HttpRequest, context: InvocationContext): 
         } satisfies TokenValidationResult,
       };
     }
-    const message = error instanceof AuthError
-      ? error.message
-      : "Token validation failed";
+    if (!(error instanceof AuthError)) {
+      context.error("Unexpected auth error:", error);
+      trackException(error, { route: "auth/validate", reason: "unexpected_auth_error" });
+      const unavailable = authUnavailableResponse();
+      return { ...unavailable, jsonBody: { valid: false, ...(unavailable.jsonBody as object) } };
+    }
 
     return {
       status: 401,
       jsonBody: {
         valid: false,
-        error: message,
+        error: error.message,
       } satisfies TokenValidationResult,
     };
   }
-}
-
-async function getAuthConfig(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
-  context.log("GET /api/auth/config - Returning auth configuration");
-
-  // Return non-sensitive auth configuration for the frontend
-  const tenant = process.env.AZURE_AD_B2C_TENANT || "";
-  const clientId = process.env.AZURE_AD_B2C_CLIENT_ID || "";
-
-  if (!tenant || !clientId) {
-    return {
-      status: 503,
-      jsonBody: { error: "Auth configuration not available" },
-    };
-  }
-
-  return {
-    status: 200,
-    jsonBody: {
-      authority: `https://${tenant}.b2clogin.com/${tenant}.onmicrosoft.com`,
-      clientId,
-      knownAuthorities: [`${tenant}.b2clogin.com`],
-    },
-  };
 }
 
 app.http("auth-validate", {
@@ -81,11 +61,4 @@ app.http("auth-validate", {
   authLevel: "anonymous",
   route: "auth/validate",
   handler: withCors(validateToken),
-});
-
-app.http("auth-config", {
-  methods: ["GET", "OPTIONS"],
-  authLevel: "anonymous",
-  route: "auth/config",
-  handler: withCors(getAuthConfig),
 });

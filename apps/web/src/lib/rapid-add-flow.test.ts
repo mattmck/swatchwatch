@@ -1,9 +1,10 @@
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_STICKY_HINTS, type CaptureQuestion, type StickyHints } from "swatchwatch-shared";
 import type { ScannedBarcode } from "./barcode-scan";
 import {
   actionFailureMessage,
+  autoShutterArrival,
   buildFrameQuality,
   buildQuestionView,
   buildStartMetadata,
@@ -11,20 +12,40 @@ import {
   canCheck,
   canCheckBarcodeFromMetadata,
   canFinalize,
+  canUseBarcodeStill,
+  dispatchWhileCurrent,
+  FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
+  frameUploadFailureMessage,
+  failureReason,
   framesReducer,
+  FRAME_UPLOAD_TIMEOUT_MS,
   INITIAL_SESSION_STATE,
+  MATCH_REQUEST_TIMEOUT_MS,
   MAX_CAPTURE_FRAMES,
+  pendingSurfaces,
   planLiveBarcode,
+  QUICK_REQUEST_TIMEOUT_MS,
   rapidAddPhase,
+  requestFailureMessage,
+  RequestTimeoutError,
   resolveCaptureMode,
+  runCheckOnce,
   scanBadge,
   sessionReducer,
   shouldCheckBarcodeFrame,
   stillFrameTarget,
   summarizeFrames,
+  surfaceAlreadyPending,
+  withTimeout,
   type CaptureFrameEntry,
   type RapidAddSessionState,
+  type SessionAction,
+  supersededFrames,
+  photoNeedsRetake,
+  isDoneBottleInView,
+  lateFailureMessage,
+  DONE_BARCODE_QUIET_MS,
 } from "./rapid-add-flow";
 
 const barcode: ScannedBarcode = { gtin: "4006381333931", format: "ean_13", engine: "native" };
@@ -152,6 +173,171 @@ describe("sessionReducer / rapidAddPhase", () => {
     const state = sessionReducer({ ...INITIAL_SESSION_STATE, busy: "undoing" }, { type: "quantity_restored" });
     assert.equal(state.quantityRestored, true);
     assert.equal(state.busy, null);
+  });
+});
+
+describe("runCheckOnce (the bottle check that needs no tap)", () => {
+  const verdict = { kind: "added", display: "Bottle A", priorOwnership: "none" } as const;
+
+  /** The page around the check: its state, its scan counter and one photo already read. */
+  function page() {
+    const running: { current: number | null } = { current: null };
+    const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    const page = {
+      state: sessionReducer(INITIAL_SESSION_STATE, { type: "session_started", captureId: "a", status: "processing" }),
+      scan: 0,
+      calls,
+      /** What the page does when an answer says the server wants nothing more, and on "Find match". */
+      check: () =>
+        runCheckOnce({
+          running,
+          currentScan: () => page.scan,
+          hasVerdict: () => page.state.verdict !== null,
+          dispatch: (action) => {
+            page.state = sessionReducer(page.state, action);
+          },
+          check: async (_isCurrent, apply) => {
+            await new Promise<void>((resolve, reject) => calls.push({ resolve, reject }));
+            apply({ type: "verdict_resolved", verdict });
+          },
+          failure: (error) => `${(error as Error).message}. Tap Find match.`,
+        }),
+      scanNext() {
+        page.scan += 1;
+        page.state = INITIAL_SESSION_STATE;
+      },
+      /** Whether "Find match" can be tapped. */
+      button: () => canFinalize({ frames: [{ ...frame("f1"), status: "uploaded", attempts: 1 }], session: page.state, hasHints: false }),
+    };
+    return page;
+  }
+
+  it("fires once when two answers ask for nothing more, and not again once the verdict is up", async () => {
+    const p = page();
+    const first = p.check();
+    const second = p.check();
+    assert.equal(p.calls.length, 1);
+    assert.equal(p.state.busy, "checking");
+    p.calls[0].resolve();
+    await Promise.all([first, second]);
+    assert.equal(p.state.verdict, verdict);
+    await p.check();
+    assert.equal(p.calls.length, 1);
+  });
+
+  it("changes nothing after Scan next, whether it succeeds or fails, and the next bottle gets its own check", async () => {
+    for (const settle of ["resolve", "reject"] as const) {
+      const p = page();
+      const late = p.check();
+      p.scanNext();
+      const own = p.check();
+      assert.equal(p.calls.length, 2, "the next scan does not wait for the old one");
+      p.calls[0][settle](new Error("offline"));
+      await late;
+      assert.equal(p.state.verdict, null);
+      assert.equal(p.state.error, null);
+      await p.check();
+      assert.equal(p.calls.length, 2, "the old check ending does not let a second one of this scan in");
+      p.calls[1].resolve();
+      await own;
+      assert.equal(p.state.verdict, verdict);
+    }
+  });
+
+  it("falls back to the Find match button when it fails", async () => {
+    const p = page();
+    const auto = p.check();
+    assert.equal(p.button(), false);
+    p.calls[0].reject(new Error("offline"));
+    await auto;
+    assert.equal(p.state.verdict, null);
+    assert.equal(p.state.error, "offline. Tap Find match.");
+    assert.equal(p.button(), true);
+    const tapped = p.check();
+    p.calls[1].resolve();
+    await tapped;
+    assert.equal(p.state.verdict, verdict);
+  });
+});
+
+describe("dispatchWhileCurrent", () => {
+  /** The page's session state and scan counter: "Scan next" bumps the counter and resets. */
+  function page() {
+    const page = {
+      state: INITIAL_SESSION_STATE,
+      scan: 0,
+      dispatch(action: SessionAction) {
+        page.state = sessionReducer(page.state, action);
+      },
+      /** The dispatch a request started now keeps for its results. */
+      request() {
+        const scan = page.scan;
+        return dispatchWhileCurrent<SessionAction>(() => page.scan === scan, page.dispatch);
+      },
+      scanNext() {
+        page.scan += 1;
+        page.dispatch({ type: "reset" });
+      },
+    };
+    return page;
+  }
+  const bottleA = { kind: "added", display: "Bottle A", priorOwnership: "none" } as const;
+  const bottleB = { kind: "added", display: "Bottle B", priorOwnership: "unknown" } as const;
+
+  it("shows a finalize result while the user is still on that scan", () => {
+    const p = page();
+    p.dispatch({ type: "session_started", captureId: "a", status: "processing" });
+    const finalize = p.request();
+    p.dispatch({ type: "busy", busy: "finalizing" });
+    finalize({ type: "status_received", status: "matched" });
+    assert.equal(p.state.busy, "resolving");
+    finalize({ type: "verdict_resolved", verdict: bottleA });
+    assert.equal(p.state.verdict, bottleA);
+    assert.equal(rapidAddPhase(p.state), "verdict");
+  });
+
+  it("keeps a late finalize result off the next bottle's card", () => {
+    const p = page();
+    p.dispatch({ type: "session_started", captureId: "a", status: "processing" });
+    // Add runs finalize for bottle A; the user taps Scan next and bottle B gets its verdict.
+    const finalize = p.request();
+    p.dispatch({ type: "busy", busy: "finalizing" });
+    p.scanNext();
+    p.dispatch({ type: "session_started", captureId: "b", status: "processing" });
+    p.dispatch({ type: "verdict_resolved", verdict: bottleB });
+    const onScreen = p.state;
+
+    // Bottle A's finalize answers now: status, outcome and verdict of the old scan.
+    finalize({ type: "busy", busy: "finalizing" });
+    finalize({ type: "status_received", status: "matched" });
+    finalize({ type: "outcome_received", outcome: { status: "matched" } });
+    finalize({ type: "verdict_resolved", verdict: bottleA });
+    assert.equal(p.state, onScreen);
+    assert.equal(p.state.verdict, bottleB);
+    assert.equal(p.state.captureId, "b");
+  });
+
+  it("keeps a late finalize error and a late question off the next scan", () => {
+    const p = page();
+    const finalize = p.request();
+    p.dispatch({ type: "busy", busy: "finalizing" });
+    p.scanNext();
+    const onScreen = p.state;
+    finalize({ type: "failed", error: "Matching failed. Try again." });
+    finalize({ type: "status_received", status: "needs_question", question: question({}) });
+    assert.equal(p.state, onScreen);
+    assert.equal(p.state.error, null);
+    assert.equal(rapidAddPhase(p.state), "collecting");
+  });
+
+  it("lets the next scan's own requests through", () => {
+    const p = page();
+    const old = p.request();
+    p.scanNext();
+    const next = p.request();
+    old({ type: "failed", error: "old" });
+    next({ type: "failed", error: "new" });
+    assert.equal(p.state.error, "new");
   });
 });
 
@@ -484,18 +670,21 @@ describe("planLiveBarcode", () => {
     assert.equal(planLiveBarcode({ ...read, verdict: checked }, barcode.gtin), "repeat");
   });
 
-  it("starts the next bottle on a new code while a verdict shows", () => {
-    assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: checked }, other), "next_scan");
+  it("starts the next bottle on a new code once the bottle was added", () => {
+    const added = { kind: "added" } as unknown as RapidAddSessionState["verdict"];
+    assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: added }, other), "next_scan");
     assert.equal(
       planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict: checked, busy: "wishlisting" }, other),
       "wait",
     );
   });
 
-  it("only offers a new code mid-scan or while a pick list or create card waits", () => {
+  it("only offers a new code mid-scan or while a result waits for an answer", () => {
     assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode }, other), "finish_first");
-    for (const kind of ["pick", "create_card"]) {
+    for (const kind of ["checked", "near_dupe", "owned", "add", "unknown_barcode", "pick", "create_card"]) {
       const verdict = { kind } as unknown as RapidAddSessionState["verdict"];
+      assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, barcode, verdict }, other), "finish_first");
+      // A result from photos alone: the code may well be the same bottle's.
       assert.equal(planLiveBarcode({ ...INITIAL_SESSION_STATE, verdict }, other), "finish_first");
     }
   });
@@ -506,27 +695,20 @@ describe("planLiveBarcode", () => {
 });
 
 describe("resolveCaptureMode", () => {
-  const base = { flagsLoaded: true, bottleCaptureFlag: true, moreOptions: false, lockedBottleCapture: null };
+  const base = { flagsLoaded: true, bottleCaptureFlag: true, lockedBottleCapture: null };
 
   it("is not ready, and reads the flag as off, until the flags have loaded", () => {
     assert.deepEqual(resolveCaptureMode({ ...base, flagsLoaded: false }), {
       ready: false,
       bottleCapture: false,
-      bottleSequence: false,
     });
   });
 
-  it("follows the loaded flag and the More options switch", () => {
-    assert.deepEqual(resolveCaptureMode(base), { ready: true, bottleCapture: true, bottleSequence: true });
-    assert.deepEqual(resolveCaptureMode({ ...base, moreOptions: true }), {
-      ready: true,
-      bottleCapture: true,
-      bottleSequence: false,
-    });
+  it("follows the loaded flag", () => {
+    assert.deepEqual(resolveCaptureMode(base), { ready: true, bottleCapture: true });
     assert.deepEqual(resolveCaptureMode({ ...base, bottleCaptureFlag: false }), {
       ready: true,
       bottleCapture: false,
-      bottleSequence: false,
     });
   });
 
@@ -534,11 +716,19 @@ describe("resolveCaptureMode", () => {
     assert.deepEqual(resolveCaptureMode({ ...base, bottleCaptureFlag: true, lockedBottleCapture: false }), {
       ready: true,
       bottleCapture: false,
-      bottleSequence: false,
     });
     assert.deepEqual(
       resolveCaptureMode({ ...base, flagsLoaded: false, bottleCaptureFlag: false, lockedBottleCapture: true }),
-      { ready: true, bottleCapture: true, bottleSequence: true },
+      { ready: true, bottleCapture: true },
+    );
+  });
+});
+
+describe("lateFailureMessage", () => {
+  it("names the bottle the user has left, and where to look", () => {
+    assert.equal(
+      lateFailureMessage("add", "OPI — Big Apple Red", new RequestTimeoutError("it took too long")),
+      "Couldn't add OPI — Big Apple Red to your collection: it took too long. Check it on the shelf below.",
     );
   });
 });
@@ -562,6 +752,103 @@ describe("actionFailureMessage", () => {
   });
 });
 
+describe("frameUploadFailureMessage", () => {
+  /**
+   * What `handleResponse` in `lib/api.ts` throws for a JSON body: an `ApiError` with the HTTP
+   * status, `error` / `message` (else "Request failed") as its message, and the body.
+   */
+  const apiError = (status: number, body: Record<string, unknown>) =>
+    Object.assign(new Error(String(body.error || body.message || "Request failed")), { status, body });
+  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+
+  it("shows the capture API's own sentence for the per-user frame cap (429 with its code)", () => {
+    const body = { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 };
+    assert.equal(frameUploadFailureMessage(apiError(429, body)), sentence);
+  });
+
+  it("has its own sentence for a 429 that is not the frame cap's", () => {
+    // An empty or non-JSON body: `handleResponse` makes it { error: "Unknown error" }.
+    assert.equal(frameUploadFailureMessage(apiError(429, { error: "Unknown error" })), FRAME_LIMIT_FALLBACK_MESSAGE);
+    // JSON with no `error` or `message`: "Request failed".
+    assert.equal(frameUploadFailureMessage(apiError(429, {})), FRAME_LIMIT_FALLBACK_MESSAGE);
+    // Someone else's 429 (a proxy's), whatever it says.
+    assert.equal(frameUploadFailureMessage(apiError(429, { error: "Too Many Requests" })), FRAME_LIMIT_FALLBACK_MESSAGE);
+    assert.equal(frameUploadFailureMessage(apiError(429, { error: sentence, code: "other" })), FRAME_LIMIT_FALLBACK_MESSAGE);
+    // A 429 with no body at all.
+    assert.equal(frameUploadFailureMessage(Object.assign(new Error("Unknown error"), { status: 429 })), FRAME_LIMIT_FALLBACK_MESSAGE);
+  });
+
+  it("falls back when the frame cap's body has no sentence", () => {
+    const blank = Object.assign(new Error("   "), { status: 429, body: { code: "capture_rate_limited" } });
+    assert.equal(frameUploadFailureMessage(blank), FRAME_LIMIT_FALLBACK_MESSAGE);
+  });
+
+  it("says the photo did not send and to try again for every other failure", () => {
+    assert.equal(
+      frameUploadFailureMessage(apiError(500, { error: "Failed to save capture frame" })),
+      "Couldn't send that photo: Failed to save capture frame. Tap Try again.",
+    );
+    assert.equal(frameUploadFailureMessage(new Error("it took too long")), "Couldn't send that photo: it took too long. Tap Try again.");
+    assert.equal(frameUploadFailureMessage(new TypeError("Failed to fetch")), "Couldn't send that photo: no connection. Tap Try again.");
+    assert.equal(frameUploadFailureMessage(null), "Couldn't send that photo: network error. Tap Try again.");
+  });
+});
+
+describe("failureReason", () => {
+  it("never shows a browser's own words for a request that did not get through", () => {
+    // Chrome, Safari and Firefox.
+    for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+      assert.equal(failureReason(new TypeError(message)), "no connection");
+    }
+  });
+
+  it("says to sign in again when the sign-in has expired", () => {
+    const expired = Object.assign(new Error("Unauthorized"), { status: 401 });
+    assert.equal(failureReason(expired), "your sign-in expired (reload the page to sign in again)");
+  });
+
+  it("keeps the API's own message, else a network error", () => {
+    assert.equal(failureReason(new Error("Brand is required.")), "Brand is required");
+    assert.equal(failureReason(new TypeError("x is not a function")), "x is not a function");
+    assert.equal(failureReason("boom"), "network error");
+  });
+
+  it("is what a failed request outside the save actions shows too", () => {
+    const copy = { what: "Couldn't find a match", next: "Tap Find match.", fallback: "Matching failed. Try again." };
+    assert.equal(requestFailureMessage(new TypeError("Load failed"), copy), "Couldn't find a match: no connection. Tap Find match.");
+  });
+});
+
+describe("supersededFrames", () => {
+  const frame = (localId: string, surface: string | null, status: CaptureFrameEntry["status"]) => ({
+    localId,
+    status,
+    quality: surface ? { surface } : {},
+  });
+
+  it("drops the failed photos of the side being photographed again", () => {
+    const frames = [
+      frame("a", "front", "failed"),
+      frame("b", "front", "uploaded"),
+      frame("c", "bottom", "failed"),
+      frame("d", "front", "failed"),
+      frame("e", null, "failed"),
+    ];
+    assert.deepEqual(supersededFrames(frames, "front"), ["a", "d"]);
+    assert.deepEqual(supersededFrames(frames, "glass"), []);
+  });
+
+  it("drops a photo the server refused, whatever side is photographed next", () => {
+    const frames = [{ ...frame("a", null, "failed"), retake: true }, frame("b", "bottom", "failed")];
+    assert.deepEqual(supersededFrames(frames, "front"), ["a"]);
+    assert.deepEqual(supersededFrames(frames, null), ["a"]);
+  });
+
+  it("drops nothing for a photo of no particular side", () => {
+    assert.deepEqual(supersededFrames([frame("e", null, "failed")], null), []);
+  });
+});
+
 describe("frameCapMessage", () => {
   it("says enough photos were taken and what Find match does", () => {
     assert.equal(
@@ -570,5 +857,211 @@ describe("frameCapMessage", () => {
     );
     // The legacy path's Find match adds the match, so the copy says so.
     assert.match(frameCapMessage({ bottleSequence: false }), /^That's enough photos\. Tap Find match .*add it to your collection\.$/);
+  });
+});
+
+describe("photos taken ahead of the server (bottle sequence)", () => {
+  const taken = (surface: string | null, status: CaptureFrameEntry["status"], frameType: CaptureFrameEntry["frameType"] = "label") => ({
+    frameType,
+    status,
+    quality: surface ? { surface } : {},
+  });
+
+  it("framesReducer drops a photo that is still waiting, never one already sent or failed", () => {
+    let state = framesReducer([], { type: "added", frame: frame("a") });
+    state = framesReducer(state, { type: "added", frame: frame("b") });
+    state = framesReducer(state, { type: "added", frame: frame("c") });
+    state = framesReducer(state, { type: "upload_succeeded", localId: "a", frameId: "f1" });
+    state = framesReducer(state, { type: "upload_failed", localId: "c", error: "offline" });
+    state = framesReducer(state, { type: "dropped", localId: "a" });
+    state = framesReducer(state, { type: "dropped", localId: "c" });
+    assert.deepEqual(state.map((f) => f.localId), ["a", "b", "c"]);
+    state = framesReducer(state, { type: "dropped", localId: "b" });
+    assert.deepEqual(state.map((f) => f.localId), ["a", "c"]);
+  });
+
+  it("pendingSurfaces lists the surfaces still being read, in the order taken", () => {
+    const frames = [
+      taken("front", "uploaded"),
+      taken(null, "uploading", "barcode"),
+      taken("bottom", "uploading"),
+      taken("glass", "failed", "color"),
+      taken("glass", "uploading", "color"),
+      taken("nonsense", "uploading"),
+    ];
+    assert.deepEqual(pendingSurfaces(frames), ["bottom", "glass"]);
+    assert.deepEqual(pendingSurfaces([]), []);
+  });
+
+  it("the first photo waits for the bottle to be brought in", () => {
+    assert.equal(autoShutterArrival({ frames: [], surface: "front" }), "empty");
+  });
+
+  it("a later side waits for the bottle to be turned", () => {
+    assert.equal(autoShutterArrival({ frames: [taken("front", "uploading")], surface: "bottom" }), "changed");
+    assert.equal(autoShutterArrival({ frames: [taken(null, "uploaded")], surface: "bottom" }), "changed");
+  });
+
+  it("the same side again, or a side asked for right after a barcode read, does not wait for a change", () => {
+    assert.equal(autoShutterArrival({ frames: [taken("front", "uploaded")], surface: "front" }), "none");
+    assert.equal(autoShutterArrival({ frames: [taken(null, "uploaded", "barcode")], surface: "bottom" }), "none");
+  });
+
+  it("uses the barcode moment as the bottom photo only when the outline was sharp and bright enough", () => {
+    const sharp = { brightness: 0.6, contrast: 0.2, sharpness: 0.02 };
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "bottom", regionMetrics: sharp }), true);
+    assert.equal(canUseBarcodeStill({ bottleSequence: false, surface: "bottom", regionMetrics: sharp }), false);
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "front", regionMetrics: sharp }), false);
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "box", regionMetrics: sharp }), false);
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "bottom", regionMetrics: null }), false);
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "bottom", regionMetrics: { ...sharp, sharpness: 0.004 } }), false);
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "bottom", regionMetrics: { ...sharp, brightness: 0.05 } }), false);
+    assert.equal(canUseBarcodeStill({ bottleSequence: true, surface: "bottom", regionMetrics: { ...sharp, brightness: 0.99 } }), false);
+  });
+});
+
+describe("one photo per side, and no photo holds up the rest forever", () => {
+  it("surfaceAlreadyPending is true only for a side whose photo is still being read", () => {
+    const frames = [
+      { status: "uploading" as const, quality: { surface: "bottom" } },
+      { status: "uploaded" as const, quality: { surface: "front" } },
+      { status: "failed" as const, quality: { surface: "glass" } },
+    ];
+    assert.equal(surfaceAlreadyPending(frames, "bottom"), true);
+    assert.equal(surfaceAlreadyPending(frames, "front"), false);
+    assert.equal(surfaceAlreadyPending(frames, "glass"), false);
+    assert.equal(surfaceAlreadyPending(frames, null), false);
+  });
+
+  it("withTimeout passes a result or an error through and rejects a request that never settles", async () => {
+    assert.equal(await withTimeout(Promise.resolve(7), 1000, "late"), 7);
+    await assert.rejects(withTimeout(Promise.reject(new Error("boom")), 1000, "late"), /boom/);
+    await assert.rejects(withTimeout(new Promise(() => {}), 10, "took too long"), /took too long/);
+  });
+});
+
+describe("request limits (#643)", () => {
+  /** A few turns of the promise queue, so a rejected timer reaches the code waiting on it. */
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  /** Runs `body` with `setTimeout` under the test's control. */
+  async function withFakeTimers(body: (tick: (ms: number) => Promise<void>) => Promise<void>) {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await body(async (ms) => {
+        mock.timers.tick(ms);
+        await settle();
+      });
+    } finally {
+      mock.timers.reset();
+    }
+  }
+
+  it("never cuts a match short before the slowest requests seen", () => {
+    // docs/scan-timeouts-2026-12.md: slowest photo 33.9 s, slowest first call 10.6 s.
+    assert.ok(FRAME_UPLOAD_TIMEOUT_MS > 33_900);
+    assert.ok(MATCH_REQUEST_TIMEOUT_MS >= FRAME_UPLOAD_TIMEOUT_MS);
+    assert.ok(QUICK_REQUEST_TIMEOUT_MS > 2 * 10_600);
+  });
+
+  it("gives up exactly at the limit, and ignores an answer that comes later", async () => {
+    await withFakeTimers(async (tick) => {
+      let answer: (value: string) => void = () => {};
+      const seen: string[] = [];
+      const request = withTimeout(new Promise<string>((resolve) => (answer = resolve)), MATCH_REQUEST_TIMEOUT_MS).then(
+        (value) => seen.push(value),
+        (error: unknown) => seen.push((error as Error).name),
+      );
+      await tick(MATCH_REQUEST_TIMEOUT_MS - 1);
+      assert.deepEqual(seen, []);
+      await tick(1);
+      answer("late");
+      await request;
+      assert.deepEqual(seen, ["RequestTimeoutError"]);
+    });
+  });
+
+  it("a check that hangs ends with a message and Find match can run it again", async () => {
+    await withFakeTimers(async (tick) => {
+      let state = sessionReducer(INITIAL_SESSION_STATE, { type: "session_started", captureId: "a", status: "processing" });
+      let calls = 0;
+      const running: { current: number | null } = { current: null };
+      const check = () =>
+        runCheckOnce({
+          running,
+          currentScan: () => 0,
+          hasVerdict: () => state.verdict !== null,
+          dispatch: (action) => {
+            state = sessionReducer(state, action);
+          },
+          check: async (_isCurrent, apply) => {
+            calls += 1;
+            await withTimeout(calls === 1 ? new Promise(() => {}) : Promise.resolve(), MATCH_REQUEST_TIMEOUT_MS);
+            apply({ type: "verdict_resolved", verdict: { kind: "added", display: "A", priorOwnership: "none" } });
+          },
+          failure: (error) => `Couldn't check that bottle: ${(error as Error).message}. Tap Find match.`,
+        });
+      const first = check();
+      assert.equal(state.busy, "checking");
+      await tick(MATCH_REQUEST_TIMEOUT_MS);
+      await first;
+      assert.equal(state.error, "Couldn't check that bottle: it took too long. Tap Find match.");
+      assert.equal(state.captureId, "a", "the session is kept for the retry");
+      const frames: CaptureFrameEntry[] = [{ ...frame("f1"), status: "uploaded", attempts: 1 }];
+      assert.equal(canCheck({ frames, session: state, hasHints: false }), true);
+      await check();
+      assert.equal(state.verdict?.kind, "added");
+    });
+  });
+
+  it("says what timed out and what to tap, and shows any other error as before", () => {
+    const copy = { what: "Couldn't find a match", next: "Tap Find match.", fallback: "Matching failed. Try again." };
+    assert.equal(
+      requestFailureMessage(new RequestTimeoutError("it took too long"), copy),
+      "Couldn't find a match: it took too long. Tap Find match.",
+    );
+    assert.equal(requestFailureMessage(new Error("Session is over"), copy), "Session is over");
+    assert.equal(requestFailureMessage(null, copy), "Matching failed. Try again.");
+    assert.match(actionFailureMessage("add", new RequestTimeoutError("it took too long")), /it took too long\. Try again\.$/);
+  });
+});
+
+describe("a photo the server cannot use (#675)", () => {
+  const rejected = (status: number) => Object.assign(new Error("That photo could not be read."), { status });
+
+  it("asks for a retake for a 400 or a 413, where sending the same bytes again cannot work", () => {
+    for (const status of [400, 413]) {
+      assert.equal(photoNeedsRetake(rejected(status)), true);
+      assert.equal(
+        frameUploadFailureMessage(rejected(status)),
+        "That photo couldn't be used. Take it again, or upload a different one.",
+      );
+    }
+    for (const error of [rejected(500), new TypeError("Failed to fetch"), null]) {
+      assert.equal(photoNeedsRetake(error), false);
+    }
+  });
+
+  it("remembers that on the frame until it is sent again", () => {
+    const frame = { localId: "a", frameType: "label" as const, dataUrl: "data:", quality: {} as never };
+    let frames = framesReducer([], { type: "added", frame });
+    frames = framesReducer(frames, { type: "upload_failed", localId: "a", error: "no", retake: true });
+    assert.equal(frames[0].retake, true);
+    frames = framesReducer(frames, { type: "upload_started", localId: "a" });
+    assert.equal(frames[0].retake, undefined);
+  });
+});
+
+describe("isDoneBottleInView (#675)", () => {
+  const done = { gtin: "1", at: 1000 };
+  it("holds for the same barcode until it has been out of view for a while", () => {
+    assert.equal(isDoneBottleInView(done, "1", 1000 + DONE_BARCODE_QUIET_MS - 1), true);
+    assert.equal(isDoneBottleInView(done, "1", 1000 + DONE_BARCODE_QUIET_MS), false);
+  });
+  it("never holds back another bottle", () => {
+    assert.equal(isDoneBottleInView(done, "2", 1001), false);
+    assert.equal(isDoneBottleInView(null, "1", 1001), false);
   });
 });

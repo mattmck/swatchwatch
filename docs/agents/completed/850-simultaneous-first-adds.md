@@ -1,0 +1,1 @@
+- ✅ Adding one polish twice at the same moment no longer fails (#850, 2026-12-26) — the inventory upsert names both unique indexes on `(user_id, shade_id)`, so the second first-time add lands on the first one's row instead of answering 500.

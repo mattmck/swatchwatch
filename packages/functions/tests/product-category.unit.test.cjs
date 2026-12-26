@@ -156,7 +156,6 @@ describe("lib/product-category — sets, bundles and more accessories (#347 foll
       shade("Brat Pack", "Nail Polish"),
       shade("Gift Receipt", "Nail Polish", ["finish:metallic", "color:silver"]),
       shade("Mystery Crackle - Jan 2024", "Polish"),
-      shade("Mystery Polish - Gel - 1 Pc (may value up to $21)", "Gel Polish"),
       // Dam names single shades after the release they belong to.
       shade("Citrine - Yellow Orange Holographic Polish - Gemstone Collection Pt. 4", "Holographic"),
       shade("Ox - Brown Shimmer Nail Polish - Chinese Zodiac Collection", "Nail Polishes"),
@@ -194,6 +193,83 @@ describe("lib/product-category — sets, bundles and more accessories (#347 foll
     assert.equal(classifyProductCategory(shade("Legend Has It Aurora Powder", "Nail Art")).category, "accessory");
     // ...but "nail art" in a top coat's name under a care type is still a top coat.
     assert.equal(classifyProductCategory(shade("Nail Art No Smudge Top Coat", "Nail Care")).category, "top_coat");
+  });
+});
+
+describe("lib/product-category — listings that name no shade (#622)", () => {
+  // Titles, types and tags from the dev catalog, 2026-12-24.
+  const junk = [
+    ["Mystery Polish  (single polish)", "Nail Polish", ["mystery bag"]],
+    ["Facebook Custom + Other Collab Mystery", "Mystery Polish", ["Flakie", "Glitter"]],
+    ["Mystery Overpour", "Nail Polish"],
+    ["Mystery Polish - Gel - 1 Pc (may value up to $21)", "Gel Polish"],
+    ["Mystery Colors", "Lacquer"],
+    ["$2 Mystery 3D Nail Art", "Lacquer", ["spring cleaning"]],
+    ["Mystery PPU/HHC/PGB", "Nail Polish"],
+    ["PPU 2026 Mystery Polishes", "Nail Polishes"],
+    ["Bikini Bottom Mystery Bag", null, ["nail polish"]],
+    ["BF Grab Bag", "Polish"],
+    ["Mystery Grab Bags ~ set of two", "Nail Polish"],
+    ["Donation $1 for Violet", "Nail Polish"],
+    ["Custom Polish (Creme)", "Nail Polishes"],
+    ["Custom Polish!", "Nail Polish"],
+    ["Christmas Cake Unicorn", "Nail Polish", ["merch", "merchandise", "pin"]],
+    ["Fall Exclusive Tote Bag (Pumpkins)", "Nail Polish", ["Nail Polish", "Nails", "Merchandise ", "All"]],
+    ["Stainless Steel Cuticle Scissors, Curved", "Instruments"],
+    ["Champagne Fizz Manicure Candle", "Manicure Candle"],
+    ["LIPPY Lip Scrub Sugar Buttercream Treatment", "Lip Scrub"],
+    ["Double Down Plush Rush™ Tinted Lip Treatment", "Lip Balms"],
+    ["Buttercream Sheer Wisdom Serum Shadow & Primer", "Eyeshadow"],
+    ["LumiMatte Cool Blue Blurring Face Primer", "Face Primer"],
+    ["Semi-Frosted Nail Tips", "Gel Polish Essentials"],
+  ];
+  for (const [title, type, tags] of junk) {
+    it(`${title} is an accessory`, () => {
+      assert.equal(classifyProductCategory(shade(title, type, tags)).category, "accessory");
+      assert.equal(classifyIngestedProduct({ title, productType: type, tags }).accept, false);
+    });
+  }
+
+  it("matches a phrase inside one field, never across two", () => {
+    assert.equal(classifyProductCategory(shade("Mystery", "Polish")).category, "color");
+    assert.equal(classifyProductCategory({ shadeName: "Mystery", products: [{ productType: "Polish" }] }).category, "color");
+    assert.equal(classifyIngestedProduct({ title: "Mystery", productType: "Polish" }).accept, true);
+    assert.equal(classifyProductCategory({ shadeName: "French Nail", colorName: "Tips", products: [] }).category, "color");
+    assert.equal(classifyProductCategory(shade("Polished Gamers Box", "Mystery Polish")).category, "accessory");
+    assert.equal(classifyProductCategory(shade("Mystery Polish", "Polish")).category, "accessory");
+  });
+
+  it("gives set evidence to boxes of several polishes and buy-N-get-N offers, whatever a store filter says", () => {
+    for (const [title, type] of [
+      ["Terra Nova Color Pass Box", "Nail Lacquers"],
+      ["Smutmas Advent Overpour", "Bath and Body"],
+      ["Buy 4 Get 4 Free Modelones Gel Nail Polish Inspire Gel (15ml)", "Inspire Gel"],
+    ]) {
+      assert.deepEqual(classifyProductCategory(shade(title, type)), { category: "accessory", evidence: "set" }, title);
+    }
+  });
+
+  it("keeps real shades with odd names", () => {
+    for (const [title, type, tags] of [
+      ["(248)434-5508", "Nail Polishes", ["dialup"]],
+      ["1952", "Nail Polishes"],
+      ["LE 419", "Nail Polish"],
+      ["Mystery Mire", "Nail Polish"],
+      ["Mystery Crackle - Jan 2024", "Polish"],
+      ["Mystery Crelly Vingt-Deux *NOW REVEALED*", "Nail Polish"],
+      ["Golden Hour - overpour", "Polish"],
+      ["Ox", "UP Polish", ["Lucky Bag Mystery", "Mystery"]],
+      ["Organ Donation - 💙Thank You💚", "Nail Polish"],
+      ["Spice it Up (Falloween Polish Lovers Group Custom)", "Polish"],
+      ["Wisteria - Prugly Polish Pals Custom", "Nail Polish"],
+      ["Vinylux Blue Eyeshadow", "Nail Lacquer"],
+      ["White Tips", "Nail Lacquer"],
+      ["Alpaca My Bags", "Nail Lacquer"],
+      ["Ice Box Where My Heart Used To Be HHC", "Nail Polish"],
+    ]) {
+      assert.equal(classifyProductCategory(shade(title, type, tags)).category, "color", title);
+      assert.equal(classifyIngestedProduct({ title, productType: type, tags }).accept, true, title);
+    }
   });
 });
 
@@ -311,6 +387,94 @@ describe("lib/product-category — classifyIngestedProduct (connector gate)", ()
     assert.equal(hasPolishSignal(null, ["nailpolish"]), true);
     assert.equal(hasPolishSignal("Polished Accessories", []), false);
     assert.equal(hasPolishSignal("Polishers", []), false);
+  });
+});
+
+describe("lib/product-category — real polishes read as accessories (#631)", () => {
+  // Titles, product types and tags from the dev catalog (2026-12-24).
+  const listed = (shadeName, title, productType, tags = [], finishes = []) => ({
+    shadeName,
+    finishes,
+    products: [{ title, productType, tags }],
+  });
+
+  const POLISHES = [
+    // Stock notes: how many are left, not a multi-pack.
+    ["color", listed("Pumpkin To Talk About", "Pumpkin To Talk About (FINAL 3 BOTTLES)", "Jellies", ["Jellies", "Low Final Stock", "Individual Shades"])],
+    ["color", listed("Pie's The Limit", "Pie's The Limit (FINAL 29 BOTTLES)", "Crellies", ["Individual Shades"])],
+    ["color", listed("Gourd Luck Charm", "Gourd Luck Charm (FINAL 5 BOTTLES)", "Crellies", ["Individual Shades"])],
+    ["topper", listed("Matte About NYE", "Matte About NYE (FINAL 4 BOTTLES)", "Flakies", ["Glitter/Flakie Toppers", "Individual Shades"])],
+    // Stamping polish is polish; a stamping plate is not.
+    ["color", listed("Pumpkin Head", "Maniology - Stamping Nail Polish - Pumpkin Head", "Nail Lacquer")],
+    ["color", listed("Red with Silver Glitter Jellies", "Maniology - Stamping Nail Polish - Rustic Charm: Ruby Glow (P170) - Red with Silver Glitter Jellies", "Nail Lacquer")],
+    ["color", listed("Stamped In Love", "Stamped In Love", "Stamping Cremes", ["Stamping Cremes", "Individual Shades"])],
+    ["color", listed("Marshmallow Stamping Sauce", "Marshmallow  Stamping Sauce", "Stamping Sauce")],
+    // Words that also name polishes.
+    ["color", listed("Good Luxe Charm", "China Glaze - Good Luxe Charm 0.5 oz - #38550", "Nail Lacquer")],
+    ["color", listed("Vinylux Charm", "CND - Vinylux Charm 0.5 oz - #302", "Nail Lacquer")],
+    ["color", listed("Sheer Charm", "Sheer Strength Hardening Nail Paint | Sheer Charm", "Nail Paint")],
+    ["color", listed("Natural Charm", "Natural Charm", "Nail Color")],
+    ["color", listed("Guarded Jewel", "Guarded Jewel", "Nail Color")],
+    ["color", listed("Charm", "Charm | Light Mauve | Creme", "Creme")],
+    ["color", listed("Lava Lamp", "Lava Lamp", "Nail Polishes")],
+    ["color", { shadeName: "Pickle Plate" }],
+    // LOUD tags its coats "tools".
+    ["top_coat", listed("Stardust Top Coat", "Stardust Top Coat", "Nail Polishes", ["all", "stl", "tools"])],
+    ["base_coat", listed("Sticky Grippy Base Coat", "Sticky Grippy Base Coat", "Nail Polishes", ["all", "stl", "tools"])],
+  ];
+  for (const [expected, input] of POLISHES) {
+    it(`${input.products?.[0].title ?? input.shadeName} → ${expected}`, () => {
+      assert.equal(classifyProductCategory(input).category, expected);
+    });
+  }
+
+  it("drops every stock and purchase-limit wording before the set check", () => {
+    for (const note of ["(FINAL 3 BOTTLES)", "LAST 2 BOTTLES", "only 3 bottles left", "3 bottles remaining", "limit 2 bottles per customer", "LIMIT OF 2 BOTTLES", "- 12 pcs left"]) {
+      assert.deepEqual(classifyProductCategory(shade(`Mint To Be ${note}`, "Nail Polish")), { category: "color", evidence: null }, note);
+      assert.equal(classifyIngestedProduct({ title: `Mint To Be ${note}`, productType: "Nail Polish", tags: [] }).accept, true, note);
+    }
+  });
+
+  it("keeps true sets as sets, with or without a stock note", () => {
+    const sets = [
+      "Laris' Trio", "Nail Polish 3-Pack", "Set of 3", "Heroes Bundle", "Mystery Packs, 10 bottles of nail polish",
+      "Laris' Trio (FINAL 3 BOTTLES)", "Heroes Bundle - LAST 2 BOTTLES", "Mini 4-Piece (only 3 bottles left)",
+      "Rain Collection (FINAL 5 BOTTLES)", "Last 3 Packs",
+      "Set of 3 bottles per order",
+    ];
+    for (const title of sets) {
+      assert.deepEqual(classifyProductCategory(shade(title, "Nail Polish")), { category: "accessory", evidence: "set" }, title);
+    }
+  });
+
+  it("keeps tools and boxes accessories", () => {
+    const accessories = [
+      listed("Nail Stamping Plate", "Maniology - Woodland Wonders (M425) - Nail Stamping Plate", "Nail Lacquer"),
+      listed("Hawaii Stamping Plate", "Hawaii Stamping Plate", "Nail Art"),
+      listed("Stamping Polish Remover", "Stamping Polish Remover", "Nail Polish"),
+      listed("50th Anniversary Nail Art Charms", "50th Anniversary Nail Art Charms", ""),
+      listed("Bow Charm", "Bow Charm", "Nail Art"),
+      listed("Holographic Nail Art Foil", "Holographic Nail Art Foil", "Nail Art - Holographic"),
+      listed("Mirror Chrome Powder", "Mirror Chrome Powder", "Nail Art Shimmers"),
+      listed("Temporary Tattoo Sheet", "Temporary Tattoo Sheet", "Holographic Nail Art"),
+      listed("Crystal Studs", "Crystal Studs", "Holographic Rhinestones"),
+      listed("Le Pro", "Le Pro - Professional Maxi Lamp", "Lamps"),
+      listed("LED Lamp", "LED Lamp", "Nail Polish"),
+      listed("Gift Box", "Gift Box", "Retired Colors", ["Retired Colors"]),
+      listed("Nail Elixir", "Nail Elixir", "Nail Polishes", ["nail-tool", "type:nail-polish", "type:nail-tool"]),
+      listed("Christmas Cake Unicorn", "Christmas Cake Unicorn", "Nail Polish", ["merch", "pin"]),
+    ];
+    for (const input of accessories) {
+      assert.equal(classifyProductCategory(input).category, "accessory", input.shadeName);
+    }
+  });
+
+  it("the gate ingests a coat its store tags as a tool, and still rejects a tool", () => {
+    assert.deepEqual(classifyIngestedProduct({ title: "Juicy Top Coat", productType: "Nail Polishes", tags: ["all", "stl", "tools"] }), {
+      accept: true, category: "top_coat", evidence: "text",
+    });
+    assert.equal(classifyIngestedProduct({ title: "Juicy", productType: "Nail Polishes", tags: ["tools"] }).accept, false);
+    assert.equal(classifyIngestedProduct({ title: "Juicy Top Coat", productType: "Nail Polishes", tags: ["nail-kit"] }).accept, false);
   });
 });
 

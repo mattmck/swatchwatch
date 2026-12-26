@@ -13,14 +13,20 @@
  *
  * Rules, first match wins:
  *   1. accessory  a tool/accessory word in the STRONG text (never free-form tags: Holo Taco tags a
- *                 magnetic polish `magnetic-wand`; ambiguous words such as jewels/foils/studs only when
+ *                 magnetic polish `magnetic-wand`; ambiguous words such as charm/plate/jewels/foils only when
  *                 the product has a product type that names no polish), a product type that names
  *                 nail art and no polish (stickers, tattoos, chrome powders), or an explicit accessory
- *                 type tag (`nail-tool`, `type:nail-tool`, `type:accessories`, ...);
+ *                 type tag (`nail-tool`, `type:nail-tool`, `type:accessories`, `merchandise`, ...) on a
+ *                 product whose text names no top or base coat;
+ *                 also a listing that names no shade (#622: mystery bag/polish/overpour, grab bag,
+ *                 "Donation $1 ...", a title that starts with "Custom Polish"), matched per field,
+ *                 not across the joined text;
  *                 also a multi-polish set or bundle (evidence `set`): set wording in the strong text
  *                 (bundle, duo, trio, quad, gift set, advent calendar, countdown box, full collection,
- *                 "3-pack", ...; ignored after "... Nail/Holographic Polish - ", where Dam names the release a single
- *                 shade belongs to: "... Blue Shimmer Nail Polish - 10th Anniversary Trio"), a name, title or product type with no " - " part that ENDS in
+ *                 "3-pack", ...; stock notes such as "(FINAL 3 BOTTLES)" are dropped first; ignored after
+ *                 "... Nail/Holographic Polish - ", where Dam names the release a single shade belongs to:
+ *                 "... Blue Shimmer Nail Polish - 10th Anniversary Trio"), a name, title or product type
+ *                 with no " - " part that ENDS in
  *                 set(s)/collection (Dam names single shades "Ox - ... - Chinese Zodiac Collection"),
  *                 or a whole set tag
  *                 (`bundle`, `bundles-sets`, `collection-set`, `gift-set`, ...). Sets are not single
@@ -61,23 +67,43 @@ export interface ProductCategoryInput {
   products?: readonly ProductCategorySourceProduct[] | null;
 }
 
-/** Accessory words that are unambiguous in a shade name, title or product type. */
-const ACCESSORY_REGEX =
-  /\b(?:stamp(?:ing|er|ers)?|plates?|buffers?|files?|brush(?:es)?|tools?|charms?|decals?|stickers?|kits?|stencils?|lamps?|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|mystery box|accessor(?:y|ies)|merch(?:andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (?:gloss|balm))\b/;
 /**
- * Accessory words that also name polishes ("Crown Jewels", "Foil Finish", "Stud Muffin"). They count
- * only for a product that has a product type none of whose types names a polish.
+ * Accessory words that are unambiguous in a shade name, title or product type. "Stamping" before
+ * polish/lacquer/creme/sauce is a polish ("Maniology - Stamping Nail Polish - Luna", #631).
+ */
+const ACCESSORY_REGEX =
+  /\b(?:stamp(?:er|ers)?|stamping(?![ -](?:nail )?(?:polish(?:es)?|lacquers?|cr[eè]mes?|sauces?)\b)|plates|(?:image|nail) plate|buffers?|files?|brush(?:es)?|tools?|charms|nail (?:art )?charm|decals?|stickers?|kits?|stencils?|lamps|(?:uv|led|gel|nail|curing|maxi) lamp|magnets?|pushers?|clippers?|nippers?|removers?|wipes?|dehydrators?|gift ?cards?|gift[ -]?box(?:es)?|accessor(?:y|ies)|merch(?:andise)?|nail tattoos?|keychains?|t-?shirts?|hoodies?|lip (?:gloss|balms?|scrubs?))\b/;
+/**
+ * Accessory words that also name polishes ("Crown Jewels", "Good Luxe Charm", "Pickle Plate", "Lava
+ * Lamp"). They count only for a product that has a product type none of whose types names a polish.
  */
 const AMBIGUOUS_ACCESSORY_REGEX =
-  /\b(?:jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\b/;
-/** Whole tags (after lower-casing) that declare the product type as a tool/accessory. */
-const ACCESSORY_TYPE_TAG_REGEX = /^(?:type:)?(?:nail[-_ ]?)?(?:tools?|accessor(?:y|ies))$/;
+  /\b(?:charm|plate|lamp|jewels?|jewelry|studs?|rhinestones?|foils?|tapes?|wands?|racks?|displays?|totes?|samplers?)\b/;
+/** Whole tags (after lower-casing) that declare the product type as a tool, accessory or merch. */
+const ACCESSORY_TYPE_TAG_REGEX = /^(?:(?:type:)?(?:nail[-_ ]?)?(?:tools?|accessor(?:y|ies))|merch(?:andise)?)$/;
+/**
+ * A listing that names no shade (#622): mystery bags/polishes/overpours, grab bags, donations, and
+ * made-to-order titles that START with "Custom Polish" ("Spice it Up (... Group Custom)" is a real
+ * shade). Matched inside ONE field, never across two: a shade named "Mystery" of type "Polish" is a
+ * polish. "Mystery" alone never counts ("Mystery Mire", "Mystery Crackle - Jan 2024").
+ */
+const NO_SHADE_REGEX =
+  /^\s*custom polish\b|\b(?:mystery (?:bags?|box(?:es)?|packs?|polish(?:es)?|overpours?|colou?rs|ppu|3d nail art)|(?:grab|surprise|blind) bags?|donation \$\d+)\b/;
+/** Phrases for products that are not polish (#622), matched inside one field like `NO_SHADE_REGEX`. */
+const OTHER_PRODUCT_REGEX = /\b(?:cuticle scissors|manicure candles?|nail tips|serum shadow|face primer)\b/;
 /**
  * Set/bundle wording that never names a single polish ("Heroes Bundle", "Laris' Trio", "Countdown
  * Box Overpours", "Buffer, 3 Pack"). "Bundle of ..." and "duo chrome" are polish names.
  */
 const SET_REGEX =
-  /\b(?:bundles?(?! of\b)|duos?(?![ -]?chrome)|trios?|quads?|(?:gift|box|mani(?:cure)?)[ -]?sets?|advent calendars?|countdown box(?:es)?|full collection|set of \d+|(?:[2-9]|[1-9]\d+)[ -]?(?:pcs?|pieces?|packs?|bottles))\b/;
+  /\b(?:bundles?(?! of\b)|duos?(?![ -]?chrome)|trios?|quads?|(?:gift|box|mani(?:cure)?)[ -]?sets?|advent calendars?|countdown box(?:es)?|full collection|color pass box(?:es)?|advent overpours?|buy \d+ get \d+|set of \d+|(?:[2-9]|[1-9]\d+)[ -]?(?:pcs?|pieces?|packs?|bottles))\b/;
+/**
+ * A stock or purchase-limit note ("(FINAL 3 BOTTLES)", "only 3 pcs", "3 bottles left", "limit 2
+ * bottles"), dropped before `SET_REGEX`: it says how many are left, not what is sold (#631). Packs
+ * and sets are never dropped, so "Last 2 Packs" and "Set of 3 bottles per order" still read as sets.
+ */
+const STOCK_NOTE_REGEX =
+  /\b(?:(?:final|last|only|limit(?:ed to| to| of)?)\s+\d+\s+(?:bottles?|pcs?|pieces?)|(?<!\bset of )\d+\s+(?:bottles?|pcs?|pieces?)\s+(?:left|remaining|available|in stock|per (?:customer|person|order)))\b/g;
 /**
  * Dam's single-shade titles: "<name> - <description> Nail Polish - <release set>" (or "Holographic
  * Polish"). Cut at the dash. Not "Gel Polish": Beyond Polish titles bundles "<brand> - Gel Polish -
@@ -111,13 +137,35 @@ const LEGACY_TAG_BLOCKLIST_REGEX =
 
 /** The legacy polish signal (nail polish / lacquer / varnish / enamel), from `isNailPolish`. */
 const POLISH_SIGNAL_REGEX = /\b(?:nail\s*)?(?:polish(?:es)?|lacquers?|varnish(?:es)?|enamels?)\b/;
+/**
+ * Product types that name a polish without the polish signal: Londontown "Nail Color", Barry M "Nail
+ * Paint", Orly "Gel Color", and stores whose whole type is the finish (Painted Polish "Crellies"; not
+ * "Holographic Rhinestones").
+ * Only for the ambiguous accessory words; the ingestion gate still needs the polish signal.
+ */
+const COLOR_TYPE_REGEX =
+  /\b(?:nail|gel) (?:colou?rs?|paints?)\b|^\s*(?:(?:cr[eè]mes?|crell(?:y|ies)|jell(?:y|ies)|shimmers?|flakies?|holos?|holographics?|multichromes?|thermals?)\b[\s,|/&]*)+$/;
+/** A top or base coat named in the text, which an accessory type tag never overrides (LOUD, #631). */
+const NAMED_COAT_REGEX = /\b(?:base|top) ?coats?\b/;
 
 function joinText(parts: ReadonlyArray<string | null | undefined>): string {
   return parts.filter((part): part is string => typeof part === "string" && part.trim() !== "").join(" ");
 }
 
+function isAccessoryTypeTag(tag: string): boolean {
+  return ACCESSORY_TYPE_TAG_REGEX.test(tag.trim().toLowerCase());
+}
+
 function hasFinish(finishes: readonly string[] | null | undefined, name: string): boolean {
   return (finishes ?? []).some((finish) => typeof finish === "string" && finish.trim().toLowerCase() === name);
+}
+
+/**
+ * Whether one of the fields (a name, a title, a product type) says the listing names no shade
+ * (`NO_SHADE_REGEX`). The Shopify gate rejects such a product even when a store filter keeps it.
+ */
+export function namesNoShade(...fields: ReadonlyArray<string | null | undefined>): boolean {
+  return fields.some((field) => typeof field === "string" && NO_SHADE_REGEX.test(field.toLowerCase()));
 }
 
 /** Classify a shade from its names, finishes and linked source products. Pure. */
@@ -134,12 +182,15 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
   const allText = joinText([strongSpaced, tagText]);
 
   const typeText = joinText(products.map((product) => product.productType)).toLowerCase().replace(/[_-]+/g, " ");
-  const typedNonPolish = typeText !== "" && !POLISH_SIGNAL_REGEX.test(typeText);
+  // An explicit nail-art type is never a polish type without a polish word.
+  const typedNailArt = NAIL_ART_TYPE_REGEX.test(typeText);
+  const typedNonPolish =
+    typeText !== "" && !POLISH_SIGNAL_REGEX.test(typeText) && (typedNailArt || !COLOR_TYPE_REGEX.test(typeText));
 
   const segments = [input.shadeName, input.colorName, ...products.flatMap((product) => [product.title, product.productType])];
   const setText = joinText(
     segments.map((segment) => segment?.toLowerCase().replace(SINGLE_SHADE_RELEASE_NOTE_REGEX, "$1"))
-  );
+  ).replace(STOCK_NOTE_REGEX, " ");
   // Sets first, so a set that also names an accessory ("Sticker Gift Set") carries set evidence
   // and the connector skips it even when a store filter keeps it.
   if (
@@ -150,11 +201,17 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
     return { category: "accessory", evidence: "set" };
   }
 
-  if (ACCESSORY_REGEX.test(strongText)) return { category: "accessory", evidence: "text" };
-  if (typedNonPolish && (AMBIGUOUS_ACCESSORY_REGEX.test(strongText) || NAIL_ART_TYPE_REGEX.test(typeText))) {
+  if (
+    ACCESSORY_REGEX.test(strongText) ||
+    namesNoShade(...segments) ||
+    segments.some((segment) => typeof segment === "string" && OTHER_PRODUCT_REGEX.test(segment.toLowerCase()))
+  ) {
     return { category: "accessory", evidence: "text" };
   }
-  if (tags.some((tag) => ACCESSORY_TYPE_TAG_REGEX.test(tag.trim().toLowerCase()))) {
+  if (typedNonPolish && (AMBIGUOUS_ACCESSORY_REGEX.test(strongText) || typedNailArt)) {
+    return { category: "accessory", evidence: "text" };
+  }
+  if (!NAMED_COAT_REGEX.test(strongSpaced) && tags.some(isAccessoryTypeTag)) {
     return { category: "accessory", evidence: "type-tag" };
   }
   if (hasFinish(input.finishes, "topper") || hasFinish(input.detectedFinishes, "topper")) {
@@ -215,7 +272,13 @@ export function classifyIngestedProduct(input: IngestedProductInput): IngestedPr
     finishes: input.finishes,
     products: [{ productType: input.productType, tags }],
   });
-  const tagText = tags.join(" ").toLowerCase().replace(/[_-]+/g, " ");
+  // A named coat keeps its category over a "tools" type tag, so that tag must not reject it here.
+  const namesCoat = NAMED_COAT_REGEX.test(joinText([input.title, input.productType]).toLowerCase().replace(/[_-]+/g, " "));
+  const tagText = tags
+    .filter((tag) => !(namesCoat && isAccessoryTypeTag(tag)))
+    .join(" ")
+    .toLowerCase()
+    .replace(/[_-]+/g, " ");
   if (result.category !== "accessory" && LEGACY_TAG_BLOCKLIST_REGEX.test(tagText)) {
     return { category: "accessory", evidence: "legacy-tag", accept: false };
   }

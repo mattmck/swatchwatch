@@ -3,7 +3,9 @@
  * Graceful degradation: returns null when credentials are not configured.
  */
 
-import { aiReplayFetch } from "./ai-replay";
+import { sleepUnlessAborted } from "./abortable-sleep";
+import { aiReplayFetch, resolveAiReplayMode } from "./ai-replay";
+import type { NormalizedBox } from "./frame-region";
 
 const LOG_PREFIX = "[ocr]";
 const API_VERSION = "2024-11-30";
@@ -29,6 +31,8 @@ export interface OcrLine {
   text: string;
   confidence: number;
   boundingBox?: number[];
+  /** The box around the line as 0–1 fractions of the image; absent when the service gives no usable polygon or page size. */
+  box?: NormalizedBox;
 }
 
 export interface OcrBarcode {
@@ -41,15 +45,12 @@ export interface OcrBarcode {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await aiReplayFetch(url, { ...init, signal: controller.signal });
+    const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+    return await aiReplayFetch(url, { ...init, signal });
   } finally {
     clearTimeout(timeout);
   }
@@ -86,6 +87,8 @@ function buildRequestBody(imageInput: string): { contentType: string; body: stri
 // ---------------------------------------------------------------------------
 
 interface AnalyzeResultPage {
+  width?: number;
+  height?: number;
   lines?: Array<{
     content?: string;
     confidence?: number;
@@ -110,6 +113,16 @@ interface AnalyzeResultBody {
   };
 }
 
+/** The upright box around a line's polygon (x1, y1, x2, y2, … in the page's unit) as fractions of the page. */
+function lineBox(polygon: number[] | undefined, page: AnalyzeResultPage): NormalizedBox | undefined {
+  if (!Array.isArray(polygon) || polygon.length < 6 || !page.width || !page.height) return undefined;
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  const xs = polygon.filter((_, i) => i % 2 === 0).map((x) => clamp(x / page.width!));
+  const ys = polygon.filter((_, i) => i % 2 === 1).map((y) => clamp(y / page.height!));
+  const box: NormalizedBox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return box.every(Number.isFinite) ? box : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Main export
 // ---------------------------------------------------------------------------
@@ -118,9 +131,17 @@ interface AnalyzeResultBody {
  * Extract text, lines, and barcodes from an image using Azure AI Document Intelligence.
  *
  * @param imageInput - An HTTPS URL or a base64 data URI (`data:image/...;base64,...`).
- * @returns Parsed OCR result, or `null` when credentials are missing or an unrecoverable error occurs.
+ * `options.signal` is the caller's time budget: once it aborts, the request or poll in flight is
+ * dropped and nothing more is sent. `options.onFailure` is called when OCR is configured but the read
+ * did not complete (budget, network, refusal, failed analysis), which `null` alone cannot say.
+ *
+ * @returns Parsed OCR result, or `null` when credentials are missing, the budget ran out or an
+ * unrecoverable error occurs.
  */
-export async function extractTextFromImage(imageInput: string): Promise<OcrResult | null> {
+export async function extractTextFromImage(
+  imageInput: string,
+  options?: { signal?: AbortSignal; onFailure?: () => void }
+): Promise<OcrResult | null> {
   const endpoint = process.env.AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT?.trim();
   const key = process.env.AZURE_DOCUMENT_INTELLIGENCE_KEY?.trim();
 
@@ -131,6 +152,22 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
     return null;
   }
 
+  let result: OcrResult | null = null;
+  try {
+    result = await readWithDocumentIntelligence(imageInput, endpoint, key, options?.signal);
+  } finally {
+    if (!result) options?.onFailure?.();
+  }
+  return result;
+}
+
+/** One read; `null`, or a throw while a body is read, when it did not complete. */
+async function readWithDocumentIntelligence(
+  imageInput: string,
+  endpoint: string,
+  key: string,
+  signal: AbortSignal | undefined
+): Promise<OcrResult | null> {
   const analyzeUrl = `${endpoint.replace(/\/+$/, "")}/documentintelligence/documentModels/prebuilt-read:analyze?api-version=${API_VERSION}`;
   const { contentType, body } = buildRequestBody(imageInput);
 
@@ -144,6 +181,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
         "Content-Type": contentType,
       },
       body,
+      signal,
     });
   } catch (error) {
     console.error(
@@ -155,7 +193,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   // Handle 429 with one retry
   if (submitResponse.status === 429) {
     console.warn(`${LOG_PREFIX} Rate-limited (429), retrying in ${RATE_LIMIT_RETRY_DELAY_MS}ms`);
-    await sleep(RATE_LIMIT_RETRY_DELAY_MS);
+    await sleepUnlessAborted(RATE_LIMIT_RETRY_DELAY_MS, signal);
     try {
       submitResponse = await fetchWithTimeout(analyzeUrl, {
         method: "POST",
@@ -164,6 +202,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
           "Content-Type": contentType,
         },
         body,
+        signal,
       });
     } catch (error) {
       console.error(
@@ -191,8 +230,10 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   let result: AnalyzeResultBody | null = null;
 
-  while (Date.now() < deadline) {
-    await sleep(POLL_INTERVAL_MS);
+  while (Date.now() < deadline && !signal?.aborted) {
+    // A recorded poll is always the final one: nothing to wait for (never in Azure).
+    if (resolveAiReplayMode() !== "replay") await sleepUnlessAborted(POLL_INTERVAL_MS, signal);
+    if (signal?.aborted) break;
 
     let pollResponse: Response;
     try {
@@ -201,6 +242,7 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
         headers: {
           "Ocp-Apim-Subscription-Key": key,
         },
+        signal,
       });
     } catch (error) {
       console.error(
@@ -237,7 +279,11 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   }
 
   if (!result) {
-    console.error(`${LOG_PREFIX} Polling timed out after ${POLL_TIMEOUT_MS}ms`);
+    console.error(
+      signal?.aborted
+        ? `${LOG_PREFIX} Gave up: the caller's time budget ran out`
+        : `${LOG_PREFIX} Polling timed out after ${POLL_TIMEOUT_MS}ms`
+    );
     return null;
   }
 
@@ -253,10 +299,12 @@ export async function extractTextFromImage(imageInput: string): Promise<OcrResul
   for (const page of analyzeResult?.pages ?? []) {
     for (const line of page.lines ?? []) {
       const lineConfidence = typeof line.confidence === "number" ? line.confidence : 0;
+      const box = lineBox(line.polygon, page);
       lines.push({
         text: line.content ?? "",
         confidence: lineConfidence,
         boundingBox: line.polygon,
+        ...(box ? { box } : {}),
       });
       confidenceSum += lineConfidence;
       confidenceCount++;

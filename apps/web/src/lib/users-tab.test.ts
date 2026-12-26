@@ -12,8 +12,10 @@ import {
   buildUserListQuery,
   DEFAULT_USER_TABLE_FILTERS,
   describePageRange,
+  describeUser,
   handleMergeAction,
   loadUsersState,
+  mergeConfirmation,
   USERS_PAGE_SIZE,
 } from "../app/(admin)/admin/reference-data/components/users-tab";
 import {
@@ -58,7 +60,7 @@ describe("UsersTab helpers", () => {
         return { users: [buildUser({ userId: 42, email: "a@test.dev" })], total: 1 };
       },
       query: { q: "a@test", limit: 50, offset: 0 },
-      isMounted: () => true,
+      isCurrent: () => true,
       setIsLoading: (loading) => loadingStates.push(loading),
       setLoadError: (message) => errorStates.push(message),
       setResult: (next) => {
@@ -81,7 +83,7 @@ describe("UsersTab helpers", () => {
         throw new Error("boom");
       },
       query: {},
-      isMounted: () => true,
+      isCurrent: () => true,
       setIsLoading: (loading) => loadingStates.push(loading),
       setLoadError: (message) => errorStates.push(message),
       setResult: () => {},
@@ -89,6 +91,34 @@ describe("UsersTab helpers", () => {
 
     assert.deepEqual(loadingStates, [true, false]);
     assert.deepEqual(errorStates, [null, "boom"]);
+  });
+
+  it("loadUsersState drops an answer that a newer load has overtaken", async () => {
+    let latest = 0;
+    const shown: number[] = [];
+    const errors: Array<string | null> = [];
+    const load = (listUsers: () => Promise<AdminUserListResponse>) => {
+      const id = ++latest;
+      return loadUsersState({
+        listUsers,
+        query: {},
+        isCurrent: () => id === latest,
+        setIsLoading: () => {},
+        setLoadError: (message) => errors.push(message),
+        setResult: (next) => shown.push(next.users[0].userId),
+      });
+    };
+    let answerSlow!: (response: AdminUserListResponse) => void;
+    let failSlow!: (error: Error) => void;
+    const slow = load(() => new Promise((resolve) => (answerSlow = resolve)));
+    const slowFailure = load(() => new Promise((_resolve, reject) => (failSlow = reject)));
+    await load(async () => ({ users: [buildUser({ userId: 2 })], total: 1 }));
+    answerSlow({ users: [buildUser({ userId: 1 })], total: 1 });
+    failSlow(new Error("late"));
+    await Promise.all([slow, slowFailure]);
+
+    assert.deepEqual(shown, [2]);
+    assert.deepEqual(errors, [null, null, null]);
   });
 
   it("buildUserListQuery omits 'all' filters and turns the page into an offset", () => {
@@ -153,6 +183,37 @@ describe("UserDetailDialog helpers", () => {
 });
 
 describe("UsersTab merge", () => {
+  it("names both people in the merge confirmation", () => {
+    const text = mergeConfirmation(
+      buildUser({ userId: 10, displayName: "Ada", email: "ada@example.com", inventoryCount: 1 }),
+      buildUser({ userId: 20, email: "bo@example.com", inventoryCount: 12 })
+    );
+    assert.match(text, /DELETE: Ada \(ada@example\.com\), #10, 1 polish\n/);
+    assert.match(text, /KEEP: bo@example\.com, #20, 12 polishes\n/);
+    assert.equal(describeUser(buildUser({ userId: 5 })), "#5");
+  });
+
+  it("handleMergeAction merges nothing when a person cannot be looked up", async () => {
+    let mergeError: string | null = null;
+    await handleMergeAction({
+      sourceUserId: "10",
+      targetUserId: "20",
+      confirm: async () => {
+        throw new Error("User not found");
+      },
+      mergeUsers: async () => assert.fail("should not run"),
+      refreshUsers: async () => {},
+      setMergeError: (message) => {
+        mergeError = message;
+      },
+      setMergePending: () => {},
+      setLastMergeResult: () => {},
+      setSourceUserId: () => {},
+      setTargetUserId: () => {},
+    });
+    assert.equal(mergeError, "User not found");
+  });
+
   it("handleMergeAction rejects non-numeric IDs", async () => {
     let mergeError: string | null = null;
     let mergeCalled = false;
@@ -288,7 +349,8 @@ describe("UsersTab merge", () => {
     });
 
     assert.equal(mergeCalled, false);
-    assert.deepEqual(pendingStates, []);
+    // Pending while both people are looked up for the confirmation, then released.
+    assert.deepEqual(pendingStates, [true, false]);
   });
 
   it("handleMergeAction sets mergeError on merge failure and keeps inputs", async () => {

@@ -11,7 +11,9 @@
       "default": "Information",
       "Function": "Information",
       "Host.Aggregator": "Information",
-      "Host.Results": "Information"
+      "Host.Results": "Information",
+      "Azure.Core": "Warning",
+      "Microsoft.AspNetCore.Mvc.StatusCodeResult": "Warning"
     }
   },
   "extensionBundle": {
@@ -23,7 +25,8 @@
     "queues": {
       "batchSize": 1,
       "newBatchThreshold": 0,
-      "maxDequeueCount": 5
+      "maxDequeueCount": 5,
+      "visibilityTimeout": "00:00:30"
     }
   }
 }

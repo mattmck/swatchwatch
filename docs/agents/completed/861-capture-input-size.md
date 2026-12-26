@@ -1,0 +1,1 @@
+- ✅ Capture text fields have a size limit (#861, 2026-12-26) — a brand, name, finish or barcode in `POST /api/capture/start`, `/frame` or `/answer` can have at most 200 characters (400 above that), and text read off a photo is cut to the same length (`CAPTURE_MAX_TEXT_FIELD_CHARS`, `packages/functions/src/lib/capture-image.ts`).

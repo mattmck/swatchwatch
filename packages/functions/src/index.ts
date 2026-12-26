@@ -2,6 +2,9 @@
 // etc. are loaded so their dependency calls are auto-instrumented and correlated
 // with the host's request (operation_Id).
 import './lib/telemetry';
+import { printConsoleObjectsOnOneLine } from './lib/console-log';
+
+printConsoleObjectsOnOneLine();
 
 export * from './functions/auth';
 export * from './functions/admin-users';
@@ -20,6 +23,7 @@ export * from './functions/gallery-dedupe-admin';
 export * from './functions/source-images-admin';
 export * from './functions/barcodes-admin';
 export * from './functions/makeupapi-dedupe-admin';
+export * from './functions/name-duplicates-admin';
 export * from './functions/brand-store-rejected-admin';
 export * from './functions/inventory-admin';
 export * from './functions/shade-sources-admin';
@@ -29,10 +33,13 @@ export * from './functions/bottle-eval-admin';
 export * from './functions/product-data-admin';
 export * from './functions/ingestion-worker';
 export * from './functions/ingestion-ai-batch-poller';
+export * from './functions/ingestion-jobs-admin';
+export * from './functions/ingestion-stranded-sweep';
 export * from './functions/ingestion';
 export * from './functions/nail-photos';
 export * from './functions/orphan-media-sweep';
 export * from './functions/capture-frame-sweep';
+export * from './functions/capture-sessions-admin';
 export * from './functions/catalog-refresh';
 export * from './functions/manicures';
 export * from './functions/manicure-photos';
@@ -44,3 +51,4 @@ export * from './functions/voice';
 export * from './functions/wishlist-share';
 export * from './functions/looks';
 export * from './functions/look-share';
+export * from './functions/account';

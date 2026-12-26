@@ -8,7 +8,9 @@ import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight, FileSpreadsheet, ScanBarcode, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { cn } from "@/lib/utils";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import {
   GETTING_STARTED_STEPS,
@@ -35,8 +37,8 @@ export const GETTING_STARTED_STEP_COPY: Record<
     icon: FileSpreadsheet,
   },
   scan: {
-    title: "Scan a bottle",
-    description: "Point your camera at the barcode or label.",
+    title: PRIMARY_ADD_POLISH_OPTION.title,
+    description: PRIMARY_ADD_POLISH_OPTION.description,
     icon: ScanBarcode,
   },
   search: {
@@ -86,7 +88,7 @@ interface GettingStartedProps {
 }
 
 /**
- * First-run checklist on the dashboard: three ways to add polishes (fastest first) and a
+ * First-run checklist on the dashboard: three ways to add polishes (scanning first) and a
  * 20-swatch strip that fills with the user's own colors. Logic and visibility rules live in
  * `lib/onboarding.ts`.
  */
@@ -133,7 +135,7 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
         aria-hidden
         className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
       />
-      <div className="relative space-y-5 px-5 py-5 sm:px-6">
+      <div className="relative space-y-4 px-5 py-5 sm:px-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="getting-started-heading" className="text-lg font-semibold leading-snug">
@@ -141,8 +143,10 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {complete
-                ? "Stats, the gap map and Pick for me now have enough to work with."
-                : `Add your first ${ONBOARDING_GOAL} polishes and the rest of SwatchWatch comes alive. Pick whichever way is fastest for you.`}
+                ? SHOW_NON_BETA_FEATURES
+                  ? "Stats, the gap map and Pick for me now have enough to work with."
+                  : "Color search and Pick for me now have enough to work with."
+                : "Photograph a bottle to start, or bring a list you already keep."}
             </p>
           </div>
           {!complete && (
@@ -168,6 +172,7 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
         ) : (
           <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80">
             {GETTING_STARTED_STEPS.map((step) => {
+              const primary = step.id === "scan";
               const copy = GETTING_STARTED_STEP_COPY[step.id];
               const visited = state.visited.includes(step.id);
               return (
@@ -178,20 +183,25 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
                       trackOnboardingStepClicked({ step: step.id, surface: "dashboard_checklist", ownedCount });
                       update((s) => markStepVisited(s, step.id));
                     }}
-                    className="group flex min-h-16 items-center gap-3 px-3 py-3 transition-colors hover:bg-brand-pink-light/25 focus-visible:bg-brand-pink-light/25 focus-visible:outline-none sm:px-4 dark:hover:bg-brand-purple/15 dark:focus-visible:bg-brand-purple/15"
+                    className={cn(
+                      "group flex min-h-16 items-center gap-3 px-3 py-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4",
+                      primary
+                        ? "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary-foreground"
+                        : "hover:bg-brand-pink-light/25 dark:hover:bg-brand-purple/15"
+                    )}
                   >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-brand-soft text-brand-purple-deep dark:text-white">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-brand-soft text-brand-purple-deep">
                       <copy.icon className="size-5" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium">{copy.title}</span>
-                      <span className="block text-sm text-muted-foreground">{copy.description}</span>
+                      <span className={cn("block text-sm", !primary && "text-muted-foreground")}>{copy.description}</span>
                     </span>
                     {visited ? (
-                      <Check className="size-4 shrink-0 text-brand-purple dark:text-brand-lilac" aria-label="Opened before" />
+                      <Check className={cn("size-4 shrink-0", !primary && "text-brand-purple dark:text-brand-lilac")} aria-label="Opened before" />
                     ) : (
                       <ChevronRight
-                        className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                        className={cn("size-4 shrink-0", !primary && "text-muted-foreground")}
                         aria-hidden="true"
                       />
                     )}

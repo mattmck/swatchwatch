@@ -2,7 +2,11 @@
  * Email-based account linking requires a verified email (issue #47, finding F3).
  *
  * A new external identity may be linked to an existing app_user by email ONLY when
- * the token proves the email is verified (`email_verified` or Entra's `xms_edov`).
+ * the token proves the email is verified: `email_verified` or Entra's `xms_edov`, or the
+ * tenant's own email-and-password account, which has no `idp` claim and whose `email` is
+ * the address it signs in with (`preferred_username`) (lib/email-claims;
+ * its own cases are in email-claims.unit.test.cjs). An unproven address here is a
+ * federated one nobody vouched for, so those tokens carry `idp: "facebook.com"`.
  * Runs without a database or network: `jose` and `./db` are replaced via require
  * interception and the transaction client is a tiny in-memory fake of app_user /
  * user_external_identities.
@@ -47,7 +51,18 @@ async function clientQuery(sql, params = []) {
     if (/ON\s+CONFLICT\s*\(external_id\)\s*DO\s+NOTHING/i.test(text) && db.users.some((u) => u.external_id === params[0])) {
       return { rows: [] };
     }
-    const user = { user_id: db.nextUserId++, external_id: params[0], email: params[1], role: params[3] || "user" };
+    if (db.users.some((u) => u.handle && u.handle === params[2])) {
+      const error = new Error('duplicate key value violates unique constraint "app_user_handle_key"');
+      error.code = "23505";
+      throw error;
+    }
+    const user = {
+      user_id: db.nextUserId++,
+      external_id: params[0],
+      email: params[1],
+      handle: params[2],
+      role: params[3] || "user",
+    };
     db.users.push(user);
     return { rows: [{ userId: user.user_id, role: user.role }] };
   }
@@ -124,19 +139,20 @@ describe("isEmailVerifiedClaim", () => {
     assert.equal(isEmailVerifiedClaim({ xms_edov: "True" }), true);
   });
 
-  it("rejects missing, false and non-boolean-ish values", () => {
-    assert.equal(isEmailVerifiedClaim({}), false);
-    assert.equal(isEmailVerifiedClaim({ email_verified: false }), false);
-    assert.equal(isEmailVerifiedClaim({ email_verified: "false" }), false);
-    assert.equal(isEmailVerifiedClaim({ email_verified: 1 }), false);
-    assert.equal(isEmailVerifiedClaim({ xms_edov: "yes" }), false);
-    assert.equal(isEmailVerifiedClaim({ xms_edov: false, email_verified: null }), false);
+  it("rejects missing, false and non-boolean-ish values on a federated account", () => {
+    const idp = "facebook.com";
+    assert.equal(isEmailVerifiedClaim({ idp }), false);
+    assert.equal(isEmailVerifiedClaim({ idp, email_verified: false }), false);
+    assert.equal(isEmailVerifiedClaim({ idp, email_verified: "false" }), false);
+    assert.equal(isEmailVerifiedClaim({ idp, email_verified: 1 }), false);
+    assert.equal(isEmailVerifiedClaim({ idp, xms_edov: "yes" }), false);
+    assert.equal(isEmailVerifiedClaim({ idp, xms_edov: false, email_verified: null }), false);
   });
 });
 
 describe("account linking by email", () => {
   it("does NOT link an unverified email to an existing account", async () => {
-    const auth = await authenticate({ oid: "ext-attacker", email: "victim@example.com" });
+    const auth = await authenticate({ oid: "ext-attacker", idp: "facebook.com", email: "victim@example.com" });
     assert.notEqual(auth.userId, 1, "must not take over the victim's account");
     assert.equal(db.users.length, 2);
     const created = db.users.find((u) => u.user_id === auth.userId);
@@ -149,8 +165,83 @@ describe("account linking by email", () => {
   });
 
   it("does NOT link when email_verified is explicitly false", async () => {
-    const auth = await authenticate({ oid: "ext-attacker", email: "victim@example.com", email_verified: false });
+    const auth = await authenticate({
+      oid: "ext-attacker",
+      idp: "facebook.com",
+      email: "victim@example.com",
+      email_verified: false,
+    });
     assert.notEqual(auth.userId, 1);
+  });
+
+  it("does NOT link a federated address whose xms_edov is false", async () => {
+    const auth = await authenticate({
+      oid: "ext-attacker",
+      idp: "facebook.com",
+      email: "victim@example.com",
+      xms_edov: false,
+    });
+    assert.notEqual(auth.userId, 1);
+    assert.equal(db.users.find((u) => u.user_id === auth.userId).email, null);
+  });
+
+  it("stores the email of the tenant's own email-and-password account, whose xms_edov is false", async () => {
+    // The token seen on dev: no idp claim, xms_edov false. Entra sent a code to the address at sign-up.
+    const auth = await authenticate({
+      oid: "ext-password",
+      email: "New@Example.com",
+      preferred_username: "new@example.com",
+      xms_edov: false,
+    });
+    const created = db.users.find((u) => u.user_id === auth.userId);
+    assert.equal(created.external_id, "ext-password");
+    assert.equal(created.email, "new@example.com");
+    assert.equal(created.handle, "new@example.com");
+    assert.ok(!telemetryEvents.some((e) => e.name === "auth.email_link_skipped"));
+  });
+
+  it("does NOT store a local account's email that is not the address it signs in with", async () => {
+    const auth = await authenticate({
+      oid: "ext-password",
+      email: "victim@example.com",
+      preferred_username: "attacker@example.com",
+      xms_edov: false,
+    });
+    assert.notEqual(auth.userId, 1);
+    assert.equal(db.users.find((u) => u.user_id === auth.userId).email, null);
+  });
+
+  it("does NOT link a legacy `emails` address on a federated token", async () => {
+    const auth = await authenticate({ oid: "ext-attacker", idp: "facebook.com", emails: ["victim@example.com"] });
+    assert.notEqual(auth.userId, 1);
+    assert.equal(db.users.find((u) => u.user_id === auth.userId).email, null);
+  });
+
+  it("still signs a new account in when another account holds its address as a handle", async () => {
+    db.users.push({ user_id: 5, external_id: "ext-other", email: null, handle: "new@example.com", role: "user" });
+    const auth = await authenticate({
+      oid: "ext-password",
+      email: "new@example.com",
+      preferred_username: "new@example.com",
+      xms_edov: false,
+    });
+    const created = db.users.find((u) => u.user_id === auth.userId);
+    assert.equal(created.external_id, "ext-password");
+    assert.equal(created.email, "new@example.com", "the email is still stored");
+    assert.equal(created.handle, "ext-password", "the handle falls back to the external id");
+    assert.ok(telemetryEvents.some((e) => e.name === "auth.handle_taken"));
+  });
+
+  it("links the tenant's own email-and-password account to the existing account with that address", async () => {
+    const auth = await authenticate({
+      oid: "ext-password",
+      email: "victim@example.com",
+      preferred_username: "victim@example.com",
+      xms_edov: false,
+    });
+    assert.equal(auth.userId, 1);
+    assert.equal(db.users.length, 1);
+    assert.equal(db.identities.find((i) => i.external_id === "ext-password").user_id, 1);
   });
 
   it("links a verified email (email_verified: true) to the existing account", async () => {
@@ -178,7 +269,7 @@ describe("account linking by email", () => {
   });
 
   it("an already-linked external id keeps resolving without any email trust", async () => {
-    const auth = await authenticate({ oid: "ext-original", email: "someone-else@example.com" });
+    const auth = await authenticate({ oid: "ext-original", idp: "facebook.com", email: "someone-else@example.com" });
     assert.equal(auth.userId, 1);
     assert.equal(db.users.length, 1);
     assert.equal(db.users[0].email, "victim@example.com", "unverified email must not overwrite the stored one");

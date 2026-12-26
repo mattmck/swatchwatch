@@ -10,7 +10,7 @@
  *   AZURE_OPENAI_ENDPOINT / _KEY / _DEPLOYMENT(_HEX) and AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT / _KEY
  *     set to any non-empty placeholder (the call sites need a config to run; in replay mode the
  *     host is not part of the key and nothing is sent). The deployment must be the recorded one
- *     (`gpt-4o-mini`), because it is part of the request path and so of the key.
+ *     (`hex-detector`, dev's gpt-4o-mini deployment), because it is part of the request path and so of the key.
  * and the dev seed catalog (migration 003: OPI's four seed shades are listed in the sticker-read
  * prompt, so a different OPI catalog changes the request and misses the fixture).
  *
@@ -26,6 +26,9 @@
  *   for ("Can't see it"), the check is `unmatched` with a create card, `POST /api/polishes` with
  *   `captureId` creates the shade, the session is `matched` with it, and the learned GTIN finds
  *   it (owned) on the next scan. Needs `BOTTLE_CAPTURE_ENABLED=true`.
+ * - Stale sessions: sessions aged on a direct Postgres connection are closed by
+ *   `POST /api/capture-admin/sessions/backfill`, called as the seed admin (`dev:2`). It closes any
+ *   other stale session in that database too, as the hourly timer does.
  * - Bottle read on recorded AI responses (needs `AI_REPLAY_MODE=replay` or `record`).
  *
  * Every case skips (not fails) when its host requirements are missing, unless
@@ -43,11 +46,14 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { pgConfig, linkCatalogBarcode, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const OWNER = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}` };
 // Rapid Add's "first scan" user: holds no seed inventory, so a seed shade starts as not owned.
 const SCANNER = { Authorization: `Bearer ${process.env.E2E_SCANNER_TOKEN || "dev:2"}` };
+// Migration 003 seeds user 2 as the admin.
+const ADMIN = { Authorization: `Bearer ${process.env.E2E_ADMIN_TOKEN || "dev:2"}` };
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 const FIXTURES = path.join(__dirname, "fixtures", "capture-replay");
 const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -62,6 +68,7 @@ const SCAN_SHADE = "Teddy Girl";
 const SCAN_NOTE = "e2e:capture-replay:rapid-add";
 // Distinct from api.test.cjs / access-control.e2e.test.cjs test brands so cleanups never collide.
 const CREATE_BRAND = "__TEST__RAPID__";
+const HELD_BRAND = "__TEST__HELD__";
 
 function dataUrl(file) {
   return `data:image/png;base64,${fs.readFileSync(path.join(FIXTURES, file)).toString("base64")}`;
@@ -122,41 +129,6 @@ async function bottleFlowSkipReason({ needsReplay }) {
   return null;
 }
 
-/**
- * Postgres connection settings for the barcode seed: PG* / DATABASE_URL from the environment,
- * missing PG* values filled from local.settings.json (what the local host itself reads).
- */
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
-}
-
-/** Links CATALOG_GTIN to the shade as a catalog `barcode` row (idempotent), or throws. */
-async function linkCatalogBarcode(client, shadeId) {
-  const { upsertShadeBarcodes, normalizeGtin } = require("../dist/lib/barcodes");
-  const gtin = normalizeGtin(CATALOG_GTIN, "ean_13");
-  const result = await upsertShadeBarcodes(client, { shadeId, gtins: [gtin], source: "admin" });
-  assert.deepEqual(
-    result.conflicts,
-    [],
-    `GTIN ${CATALOG_GTIN} already belongs to another shade: ${JSON.stringify(result.conflicts)}`
-  );
-}
-
 /** A barcode frame as the app sends it after decoding the code on the device. */
 async function scanBarcode(captureId, gtin, headers) {
   const frame = await api(`/capture/${captureId}/frame`, {
@@ -203,7 +175,7 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
     return;
   }
   try {
-    await linkCatalogBarcode(db, Number(shadeId));
+    await linkCatalogBarcode(db, Number(shadeId), CATALOG_GTIN);
   } finally {
     await db.end().catch(() => {});
   }
@@ -233,14 +205,28 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
   assert.equal(check.match.display, `${SCAN_BRAND} — ${SCAN_SHADE}`, JSON.stringify(check));
   assert.equal(check.match.ownership?.relationship, "notOwned", JSON.stringify(check));
 
-  // 2. Add: what the app's Add button sends for a matched shade.
+  // 2. Add: what the app's Add button sends for a matched shade. Another user's session is refused
+  // and nothing is saved.
+  for (const body of [{ status: "wishlist" }, { quantity: 1 }]) {
+    const foreign = await api(`/polishes/${shadeId}`, {
+      method: "PUT",
+      headers: OWNER,
+      body: { ...body, captureId: first.captureId },
+    });
+    assert.equal(foreign.status, 404, foreign.text);
+  }
   const added = await api(`/polishes/${shadeId}`, {
     method: "PUT",
     headers: SCANNER,
-    body: { status: "owned", quantity: 1, notes: SCAN_NOTE },
+    body: { status: "owned", quantity: 1, notes: SCAN_NOTE, captureId: first.captureId },
   });
   assert.equal(added.status, 200, added.text);
   assert.equal(added.json.status, "owned", added.text);
+
+  // "Scan next" afterwards does not turn the add into a dismissal.
+  const afterAdd = await api(`/capture/${first.captureId}/dismiss`, { method: "POST", headers: SCANNER });
+  assert.equal(afterAdd.status, 200, afterAdd.text);
+  assert.equal(afterAdd.json.outcome, "added", afterAdd.text);
 
   // 3. The collection has it.
   const owned = await api(`/polishes?status=owned&search=${encodeURIComponent(SCAN_SHADE)}&pageSize=100`, {
@@ -257,6 +243,17 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
   assert.equal(String(again.match?.shadeId), shadeId, JSON.stringify(again));
   assert.equal(again.match.ownership?.relationship, "owned", JSON.stringify(again));
   assert.equal(again.match.ownership.quantity, 1, JSON.stringify(again));
+
+  // 5. An edit of the row ends no scan; moving on without adding records a dismissal.
+  const edited = await api(`/polishes/${shadeId}`, {
+    method: "PUT",
+    headers: SCANNER,
+    body: { notes: SCAN_NOTE, captureId: second.captureId },
+  });
+  assert.equal(edited.status, 200, edited.text);
+  const dismissed = await api(`/capture/${second.captureId}/dismiss`, { method: "POST", headers: SCANNER });
+  assert.equal(dismissed.status, 200, dismissed.text);
+  assert.equal(dismissed.json.outcome, "dismissed", dismissed.text);
 });
 
 test("Rapid Add: an unmatched bottle is created from the create card and the session is matched", async (t) => {
@@ -316,6 +313,10 @@ test("Rapid Add: an unmatched bottle is created from the create card and the ses
   assert.equal(status.json.acceptedEntityType, "shade", status.text);
   assert.equal(String(status.json.acceptedEntityId), createdShadeId, status.text);
 
+  // The create recorded the ending: a later dismissal keeps it.
+  const ended = await api(`/capture/${captureId}/dismiss`, { method: "POST" });
+  assert.equal(ended.json?.outcome, "added", ended.text);
+
   // 6. The scanned code was learned for this user: the next scan finds the new shade, owned.
   const rescan = await startCapture(OWNER);
   const again = await scanBarcode(rescan.captureId, gtin, OWNER);
@@ -324,15 +325,123 @@ test("Rapid Add: an unmatched bottle is created from the create card and the ses
   assert.equal(again.match.ownership?.relationship, "owned", JSON.stringify(again));
 });
 
-// TODO(#526): the committed eval/ai-replay fixtures no longer match the requests the host sends
-// (the sticker read was reworked in #508 after they were recorded on 2026-11-07, and the label
-// parse prompt lists the finish catalog of the database it runs on), so on a freshly migrated
-// database every Azure OpenAI call misses and the read comes back empty. Re-record against a
-// freshly migrated dev seed (AI_REPLAY_MODE=record, see the README) and drop `todo`. Until then
-// the case still runs and reports, but does not fail the suite.
+test("stale capture sessions are closed by the admin backfill, recent and ended ones are left alone", async (t) => {
+  const flags = await readFlags();
+  if (typeof flags === "string") {
+    skipOrFail(t, flags);
+    return;
+  }
+  const { Client } = require("pg");
+  const db = new Client(pgConfig());
+  try {
+    await db.connect();
+  } catch (error) {
+    skipOrFail(t, `cannot reach the host's Postgres to age the sessions (${error.message}); set PG* or DATABASE_URL`);
+    return;
+  }
+
+  // One session per case, started through the API and then given the state the case needs.
+  const sessions = {};
+  const heldShades = [];
+  t.after(async () => {
+    await deleteTestShades(db, heldShades).catch((error) => t.diagnostic(`cleanup failed: ${error.message}`));
+    await db
+      .query(`DELETE FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`, [Object.values(sessions)])
+      .catch(() => {});
+    await db.end().catch(() => {});
+  });
+  const age = async (name, hours, set = "status = status") => {
+    sessions[name] = (await startCapture(SCANNER)).captureId;
+    await db.query(
+      `UPDATE capture_session SET ${set}, updated_at = now() - make_interval(hours => $2) WHERE capture_uuid = $1::uuid`,
+      [sessions[name], hours]
+    );
+  };
+  await age("processing", 25);
+  await age("recent", 23);
+  await age("dismissed", 25, "outcome = 'dismissed', ended_at = now()");
+  await age("finalized", 25, `status = 'matched', metadata = '{"inventoryItemId": 1}'`);
+  const caller = await db.query(`SELECT user_id AS id FROM capture_session WHERE capture_uuid = $1::uuid`, [sessions.processing]);
+  // Gives the caller an inventory row with this status, on a private shade made for it: a shade
+  // picked from the table can be one another suite is counting holders of or deleting (#632).
+  const holdShade = async (status) => {
+    const shadeId = await createTestShade(db, {
+      brand: HELD_BRAND,
+      name: `Held ${heldShades.length} ${RUN_ID}`,
+      status: "user_submitted",
+      createdByUserId: caller.rows[0].id,
+    });
+    heldShades.push(shadeId);
+    const { rows } = await db.query(
+      `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status) VALUES ($1, $2, 0, $3)
+       RETURNING inventory_item_id AS id`,
+      [caller.rows[0].id, shadeId, status]
+    );
+    return { id: Number(rows[0].id), shadeId };
+  };
+  // The create card: the shade is on the wishlist, put away, or no longer held.
+  const created = (shadeId, metadata = {}) =>
+    `status = 'matched', accepted_entity_type = 'shade', accepted_entity_id = ${shadeId},
+     metadata = '${JSON.stringify({ ...metadata, resolver: { step: "created_from_capture" } })}'`;
+  await age("created", 25, created(0));
+  await age("createdWishlist", 25, created((await holdShade("wishlist")).shadeId));
+  await age("createdArchived", 25, created((await holdShade("archived")).shadeId));
+  const destash = await holdShade("destash");
+  await age("finalizedDestash", 25, `status = 'matched', accepted_entity_type = 'sku', metadata = '{"inventoryItemId": ${destash.id}}'`);
+  // A client-sent key naming another row of the caller's never decides a create card's ending.
+  await age("createdSpoofed", 25, created((await holdShade("wishlist")).shadeId, { inventoryItemId: destash.id }));
+  // A client can put anything in the metadata it starts a session with.
+  await age("junkMetadata", 25, `status = 'matched', accepted_entity_type = 'sku', metadata = '{"inventoryItemId": "x y"}'`);
+  const outcomes = async () => {
+    const { rows } = await db.query(
+      `SELECT capture_uuid::text AS id, outcome, ended_at = updated_at AS "endedAtLastActivity"
+       FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`,
+      [Object.values(sessions)]
+    );
+    return Object.fromEntries(Object.entries(sessions).map(([name, id]) => [name, rows.find((r) => r.id === id)]));
+  };
+  const run = async (dryRun) => {
+    let after = 0;
+    let scanned = 0;
+    do {
+      const batch = await api("/capture-admin/sessions/backfill", {
+        method: "POST",
+        headers: ADMIN,
+        body: { afterCaptureSessionId: after, limit: 2, dryRun },
+      });
+      assert.equal(batch.status, 200, batch.text);
+      scanned += batch.json.scanned;
+      after = batch.json.nextAfterCaptureSessionId;
+    } while (after !== null);
+    return scanned;
+  };
+
+  assert.ok((await run(true)) >= 3);
+  assert.equal((await outcomes()).processing.outcome, null, "a dry run writes nothing");
+
+  await run(false);
+  const closed = await outcomes();
+  assert.equal(closed.processing.outcome, "abandoned");
+  assert.equal(closed.processing.endedAtLastActivity, true);
+  assert.equal(closed.recent.outcome, null);
+  assert.equal(closed.dismissed.outcome, "dismissed");
+  assert.equal(closed.finalized.outcome, "added");
+  assert.equal(closed.created.outcome, "added");
+  assert.equal(closed.createdWishlist.outcome, "wishlisted");
+  assert.equal(closed.createdArchived.outcome, "dismissed");
+  assert.equal(closed.finalizedDestash.outcome, "dismissed");
+  assert.equal(closed.createdSpoofed.outcome, "wishlisted");
+  assert.equal(closed.junkMetadata.outcome, "added");
+  assert.equal(await run(false), 0, "a second run finds nothing");
+
+  const refused = await api("/capture-admin/sessions/backfill", { method: "POST", headers: OWNER, body: {} });
+  assert.equal(refused.status, 403, refused.text);
+});
+
+// A prompt, finish-catalog or OPI seed change needs new fixtures (packages/functions README, AI
+// record/replay): without them the reads come back empty and this case fails.
 test(
   "capture reads a bottle from recorded AI responses (replay mode)",
-  { todo: "eval/ai-replay fixtures are stale (re-record them, see the TODO above)" },
   async (t) => {
     const reason = await bottleFlowSkipReason({ needsReplay: true });
     if (reason) {

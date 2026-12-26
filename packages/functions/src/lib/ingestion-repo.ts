@@ -1,4 +1,5 @@
 import { query, transaction } from "./db";
+import { CONTINUATION_QUEUED_STAGE } from "./ingestion-continuation";
 import { ConnectorProductRecord } from "./connectors/types";
 import { SUPPORTED_SOURCES } from "./connectors/types";
 import { isShopifyProductsSource } from "./connectors/registry";
@@ -44,12 +45,13 @@ import {
 } from "./finish-text";
 import { readProductText } from "./product-text";
 import { classifyProductCategory } from "./product-category";
-import { finishFamily, resolveProductCategory, type ProductCategory } from "swatchwatch-shared";
+import { finishFamily, resolveProductCategory, shadeNameKey, type ProductCategory } from "swatchwatch-shared";
 import { PoolClient } from "pg";
 import { recordShadeSourceProduct } from "./buy-link";
 import { MAKEUPAPI_CODE_SUFFIX_PATTERN, makeupApiNameKey, makeupApiNameKeySql } from "./makeupapi-dedupe";
 import { materializeProductBarcodes, type BarcodeConflict } from "./barcodes";
 import { correctBrandStoreShade, type BrandStoreCorrection } from "./brand-store-correction";
+import { pickSameNameCandidate, recordVendorCodeKey, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { invalidatePolishCachesForUser } from "./polish-cache";
 import {
   fingerprintColumnsSql,
@@ -84,6 +86,7 @@ import {
   SHADE_VENDOR_HEX_COLUMNS,
   type ShadeVendorHexState,
 } from "./vendor-hex";
+import { logItem } from "./console-log";
 
 export interface DataSourceRecord {
   dataSourceId: number;
@@ -188,8 +191,9 @@ export interface HoloTacoMaterializationOptions {
   /**
    * Kind of the data source (`data_source.metadata.kind`, `SourceSettings.kind`);
    * `materializeHoloTacoRecords` reads it from the database when unset. A `retailer` or `feed`
-   * record adopts the brand's existing shade (any active or excluded same-name shade,
-   * disambiguated by finish family) and writes it only under `planListingWrites` (fill-only on a
+   * record adopts the brand's existing shade (the single active or excluded same-name shade
+   * whatever its finishes; several are told apart by vendor code, then finish family) and writes
+   * it only under `planListingWrites` (fill-only on a
    * brand-store shade, images only to a shade without another source's product image, never a
    * replaced detected hex). Default `brand`: adopts only a same-name shade a retailer or feed
    * created (`catalog_authority = 'retailer'`) with no legacy finish and no collection, and takes
@@ -444,52 +448,184 @@ export async function findShadeForIngestedName(
     rawTitle: string | null;
     finish: string | null;
     collection: string | null;
+    /** The record's vendor code, when its title carries one. */
+    vendorCode?: string | null;
   }
-): Promise<{ shadeId: number; matchedRaw: boolean } | null> {
-  const byName = await client.query<{ shadeId: number }>(SHADE_BY_NAME_SQL, [
-    args.brandId,
-    args.name,
-    args.finish,
-    args.collection,
-  ]);
-  if (byName.rows.length > 0) return { shadeId: byName.rows[0].shadeId, matchedRaw: false };
-  const rawShadeId = await findShadeByRawTitle(client, args);
-  return rawShadeId !== null ? { shadeId: rawShadeId, matchedRaw: true } : null;
+): Promise<{ shadeId: number; matchedRaw: boolean; spellingDiffers: boolean } | null> {
+  const byName = await client.query<{ shadeId: number; name?: string | null; aliases?: string[] | null }>(
+    SHADE_BY_NAME_SQL,
+    [args.brandId, args.name, args.finish, args.collection]
+  );
+  // The name key reaches other spellings of the name (#552). Such a match is not taken across
+  // differing vendor codes (two products of one name); the record's own spelling matches as before.
+  const recordSpelling = args.name.toLowerCase();
+  const match = firstIdentityRow(byName.rows, args.name, args.vendorCode);
+  if (match) {
+    // `spellingDiffers`: found by the name key under another spelling than the record's.
+    const spellingDiffers = typeof match.name === "string" && match.name.toLowerCase() !== recordSpelling;
+    return { shadeId: match.shadeId, matchedRaw: false, spellingDiffers };
+  }
+  const raw = await findRawTitleRow(client, args);
+  if (!raw) return null;
+  const spellingDiffers = typeof raw.name === "string" && raw.name.toLowerCase() !== args.rawTitle?.toLowerCase();
+  return { shadeId: raw.shadeId, matchedRaw: true, spellingDiffers };
 }
 
-const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId"
+interface IdentityShadeRow {
+  shadeId: number;
+  name?: string | null;
+  aliases?: string[] | null;
+}
+
+/**
+ * The first identity row (they come best first) that is this product: one stored under `name`'s
+ * own spelling (case aside), or one that does not differ from the record in vendor codes. The
+ * name key reaches other spellings of a name or a raw title (#552), and under another spelling a
+ * shade whose vendor-code aliases all differ from the record's code is another product.
+ */
+function firstIdentityRow<Row extends IdentityShadeRow>(
+  rows: readonly Row[],
+  name: string,
+  vendorCode: string | null | undefined
+): Row | undefined {
+  const recordCode = recordVendorCodeKey(vendorCode);
+  const recordCodes = new Set<string>(recordCode ? [recordCode] : []);
+  const spelling = name.toLowerCase();
+  const nameKey = shadeNameKey(name);
+  return rows.find(
+    (row) =>
+      typeof row.name !== "string" ||
+      row.name.toLowerCase() === spelling ||
+      !vendorCodesDiffer(recordCodes, vendorCodeKeys(row.aliases ?? [], nameKey, recordCodes))
+  );
+}
+
+/**
+ * The private-shade rule of every identity lookup: a user's `user_submitted` shade is matched only
+ * by its own spelling (case aside), never by the wider name key. `alias` is the shade's table
+ * alias with its dot (`"sh."`, or `""`), `nameSql` the SQL expression of the record's name.
+ */
+export function privateShadeSpellingSql(alias: string, nameSql: string): string {
+  return `(${alias}status <> 'user_submitted' OR lower(${alias}shade_name_canonical) = lower(${nameSql}))`;
+}
+
+/**
+ * Best first: a catalog row before a private one, the record's own spelling (case aside, the exact
+ * case first) before another spelling of the key, lowest id.
+ */
+export function identityShadeOrderSql(alias: string, nameSql: string): string {
+  return `(${alias}status = 'user_submitted'), (lower(${alias}shade_name_canonical) = lower(${nameSql})) DESC, (${alias}shade_name_canonical = ${nameSql}) DESC, ${alias}shade_id`;
+}
+
+/**
+ * A vendor code as a comparison key in SQL: `recordVendorCodeKey` (`normalizeMatchText`), "" for a
+ * missing code. The parity is tested in tests/shade-name-key.e2e.test.cjs.
+ */
+export function vendorCodeKeySql(codeSql: string): string {
+  const folded = `replace(lower(normalize(translate(coalesce(${codeSql}, ''), '®™©℠', ''), NFKD)), '&', ' and ')`;
+  return `regexp_replace(regexp_replace(${folded}, '\\((r|tm|c)\\)', '', 'g'), '[^a-z0-9]+', '', 'g')`;
+}
+
+/**
+ * `firstIdentityRow`'s vendor-code rule in SQL: a shade under another spelling of the name is not
+ * this product when it has vendor-code aliases and none is the record's code. An alias counts as
+ * a code when it has no whitespace, has a digit and is not another spelling of the shade's name
+ * (`vendorCodeKeys`). `alias` is the shade's table alias with its dot.
+ */
+export function identityVendorCodeSql(alias: string, nameSql: string, codeSql: string): string {
+  const recordKey = vendorCodeKeySql(codeSql);
+  const aliasKey = vendorCodeKeySql("sa.alias");
+  return `(
+            lower(${alias}shade_name_canonical) = lower(${nameSql})
+            OR ${recordKey} = ''
+            OR EXISTS (
+              SELECT 1 FROM shade_alias sa
+              WHERE sa.shade_id = ${alias}shade_id
+                AND trim(sa.alias) !~ '[[:space:]]'
+                AND shade_name_key(sa.alias) <> ${alias}name_key
+                AND ${aliasKey} = ${recordKey}
+            )
+            OR NOT EXISTS (
+              SELECT 1 FROM shade_alias sa
+              WHERE sa.shade_id = ${alias}shade_id
+                AND trim(sa.alias) !~ '[[:space:]]'
+                AND sa.alias ~ '[0-9]'
+                AND shade_name_key(sa.alias) <> ${alias}name_key
+            )
+          )`;
+}
+
+const PRIVATE_SHADE_SPELLING_SQL = privateShadeSpellingSql("", "$2::text");
+
+/**
+ * The exact identity: brand + name + legacy `finish` + `collection`. Names are compared by the
+ * catalog name key (`shade.name_key` = `shade_name_key()`, #552), so `You're A Doll` finds
+ * `You’re A Doll`; the stored spelling equal to the record's wins over another spelling of the
+ * same key. A merged-away row is never matched: its survivor has the listings, and the
+ * name-duplicates job leaves retired rows with the same key and identity behind. A user's private
+ * (`user_submitted`) shade is matched only by its own spelling (case aside), as before #552, and
+ * only when no catalog row matches: the wider key must not publish one under another spelling.
+ * Rows come best first; `findShadeForIngestedName` takes the first that is the record's own
+ * spelling or does not differ from the record in vendor codes.
+ */
+export const SHADE_BY_NAME_SQL = `SELECT shade_id AS "shadeId",
+            shade_name_canonical AS name,
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id) AS aliases
      FROM shade
      WHERE brand_id = $1
        AND product_line_id IS NULL
-       AND lower(shade_name_canonical) = lower($2)
+       AND merged_into_shade_id IS NULL
+       AND name_key = shade_name_key($2::text)
+       AND name_key <> ''
+       AND ${PRIVATE_SHADE_SPELLING_SQL}
        AND coalesce(finish, '') = coalesce($3, '')
        AND coalesce(collection, '') = coalesce($4, '')
-     ORDER BY shade_id
-     LIMIT 1`;
+     ORDER BY ${identityShadeOrderSql("", "$2::text")}
+     LIMIT 20`;
 
 /**
  * The shade an earlier brand-store ingest stored under the raw store title. It is renamed
  * afterwards, so it must be a shared catalog row: never a user's private (`user_submitted`)
- * shade and never a merged-away one.
+ * shade (and, like every name lookup, never a merged-away one).
  */
 export const SHADE_BY_RAW_TITLE_SQL = SHADE_BY_NAME_SQL.replace(
-  "AND product_line_id IS NULL",
-  "AND product_line_id IS NULL\n       AND status <> 'user_submitted'\n       AND merged_into_shade_id IS NULL"
+  `AND ${PRIVATE_SHADE_SPELLING_SQL}`,
+  "AND status <> 'user_submitted'"
 );
 
-/** The shade stored under `rawTitle` (when it differs from the clean name), else null. */
+/**
+ * The shade stored under `rawTitle` (when it differs from the clean name), else null. Titles are
+ * compared by the name key, so another spelling of the title matches too (an en dash for a
+ * hyphen); such a row is not taken across differing vendor codes (`firstIdentityRow`).
+ */
 export async function findShadeByRawTitle(
   client: IngestedShadeQuery,
-  args: { brandId: number; name: string; rawTitle: string | null; finish: string | null; collection: string | null }
+  args: {
+    brandId: number;
+    name: string;
+    rawTitle: string | null;
+    finish: string | null;
+    collection: string | null;
+    /** The record's vendor code, when its title carries one. */
+    vendorCode?: string | null;
+  }
 ): Promise<number | null> {
-  if (!args.rawTitle || args.rawTitle.toLowerCase() === args.name.toLowerCase()) return null;
-  const byRaw = await client.query<{ shadeId: number }>(SHADE_BY_RAW_TITLE_SQL, [
+  return (await findRawTitleRow(client, args))?.shadeId ?? null;
+}
+
+async function findRawTitleRow(
+  client: IngestedShadeQuery,
+  args: Parameters<typeof findShadeByRawTitle>[1]
+): Promise<IdentityShadeRow | null> {
+  // A raw title with the clean name's key is the same name: the by-name lookup covers it.
+  if (!args.rawTitle || shadeNameKey(args.rawTitle) === shadeNameKey(args.name)) return null;
+  const byRaw = await client.query<IdentityShadeRow>(SHADE_BY_RAW_TITLE_SQL, [
     args.brandId,
     args.rawTitle,
     args.finish,
     args.collection,
   ]);
-  return byRaw.rows.length > 0 ? byRaw.rows[0].shadeId : null;
+  return firstIdentityRow(byRaw.rows, args.rawTitle, args.vendorCode) ?? null;
 }
 
 /** True when a raw-title shade exists that is a different row than the clean-name match (an admin should merge them). */
@@ -839,7 +975,7 @@ export interface UnchangedImageCandidate {
  * identity (restricted to the product's linked shades when it has several listings). A retailer or feed record without exactly one listing resolves nothing here (the
  * materializer skips an ambiguous one, and its shade lookup never uses that identity).
  */
-function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = true): string {
+export function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = true): string {
   return `JOIN LATERAL (
          SELECT COALESCE(
            (
@@ -857,7 +993,10 @@ function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = tr
              FROM shade ish
              WHERE ish.brand_id = ${INGESTED_BRAND_ID_SQL("input.brand_name")}
                AND ish.product_line_id IS NULL
-               AND lower(ish.shade_name_canonical) = lower(input.shade_name)
+               AND ish.merged_into_shade_id IS NULL
+               AND ish.name_key = shade_name_key(input.shade_name)
+               AND ish.name_key <> ''
+               AND ${privateShadeSpellingSql("ish.", "input.shade_name")}
                AND coalesce(ish.finish, '') = coalesce(input.finish, '')
                AND coalesce(ish.collection, '') = coalesce(input.collection, '')
                -- A product with listings resolves only to one of its linked shades.
@@ -878,12 +1017,61 @@ function joinMaterializedShadeSql(dataSourceParam: string, identityFallback = tr
                      AND fssp.shade_id = ish.shade_id
                  )
                )
-             ORDER BY ish.shade_id
+             ORDER BY ${identityShadeOrderSql("ish.", "input.shade_name")}
              LIMIT 1
            )` : ""}
          ) AS shade_id
        ) resolved ON resolved.shade_id IS NOT NULL
        JOIN shade sh ON sh.shade_id = resolved.shade_id`;
+}
+
+/**
+ * The `ext` and `target` CTEs of the AI batch apply for a brand source's product without exactly
+ * one listing: the newest stored record of external id `$2` of data source `$1`, and the shade
+ * its brand + name + legacy finish + collection identity names (the same private-shade rule,
+ * vendor-code rule and order as the record lookup, `findShadeForIngestedName`), among the product's linked shades when `restrictToListings`.
+ */
+export function aiBatchIdentityTargetSql(restrictToListings: boolean): string {
+  return `ext AS (
+         SELECT
+           COALESCE(NULLIF(trim(normalized_json ->> 'brand'), ''), 'Holo Taco') AS brand_name,
+           NULLIF(trim(normalized_json ->> 'name'), '') AS shade_name,
+           NULLIF(trim((normalized_json -> 'finishes' ->> 0)), '') AS finish_name,
+           NULLIF(trim((normalized_json -> 'collections' ->> 0)), '') AS collection_name,
+           normalized_json ->> 'vendorCode' AS vendor_code
+         FROM external_product
+         WHERE data_source_id = $1
+           AND external_id = $2
+         ORDER BY fetched_at DESC
+         LIMIT 1
+       ),
+       target AS (
+         SELECT sh.shade_id
+         FROM ext
+         JOIN LATERAL (SELECT ${INGESTED_BRAND_ID_SQL("ext.brand_name")} AS brand_id) b ON b.brand_id IS NOT NULL
+         JOIN shade sh
+           ON sh.brand_id = b.brand_id
+          AND sh.merged_into_shade_id IS NULL
+          AND sh.name_key = shade_name_key(ext.shade_name)
+          AND sh.name_key <> ''
+          AND ${privateShadeSpellingSql("sh.", "ext.shade_name")}
+          AND ${identityVendorCodeSql("sh.", "ext.shade_name", "ext.vendor_code")}
+          AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
+          AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
+         ${
+           restrictToListings
+             ? `WHERE sh.shade_id IN (
+           SELECT ssp.shade_id
+           FROM shade_source_product ssp
+           JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+           WHERE ep.data_source_id = $1
+             AND ep.external_id = $2
+         )`
+             : ""
+         }
+         ORDER BY ${identityShadeOrderSql("sh.", "ext.shade_name")}
+         LIMIT 1
+       )`;
 }
 
 /**
@@ -1245,7 +1433,7 @@ async function prepareHoloTacoImageData(
     detectHexFromImage &&
     estimatedBatchCandidates >= batchMinImages;
   const progressLogger = options?.progressLogger;
-  // Snap diagnostics: info lines stay on the console, problems also reach the job log.
+  // Snap diagnostics: info lines are per-item progress, problems also reach the job log.
   const snapLogger =
     (externalId: string) =>
     (level: HexSnapLogLevel, message: string, data?: Record<string, unknown>): void => {
@@ -1254,7 +1442,7 @@ async function prepareHoloTacoImageData(
         console.warn(withRecord, data ?? "");
         progressLogger?.warn(withRecord, data);
       } else {
-        console.log(withRecord, data ?? "");
+        logItem(withRecord, data ?? "");
       }
     };
   const byExternalId = new Map<string, HoloTacoPreparedImage>();
@@ -1435,7 +1623,7 @@ async function prepareHoloTacoImageData(
         skippedByCap: 0,
       };
       if (!holo) {
-        console.log(`${sourceLogPrefix} Skipping record ${record.externalId}: no normalized data`);
+        logItem(`${sourceLogPrefix} Skipping record ${record.externalId}: no normalized data`);
         return notCandidate;
       }
       if (!storeImages) {
@@ -1447,7 +1635,7 @@ async function prepareHoloTacoImageData(
           resolutions.get(record.externalId)?.lookup.outcome === "ambiguous"
             ? "several shades fit it (skipped at materialization)"
             : "its shade already shows another source's product image";
-        console.log(`${sourceLogPrefix} Not storing images for ${record.externalId}: ${reason}`);
+        logItem(`${sourceLogPrefix} Not storing images for ${record.externalId}: ${reason}`);
         return notCandidate;
       }
       if (!resolveHoloTacoBrandName(holo, recordsSourceName)) {
@@ -1459,13 +1647,13 @@ async function prepareHoloTacoImageData(
         if (holo.name) {
           const noImageMessage = `${sourceLogPrefix} ${record.externalId} has no valid image URL; materializing without an image`;
           const noImageData = { externalId: record.externalId, name: holo.name, imageUrl: holo.primaryImageUrl };
-          console.log(noImageMessage, noImageData);
+          logItem(noImageMessage, noImageData);
           progressLogger?.warn(noImageMessage, noImageData);
         }
         return notCandidate;
       }
 
-      console.log(`${sourceLogPrefix} Image candidate: externalId=${record.externalId}, name=${holo.name}, imageUrl=${holo.primaryImageUrl}`);
+      logItem(`${sourceLogPrefix} Image candidate: externalId=${record.externalId}, name=${holo.name}, imageUrl=${holo.primaryImageUrl}`);
 
       let storageUrl: string | null = null;
       let checksumSha256: string | null = null;
@@ -1485,7 +1673,7 @@ async function prepareHoloTacoImageData(
         fingerprint = image.fingerprint;
         primaryReused = reused;
         if (reused) imagesReused += 1;
-        console.log(
+        logItem(
           `${sourceLogPrefix} Primary image ${reused ? "reused" : "uploaded"} for ${record.externalId}: checksum=${checksumSha256}`
         );
       } catch (err) {
@@ -1552,7 +1740,7 @@ async function prepareHoloTacoImageData(
       }
 
       if (skippedByCap > 0) {
-        console.log(
+        logItem(
           `${sourceLogPrefix} ${record.externalId}: ${skippedByCap} of ${holo.imageUrls.length} image(s) not downloaded (SOURCE_IMAGE_MAX_PER_PRODUCT=${maxImagesPerProduct}${
             downloadPlan.detectionUrl ? `, kept detection image ${downloadPlan.detectionUrl}` : ""
           })`
@@ -1750,7 +1938,7 @@ async function prepareHoloTacoImageData(
         candidates: holo.images.length,
         candidatesWithAlt: holo.images.filter((image) => Boolean(image.alt)).length,
       };
-      console.log(selectionMessage, selectionData);
+      logItem(selectionMessage, selectionData);
     }
 
     if (shouldRunAiDetection && holo && unchangedWithHex.has(record.externalId)) {
@@ -1758,7 +1946,7 @@ async function prepareHoloTacoImageData(
       // fresh detection on the same image would be paid for and then discarded.
       metrics.hexDetectionSkipped += 1;
       metrics.hexDetectionSkippedUnchanged += 1;
-      console.log(
+      logItem(
         adoptsExistingShades
           ? `${sourceLogPrefix} Skipping AI for ${record.externalId}: shade already has a detected hex`
           : `${sourceLogPrefix} Skipping AI for ${record.externalId}: image unchanged and shade already has a detected hex`
@@ -1787,7 +1975,7 @@ async function prepareHoloTacoImageData(
         });
         metrics.batchRequestsQueued += 1;
         const queuedMessage = `${sourceLogPrefix} ${record.externalId} [ai-color-detection] Queued for batch submission`;
-        console.log(queuedMessage, {
+        logItem(queuedMessage, {
           colorName: holo.name,
           vendorHex: holo.vendorHex,
           ...(detectHexOnSuspiciousOnly
@@ -1799,19 +1987,19 @@ async function prepareHoloTacoImageData(
           const suspiciousMessage = detectHexOnSuspiciousOnly
             ? `${sourceLogPrefix} Vendor hex (${holo.vendorHex}) is suspicious (${vendorHexVerdict?.reason}), running AI detection for ${record.externalId}`
             : `${sourceLogPrefix} Vendor hex present (${holo.vendorHex}), running AI detection for ${record.externalId}`;
-          console.log(
+          logItem(
             suspiciousMessage,
             detectHexOnSuspiciousOnly
               ? { reason: vendorHexVerdict?.reason ?? null, detail: vendorHexVerdict?.detail ?? null }
               : ""
           );
         } else {
-          console.log(`${sourceLogPrefix} No vendor hex for ${record.externalId}, running AI detection`);
+          logItem(`${sourceLogPrefix} No vendor hex for ${record.externalId}, running AI detection`);
         }
         try {
           const rawDetection = await detectHexWithAzureOpenAI(imageForAi, {
             onLog: (level, message, data) => {
-              // Info lines are already on the console (emitLog); only problems reach the job log.
+              // Info lines are per-item progress (emitLog); only problems reach the job log.
               const withRecord = `${sourceLogPrefix} ${record.externalId} ${message}`;
               if (level === "error") {
                 progressLogger?.error(withRecord, data);
@@ -1845,9 +2033,9 @@ async function prepareHoloTacoImageData(
               totalTokens,
             };
             const tokenUsageMessage = `${sourceLogPrefix} ${record.externalId} [ai-color-detection] Token usage`;
-            console.log(tokenUsageMessage, tokenUsageData);
+            logItem(tokenUsageMessage, tokenUsageData);
           }
-          console.log(`${sourceLogPrefix} AI detection result for ${record.externalId}:`, {
+          logItem(`${sourceLogPrefix} AI detection result for ${record.externalId}:`, {
             detectedHex: detection.hex,
             vendorHex: holo.vendorHex,
             ...(snapped.skipped === null ? { modelHex: rawDetection.hex, snapDistance: snapped.snap?.snapDistance ?? null } : {}),
@@ -1869,9 +2057,9 @@ async function prepareHoloTacoImageData(
               promptVersion: detectedHexProvenance.promptVersion,
             };
             const successMessage = `${sourceLogPrefix} ${record.externalId} [ai-color-detection] Success`;
-            console.log(successMessage, successData);
+            logItem(successMessage, successData);
           } else {
-            console.log(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
+            logItem(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
           }
           // Pacing is per concurrency slot: this slot waits before taking the next record.
           const delayMs = getHexDetectionDelayMs();
@@ -1892,12 +2080,12 @@ async function prepareHoloTacoImageData(
       metrics.hexDetectionSkipped += 1;
       if (holo && detectHexFromImage && !detectsHex(holo)) {
         metrics.hexDetectionSkippedCategory += 1;
-        console.log(`${sourceLogPrefix} Skipping AI for ${record.externalId}: not a color polish (${holo.productCategory})`);
+        logItem(`${sourceLogPrefix} Skipping AI for ${record.externalId}: not a color polish (${holo.productCategory})`);
       } else if (holo && detectHexOnSuspiciousOnly && holo.vendorHex && vendorHexVerdict && !vendorHexVerdict.suspicious) {
         const trustedMessage = `${sourceLogPrefix} Skipping AI for ${record.externalId}: vendor hex ${holo.vendorHex} not suspicious`;
-        console.log(trustedMessage);
+        logItem(trustedMessage);
       } else {
-        console.log(`${sourceLogPrefix} Skipping AI detection for ${record.externalId} (detectHexFromImage=${detectHexFromImage})`);
+        logItem(`${sourceLogPrefix} Skipping AI detection for ${record.externalId} (detectHexFromImage=${detectHexFromImage})`);
       }
     }
 
@@ -2275,14 +2463,15 @@ export async function listDataSourcesWithSettings(enabledOnly = true): Promise<D
 export async function updateDataSourceSettings(
   dataSourceId: number,
   settings: Partial<DataSourceSettings>
-): Promise<void> {
+): Promise<boolean> {
   // Get current metadata
   const result = await query<{ metadata: Record<string, unknown> | null }>(
     `SELECT metadata FROM data_source WHERE data_source_id = $1`,
     [dataSourceId]
   );
+  if (result.rows.length === 0) return false;
 
-  const currentMetadata = result.rows[0]?.metadata || {};
+  const currentMetadata = result.rows[0].metadata || {};
   const currentIngestion = currentMetadata.ingestion || {};
   
   const newIngestion = {
@@ -2296,6 +2485,7 @@ export async function updateDataSourceSettings(
      WHERE data_source_id = $1`,
     [dataSourceId, JSON.stringify({ ingestion: newIngestion })]
   );
+  return true;
 }
 
 export interface GlobalSettings {
@@ -2400,19 +2590,31 @@ export async function createIngestionJob(
   return result.rows[0];
 }
 
-/** Sets a job to `running`, clearing its error, with the given metrics. */
+/** Changes with every write of an `ingestion_job` row's metrics (`j` is the table alias). */
+export const INGESTION_JOB_FINGERPRINT_SQL = "md5(coalesce(j.metrics_json::text, ''))";
+
+/**
+ * Claims a job for a worker: sets it to `running`, clearing its error, with the given metrics.
+ * Only while the row is unfinished and still the one the worker decided from (`fingerprint`, from
+ * {@link getIngestionJobForClaim}), so a recovery, hand-over or cancel that lands after that read is
+ * never overwritten (#630). Returns false, writing nothing, when the row had changed.
+ */
 export async function markIngestionJobRunning(
   jobId: number,
-  metrics: Record<string, unknown>
-): Promise<void> {
-  await query(
-    `UPDATE ingestion_job
+  metrics: Record<string, unknown>,
+  fingerprint: string
+): Promise<boolean> {
+  const result = await query(
+    `UPDATE ingestion_job j
      SET status = 'running',
          error = NULL,
          metrics_json = $2::jsonb
-     WHERE ingestion_job_id = $1`,
-    [jobId, withHexDetectionTotals(metrics)]
+     WHERE j.ingestion_job_id = $1
+       AND j.status IN ('queued', 'running')
+       AND ${INGESTION_JOB_FINGERPRINT_SQL} = $3`,
+    [jobId, withHexDetectionTotals(metrics), fingerprint]
   );
+  return (result.rowCount ?? 0) > 0;
 }
 
 /** Replaces a job's `metrics_json`. */
@@ -2447,19 +2649,24 @@ export async function updateRunningIngestionJobMetrics(
   return (result.rowCount ?? 0) > 0;
 }
 
-/** Sets a job to `succeeded` with its final metrics. */
+/**
+ * Sets a job to `succeeded` with its final metrics. Only an unfinished job is written, so a run
+ * that ends after an admin cancelled it leaves it cancelled (#668). Returns whether it wrote.
+ */
 export async function markIngestionJobSucceeded(
   jobId: number,
   metrics: Record<string, unknown>
-): Promise<void> {
-  await query(
+): Promise<boolean> {
+  const result = await query(
     `UPDATE ingestion_job
      SET status = 'succeeded',
          finished_at = now(),
          metrics_json = $2::jsonb
-     WHERE ingestion_job_id = $1`,
+     WHERE ingestion_job_id = $1
+       AND status IN ('queued', 'running')`,
     [jobId, withHexDetectionTotals(metrics)]
   );
+  return (result.rowCount ?? 0) > 0;
 }
 
 /**
@@ -2472,8 +2679,9 @@ export async function markIngestionJobStoreClosed(
   closed: StoreClosedEventDetails,
   metrics: Record<string, unknown>
 ): Promise<void> {
-  await markIngestionJobSucceeded(jobId, metrics);
-  trackIngestionStoreClosed(jobId, closed);
+  if (await markIngestionJobSucceeded(jobId, metrics)) {
+    trackIngestionStoreClosed(jobId, closed);
+  }
 }
 
 export interface StoreClosedEventDetails {
@@ -2497,31 +2705,91 @@ export function trackIngestionStoreClosed(jobId: number, closed: StoreClosedEven
   });
 }
 
-/** Sets a job to `failed` with its error and metrics, and emits `ingestion.job_failed` for the alert. */
+/**
+ * Sets a job to `failed` with its error and metrics, and emits `ingestion.job_failed` for the
+ * alert. Only an unfinished job is written (see {@link markIngestionJobSucceeded}); returns
+ * whether it wrote.
+ */
 export async function markIngestionJobFailed(
   jobId: number,
   errorMessage: string,
   metrics: Record<string, unknown>
-): Promise<void> {
-  await query(
+): Promise<boolean> {
+  const result = await query(
     `UPDATE ingestion_job
      SET status = 'failed',
          finished_at = now(),
          error = $2,
          metrics_json = $3::jsonb
-     WHERE ingestion_job_id = $1`,
+     WHERE ingestion_job_id = $1
+       AND status IN ('queued', 'running')`,
     [jobId, errorMessage, withHexDetectionTotals(metrics)]
   );
+  if ((result.rowCount ?? 0) === 0) {
+    return false;
+  }
   // Signal for the prod "ingestion job failed" alert (infrastructure/main.tf).
   trackEvent("ingestion.job_failed", { jobId, error: errorMessage.slice(0, 500) });
+  return true;
+}
+
+/**
+ * One write of the stranded-job sweep (#630). It applies only while the row is still `running`
+ * and byte for byte the one the sweep read (`fingerprint`, from {@link INGESTION_JOB_FINGERPRINT_SQL}):
+ * any progress write, cancel or other sweep in between changes the row, and then nothing is written.
+ * Returns the new fingerprint, or null when the row had moved on.
+ */
+export async function recoverStrandedIngestionJob(
+  jobId: number,
+  fingerprint: string,
+  metrics: Record<string, unknown>
+): Promise<string | null> {
+  const result = await query<{ fingerprint: string }>(
+    `UPDATE ingestion_job j
+     SET metrics_json = $3::jsonb
+     WHERE j.ingestion_job_id = $1
+       AND j.status = 'running'
+       AND ${INGESTION_JOB_FINGERPRINT_SQL} = $2
+     RETURNING ${INGESTION_JOB_FINGERPRINT_SQL} AS fingerprint`,
+    [jobId, fingerprint, withHexDetectionTotals(metrics)]
+  );
+  return result.rows[0]?.fingerprint ?? null;
+}
+
+/**
+ * `markIngestionJobFailed` for the stranded-job sweep, under the same re-check as
+ * {@link recoverStrandedIngestionJob}. Emits `ingestion.job_failed` only when it wrote.
+ */
+export async function failStrandedIngestionJob(
+  jobId: number,
+  fingerprint: string,
+  errorMessage: string,
+  metrics: Record<string, unknown>
+): Promise<boolean> {
+  const result = await query(
+    `UPDATE ingestion_job j
+     SET status = 'failed',
+         finished_at = now(),
+         error = $3,
+         metrics_json = $4::jsonb
+     WHERE j.ingestion_job_id = $1
+       AND j.status = 'running'
+       AND ${INGESTION_JOB_FINGERPRINT_SQL} = $2`,
+    [jobId, fingerprint, errorMessage, withHexDetectionTotals(metrics)]
+  );
+  if ((result.rowCount ?? 0) === 0) {
+    return false;
+  }
+  trackEvent("ingestion.job_failed", { jobId, error: errorMessage.slice(0, 500) });
+  return true;
 }
 
 /** Sets a job to `cancelled` with the reason. */
 export async function cancelIngestionJob(
   jobId: number,
   cancelReason: string
-): Promise<void> {
-  await query(
+): Promise<boolean> {
+  const result = await query(
     `UPDATE ingestion_job
      SET status = 'cancelled',
          finished_at = now(),
@@ -2530,6 +2798,27 @@ export async function cancelIngestionJob(
      AND status IN ('queued', 'running')`,
     [jobId, cancelReason]
   );
+  return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * Cancels every job whose next step is a queue message: the queued ones, and running ones waiting
+ * for their continuation. For the queue purge, which removes those messages (#668). A job waiting
+ * on an AI batch needs no message, and one being worked on sends its own when it gets there.
+ * Returns the cancelled job ids.
+ */
+export async function cancelIngestionJobsWaitingForMessage(cancelReason: string): Promise<number[]> {
+  const result = await query<{ jobId: number | string }>(
+    `UPDATE ingestion_job
+     SET status = 'cancelled',
+         finished_at = now(),
+         error = $1
+     WHERE status = 'queued'
+        OR (status = 'running' AND metrics_json -> 'pipeline' ->> 'stage' = $2)
+     RETURNING ingestion_job_id AS "jobId"`,
+    [cancelReason, CONTINUATION_QUEUED_STAGE]
+  );
+  return result.rows.map((row) => Number(row.jobId));
 }
 
 /** Inserts or updates the connector records as `external_product` rows of the data source, in one transaction. */
@@ -2594,7 +2883,15 @@ export async function upsertExternalProducts(
 
 /** One ingestion job with its source name, or null. */
 export async function getIngestionJobById(jobId: number): Promise<IngestionJobRecord | null> {
+  return (await getIngestionJobForClaim(jobId))?.job ?? null;
+}
+
+/** `getIngestionJobById` plus the row's fingerprint, read together, for `markIngestionJobRunning`. */
+export async function getIngestionJobForClaim(
+  jobId: number
+): Promise<{ job: IngestionJobRecord; fingerprint: string } | null> {
   const result = await query<{
+    fingerprint: string;
     jobId: string;
     source: string;
     jobType: string;
@@ -2612,7 +2909,8 @@ export async function getIngestionJobById(jobId: number): Promise<IngestionJobRe
        j.started_at::text AS "startedAt",
        j.finished_at::text AS "finishedAt",
        j.metrics_json AS metrics,
-       j.error
+       j.error,
+       ${INGESTION_JOB_FINGERPRINT_SQL} AS fingerprint
      FROM ingestion_job j
      JOIN data_source s ON s.data_source_id = j.data_source_id
      WHERE j.ingestion_job_id = $1
@@ -2626,14 +2924,17 @@ export async function getIngestionJobById(jobId: number): Promise<IngestionJobRe
   }
 
   return {
-    jobId: row.jobId,
-    source: row.source,
-    jobType: row.jobType,
-    status: row.status,
-    startedAt: row.startedAt,
-    finishedAt: row.finishedAt || undefined,
-    metrics: row.metrics ? withHexDetectionTotals(row.metrics) : undefined,
-    error: row.error || undefined,
+    fingerprint: row.fingerprint,
+    job: {
+      jobId: row.jobId,
+      source: row.source,
+      jobType: row.jobType,
+      status: row.status,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt || undefined,
+      metrics: row.metrics ? withHexDetectionTotals(row.metrics) : undefined,
+      error: row.error || undefined,
+    },
   };
 }
 
@@ -2647,7 +2948,11 @@ export interface AwaitingAiBatchJobRecord {
   startedAt: string;
 }
 
-/** Running jobs paused in `awaiting_ai` with a submitted AI batch, oldest first. */
+/**
+ * Running jobs paused in `awaiting_ai`, least recently polled first (every poll moves
+ * `pipeline.updatedAt`), so with more waiting jobs than one poll takes, each still gets its turn.
+ * A job without batch metadata is returned too: the poller fails it instead of never seeing it.
+ */
 export async function listIngestionJobsAwaitingAiBatch(
   limit = 20
 ): Promise<AwaitingAiBatchJobRecord[]> {
@@ -2670,8 +2975,7 @@ export async function listIngestionJobsAwaitingAiBatch(
      JOIN data_source s ON s.data_source_id = j.data_source_id
      WHERE j.status = 'running'
        AND j.metrics_json -> 'pipeline' ->> 'stage' = 'awaiting_ai'
-       AND COALESCE(j.metrics_json -> 'aiBatch' ->> 'batchId', '') <> ''
-     ORDER BY j.started_at ASC
+     ORDER BY j.metrics_json -> 'pipeline' ->> 'updatedAt' ASC NULLS FIRST, j.ingestion_job_id
      LIMIT $1`,
     [limit]
   );
@@ -2785,42 +3089,7 @@ export async function applyAiBatchShadeDetections(
            AND ssp.shade_id = $10::bigint
          LIMIT 1
        )`
-        : `ext AS (
-         SELECT
-           COALESCE(NULLIF(trim(normalized_json ->> 'brand'), ''), 'Holo Taco') AS brand_name,
-           NULLIF(trim(normalized_json ->> 'name'), '') AS shade_name,
-           NULLIF(trim((normalized_json -> 'finishes' ->> 0)), '') AS finish_name,
-           NULLIF(trim((normalized_json -> 'collections' ->> 0)), '') AS collection_name
-         FROM external_product
-         WHERE data_source_id = $1
-           AND external_id = $2
-         ORDER BY fetched_at DESC
-         LIMIT 1
-       ),
-       target AS (
-         SELECT sh.shade_id
-         FROM ext
-         JOIN LATERAL (SELECT ${INGESTED_BRAND_ID_SQL("ext.brand_name")} AS brand_id) b ON b.brand_id IS NOT NULL
-         JOIN shade sh
-           ON sh.brand_id = b.brand_id
-          AND lower(sh.shade_name_canonical) = lower(ext.shade_name)
-          AND coalesce(sh.finish, '') = coalesce(ext.finish_name, '')
-          AND coalesce(sh.collection, '') = coalesce(ext.collection_name, '')
-         ${
-           listing.rows.length > 1
-             ? `WHERE sh.shade_id IN (
-           SELECT ssp.shade_id
-           FROM shade_source_product ssp
-           JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
-           WHERE ep.data_source_id = $1
-             AND ep.external_id = $2
-         )`
-             : ""
-         }
-         ORDER BY sh.shade_id DESC
-         LIMIT 1
-       )`;
-
+        : aiBatchIdentityTargetSql(listing.rows.length > 1);
     const result = await query<{ shadeId: number }>(
       `WITH ${targetSql},
        src AS (
@@ -3252,10 +3521,17 @@ type ExistingShadeLookup =
    * (`correctBrandStoreShade`).
    */
   | { outcome: "found"; shadeId: number; via?: "listing" | "identity" | "candidate" }
-  /** Create a new shade; `candidateShadeIds` are same-name shades whose finishes did not fit. */
-  | { outcome: "create"; candidateShadeIds: number[] }
-  /** Several listings or candidates fit: skip the record, never pick one. */
-  | { outcome: "ambiguous"; candidateShadeIds: number[] };
+  /**
+   * Create a new shade; `candidateShadeIds` are same-name shades that are not this product
+   * (several, none with fitting finishes, or `keptApartShadeIds`: another vendor code).
+   */
+  | { outcome: "create"; candidateShadeIds: number[]; keptApartShadeIds?: number[] }
+  /**
+   * Several listings or candidates fit: skip the record, never pick one. `reason`
+   * `name_key_collision`: a brand record found, by the name key only, a shade that already has
+   * another listing of the same source (two products of one store whose names share a key).
+   */
+  | { outcome: "ambiguous"; candidateShadeIds: number[]; reason?: "name_key_collision" };
 
 /**
  * The existing shade a connector record materializes onto, or none (create a new shade).
@@ -3274,12 +3550,21 @@ type ExistingShadeLookup =
  *    retailer or feed created (`catalog_authority = 'retailer'`) and no brand listing points at yet
  *    (a takeover flips the authority only once the brand's detected hex is written, so the
  *    listing is what stops a second same-name brand product adopting it; a brand's same-name
- *    re-release still gets its own shade, and the brand takes an adopted one over), kept
- *    by `finishesFitRecord`. Exactly one left is adopted; none left means a new shade; several
- *    (never picked by listing count) skip the record. `candidateShadeIds` lists every same-name
- *    candidate so the caller can warn.
+ *    re-release still gets its own shade, and the brand takes an adopted one over). The candidate
+ *    rule (`pickSameNameCandidate`, #552) decides: a candidate whose vendor codes differ from the
+ *    record's is another product and is left out, unless the record's code is a SKU of the
+ *    candidate's brand-store listing; a single remaining candidate is adopted whatever the
+ *    guessed finishes say; several are told apart by that SKU, then the record's vendor code, else
+ *    by `finishesFitRecord` (exactly one fit is adopted, none means a new shade, several skip the
+ *    record; never picked by listing count). `candidateShadeIds` lists every same-name candidate
+ *    so the caller can warn.
+ *
+ * "Same name" is the catalog name key everywhere (`shade.name_key` = `shade_name_key()`, mirrored
+ * by `shadeNameKey` in packages/shared): case, spacing, plain punctuation, apostrophes, accents
+ * and `&` / `and` never make a second shade. A name with a letter outside ASCII, a symbol such
+ * as `#` `+` `%`, or no letter keeps every character, and a separator between two digits counts.
  */
-async function findExistingShadeForRecord(
+export async function findExistingShadeForRecord(
   client: Pick<PoolClient, "query">,
   params: {
     kind: ShadeLookupKind;
@@ -3292,6 +3577,8 @@ async function findExistingShadeForRecord(
     finishes: readonly string[];
     /** The product's raw store title when it differs from the cleaned name (`normalized.rawTitle`). */
     rawTitle?: string | null;
+    /** The listing's vendor code (`normalized.vendorCode`, retailer and feed records). */
+    vendorCode?: string | null;
   },
   finishCatalog?: FinishCatalog
 ): Promise<ExistingShadeLookup> {
@@ -3326,6 +3613,7 @@ async function findExistingShadeForRecord(
       rawTitle: params.rawTitle ?? null,
       finish,
       collection,
+      vendorCode: params.vendorCode ?? null,
     });
     if (listedShadeIds.length > 1) {
       // Several listings for one product: the exact identity decides only among the linked shades,
@@ -3335,16 +3623,44 @@ async function findExistingShadeForRecord(
         : { outcome: "ambiguous", candidateShadeIds: listedShadeIds };
     }
     if (exact) {
+      if (exact.spellingDiffers) {
+        // Found by the name key under another spelling. A store lists one product once: when the
+        // shade already has another live listing of this source, the two are different products
+        // whose names share a key ("Day Dream" and "Daydream"), so the record is skipped with a
+        // warning and never attached by guesswork.
+        const otherListing = await client.query(
+          `SELECT 1
+           FROM shade_source_product ssp
+           JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+           WHERE ssp.shade_id = $1
+             AND ep.data_source_id = $2
+             AND ep.external_id IS DISTINCT FROM $3
+             AND ep.missing_since IS NULL
+           LIMIT 1`,
+          [exact.shadeId, dataSourceId, externalId]
+        );
+        if (otherListing.rows.length > 0) {
+          return { outcome: "ambiguous", candidateShadeIds: [Number(exact.shadeId)], reason: "name_key_collision" };
+        }
+      }
       return { outcome: "found", shadeId: Number(exact.shadeId), via: "identity" };
     }
   }
 
-  const candidates = await client.query<{ shadeId: number; finishes: string[] | null }>(
-    `SELECT shade_id AS "shadeId", finishes
+  const candidates = await client.query<{
+    shadeId: number;
+    finishes: string[] | null;
+    aliases: string[] | null;
+    storeSkus: string[] | null;
+  }>(
+    `SELECT shade_id AS "shadeId", finishes,
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = shade.shade_id ORDER BY sa.alias) AS aliases,
+            ${storeSkusSql("shade.shade_id")} AS "storeSkus"
      FROM shade
      WHERE brand_id = $1
        AND product_line_id IS NULL
-       AND lower(shade_name_canonical) = lower($2)
+       AND name_key = shade_name_key($2::text)
+       AND name_key <> ''
        AND status IN ('active', 'excluded')
        AND merged_into_shade_id IS NULL
        ${
@@ -3369,14 +3685,24 @@ async function findExistingShadeForRecord(
     return { outcome: "create", candidateShadeIds: [] };
   }
 
-  const compatible = candidates.rows.filter((candidate) =>
-    finishesFitRecord(finishes, candidate.finishes ?? [], finishCatalog)
-  );
   const candidateShadeIds = candidates.rows.map((candidate) => Number(candidate.shadeId));
-  if (compatible.length === 1) {
-    return { outcome: "found", shadeId: Number(compatible[0].shadeId), via: "candidate" };
+  const { pick, keptApartShadeIds } = pickSameNameCandidate(
+    candidates.rows.map((candidate) => ({
+      shadeId: Number(candidate.shadeId),
+      finishesFit: finishesFitRecord(finishes, candidate.finishes ?? [], finishCatalog),
+      aliases: Array.isArray(candidate.aliases) ? candidate.aliases : [],
+      storeSkus: Array.isArray(candidate.storeSkus) ? candidate.storeSkus : [],
+    })),
+    recordVendorCodeKey(params.vendorCode),
+    shadeNameKey(name)
+  );
+  if (pick.outcome === "adopt") {
+    return { outcome: "found", shadeId: pick.shadeId, via: "candidate" };
   }
-  return { outcome: compatible.length === 0 ? "create" : "ambiguous", candidateShadeIds };
+  if (pick.outcome === "ambiguous") {
+    return { outcome: "ambiguous", candidateShadeIds };
+  }
+  return { outcome: "create", candidateShadeIds, ...(keptApartShadeIds.length > 0 ? { keptApartShadeIds } : {}) };
 }
 
 /**
@@ -3499,6 +3825,7 @@ async function preResolveRecordShades(
               collection: holo.collection,
               finishes: resolveIngestedShadeFinishResolution(normalized, params.finishCatalog).finishes,
               rawTitle: holo.rawTitle,
+              vendorCode: asString(normalized.vendorCode),
             },
             params.finishCatalog
           );
@@ -3566,7 +3893,7 @@ async function materializePreparedHoloTacoRecord(
   const finishResolution = resolveIngestedShadeFinishResolution(normalized, finishCatalog);
   const ingestedFinishes = finishResolution.finishes;
 
-  console.log(`${sourceLogPrefix} Processing record: externalId=${record.externalId}, name=${holo.name}`);
+  logItem(`${sourceLogPrefix} Processing record: externalId=${record.externalId}, name=${holo.name}`);
 
   const brandName = resolveHoloTacoBrandName(holo, sourceOptions.sourceName);
   if (!brandName) {
@@ -3629,6 +3956,7 @@ async function materializePreparedHoloTacoRecord(
         collection: holo.collection,
         finishes: ingestedFinishes,
         rawTitle: holo.rawTitle,
+        vendorCode: asString(normalized.vendorCode),
       },
       finishCatalog
     );
@@ -3638,8 +3966,16 @@ async function materializePreparedHoloTacoRecord(
     // Several shades fit (listings or same-name candidates): never pick one by guesswork.
     delta.skipped += 1;
     delta.ambiguousShadesSkipped += 1;
-    delta.skipReason = `several ${brandName} shades named "${holo.name}" fit it`;
-    delta.skipDetails = { brand: brandName, name: holo.name, candidateShadeIds: existingShade.candidateShadeIds };
+    const keyCollision = existingShade.reason === "name_key_collision";
+    delta.skipReason = keyCollision
+      ? `a ${brandName} shade under another spelling of "${holo.name}" already has another listing of this source`
+      : `several ${brandName} shades named "${holo.name}" fit it`;
+    delta.skipDetails = {
+      brand: brandName,
+      name: holo.name,
+      candidateShadeIds: existingShade.candidateShadeIds,
+      ...(keyCollision ? { reason: "name_key_collision" } : {}),
+    };
     return delta;
   }
 
@@ -3660,17 +3996,19 @@ async function materializePreparedHoloTacoRecord(
         rawTitle: holo.rawTitle,
         actorUserId: sourceOptions.actorUserId ?? null,
         finishesFit: (candidateFinishes) => finishesFitRecord(ingestedFinishes, candidateFinishes, finishCatalog),
+        vendorCode: asString(normalized.vendorCode),
       });
       if (correction.outcome !== "unchanged") delta.correction = correction;
       if (correction.outcome === "merged") shadeId = correction.targetShadeId;
     }
-    if (holo.rawTitle && holo.rawTitle.toLowerCase() !== holo.name.toLowerCase()) {
+    if (holo.rawTitle && shadeNameKey(holo.rawTitle) !== shadeNameKey(holo.name)) {
       const rawShadeId = await findShadeByRawTitle(client, {
         brandId,
         name: holo.name,
         rawTitle: holo.rawTitle,
         finish: holo.finish,
         collection: holo.collection,
+        vendorCode: asString(normalized.vendorCode),
       });
       if (rawShadeId === shadeId) {
         // Still stored under the raw store title (e.g. "Sniff Test PPU"): take the cleaned name and
@@ -3706,8 +4044,17 @@ async function materializePreparedHoloTacoRecord(
     }
   } else {
     if (existingShade.candidateShadeIds.length > 0) {
-      const message = `${sourceLogPrefix} ${record.externalId}: no same-name ${brandName} shade "${holo.name}" fits its finishes; creating a new shade`;
-      const data = { externalId: record.externalId, brand: brandName, name: holo.name, candidateShadeIds: existingShade.candidateShadeIds };
+      const keptApart = existingShade.keptApartShadeIds ?? [];
+      const message = `${sourceLogPrefix} ${record.externalId}: no same-name ${brandName} shade "${holo.name}" fits its ${
+        keptApart.length > 0 ? "vendor code or finishes" : "finishes"
+      }; creating a new shade`;
+      const data = {
+        externalId: record.externalId,
+        brand: brandName,
+        name: holo.name,
+        candidateShadeIds: existingShade.candidateShadeIds,
+        ...(keptApart.length > 0 ? { keptApartShadeIds: keptApart, vendorCode: asString(normalized.vendorCode) } : {}),
+      };
       console.warn(message, data);
       sourceOptions.progressLogger?.warn(message, data);
     }
@@ -3739,7 +4086,7 @@ async function materializePreparedHoloTacoRecord(
   let detectedFinishes = preparedImage.detectedFinishes || null;
   const detectedHexProvenance = preparedImage.detectedHexProvenance ?? EMPTY_DETECTED_HEX_PROVENANCE;
   const nameHex = holo.nameHex;
-  console.log(
+  logItem(
     `${sourceLogPrefix} Shade color update: shadeId=${shadeId}, vendorHex=${vendorHex}, detectedHex=${detectedHex}, nameHex=${nameHex}, confidence=${detectedHexProvenance.confidence}, method=${detectedHexProvenance.method}, model=${detectedHexProvenance.model}, promptVersion=${detectedHexProvenance.promptVersion}`
   );
 
@@ -3913,7 +4260,7 @@ async function materializePreparedHoloTacoRecord(
   let galleryLinked = preparedImage.imageSetComplete;
 
   if (preparedImage.storageUrl && preparedImage.checksumSha256) {
-    console.log(`${sourceLogPrefix} Processing swatch for shade ${shadeId}: checksum=${preparedImage.checksumSha256}`);
+    logItem(`${sourceLogPrefix} Processing swatch for shade ${shadeId}: checksum=${preparedImage.checksumSha256}`);
     const existingImage = await client.query<{ imageId: number }>(
       `SELECT image_id AS "imageId"
        FROM image_asset
@@ -3927,7 +4274,7 @@ async function materializePreparedHoloTacoRecord(
     let imageId: number;
     if (existingImage.rows.length > 0) {
       imageId = existingImage.rows[0].imageId;
-      console.log(`${sourceLogPrefix} Found existing image ${imageId}`);
+      logItem(`${sourceLogPrefix} Found existing image ${imageId}`);
       await storeImageFingerprint(client, imageId, preparedImage.fingerprint);
     } else {
       imageId = await insertSourceImageAsset(
@@ -3937,7 +4284,7 @@ async function materializePreparedHoloTacoRecord(
         preparedImage.checksumSha256,
         preparedImage.fingerprint
       );
-      console.log(`${sourceLogPrefix} Inserted new image ${imageId}`);
+      logItem(`${sourceLogPrefix} Inserted new image ${imageId}`);
     }
     currentImageIds.push(imageId);
     if (preparedImage.sourceUrl) {
@@ -3961,16 +4308,16 @@ async function materializePreparedHoloTacoRecord(
       );
 
       if (existingSwatch.rows.length === 0) {
-        console.log(`${sourceLogPrefix} Inserting new swatch for shade ${shadeId} with image ${imageId}`);
+        logItem(`${sourceLogPrefix} Inserting new swatch for shade ${shadeId} with image ${imageId}`);
         await client.query(
           `INSERT INTO swatch (shade_id, image_id_original, swatch_type, lighting, background, quality_score)
            VALUES ($1, $2, 'source_product', 'unknown', 'transparent', 80.0)`,
           [shadeId, imageId]
         );
         delta.swatchesLinked += 1;
-        console.log(`${sourceLogPrefix} Inserted swatch successfully`);
+        logItem(`${sourceLogPrefix} Inserted swatch successfully`);
       } else if (existingSwatch.rows[0].imageIdOriginal !== imageId) {
-        console.log(`${sourceLogPrefix} Updating swatch ${existingSwatch.rows[0].swatchId} with new image ${imageId}`);
+        logItem(`${sourceLogPrefix} Updating swatch ${existingSwatch.rows[0].swatchId} with new image ${imageId}`);
         await client.query(
           `UPDATE swatch
            SET image_id_original = $2
@@ -3979,7 +4326,7 @@ async function materializePreparedHoloTacoRecord(
           [existingSwatch.rows[0].swatchId, imageId]
         );
         delta.swatchesLinked += 1;
-        console.log(`${sourceLogPrefix} Updated swatch successfully`);
+        logItem(`${sourceLogPrefix} Updated swatch successfully`);
       }
 
       // A gallery swatch on the primary image duplicates the product swatch, e.g. after the
@@ -4034,7 +4381,7 @@ async function materializePreparedHoloTacoRecord(
           addImg.checksumSha256,
           addImg.fingerprint
         );
-        console.log(
+        logItem(
           `${sourceLogPrefix} Stored additional image for ${record.externalId}: checksum=${addImg.checksumSha256}`
         );
       } else {
@@ -4076,7 +4423,7 @@ async function materializePreparedHoloTacoRecord(
               [shadeId, galleryImageId]
             );
         delta.gallerySwatchesPruned += unlinked.rows.length;
-        console.log(
+        logItem(
           `${sourceLogPrefix} Not linking additional image ${galleryImageId} to shade ${shadeId}: ${
             decision.reason === "near_duplicate"
               ? `near-duplicate of checksum=${decision.duplicateOfKey}`
@@ -4102,7 +4449,7 @@ async function materializePreparedHoloTacoRecord(
           [shadeId, galleryImageId]
         );
         delta.swatchesLinked += 1;
-        console.log(
+        logItem(
           `${sourceLogPrefix} Linked additional image to shade ${shadeId}: imageId=${galleryImageId}`
         );
       }
@@ -4130,7 +4477,7 @@ async function materializePreparedHoloTacoRecord(
         `${sourceLogPrefix} Unlinked ${pruned.deleted} stale gallery image(s) from shade ${shadeId}`
       );
     } else if (pruned.skippedSharedShade) {
-      console.log(
+      logItem(
         `${sourceLogPrefix} Gallery prune skipped for shade ${shadeId}: another product of this source maps to it`
       );
     }

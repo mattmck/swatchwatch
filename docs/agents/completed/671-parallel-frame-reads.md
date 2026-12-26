@@ -1,0 +1,1 @@
+- ✅ Rapid Add reads a label photo's OCR and sticker side by side (#671, 2026-12-25) — about 2 s less on a bottom photo and 0.7 s on a front one (computed from dev timings), and each frame now reports its stage times (`capture.frame_timing`).

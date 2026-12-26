@@ -214,6 +214,56 @@ BEGIN
 END;
 $$;
 
+-- Normalized shade name key (migration 20261224053903000_shade-name-key, #552). Mirrors shadeNameKey() in
+-- packages/shared/src/matching/shade-name-key.ts: ® ™ © ℠ dropped, NFKD, A-Z lower-cased; a plain name
+-- (ASCII letters and digits, spaces, ignorable punctuation, at least one letter, accents aside) keeps
+-- a-z0-9 with & -> "and" and a . / , : - between two digits; any other name (a letter outside ASCII, a
+-- symbol such as # + % ♥ or an emoji, or no letter at all) keys as "=" + all of its characters without
+-- spaces; a blank name keys as ''. Stored in shade.name_key; changing the function needs a migration that
+-- also rewrites that column.
+CREATE OR REPLACE FUNCTION shade_name_key(p_name text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+STRICT
+PARALLEL SAFE
+AS $$
+  SELECT CASE
+           WHEN k.bare = '' THEN ''
+           WHEN k.plain ~ '[^a-z0-9 \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF!"''(),./:;?`_=&{}|~\[\]\\\^\-\u00A1\u00AB\u00B7\u00BB\u00BF\u2010-\u2015\u2018-\u201F\u2022\u2032\u2033\u2039\u203A]'
+             OR k.plain !~ '[a-z]'
+             THEN '=' || k.bare
+           ELSE regexp_replace(
+                  regexp_replace(
+                    replace(k.plain, '&', ' and '),
+                    '([0-9])([./,:-])(?=[0-9])',
+                    '\1' || chr(1) || '\2',
+                    'g'
+                  ),
+                  '\u0001([./,:-])|[^a-z0-9\u0001]+',
+                  '\1',
+                  'g'
+                )
+         END
+  FROM (
+    SELECT
+      regexp_replace(
+        n.norm,
+        '[ \t\n\r\u000B\u000C\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]+',
+        '',
+        'g'
+      ) AS bare,
+      regexp_replace(n.norm, '[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]+', '', 'g') AS plain
+    FROM (
+      SELECT translate(
+               normalize(translate(p_name, '®™©℠' || chr(1), ''), NFKD),
+               'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+               'abcdefghijklmnopqrstuvwxyz'
+             ) AS norm
+    ) n
+  ) k
+$$;
+
 -- Provenance
 CREATE TABLE source (
   source_id BIGSERIAL PRIMARY KEY,
@@ -271,6 +321,8 @@ CREATE TABLE shade (
   brand_id BIGINT NOT NULL REFERENCES brand(brand_id),
   product_line_id BIGINT REFERENCES product_line(product_line_id),
   shade_name_canonical TEXT NOT NULL,
+  -- Normalized name key (shade_name_key above); every ingestion name lookup compares it (#552)
+  name_key TEXT GENERATED ALWAYS AS (shade_name_key(shade_name_canonical)) STORED,
   finish TEXT,                                   -- legacy single finish; part of the identity key below
   finishes TEXT[] NOT NULL DEFAULT ARRAY[]::text[], -- canonical multi-finish list, primary first (migration 023)
   detected_finishes TEXT[],                      -- AI-detected finishes (migration 016)
@@ -340,6 +392,8 @@ CREATE TABLE shade (
 );
 
 CREATE INDEX idx_shade_finishes ON shade USING GIN (finishes);
+-- Same-name lookups inside a brand (ingestion shade lookup, name-duplicates job)
+CREATE INDEX idx_shade_brand_name_key ON shade (brand_id, name_key);
 CREATE INDEX idx_shade_created_by_user ON shade (created_by_user_id) WHERE created_by_user_id IS NOT NULL;
 -- Hex review queue (admin GET /api/polishes-admin/hex-review): worst agreement / lowest confidence first
 CREATE INDEX idx_shade_hex_agreement ON shade (hex_agreement DESC NULLS LAST) WHERE detected_hex IS NOT NULL;
@@ -539,6 +593,10 @@ CREATE TABLE app_user (
   handle TEXT UNIQUE,
   external_id TEXT UNIQUE,
   email TEXT,
+  -- Name shown for the account (#701; migration 20261225222100000_app-user-display-name). NULL
+  -- until the web app takes it from the sign-in or asks for it.
+  display_name TEXT CONSTRAINT app_user_display_name_length
+    CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 1 AND 60),
   role TEXT NOT NULL DEFAULT 'user',
   CONSTRAINT app_user_role_check CHECK (role IN ('user', 'admin')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -879,7 +937,13 @@ CREATE TABLE capture_session (
   accepted_entity_id BIGINT,
   metadata JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  outcome TEXT,                               -- how it ended: abandoned|dismissed|wishlisted|added; NULL = open (#606)
+  ended_at TIMESTAMPTZ,                       -- set with outcome
+  CONSTRAINT chk_capture_session_outcome CHECK (
+    (outcome IS NULL AND ended_at IS NULL)
+    OR (outcome IS NOT NULL AND outcome IN ('abandoned', 'dismissed', 'wishlisted', 'added') AND ended_at IS NOT NULL)
+  )
 );
 
 CREATE TABLE capture_frame (
@@ -925,7 +989,21 @@ CREATE TABLE user_shade_barcode (
 
 CREATE INDEX idx_user_shade_barcode_shade ON user_shade_barcode(shade_id);
 
+-- Ledger for the per-user cap on capture frames (#568, CAPTURE_FRAMES_PER_HOUR): one row per
+-- accepted frame attempt of a non-admin user, reserved before the paid vision call. Counted
+-- instead of capture_frame because those rows are written after the call and cascade away with
+-- their image_asset. Each reservation prunes the user's rows older than the one-hour window.
+-- The hourly capture-frame-sweep timer removes rows older than a day (users who stopped scanning).
+CREATE TABLE capture_frame_attempt (
+  capture_frame_attempt_id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_capture_frame_attempt_user_created ON capture_frame_attempt(user_id, created_at DESC);
+
 CREATE INDEX idx_capture_session_user_status ON capture_session(user_id, status, created_at DESC);
+CREATE INDEX idx_capture_session_open ON capture_session(capture_session_id) WHERE outcome IS NULL;
 CREATE INDEX idx_capture_frame_session_type ON capture_frame(capture_session_id, frame_type);
 CREATE INDEX idx_capture_question_session_status ON capture_question(capture_session_id, status);
 CREATE INDEX idx_capture_answer_question ON capture_answer(capture_question_id, created_at DESC);

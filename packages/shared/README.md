@@ -23,7 +23,7 @@ The package is automatically linked via npm workspaces — no publishing require
 | `FinishName` | `PolishFinish \| (string & {})` — any finish name on API-facing fields (`Polish.finishes`, request `finish`/`finishes`); admits runtime names from admin-managed `finish_type` rows while keeping autocomplete for built-ins |
 | `resolvePolishFinishes(polish)` | Finishes to display: `finishes` when non-empty, else `[finish]` (backward compatible) |
 | `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolvePolishFinishes` |
-| `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this add came from, the bottle flow's create card; must be the caller's own) |
+| `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
 | `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param); `rating` / `purchaseDate` `null` clears the value |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
 | `PolishListResponse` | Paginated list: `{ polishes, total, page, pageSize }` |
@@ -220,7 +220,7 @@ Retail barcode validation for Rapid Add scanners (same rules as the web's `lib/b
 
 | Type | Description |
 |------|-------------|
-| `ProductCategoryBackfillRequest`, `ProductCategoryBackfillReport` | `POST /api/shades-admin/product-category/backfill` body and report (counts per category / source / data source, transitions, category changes, admin disagreements, excluded and held accessories, toppers by tag only, suspicious topper hexes, `runId`, `applied`) |
+| `ProductCategoryBackfillRequest`, `ProductCategoryBackfillReport` | `POST /api/shades-admin/product-category/backfill` body and report (counts per category / source / data source, transitions, category changes, admin disagreements, categories kept for lack of a listing (`unlistedDisagreements`), excluded, `restored` and held accessories, toppers by tag only, suspicious topper hexes, `runId`, `applied`) |
 | `ProductCategoryReportShade`, `ProductCategoryChangeItem`, `HeldAccessoryItem`, `TopperHexCandidate` | Report rows |
 | `ShadeProductCategoryUpdateRequest`, `ShadeProductCategoryUpdateResponse` | `PUT /api/shades-admin/{id}/product-category` |
 | `ShadeProductCategoryItem`, `ShadeProductCategoryListResponse` | `GET /api/shades-admin/product-category` |
@@ -243,7 +243,7 @@ Retail barcode validation for Rapid Add scanners (same rules as the web's `lib/b
 | Export | Meaning |
 |---|---|
 | `ONBOARDING_GOAL` (20), `ONBOARDING_SHOW_BELOW` (5) | Progress goal and the owned count below which the checklist shows |
-| `GETTING_STARTED_STEPS` (`{ id: "import" \| "scan" \| "search", label }`) | The three ways in, fastest first; each app maps ids to its own routes |
+| `GETTING_STARTED_STEPS` (`{ id: "import" \| "scan" \| "search", label }`) | The three ways in, fastest first; each app maps ids to its own routes (the web moves `scan` to the front, #567) |
 | `onboardingProgress(ownedCount)` | `{ count, goal, percent, label }`, capped at the goal |
 | `GettingStartedState`, `parseGettingStartedState`, `serializeGettingStartedState` | Persisted `{ started, dismissed, visited }`, tolerant of broken storage |
 | `gettingStartedView(ownedCount, state)`, `markGettingStartedStarted`, `dismissGettingStarted`, `markStepVisited`, `gettingStartedStorageKey(userId)` | Visibility (`hidden` / `active` / `complete`) and state transitions. Web: localStorage; mobile: per-user AsyncStorage |
@@ -266,6 +266,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `MatchListEntry` (`{ shadeId, name, aliases? }`), `NameRank` (`shadeId`, `shadeIds` = every owner of the name), `rankNames(phrases, entries, options?)` | One row per distinct normalised name with its best phrase similarity, best first; non-code aliases count as extra names of the shade; a read phrase that is generic label text is not ranked (`skipStopPhrases`, default on: "NAIL POLISH" would otherwise edit-match "Nail Police") |
 | `NAME_MATCH_RULES` (`minSimilarity` 0.8, `minLead` 0.25, `exactSimilarity` 0.999, `minChars` 3), `GENERIC_LABEL_NAMES`, `NameDecision`, `NameDecisionOptions` (`exactBeatsLead`, `minChars`, thresholds), `decideName(ranked, options?)`, `matchName(phrases, entries, options?)` | The decision: an exact name wins without a lead when the runner-up (another shade) is below it (`rule: "exact"`), else the top name needs 0.8 and a 0.25 lead (`rule: "lead"`); a name more than one shade carries is never decided. Generic label names (`Nail Polish`, `Top Coat`, …) can never match from text. Only `exact` identifies a shade on its own: a lead cannot tell a misread from a real shade the list lacks (leave-one-out over the catalog, 2026-11-11: 63 same-brand near-twins such as Zoya Polly/Lolly) |
 | `isBrandText(phraseKey, brandKey)`, `NameRankOptions.brandNames` | `rankNames` (and `decideName` / `matchName` / `matchBottleText` options) does not rank a read phrase that is the brand's own text: the brand within a misread (`editSimilarity` ≥ 0.75) or a truncated/split fragment (≥ 3 chars, shorter, ≥ 0.8 to the brand's prefix). Pass the brand: "Starrily" misread "Starrly" would otherwise decide the shade "Stars" (a wrong match on the full-size eval). A shade named like its brand or a fragment of it cannot be identified by text; default none, behaviour unchanged |
+| `shadeNameKey(name)`, `shadeNameWords(name)`, `SHADE_NAME_KEY_EXAMPLES`, `SHADE_NAME_KEY_PAIRS` | The catalog's one "same name" key (#552), mirrored by the SQL function `shade_name_key()` and the generated column `shade.name_key` (migration `20261224053903000_shade-name-key`): drop `®™©℠`, NFKD, lower-case A–Z only; a name of spaces only (any kind) gives `""`; a plain name (ASCII letters and digits, spaces and ignorable punctuation, at least one letter, accents aside) keeps `a-z0-9` with `&` → `and` and a `.` `/` `,` `:` `-` between two digits; any other name (a letter outside ASCII, a symbol such as `#` `+` `%` `♥` or an emoji, or no letter) keeps all of its characters behind `=`, spaces removed (`桜 01` → `=桜01`, `C++` → `=c++`, `<3` → `=<3`). Equal to `normalizeMatchText` for a plain name without number separators or a spelled-out `(C)` / `(R)` / `(TM)` (kept here, dropped there). `shadeNameWords` is the stricter form the name-duplicates merge job compares as well (words and their breaks: `Day Dream` ≠ `Daydream`). The examples table (`[name, key]`) and the pairs table (`[a, b, same]`) are asserted in `shade-name-key.test.ts`, listed in the migration's comment and run through both implementations by the Functions test `tests/shade-name-key.e2e.test.cjs`; change the function and the SQL together |
 | `isVendorCodeAlias(alias)`, `buildVendorCodeIndex(entries)`, `findVendorCodeShades(tokens, index)`, `findPrintedGtins(tokens)` | Vendor codes (no space, a digit, 4+ characters) match by equality after normalisation; printed 12/13-digit GTINs with a valid check digit |
 | `matchBottleText({ recognitions, entries, options? })` → `{ result, gtins, codeShadeIds }`, `BottleTextResult` (`matched` via `code` or `name` / `candidates` / `none`), `BottleTextCandidate`, `BottleTextOptions` | One call: a vendor code naming exactly one shade wins, else the name decision; a code and a confident name on different shades give `candidates`, never a match, and so does a name several shades carry (every owner listed). `matched` carries `rule` (`BottleTextRule`: `exact` / `lead` / `code`): only `exact` is safe to add without confirmation; treat `lead` and `code` (codes are dense, a misread code is a sibling's) as "likely, needs a second signal" |
 
@@ -302,7 +303,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `User` | User entity (id, email, displayName, avatarUrl, authProvider, timestamps) |
 | `AuthProvider` | `"apple" \| "facebook" \| "google" \| "email"` |
 | `AuthConfig` | B2C configuration (authority, clientId, knownAuthorities, redirectUri, scopes) |
-| `AdminUserListItem` | Admin user-management table row (`userId`, role, `state`, `suspendedAt`, `lastSeenAt`, linked identities, and activity counts) |
+| `AdminUserListItem` | Admin user-management table row (`userId`, `displayName`, role, `state`, `suspendedAt`, `lastSeenAt`, linked identities, and activity counts) |
 | `AdminUserListResponse` | Admin user list payload wrapper (`users`, `total` matching the filters, `limit`, `offset`) |
 | `AdminUserListQuery` | `GET /api/users-admin` query: `q`, `role`, `state`, `sort`, `dir`, `limit`, `offset` (#45) |
 | `AdminUserState` / `ADMIN_USER_STATES` | `"active" \| "suspended"` (#45) |
@@ -312,7 +313,29 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `AdminUserUpdateRequest` | `PATCH /api/users-admin/{id}` body: `handle`, `suspended`, `suspendedReason`, `note` (role is not editable: assigned in Entra) |
 | `AdminAuditEvent` / `AdminAuditAction` | `admin_audit_event` row: actor, target, `user.update \| user.suspend \| user.unsuspend \| user.merge \| shade.vendor_hex_promote \| shade.vendor_hex_demote \| shade.catalog_merge \| shade.catalog_delete \| data_source.permission \| data_source.enable \| data_source.disable \| data_source.images \| brand.create \| brand.profile_update` (the `shade.*`, `data_source.*` and `brand.*` actions have no target user; the shade, source or brand id is in `changes`), `changes`, `note`, `createdAt` |
 | `AdminUserMergeRequest` | Admin payload for duplicate-account repair (`sourceUserId`, `targetUserId`) |
-| `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` + merge status/message) |
+| `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` and `mergedLookRows` + merge status/message) |
+
+### `types/account.ts` (the caller's own account: profile #701, self-serve deletion #539)
+
+| Type | Description |
+|------|-------------|
+| `ACCOUNT_DELETE_CONFIRMATION` | `"DELETE"`: the value the request body must carry and the web page asks the user to type |
+| `AccountProfile` | `GET` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored) |
+| `AccountProfileUpdateRequest` | `PATCH /api/account` body: `{ displayName }` |
+| `normalizeDisplayName`, `DISPLAY_NAME_MAX_LENGTH` | The tidied name, or null when it is not one (empty, over 60 characters, no letter or digit, control or direction-override characters, an email address, or "unknown"). The API and the web use the same rule |
+| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account." |
+| `DeleteAccountRequest` | `DELETE /api/account` body: `{ confirm: "DELETE" }` |
+| `DeleteAccountResponse` | 200 body: `deleted: true`, `message` (the identity note), `mediaPending` (private photo blobs known to be still in storage, each counted once, left to the orphan-media sweep; normally 0) |
+| `DeleteAccountErrorCode` | `"confirmation_required"` (400) \| `"admin_account"` (403) \| `"owns_admin_data"` (409) \| `"delete_failed"` (500: the transaction rolled back, nothing was deleted) |
+
+### `account-deletion.ts` and `contact-email.ts` (shared by the web and mobile account screens)
+
+| Export | Description |
+|------|-------------|
+| `isDeleteConfirmationTyped(input)` | The typed confirmation, any case, outer spaces ignored |
+| `accountDeleteErrorMessage(error)` | What to show when `DELETE /api/account` fails: the API's message for a 4xx, `ACCOUNT_NOT_DELETED_MESSAGE` only for its own `delete_failed`, else `ACCOUNT_DELETE_UNCONFIRMED_MESSAGE` |
+| `parseContactEmail(raw)` | One plain email address or null, for the build-time contact address (`NEXT_PUBLIC_CONTACT_EMAIL`, `EXPO_PUBLIC_CONTACT_EMAIL`) |
+| `FEEDBACK_SUBJECT` | Subject of the "Send feedback" email |
 
 ### `types/sources-admin.ts` (admin Sources tab)
 
@@ -440,6 +463,28 @@ Client-side state for the bottle photo flow (front, bottom, glass, optional box)
 | `bottleFlowReducer(state, action)` | Handles `session_started`, `frame_uploaded`, `surface_skipped`, `check_received` and `reset`; an absent `nextFrame` means the server asked for nothing more |
 | `deriveBottleCameraView(state, { brandKnown })` | What the camera shows (`BottleCameraView`: surface, prompt, hint, reason, optional, step of total); `null` = nothing left to ask, call check |
 | `shouldAutoCheck(state, uploadedFrames)` | True right after an upload when the server asked for nothing more and at least one frame is uploaded |
+| `shouldCheckBarcodeFrame(session, barcode, { bottleSequence })` | Whether a freshly decoded barcode is checked at once: never in the bottle sequence (the frame's `nextFrame` decides), nor while photographing the label or once a verdict shows (#553) |
+| `stillFrameTarget(event, view)` / `StillFrameTrigger` | The frame type and surface a photo is sent as: a shutter, auto-shutter or file photo is the prompted surface's frame even with a barcode in view; a live barcode read stays a barcode frame |
+| `deriveBottleCaptureView(state, { brandKnown, pending })` | `{ view, reading }`: what the camera shows while photos are still being read (`pending` = surfaces taken but not yet answered). Asks for the next surface of the local order that is not captured, skipped or pending; `view: null` with `reading: true` = wait for the server. With nothing pending it is `deriveBottleCameraView`, except that a server ask for a surface already photographed or an optional one waits until the local order is done |
+| `serverWantsNoMoreFrames(state)` | True when a started session's latest answer asked for nothing more: a photo taken ahead and not yet sent is dropped |
+| `onlyOptionalBoxLeft(state, { brandKnown })` | True when the only thing left to photograph is the optional box: the client checks now instead of waiting for a photo or a skip |
+
+### `capture/guide-region.ts`
+
+The bottle-flow outline and `quality.guideRegion`, shared by the web, the Expo app and the server's default region. Pure.
+
+| Export | Description |
+|--------|-------------|
+| `DEFAULT_GUIDE_REGIONS` | The default region per bottle surface as 0–1 fractions: the outline the Expo app draws, the web's fallback when its (smaller) drawn outline cannot be measured (`AUTO_SHUTTER_REGIONS`), and the region the capture API measures when a frame has no `guideRegion` |
+| `GUIDE_REGION_MIN_SIDE` | 0.05: the server ignores a region with a smaller side |
+| `guideRegionInFrame({ guide, element, frame, mirrored? })` / `Size` / `ElementRect` | Where an outline drawn over a centred cover-crop preview lies in the camera frame, as fractions; `null` for anything it cannot map exactly |
+| `guideRegionForFrame({ bottleCapture, surface, trigger, shown })` / `ShownGuide` | The region to send: only a bottle-flow shutter or auto-shutter photo of the surface whose outline was drawn |
+
+### `capture/read-panel.ts`
+
+| Export | Description |
+|--------|-------------|
+| `readPanelRows(summary, liveBarcode)` / `ReadPanelRow` | "What we've read" rows (barcode, brand, shade name, color, finish) from a `CaptureReadSummary`, with what the latest photo added marked `isNew`; a barcode read on the device shows before the server answers |
 
 ### `capture/sticky-hints.ts`
 
@@ -474,11 +519,13 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `CaptureQuestionStatus` | Question status: `open \| answered \| skipped \| expired` |
 | `CaptureGuidanceConfig` | Capture guidance contract returned by `/api/capture/start` |
 | `CaptureQuestion` | Open question payload used by status/finalize/answer responses |
-| `CaptureStartRequest` / `CaptureStartResponse` | Start capture session payloads; the response's optional `brandHint?` (`CaptureBrandHintEcho`) and `nextFrame?` exist only while `BOTTLE_CAPTURE_ENABLED` is on |
+| `CaptureStartRequest` / `CaptureStartResponse` | Start capture session payloads; the response's optional `brandHint?` (`CaptureBrandHintEcho`) and `nextFrame?` exist only while `BOTTLE_CAPTURE_ENABLED` is on; the admin-only `labelDeployment?` names the deployment that reads the session's labels (evaluations, #625) and is echoed when accepted |
 | `CaptureFrameRequest` / `CaptureFrameResponse` | Add frame payloads (`imageId` or `imageBlobUrl`); the response's optional `check` is the read-only verdict for a `barcode` frame with a valid on-device decoded `quality.gtin` (#21), and `nextFrame?` the next photo ask (bottle flow) |
-| `CaptureGuideRegion` | `quality.guideRegion` on a bottle-flow surface frame: the preview outline the client drew as `{ x, y, w, h }` 0–1 fractions of the frame image as sent (not of the cropped preview); the server measures the glass color inside it and drops a printed name read far outside it. Web sends it for shutter/auto-shutter surface photos (`apps/web/src/lib/guide-region.ts`); uploads and mobile send none |
+| `CaptureGuideRegion` | `quality.guideRegion` on a bottle-flow surface frame: the preview outline the client drew as `{ x, y, w, h }` 0–1 fractions of the frame image as sent (not of the cropped preview); the server measures the glass color inside it and drops a printed name read far outside it. Web sends it for shutter/auto-shutter surface photos and the Expo app for shutter surface photos (`capture/guide-region.ts`); uploads send none |
 | `CaptureFinalizeResponse` | Finalize response with session status and optional question |
 | `CaptureStatusResponse` | Session status payload with confidence/accepted entity/question, and `nextFrame?` (bottle flow; `null` on a terminal session) |
+| `CaptureSessionOutcome` / `CAPTURE_SESSION_OUTCOMES` | How a session ended, weakest first: `abandoned`, `dismissed`, `wishlisted`, `added` (a stronger one replaces a weaker one) |
+| `CaptureDismissResponse` | `POST /api/capture/{captureId}/dismiss`: `captureId` and the stored `outcome` |
 | `CaptureAnswerRequest` / `CaptureAnswerResponse` | Answer question payloads for adaptive loop: `answer` is optional (required unless `skipSurface?` is sent; `skipSurface` skips a bottle photo of that surface); the response's `nextFrame?` is returned for a `skipSurface` answer |
 | `CaptureOwnershipRelationship` | Caller's relationship to a matched shade: `owned \| wishlisted \| notOwned` |
 | `CaptureOwnership` | `{ relationship, quantity? }` (`quantity` = total owned, only when `owned`) |
@@ -545,7 +592,7 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `IngestionLogOmission` | Roll-up on the marker entry of a bounded job log: `{ count, byLevel, firstTs?, lastTs? }` for the lines dropped between the start of the run and the newest lines |
 | `IngestionJobRunRequest` | Request payload for `POST /api/ingestion/jobs` (includes optional `recentDays`, `materializeToInventory`, `detectHexFromImage`, `overwriteDetectedHex`, and `exhaustive` for full-catalog pulls) |
 | `BulkIngestionRequest` | Request payload for `POST /api/ingestion/bulk` (`sources: IngestionSourceName[]`, optional `options` for `materializeToInventory`, `detectHexFromImage`, and `overwriteDetectedHex`) |
-| `BulkIngestionResponse` | Bulk run response: `{ enqueued: number, jobs: IngestionJobRecord[], skipped?: { source, reason: "already_running", jobId }[] }` (`skipped`: sources with a job still queued or running, #532) |
+| `BulkIngestionResponse` | Bulk run response: `{ enqueued: number, jobs: IngestionJobRecord[], skipped?: { source, reason: "already_running", jobId }[], failed?: string[] }` (`skipped`: sources with a job still queued or running, #532; `failed`: sources whose job could not be put on the queue) |
 | `IngestionJobRecord` | Ingestion job summary payload (source, status, timestamps, metrics, error) |
 | `IngestionJobRunResponse` | Job-trigger response wrapper: `{ job }` |
 | `IngestionJobListResponse` | Job list payload: `{ jobs, total }` |

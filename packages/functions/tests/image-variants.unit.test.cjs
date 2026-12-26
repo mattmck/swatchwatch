@@ -326,6 +326,17 @@ describe("functions/images — pre-generated variants", () => {
     assert.deepEqual(Buffer.from(res.body), stored);
   });
 
+  it("still serves a stored original over the source pixel limit", async () => {
+    const big = await sharp({ create: { width: 8000, height: 7000, channels: 3, background: "#336699" } }).png().toBuffer();
+    await assert.rejects(variants.renderImageVariant(big, 128), /pixel limit/);
+    mockStorage({ [BLOB_URL]: { body: big, contentType: "image/png" } });
+    const id = imageProxy.encodeImageProxyId(BLOB_URL);
+    const res = await images.imagesHandler(fakeRequest(id, "?w=128&h=128&fit=cover&fm=webp"), fakeContext());
+    assert.equal(res.status, 200);
+    const meta = await sharp(Buffer.from(res.body)).metadata();
+    assert.deepEqual([meta.format, meta.width, meta.height], ["webp", 128, 128]);
+  });
+
   it("falls back when the variant read fails with a server error", async () => {
     const png = await fixturePng();
     const calls = [];
@@ -432,6 +443,7 @@ describe("functions/image-variants-admin — backfill", () => {
       complete: 1,
       variantsWritten: 4,
       skipped: 1,
+      failed: 0,
       failures: [],
       nextAfterImageId: 3,
     });
@@ -489,6 +501,7 @@ describe("functions/image-variants-admin — backfill", () => {
       complete: 0,
       variantsWritten: 4,
       skipped: 1,
+      failed: 0,
       failures: [],
       nextAfterImageId: 11,
     });

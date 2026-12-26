@@ -190,7 +190,10 @@ jobs:
       # Oryx runs npm install outside the workspace root and can't resolve
       # the swatchwatch-shared workspace package from the npm registry.
       - name: Build web app
-        run: npm run build --workspace=packages/shared && npm run build:web
+        run: |
+          # Which build this is, for feedback emails and the account menu: short commit and UTC date.
+          export NEXT_PUBLIC_BUILD_ID="${GITHUB_SHA::7} ($(date -u +%F))"
+          npm run build --workspace=packages/shared && npm run build:web
         env:
           NEXT_PUBLIC_API_URL: https://${{ needs.resolve-infra-outputs.outputs.function_app_hostname }}/api
           NEXT_PUBLIC_AUTH_DEV_BYPASS: ${{ vars.NEXT_PUBLIC_AUTH_DEV_BYPASS }}
@@ -201,6 +204,8 @@ jobs:
           NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY: ${{ vars.NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY }}
           NEXT_PUBLIC_APPLICATIONINSIGHTS_CONNECTION_STRING: ${{ needs.resolve-infra-outputs.outputs.application_insights_connection_string }}
           NEXT_PUBLIC_APPINSIGHTS_SAMPLING: ${{ vars.NEXT_PUBLIC_APPINSIGHTS_SAMPLING }}
+          # Optional. Unset = /privacy and /terms show a contact sentence with no address.
+          NEXT_PUBLIC_CONTACT_EMAIL: ${{ vars.NEXT_PUBLIC_CONTACT_EMAIL }}
 
       - name: Azure login (OIDC)
         uses: azure/login@v3
@@ -350,6 +355,18 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # A runner outside Azure is dropped by the server's firewall (#599). On dev
+      # this adds a rule for the runner's address until the close step below; on
+      # prod it only fails fast, because the server's delete lock would keep the rule.
+      - name: Reach the database from this runner
+        id: db_firewall
+        run: bash .github/scripts/db-firewall.sh open
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_FIREWALL_MAY_OPEN: ${{ inputs.environment == 'dev' }}
+          DB_FIREWALL_RULE_NAME: gha-migrate-${{ github.run_id }}-${{ github.run_attempt }}
+          DB_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
+
       - name: Run database migrations
         run: |
           if [ -n "$DATABASE_URL" ]; then
@@ -359,6 +376,14 @@ jobs:
           fi
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Remove this runner's database firewall rule
+        if: always() && steps.db_firewall.outputs.rule != ''
+        run: bash .github/scripts/db-firewall.sh close
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_FIREWALL_RULE_NAME: ${{ steps.db_firewall.outputs.rule }}
+          DB_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
 
       - name: Deploy to Azure Functions
         uses: Azure/functions-action@v1

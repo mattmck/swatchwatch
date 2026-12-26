@@ -170,8 +170,14 @@ variable "manage_ciam_service_principal" {
   default     = false
 }
 
+variable "manage_ciam_app_registration" {
+  description = "Manage four settings of the web sign-in app registration in the Entra External ID tenant: privacy and terms URLs, SPA and public-client redirect URIs, and the email / xms_edov optional claims on the access token. Redirect URIs in the tenant that Terraform does not list are removed, so turn on per environment only after reading a plan."
+  type        = bool
+  default     = false
+}
+
 variable "ciam_tenant_id" {
-  description = "Entra External ID (CIAM) tenant ID that hosts the web sign-in app (azure_ad_b2c_client_id). Required when manage_ciam_service_principal = true."
+  description = "Entra External ID (CIAM) tenant ID that hosts the web sign-in app (azure_ad_b2c_client_id). Required when manage_ciam_service_principal or manage_ciam_app_registration is true."
   type        = string
   default     = ""
 }
@@ -202,6 +208,12 @@ variable "shareable_looks_enabled" {
 
 variable "bottle_capture_enabled" {
   description = "Enable the guided bottle recognition flow (BOTTLE_CAPTURE_ENABLED): brand hint, next-photo prompts and add-form prefill on the capture API. Off by default."
+  type        = bool
+  default     = false
+}
+
+variable "ingestion_stranded_sweep_enabled" {
+  description = "Enable the ingestion-stranded-sweep timer (INGESTION_STRANDED_SWEEP_ENABLED, #630): recovers ingestion jobs left running with nothing to finish them. Off by default; turn it on wherever catalog_refresh_enabled is on."
   type        = bool
   default     = false
 }
@@ -293,6 +305,12 @@ variable "enable_document_intelligence" {
   default     = false
 }
 
+variable "azure_openai_eval_label_deployments" {
+  description = "Comma list of Azure OpenAI deployment names an admin's evaluation run may choose as the label reader of its own capture sessions (AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS); empty turns the option off"
+  type        = string
+  default     = ""
+}
+
 variable "openai_label_deployment_name" {
   description = "Azure OpenAI deployment name used for label OCR structured extraction. Falls back to AZURE_OPENAI_DEPLOYMENT_HEX when empty."
   type        = string
@@ -332,6 +350,12 @@ variable "alerts_enabled" {
   description = "Create the action group, alert rules and availability tests. null = true for prod, false otherwise (D16: prod only)."
   type        = bool
   default     = null
+}
+
+variable "telemetry_alerts_enabled" {
+  description = "Create the action group and the two alerts that report telemetry itself stopping (daily cap reached; nothing received for 30 minutes), even where alerts_enabled is false. About $1/month per environment (#644)."
+  type        = bool
+  default     = true
 }
 
 variable "alert_email" {
@@ -491,6 +515,34 @@ variable "capture_frame_sweep_max_per_run" {
   description = "Capture frames examined per sweep run, 1-20000 (CAPTURE_FRAME_SWEEP_MAX_PER_RUN)"
   type        = number
   default     = 2000
+}
+
+variable "capture_frames_per_hour" {
+  description = "Most Rapid Add frames one user may send to the capture API in a rolling hour before it answers 429, 0-100000; 0 turns the cap off (CAPTURE_FRAMES_PER_HOUR)"
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.capture_frames_per_hour >= 0 && var.capture_frames_per_hour <= 100000 && floor(var.capture_frames_per_hour) == var.capture_frames_per_hour
+    error_message = "capture_frames_per_hour must be a whole number between 0 and 100000."
+  }
+}
+
+variable "ingestion_stranded_sweep_schedule" {
+  description = "NCRONTAB schedule (UTC) of the ingestion-stranded-sweep timer (INGESTION_STRANDED_SWEEP_SCHEDULE)"
+  type        = string
+  default     = "0 45 * * * *"
+}
+
+variable "ingestion_stranded_after_minutes" {
+  description = "Minutes without any progress on its row after which a running ingestion job counts as stranded, 60-10080 (INGESTION_STRANDED_AFTER_MINUTES); must stay above the longest wait for a continuation behind a bulk run (36 minutes measured, about 4 hours worst case)"
+  type        = number
+  default     = 360
+
+  validation {
+    condition     = var.ingestion_stranded_after_minutes >= 60 && var.ingestion_stranded_after_minutes <= 10080 && floor(var.ingestion_stranded_after_minutes) == var.ingestion_stranded_after_minutes
+    error_message = "ingestion_stranded_after_minutes must be a whole number between 60 and 10080."
+  }
 }
 
 variable "catalog_refresh_schedule" {

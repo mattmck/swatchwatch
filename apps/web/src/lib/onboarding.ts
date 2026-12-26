@@ -41,8 +41,14 @@ const WEB_STEP_HREFS: Record<GettingStartedStepId, string> = {
   search: CATALOG_SEARCH_HREF,
 };
 
-/** The three ways in, fastest first. */
-export const GETTING_STARTED_STEPS: readonly GettingStartedStep[] = SHARED_STEPS.map((step) => ({
+/** On the web, scanning a bottle leads: it is the main way a collection gets in on a phone. */
+const WEB_FIRST_STEP: GettingStartedStepId = "scan";
+
+/** The three ways in: scanning first, then the rest in the shared order. */
+export const GETTING_STARTED_STEPS: readonly GettingStartedStep[] = [
+  ...SHARED_STEPS.filter((step) => step.id === WEB_FIRST_STEP),
+  ...SHARED_STEPS.filter((step) => step.id !== WEB_FIRST_STEP),
+].map((step) => ({
   id: step.id,
   href: WEB_STEP_HREFS[step.id],
 }));
@@ -56,13 +62,22 @@ export function shouldFocusSearch(params: Pick<URLSearchParams, "get">): boolean
 export type PolishesEmptyStateKind = "collection" | "wishlist" | "status" | "filtered" | "catalog";
 
 export function polishesEmptyStateKind(
-  state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter">
+  state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter"> &
+    Partial<Pick<PolishesListState, "categoryFilter">>
 ): PolishesEmptyStateKind {
-  // Any filter besides the status presets (search, untried, tone, finish, color family).
+  // Any filter besides the status presets (search, untried, tone, finish, color family, category).
   if (hasActiveFilters({ ...state, statuses: [] })) return "filtered";
   const preset = statusPresetFor(state.statuses);
   if (preset === "collection") return "collection";
   if (preset === "wishlist") return "wishlist";
   if (preset === "custom") return "status";
   return "catalog";
+}
+
+/**
+ * Whether that empty state has its own Import button (`PolishesEmptyState`). The page header then
+ * leaves its Import button out, so the page shows one (#638).
+ */
+export function emptyStateOffersImport(kind: PolishesEmptyStateKind): boolean {
+  return kind === "collection";
 }

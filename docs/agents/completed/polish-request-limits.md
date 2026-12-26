@@ -1,0 +1,1 @@
+- ✅ Polish, catalog and mani requests are bounded (2026-12-25) — bodies are capped at 128 KB, polish fields are checked for type and length (400 instead of a 500), search text is compared up to 100 characters, and anonymous catalog search is rate limited per client IP (`lib/polish-request.ts`, `lib/request-body.ts`).

@@ -1,0 +1,1 @@
+- ✅ Color Search lists the closest polishes (#817, 2026-12-25) — a harmony ranks the list only when one is chosen, results sit under the wheel on a phone, harmony kinds have names, and palettes and the color can be used from the keyboard.

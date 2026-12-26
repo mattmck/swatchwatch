@@ -1,0 +1,1 @@
+- ✅ Rapid Add fits a phone screen (#674, 2026-12-25) — the result comes up as a bottom sheet instead of landing above the scrolled page; the preview is capped so "Capture" stays in view; errors sit beside the shutter; 44 px touch targets; the batch brand form and install hint moved below the camera. Covered by `apps/web/e2e/rapid-add-phone.spec.ts`.

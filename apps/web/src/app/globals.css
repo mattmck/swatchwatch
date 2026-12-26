@@ -159,6 +159,27 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* The phone header stays at the top of the screen (56 px): keep what is scrolled to below it. */
+  @media (width < 48rem) {
+    html:has(header.max-md\:sticky) {
+      scroll-padding-top: 4rem;
+    }
+  }
+  .dark {
+    color-scheme: dark;
+  }
+}
+
+/* "Reduce motion": no floating, sliding or pulsing. Not zero, so animation-end events still fire. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ── Brand utility classes ── */

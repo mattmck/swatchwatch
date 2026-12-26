@@ -290,7 +290,21 @@ function visibleInventory(userId, shadeId) {
   );
 }
 
+/**
+ * The per-user frame cap (#568) takes a slot in `capture_frame_attempt`, under an advisory lock,
+ * before each capture frame. Every caller in this file is under the limit.
+ */
+function frameCapAnswer(sql, params) {
+  const text = String(sql);
+  if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
+  if (/^SET LOCAL lock_timeout/i.test(text)) return { rows: [], rowCount: 0 };
+  if (/pg_advisory_xact_lock/i.test(text) && Array.isArray(params) && params[0] === 568001) return { rows: [], rowCount: 1 };
+  return null;
+}
+
 async function fakeQuery(via, sql, params = []) {
+  const frameCap = frameCapAnswer(sql, params);
+  if (frameCap) return frameCap;
   sqlCalls.push({ via, sql: String(sql), params });
   const text = String(sql);
   const kind = statementKind(text);
@@ -909,6 +923,7 @@ require("../dist/functions/manicure-photos");
 require("../dist/functions/stats");
 require("../dist/functions/bottle-eval-admin");
 require("../dist/functions/product-data-admin");
+require("../dist/functions/name-duplicates-admin");
 const imageProxy = require("../dist/lib/image-proxy");
 
 // lib/nail-photos (like lib/image-proxy) imports the REAL dist/lib/blob-storage via "./blob-storage";
@@ -1030,6 +1045,12 @@ const USER_SCOPED_REQUESTS = [
     body: {},
   },
   {
+    route: "capture-dismiss",
+    method: "POST",
+    url: `http://localhost:7071/api/capture/${OWNER_CAPTURE_UUID}/dismiss`,
+    params: { captureId: OWNER_CAPTURE_UUID },
+  },
+  {
     route: "capture-status",
     method: "GET",
     url: `http://localhost:7071/api/capture/${OWNER_CAPTURE_UUID}/status`,
@@ -1140,7 +1161,14 @@ describe("access control — unauthenticated requests are rejected with 401", ()
 
 describe("access control — admin routes reject non-admin users", () => {
   const adminRouteNames = Object.keys(registeredRoutes)
-    .filter((name) => /^(ingestion-|admin-|bottle-eval-admin-)/.test(name) || name === "polishes-recalc-hex")
+    .filter(
+      (name) =>
+        /^(ingestion-|admin-|bottle-eval-admin-)/.test(name) ||
+        name === "polishes-recalc-hex" ||
+        // The #552 repair jobs (functions/name-duplicates-admin.ts).
+        name === "shades-admin-retailer-code-names-backfill" ||
+        name === "shades-admin-name-duplicates-backfill"
+    )
     .sort();
 
   it("registers each route template once (the Functions host refuses duplicates)", () => {
@@ -1180,6 +1208,8 @@ describe("access control — admin routes reject non-admin users", () => {
       "admin-product-text-backfill",
       "admin-finish-fill-backfill",
       "admin-product-price-backfill",
+      "shades-admin-retailer-code-names-backfill",
+      "shades-admin-name-duplicates-backfill",
     ]) {
       assert.ok(adminRouteNames.includes(expected), `expected admin route ${expected} to be registered`);
     }
@@ -1763,6 +1793,31 @@ describe("access control — capture sessions are scoped to the owner", () => {
     });
     assert.equal(res.status, 201);
     assertScopedToCaller(ATTACKER);
+  });
+
+  it("capture-start refuses a non-admin who names the label deployment, and creates no session (#625)", async () => {
+    process.env.AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS = "gpt-eval";
+    const startWith = (userId, body) =>
+      invoke("capture-start", { method: "POST", userId, url: "http://localhost:7071/api/capture/start", body });
+    try {
+      for (const labelDeployment of ["gpt-eval", "gpt-not-listed"]) {
+        const res = await startWith(ATTACKER, { labelDeployment });
+        assert.equal(res.status, 403);
+        assert.deepEqual(res.jsonBody, { error: "Admin role required" }, "says nothing about the allow-list");
+      }
+      assert.equal(handlerCalls().length, 0, "refused before any database work");
+
+      // Nor through the metadata a client may send: the server-owned key is dropped.
+      const res = await startWith(ATTACKER, { metadata: { labelReader: { deployment: "gpt-eval" } } });
+      assert.equal(res.status, 201);
+      const inserts = handlerCalls().filter((c) => /INSERT\s+INTO\s+capture_session/i.test(c.sql));
+      assert.equal(inserts.length, 1);
+      assert.doesNotMatch(JSON.stringify(inserts[0].params), /gpt-eval/);
+
+      assert.equal((await startWith(ADMIN, { labelDeployment: "gpt-eval" })).status, 201);
+    } finally {
+      delete process.env.AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS;
+    }
   });
 
   it("capture-start ignores body userId spoofing (session insert binds the caller)", async () => {

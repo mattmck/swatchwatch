@@ -23,8 +23,13 @@ import {
   type JobLogFilter,
 } from "@/lib/job-logs";
 import {
+  ingestionRunConfirmation,
+  jobPollDelayMs,
+  jobProblemSummary,
+  newActiveJobIds,
+} from "@/lib/admin-jobs";
+import {
   cancelIngestionJob,
-  getIngestionJob,
   getQueueStats,
   listDataSources,
   listIngestionJobs,
@@ -128,7 +133,9 @@ function formatLogTime(value: string): string {
   });
 }
 
-function formatDuration(startedAt: string, finishedAt?: string): string {
+function formatDuration({ startedAt, finishedAt, status }: IngestionJobRecord): string {
+  // `startedAt` is when the job was queued, so a queued job has not run at all.
+  if (status === "queued") return "Waiting";
   const start = new Date(startedAt).getTime();
   if (Number.isNaN(start)) return "—";
 
@@ -192,16 +199,6 @@ function LogLevelIcon({ level }: { level: IngestionLogLevel }) {
 
 function getPipelineStage(job: IngestionJobRecord): string | null {
   return pipelineStageOf(job.metrics);
-}
-
-function getPipelineUpdatedAt(job: IngestionJobRecord): number {
-  if (!job.metrics || typeof job.metrics !== "object") return 0;
-  const pipeline = job.metrics.pipeline;
-  if (!pipeline || typeof pipeline !== "object") return 0;
-  const raw = (pipeline as Record<string, unknown>).updatedAt;
-  if (typeof raw !== "string") return 0;
-  const value = Date.parse(raw);
-  return Number.isNaN(value) ? 0 : value;
 }
 
 function changeSummary(job: IngestionJobRecord): string {
@@ -306,9 +303,13 @@ export function AdminJobsContent() {
 
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [expandedJobIds, setExpandedJobIds] = useState<Set<string>>(new Set());
+  const autoOpenedJobIds = useRef(new Set<string>());
   const [problemsOnlyLogJobIds, setProblemsOnlyLogJobIds] = useState<Set<string>>(new Set());
   const [tallLogJobIds, setTallLogJobIds] = useState<Set<string>>(new Set());
-  const [jobDetails, setJobDetails] = useState<Map<string, IngestionJobRecord>>(new Map());
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
+  const latestJobsRequest = useRef(0);
+  const jobsLoadedOnce = useRef(false);
 
   const [runSource, setRunSource] = useState<string>("HoloTacoShopify");
   const [runSearchTerm, setRunSearchTerm] = useState("recent");
@@ -323,6 +324,7 @@ export function AdminJobsContent() {
   const [runMessage, setRunMessage] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<{ jobId: string; message: string } | null>(null);
 
   const [queueStats, setQueueStats] = useState<QueueStatsResponse | null>(null);
   const [queueStatsLoading, setQueueStatsLoading] = useState(true);
@@ -341,48 +343,34 @@ export function AdminJobsContent() {
   const [bulkError, setBulkError] = useState<string | null>(null);
 
   const refreshJobs = useCallback(async () => {
-    const response = await listIngestionJobs({
-      limit: 50,
-      source: sourceFilter === "all" ? undefined : sourceFilter,
-    });
-
-    setJobs(response.jobs);
-    setTotalJobs(response.total);
-  }, [sourceFilter]);
-
-  const refreshJobDetail = useCallback(async (jobId: string) => {
+    const request = ++latestJobsRequest.current;
     try {
-      const response = await getIngestionJob(jobId);
-      setJobDetails((prev) => new Map(prev).set(jobId, response.job));
-    } catch {
-      // Keep stale data on error
+      const response = await listIngestionJobs({
+        limit: 50,
+        source: sourceFilter === "all" ? undefined : sourceFilter,
+      });
+      // A slower, older answer (another filter, or a poll) must not replace a newer one.
+      if (request !== latestJobsRequest.current) return;
+      setJobs(response.jobs);
+      setTotalJobs(response.total);
+      setLastRefreshedAt(new Date());
+      setRefreshError(null);
+    } catch (error: unknown) {
+      if (request !== latestJobsRequest.current) return;
+      setRefreshError(error instanceof Error ? error.message : "Failed to refresh jobs");
+      throw error;
     }
-  }, []);
+  }, [sourceFilter]);
 
   const refreshQueueStats = useCallback(async () => {
     try {
-      setQueueStatsError(null);
       const stats = await getQueueStats();
       setQueueStats(stats);
+      setQueueStatsError(null);
     } catch (error: unknown) {
       setQueueStatsError(error instanceof Error ? error.message : "Failed to load queue stats");
     }
   }, []);
-
-  // Toggle expanded state for a job
-  const toggleExpanded = useCallback((jobId: string) => {
-    setExpandedJobIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(jobId)) {
-        next.delete(jobId);
-      } else {
-        next.add(jobId);
-        // Fetch detail when expanding
-        void refreshJobDetail(jobId);
-      }
-      return next;
-    });
-  }, [refreshJobDetail]);
 
   const toggleJobIdIn = useCallback(
     (setter: (update: (prev: Set<string>) => Set<string>) => void, jobId: string) => {
@@ -399,80 +387,63 @@ export function AdminJobsContent() {
     []
   );
 
-  // Auto-expand running/queued jobs
+  // Open the log of each running/queued job once; closing it keeps it closed.
   useEffect(() => {
-    const activeJobIds = jobs
-      .filter((job) => job.status === "running" || job.status === "queued")
-      .map((job) => job.jobId);
-
-    if (activeJobIds.length > 0) {
-      setExpandedJobIds((prev) => {
-        const next = new Set(prev);
-        for (const jobId of activeJobIds) {
-          next.add(jobId);
-        }
-        return next;
-      });
-    }
+    const opened = newActiveJobIds(jobs, autoOpenedJobIds.current);
+    if (opened.length === 0) return;
+    for (const jobId of opened) autoOpenedJobIds.current.add(jobId);
+    setExpandedJobIds((prev) => new Set([...prev, ...opened]));
   }, [jobs]);
 
   useEffect(() => {
     let cancelled = false;
-
-    async function bootstrap() {
-      try {
-        setLoading(true);
-        setLoadingError(null);
-        setQueueStatsLoading(true);
-
-        // Load data sources, jobs, and queue stats in parallel
-        const [sourcesResponse] = await Promise.all([
-          listDataSources(),
-          refreshJobs(),
-          refreshQueueStats(),
-        ]);
-
-        if (!cancelled) {
-          setAvailableSources(sourcesResponse.sources);
-          setQueueStatsLoading(false);
-        }
-      } catch (error: unknown) {
-        if (cancelled) return;
-        setLoadingError(error instanceof Error ? error.message : "Failed to load ingestion jobs");
-        setQueueStatsLoading(false);
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    bootstrap();
-
+    void listDataSources()
+      .then((response) => {
+        if (!cancelled) setAvailableSources(response.sources);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadingError(error instanceof Error ? error.message : "Failed to load data sources");
+      });
+    void refreshQueueStats().finally(() => {
+      if (!cancelled) setQueueStatsLoading(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [refreshJobs, refreshQueueStats]);
+  }, [refreshQueueStats]);
 
-
-  // Poll for updates
+  // Also runs when the source filter changes; only the first load replaces the page with a spinner.
   useEffect(() => {
-    const intervalId = window.setInterval(async () => {
-      try {
-        await refreshJobs();
-        await refreshQueueStats();
-      } catch {
-        // Keep last-known data on polling failures.
-      }
+    void refreshJobs()
+      .then(() => {
+        jobsLoadedOnce.current = true;
+      })
+      .catch((error: unknown) => {
+        if (!jobsLoadedOnce.current) {
+          setLoadingError(error instanceof Error ? error.message : "Failed to load ingestion jobs");
+        }
+      })
+      .finally(() => setLoading(false));
+  }, [refreshJobs]);
 
-      // Refresh expanded job details
-      for (const jobId of expandedJobIds) {
-        void refreshJobDetail(jobId);
+  // Poll with one request at a time, only while the browser tab is visible.
+  const pollDelayMs = jobPollDelayMs(jobs);
+  useEffect(() => {
+    let stopped = false;
+    let timeoutId: number | undefined;
+    const poll = async () => {
+      if (!document.hidden) {
+        // A failed jobs refresh is shown above the list (`refreshError`).
+        await Promise.all([refreshJobs().catch(() => {}), refreshQueueStats()]);
       }
-    }, 5000);
-
-    return () => window.clearInterval(intervalId);
-  }, [refreshJobs, refreshJobDetail, expandedJobIds, refreshQueueStats]);
+      if (!stopped) timeoutId = window.setTimeout(poll, pollDelayMs);
+    };
+    timeoutId = window.setTimeout(poll, pollDelayMs);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [pollDelayMs, refreshJobs, refreshQueueStats]);
 
   const hasActiveJobs = useMemo(
     () => jobs.some((job) => job.status === "running" || job.status === "queued"),
@@ -480,6 +451,13 @@ export function AdminJobsContent() {
   );
 
   async function handleRunJob() {
+    const question = ingestionRunConfirmation({
+      sources: 1,
+      bulk: false,
+      detectHex: runDetectHex === "true",
+      overwriteHex: runOverwriteHex === "true",
+    });
+    if (question && !window.confirm(question)) return;
     try {
       setRunBusy(true);
       setRunMessage(null);
@@ -510,11 +488,8 @@ export function AdminJobsContent() {
       const response = await runIngestionJob(payload);
       setRunMessage(`Job #${response.job.jobId} queued (${response.job.status}).`);
 
-      // Auto-expand the new job
-      setExpandedJobIds((prev) => new Set(prev).add(response.job.jobId));
-      setJobDetails((prev) => new Map(prev).set(response.job.jobId, response.job));
-
-      await refreshJobs();
+      // The new job's log opens with the next refresh. A failed refresh shows its own error.
+      await refreshJobs().catch(() => {});
     } catch (error: unknown) {
       setRunError(error instanceof Error ? error.message : "Failed to run ingestion job");
     } finally {
@@ -525,12 +500,13 @@ export function AdminJobsContent() {
   async function handleCancelJob(jobId: string) {
     try {
       setCancellingJobId(jobId);
+      setCancelError(null);
       await cancelIngestionJob(jobId, "Cancelled by admin via jobs page");
-      await refreshJobDetail(jobId);
-      await refreshJobs();
     } catch (error: unknown) {
-      console.error("Failed to cancel job:", error);
+      setCancelError({ jobId, message: error instanceof Error ? error.message : "Failed to cancel job" });
     } finally {
+      // Refresh either way: a refused cancel usually means the job has moved on.
+      await refreshJobs().catch(() => {});
       setCancellingJobId(null);
     }
   }
@@ -540,12 +516,11 @@ export function AdminJobsContent() {
       setPurging(true);
       setPurgeError(null);
       setPurgeMessage(null);
-      await purgeQueue();
-      setPurgeMessage(
-        "Queue purged. Purged jobs stay queued: use Cancel Job on each before its source can run again."
-      );
+      const result = await purgeQueue();
+      const cancelled = result.cancelledJobs ?? 0;
+      setPurgeMessage(`Queue purged. ${cancelled} waiting job${cancelled === 1 ? "" : "s"} cancelled.`);
       setPurgeDialogOpen(false);
-      await refreshQueueStats();
+      await Promise.all([refreshQueueStats(), refreshJobs().catch(() => {})]);
     } catch (error: unknown) {
       setPurgeError(error instanceof Error ? error.message : "Failed to purge queue");
     } finally {
@@ -555,6 +530,13 @@ export function AdminJobsContent() {
 
   async function handleBulkRun() {
     if (bulkSelected.size === 0) return;
+    const question = ingestionRunConfirmation({
+      sources: bulkSelected.size,
+      bulk: true,
+      detectHex: bulkDetectHex === "true",
+      overwriteHex: bulkOverwriteHex === "true",
+    });
+    if (question && !window.confirm(question)) return;
     try {
       setBulkBusy(true);
       setBulkMessage(null);
@@ -568,37 +550,13 @@ export function AdminJobsContent() {
         },
       });
       setBulkMessage(bulkRunSuccessMessage(response));
-      await refreshJobs();
+      await refreshJobs().catch(() => {});
     } catch (error: unknown) {
       setBulkError(bulkRunErrorMessage(error));
     } finally {
       setBulkBusy(false);
     }
   }
-
-  // Get the best job data (prefer detail over list item)
-  const getJobData = useCallback(
-    (job: IngestionJobRecord): IngestionJobRecord => {
-      const detail = jobDetails.get(job.jobId);
-      if (!detail) return job;
-
-      // Compare lines logged (stored + omitted): the stored log is bounded, so its length stalls.
-      const listLogsCount = summarizeJobLog(getJobLogs(job)).total;
-      const detailLogsCount = summarizeJobLog(getJobLogs(detail)).total;
-      if (listLogsCount !== detailLogsCount) {
-        return listLogsCount > detailLogsCount ? job : detail;
-      }
-
-      const listUpdatedAt = getPipelineUpdatedAt(job);
-      const detailUpdatedAt = getPipelineUpdatedAt(detail);
-      if (listUpdatedAt !== detailUpdatedAt) {
-        return listUpdatedAt > detailUpdatedAt ? job : detail;
-      }
-
-      return detail;
-    },
-    [jobDetails]
-  );
 
   if (loading) {
     return <BrandSpinner label="Loading admin jobs…" />;
@@ -618,14 +576,26 @@ export function AdminJobsContent() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className={hasActiveJobs ? "text-amber-700" : "text-muted-foreground"}>
-            {hasActiveJobs ? "Auto refresh (active jobs)" : "Auto refresh (5s)"}
+          <Badge
+            variant="outline"
+            className={`tabular-nums ${hasActiveJobs ? "text-amber-700" : "text-muted-foreground"}`}
+          >
+            {lastRefreshedAt ? `Updated ${lastRefreshedAt.toLocaleTimeString()}` : "Not updated yet"}
           </Badge>
-          <Button variant="outline" onClick={() => void refreshJobs()}>
+          <Button
+            variant="outline"
+            onClick={() => void Promise.all([refreshJobs().catch(() => {}), refreshQueueStats()])}
+          >
             Refresh list
           </Button>
         </div>
       </div>
+
+      {refreshError && (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          Could not refresh the job list: {refreshError}. The statuses below may be out of date.
+        </p>
+      )}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
@@ -672,10 +642,10 @@ export function AdminJobsContent() {
               {purging ? "Purging…" : "Purge Queue"}
             </Button>
             {purgeMessage && (
-              <p className="text-sm text-emerald-700">{purgeMessage}</p>
+              <p role="status" className="text-sm text-emerald-700">{purgeMessage}</p>
             )}
             {purgeError && (
-              <p className="text-sm text-destructive">{purgeError}</p>
+              <p role="alert" className="text-sm text-destructive">{purgeError}</p>
             )}
           </div>
         </CardContent>
@@ -693,7 +663,7 @@ export function AdminJobsContent() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Source</p>
               <Select value={runSource} onValueChange={(value) => setRunSource(value)}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Source">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -709,6 +679,7 @@ export function AdminJobsContent() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Search term</p>
               <Input
+                aria-label="Search term"
                 value={runSearchTerm}
                 onChange={(event) => setRunSearchTerm(event.target.value)}
                 placeholder="recent"
@@ -718,6 +689,7 @@ export function AdminJobsContent() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Page</p>
               <Input
+                aria-label="Page"
                 value={runPage}
                 onChange={(event) => setRunPage(event.target.value)}
                 inputMode="numeric"
@@ -727,6 +699,7 @@ export function AdminJobsContent() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Page size</p>
               <Input
+                aria-label="Page size"
                 value={runPageSize}
                 onChange={(event) => setRunPageSize(event.target.value)}
                 inputMode="numeric"
@@ -736,6 +709,7 @@ export function AdminJobsContent() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Max records</p>
               <Input
+                aria-label="Max records"
                 value={runMaxRecords}
                 onChange={(event) => setRunMaxRecords(event.target.value)}
                 inputMode="numeric"
@@ -745,6 +719,7 @@ export function AdminJobsContent() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Recent days</p>
               <Input
+                aria-label="Recent days"
                 value={runRecentDays}
                 onChange={(event) => setRunRecentDays(event.target.value)}
                 inputMode="numeric"
@@ -753,12 +728,12 @@ export function AdminJobsContent() {
             </div>
 
             <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground">Materialize to inventory</p>
+              <p className="text-xs font-medium text-muted-foreground">Create catalog shades</p>
               <Select
                 value={runMaterialize}
                 onValueChange={(value) => setRunMaterialize(value as "true" | "false")}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Create catalog shades">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -774,7 +749,7 @@ export function AdminJobsContent() {
                 value={runDetectHex}
                 onValueChange={(value) => setRunDetectHex(value as "true" | "false")}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Detect hex from image (AI)">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -790,7 +765,7 @@ export function AdminJobsContent() {
                 value={runOverwriteHex}
                 onValueChange={(value) => setRunOverwriteHex(value as "true" | "false")}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Overwrite detected hex">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -819,8 +794,8 @@ export function AdminJobsContent() {
             >
               Force AI Detection
             </Button>
-            {runMessage && <p className="text-sm text-emerald-700">{runMessage}</p>}
-            {runError && <p className="text-sm text-destructive">{runError}</p>}
+            {runMessage && <p role="status" className="text-sm text-emerald-700">{runMessage}</p>}
+            {runError && <p role="alert" className="text-sm text-destructive">{runError}</p>}
           </div>
         </CardContent>
       </Card>
@@ -869,7 +844,7 @@ export function AdminJobsContent() {
           <div className="w-full max-w-xs space-y-1">
             <p className="text-xs font-medium text-muted-foreground">Filter source</p>
             <Select value={sourceFilter} onValueChange={(value) => setSourceFilter(value as SourceFilter)}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Filter source">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -907,8 +882,8 @@ export function AdminJobsContent() {
               )}
               {jobs.map((job) => {
                 const isExpanded = expandedJobIds.has(job.jobId);
-                const jobData = getJobData(job);
-                const logSummary = summarizeJobLog(getJobLogs(jobData));
+                const logSummary = summarizeJobLog(getJobLogs(job));
+                const problems = jobProblemSummary(job.metrics);
                 const logFilter: JobLogFilter = problemsOnlyLogJobIds.has(job.jobId) ? "problems" : "all";
                 const logTall = tallLogJobIds.has(job.jobId);
                 const isActive = job.status === "running" || job.status === "queued";
@@ -918,14 +893,22 @@ export function AdminJobsContent() {
                   <Fragment key={job.jobId}>
                     <TableRow
                       className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => toggleExpanded(job.jobId)}
+                      onClick={() => toggleJobIdIn(setExpandedJobIds, job.jobId)}
                     >
                       <TableCell className="w-8 px-2">
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                        )}
+                        {/* The click reaches the row's handler; the button makes it keyboard reachable. */}
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          aria-label={`Log of job #${job.jobId}`}
+                          className="flex rounded-sm focus-visible:outline-2"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </button>
                       </TableCell>
                       <TableCell className="font-medium">#{job.jobId}</TableCell>
                       <TableCell>{job.source}</TableCell>
@@ -939,9 +922,16 @@ export function AdminJobsContent() {
                         </Badge>
                       </TableCell>
                       <TableCell>{formatDateTime(job.startedAt)}</TableCell>
-                      <TableCell>{formatDuration(job.startedAt, job.finishedAt)}</TableCell>
-                      <TableCell className="max-w-[280px] truncate" title={changeSummary(job)}>
-                        {changeSummary(job)}
+                      <TableCell>{formatDuration(job)}</TableCell>
+                      <TableCell className="max-w-[280px]">
+                        <p className="truncate" title={changeSummary(job)}>
+                          {changeSummary(job)}
+                        </p>
+                        {problems && (
+                          <p className="truncate text-xs text-amber-700" title={problems}>
+                            {problems}
+                          </p>
+                        )}
                       </TableCell>
                     </TableRow>
                     {isExpanded && (
@@ -999,16 +989,21 @@ export function AdminJobsContent() {
                                     {cancellingJobId === job.jobId ? "Cancelling…" : "Cancel Job"}
                                   </Button>
                                 )}
-                                {job.error && (
-                                  <Badge variant="destructive" className="text-xs">
-                                    Error: {job.error.slice(0, 60)}
-                                    {job.error.length > 60 ? "…" : ""}
-                                  </Badge>
-                                )}
                               </div>
                             </div>
+                            {job.error && (
+                              <p className="whitespace-pre-wrap break-words text-sm text-destructive">
+                                Error: {job.error}
+                              </p>
+                            )}
+                            {problems && <p className="break-words text-sm text-amber-700">{problems}</p>}
+                            {cancelError?.jobId === job.jobId && (
+                              <p role="alert" className="break-words text-sm text-destructive">
+                                Cancel failed: {cancelError.message}
+                              </p>
+                            )}
                             <JobLogPanel
-                              job={jobData}
+                              job={job}
                               autoScroll={isActive}
                               filter={logFilter}
                               expanded={logTall}
@@ -1017,7 +1012,7 @@ export function AdminJobsContent() {
                               <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
                                 <span>Errors: {logSummary.errors}</span>
                                 <span>Warnings: {logSummary.warnings}</span>
-                                <span>Stage: {getPipelineStage(jobData) || "—"}</span>
+                                <span>Stage: {getPipelineStage(job) || "—"}</span>
                               </div>
                             )}
                           </div>
@@ -1037,9 +1032,9 @@ export function AdminJobsContent() {
           <DialogHeader>
             <DialogTitle>Purge Queue</DialogTitle>
             <DialogDescription>
-              This will permanently delete all {queueStats?.messageCount || 0} message(s) from the ingestion queue.
-              This action cannot be undone. The jobs those messages belonged to stay &ldquo;queued&rdquo;: use Cancel Job
-              on each of them before that source can be run again by a bulk run or the nightly refresh.
+              This will permanently delete all {queueStats?.messageCount || 0} message(s) from the ingestion queue and
+              cancel every job waiting on one: queued jobs, and running jobs waiting to continue. This cannot be undone.
+              A job being worked on right now carries on.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1189,9 +1184,9 @@ function BulkRunCard({
 
         <div className="grid gap-3 md:grid-cols-3">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-muted-foreground">Materialize to inventory</p>
+            <p className="text-xs font-medium text-muted-foreground">Create catalog shades</p>
             <Select value={materialize} onValueChange={(v) => onMaterializeChange(v as "true" | "false")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Create catalog shades"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="true">Yes</SelectItem>
                 <SelectItem value="false">No</SelectItem>
@@ -1201,7 +1196,7 @@ function BulkRunCard({
           <div className="space-y-1">
             <p className="text-xs font-medium text-muted-foreground">Detect hex from image (AI)</p>
             <Select value={detectHex} onValueChange={(v) => onDetectHexChange(v as "true" | "false")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Detect hex from image (AI)"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="true">Yes</SelectItem>
                 <SelectItem value="false">No</SelectItem>
@@ -1211,7 +1206,7 @@ function BulkRunCard({
           <div className="space-y-1">
             <p className="text-xs font-medium text-muted-foreground">Overwrite detected hex</p>
             <Select value={overwriteHex} onValueChange={(v) => onOverwriteHexChange(v as "true" | "false")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Overwrite detected hex"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="false">No (fill blanks only)</SelectItem>
                 <SelectItem value="true">Yes (refresh all)</SelectItem>
@@ -1224,8 +1219,8 @@ function BulkRunCard({
           <Button onClick={onRun} disabled={busy || selected.size === 0}>
             {busy ? "Queueing…" : `Run Bulk (${selected.size} source${selected.size !== 1 ? "s" : ""})`}
           </Button>
-          {message && <p className="text-sm text-emerald-700">{message}</p>}
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
       </CardContent>
     </Card>

@@ -1,0 +1,1 @@
+- ✅ Private image sign-in faults (#711, 2026-12-25) — `GET /api/images/{id}` for a private (`v3`) image answers 503 `auth_unavailable` when the sign-in could not be checked (database or identity provider down) and 403 `account_suspended` for a suspended account; both were 401, which reads as signed out.

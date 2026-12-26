@@ -3,6 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { query, transaction } from "./db";
 import { trackEvent, trackException } from "./telemetry";
 import { isDevBypassEnabled, reportDevBypassRefusedIfNeeded } from "./runtime-env";
+import { isEmailVerifiedClaim } from "./email-claims";
 
 export interface AuthResult {
   userId: number;
@@ -137,9 +138,33 @@ async function handleDevBypass(
   };
 }
 
+/** How long "this tenant has no CIAM metadata" is believed before asking again. */
+const LEGACY_CONFIG_TTL_MS = 5 * 60 * 1000;
+const DISCOVERY_TIMEOUT_MS = 10_000;
+/** Allowed difference between this host's clock and the identity provider's. */
+const CLOCK_TOLERANCE_SECONDS = 60;
+
+/**
+ * `jose` error codes that mean the token itself is no good (401). Anything else thrown while
+ * verifying (keys endpoint down or timing out, unusable key set, network) is our fault, not the
+ * caller's, and is answered 503.
+ */
+const TOKEN_ERROR_CODES: ReadonlySet<string> = new Set([
+  "ERR_JWT_EXPIRED",
+  "ERR_JWT_CLAIM_VALIDATION_FAILED",
+  "ERR_JWT_INVALID",
+  "ERR_JWS_INVALID",
+  "ERR_JWS_SIGNATURE_VERIFICATION_FAILED",
+  "ERR_JOSE_ALG_NOT_ALLOWED",
+  "ERR_JOSE_NOT_SUPPORTED",
+  "ERR_JWKS_NO_MATCHING_KEY",
+  "ERR_JWKS_MULTIPLE_MATCHING_KEYS",
+]);
+
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let jwksUri: string | null = null;
-let oidcConfigPromise: Promise<OidcConfig> | null = null;
+let oidcCache: { config: OidcConfig; expiresAt: number } | null = null;
+let oidcLookup: Promise<OidcConfig> | null = null;
 
 interface OidcConfig {
   issuer: string;
@@ -156,42 +181,54 @@ const toIssuerCandidates = (issuer: string): string[] => {
   return [normalized, `${normalized}/`];
 };
 
+/**
+ * Read the tenant's OpenID metadata. A transient failure (network, timeout, 408, 429, 5xx) throws,
+ * so it is never remembered: caching a fallback here once locked everyone out until the host
+ * restarted (#669). Only a definite "not there" answer falls back to the legacy B2C endpoints.
+ */
 async function discoverOidcConfig(
   tenant: string,
   context: InvocationContext
-): Promise<OidcConfig> {
+): Promise<{ config: OidcConfig; cacheForMs: number }> {
   const ciamWellKnownUrl = `https://${tenant}.ciamlogin.com/${tenant}.onmicrosoft.com/v2.0/.well-known/openid-configuration`;
 
-  try {
-    const response = await fetch(ciamWellKnownUrl);
-    if (response.ok) {
-      const body = (await response.json()) as {
-        issuer?: string;
-        jwks_uri?: string;
-      };
-      if (body.issuer && body.jwks_uri) {
-        context.log("Auth OIDC: using ciamlogin.com metadata");
-        return { issuer: body.issuer, jwksUri: body.jwks_uri };
-      }
-    } else {
-      context.log(`Auth OIDC: ciam metadata unavailable (${response.status}), falling back`);
-    }
-  } catch (error) {
-    context.log(`Auth OIDC: ciam metadata lookup failed, falling back (${String(error)})`);
+  const response = await fetch(ciamWellKnownUrl, { signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    throw new Error(`Auth OIDC: ciam metadata unavailable (${response.status})`);
   }
 
-  context.log("Auth OIDC: using legacy b2clogin.com metadata");
-  return toLegacyB2CConfig(tenant);
+  if (response.ok) {
+    // A body that is not JSON means "no metadata here"; a dropped or timed-out one is a failure.
+    const body = (await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    })) as { issuer?: string; jwks_uri?: string } | null;
+    if (body?.issuer && body.jwks_uri) {
+      context.log("Auth OIDC: using ciamlogin.com metadata");
+      return { config: { issuer: body.issuer, jwksUri: body.jwks_uri }, cacheForMs: Infinity };
+    }
+  }
+
+  context.log(`Auth OIDC: no ciam metadata (${response.status}), using legacy b2clogin.com`);
+  // An unusable 200 is more likely a glitch than a B2C tenant: ask again next time.
+  return { config: toLegacyB2CConfig(tenant), cacheForMs: response.ok ? 0 : LEGACY_CONFIG_TTL_MS };
 }
 
 async function getOidcConfig(
   tenant: string,
   context: InvocationContext
 ): Promise<OidcConfig> {
-  if (!oidcConfigPromise) {
-    oidcConfigPromise = discoverOidcConfig(tenant, context);
-  }
-  return oidcConfigPromise;
+  if (oidcCache && Date.now() < oidcCache.expiresAt) return oidcCache.config;
+  // Concurrent requests share one lookup; it is forgotten once settled, so a failure is retried.
+  oidcLookup ??= discoverOidcConfig(tenant, context)
+    .then(({ config, cacheForMs }) => {
+      oidcCache = { config, expiresAt: Date.now() + cacheForMs };
+      return config;
+    })
+    .finally(() => {
+      oidcLookup = null;
+    });
+  return oidcLookup;
 }
 
 interface VerifiedB2CClaims {
@@ -221,6 +258,13 @@ async function verifyB2CToken(token: string, context: InvocationContext): Promis
   const { payload } = await jwtVerify(token, jwks, {
     issuer: toIssuerCandidates(oidcConfig.issuer),
     audience: validAudiences,
+    algorithms: ["RS256"],
+    requiredClaims: ["exp"],
+    clockTolerance: CLOCK_TOLERANCE_SECONDS,
+  }).catch((error: { code?: string; claim?: string }) => {
+    if (!error.code || !TOKEN_ERROR_CODES.has(error.code)) throw error;
+    trackEvent("auth.failure", { reason: "token_rejected", code: error.code, claim: error.claim ?? "", mode: "jwt" });
+    throw new AuthError("Your sign-in is no longer valid. Sign in again.");
   });
 
   const externalId = (payload.oid as string | undefined) || (payload.sub as string | undefined);
@@ -260,8 +304,8 @@ async function handleB2CToken(
  * no user yet is an `AuthError` (401).
  *
  * For hot read paths that only need "who is this" (the private image proxy, #270 follow-up from
- * #283 review): `authenticateRequest` runs `getOrCreateUser`, a write transaction, on every call,
- * so a page of N private photos would otherwise run N write transactions. Dev bypass is already
+ * #283 review): `authenticateRequest` runs `getOrCreateUser`, which writes at least once an hour, so
+ * a page of N private photos could otherwise run N write transactions. Dev bypass is already
  * a single read and is unchanged.
  */
 export async function authenticateRequestReadOnly(
@@ -334,19 +378,8 @@ async function findUserIdByExternalId(
   return { userId: toAuthUserId(row.userId), suspended: row.suspended === true };
 }
 
-function isTrueClaim(value: unknown): boolean {
-  return value === true || (typeof value === "string" && value.trim().toLowerCase() === "true");
-}
-
-/**
- * True only when the token itself proves the email address is verified: the standard
- * `email_verified` claim, or Entra's `xms_edov` ("email domain owner verified") claim.
- * Boolean and the strings "true"/"TRUE" are accepted; everything else is unverified.
- * Only a verified email may link a new external identity to an existing account.
- */
-export function isEmailVerifiedClaim(payload: Record<string, unknown>): boolean {
-  return isTrueClaim(payload.email_verified) || isTrueClaim(payload.xms_edov);
-}
+// The rule for when a token's email counts as proven lives in ./email-claims (pure, unit-tested).
+export { isEmailVerifiedClaim };
 
 function resolveEntraRole(rolesClaim: unknown): EntraRole {
   const roles = Array.isArray(rolesClaim)
@@ -366,7 +399,38 @@ interface ResolvedUser {
 }
 
 /**
- * Upsert a user by external_id. Returns the local user_id.
+ * The signed-in account when a call has nothing to write (#727): the identity is linked, its email and
+ * role are the ones in the token, and `last_seen_at` is under an hour old. Null otherwise, and the
+ * caller then runs the write transaction. Read from the database on every call, never remembered in
+ * memory: a suspended, merged or deleted account is seen on the very next request.
+ */
+async function findUnchangedUser(
+  externalId: string,
+  email: string | null,
+  role: EntraRole
+): Promise<ResolvedUser | null> {
+  const result = await query<ResolvedUser & { email: string | null; identityEmail: string | null; seenRecently: boolean }>(
+    `SELECT app_user.user_id AS "userId",
+            to_jsonb(app_user.*) ->> 'role' AS role,
+            (to_jsonb(app_user.*) ->> 'suspended_at') IS NOT NULL AS suspended,
+            app_user.email,
+            uei.email AS "identityEmail",
+            uei.last_seen_at > now() - interval '1 hour' AS "seenRecently"
+     FROM user_external_identities uei
+     INNER JOIN app_user ON app_user.user_id = uei.user_id
+     WHERE uei.external_id = $1`,
+    [externalId]
+  );
+  const user = result.rows[0];
+  if (!user || user.seenRecently !== true || user.role !== role) return null;
+  // A token without a proven email changes neither stored address.
+  if (email !== null && (user.email !== email || user.identityEmail !== email)) return null;
+  return { userId: user.userId, role: user.role, suspended: user.suspended === true };
+}
+
+/**
+ * Upsert a user by external_id. Returns the local user_id. Writes only when something changed or
+ * the account was last seen over an hour ago (`findUnchangedUser`).
  */
 export async function getOrCreateUser(
   externalId: string,
@@ -386,7 +450,8 @@ export async function getOrCreateUser(
 
   const user = await (async () => {
     try {
-      return await getOrCreateUserWithLinkedIdentities(externalId, normalizedEmail, role);
+      const unchanged = await findUnchangedUser(externalId, normalizedEmail, role);
+      return unchanged ?? (await getOrCreateUserWithLinkedIdentities(externalId, normalizedEmail, role));
     } catch (error: any) {
       // Backward-compatible fallback when the new table has not been migrated yet.
       if (error?.code === "42P01") {
@@ -470,7 +535,7 @@ async function getOrCreateUserWithLinkedIdentities(
       }
     }
 
-    const created = await insertNewUser();
+    let created = await insertNewUser(email || externalId);
     if (!created) {
       // Lost the race to create this external id (#525): a brand-new user's first page fires
       // several API calls at once and each one runs this transaction. The winner's row is
@@ -482,11 +547,21 @@ async function getOrCreateUserWithLinkedIdentities(
          LIMIT 1`,
         [externalId]
       );
-      if (raced.rows.length === 0) {
+      if (raced.rows.length > 0) {
+        trackEvent("auth.user_create_race", {});
+        return updateUserAndTouchIdentity(raced.rows[0].userId, externalId, email, role);
+      }
+      // No row for this external id, so the conflict was on `handle`: another account already
+      // has this address as its handle without having it as its email (an admin-edited handle,
+      // or an account whose email changed since). Sign-in must not fail on that: fall back to
+      // the external id, as for an account with no email. The email is still stored.
+      if (email) {
+        created = await insertNewUser(externalId);
+        if (created) trackEvent("auth.handle_taken", {});
+      }
+      if (!created) {
         throw new Error("app_user insert conflicted but no row exists for the external id");
       }
-      trackEvent("auth.user_create_race", {});
-      return updateUserAndTouchIdentity(raced.rows[0].userId, externalId, email, role);
     }
 
     await upsertExternalIdentity(created.userId, externalId, email);
@@ -497,13 +572,13 @@ async function getOrCreateUserWithLinkedIdentities(
     };
 
     /**
-     * Insert the app_user row, or return null when a concurrent request for the same external
-     * id created it first. `ON CONFLICT (external_id) DO NOTHING` covers the usual case; the
+     * Insert the app_user row with the given handle, or return null when a concurrent request
+     * for the same external id created it first, or when the handle is taken. `ON CONFLICT (external_id) DO NOTHING` covers the usual case; the
      * savepoint also absorbs a 23505 raised by another unique index (`handle` defaults to the
      * same value) when both inserts pass the conflict pre-check together, and lets the
      * pre-`role`-column fallback (42703) retry without aborting the transaction.
      */
-    async function insertNewUser(): Promise<{ userId: number; role: string | null } | null> {
+    async function insertNewUser(handle: string): Promise<{ userId: number; role: string | null } | null> {
       await client.query("SAVEPOINT app_user_insert");
       try {
         const inserted = await (async () => {
@@ -513,7 +588,7 @@ async function getOrCreateUserWithLinkedIdentities(
                VALUES ($1, $2, $3, $4)
                ON CONFLICT (external_id) DO NOTHING
                RETURNING user_id AS "userId", role`,
-              [externalId, email, email || externalId, role]
+              [externalId, email, handle, role]
             );
           } catch (error: any) {
             if (error?.code === "42703") {
@@ -523,7 +598,7 @@ async function getOrCreateUserWithLinkedIdentities(
                  VALUES ($1, $2, $3)
                  ON CONFLICT (external_id) DO NOTHING
                  RETURNING user_id AS "userId", 'user'::text AS role`,
-                [externalId, email, email || externalId]
+                [externalId, email, handle]
               );
             }
             throw error;
@@ -663,15 +738,49 @@ export function accountSuspendedResponse(): HttpResponseInit {
 }
 
 /**
+ * 503 body for "the sign-in could not be checked" (identity provider or database unreachable).
+ * Not a 401: the caller's sign-in may be perfectly good, and asking them to sign in again would not help.
+ */
+export function authUnavailableResponse(): HttpResponseInit {
+  return {
+    status: 503,
+    jsonBody: {
+      error: "SwatchWatch can't check your sign-in right now. Try again in a moment.",
+      code: "auth_unavailable",
+    },
+  };
+}
+
+/** The response for anything thrown while authenticating: 403 suspended, 401 bad sign-in, 503 our fault. */
+function authFailureResponse(
+  error: unknown,
+  context: InvocationContext,
+  wrapper: "withAuth" | "withAdmin"
+): HttpResponseInit {
+  if (error instanceof AccountSuspendedError) {
+    return accountSuspendedResponse();
+  }
+  if (error instanceof AuthError) {
+    trackEvent("auth.failure", { wrapper, reason: error.message });
+    return { status: 401, jsonBody: { error: error.message } };
+  }
+  context.error("Unexpected auth error:", error);
+  trackException(error, { wrapper, reason: "unexpected_auth_error" });
+  return authUnavailableResponse();
+}
+
+/**
  * Higher-order wrapper that authenticates the request before calling the handler.
  * The handler receives the resolved userId as a third parameter.
  *
- * Returns 401 JSON if authentication fails.
+ * Returns 401 JSON if authentication fails, 503 if it could not be checked.
  */
 export type AuthenticatedHandler = (
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  /** The authenticated caller, for a handler that needs the role (e.g. the capture frame cap's admin exemption). */
+  auth?: AuthResult
 ) => Promise<HttpResponseInit>;
 
 export type AdminHandler = AuthenticatedHandler;
@@ -682,24 +791,9 @@ export function withAuth(
   return async (request, context) => {
     try {
       const auth = await authenticateRequest(request, context);
-      return handler(request, context, auth.userId);
+      return handler(request, context, auth.userId, auth);
     } catch (error) {
-      if (error instanceof AccountSuspendedError) {
-        return accountSuspendedResponse();
-      }
-      if (error instanceof AuthError) {
-        trackEvent("auth.failure", { wrapper: "withAuth", reason: error.message });
-        return {
-          status: 401,
-          jsonBody: { error: error.message },
-        };
-      }
-      context.error("Unexpected auth error:", error);
-      trackException(error, { wrapper: "withAuth", reason: "unexpected_auth_error" });
-      return {
-        status: 401,
-        jsonBody: { error: "Authentication failed" },
-      };
+      return authFailureResponse(error, context, "withAuth");
     }
   };
 }
@@ -718,22 +812,7 @@ export function withAdmin(
       }
       return handler(request, context, auth.userId);
     } catch (error) {
-      if (error instanceof AccountSuspendedError) {
-        return accountSuspendedResponse();
-      }
-      if (error instanceof AuthError) {
-        trackEvent("auth.failure", { wrapper: "withAdmin", reason: error.message });
-        return {
-          status: 401,
-          jsonBody: { error: error.message },
-        };
-      }
-      context.error("Unexpected auth error:", error);
-      trackException(error, { wrapper: "withAdmin", reason: "unexpected_auth_error" });
-      return {
-        status: 401,
-        jsonBody: { error: "Authentication failed" },
-      };
+      return authFailureResponse(error, context, "withAdmin");
     }
   };
 }

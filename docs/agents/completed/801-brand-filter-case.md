@@ -1,0 +1,1 @@
+- ✅ Color search keeps the catalog when a brand is picked (#801, 2026-12-26) — `GET /api/polishes?brand=` compares names without regard to case. It used to compare the lower-cased filter with the stored name, so "ILNP" matched nothing and `/polishes/search` showed only the polishes of that brand the user owned.

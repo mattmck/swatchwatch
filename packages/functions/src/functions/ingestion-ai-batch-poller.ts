@@ -27,7 +27,7 @@ import {
   enqueueIngestionContinuation,
   IngestionAiBatchEntry,
   isAiBatchPending,
-  readAiBatchesFromMetrics,
+  readJobAiBatches,
   readResumeMessageFromMetrics,
   RESUME_MESSAGE_METRICS_KEY,
 } from "../lib/ingestion-continuation";
@@ -37,6 +37,12 @@ import { readSourceSettings } from "../lib/source-settings";
 
 const DEFAULT_BATCH_POLL_SCHEDULE = "0 * * * * *";
 const DEFAULT_MAX_JOBS_PER_POLL = 10;
+/** A poll that keeps throwing fails its job after this long; until then the next poll retries. */
+const POLL_FAILURE_GIVE_UP_MS = 60 * 60_000;
+/** A batch whose status cannot be read for this long is treated as failed. */
+const STATUS_LOOKUP_GIVE_UP_MS = 6 * 60 * 60_000;
+/** `metrics` key: when the job's polls started throwing; cleared by the next poll that does not. */
+const POLL_FAILING_SINCE_KEY = "aiBatchPollFailingSince";
 
 interface BatchPollerRuntimeConfig {
   enabled: boolean;
@@ -100,38 +106,6 @@ function appendJobLog(
   return {
     ...metrics,
     logs: appendJobLogEntries(metrics.logs, [createJobLogEntry(level, `[poller] ${msg}`, data)]),
-  };
-}
-
-/**
- * Batches the job is waiting on. Jobs list them in `aiBatches`; jobs paused by an older
- * worker carry a single `aiBatch`, which is handled as a list of one.
- */
-function readJobAiBatches(metrics: Record<string, unknown>): {
-  entries: IngestionAiBatchEntry[];
-  tracked: boolean;
-} {
-  const tracked = readAiBatchesFromMetrics(metrics);
-  if (tracked.length > 0) {
-    return { entries: tracked, tracked: true };
-  }
-
-  const aiBatch = toRecord(metrics.aiBatch);
-  const batchId = typeof aiBatch.batchId === "string" ? aiBatch.batchId.trim() : "";
-  if (!batchId) {
-    return { entries: [], tracked: false };
-  }
-  return {
-    entries: [
-      {
-        ...aiBatch,
-        batchId,
-        // A legacy job only reaches the poller while its single batch is outstanding.
-        status: aiBatch.status === "completed" ? "submitted" : String(aiBatch.status ?? "submitted"),
-        overwriteDetectedHex: aiBatch.overwriteDetectedHex === true,
-      },
-    ],
-    tracked: false,
   };
 }
 
@@ -217,6 +191,7 @@ const AI_BATCH_APPLY_TOTAL_KEYS = [
   "promptTokens",
   "completionTokens",
   "totalTokens",
+  "failedRequests",
 ] as const;
 
 type AiBatchApplyTotals = Record<(typeof AI_BATCH_APPLY_TOTAL_KEYS)[number], number>;
@@ -417,6 +392,19 @@ async function applyCompletedBatch(
     }
   );
 
+  // Failed requests are in the batch's error file, not its output, so nothing else reports them
+  // and the job would otherwise end as a clean success.
+  const failedRequests = batchStatus.requestCounts?.failed ?? 0;
+  const applyLogs =
+    failedRequests > 0
+      ? appendJobLog(
+          completionLogs,
+          "warn",
+          `Batch ${batchStatus.id}: ${failedRequests} of ${batchStatus.requestCounts?.total ?? "?"} image requests failed at Azure OpenAI; those shades got no detection`,
+          { errorFileId: batchStatus.errorFileId }
+        )
+      : completionLogs;
+
   const batchApply: AiBatchApplyTotals = {
     ...applyMetrics,
     outputRows: outputRows.length,
@@ -427,11 +415,12 @@ async function applyCompletedBatch(
     promptTokens: tokenUsage.promptTokens,
     completionTokens: tokenUsage.completionTokens,
     totalTokens: tokenUsage.totalTokens,
+    failedRequests,
   };
 
   return {
     metrics: {
-      ...completionLogs,
+      ...applyLogs,
       aiBatchApply: batchApply,
       aiBatchApplyTotals: accumulateAiBatchApplyTotals(metrics.aiBatchApplyTotals, batchApply),
       aiBatchesCompleted: readAiBatchesCompleted(metrics) + 1,
@@ -463,7 +452,8 @@ async function processAwaitingAiBatchJob(
     return;
   }
 
-  let metrics = toRecord(currentJob.metrics);
+  // Whatever this poll writes drops an earlier failure; `recordPollError` records a new one.
+  let { [POLL_FAILING_SINCE_KEY]: _failingSince, ...metrics } = toRecord(currentJob.metrics);
   const { entries, tracked } = readJobAiBatches(metrics);
 
   if (entries.length === 0) {
@@ -508,19 +498,34 @@ async function processAwaitingAiBatchJob(
       batchStatus = await getVisionHexBatchStatus(entry.batchId);
     } catch (error) {
       // A transient lookup error (timeout, 5xx) must not fail a long job and orphan its
-      // other batches: keep the entry as-is and retry it on the next poll.
+      // other batches: keep the entry as-is and retry it on the next poll, but not for ever.
       const reason = error instanceof Error ? error.message : String(error);
+      const since = typeof entry.lookupFailingSince === "string" ? entry.lookupFailingSince : null;
+      if (since && Date.parse(polledAt) - Date.parse(since) >= STATUS_LOOKUP_GIVE_UP_MS) {
+        const message = `Azure OpenAI batch ${entry.batchId} status could not be read since ${since}: ${reason}`;
+        entries[index] = { ...entry, status: "failed", lastPolledAt: polledAt };
+        latestEntry = entries[index];
+        terminalFailure ??= message;
+        metrics = appendJobLog(metrics, "error", message);
+        continue;
+      }
       stillRunning += 1;
-      metrics = appendJobLog(metrics, "warn", `Batch ${entry.batchId} status lookup failed; retrying next poll`, {
-        error: reason,
-      });
+      entries[index] = { ...entry, lookupFailingSince: since ?? polledAt };
+      latestEntry = entries[index];
+      // Logged once per run of failures, so it does not push the rest out of the bounded log.
+      if (!since) {
+        metrics = appendJobLog(metrics, "warn", `Batch ${entry.batchId} status lookup failed; retrying each poll`, {
+          error: reason,
+        });
+      }
       context.warn(
         `[ingestion-ai-batch-poller] Job ${job.jobId} batch ${entry.batchId} status lookup failed: ${reason}`
       );
       continue;
     }
     const previousStatus = entry.status;
-    entries[index] = withBatchStatus(entry, batchStatus, polledAt);
+    const { lookupFailingSince: _lookupRecovered, ...readEntry } = entry;
+    entries[index] = withBatchStatus(readEntry as IngestionAiBatchEntry, batchStatus, polledAt);
     latestEntry = entries[index];
 
     if (isBatchStillRunning(batchStatus.status)) {
@@ -721,6 +726,36 @@ async function failContinuation(
   context.error(`[ingestion-ai-batch-poller] Job ${jobId} failed: ${message}`);
 }
 
+/**
+ * A poll threw (database, blob or file download). The job stays `awaiting_ai` for the next poll
+ * to retry, and fails only when polls have been throwing for {@link POLL_FAILURE_GIVE_UP_MS}.
+ */
+async function recordPollError(jobId: number, message: string): Promise<void> {
+  const current = await getIngestionJobById(jobId);
+  if (!current || current.status !== "running") {
+    return;
+  }
+
+  const metrics = toRecord(current.metrics);
+  const now = new Date();
+  const since = typeof metrics[POLL_FAILING_SINCE_KEY] === "string" ? (metrics[POLL_FAILING_SINCE_KEY] as string) : null;
+
+  if (since && now.getTime() - Date.parse(since) >= POLL_FAILURE_GIVE_UP_MS) {
+    const failedMetrics = withPipelineMetrics(metrics, "failed", "awaiting_ai", {
+      failedAt: now.toISOString(),
+      failedStage: "awaiting_ai",
+    });
+    await markIngestionJobFailed(jobId, message, appendJobLog(failedMetrics, "error", message));
+    return;
+  }
+
+  const retrying = {
+    ...(since ? metrics : appendJobLog(metrics, "warn", `Poll failed; retrying for up to an hour: ${message}`)),
+    [POLL_FAILING_SINCE_KEY]: since ?? now.toISOString(),
+  };
+  await updateRunningIngestionJobMetrics(jobId, withPipelineMetrics(retrying, "running", "awaiting_ai"));
+}
+
 async function ingestionAiBatchPoller(
   _timer: Timer,
   context: InvocationContext
@@ -754,20 +789,12 @@ async function ingestionAiBatchPoller(
         error
       );
 
-      const current = await getIngestionJobById(job.jobId);
-      if (!current || current.status !== "running") {
-        continue;
+      // With the database down this throws too; the other jobs are still polled.
+      try {
+        await recordPollError(job.jobId, message);
+      } catch (recordError) {
+        context.error(`[ingestion-ai-batch-poller] Could not record the error on job ${job.jobId}`, recordError);
       }
-
-      const failedMetrics = withPipelineMetrics(toRecord(current.metrics), "failed", "awaiting_ai", {
-        failedAt: new Date().toISOString(),
-        failedStage: "awaiting_ai",
-      });
-      await markIngestionJobFailed(
-        job.jobId,
-        message,
-        appendJobLog(failedMetrics, "error", message)
-      );
     }
   }
 }

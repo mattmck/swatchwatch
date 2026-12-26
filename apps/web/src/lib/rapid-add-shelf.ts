@@ -13,6 +13,7 @@
  * then records it with `acted`.
  */
 import type { PolishDupeHint } from "swatchwatch-shared";
+import type { SavedNotice } from "./bottle-rapid-add";
 import type { CaptureVerdict } from "./capture-verdict";
 
 /** The chip a shelf entry shows. */
@@ -195,6 +196,8 @@ export type ShelfAction =
    */
   | { type: "verdict_updated"; key: string; entry: ShelfEntry; clearActed?: boolean }
   | { type: "acted"; key: string; acted: ShelfActed | undefined; quantity?: number }
+  /** The manual form saved a bottle: the not-found entry of that scan, if any, shows it. */
+  | { type: "manual_saved"; save: ManualSave }
   | { type: "dupe_resolved"; key: string; dupe: ShelfDupe | null }
   | { type: "hydrated"; entries: ShelfEntry[] }
   | { type: "cleared" };
@@ -271,6 +274,21 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         if (typeof action.quantity === "number") next.quantity = action.quantity;
         return next;
       });
+    case "manual_saved": {
+      const { captureId, gtin, shadeId, display, hex, quantity, status } = action.save;
+      const entry = state.entries.find(
+        (e) => e.verdict === "not_found" && ((captureId && e.captureId === captureId) || (gtin && e.gtin === gtin)),
+      );
+      if (!entry || (status !== "owned" && status !== "wishlist")) return state;
+      return replaceEntry(state, entry.key, (e) => ({
+        ...e,
+        shadeId,
+        display,
+        ...(hex ? { hex } : {}),
+        ...(quantity !== undefined ? { quantity } : {}),
+        acted: status === "owned" ? "added" : "wishlisted",
+      }));
+    }
     case "dupe_resolved":
       return replaceEntry(state, action.key, (entry) => {
         const next: ShelfEntry = { ...entry };
@@ -334,12 +352,24 @@ export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
   not_found: "Not found",
 };
 
+/**
+ * The bottle count a shelf action sets, from the polish as it is now. The entry's own count can be
+ * days old, and counting from it would lower the count or miss a bottle.
+ */
+export function shelfQuantity(
+  current: { status?: string | null; quantity?: number | null },
+  action: "add" | "bought_another",
+): number {
+  const owned = current.status === "owned" ? Math.max(current.quantity ?? 1, 1) : 0;
+  return action === "bought_another" ? owned + 1 : Math.max(owned, 1);
+}
+
 /** The quick actions an entry offers now. */
 export type ShelfQuickAction = "add" | "wishlist" | "bought_another" | "manual";
 
 export function shelfQuickActions(entry: Pick<ShelfEntry, "verdict" | "acted" | "shadeId" | "captureId">): ShelfQuickAction[] {
   const status = shelfStatus(entry);
-  if (entry.verdict === "not_found") return ["manual"];
+  if (entry.verdict === "not_found" && !entry.acted) return ["manual"];
   if (status === "owned") return entry.shadeId ? ["bought_another"] : [];
   if (!entry.shadeId) return entry.captureId && !entry.acted ? ["add"] : [];
   if (status === "wishlist") return ["add"];
@@ -518,6 +548,51 @@ export function clearAllShelves(storage: ShelfStore | null | undefined): void {
   } catch {
     // Blocked storage holds nothing to clear.
   }
+}
+
+// ── Back from the manual form ────────────────────────────────────────────────────────────────
+
+/** What the manual form saved for Rapid Add, left in sessionStorage for the page to pick up once (#786). */
+export interface ManualSave {
+  /** The scan the form was opened from, when there was one. */
+  captureId?: string;
+  gtin?: string;
+  shadeId: string;
+  display: string;
+  hex?: string;
+  status?: string;
+  quantity?: number;
+}
+
+const MANUAL_SAVE_KEY = "swatchwatch.rapid-add.manual-save";
+
+/** Blocked storage loses only the "Added" line and the shelf entry's update. */
+export function leaveManualSave(storage: Pick<Storage, "setItem"> | null | undefined, save: ManualSave): void {
+  try {
+    storage?.setItem(MANUAL_SAVE_KEY, JSON.stringify(save));
+  } catch {
+    // Quota or blocked storage.
+  }
+}
+
+/** The save left by the manual form, once: reading it empties it. */
+export function takeManualSave(storage: Pick<Storage, "getItem" | "setItem"> | null | undefined): ManualSave | null {
+  try {
+    const raw = storage?.getItem(MANUAL_SAVE_KEY);
+    if (!raw) return null;
+    storage?.setItem(MANUAL_SAVE_KEY, "");
+    const save = JSON.parse(raw) as ManualSave | null;
+    return save && typeof save.shadeId === "string" && typeof save.display === "string" ? save : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The line above the camera for it, as after any other save. */
+export function manualSaveNotice(save: ManualSave): SavedNotice {
+  const text =
+    save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
+  return { text, display: save.display, shadeId: save.shadeId };
 }
 
 // ── Telemetry ───────────────────────────────────────────────────────────────────────────────

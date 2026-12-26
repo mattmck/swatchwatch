@@ -34,15 +34,16 @@ provider "azurerm" {
 data "azurerm_client_config" "current" {}
 
 # Entra External ID (CIAM) tenant that hosts the web sign-in app. Used only
-# when manage_ciam_service_principal = true; otherwise it falls back to the
-# default credentials and nothing is read through it. In Deploy Infra it
+# when manage_ciam_service_principal or manage_ciam_app_registration is true;
+# otherwise it falls back to the default credentials and nothing is read
+# through it. In Deploy Infra it
 # signs in with GitHub OIDC to a deployer app registration in the CIAM tenant
 # (ciam_terraform_client_id, federated credential, no secret); locally, leave
 # that empty and use `az login --tenant <ciam tenant> --allow-no-subscriptions`.
 # Bootstrap: infrastructure/README.md, "External ID service principal".
 provider "azuread" {
   alias     = "ciam"
-  tenant_id = var.manage_ciam_service_principal ? var.ciam_tenant_id : null
+  tenant_id = local.ciam_enabled ? var.ciam_tenant_id : null
   client_id = local.ciam_use_oidc ? var.ciam_terraform_client_id : null
   use_oidc  = local.ciam_use_oidc
 }
@@ -56,8 +57,10 @@ resource "random_string" "suffix" {
 locals {
   resource_prefix = "${var.base_name}-${var.environment}"
   unique_suffix   = random_string.suffix.result
+  # Anything in the CIAM tenant is managed (see the azuread.ciam provider).
+  ciam_enabled = var.manage_ciam_service_principal || var.manage_ciam_app_registration
   # GitHub OIDC to the CIAM deployer app; empty client id = Azure CLI (local).
-  ciam_use_oidc = var.manage_ciam_service_principal && var.ciam_terraform_client_id != ""
+  ciam_use_oidc = local.ciam_enabled && var.ciam_terraform_client_id != ""
   web_app_origins = (
     var.environment == "prod"
     ? ["https://${var.domain_name}", "https://www.${var.domain_name}"]
@@ -73,6 +76,7 @@ locals {
     try(var.appinsights_daily_cap_gb_defaults[var.environment], var.appinsights_daily_cap_gb_defaults["dev"], 0.5)
   )
   alerts_enabled                       = coalesce(var.alerts_enabled, var.environment == "prod")
+  telemetry_alerts_enabled             = local.alerts_enabled || var.telemetry_alerts_enabled
   backup_vault_enabled                 = coalesce(var.backup_vault_enabled, var.environment == "prod")
   nail_photo_vault_backup_enabled      = local.backup_vault_enabled && var.nail_photo_vault_backup_enabled
   delete_locks_enabled                 = coalesce(var.delete_locks_enabled, var.environment == "prod")
@@ -674,7 +678,10 @@ resource "azurerm_application_insights" "main" {
 }
 
 # ── Alerts + availability (observability Phase 3, #281) ────────
-# Prod only by default (D16). Everything here is gated by local.alerts_enabled.
+# Prod only by default (D16), gated by local.alerts_enabled. Exception: the
+# action group and the two alerts that say telemetry itself has stopped
+# (daily_cap, telemetry_stopped) exist everywhere (telemetry_alerts_enabled,
+# #644): the exception and ingestion alerts read logs, so they go quiet with it.
 
 locals {
   availability_tests = {
@@ -691,13 +698,13 @@ locals {
 
 check "alert_email_configuration" {
   assert {
-    condition     = !local.alerts_enabled || local.alert_email != ""
-    error_message = "alerts_enabled is true but alert_email is empty: alerts will fire in the portal but nobody is emailed. Set the ALERT_EMAIL GitHub environment secret (or variable)."
+    condition     = !local.telemetry_alerts_enabled || local.alert_email != ""
+    error_message = "Alerts are enabled but alert_email is empty: alerts will fire in the portal but nobody is emailed. Set the ALERT_EMAIL GitHub environment secret (or variable)."
   }
 }
 
 resource "azurerm_monitor_action_group" "main" {
-  count               = local.alerts_enabled ? 1 : 0
+  count               = local.telemetry_alerts_enabled ? 1 : 0
   name                = "${local.resource_prefix}-ag-${local.unique_suffix}"
   resource_group_name = azurerm_resource_group.main.name
   short_name          = substr("sw-${var.environment}", 0, 12)
@@ -830,24 +837,72 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "ingestion_failed" {
 }
 
 # The workspace logs "OverQuota" to _LogOperation (exempt from the cap) when its
-# daily cap stops ingestion (D15). App Insights uses the same cap value.
+# daily cap stops ingestion (D15), and "RespectQuota" when the cap resets. The
+# query reads the latest of the two over a day, so the alert stays open until the
+# cap resets (#644). Function telemetry has returned hours after that, which
+# telemetry_stopped below covers. App Insights uses the same cap value, but
+# the workspace also counts Azure OpenAI diagnostics, so it always stops first.
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "daily_cap" {
-  count                = local.alerts_enabled ? 1 : 0
+  count                = local.telemetry_alerts_enabled ? 1 : 0
   name                 = "${local.resource_prefix}-alert-daily-cap-${local.unique_suffix}"
   display_name         = "${local.resource_prefix} telemetry daily cap reached"
-  description          = "Log Analytics daily cap (${local.appinsights_daily_cap_gb} GB) reached: telemetry is dropped until the cap resets. Raise appinsights_daily_cap_gb if this is real traffic."
+  description          = "Log Analytics daily cap (${local.appinsights_daily_cap_gb} GB) reached: telemetry is dropped, and the exception and ingestion alerts stay silent, until the cap resets. Queries to find what filled it: docs/telemetry-cap-2026-12.md. Raise appinsights_daily_cap_gb if this is real traffic."
   resource_group_name  = azurerm_resource_group.main.name
   location             = azurerm_log_analytics_workspace.main.location
   scopes               = [azurerm_log_analytics_workspace.main.id]
   severity             = 2
   evaluation_frequency = "PT15M"
-  window_duration      = "PT1H"
+  window_duration      = "P1D"
 
   criteria {
     query                   = <<-KQL
       _LogOperation
       | where Category =~ "Ingestion"
-      | where Detail contains "OverQuota"
+      | where Detail has "Ingestion status"
+      | summarize arg_max(TimeGenerated, Detail)
+      | where Detail has "OverQuota"
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  auto_mitigation_enabled = true
+
+  action {
+    action_groups = [azurerm_monitor_action_group.main[0].id]
+  }
+}
+
+# Dead man's switch (#644): nothing from the Function App for 30 minutes, for any
+# reason (cap hit, app down, telemetry misconfigured). The AI batch poller runs
+# every minute, so a healthy app is never this quiet: 30 days of data had no
+# empty half hour outside a cap gap. If that timer ever stops being minutely, an
+# idle app can go quiet and this needs a longer window.
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "telemetry_stopped" {
+  count                = local.telemetry_alerts_enabled ? 1 : 0
+  name                 = "${local.resource_prefix}-alert-telemetry-stopped-${local.unique_suffix}"
+  display_name         = "${local.resource_prefix} telemetry stopped"
+  description          = "No requests or log lines from the Function App for 30 minutes: either telemetry is not being recorded (check the daily cap) or the app is not running. The exception and ingestion alerts cannot fire until it resumes."
+  resource_group_name  = azurerm_resource_group.main.name
+  location             = azurerm_log_analytics_workspace.main.location
+  scopes               = [azurerm_log_analytics_workspace.main.id]
+  severity             = 2
+  evaluation_frequency = "PT15M"
+  window_duration      = "PT30M"
+
+  criteria {
+    # summarize without "by" returns one row (0) when nothing matches.
+    query                   = <<-KQL
+      union AppRequests, AppTraces
+      | where AppRoleName =~ "${azurerm_linux_function_app.main.name}"
+      | summarize Records = count()
+      | where Records == 0
     KQL
     time_aggregation_method = "Count"
     operator                = "GreaterThan"
@@ -931,6 +986,14 @@ resource "azurerm_linux_function_app" "main" {
   storage_account_name       = azurerm_storage_account.main.name
   storage_account_access_key = azurerm_storage_account.main.primary_access_key
 
+  # The default is false: the API would also answer on http://, where a request sends its access
+  # token unencrypted. Azure redirects such a request to https:// instead (#752).
+  https_only = true
+
+  # FTP is already disabled on the app (the provider default); this turns off its publishing password
+  # too. Deploys do not use it: they sign in through OIDC.
+  ftp_publish_basic_authentication_enabled = false
+
   identity {
     type = "SystemAssigned"
   }
@@ -984,6 +1047,7 @@ resource "azurerm_linux_function_app" "main" {
     AZURE_OPENAI_VISION_DETAIL           = var.azure_openai_vision_detail
     AZURE_OPENAI_REASONING_DEPLOYMENTS   = var.azure_openai_reasoning_deployments
     AZURE_OPENAI_REASONING_EFFORT        = var.azure_openai_reasoning_effort
+    AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS  = var.azure_openai_eval_label_deployments # #625: deployments an admin eval may name; empty = off
     HEX_DETECTION_BATCH_ENABLED          = var.hex_detection_batch_enabled ? "true" : "false"
     HEX_DETECTION_BATCH_MIN_IMAGES       = tostring(var.hex_detection_batch_min_images)
     HEX_DETECTION_SNAP_ENABLED           = var.hex_detection_snap_enabled ? "true" : "false"
@@ -1000,11 +1064,15 @@ resource "azurerm_linux_function_app" "main" {
     SHAREABLE_LOOKS_ENABLED              = var.shareable_looks_enabled ? "true" : "false"    # saved-look share links; off until the owner turns them on
     BOTTLE_CAPTURE_ENABLED               = var.bottle_capture_enabled ? "true" : "false"     # guided bottle recognition flow; off until the owner turns it on
     CATALOG_REFRESH_ENABLED              = var.catalog_refresh_enabled ? "true" : "false"    # nightly catalog-refresh timer (#532); off until measured on dev
+    INGESTION_STRANDED_SWEEP_ENABLED     = var.ingestion_stranded_sweep_enabled ? "true" : "false"
     IMAGE_PROXY_SIGNING_KEY              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.image_proxy_signing_key.versionless_id})"
     CORS_ALLOWED_ORIGINS                 = join(",", local.function_cors_allowed_origins)
     # Entrypoint/import failures hard-fail host startup instead of surfacing as
     # route-level 404s. Was set by deploy.yml, which Terraform kept removing.
     FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR = "true"
+    # The host refuses a larger request before a function sees it (Azure's default is 210 MB). 20 MB
+    # is above the largest body we accept, an 8 MB nail photo as base64 (about 11 MB).
+    FUNCTIONS_REQUEST_BODY_SIZE_LIMIT = "20971520"
     # Optional Redis read-through cache. Empty when create_redis = false; the app
     # caching layer (lib/cache.ts) no-ops gracefully when these are unset.
     REDIS_URL = var.create_redis ? "rediss://${azurerm_managed_redis.main[0].hostname}:10000" : ""
@@ -1016,9 +1084,12 @@ resource "azurerm_linux_function_app" "main" {
     CAPTURE_FRAME_RETENTION_SECONDS       = tostring(var.capture_frame_retention_seconds)
     CAPTURE_FRAME_SWEEP_BATCH_SIZE        = tostring(var.capture_frame_sweep_batch_size)
     CAPTURE_FRAME_SWEEP_MAX_PER_RUN       = tostring(var.capture_frame_sweep_max_per_run)
+    CAPTURE_FRAMES_PER_HOUR               = tostring(var.capture_frames_per_hour) # per-user cap on capture frames (paid vision calls); 0 = off
     CATALOG_REFRESH_SCHEDULE              = var.catalog_refresh_schedule
     CATALOG_REFRESH_STAGGER_SECONDS       = tostring(var.catalog_refresh_stagger_seconds)
     CATALOG_REFRESH_MAX_SOURCES_PER_RUN   = tostring(var.catalog_refresh_max_sources_per_run)
+    INGESTION_STRANDED_SWEEP_SCHEDULE     = var.ingestion_stranded_sweep_schedule
+    INGESTION_STRANDED_AFTER_MINUTES      = tostring(var.ingestion_stranded_after_minutes)
     CORS_ALLOWED_METHODS                  = var.cors_allowed_methods
     CORS_ALLOWED_HEADERS                  = var.cors_allowed_headers
     CORS_SUPPORT_CREDENTIALS              = var.cors_support_credentials ? "true" : "false"
@@ -1313,11 +1384,9 @@ resource "azurerm_key_vault_access_policy" "github_actions" {
 }
 
 # ── Entra External ID web sign-in service principal ────────────
-# Only the enterprise app (service principal) of the web sign-in app is
-# managed; the app registration (redirect URIs, app roles such as `admin`,
-# optional claims) stays hand-managed in the External ID tenant. Gated by
-# manage_ciam_service_principal so each environment opts in after its current
-# settings have been checked. Signing in must not need an app role
+# The enterprise app (service principal) of the web sign-in app. Its app
+# registration is the next section. Gated by manage_ciam_service_principal so
+# each environment opts in after its current settings have been checked. Signing in must not need an app role
 # assignment: admin is still granted with the `admin` app role, which keeps
 # working with assignment not required.
 
@@ -1370,5 +1439,181 @@ resource "azuread_service_principal" "ciam_web" {
       saml_single_sign_on,
       tags,
     ]
+  }
+}
+
+# ── Entra External ID web sign-in app registration ─────────────
+# Four settings of the web sign-in app registration, and nothing else on it:
+# the informational URLs, the SPA and public-client redirect URIs, and the
+# optional claims on the access token. App roles (`admin`), API scopes, API
+# permissions, the display name and the logo stay hand-managed. Gated by
+# manage_ciam_app_registration so each environment opts in after a plan has
+# been read (infrastructure/README.md, "External ID app registration").
+#
+# The provider's per-setting resources are used, not azuread_application:
+# that one owns the whole registration, and would remove every role and scope
+# this file does not list.
+
+data "azuread_application" "ciam_web" {
+  count     = var.manage_ciam_app_registration ? 1 : 0
+  provider  = azuread.ciam
+  client_id = var.azure_ad_b2c_client_id
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[0-9a-fA-F-]{36}$", var.ciam_tenant_id)) && can(regex("^[0-9a-fA-F-]{36}$", var.azure_ad_b2c_client_id))
+      error_message = "manage_ciam_app_registration needs ciam_tenant_id and azure_ad_b2c_client_id set to GUIDs."
+    }
+  }
+}
+
+locals {
+  # Every origin the web app is served from. MSAL redirects to "<origin>/",
+  # and renews tokens silently through "<origin>/blank.html"
+  # (apps/web/src/lib/msal-config.ts).
+  ciam_web_redirect_origins = concat(
+    local.web_app_origins,
+    var.environment == "prod" ? [] : ["http://localhost:3000"]
+  )
+  ciam_web_spa_redirect_uris = flatten([
+    for origin in local.ciam_web_redirect_origins : ["${origin}/", "${origin}/blank.html"]
+  ])
+  # The native app's scheme (apps/mobile/app.json, src/auth/entra-config.ts).
+  ciam_web_public_client_redirect_uris = ["swatchwatch://auth"]
+
+  # A setting that already has values in the tenant has to be imported: the
+  # provider refuses to create over them. One that is empty there has to be
+  # created: there is nothing to import. Each list holds the app (index 0,
+  # the count index) or is empty.
+  ciam_web_import_spa = [
+    for app in data.azuread_application.ciam_web : app
+    if length(flatten(app.single_page_application[*].redirect_uris)) > 0
+  ]
+  ciam_web_import_public_client = [
+    for app in data.azuread_application.ciam_web : app
+    if length(flatten(app.public_client[*].redirect_uris)) > 0
+  ]
+  ciam_web_import_optional_claims = [
+    for app in data.azuread_application.ciam_web : app
+    if length(flatten([
+      for claims in app.optional_claims : [claims.access_token, claims.id_token, claims.saml2_token]
+    ])) > 0
+  ]
+}
+
+import {
+  for_each = data.azuread_application.ciam_web
+  to       = azuread_application_registration.ciam_web[each.key]
+  id       = each.value.id
+}
+
+resource "azuread_application_registration" "ciam_web" {
+  count    = var.manage_ciam_app_registration ? 1 : 0
+  provider = azuread.ciam
+
+  # Required by the provider; never changed from here (ignore_changes).
+  display_name = data.azuread_application.ciam_web[0].display_name
+
+  privacy_statement_url = "https://${local.static_web_app_custom_domain_name}/privacy"
+  terms_of_service_url  = "https://${local.static_web_app_custom_domain_name}/terms"
+
+  lifecycle {
+    # Destroying this resource deletes the app registration: nobody could
+    # sign in, and the client id would be gone. To stop managing it, remove
+    # it from state (`terraform state rm` or a `removed` block with
+    # destroy = false) before turning manage_ciam_app_registration off.
+    prevent_destroy = true
+
+    # Hand-managed in the portal.
+    ignore_changes = [
+      description,
+      display_name,
+      group_membership_claims,
+      homepage_url,
+      implicit_access_token_issuance_enabled,
+      implicit_id_token_issuance_enabled,
+      logout_url,
+      marketing_url,
+      notes,
+      requested_access_token_version,
+      service_management_reference,
+      sign_in_audience,
+      support_url,
+    ]
+  }
+}
+
+import {
+  for_each = local.ciam_web_import_spa
+  to       = azuread_application_redirect_uris.ciam_web_spa[each.key]
+  id       = "${each.value.id}/redirectUris/SPA"
+}
+
+resource "azuread_application_redirect_uris" "ciam_web_spa" {
+  count          = var.manage_ciam_app_registration ? 1 : 0
+  provider       = azuread.ciam
+  application_id = azuread_application_registration.ciam_web[0].id
+  type           = "SPA"
+
+  # The whole list: a URI in the tenant that is not here is removed.
+  redirect_uris = local.ciam_web_spa_redirect_uris
+
+  lifecycle {
+    # Destroying this resource removes every SPA redirect URI, which stops
+    # web sign-in. Remove it from state first, as above.
+    prevent_destroy = true
+  }
+}
+
+import {
+  for_each = local.ciam_web_import_public_client
+  to       = azuread_application_redirect_uris.ciam_web_public_client[each.key]
+  id       = "${each.value.id}/redirectUris/PublicClient"
+}
+
+resource "azuread_application_redirect_uris" "ciam_web_public_client" {
+  count          = var.manage_ciam_app_registration ? 1 : 0
+  provider       = azuread.ciam
+  application_id = azuread_application_registration.ciam_web[0].id
+  type           = "PublicClient"
+
+  redirect_uris = local.ciam_web_public_client_redirect_uris
+
+  lifecycle {
+    # Destroying this resource removes the native app's redirect URI, which
+    # stops mobile sign-in. Remove it from state first, as above.
+    prevent_destroy = true
+  }
+}
+
+import {
+  for_each = local.ciam_web_import_optional_claims
+  to       = azuread_application_optional_claims.ciam_web[each.key]
+  id       = each.value.id
+}
+
+# The API stores a user's email only when the access token carries it with
+# proof that it is verified (getOrCreateUser, packages/functions/src/lib/auth.ts).
+# Without these claims app_user.email stays empty and the handle falls back
+# to the Entra object id.
+resource "azuread_application_optional_claims" "ciam_web" {
+  count          = var.manage_ciam_app_registration ? 1 : 0
+  provider       = azuread.ciam
+  application_id = azuread_application_registration.ciam_web[0].id
+
+  access_token {
+    name = "email"
+  }
+
+  # "Email domain owner verified": the proof the API accepts.
+  access_token {
+    name = "xms_edov"
+  }
+
+  lifecycle {
+    # Only the access token's claims are managed. Claims added by hand to
+    # the ID or SAML token are imported with the resource, and would be
+    # removed without this.
+    ignore_changes = [id_token, saml2_token]
   }
 }

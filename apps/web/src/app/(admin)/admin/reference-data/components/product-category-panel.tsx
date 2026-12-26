@@ -14,6 +14,7 @@ import {
   runProductCategoryBackfill,
   setShadeProductCategory,
 } from "@/lib/api";
+import { storedCategory } from "@/lib/shade-classification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,10 +33,12 @@ type CategoryFilter = ProductCategory | "all";
 export function ProductCategorySelect({
   shadeId,
   value,
+  disabled,
   onChanged,
 }: {
   shadeId: string;
   value: ProductCategory;
+  disabled?: boolean;
   onChanged?: (category: ProductCategory, status: string) => void;
 }) {
   const [current, setCurrent] = useState<ProductCategory>(value);
@@ -60,7 +63,7 @@ export function ProductCategorySelect({
 
   return (
     <div className="flex items-center gap-2">
-      <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={pending}>
+      <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={disabled || pending}>
         <SelectTrigger className="h-8 w-[130px]" aria-label="Product category">
           <SelectValue />
         </SelectTrigger>
@@ -155,7 +158,7 @@ export function ProductCategoryPanel() {
     if (
       !dryRun &&
       !window.confirm(
-        `Apply product categories to the catalog${clearTopperHex ? " and clear suspicious topper hexes" : ""}? Every change is logged and can be undone.`
+        `Apply product categories to the catalog${clearTopperHex ? " and clear suspicious topper hexes" : ""}? Every change is logged.`
       )
     ) {
       return;
@@ -197,6 +200,7 @@ export function ProductCategoryPanel() {
           <label className="flex items-center gap-2 text-sm">
             <Switch
               checked={clearTopperHex}
+              disabled={running}
               onCheckedChange={(next) => {
                 setClearTopperHex(next);
                 // Apply must always follow a dry run made with the same options.
@@ -219,9 +223,10 @@ export function ProductCategoryPanel() {
             <p className="text-sm">
               {report.dryRun ? "Dry run" : `Applied (run ${report.runId})`}: {report.scannedShades} shades,{" "}
               {report.categoryChanges.length} category changes, {report.excluded.length} to exclude,{" "}
+              {report.restored.length} to restore,{" "}
               {report.heldAccessories.length} held accessories.
               {!report.dryRun &&
-                ` Written: ${report.applied.category} categories, ${report.applied.exclude} exclusions, ${report.applied.clearDetectedHex} hexes cleared.`}
+                ` Written: ${report.applied.category} categories, ${report.applied.exclude} exclusions, ${report.applied.restore} restored, ${report.applied.clearDetectedHex} hexes cleared.`}
             </p>
             <Table>
               <TableHeader>
@@ -265,13 +270,20 @@ export function ProductCategoryPanel() {
                             ({shade.holders} {shade.holders === 1 ? "holder" : "holders"})
                           </span>
                         </span>
-                        <ProductCategorySelect shadeId={shade.shadeId} value="accessory" />
+                        {/* Keyed by the stored category, which Apply changes. */}
+                        <ProductCategorySelect
+                          key={storedCategory(report, shade.shadeId, "accessory")}
+                          shadeId={shade.shadeId}
+                          value={storedCategory(report, shade.shadeId, "accessory")}
+                          disabled={running}
+                        />
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
               <ShadeList title="Accessories to exclude (nobody holds them)" shades={report.excluded} empty="None." />
+              <ShadeList title="Excluded shades to restore (no accessory any more)" shades={report.restored} empty="None." />
               <ShadeList title="Toppers by tag only (check these)" shades={report.topperByTagOnly} empty="None." />
               <ShadeList
                 title={`Toppers with a suspicious detected hex${report.clearTopperDetectedHex ? " (cleared on apply)" : ""}`}
@@ -360,7 +372,7 @@ export function ProductCategoryPanel() {
                 </TableCell>
               </TableRow>
             ))}
-            {!loading && items.length === 0 && (
+            {!loading && !listError && items.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
                   No shades.

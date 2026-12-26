@@ -77,18 +77,50 @@ registerMock("jose", {
   jwtVerify: async () => ({ payload: {} }),
 });
 
+/**
+ * The per-user frame cap (#568) takes a slot in `capture_frame_attempt`, under an advisory lock,
+ * in a transaction of its own before each capture frame. Every caller in this file is under the
+ * limit, and that transaction never reaches a test's `transactionMock`, so the statements a test
+ * records are the handler's own.
+ */
+function frameCapAnswer(sql, params) {
+  const text = String(sql);
+  if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
+  if (/^SET LOCAL lock_timeout/i.test(text)) return { rows: [], rowCount: 0 };
+  if (/FROM app_user WHERE user_id = \$1 FOR KEY SHARE$/.test(text)) return { rows: [], rowCount: 1 };
+  if (/pg_advisory_xact_lock/i.test(text) && Array.isArray(params) && params[0] === 568001) return { rows: [], rowCount: 1 };
+  return null;
+}
+const FRAME_CAP_PROBE = Symbol("frame-cap-probe");
+async function runTransaction(cb) {
+  // Run the callback against a client that answers only the cap's statements; anything else
+  // means this is one of the handler's own transactions, which goes to the test's mock.
+  try {
+    return await cb({
+      query: async (sql, params) => {
+        const answer = frameCapAnswer(sql, params);
+        if (!answer) throw FRAME_CAP_PROBE;
+        return answer;
+      },
+    });
+  } catch (error) {
+    if (error !== FRAME_CAP_PROBE) throw error;
+    return transactionMock(cb);
+  }
+}
+
 // db mock needs to proxy to mutable queryMock/transactionMock
 const dbMockPath = path.resolve(__dirname, "../dist/lib/db.js");
 registerMock(dbMockPath, {
   query: (...args) => queryMock(...args),
-  transaction: (...args) => transactionMock(...args),
+  transaction: (cb) => runTransaction(cb),
   getPool: () => ({}),
   closePool: async () => {},
 });
 // Also register by relative path patterns the handlers use
 registerMock("../lib/db", {
   get query() { return (...args) => queryMock(...args); },
-  get transaction() { return (...args) => transactionMock(...args); },
+  get transaction() { return (cb) => runTransaction(cb); },
   get getPool() { return () => ({}); },
   get closePool() { return async () => {}; },
 });
@@ -408,7 +440,7 @@ describe("lib/auth — withAdmin wrapper", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// functions/auth — route registration, getAuthConfig
+// functions/auth — route registration
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("functions/auth — route registration", () => {
@@ -417,29 +449,8 @@ describe("functions/auth — route registration", () => {
     assert.equal(registeredRoutes["auth-validate"].route, "auth/validate");
   });
 
-  it("registers auth-config GET route", () => {
-    expectMethods("auth-config", ["GET"]);
-    assert.equal(registeredRoutes["auth-config"].route, "auth/config");
-  });
-});
-
-describe("functions/auth — getAuthConfig", () => {
-  it("returns 503 when B2C env vars not set", async () => {
-    const handler = registeredRoutes["auth-config"].handler;
-    const res = await handler(fakeRequest(), fakeContext());
-    assert.equal(res.status, 503);
-    assert.ok(res.jsonBody.error);
-  });
-
-  it("returns config when B2C env vars are set", async () => {
-    process.env.AZURE_AD_B2C_TENANT = "mytenant";
-    process.env.AZURE_AD_B2C_CLIENT_ID = "my-client-id";
-    const handler = registeredRoutes["auth-config"].handler;
-    const res = await handler(fakeRequest(), fakeContext());
-    assert.equal(res.status, 200);
-    assert.equal(res.jsonBody.clientId, "my-client-id");
-    assert.ok(res.jsonBody.authority.includes("mytenant"));
-    assert.ok(res.jsonBody.knownAuthorities[0].includes("mytenant"));
+  it("no longer publishes the old b2clogin settings (#744)", () => {
+    assert.equal(registeredRoutes["auth-config"], undefined);
   });
 });
 
@@ -509,6 +520,7 @@ describe("functions/admin-users — merge validation", () => {
     transactionMock = async (cb) => cb({
       query: async (sql, params) => {
         txStatements.push({ sql, params });
+        if (sql.includes("lockedUserId")) return { rows: [{ lockedUserId: "2", isSuspended: false }] };
         if (sql.includes("FROM app_user") && sql.includes("WHERE user_id = ANY")) {
           return {
             rows: [
@@ -2369,6 +2381,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             return { rows: [{ imageId: "500" }] };
           }
@@ -2419,6 +2432,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             imageInsertParams.push(params);
             return { rows: [{ imageId: "500" }] };
@@ -2440,7 +2454,7 @@ describe("functions/capture — addCaptureFrame", () => {
         params: { captureId: "11111111-1111-4111-8111-111111111111" },
         body: {
           frameType: "label",
-          imageBlobUrl: "data:image/png;base64,YWJj",
+          imageBlobUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWMQiTohEnWCAUIBAB8mBNkEDXTkAAAAAElFTkSuQmCC",
           quality: { blur: 0.1 },
         },
       }),
@@ -2457,19 +2471,18 @@ describe("functions/capture — addCaptureFrame", () => {
     assert.equal(frameInsertParams[0][3].blur, 0.1);
     assert.equal(frameInsertParams[0][3].ingestion.source, "data_url");
     assert.equal(frameInsertParams[0][3].ingestion.mimeType, "image/png");
-    assert.equal(frameInsertParams[0][3].ingestion.byteSize, 3);
+    assert.ok(frameInsertParams[0][3].ingestion.byteSize > 0);
   });
 
   it("strips EXIF from data URL frames before checksum, storage, and AI", async () => {
     process.env.AUTH_DEV_BYPASS = "true";
 
-    // Simulate metadata stripping: client sends bytes "abcdef", stripped to "abc".
-    const strippedBytes = Buffer.from("abc");
-    const stripCalls = [];
-    stripImageMetadataMock = async (bytes) => {
-      stripCalls.push(Buffer.from(bytes));
-      return strippedBytes;
-    };
+    const sharp = require("sharp");
+    const photo = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 200, g: 30, b: 60 } } })
+      .jpeg()
+      .withExif({ IFD0: { Copyright: "unit-secret" } })
+      .toBuffer();
+    assert.ok((await sharp(photo).metadata()).exif, "the upload carries EXIF");
     // Capture the payload forwarded to OCR to assert it is the stripped data URL.
     const ocrInputs = [];
     extractTextFromImageMock = async (input) => {
@@ -2496,6 +2509,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             imageInsertParams.push(params);
             return { rows: [{ imageId: "500" }] };
@@ -2517,29 +2531,25 @@ describe("functions/capture — addCaptureFrame", () => {
         params: { captureId: "11111111-1111-4111-8111-111111111111" },
         body: {
           frameType: "label",
-          // base64 of "abcdef" — 6 raw bytes, stripped down to 3.
-          imageBlobUrl: "data:image/png;base64,YWJjZGVm",
+          imageBlobUrl: `data:image/jpeg;base64,${photo.toString("base64")}`,
         },
       }),
       fakeContext()
     );
 
     assert.equal(res.status, 201);
-    // Strip ran on the raw decoded bytes.
-    assert.equal(stripCalls.length, 1);
-    assert.equal(stripCalls[0].toString(), "abcdef");
-
-    // Checksum + byteSize reflect the STRIPPED bytes, not the original upload.
-    const crypto = require("node:crypto");
-    const expectedChecksum = crypto.createHash("sha256").update(strippedBytes).digest("hex");
-    assert.equal(imageInsertParams[0][2], expectedChecksum);
-    assert.equal(frameInsertParams[0][3].ingestion.byteSize, 3);
-    assert.equal(frameInsertParams[0][3].ingestion.exifStripped, true);
-    assert.ok(imageInsertParams[0][1].endsWith(`${expectedChecksum}.png`));
-
-    // OCR received the stripped payload, never the original EXIF-bearing bytes.
+    // OCR received a re-encoded photo, never the original EXIF-bearing bytes.
     assert.equal(ocrInputs.length, 1);
-    assert.equal(ocrInputs[0], `data:image/png;base64,${strippedBytes.toString("base64")}`);
+    const sent = Buffer.from(ocrInputs[0].replace("data:image/jpeg;base64,", ""), "base64");
+    assert.equal((await sharp(sent).metadata()).exif, undefined);
+    assert.ok(!sent.includes("unit-secret"));
+
+    // Checksum + byteSize describe the stripped bytes, not the original upload.
+    const expectedChecksum = require("node:crypto").createHash("sha256").update(sent).digest("hex");
+    assert.equal(imageInsertParams[0][2], expectedChecksum);
+    assert.equal(frameInsertParams[0][3].ingestion.byteSize, sent.length);
+    assert.equal(frameInsertParams[0][3].ingestion.exifStripped, true);
+    assert.ok(imageInsertParams[0][1].endsWith(`${expectedChecksum}.jpg`));
   });
 
   it("normalizes request quality hints into quality.extracted", async () => {
@@ -2560,6 +2570,7 @@ describe("functions/capture — addCaptureFrame", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) {
             return { rows: [{ imageId: "500" }] };
           }
@@ -2671,6 +2682,20 @@ describe("functions/capture — addCaptureFrame", () => {
   });
 });
 
+/**
+ * A capture transaction's client `query`: answers the session lock (an open scan) and the state of
+ * the question being answered, and leaves every other statement to `rest`.
+ */
+function onLockedSession(rest) {
+  return async (text, params) => {
+    if (/FROM capture_session\b[\s\S]*FOR NO KEY UPDATE$/.test(text)) {
+      return { rows: [{ id: 10, status: "processing", outcome: null, acceptedEntityType: null, acceptedEntityId: null, metadata: null }] };
+    }
+    if (/SELECT q\.status/.test(text)) return { rows: [{ status: "open", newest: true }] };
+    return rest(text, params);
+  };
+}
+
 describe("functions/capture — finalize/status/answer workflow", () => {
   it("finalize returns needs_question when no frames exist", async () => {
     process.env.AUTH_DEV_BYPASS = "true";
@@ -2691,7 +2716,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("SET status = 'needs_question'")) {
             capturedMetadataPatch = params[2];
           }
@@ -2709,7 +2734,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -2842,7 +2867,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("SET status = 'matched'")) {
             capturedMetadataPatch = params[4];
           }
@@ -2854,7 +2879,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 701 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -2915,7 +2940,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] }; // shade visible to caller
           if (text.includes("SELECT inventory_item_id AS id")) {
             return { rows: [] };
@@ -2924,7 +2949,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 704 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -2980,7 +3005,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("INSERT INTO capture_question")) {
             return {
               rows: [{
@@ -2995,7 +3020,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -3053,7 +3078,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] }; // shade visible to caller
           if (text.includes("SELECT inventory_item_id AS id")) {
             return { rows: [] };
@@ -3065,7 +3090,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 703 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-finalize"].handler;
@@ -3122,7 +3147,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (text) => {
+        query: onLockedSession(async (text) => {
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] }; // shade visible to caller
           if (text.includes("SELECT inventory_item_id AS id")) {
             return { rows: [] };
@@ -3131,7 +3156,7 @@ describe("functions/capture — finalize/status/answer workflow", () => {
             return { rows: [{ id: 702 }] };
           }
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3189,10 +3214,10 @@ describe("functions/capture — finalize/status/answer workflow", () => {
     };
     transactionMock = async (cb) =>
       cb({
-        query: async (_text, params) => {
+        query: onLockedSession(async (_text, params) => {
           capturedArgs.push(params);
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3262,6 +3287,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "500" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3333,6 +3359,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "501" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3383,6 +3410,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "502" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3437,6 +3465,7 @@ describe("functions/capture — addCaptureFrame AI extraction", () => {
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
+          if (/FOR NO KEY UPDATE$/.test(text)) return { rows: [{ id: 10, status: "processing", outcome: null, metadata: null }] };
           if (text.includes("INSERT INTO image_asset")) return { rows: [{ imageId: "503" }] };
           if (text.includes("INSERT INTO capture_frame")) {
             frameInsertParams.push(params);
@@ -3508,7 +3537,7 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
     const captureSessionUpdateParams = [];
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("UPDATE capture_session")) captureSessionUpdateParams.push({ text, params });
           // addToInventoryFromMatch: shade visible to the caller
           if (text.includes("s.created_by_user_id")) return { rows: [{ "?column?": 1 }] };
@@ -3519,7 +3548,7 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
           // expire open questions
           if (text.includes("UPDATE capture_question")) return { rows: [] };
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3562,7 +3591,7 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
 
     transactionMock = async (cb) =>
       cb({
-        query: async () => ({ rows: [] }),
+        query: onLockedSession(async () => ({ rows: [] })),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;
@@ -3605,10 +3634,10 @@ describe("functions/capture — answerCaptureQuestion re-resolve flow", () => {
     const captureSessionUpdateParams = [];
     transactionMock = async (cb) =>
       cb({
-        query: async (text, params) => {
+        query: onLockedSession(async (text, params) => {
           if (text.includes("UPDATE capture_session")) captureSessionUpdateParams.push({ text, params });
           return { rows: [] };
-        },
+        }),
       });
 
     const handler = registeredRoutes["capture-answer"].handler;

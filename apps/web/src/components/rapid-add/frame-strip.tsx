@@ -19,7 +19,7 @@ export interface FrameStripProps {
 export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = false, removingLocalIds }: FrameStripProps) {
   if (frames.length === 0) return null;
   return (
-    <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Captured frames">
+    <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Photos taken">
       {frames.map((frame) => (
         <li
           key={frame.localId}
@@ -29,7 +29,7 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
           )}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- local data URL preview */}
-          <img src={frame.dataUrl} alt={`${frame.frameType} frame`} className="aspect-square w-full object-cover" />
+          <img src={frame.dataUrl} alt={`${frame.frameType} photo`} className="aspect-square w-full object-cover" />
           <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium uppercase text-white">
             {frame.frameType}
           </span>
@@ -44,22 +44,25 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
           </span>
           {frame.status === "failed" && (
             <div className="absolute inset-x-0 bottom-0 flex gap-1 bg-background/95 p-1">
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                className="flex-1"
-                onClick={() => onRetry(frame.localId)}
-                title={frame.error}
-              >
-                <RotateCw aria-hidden /> Retry
-              </Button>
+              {!frame.retake && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => onRetry(frame.localId)}
+                  title={frame.error}
+                >
+                  <RotateCw aria-hidden /> Retry
+                </Button>
+              )}
               <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
+                className="pointer-coarse:w-9"
                 onClick={() => onRemove(frame.localId)}
-                aria-label="Remove frame"
+                aria-label="Remove photo"
               >
                 <X aria-hidden />
               </Button>
@@ -73,7 +76,7 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
               className="absolute bottom-1 right-1"
               onClick={() => onRemove(frame.localId)}
               disabled={removingLocalIds?.has(frame.localId) ?? false}
-              aria-label="Remove frame"
+              aria-label="Remove photo"
             >
               {removingLocalIds?.has(frame.localId) ? <Loader2 className="animate-spin" aria-hidden /> : <X aria-hidden />}
             </Button>

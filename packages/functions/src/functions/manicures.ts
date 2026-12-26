@@ -28,6 +28,7 @@ import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { releaseManicurePhoto } from "../lib/manicure-photo";
 import { deleteNailPhotoBlobs } from "../lib/nail-photos";
 import { trackEvent } from "../lib/telemetry";
+import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import {
   ManicureRequestError,
   lockInventoryRows,
@@ -64,7 +65,14 @@ interface ManicurePolishRow {
   nameHex: string | null;
 }
 
-/** `$1` = caller id. The photo is joined only when the caller owns its image_asset row. */
+/**
+ * True when `ia`'s owner no longer has an account. An admin merge moves the rows that point at a
+ * photo, not the photo: its row keeps the merged account's id, because the file lives in that
+ * account's folder (#709). Only safe together with a link from the caller's own mani or nail photo.
+ */
+const PHOTO_OWNER_GONE_SQL = `NOT EXISTS (SELECT 1 FROM app_user gone WHERE gone.user_id = ia.owner_id)`;
+
+/** `$1` = caller id. The photo is joined only when it is the caller's, or came with an account merged into theirs. */
 const MANICURE_SELECT = `
   SELECT m.manicure_id::text                AS id,
          to_char(m.worn_on, 'YYYY-MM-DD')   AS "wornOn",
@@ -79,7 +87,7 @@ const MANICURE_FROM = `
   LEFT JOIN image_asset ia
     ON ia.image_id = m.photo_image_id
    AND ia.owner_type = 'user'
-   AND ia.owner_id = m.user_id`;
+   AND (ia.owner_id = m.user_id OR ${PHOTO_OWNER_GONE_SQL})`;
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -171,24 +179,38 @@ async function getManicureForUser(manicureId: number, userId: number, requestUrl
 }
 
 /**
- * 404 unless `imageId` is an image_asset the caller owns (`owner_type = 'user'`); 400 when it is
- * a Rapid Add capture frame (its blob is released when the scan ends, so it is never a photo).
+ * 404 unless `imageId` is an image_asset the caller owns (`owner_type = 'user'`), or one left by an
+ * account merged into theirs that their own nail photo or mani points at; 400 when it is a Rapid
+ * Add capture frame (its blob is released when the scan ends, so it is never a photo).
  */
 async function assertOwnedPhoto(client: PoolClient, userId: number, imageId: number): Promise<void> {
-  const owned = await client.query<{ storageUrl: string | null }>(
-    `SELECT storage_url AS "storageUrl"
-     FROM image_asset
-     WHERE image_id = $1
-       AND owner_type = 'user'
-       AND owner_id = $2`,
+  const owned = await client.query<{ storageUrl: string | null; ownerId: string }>(
+    `SELECT ia.storage_url AS "storageUrl", ia.owner_id::text AS "ownerId"
+     FROM image_asset ia
+     WHERE ia.image_id = $1
+       AND ia.owner_type = 'user'
+       AND (
+         ia.owner_id = $2
+         OR (
+           ${PHOTO_OWNER_GONE_SQL}
+           AND (
+             EXISTS (
+               SELECT 1 FROM inventory_nail_photo np
+               JOIN user_inventory_item ui ON ui.inventory_item_id = np.inventory_item_id
+               WHERE np.image_id = ia.image_id AND ui.user_id = $2
+             )
+             OR EXISTS (SELECT 1 FROM manicure m WHERE m.photo_image_id = ia.image_id AND m.user_id = $2)
+           )
+         )
+       )`,
     [imageId, userId]
   );
   if (owned.rows.length === 0) {
     throw new ManicureRequestError(404, "Photo not found");
   }
-  const storageUrl = owned.rows[0].storageUrl;
+  const { storageUrl, ownerId } = owned.rows[0];
   if (
-    isCaptureFrameStorageUrl(storageUrl, userId) ||
+    isCaptureFrameStorageUrl(storageUrl, ownerId) ||
     (typeof storageUrl === "string" && storageUrl.startsWith(CAPTURE_FRAME_INLINE_PREFIX))
   ) {
     throw new ManicureRequestError(400, "capture frames cannot be used as photos");
@@ -220,16 +242,8 @@ async function lockOwnManicure(client: PoolClient, userId: number, manicureId: n
   return shades.rows.map((row) => Number(row.shadeId));
 }
 
-function requestErrorResponse(error: ManicureRequestError): HttpResponseInit {
+function requestErrorResponse(error: ManicureRequestError | RequestBodyError): HttpResponseInit {
   return { status: error.status, jsonBody: { error: error.message } };
-}
-
-async function readJsonBody(request: HttpRequest): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    throw new ManicureRequestError(400, "Request body must be valid JSON");
-  }
 }
 
 function parseIdParam(request: HttpRequest): number {
@@ -295,7 +309,7 @@ async function getManicures(request: HttpRequest, context: InvocationContext, us
     };
     return { status: 200, jsonBody: body };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to fetch manicures", "manicures.get");
   }
 }
@@ -313,7 +327,7 @@ async function finishWrite(
 
 async function createManicure(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
-    const body = parseManicureBody(await readJsonBody(request), "create");
+    const body = parseManicureBody(await readJsonObject(request), "create");
     const polishRefs = body.polishes!;
 
     const { manicureId, wearStats, shadeIds } = await transaction(async (client) => {
@@ -348,7 +362,7 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
     const responseBody: ManicureMutationResponse = { ...manicure, wearStats };
     return { status: 201, jsonBody: responseBody };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to log manicure", "manicures.create");
   }
 }
@@ -356,7 +370,7 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
 async function updateManicure(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
     const manicureId = parseIdParam(request);
-    const body = parseManicureBody(await readJsonBody(request), "update");
+    const body = parseManicureBody(await readJsonObject(request), "update");
 
     const { wearStats, affected, releasedPhotoUrl } = await transaction(async (client) => {
       const previousShadeIds = await lockOwnManicure(client, userId, manicureId);
@@ -405,7 +419,7 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
     const responseBody: ManicureMutationResponse = { ...manicure, wearStats };
     return { status: 200, jsonBody: responseBody };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to update manicure", "manicures.update");
   }
 }
@@ -437,7 +451,7 @@ async function deleteManicure(request: HttpRequest, context: InvocationContext, 
     };
     return { status: 200, jsonBody: responseBody };
   } catch (error) {
-    if (error instanceof ManicureRequestError) return requestErrorResponse(error);
+    if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to delete manicure", "manicures.delete");
   }
 }

@@ -117,7 +117,21 @@ function snapshot() {
   });
 }
 
+/**
+ * The per-user frame cap (#568) takes a slot in `capture_frame_attempt`, under an advisory lock,
+ * before each capture frame. Every caller in this file is under the limit.
+ */
+function frameCapAnswer(sql, params) {
+  const text = String(sql);
+  if (/capture_frame_attempt/i.test(text)) return { rows: [{ reserved: 1, oldestCountedMs: null }], rowCount: 1 };
+  if (/^SET LOCAL lock_timeout/i.test(text)) return { rows: [], rowCount: 0 };
+  if (/pg_advisory_xact_lock/i.test(text) && Array.isArray(params) && params[0] === 568001) return { rows: [], rowCount: 1 };
+  return null;
+}
+
 async function fakeQuery(via, sql, params = []) {
+  const frameCap = frameCapAnswer(sql, params);
+  if (frameCap) return frameCap;
   const text = String(sql);
   sqlCalls.push({ via, sql: text, params });
   const kind = statementKind(text);
@@ -463,7 +477,7 @@ const telemetry = require("../dist/lib/telemetry");
 const realTrackEvent = telemetry.trackEvent;
 let events;
 
-const DATA_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBD";
+const DATA_URL = "data:image/jpeg;base64,/9j/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCSABTv/9k=";
 const LOUD_HINT = { brandId: "3", name: "Loud Lacquer", source: "hint", raw: "loud" };
 const FORBIDDEN_KEYS = ["nextFrame", "brandHint", "suggestedShade", "brandConflict", "readSoFar"];
 
@@ -670,6 +684,32 @@ describe("functions/capture — nextFrame after a frame", () => {
     assert.equal(res.jsonBody.nextFrame.surface, "glass");
   });
 
+  it("front, then a bottom with the exact name: nothing more to ask", async () => {
+    useHintedSession([labelFrame({ brand: "Loud Lacquer" }, { surface: "front" })]);
+    state.poolNames = [{ shadeId: String(SHADE_ID), shadeName: "Big Apple Red", collection: null, aliases: [] }];
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 1 })];
+    state.onInsertFrames = [labelFrame({ shadeName: "Big Apple Red" }, { surface: "bottom" })];
+    const res = await frame({ frameType: "label", quality: { surface: "bottom", extracted: { shadeName: "Big Apple Red" } } });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(res.jsonBody.nextFrame, null);
+    const patch = bottleUpdates()[0].params[1];
+    assert.equal(patch.bottle.lastNextFrame, null);
+    assert.equal(patch.resolver.exactName, "exact");
+    const checked = await check();
+    assert.equal(checked.jsonBody.outcome, "matched");
+    assert.equal(checked.jsonBody.nextFrame, null);
+  });
+
+  it("the exact name with the front not seen: the front, and skipping it ends the walk", async () => {
+    useHintedSession([labelFrame({ shadeName: "Big Apple Red" }, { surface: "bottom" })]);
+    state.poolNames = [{ shadeId: String(SHADE_ID), shadeName: "Big Apple Red", collection: null, aliases: [] }];
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 1 })];
+    assert.equal((await check()).jsonBody.nextFrame.surface, "front");
+    const res = await answer({ skipSurface: "front" });
+    assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
+    assert.equal(res.jsonBody.nextFrame, null);
+  });
+
   it("a name read or picked off the front is not the shade name: the bottom is still asked for", async () => {
     useHintedSession([]);
     state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 0.97 })];
@@ -790,6 +830,104 @@ describe("functions/capture — nextFrame after a frame", () => {
     assert.equal(stored.extracted.shadeName, "Big Appl", "the client's own evidence stays");
   });
 
+  it("keeps a bottom or box frame's OCR lines and boxes for the resolver, not the front's (#584)", async () => {
+    const lines = [
+      { text: "PARTY", confidence: 0, boundingBox: [1, 2, 3, 4, 5, 6], box: [0.12345, 0.2, 0.5, 0.25] },
+      { text: " ", confidence: 0 },
+      { text: "FOWL", confidence: 0 },
+      { text: "x".repeat(201), confidence: 0 },
+    ];
+    ocrImpl = async () => ({ rawText: "PARTY FOWL", lines, barcodes: [], confidence: 0, provider: "test" });
+    for (const surface of ["bottom", "box", "front"]) {
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      const res = await frame({ frameType: "label", quality: { surface } });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      assert.equal(stored.ai.ocrRawText, "PARTY FOWL");
+      assert.deepEqual(
+        stored.ai.ocrLines,
+        surface === "front" ? undefined : [{ text: "PARTY", box: [0.123, 0.2, 0.5, 0.25] }, { text: "" }, { text: "FOWL" }, { text: "x".repeat(200) }],
+        surface
+      );
+    }
+  });
+
+  it("stored lines around a blank one are not adjacent: Party, blank, Fowl is no exact Party Fowl", async () => {
+    const { collectCaptureEvidence } = require("../dist/lib/capture-evidence");
+    const { planPoolNameLifts } = require("../dist/lib/bottle-resolver");
+    const ruleFor = async (texts) => {
+      ocrImpl = async () => ({ rawText: "", lines: texts.map((text) => ({ text, confidence: 0 })), barcodes: [], confidence: 0, provider: "test" });
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      await frame({ frameType: "label", quality: { surface: "bottom" } });
+      const quality = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      const evidence = { ...collectCaptureEvidence({}, [{ frameType: "label", quality }]), shadeName: "PARTY" };
+      return planPoolNameLifts(evidence, [{ shadeId: 1, name: "Party Fowl" }]).lifts.get(1)?.rule;
+    };
+    assert.equal(await ruleFor(["Party", "Fowl"]), "ocr_exact");
+    assert.notEqual(await ruleFor(["Party", "", "Fowl"]), "ocr_exact");
+  });
+
+  it("keeps no OCR lines when a photo has too many: a dropped one could name a second shade", async () => {
+    const lines = Array.from({ length: 201 }, (_, i) => ({ text: `line ${i}`, confidence: 0 }));
+    ocrImpl = async () => ({ rawText: "many", lines, barcodes: [], confidence: 0, provider: "test" });
+    useHintedSession([]);
+    await frame({ frameType: "label", quality: { surface: "box" } });
+    const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+    assert.deepEqual(stored.ai.ocrLines, []);
+  });
+
+  it("keeps the OCR lines of a remote-URL frame, which has no sticker read", async () => {
+    const refuse = blobStorageMock.checkStorageImageUrl;
+    blobStorageMock.checkStorageImageUrl = () => null; // an allowed storage URL
+    try {
+      ocrImpl = async () => ({ rawText: "PARTY FOWL", lines: [{ text: "PARTY FOWL", confidence: 0 }], barcodes: [], confidence: 0, provider: "test" });
+      parseLabelImpl = async () => ({ brand: null, shadeName: "PARTY", finish: null, collection: null, gtin: null, sizeMl: null, confidence: 0.5, rawFields: {} });
+      useHintedSession([]);
+      const res = await frame({ frameType: "label", imageBlobUrl: "https://swatchtest.blob.core.windows.net/c/a.jpg", quality: { surface: "bottom" } });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      const stored = handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+      assert.equal(stored.ai.sticker, undefined);
+      assert.deepEqual(stored.ai.ocrLines, [{ text: "PARTY FOWL" }]);
+    } finally {
+      blobStorageMock.checkStorageImageUrl = refuse;
+    }
+  });
+
+  it("a remote-URL label whose parse found nothing records which deployment read it, and adds no evidence (#625)", async () => {
+    const { collectCaptureEvidence } = require("../dist/lib/capture-evidence");
+    const refuse = blobStorageMock.checkStorageImageUrl;
+    blobStorageMock.checkStorageImageUrl = () => null; // an allowed storage URL
+    const imageBlobUrl = "https://swatchtest.blob.core.windows.net/c/a.jpg";
+    const nothing = { brand: null, shadeName: null, finish: null, collection: null, gtin: null, sizeMl: null, confidence: 0.2, rawFields: {} };
+    const storedAfter = async (parsed, quality = { surface: "bottom" }) => {
+      ocrImpl = async () => ({ rawText: "PARTY FOWL", lines: [{ text: "PARTY FOWL", confidence: 0 }], barcodes: [], confidence: 0, provider: "test" });
+      parseLabelImpl = async () => parsed;
+      useHintedSession([]);
+      sqlCalls.length = 0;
+      const res = await frame({ frameType: "label", imageBlobUrl, quality });
+      assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+      return handlerCalls().find((c) => /INSERT INTO capture_frame/i.test(c.sql)).params[3];
+    };
+    try {
+      const read = await storedAfter({ ...nothing, deployment: "gpt-label" });
+      const unread = await storedAfter(null);
+      assert.equal(read.ai.llmDeployment, "gpt-label");
+      assert.equal(read.ai.ocrLines, undefined, "the lines would be name evidence");
+      assert.equal(read.extracted, undefined);
+      assert.equal(unread.ai, undefined, "no read, no audit");
+      const evidence = (quality) => collectCaptureEvidence({}, [{ frameType: "label", quality }]);
+      assert.deepEqual(evidence(read), evidence(unread), "the resolver sees the same frame either way");
+
+      const typed = await storedAfter({ ...nothing, deployment: "gpt-label" }, { surface: "bottom", extracted: { brand: "OPI" } });
+      assert.equal(typed.extracted.brand, "OPI", "the client's own evidence stays");
+      assert.equal(typed.extracted.source, "request_quality");
+    } finally {
+      blobStorageMock.checkStorageImageUrl = refuse;
+    }
+  });
+
   it("client evidence under quality.extracted is stored as request_quality, never as a pipeline read", async () => {
     useHintedSession([]);
     const res = await frame({ frameType: "other", quality: { surface: "front", extracted: { brand: "OPI" } } });
@@ -828,6 +966,30 @@ describe("functions/capture — nextFrame after a frame", () => {
   });
 });
 
+describe("functions/capture — one time budget for a photo's reads (#670)", () => {
+  beforeEach(() => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+  });
+
+  it("gives OCR and the label parse the same abort signal", async () => {
+    useHintedSession([]);
+    const signals = [];
+    ocrImpl = async (_image, options) => {
+      signals.push(options?.signal);
+      return { rawText: "Big Apple Red", lines: [], barcodes: [], confidence: 0.99, provider: "unit" };
+    };
+    parseLabelImpl = async (_text, _hints, options) => {
+      signals.push(options?.signal);
+      return null;
+    };
+    const res = await frame({ frameType: "label", quality: { surface: "bottom" } });
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.equal(signals.length, 2);
+    assert.ok(signals[0] instanceof AbortSignal);
+    assert.equal(signals[1], signals[0]);
+  });
+});
+
 describe("functions/capture — the create card reaches the client", () => {
   beforeEach(() => {
     process.env.BOTTLE_CAPTURE_ENABLED = "true";
@@ -846,6 +1008,34 @@ describe("functions/capture — the create card reaches the client", () => {
     assert.equal(res.jsonBody.suggestedShade.brandName, "Loud Lacquer");
     assert.equal(res.jsonBody.suggestedShade.shadeName, "Moonlit");
     assert.equal(res.jsonBody.suggestedShade.brandSource, "hint");
+  });
+
+  it("a finish word read off the bottle is not the card's shade name; the sticker's name is (#569)", async () => {
+    // I Scream Nails "Pink Diamond", 2026-12-23: the card behind "None of these" came up as "Holographic".
+    const pool = [poolRow(11, "Holographic Dream", { nameScore: 0.6 }), poolRow(12, "Holo Sundae", { nameScore: 0.55 })];
+    useHintedSession([
+      labelFrame({ shadeName: "Holographic" }, { surface: "bottom" }),
+      labelFrame({ shadeName: "Holographic", finish: "holographic" }, { surface: "front" }),
+    ]);
+    state.bottleCandidates = pool;
+    const finishOnly = await check();
+    assert.equal(finishOnly.status, 200, JSON.stringify(finishOnly.jsonBody));
+    assert.equal(finishOnly.jsonBody.outcome, "needs_question", "the pick list is still offered");
+    assert.equal(finishOnly.jsonBody.candidates.length, 2);
+    assert.equal(finishOnly.jsonBody.suggestedShade.brandName, "Loud Lacquer");
+    assert.equal(finishOnly.jsonBody.suggestedShade.shadeName, null, "an empty field, never the finish");
+    assert.equal(finishOnly.jsonBody.suggestedShade.finish, "holographic");
+
+    // Frames arrive newest first: a retried bottom photo read the sticker's name.
+    useHintedSession([
+      labelFrame({ shadeName: "Pink Diamond" }, { surface: "bottom" }),
+      labelFrame({ shadeName: "Holographic" }, { surface: "bottom" }),
+      labelFrame({ shadeName: "Holographic", finish: "holographic" }, { surface: "front" }),
+    ]);
+    state.bottleCandidates = pool;
+    const named = await check();
+    assert.equal(named.jsonBody.outcome, "needs_question");
+    assert.equal(named.jsonBody.suggestedShade.shadeName, "Pink Diamond");
   });
 });
 
@@ -1094,5 +1284,221 @@ describe("functions/capture — flag off parity", () => {
     assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
     assert.equal("nextFrame" in res.jsonBody, false);
     assert.equal(surfaceEvents().length, 0);
+  });
+});
+
+describe("functions/capture — label reads run side by side (#671)", () => {
+  const aiColorDetection = require("../dist/lib/ai-color-detection");
+  const realRequest = aiColorDetection.requestAzureOpenAIChatCompletion;
+  const AOAI = {
+    AZURE_OPENAI_ENDPOINT: "https://unit.openai.azure.com/",
+    AZURE_OPENAI_KEY: "unit-key",
+    AZURE_OPENAI_DEPLOYMENT: "unit-deployment",
+  };
+  const ocrResult = { rawText: "Loud Lacquer", lines: [], barcodes: [], confidence: 0.99, provider: "unit" };
+  let saved;
+  let order;
+  let releaseOcr;
+  let releaseParse;
+
+  beforeEach(() => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+    saved = Object.fromEntries(Object.keys(AOAI).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, AOAI);
+    order = [];
+    ocrImpl = () => new Promise((resolve) => {
+      order.push("ocr sent");
+      releaseOcr = () => {
+        order.push("ocr done");
+        resolve(ocrResult);
+      };
+    });
+    parseLabelImpl = () => new Promise((resolve) => {
+      order.push("parse sent");
+      releaseParse = () => {
+        order.push("parse done");
+        resolve(null);
+      };
+    });
+    aiColorDetection.requestAzureOpenAIChatCompletion = async () => {
+      order.push("sticker sent");
+      return { provider: "azure-openai", content: null, usage: null, deployment: "unit-deployment", reason: "empty_response" };
+    };
+    telemetry.trackEvent = (name, properties) => events.push({ name, properties });
+    events = [];
+  });
+
+  afterEach(() => {
+    aiColorDetection.requestAzureOpenAIChatCompletion = realRequest;
+    telemetry.trackEvent = realTrackEvent;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  // By time, not by ticks: the photo is decoded on a worker thread before any read is sent.
+  const until = async (entry) => {
+    const deadline = Date.now() + 10_000;
+    while (!order.includes(entry) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 2));
+    assert.ok(order.includes(entry), `never saw "${entry}": ${order.join(", ")}`);
+  };
+
+  it("with the brand known, the sticker read does not wait for OCR, and both reads are timed", async () => {
+    useHintedSession([]);
+    const pending = frame({ frameType: "label", quality: { surface: "bottom" } });
+    await until("sticker sent");
+    await until("ocr sent");
+    assert.equal(order.includes("ocr done"), false);
+    releaseOcr();
+    await until("parse sent");
+    releaseParse();
+    const res = await pending;
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+
+    const timing = events.find((event) => event.name === "capture.frame_timing");
+    assert.equal(timing.properties.surface, "bottom");
+    for (const stage of ["prepareMs", "ocrMs", "parseMs", "stickerMs", "saveMs", "planMs", "totalMs"]) {
+      assert.equal(typeof timing.properties[stage], "number", `${stage} missing: ${JSON.stringify(timing.properties)}`);
+    }
+  });
+
+  it("when OCR decides whether to read, the sticker read waits for OCR but not for the parse", async () => {
+    useHintedSession([]);
+    // A low-confidence read sends both the parse and the sticker read.
+    ocrImpl = () => new Promise((resolve) => {
+      order.push("ocr sent");
+      releaseOcr = () => {
+        order.push("ocr done");
+        resolve({ ...ocrResult, confidence: 0.1 });
+      };
+    });
+    const pending = frame({ frameType: "label", quality: { surface: "front" } });
+    await until("ocr sent");
+    for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(order.includes("sticker sent"), false);
+    releaseOcr();
+    await until("sticker sent");
+    await until("parse sent");
+    assert.equal(order.includes("parse done"), false);
+    releaseParse();
+    const res = await pending;
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+  });
+});
+
+describe("functions/capture — the same photo sent again (#713)", () => {
+  const OTHER_CAPTURE = "33333333-3333-4333-8333-333333333333";
+  const LABEL = { frameType: "label", quality: { surface: "bottom", source: "web-camera" } };
+  let reads;
+
+  beforeEach(() => {
+    process.env.BOTTLE_CAPTURE_ENABLED = "true";
+    useHintedSession([]);
+    reads = 0;
+    ocrImpl = async () => {
+      reads += 1;
+      return { rawText: "BIG APPLE RED", lines: [], barcodes: [], confidence: 0.9, provider: "unit" };
+    };
+    parseLabelImpl = async () => ({ shadeName: "Big Apple Red", confidence: 0.9, deployment: "unit" });
+  });
+
+  const inserts = () => handlerCalls().filter((c) => /INSERT INTO capture_frame/i.test(c.sql));
+  /** What the last INSERT stored, as the session's frames would now read. */
+  const keepStored = (frameId = "77") => {
+    const [, , frameType, quality] = inserts().at(-1).params;
+    state.frames.push({ frameId, frameType, quality });
+  };
+
+  it("answers with the stored frame, reads nothing and writes nothing", async () => {
+    const first = await frame(LABEL);
+    keepStored();
+    sqlCalls = [];
+    const again = await frame(LABEL);
+    assert.deepEqual([first.status, again.status], [201, 201], JSON.stringify(again.jsonBody));
+    assert.equal(again.jsonBody.frameId, first.jsonBody.frameId);
+    assert.equal(reads, 1);
+    assert.deepEqual(handlerCalls().filter((c) => isMutation(c.sql)).map(describeCall), []);
+    assert.equal(blobUploads.length, 1);
+    assert.equal(again.jsonBody.nextFrame.surface, "glass", "the name was read, so the next side");
+    assert.equal(again.jsonBody.readSoFar.shadeName, "Big Apple Red");
+    assert.deepEqual(events.filter((e) => e.name === "capture.frame_repeated").map((e) => e.properties.stillReading), [false]);
+  });
+
+  it("waits for the first request's answer while that one is still reading", async () => {
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    const read = ocrImpl;
+    ocrImpl = async (...args) => {
+      const result = await read(...args);
+      await gate;
+      return result;
+    };
+    const both = [frame(LABEL), frame(LABEL)];
+    setTimeout(release, 50);
+    const [first, second] = await Promise.all(both);
+    assert.equal(reads, 1);
+    assert.equal(inserts().length, 1);
+    assert.deepEqual(second.jsonBody, first.jsonBody);
+  });
+
+  it("a repeat reads the photo itself when the first request fails", async () => {
+    state.failFrameInsert = true;
+    const read = ocrImpl;
+    ocrImpl = async (...args) => {
+      const result = await read(...args);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      if (reads === 2) state.failFrameInsert = false;
+      return result;
+    };
+    const statuses = (await Promise.all([frame(LABEL), frame(LABEL)])).map((res) => res.status);
+    assert.deepEqual(statuses.sort(), [201, 500]);
+    assert.equal(reads, 2);
+  });
+
+  it("another surface, frame type or session is another photo", async () => {
+    await frame(LABEL);
+    keepStored();
+    await frame({ ...LABEL, quality: { ...LABEL.quality, surface: "box" } });
+    await frame({ ...LABEL, frameType: "barcode" });
+    assert.equal(reads, 3);
+    state.sessions.set(OTHER_CAPTURE, { ...state.sessions.get(CAPTURE_UUID), id: SESSION_ID + 1, captureId: OTHER_CAPTURE });
+    await frame(LABEL, { captureId: OTHER_CAPTURE });
+    assert.equal(reads, 4);
+    assert.equal(inserts().length, 4);
+  });
+
+  it("a photo whose read found nothing is read again", async () => {
+    parseLabelImpl = async () => null;
+    await frame(LABEL);
+    assert.equal(inserts().at(-1).params[3].ingestion.photoKey, undefined);
+    keepStored();
+    await frame(LABEL);
+    assert.equal(reads, 2);
+  });
+
+  it("a failed OCR is recorded on the frame, reported, and the photo can be read again (#758)", async () => {
+    ocrImpl = async (_image, { onFailure }) => {
+      onFailure();
+      return null;
+    };
+    const res = await frame(LABEL);
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    const stored = inserts().at(-1).params[3];
+    assert.equal(stored.ai.ocrFailed, true);
+    assert.equal(stored.ingestion.photoKey, undefined);
+    assert.deepEqual(events.filter((e) => e.name === "capture.read_failed").map((e) => e.properties.read), ["ocr"]);
+    // OCR that is not configured is no failure: there is nothing to wait for.
+    ocrImpl = async () => null;
+    await frame({ ...LABEL, quality: { surface: "box" } });
+    assert.equal("ocrFailed" in inserts().at(-1).params[3].ai, false);
+  });
+
+  it("another user gets 404 for the session, repeat or not", async () => {
+    await frame(LABEL);
+    keepStored();
+    const res = await frame(LABEL, { userId: 2 });
+    assert.equal(res.status, 404);
+    assert.equal(reads, 1);
   });
 });

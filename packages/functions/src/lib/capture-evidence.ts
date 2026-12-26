@@ -9,11 +9,31 @@ import {
   CaptureSuggestedShade,
   parseBottleSurface,
 } from "swatchwatch-shared";
+import { nameLocation, parseGuideRegion, parseNormalizedBox } from "./frame-region";
 
 export interface CaptureFrameEvidenceRow {
+  frameId?: string;
   frameType: CaptureFrameType;
   quality: Record<string, unknown> | null;
   createdAt?: string;
+}
+
+/** One shade name a frame carried (never a front frame's), kept for the create card's prefill. */
+export interface CaptureNameRead {
+  text: string;
+  /** The surface of the frame; null for a frame outside the bottle flow. */
+  surface: BottleSurface | null;
+  /** False when the pipeline read the name only in part. */
+  complete: boolean;
+}
+
+/** The OCR text lines of one bottom or box photo (`quality.ai.ocrLines`), a second source of the shade name (#584). */
+export interface CaptureOcrRead {
+  surface: BottleSurface;
+  /** In reading order; a line outside the client's outline is "", so its neighbours are not adjacent. */
+  lines: string[];
+  /** The sticker read of the same photo found its name off the held bottle, so the text may be another bottle's. */
+  offBottle: boolean;
 }
 
 export interface CaptureEvidence {
@@ -37,11 +57,30 @@ export interface CaptureEvidence {
   shadeNamePick?: string;
   /** True when the frame that supplied `shadeName` read it only in part (cut off or covered). */
   shadeNameIncomplete?: boolean;
+  /** True when `shadeName` is the user's own text (an answer or the session's metadata), not a frame's. */
+  shadeNameTyped?: boolean;
+  /**
+   * Every shade name a non-front frame carried, in the order the frames were given (the capture
+   * handler passes them newest first); absent when none did. Matching uses `shadeName` only; the
+   * create card's prefill picks among these (`suggestShadeName`, #569).
+   */
+  nameReads?: CaptureNameRead[];
+  /** OCR text of the bottom and box photos, in the order the frames were given; absent when there is none. */
+  ocrReads?: CaptureOcrRead[];
   /** The shade name the pipeline read off a front frame: never `shadeName`, a candidate or a contradiction only. */
   frontShadeName?: string;
+  /** True when the pipeline marked `frontShadeName` as read only in part. */
+  frontShadeNameIncomplete?: boolean;
   /** Glass color read from a frame the pipeline marked `extracted.source === "glass"`; never client-supplied. */
   glassHex?: string;
   glassHexConfidence?: number;
+  /** True when the model call that picks the lacquer failed, so `glassHex` is a rule's guess: it confirms nothing (#758). */
+  glassHexGuessed?: true;
+  /**
+   * Reads that failed and with them a check on the name (#758): `name_ocr` the OCR of the photo the
+   * name was read from, `front` every read of the front. Absent when all completed.
+   */
+  failedChecks?: Array<"name_ocr" | "front">;
   /** Frames per photographed surface (`quality.surface`); unknown surfaces are not counted. */
   surfaces: Partial<Record<BottleSurface, number>>;
   /** Surfaces the user chose to skip (`metadata.bottle.skipped`). */
@@ -96,6 +135,8 @@ export interface ResolverDecisionBottle {
   brand: CaptureBrandRef | null;
   suggestedShade?: CaptureSuggestedShade;
   brandConflict?: CaptureBrandConflict;
+  /** The strong name rule a match rests on; absent for any other match and for every non-match. */
+  exactName?: "exact" | "alias" | "ocr_exact";
   tie: boolean;
   modelCalls: number;
 }
@@ -232,6 +273,39 @@ export function surfaceReadsShadeName(surface: BottleSurface | null): boolean {
   return surface !== "front";
 }
 
+/**
+ * The OCR lines a bottom or box frame offers as name evidence (`quality.ai.ocrLines`, written by
+ * the server only), or null. `ocrRawText` is no substitute: its line breaks separate paragraphs,
+ * so a name comes with the text printed under it. A line whose box lies outside the outline the
+ * client sent is blanked, by the rule the sticker read's name follows (`nameLocation`).
+ */
+export function ocrReadFromFrame(quality: Record<string, unknown>, surface: BottleSurface | null): CaptureOcrRead | null {
+  if (surface !== "bottom" && surface !== "box") return null;
+  const ai = toRecord(quality.ai);
+  if (!Array.isArray(ai.ocrLines)) return null;
+  const guideRegion = parseGuideRegion(quality.guideRegion);
+  const lines = ai.ocrLines.map(toRecord).map((line) => {
+    const location = nameLocation({ bottleBox: null, nameBox: parseNormalizedBox(line.box), guideRegion });
+    return location === "off_guide" ? "" : (getStringField(line, "text") ?? "");
+  });
+  if (lines.every((text) => text === "")) return null;
+  const location = toRecord(ai.sticker).nameLocation;
+  return { surface, lines, offBottle: location === "off_bottle" || location === "off_guide" };
+}
+
+/** Whether the frame's OCR ran out of time or failed (`quality.ai.ocrFailed`, written by the server only). */
+function ocrFailed(quality: Record<string, unknown>): boolean {
+  return toRecord(quality.ai).ocrFailed === true;
+}
+
+/** Whether no read of the frame's text completed: OCR failed and the sticker read answered nothing. */
+function labelUnread(quality: Record<string, unknown>): boolean {
+  return ocrFailed(quality) && typeof toRecord(toRecord(quality.ai).sticker).confidence !== "number";
+}
+
+/** `quality.ai.glass.reason` values that mean the model never picked the color `palette-top` stands in for. */
+const GLASS_READ_FAILED_REASONS: readonly unknown[] = ["model_error", "missing_config"];
+
 export function collectCaptureEvidence(
   metadata: Record<string, unknown> | null,
   frames: CaptureFrameEvidenceRow[]
@@ -267,6 +341,9 @@ export function collectCaptureEvidence(
     surfaces: {},
     skippedSurfaces,
   };
+  if (evidence.shadeName) evidence.shadeNameTyped = true;
+  let nameOcrFailed = false;
+  const fronts = { read: 0, unread: 0 };
 
   for (const frame of frames) {
     const quality = frame.quality;
@@ -276,6 +353,11 @@ export function collectCaptureEvidence(
     if (surface) {
       evidence.surfaces[surface] = (evidence.surfaces[surface] ?? 0) + 1;
     }
+
+    if (surface === "front") fronts[labelUnread(quality) ? "unread" : "read"] += 1;
+
+    const ocrRead = ocrReadFromFrame(quality, surface);
+    if (ocrRead) (evidence.ocrReads ??= []).push(ocrRead);
 
     const extracted = extractFrameEvidence(quality);
     if (!extracted) {
@@ -294,6 +376,16 @@ export function collectCaptureEvidence(
       evidence.brandRead = { text: extracted.brand, confidence: extracted.brandConfidence ?? 0, source: extracted.source };
     }
     if (surfaceReadsShadeName(surface)) {
+      if (extracted.shadeName) {
+        (evidence.nameReads ??= []).push({
+          text: extracted.shadeName,
+          surface,
+          complete: extracted.shadeNameComplete !== false,
+        });
+      }
+      const givesName =
+        (!evidence.shadeName && extracted.shadeName) || (!evidence.shadeNameListed && extracted.shadeNameListed);
+      if (givesName && extracted.source === "pipeline" && ocrFailed(quality)) nameOcrFailed = true;
       if (!evidence.shadeName && extracted.shadeName) {
         evidence.shadeName = extracted.shadeName;
         if (extracted.shadeNameComplete === false) evidence.shadeNameIncomplete = true;
@@ -306,6 +398,7 @@ export function collectCaptureEvidence(
       }
     } else if (!evidence.frontShadeName && extracted.shadeName && extracted.source === "pipeline") {
       evidence.frontShadeName = extracted.shadeName;
+      if (extracted.shadeNameComplete === false) evidence.frontShadeNameIncomplete = true;
     }
     if (!evidence.finish) {
       evidence.finish = extracted.finish;
@@ -313,8 +406,15 @@ export function collectCaptureEvidence(
     if (!evidence.glassHex && extracted.hex) {
       evidence.glassHex = extracted.hex;
       evidence.glassHexConfidence = extracted.hexConfidence;
+      if (GLASS_READ_FAILED_REASONS.includes(toRecord(toRecord(quality.ai).glass).reason)) evidence.glassHexGuessed = true;
     }
   }
+
+  const failedChecks: NonNullable<CaptureEvidence["failedChecks"]> = [
+    ...(nameOcrFailed ? (["name_ocr"] as const) : []),
+    ...(fronts.unread > 0 && fronts.read === 0 ? (["front"] as const) : []),
+  ];
+  if (failedChecks.length > 0) evidence.failedChecks = failedChecks;
 
   return evidence;
 }

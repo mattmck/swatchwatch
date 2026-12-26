@@ -7,8 +7,8 @@ import type { Look, Vibe } from "./looks";
  * localStorage keeps two lists:
  *
  * - **pending** (`SAVED_LOOKS_PENDING_KEY`): saves the server has not accepted yet (offline, an API
- *   without the endpoint, or looks saved before it existed, which used this same key). They are
- *   uploaded on the next successful load (`looksToUpload`) and then cleared.
+ *   without the endpoint). Kept per account (`pendingLooksKey`), so they survive sign-out without
+ *   reaching anyone else. Uploaded on the next successful load (`looksToUpload`) and then cleared.
  * - **cache** (`SAVED_LOOKS_CACHE_KEY`): the last list the server returned, shown while loading or
  *   offline. It is never uploaded, so a look deleted on another device does not come back.
  *
@@ -18,10 +18,18 @@ import type { Look, Vibe } from "./looks";
 export { MAX_SAVED_LOOKS };
 export type { SavedLook, SavedLookStep };
 
-/** Saves not yet on the server (the pre-endpoint key, so older local saves upload once). */
+/**
+ * Saves not yet on the server. The key on its own is the pre-endpoint one, which held no account:
+ * `device-account.ts` moves what is in it under its owner.
+ */
 export const SAVED_LOOKS_PENDING_KEY = "swatchwatch.looks.saved.v1";
 /** The last server list, for display while loading or offline. */
 export const SAVED_LOOKS_CACHE_KEY = "swatchwatch.looks.cache.v1";
+
+/** The pending list of one account (the MSAL account id; null without sign-in, as in dev bypass). */
+export function pendingLooksKey(accountId: string | null): string {
+  return accountId ? `${SAVED_LOOKS_PENDING_KEY}:${accountId}` : SAVED_LOOKS_PENDING_KEY;
+}
 
 export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
   const steps: SavedLookStep[] = look.steps.map((step) => ({
@@ -41,9 +49,17 @@ export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
   };
 }
 
-/** Newest first, deduped by id, capped at `MAX_SAVED_LOOKS`. */
+/**
+ * The most looks to keep when adding to `list`, as the API does it: one in, one out at the limit. An
+ * account merge can bring a list over the limit; those looks are kept (#724).
+ */
+function lookLimit(list: readonly SavedLook[]): number {
+  return Math.max(MAX_SAVED_LOOKS, list.length);
+}
+
+/** Newest first, deduped by id, capped (`lookLimit`). */
 export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
-  return [look, ...list.filter((l) => l.id !== look.id)].slice(0, MAX_SAVED_LOOKS);
+  return [look, ...list.filter((l) => l.id !== look.id)].slice(0, lookLimit(list));
 }
 
 export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLook[] {
@@ -65,7 +81,7 @@ export function parseSavedLooks(raw: string | null): SavedLook[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item) => toValidSavedLook(item) ?? []).slice(0, MAX_SAVED_LOOKS);
+    return parsed.flatMap((item) => toValidSavedLook(item) ?? []);
   } catch {
     return [];
   }
@@ -81,7 +97,7 @@ export function looksToUpload(local: readonly SavedLook[], server: readonly Save
 export function mergeSavedLooks(server: readonly SavedLook[], local: readonly SavedLook[]): SavedLook[] {
   const byId = new Map<string, SavedLook>();
   for (const look of [...server, ...local]) if (!byId.has(look.id)) byId.set(look.id, look);
-  return [...byId.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(0, MAX_SAVED_LOOKS);
+  return [...byId.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(0, lookLimit(server));
 }
 
 /** Read a stored list; empty when storage is blocked or unavailable. */
@@ -105,6 +121,6 @@ export function writeLookList(key: string, list: readonly SavedLook[]): boolean 
 }
 
 /** What to show before the server answers: the cached server list plus pending saves. */
-export function readSavedLooksForDisplay(): SavedLook[] {
-  return mergeSavedLooks(readLookList(SAVED_LOOKS_CACHE_KEY), readLookList(SAVED_LOOKS_PENDING_KEY));
+export function readSavedLooksForDisplay(pendingKey: string): SavedLook[] {
+  return mergeSavedLooks(readLookList(SAVED_LOOKS_CACHE_KEY), readLookList(pendingKey));
 }

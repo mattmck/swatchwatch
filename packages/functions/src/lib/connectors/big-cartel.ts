@@ -19,6 +19,7 @@ import type { ProductCategory } from "swatchwatch-shared";
 import { classifyProductCategory } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
+import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
 import { isBundle, resolveConnectorBrand } from "./shopify-generic.js";
@@ -182,7 +183,7 @@ export function gateBigCartelProduct(entry: CachedProduct, source: string, setti
   const filterProduct = bigCartelStoreFilterProduct(product, brand);
   // A store title parser (keyed by source name, `SHOPIFY_STORE_TITLE_PARSERS`) names the shade
   // when the store's titles carry stock or finish notes. The gate classifies the raw title, unless
-  // only the note the parser dropped reads as set wording ("(FINAL 3 BOTTLES)" → "3 bottles").
+  // only the note the parser dropped reads as set wording.
   const storeShadeName = shopifyStoreShadeName(source, filterProduct);
   const { gate, shadeText } = classifyWithStoreShadeName(title, storeShadeName, productType, categories);
   const storeVerdict = shopifyStoreProductVerdict(source, filterProduct, settings);
@@ -450,7 +451,7 @@ export class BigCartelConnector implements ProductConnector {
         if (response.ok || !isRetryableStatus(response.status)) {
           // A 403 body is kept so maintenance mode can be told apart from other refusals.
           const keepBody = response.ok || response.status === 403;
-          return { ok: response.ok, status: response.status, body: keepBody ? await response.text() : "" };
+          return { ok: response.ok, status: response.status, body: keepBody ? await readTextCapped(response, SOURCE_FEED_MAX_BYTES) : "" };
         }
         retryReason = `HTTP ${response.status}`;
         lastError = new Error(`${this.source} Big Cartel API request failed: HTTP ${response.status} ${response.statusText ?? ""}`.trim());

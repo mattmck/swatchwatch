@@ -1,0 +1,21 @@
+// Which resolver stage stops real scans, by brand (launch-plan D4, #537), last 28 days.
+//
+// Run it in the Azure portal: Application Insights > Logs, or
+//   az monitor app-insights query --app <component> -g <resource group> --offset 28d \
+//     --analytics-query "$(cat docs/queries/capture-stage-failed.kql)"
+//
+// `capture.stage_failed` is one event per scan that ended without a clean match, so there are no
+// matches here: for match / ask / unmatched per day and "not in catalog" by brand use
+// docs/queries/capture-failures.sql. Days go by `endedAt`; an abandoned scan is sent up to a day later.
+// Stages and properties: docs/agents/capture-barcodes-bottle.md, "Failure stages".
+customEvents
+| where timestamp > ago(28d) and name == "capture.stage_failed"
+| extend
+    stage = tostring(customDimensions.stage),
+    verdict = tostring(customDimensions.verdict),
+    brand = tostring(customDimensions.brand),
+    endedAt = todatetime(customDimensions.endedAt)
+| where endedAt > ago(28d)
+| extend brand = iff(isempty(brand), "(none)", brand)
+| summarize scans = sum(itemCount), lastSeen = max(endedAt) by stage, verdict, brand
+| order by scans desc, stage asc

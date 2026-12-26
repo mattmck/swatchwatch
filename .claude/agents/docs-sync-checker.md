@@ -24,7 +24,7 @@ Default to `git diff main...HEAD` plus uncommitted changes (`git diff HEAD`, `gi
 | New dev command / package.json script | `docs/agents/dev-commands.md` (everyday commands also "Dev Commands" in `CLAUDE.md`) + root `README.md` |
 | New migration or schema change | `docs/schema.sql` matches the post-migration schema |
 | Architectural decision | the matching `docs/agents/*.md` topic file (plus a line in "Rules that are easy to break" in `CLAUDE.md` only for a cross-cutting invariant) |
-| Shipped feature | a line in `docs/agents/completed-work.md` |
+| Shipped feature | a new file `docs/agents/completed/<issue#>-<slug>.md` (not a line in `docs/agents/completed-work.md`, which is closed to new entries) |
 | Any change to `CLAUDE.md` | it stays under 20,000 characters |
 
 Also check: `.github/copilot-instructions.md`, `.cursorrules`, `.windsurfrules` and `AGENTS.md` are symlinks to `CLAUDE.md` (do not report them as stale), and PR-facing conventions (Conventional Commit title) if a PR title is provided.

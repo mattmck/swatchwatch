@@ -4,6 +4,7 @@ const path = require("node:path");
 
 // JobLogger flushes through ingestion-repo; record those writes instead of hitting Postgres.
 let metricWrites = [];
+let beforeMetricWrite = null;
 const repoPath = path.resolve(__dirname, "../dist/lib/ingestion-repo.js");
 require.cache[repoPath] = {
   id: repoPath,
@@ -11,6 +12,7 @@ require.cache[repoPath] = {
   loaded: true,
   exports: {
     updateIngestionJobMetrics: async (jobId, metrics) => {
+      await beforeMetricWrite?.();
       metricWrites.push({ jobId, metrics: JSON.parse(JSON.stringify(metrics)) });
     },
   },
@@ -208,5 +210,87 @@ describe("JobLogger bounded log", () => {
     assert.equal(metricWrites.length, 2, "the second write carries the compacted log; the third is a no-op");
     assert.equal(metricWrites[1].metrics.logs.length, 10);
     assert.equal(metricWrites[1].metrics.logs.at(-1).msg, "step 10");
+  });
+});
+
+describe("JobLogger row writes (#630)", () => {
+  const context = { log: () => {}, warn: () => {}, error: () => {} };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  let release;
+
+  beforeEach(() => {
+    metricWrites = [];
+    const gate = new Promise((resolve) => { release = resolve; });
+    beforeMetricWrite = () => gate;
+  });
+  afterEach(() => {
+    beforeMetricWrite = null;
+  });
+
+  it("a slow flush never lands after the write that follows it (dev job 325)", async () => {
+    const logger = new JobLogger({ jobId: 325, context, baseMetrics: { stage: "materialize_inventory" }, flushIntervalMs: 0 });
+    logger.info("Submitted batch");
+    const flushing = logger.flush(); // waits for a connection
+    await tick();
+
+    logger.updateBaseMetrics({ stage: "awaiting_ai" });
+    logger.info("Awaiting batch completion");
+    const pausing = (async () => {
+      await logger.dispose({ flush: false });
+      await logger.write(async (metrics) => { metricWrites.push({ metrics: JSON.parse(JSON.stringify(metrics)) }); });
+    })();
+    await tick();
+    assert.equal(metricWrites.length, 0, "the hand-over waits for the flush in flight");
+    release();
+    await Promise.all([flushing, pausing]);
+
+    assert.deepEqual(metricWrites.map((w) => w.metrics.stage), ["materialize_inventory", "awaiting_ai"]);
+    assert.deepEqual(metricWrites.map((w) => w.metrics.logs.length), [1, 2], "each write holds the log of its own moment");
+  });
+
+  it("a direct write waits for a flush in flight, also while periodic flushes go on", async () => {
+    const logger = new JobLogger({ jobId: 1, context, baseMetrics: { step: 1 }, flushIntervalMs: 0 });
+    logger.info("one");
+    const flushing = logger.flush();
+    await tick();
+    logger.updateBaseMetrics({ step: 2 });
+    const saving = logger.write(async (metrics) => { metricWrites.push({ metrics: { ...metrics } }); });
+    await tick();
+    release();
+    await Promise.all([flushing, saving]);
+    assert.deepEqual(metricWrites.map((w) => w.metrics.step), [1, 2]);
+  });
+
+  it("dispose without flush cancels a flush still waiting its turn", async () => {
+    const logger = new JobLogger({ jobId: 1, context, flushIntervalMs: 0 });
+    logger.info("one");
+    const first = logger.write(() => beforeMetricWrite());
+    logger.info("two");
+    const flushing = logger.flush();
+    const disposing = logger.dispose({ flush: false });
+    release();
+    await Promise.all([first, flushing, disposing]);
+    assert.deepEqual(metricWrites, []);
+  });
+
+  it("the final flush still writes lines added while an earlier flush was in flight", async () => {
+    const logger = new JobLogger({ jobId: 1, context, flushIntervalMs: 0 });
+    logger.info("one");
+    const flushing = logger.flush();
+    await tick();
+    logger.info("two");
+    const disposing = logger.dispose();
+    release();
+    await Promise.all([flushing, disposing]);
+    assert.deepEqual(metricWrites.map((w) => w.metrics.logs.length), [1, 2]);
+  });
+
+  it("a failed write is reported to its caller and does not block the next", async () => {
+    release();
+    const logger = new JobLogger({ jobId: 1, context, flushIntervalMs: 0 });
+    logger.info("one");
+    await assert.rejects(logger.write(async () => { throw new Error("db down"); }), /db down/);
+    await logger.dispose();
+    assert.equal(metricWrites.length, 1);
   });
 });

@@ -1,0 +1,113 @@
+/**
+ * Validation for what a client sends to the capture routes (#672).
+ *
+ * A capture photo is re-encoded before it is stored or sent to a model, which drops EXIF (GPS,
+ * camera serials, timestamps) and every other block of metadata. It fails closed: bytes that
+ * cannot be decoded are refused, never passed on as they came.
+ */
+
+import type { HttpRequest } from "@azure/functions";
+import { NailPhotoInputError } from "./nail-photo-image";
+import { readBodyCapped } from "./nail-photo-upload";
+
+/** Decoded-pixel cap (memory and decompression-bomb guard); covers a 48 MP phone original. */
+export const CAPTURE_MAX_INPUT_PIXELS = 50_000_000;
+
+/** Largest frame request body: a 5 MB photo as base64, plus its `quality`. */
+export const CAPTURE_MAX_FRAME_BODY_BYTES = 8 * 1024 * 1024;
+/** Largest start or answer request body. */
+export const CAPTURE_MAX_JSON_BODY_BYTES = 64 * 1024;
+/** Largest `metadata` or `quality` object, as JSON characters. Both are stored with the session. */
+export const CAPTURE_MAX_OBJECT_CHARS = 16 * 1024;
+/** Longest answer to a capture question, as JSON characters. It is searched against the catalog. */
+export const CAPTURE_MAX_ANSWER_CHARS = 1_000;
+
+/** Longest brand, shade name, finish or barcode of a scan. */
+export const CAPTURE_MAX_TEXT_FIELD_CHARS = 200;
+export const CAPTURE_LONG_TEXT_FIELD_ERROR = `A brand, name, finish or barcode can have at most ${CAPTURE_MAX_TEXT_FIELD_CHARS} characters`;
+
+/** The photo re-encoded without metadata, or `null` when it cannot be decoded within the cap. */
+export async function reencodeCapturePhoto(
+  bytes: Buffer,
+  maxInputPixels: number = CAPTURE_MAX_INPUT_PIXELS
+): Promise<Buffer | null> {
+  try {
+    const { default: sharp } = await import("sharp");
+    return await sharp(bytes, { failOn: "none", limitInputPixels: maxInputPixels }).rotate().toBuffer();
+  } catch (error) {
+    console.warn(`[capture] Photo could not be decoded: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
+/** Whether `value` is longer than `maxChars` once written as JSON. */
+export function jsonTooLarge(value: unknown, maxChars: number): boolean {
+  return value !== undefined && (JSON.stringify(value)?.length ?? 0) > maxChars;
+}
+
+/** The keys evidence is read from (`lib/capture-evidence.ts`): each is searched against the catalog. */
+const EVIDENCE_TEXT_KEYS = ["gtin", "upc", "ean", "gtinFormat", "barcodeFormat", "brand", "shadeName", "name", "finish"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether a session's `metadata`, a frame's `quality` or an answer holds a brand, name, finish or
+ * barcode over `CAPTURE_MAX_TEXT_FIELD_CHARS`, in any place evidence is read from. The limit on the
+ * whole object is not enough: one field could take all of it, and a catalog search costs more the
+ * longer its text is.
+ */
+export function hasLongTextField(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const answers = isRecord(value.answers) ? value.answers : {};
+  return [value, value.extracted, answers, answers.brand_shade]
+    .filter(isRecord)
+    .some((record) =>
+      EVIDENCE_TEXT_KEYS.some((key) => {
+        const text = record[key];
+        return typeof text === "string" && text.length > CAPTURE_MAX_TEXT_FIELD_CHARS;
+      })
+    );
+}
+
+/** What was read off a photo, each text cut to the same limit. */
+export function clipExtractedText(extracted: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(extracted).map(([key, value]) => [
+      key,
+      // By character, not code unit: half an emoji cannot be stored as JSON.
+      typeof value === "string" ? [...value].slice(0, CAPTURE_MAX_TEXT_FIELD_CHARS).join("") : value,
+    ])
+  );
+}
+
+/** The request body is over the route's limit: answered 413. */
+export class CaptureBodyTooLargeError extends Error {
+  constructor() {
+    super("Request body is too large");
+    this.name = "CaptureBodyTooLargeError";
+  }
+}
+
+/**
+ * The request's JSON body, at most `maxBytes` of it (#759). A `Content-Length` over the limit is
+ * refused unread; without one, or with a false one, the read stops at the limit. The Functions host
+ * holds the whole body before a handler runs (its own cap applies there), so this bounds what the
+ * worker copies and parses, not what the host receives. Core Tools hands over no body at all for a
+ * chunked request, so there it is the invalid JSON of an empty one.
+ *
+ * @throws CaptureBodyTooLargeError over the limit; a SyntaxError when the body is not JSON.
+ */
+export async function readCaptureJson(request: HttpRequest, maxBytes: number): Promise<unknown> {
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) throw new CaptureBodyTooLargeError();
+  if (!request.body) return request.json();
+  let bytes: Buffer;
+  try {
+    bytes = await readBodyCapped(request, maxBytes);
+  } catch (error) {
+    if (error instanceof NailPhotoInputError && error.status === 413) throw new CaptureBodyTooLargeError();
+    throw error;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}

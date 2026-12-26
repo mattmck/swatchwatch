@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { normalizeHexColor, type PolishStatus, type ShadeReviewApproveRequest } from "swatchwatch-shared";
 import { canonicalizeFinish, type FinishCatalog } from "./finishes";
+import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
 import { recomputeWearStats } from "./manicure";
 
 /**
@@ -51,13 +52,19 @@ const INVENTORY_KEY_COLUMNS = new Set(["inventory_item_id", "user_id", "shade_id
  */
 export const INVENTORY_STATUS_MERGE_PRIORITY: readonly PolishStatus[] = ["owned", "destash", "wishlist", "archived"];
 
+export interface InventoryCombineOptions {
+  /** See `MergeShadeOptions.inventoryQuantity`. */
+  quantity?: "sum" | "same_status";
+}
+
 /**
  * SQL expression that combines one column of a user's existing target row (`t`) with the same
  * column of their source row (`s`), or null when the column must not be assigned.
  *
  * `idx_user_inventory_unique_shade` / `uq_user_inventory_shade` allow ONE row per
  * (user_id, shade_id), so "keep both" is impossible; rows are combined:
- * - `quantity`: summed
+ * - `quantity`: summed (`options.quantity = "same_status"`: only when both rows have one status,
+ *   else the count of the row whose status is kept)
  * - `purchase_date`, `created_at`: earliest (LEAST ignores NULLs)
  * - `notes`: concatenated with a blank line (deduplicated when equal; empty sides dropped)
  * - `updated_at`: now()
@@ -66,7 +73,10 @@ export const INVENTORY_STATUS_MERGE_PRIORITY: readonly PolishStatus[] = ["owned"
  * - every other column, including columns added after this code was written: the target row's
  *   value wins, NULLs are filled from the source
  */
-export function inventoryCombineExpression(column: InventoryColumnMeta): string | null {
+export function inventoryCombineExpression(
+  column: InventoryColumnMeta,
+  options: InventoryCombineOptions = {}
+): string | null {
   if (column.isGenerated || column.isIdentity || INVENTORY_KEY_COLUMNS.has(column.name)) {
     return null;
   }
@@ -74,8 +84,19 @@ export function inventoryCombineExpression(column: InventoryColumnMeta): string 
   const t = `t.${col}`;
   const s = `s.${col}`;
   switch (column.name) {
-    case "quantity":
-      return `COALESCE(${t}, 0) + COALESCE(${s}, 0)`;
+    case "quantity": {
+      const sum = `COALESCE(${t}, 0) + COALESCE(${s}, 0)`;
+      if (options.quantity !== "same_status") return sum;
+      // Bottles are added only when both rows say the same thing about them; otherwise the row
+      // whose status is kept (the higher one) keeps its own count.
+      const sourceWins =
+        "CASE " +
+        INVENTORY_STATUS_MERGE_PRIORITY.map(
+          (status) => `WHEN t.status = '${status}' THEN false WHEN s.status = '${status}' THEN true `
+        ).join("") +
+        "ELSE false END";
+      return `CASE WHEN t.status IS NOT DISTINCT FROM s.status THEN ${sum} WHEN ${sourceWins} THEN ${s} ELSE ${t} END`;
+    }
     case "purchase_date":
     case "created_at":
       return `LEAST(${t}, ${s})`;
@@ -111,10 +132,10 @@ export function inventoryCombineExpression(column: InventoryColumnMeta): string 
  * row (`$2`). Returns one row per combined pair so the caller can re-point references and
  * delete the source rows.
  */
-export function buildInventoryCombineSql(columns: InventoryColumnMeta[]): string {
+export function buildInventoryCombineSql(columns: InventoryColumnMeta[], options: InventoryCombineOptions = {}): string {
   const assignments = columns
     .map((column) => {
-      const expression = inventoryCombineExpression(column);
+      const expression = inventoryCombineExpression(column, options);
       return expression ? `${quoteIdent(column.name)} = ${expression}` : null;
     })
     .filter((assignment): assignment is string => assignment !== null);
@@ -242,6 +263,52 @@ export function assertReviewable(shade: LockedShade | undefined): LockedShade {
 // Merge
 // ---------------------------------------------------------------------------
 
+/** Thrown by `mergeShadeInto` before it changes anything; a batch or ingestion run skips the pair. */
+export class NailPhotosOnBothError extends ShadeReviewError {
+  constructor() {
+    super(
+      409,
+      "Someone has a nail photo on both shades, and a merged polish can keep only one. The shades stay apart until one of the photos is removed.",
+      { code: "nail_photos_on_both" }
+    );
+    this.name = "NailPhotosOnBothError";
+  }
+}
+
+/**
+ * True when some user holds both shades and has a nail photo on each inventory row. An inventory
+ * row has one photo (`inventory_nail_photo.inventory_item_id` is its primary key), so combining
+ * the two rows cannot keep both: the copy stays until someone decides which photo to keep.
+ *
+ * The inventory rows of both shades are locked first, in the merge's own transaction: a photo
+ * upload locks its row too, so none can land between this check and the merge.
+ */
+export async function nailPhotosOnBoth(
+  client: { query(sql: string, params?: unknown[]): Promise<{ rows: unknown[] }> },
+  sourceShadeId: number,
+  targetShadeId: number
+): Promise<boolean> {
+  await client.query(
+    `SELECT inventory_item_id
+     FROM user_inventory_item
+     WHERE shade_id IN ($1, $2)
+     ORDER BY inventory_item_id
+     FOR UPDATE`,
+    [sourceShadeId, targetShadeId]
+  );
+  const both = await client.query(
+    `SELECT 1
+     FROM user_inventory_item s
+     JOIN user_inventory_item t ON t.user_id = s.user_id AND t.shade_id = $2
+     JOIN inventory_nail_photo sp ON sp.inventory_item_id = s.inventory_item_id
+     JOIN inventory_nail_photo tp ON tp.inventory_item_id = t.inventory_item_id
+     WHERE s.shade_id = $1
+     LIMIT 1`,
+    [sourceShadeId, targetShadeId]
+  );
+  return both.rows.length > 0;
+}
+
 export interface MergeShadeOptions {
   sourceShadeId: number;
   targetShadeId: number;
@@ -256,6 +323,13 @@ export interface MergeShadeOptions {
    * active or excluded, unmerged shade and is retired as `excluded` so no catalog surface shows it.
    */
   sourceKind?: "user_submitted" | "catalog";
+  /**
+   * How two inventory rows of one user are combined. `sum` (default, the review queue and the
+   * other merges): quantities are added. `same_status` (the name-duplicates job): added only when
+   * both rows have one status; otherwise the row whose status is kept decides, so a wishlist row
+   * never adds a bottle to an owned one.
+   */
+  inventoryQuantity?: "sum" | "same_status";
 }
 
 export interface MergeShadeOutcome {
@@ -292,6 +366,7 @@ export function assertMergeableCatalogShade(shade: LockedShade | undefined): Loc
  * (`transaction()` from lib/db): any failure rolls every step back.
  *
  * 1. Lock both shades; the source must be reviewable, the target an active, non-retired shade.
+ *    Refused (`NailPhotosOnBothError`) while one user has a nail photo on both.
  * 2. Users holding BOTH shades: fold the source row into their target row (see
  *    `inventoryCombineExpression`; one row per user+shade is enforced by a unique index), move
  *    every row that references the source row (e.g. inventory_event) to the target row, then
@@ -329,10 +404,12 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
     });
   }
 
+  if (await nailPhotosOnBoth(client, sourceShadeId, targetShadeId)) throw new NailPhotosOnBothError();
+
   // 2. Duplicates: the user already holds the target.
   const columns = await loadInventoryColumns(client);
   const combined = await client.query<{ targetItemId: string; sourceItemId: string; userId: string }>(
-    buildInventoryCombineSql(columns),
+    buildInventoryCombineSql(columns, { quantity: options.inventoryQuantity }),
     [sourceShadeId, targetShadeId]
   );
   const pairs = combined.rows;
@@ -625,6 +702,48 @@ export interface ApproveShadeOutcome {
 }
 
 /**
+ * The brand an admin typed, matched as ingestion matches one (any case, or a `brand_alias`), so
+ * approving "opi" does not add a second OPI; created only when nothing matches.
+ */
+async function findOrCreateBrand(client: PoolClient, name: string): Promise<number> {
+  const find = () =>
+    client.query<{ brandId: string | number | null }>(`SELECT ${INGESTED_BRAND_ID_SQL("$1")} AS "brandId"`, [name]);
+  let found = (await find()).rows[0]?.brandId;
+  if (found == null) {
+    await client.query(
+      `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
+      [name]
+    );
+    found = (await find()).rows[0]?.brandId;
+  } else {
+    // Retyping only the capitals corrects a brand that nothing in the catalog shows yet.
+    await client.query(
+      `UPDATE brand SET name_canonical = $2
+       WHERE brand_id = $1
+         AND name_canonical <> $2
+         AND lower(name_canonical) = lower($2)
+         AND NOT EXISTS (SELECT 1 FROM brand WHERE name_canonical = $2)
+         AND NOT EXISTS (SELECT 1 FROM shade WHERE brand_id = $1 AND status = 'active')`,
+      [found, name]
+    );
+  }
+  return Number(found);
+}
+
+/**
+ * The catalog's brand for a submission approved with its brand unedited: the lowest-id brand with
+ * the same name in any case, as ingestion matches one. The app stores a brand exactly as typed, so
+ * a submission can sit on its own "opi" beside the catalog's "OPI" (and escape the duplicate check).
+ */
+async function catalogBrandId(client: PoolClient, brandId: number): Promise<number> {
+  const result = await client.query<{ brandId: string | number | null }>(
+    `SELECT ${INGESTED_BRAND_ID_SQL("own.name_canonical")} AS "brandId" FROM brand own WHERE own.brand_id = $1`,
+    [brandId]
+  );
+  return Number(result.rows[0]?.brandId ?? brandId);
+}
+
+/**
  * Approve a `user_submitted` shade: apply edits and promote it to `active`. Refuses (409) when
  * an active shade of the same brand already has the same name (case-insensitive) and primary
  * finish (`finishes[1]`, falling back to the legacy `finish`): that is a duplicate the admin
@@ -640,18 +759,10 @@ export async function approveShade(
   const locked = await lockShades(client, [shadeId]);
   const shade = assertReviewable(locked.get(shadeId));
 
-  let brandId = shade.brandId;
-  if (edits.brand !== undefined) {
-    await client.query(
-      `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
-      [edits.brand]
-    );
-    const brand = await client.query<{ brandId: string | number }>(
-      `SELECT brand_id AS "brandId" FROM brand WHERE name_canonical = $1`,
-      [edits.brand]
-    );
-    brandId = Number(brand.rows[0].brandId);
-  }
+  const brandId =
+    edits.brand === undefined
+      ? await catalogBrandId(client, shade.brandId)
+      : await findOrCreateBrand(client, edits.brand);
   const name = edits.name ?? shade.name;
 
   const duplicate = await client.query<{ shadeId: string }>(

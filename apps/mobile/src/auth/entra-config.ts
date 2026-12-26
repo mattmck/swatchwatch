@@ -1,5 +1,6 @@
 import { makeRedirectUri } from "expo-auth-session";
 import { isLegacyB2CPolicy, type EntraSettings } from "@/config/env";
+import { entraDiscoveryBase } from "./entra-authority";
 
 /**
  * Entra External ID / legacy B2C endpoints and scopes, built the same way as the web's
@@ -7,13 +8,9 @@ import { isLegacyB2CPolicy, type EntraSettings } from "@/config/env";
  * (audience `api://<client-id>`, scope `access_as_user`) for `/api/auth/validate`.
  */
 
-/** OIDC issuer; discovery is `<issuer>/.well-known/openid-configuration`. */
+/** Base URL for OIDC discovery; see `entra-authority.ts` for why the host is the tenant name. */
 export function entraIssuer(settings: EntraSettings): string {
-  if (isLegacyB2CPolicy(settings.policy)) {
-    return `https://${settings.tenant}.b2clogin.com/${settings.tenant}.onmicrosoft.com/${settings.policy}/v2.0`;
-  }
-  // External ID metadata reports its issuer keyed on the tenant GUID, so the authority is too.
-  return `https://${settings.tenantId}.ciamlogin.com/${settings.tenantId}/v2.0`;
+  return entraDiscoveryBase(settings);
 }
 
 /** CIAM user-flow selection (`p=`); legacy B2C carries the policy in the path instead. */

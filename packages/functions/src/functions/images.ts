@@ -1,7 +1,12 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { createHash } from "node:crypto";
-import { errors as joseErrors } from "jose";
-import { AuthError, authenticateRequestReadOnly } from "../lib/auth";
+import {
+  AccountSuspendedError,
+  accountSuspendedResponse,
+  AuthError,
+  authenticateRequestReadOnly,
+  authUnavailableResponse,
+} from "../lib/auth";
 import {
   BlobAccessDeniedError,
   BlobReadError,
@@ -248,9 +253,10 @@ async function readImageVariant(
 
 /**
  * Owner-scoped (v3) ids additionally require the bound owner's bearer token. Returns the denial
- * response, or null when the caller is the owner. Never throws: any auth failure is a 401 (as in
- * `withAuth`), never a 500. Admins get no bypass. Expired/invalid JWTs surface as jose errors and
- * are ordinary auth failures; only genuinely unexpected errors are logged as exceptions.
+ * response, or null when the caller is the owner. Never throws, and answers as `withAuth` does: 401
+ * for a bad sign-in (`AuthError`, which rejected JWTs are too), 403 for a suspended account, 503
+ * when the sign-in could not be checked (identity provider or database down), so a client never
+ * takes our fault for being signed out (#711). Admins get no bypass.
  * The caller is resolved read-only (`authenticateRequestReadOnly`): serving an image never
  * provisions or updates a user, so a gallery of N photos costs N reads, not N write transactions.
  */
@@ -263,14 +269,16 @@ async function authorizePrivateImageRead(
   try {
     callerUserId = (await authenticateRequestReadOnly(request, context)).userId;
   } catch (error) {
-    if (error instanceof AuthError || error instanceof joseErrors.JOSEError) {
-      trackEvent("auth.failure", {
-        wrapper: "images",
-        reason: error instanceof AuthError ? error.message : `jose:${error.code}`,
-      });
-    } else {
+    if (!(error instanceof AuthError)) {
       context.error("[images] Unexpected auth error:", error);
       trackException(error, { route: "images", reason: "unexpected_auth_error" });
+      trackEvent("image_proxy.private_denied", { reason: "auth_unavailable" });
+      return authUnavailableResponse();
+    }
+    trackEvent("auth.failure", { wrapper: "images", reason: error.message });
+    if (error instanceof AccountSuspendedError) {
+      trackEvent("image_proxy.private_denied", { reason: "suspended" });
+      return accountSuspendedResponse();
     }
     trackEvent("image_proxy.private_denied", { reason: "unauthenticated" });
     return { status: 401, jsonBody: { error: "Unauthorized" } };
@@ -298,7 +306,7 @@ async function authorizePrivateImageRead(
  *   (`public`) for at most the id's remaining lifetime.
  * - **Private** (v3, owner-scoped user media, #227): requires a bearer token whose user id equals
  *   the owner bound into the id: 401 without a valid token, 403 for any other user (admins
- *   included). May only read `USER_MEDIA_CONTAINER`. Served `Cache-Control: private,
+ *   included), 503 when the token could not be checked. May only read `USER_MEDIA_CONTAINER`. Served `Cache-Control: private,
  *   max-age<=300` with `Vary: Authorization`; every non-200 response for a private id (401, 403,
  *   404, 5xx) carries `Cache-Control: no-store`.
  *
@@ -394,6 +402,8 @@ async function serveImage(
       const headers = new Headers({
         "Content-Type": image.contentType,
         "Cache-Control": cacheControl,
+        // The browser must take the stored type as it is, never guess another from the bytes.
+        "X-Content-Type-Options": "nosniff",
       });
       // The response depends on the caller's token; no cache may reuse it across Authorization values.
       if (scope === "private") headers.set("Vary", "Authorization");
@@ -426,14 +436,17 @@ async function serveImage(
     });
 
     if (variantSize !== null && isTransformableContentType(blob.contentType)) {
-      const bytes = await renderImageVariant(blob.bytes, variantSize);
-      return respond({
-        bytes,
-        contentType: "image/webp",
-        transformed: true,
-        etag: `"${createHash("sha1").update(bytes).digest("hex")}"`,
-        blob,
-      });
+      // Null for a stored image over the source pixel limit: the plain resize below serves it.
+      const bytes = await renderImageVariant(blob.bytes, variantSize).catch(() => null);
+      if (bytes) {
+        return respond({
+          bytes,
+          contentType: "image/webp",
+          transformed: true,
+          etag: `"${createHash("sha1").update(bytes).digest("hex")}"`,
+          blob,
+        });
+      }
     }
 
     if (hasTransformRequest(transform) && isTransformableContentType(blob.contentType)) {

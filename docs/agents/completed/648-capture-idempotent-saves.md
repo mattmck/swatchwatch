@@ -1,0 +1,1 @@
+- ✅ One scan saves one bottle (#648, 2026-12-25) — finalize, answer and the create card lock the capture session first, so a double tap, a second tab or a retry after a timeout gets the first request's result instead of a second bottle or a second private shade; web Rapid Add retries these saves directly again.

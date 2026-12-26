@@ -13,6 +13,9 @@ import {
 } from "react-native";
 import { useTheme } from "@/theme/theme";
 
+/** Smallest height and width of a touch target, in points. */
+export const MIN_TOUCH_TARGET = 44;
+
 type TextVariant = "title" | "heading" | "body" | "small" | "tiny" | "label";
 
 export function AppText({
@@ -133,11 +136,14 @@ export function Chip({
   selected,
   onPress,
   tone,
+  fullTouchTarget,
 }: {
   label: string;
   selected?: boolean;
   onPress?: () => void;
   tone?: "default" | "brand" | "success" | "warning";
+  /** At least 44 × 44 pt. Off by default: the dense filter rows are laid out for the smaller chip. */
+  fullTouchTarget?: boolean;
 }) {
   const theme = useTheme();
   const { colors } = theme;
@@ -162,6 +168,7 @@ export function Chip({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: selected ? colors.primary : tone && tone !== "default" ? toneColor : colors.border,
     alignSelf: "flex-start",
+    ...(fullTouchTarget && { minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, alignItems: "center", justifyContent: "center" }),
   };
   if (!onPress) return <View style={style}>{content}</View>;
   return (
@@ -223,7 +230,7 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
       <AppText variant="small" style={{ flex: 1, color: theme.colors.destructive }}>
         {message}
       </AppText>
-      {onRetry && <Button title="Retry" variant="outline" compact onPress={onRetry} />}
+      {onRetry && <Button title="Retry" variant="outline" compact onPress={onRetry} style={{ minHeight: MIN_TOUCH_TARGET }} />}
     </View>
   );
 }

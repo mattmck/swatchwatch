@@ -14,9 +14,17 @@ import { trackEvent } from "../lib/telemetry";
 import { buyLinkFields, loadBuyLinksForShades } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
+import { parseIdText, parsePagingNumber, searchText } from "../lib/polish-request";
+import { clientIpFromHeaders, TokenBucketLimiter } from "../lib/rate-limit";
 
 const CATALOG_SEARCH_CACHE_TTL_SECONDS = 120;
 const CATALOG_SHADE_CACHE_TTL_SECONDS = 300;
+
+/**
+ * Best-effort per-instance limit on anonymous searches (lib/rate-limit): each client IP gets a
+ * burst of 60, then 5 a second, well above typing in the search box.
+ */
+const catalogSearchIpLimiter = new TokenBucketLimiter({ capacity: 60, refillPerSecond: 5 });
 
 /**
  * GET /api/catalog/search?q=<term>&limit=<n>&family=<family[,family…]>
@@ -26,19 +34,30 @@ const CATALOG_SHADE_CACHE_TTL_SECONDS = 300;
  * comma-separated) restricts results to shades in any of those color families
  * (`shade.color_family`, #103) before ranking and the limit are applied. `category` (optional,
  * comma-separated) does the same for `shade.product_category` (#349). Accessories are never
- * returned (D-C), whatever the filter says.
+ * returned (D-C), whatever the filter says. `q` is compared up to its first
+ * `SEARCH_TEXT_MAX_LENGTH` characters, and searches are rate limited per client IP (429).
  */
 async function searchCatalog(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   context.log("GET /api/catalog/search");
 
   const url = new URL(request.url);
-  const q = url.searchParams.get("q")?.trim();
+  const q = searchText(url.searchParams.get("q"));
 
   if (!q) {
     return { status: 400, jsonBody: { error: "Query parameter 'q' is required" } };
   }
 
-  const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10)));
+  const rate = catalogSearchIpLimiter.take(`ip:${clientIpFromHeaders(request.headers)}`);
+  if (!rate.allowed) {
+    trackEvent("catalog.search_rate_limited");
+    return {
+      status: 429,
+      headers: { "Cache-Control": "no-store", "Retry-After": String(rate.retryAfterSeconds) },
+      jsonBody: { error: "Too many searches. Try again in a moment." },
+    };
+  }
+
+  const limit = parsePagingNumber(url.searchParams.get("limit"), 20, 50);
   const familyFilter = parseColorFamilyFilter(url.searchParams);
   if (!familyFilter.ok) {
     return { status: 400, jsonBody: { error: familyFilter.error } };
@@ -166,8 +185,8 @@ async function getShade(request: HttpRequest, context: InvocationContext): Promi
   }
 
   try {
-    const shadeId = parseInt(id, 10);
-    if (Number.isNaN(shadeId) || shadeId <= 0) {
+    const shadeId = parseIdText(id);
+    if (shadeId === null) {
       return { status: 400, jsonBody: { error: "Shade id must be a positive integer" } };
     }
     const shadeCacheKey = `catalog:shade:id:${shadeId}`;

@@ -31,6 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useReferenceData } from "@/hooks/use-reference-data";
+import { bringIntoView } from "@/lib/bring-into-view";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { cn } from "@/lib/utils";
 
@@ -204,6 +205,21 @@ export async function loadReviewQueueState(params: {
   }
 }
 
+/** A candidate search's results, and the submission they were searched for. */
+export interface CandidateSearchResult {
+  shadeId: string;
+  candidates: ShadeReviewMergeCandidate[];
+}
+
+/** The merge candidates to offer for `item`: its own search results, else the ones listed with it. */
+export function shownCandidates(
+  item: ShadeReviewItem | null,
+  search: CandidateSearchResult | null
+): ShadeReviewMergeCandidate[] {
+  if (!item) return [];
+  return search?.shadeId === item.shadeId ? search.candidates : item.candidates;
+}
+
 /**
  * Run one review action: optional confirmation gate, pending/error state, then refresh.
  * Returns true when the action ran and succeeded.
@@ -266,6 +282,8 @@ function formatDate(value: string): string {
  */
 export function ReviewQueueTab() {
   const mountedRef = useRef(true);
+  const latestLoadRef = useRef(0);
+  const detailRef = useRef<HTMLDivElement>(null);
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
 
@@ -278,7 +296,7 @@ export function ReviewQueueTab() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [candidateOverride, setCandidateOverride] = useState<ShadeReviewMergeCandidate[] | null>(null);
+  const [candidateOverride, setCandidateOverride] = useState<CandidateSearchResult | null>(null);
   const [candidateQuery, setCandidateQuery] = useState("");
   const [candidateLoading, setCandidateLoading] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
@@ -290,10 +308,12 @@ export function ReviewQueueTab() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadQueue = useCallback(async () => {
+    // A slower answer for an earlier filter or page must not replace the current list.
+    const load = ++latestLoadRef.current;
     await loadReviewQueueState({
       listQueue: listShadeReviewQueue,
       request: { state: queueState, page, q: search },
-      isMounted: () => mountedRef.current,
+      isMounted: () => mountedRef.current && load === latestLoadRef.current,
       setIsLoading,
       setLoadError,
       setResponse,
@@ -313,11 +333,27 @@ export function ReviewQueueTab() {
     () => items.find((item) => item.shadeId === selectedId) ?? items[0] ?? null,
     [items, selectedId]
   );
-  const candidates = candidateOverride ?? selected?.candidates ?? [];
+  const candidates = shownCandidates(selected, candidateOverride);
   const selectedCandidate =
     candidates.find((candidate) => candidate.shadeId === selectedCandidateId) ?? candidates[0] ?? null;
   const comparison = selected ? buildComparisonRows(selected, selectedCandidate) : [];
   const totalPages = response ? Math.max(1, Math.ceil(response.total / response.pageSize)) : 1;
+  // Acting on the only row of the last page leaves it empty: step back to the new last page.
+  if (response && !isLoading && page > totalPages) setPage(totalPages);
+
+  // The edit form, candidate search and reject note belong to one submission. A filter, page or
+  // refresh can show another one without a click, so they are cleared whenever it changes.
+  const selectedShadeId = selected?.shadeId ?? null;
+  const [detailShadeId, setDetailShadeId] = useState(selectedShadeId);
+  if (detailShadeId !== selectedShadeId) {
+    setDetailShadeId(selectedShadeId);
+    setCandidateOverride(null);
+    setCandidateQuery("");
+    setSelectedCandidateId(null);
+    setEditForm(null);
+    setRejectNote("");
+    setActionError(null);
+  }
 
   function selectItem(item: ShadeReviewItem) {
     setSelectedId(item.shadeId);
@@ -327,7 +363,14 @@ export function ReviewQueueTab() {
     setEditForm(null);
     setRejectNote("");
     setActionError(null);
+    bringIntoView(detailRef.current);
   }
+
+  // The submission on screen, read when a candidate search returns.
+  const shownShadeIdRef = useRef(selectedShadeId);
+  useEffect(() => {
+    shownShadeIdRef.current = selectedShadeId;
+  }, [selectedShadeId]);
 
   async function searchCandidates() {
     if (!selected) return;
@@ -335,9 +378,11 @@ export function ReviewQueueTab() {
       setCandidateLoading(true);
       setActionError(null);
       const result = await getShadeReviewCandidates(selected.shadeId, { q: candidateQuery });
-      setCandidateOverride(result.candidates);
+      if (shownShadeIdRef.current !== selected.shadeId) return;
+      setCandidateOverride({ shadeId: selected.shadeId, candidates: result.candidates });
       setSelectedCandidateId(result.candidates[0]?.shadeId ?? null);
     } catch (error) {
+      if (shownShadeIdRef.current !== selected.shadeId) return;
       setActionError(error instanceof Error ? error.message : "Failed to search candidates");
     } finally {
       setCandidateLoading(false);
@@ -451,7 +496,7 @@ export function ReviewQueueTab() {
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         {/* Queue */}
         <div className="space-y-2">
           <div className="rounded-md border">
@@ -472,7 +517,7 @@ export function ReviewQueueTab() {
                     </TableCell>
                   </TableRow>
                 )}
-                {!isLoading && items.length === 0 && (
+                {!isLoading && !loadError && items.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center text-muted-foreground">
                       {queueState === "pending" ? "Nothing to review." : "No rejected submissions."}
@@ -527,7 +572,7 @@ export function ReviewQueueTab() {
 
         {/* Detail */}
         {selected ? (
-          <div className="space-y-4 rounded-md border p-4">
+          <div ref={detailRef} className="scroll-mt-4 space-y-4 rounded-md border p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-lg font-semibold">
@@ -558,6 +603,17 @@ export function ReviewQueueTab() {
                   key={selected.shadeId}
                   shadeId={selected.shadeId}
                   value={selected.productCategory ?? "color"}
+                  onChanged={(productCategory) =>
+                    setResponse(
+                      (current) =>
+                        current && {
+                          ...current,
+                          items: current.items.map((item) =>
+                            item.shadeId === selected.shadeId ? { ...item, productCategory } : item
+                          ),
+                        }
+                    )
+                  }
                 />
               </div>
               <div className="space-y-2 rounded-md border bg-muted/20 p-3">
@@ -610,10 +666,10 @@ export function ReviewQueueTab() {
 
             {/* Candidates */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">Merge candidates</p>
                 <form
-                  className="flex items-center gap-2"
+                  className="flex max-w-full items-center gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void searchCandidates();
@@ -741,7 +797,10 @@ export function ReviewQueueTab() {
                   <Button size="sm" onClick={() => void handleApprove(null)} disabled={actionPending}>
                     Approve
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditForm(approveFormFromItem(selected))} disabled={actionPending}>
+                  <Button size="sm" variant="outline" onClick={() => {
+                    setSelectedId(selected.shadeId);
+                    setEditForm(approveFormFromItem(selected));
+                  }} disabled={actionPending}>
                     Edit &amp; approve
                   </Button>
                   <Button
@@ -764,7 +823,10 @@ export function ReviewQueueTab() {
                     className="h-8"
                     placeholder="Rejection note (optional)"
                     value={rejectNote}
-                    onChange={(event) => setRejectNote(event.target.value)}
+                    onChange={(event) => {
+                      setSelectedId(selected.shadeId);
+                      setRejectNote(event.target.value);
+                    }}
                   />
                 )}
               </div>

@@ -6,12 +6,14 @@ import type { Polish } from "swatchwatch-shared";
 import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { getCollectionStats, getCurrentUserId, listAllPolishes, listPolishes } from "@/lib/api";
 import { wishlistValueViewFromTotals, type WishlistValueView } from "@/lib/wishlist-value";
-import { isOwnedPolish, summarizeCollection } from "@/lib/inventory-status";
+import { averageRating, isOwnedPolish, summarizeCollection } from "@/lib/inventory-status";
+import { resolveFinishLabel } from "@/lib/finish-options";
+import { loadErrorMessage } from "@/lib/offline";
+import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/telemetry";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -21,28 +23,31 @@ import { useReferenceData } from "@/hooks/use-reference-data";
 import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
-import { EmptyState } from "@/components/empty-state";
+import { AddPolishMenu } from "@/components/add-polish-menu";
 import { PickForMeCard } from "@/components/pick-for-me";
+import { InstallPrompt } from "@/components/install-prompt";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
 import type { LucideIcon } from "lucide-react";
-import { Building2, Droplets, FlaskConical, Heart, Sparkles, Star } from "lucide-react";
+import { Building2, ChevronRight, Droplets, FlaskConical, Heart, Sparkles } from "lucide-react";
 import { detailHref } from "@/lib/detail-href";
+import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 
 type StatCard = {
   key: string;
   label: string;
   value: string;
-  suffix?: string;
   subText: string;
   icon: LucideIcon;
-  accent: string;
-  valueClassName?: string;
-  /** Optional link to the matching filtered table. */
+  /** The filtered list behind the number. */
   href?: string;
   /** Accessible name for the link (defaults to the label). */
   linkLabel?: string;
+  /** `false`: a wear stat outside the beta, shown only while `SHOW_NON_BETA_FEATURES` is on. */
+  beta?: false;
 };
+
+const COLLECTION_HREF = "/polishes?status=owned";
 
 export default function DashboardPage() {
   const { finishTypes } = useReferenceData();
@@ -92,7 +97,7 @@ export default function DashboardPage() {
           wishlist: summary.wishlist,
         });
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to load dashboard data");
+        setError(loadErrorMessage(err, "Your collection could not be loaded. Try again."));
       } finally {
         setLoading(false);
       }
@@ -100,10 +105,17 @@ export default function DashboardPage() {
     fetchData();
   }, []);
 
-  if (loading) return <BrandSpinner label="Loading dashboard…" />;
-
-  if (error) {
-    return <ErrorState message={error} onRetry={() => window.location.reload()} />;
+  if (loading || error) {
+    return (
+      <div className="space-y-6">
+        <h1 className="heading-page">Dashboard</h1>
+        {error ? (
+          <ErrorState message={error} onRetry={() => window.location.reload()} />
+        ) : (
+          <BrandSpinner label="Loading your collection…" />
+        )}
+      </div>
+    );
   }
 
   const totalPolishes = polishes.length;
@@ -111,10 +123,7 @@ export default function DashboardPage() {
   const hasNothing = totalPolishes === 0 && wishlistTotal === 0;
   const summary = summarizeCollection(polishes, wishlistTotal);
   const uniqueBrands = new Set(polishes.map((p) => p.brand)).size;
-  const avgRating =
-    totalPolishes > 0
-      ? polishes.reduce((sum, p) => sum + (p.rating ?? 0), 0) / totalPolishes
-      : 0;
+  const rating = averageRating(polishes);
   // Multi-finish shades count once toward each of their finishes.
   const finishCounts = polishes.reduce((acc, polish) => {
     for (const finish of resolvePolishFinishes(polish)) {
@@ -134,40 +143,28 @@ export default function DashboardPage() {
   const statCards: StatCard[] = [
     {
       key: "total",
-      label: "Total Polishes",
+      label: "Polishes",
       value: totalPolishes.toLocaleString(),
-      subText: "Tracked shades in your collection",
+      subText: rating ? `${rating.average.toFixed(1)}★ average, ${rating.count.toLocaleString()} rated` : "In your collection",
       icon: Droplets,
-      accent: "from-brand-pink-soft via-brand-lilac to-brand-purple",
+      href: COLLECTION_HREF,
+      linkLabel: `Polishes: ${totalPolishes.toLocaleString()}. View your collection`,
     },
     {
       key: "brands",
       label: "Brands",
       value: uniqueBrands.toLocaleString(),
-      subText: "Unique makers cataloged",
+      subText: "In your collection",
       icon: Building2,
-      accent: "from-brand-purple via-brand-pink-soft to-brand-lilac",
-    },
-    {
-      key: "rating",
-      label: "Avg Rating",
-      value: avgRating.toFixed(1),
-      suffix: "★",
-      subText:
-        totalPolishes > 0
-          ? "Across every rated polish"
-          : "Add ratings to unlock insights",
-      icon: Star,
-      accent: "from-brand-lilac via-brand-pink to-brand-purple",
     },
     {
       key: "finish",
-      label: "Top Finish",
-      value: leadingFinish?.[0] ?? "—",
-      valueClassName: "capitalize",
-      subText: leadingFinish ? `${leadingFinish[1]} polishes logged` : "Log finishes to compare trends",
+      label: "Top finish",
+      value: leadingFinish ? resolveFinishLabel(leadingFinish[0], finishTypes) : "—",
+      subText: leadingFinish
+        ? `${leadingFinish[1].toLocaleString()} ${leadingFinish[1] === 1 ? "polish" : "polishes"}`
+        : "No finishes recorded yet",
       icon: Sparkles,
-      accent: "from-brand-purple via-brand-lilac to-brand-pink-soft",
     },
     {
       key: "wishlist",
@@ -175,23 +172,21 @@ export default function DashboardPage() {
       value: summary.wishlist.toLocaleString(),
       subText:
         (summary.wishlist > 0 ? wishlistValue?.summary : null) ??
-        (summary.wishlist === 1 ? "Shade you want next" : "Shades you want next"),
+        (summary.wishlist === 1 ? "Polish you want next" : "Polishes you want next"),
       icon: Heart,
-      accent: "from-brand-pink via-brand-pink-soft to-brand-lilac",
       href: "/polishes?status=wishlist",
-      linkLabel: `Wishlist: ${summary.wishlist.toLocaleString()} polishes. View wishlist`,
+      linkLabel: `Wishlist: ${summary.wishlist.toLocaleString()} ${summary.wishlist === 1 ? "polish" : "polishes"}. View wishlist`,
     },
     {
       key: "untried",
+      beta: false,
       label: "Untried",
-      value: summary.untriedPercent === null ? "—" : String(summary.untriedPercent),
-      suffix: summary.untriedPercent === null ? undefined : "%",
+      value: summary.untriedPercent === null ? "—" : `${summary.untriedPercent}%`,
       subText:
         summary.untriedPercent === null
           ? "Own a polish to track what you've tried"
           : `${summary.untried.toLocaleString()} of ${summary.owned.toLocaleString()} owned never tried`,
       icon: FlaskConical,
-      accent: "from-brand-lilac via-brand-purple to-brand-pink-soft",
       href: "/polishes?status=owned&untried=1",
       linkLabel:
         summary.untriedPercent === null
@@ -202,174 +197,117 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="heading-page">Dashboard</h1>
-          <p className="text-muted-foreground">
-            Your SwatchWatch collection at a glance.
-          </p>
-        </div>
-        <Button asChild>
-          <Link href="/polishes/new">+ Add Polish</Link>
-        </Button>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="heading-page">Dashboard</h1>
+        {/* A new user's one primary action is the checklist's first step, so this one steps back. */}
+        <AddPolishMenu triggerVariant={hasNothing ? "outline" : "default"} />
       </div>
+
+      <InstallPrompt />
 
       <GettingStarted ownedPolishes={polishes} userId={userId} />
 
-      {/* Stats row */}
       {!hasNothing && (
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
-        {statCards.map((card) => {
-          const tile = (
-          <Card
-            key={card.key}
-            className={`relative h-full overflow-hidden border border-brand-purple/20 py-0 sm:py-6 bg-card/95 shadow-[0_20px_45px_rgba(66,16,126,0.12)] backdrop-blur-xl ${
-              card.href ? "transition-shadow group-hover:shadow-[0_24px_50px_rgba(66,16,126,0.2)]" : ""
-            }`}
-          >
-            <span
-              aria-hidden
-              className={`absolute inset-y-0 left-0 w-1 bg-gradient-to-b ${card.accent}`}
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 opacity-70 [background:radial-gradient(circle_at_top_right,rgba(249,227,255,0.65),transparent_55%)] dark:opacity-30"
-            />
-            <CardContent className="relative z-10 flex h-full items-center justify-between gap-4 px-4 py-4 sm:px-6 sm:py-6">
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] sm:tracking-[0.35em] text-brand-purple-deep/80 dark:text-brand-lilac/95">
-                  {card.label}
-                </p>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <p
-                    className={`break-words text-2xl font-black leading-tight text-gradient-brand sm:text-3xl ${card.valueClassName ?? ""}`}
-                  >
-                    {card.value}
-                  </p>
-                  {card.suffix && (
-                    <span className="text-lg font-semibold text-brand-purple dark:text-brand-pink-soft">
-                      {card.suffix}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground sm:text-sm dark:text-brand-pink-soft/90">
-                  {card.subText}
-                </p>
-              </div>
-              <div className="hidden size-12 shrink-0 items-center justify-center rounded-xl bg-gradient-brand-soft text-white shadow-glow-brand sm:flex">
-                <card.icon className="size-5" aria-hidden="true" />
-              </div>
-            </CardContent>
-          </Card>
-          );
-          return card.href ? (
-            <Link
-              key={card.key}
-              href={card.href}
-              aria-label={card.linkLabel ?? card.label}
-              className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              {tile}
-            </Link>
-          ) : (
-            tile
-          );
-        })}
-      </div>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {statCards
+            .filter((card) => SHOW_NON_BETA_FEATURES || card.beta !== false)
+            .map((card) => (
+              <StatTile key={card.key} card={card} />
+            ))}
+        </div>
       )}
 
       {totalPolishes > 0 && (
-        <>
-      <PickForMeCard polishes={polishes} />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Recent additions */}
-        <Card className="relative overflow-hidden">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-          />
-          <CardHeader>
-            <CardTitle>Recent Additions</CardTitle>
-            <CardDescription>Last 5 polishes added</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {recentPolishes.length === 0 ? (
-              <EmptyState
-                title="No polishes yet"
-                description="Start your collection with your first shade and track it here."
-                actionLabel="+ Add Polish"
-                actionHref="/polishes/new"
-                className="min-h-[240px] py-4"
-              />
-            ) : (
-              <>
-                <div className="space-y-3">
-                  {recentPolishes.map((polish) => (
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <Card className="gap-3">
+            <CardHeader className="px-5">
+              <CardTitle>Recently added</CardTitle>
+            </CardHeader>
+            <CardContent className="px-3">
+              <ul>
+                {recentPolishes.map((polish) => (
+                  <li key={polish.id}>
                     <Link
-                      key={polish.id}
                       href={detailHref(polish.id)}
-                      className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-muted"
+                      className="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <ColorDot hex={resolveDisplayHex(polish)} size="md" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium">{polish.name}</p>
-                        <p className="text-sm text-muted-foreground">{polish.brand}</p>
+                        <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
                       </div>
-                      <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="shrink-0 justify-end" />
+                      <FinishBadges polish={polish} finishTypes={finishTypes} max={1} className="shrink-0 justify-end" />
                     </Link>
-                  ))}
-                </div>
-                <div className="mt-4 text-center">
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href="/polishes">View All →</Link>
-                  </Button>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+                  </li>
+                ))}
+              </ul>
+              <Button variant="outline" className="mx-2 mt-3" asChild>
+                <Link href={COLLECTION_HREF}>View my collection</Link>
+              </Button>
+            </CardContent>
+          </Card>
 
-        {/* Finish breakdown */}
-        <Card className="relative overflow-hidden">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
-          />
-          <CardHeader>
-            <CardTitle>By Finish</CardTitle>
-            <CardDescription>Distribution of finish types</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {topFinishes.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                Finishes show up here once your polishes have one, like creme, shimmer or holo.
-              </p>
+          <div className="space-y-6">
+            <PickForMeCard polishes={polishes} />
+
+            {topFinishes.length > 0 && (
+              <Card className="gap-4">
+                <CardHeader className="px-5">
+                  <CardTitle>Your top finishes</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 px-5">
+                  {topFinishes.map(([finish, count]) => (
+                    <div key={finish} className="flex items-center gap-3 text-sm">
+                      <span className="w-24 truncate">{resolveFinishLabel(finish, finishTypes)}</span>
+                      <div className="h-3 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{ width: `${(count / totalPolishes) * 100}%` }}
+                        />
+                      </div>
+                      <span className="w-10 text-right tabular-nums text-muted-foreground">{count.toLocaleString()}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
             )}
-            <div className="space-y-3">
-              {topFinishes.map(([finish, count]) => (
-                <div key={finish} className="flex items-center gap-3">
-                  <span className="w-24 text-sm capitalize">{finish}</span>
-                  <div className="flex-1 h-3 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{ width: `${(count / totalPolishes) * 100}%` }}
-                    />
-                  </div>
-                  <span className="text-sm text-muted-foreground w-8 text-right">
-                    {count}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-        </>
+          </div>
+        </div>
       )}
 
-      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. */}
-      <CollectionStatsSection />
+      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. Hidden for the beta. */}
+      {SHOW_NON_BETA_FEATURES && <CollectionStatsSection />}
     </div>
+  );
+}
+
+function StatTile({ card }: { card: StatCard }) {
+  const tile = (
+    <Card
+      className={cn(
+        "h-full gap-0 border-brand-purple/20 px-4 py-3 sm:px-5 sm:py-4",
+        card.href && "transition-colors group-hover:border-brand-purple/50 group-hover:bg-accent/40"
+      )}
+    >
+      <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+        <card.icon className="size-4 shrink-0 text-brand-purple dark:text-brand-lilac" aria-hidden="true" />
+        {card.label}
+        {card.href && <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden="true" />}
+      </p>
+      <p className="mt-1 truncate text-2xl font-bold leading-tight tabular-nums text-brand-purple-deep sm:text-3xl dark:text-brand-lilac">
+        {card.value}
+      </p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{card.subText}</p>
+    </Card>
+  );
+  if (!card.href) return tile;
+  return (
+    <Link
+      href={card.href}
+      aria-label={card.linkLabel ?? card.label}
+      className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      {tile}
+    </Link>
   );
 }

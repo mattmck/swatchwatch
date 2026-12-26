@@ -13,7 +13,11 @@ import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { invalidateCatalogWideCaches } from "../lib/polish-cache";
-import { runProductCategoryBackfill } from "../lib/product-category-backfill";
+import {
+  isOwnExclusion,
+  runProductCategoryBackfill,
+  type LoggedExclusion,
+} from "../lib/product-category-backfill";
 import { trackEvent } from "../lib/telemetry";
 
 /**
@@ -87,7 +91,7 @@ async function backfill(request: HttpRequest, context: InvocationContext, adminU
     await invalidateCatalogWideCaches([]);
   }
   context.log(
-    `[product-category-backfill] dryRun=${report.dryRun} scanned=${report.scannedShades} changes=${report.categoryChanges.length} exclude=${report.excluded.length} held=${report.heldAccessories.length} hexCandidates=${report.topperHexCandidates.length} applied=${JSON.stringify(report.applied)} runId=${report.runId ?? "-"}`
+    `[product-category-backfill] dryRun=${report.dryRun} scanned=${report.scannedShades} changes=${report.categoryChanges.length} exclude=${report.excluded.length} restore=${report.restored.length} held=${report.heldAccessories.length} hexCandidates=${report.topperHexCandidates.length} applied=${JSON.stringify(report.applied)} runId=${report.runId ?? "-"}`
   );
   trackEvent("product_category.backfill", {
     dryRun: String(report.dryRun),
@@ -95,9 +99,11 @@ async function backfill(request: HttpRequest, context: InvocationContext, adminU
     scannedShades: String(report.scannedShades),
     categoryChanges: String(report.categoryChanges.length),
     excluded: String(report.excluded.length),
+    restored: String(report.restored.length),
     heldAccessories: String(report.heldAccessories.length),
     appliedCategory: String(report.applied.category),
     appliedExclude: String(report.applied.exclude),
+    appliedRestore: String(report.applied.restore),
     appliedClearDetectedHex: String(report.applied.clearDetectedHex),
   });
   return { status: 200, jsonBody: report };
@@ -174,6 +180,30 @@ async function listByCategory(request: HttpRequest, context: InvocationContext):
   }
 }
 
+/**
+ * Whether the change that last took the shade out of the catalog did so because it was an
+ * accessory: the category backfill's own exclusion, or an admin marking it one. Another job (such
+ * as `brand-store-rejected`) had its own reason, which a category change does not undo.
+ */
+async function excludedAsAccessory(
+  client: { query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> },
+  shadeId: number
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT source, after
+     FROM shade_category_change
+     WHERE shade_id = $1
+       AND after->>'status' = 'excluded'
+       AND (action = 'exclude' OR before->>'status' <> 'excluded')
+     ORDER BY shade_category_change_id DESC
+     LIMIT 1`,
+    [shadeId]
+  );
+  const exclusion = result.rows[0] as LoggedExclusion | undefined;
+  if (!exclusion) return false;
+  return isOwnExclusion(exclusion) || (exclusion.source === "admin" && exclusion.after?.productCategory === "accessory");
+}
+
 async function setCategory(request: HttpRequest, context: InvocationContext, adminUserId: number): Promise<HttpResponseInit> {
   const shadeId = parseShadeId(request.params.id);
   if (!shadeId) return { status: 400, jsonBody: { error: "Invalid shade id" } };
@@ -195,10 +225,10 @@ async function setCategory(request: HttpRequest, context: InvocationContext, adm
       );
       const before = current.rows[0];
       if (!before) return null;
-      // An excluded accessory that is no longer an accessory goes back to the catalog; an active
+      // A shade excluded as an accessory goes back to the catalog when it no longer is one; an active
       // shade made an accessory is excluded right away when nobody holds it (same rule as the backfill).
       let status = before.status;
-      if (before.status === "excluded" && productCategory !== "accessory") {
+      if (before.status === "excluded" && productCategory !== "accessory" && (await excludedAsAccessory(client, shadeId))) {
         status = "active";
       } else if (before.status === "active" && productCategory === "accessory") {
         const held = await client.query(
