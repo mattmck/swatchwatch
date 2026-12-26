@@ -1068,7 +1068,7 @@ describe("functions/capture — start with a brand hint", () => {
     assert.equal(brandQueries().length, 1);
     assert.match(brandQueries()[0].sql, /word_similarity\(\$1::text, b\.name_canonical\)/);
     assert.match(brandQueries()[0].sql, /starts_with\(lower\(b\.name_canonical\), lower\(\$1::text\)\)/);
-    assert.deepEqual(brandQueries()[0].params, ["loud"]);
+    assert.deepEqual(brandQueries()[0].params, ["loud", OWNER]);
     assert.deepEqual(res.jsonBody.brandHint, { raw: "loud", brandId: "3", name: "Loud Lacquer" });
     assert.equal(res.jsonBody.nextFrame.surface, "bottom", "a known brand goes straight to the sticker");
     const metadata = sessionInsert().params[2];

@@ -15,7 +15,7 @@ import {
   rankNames,
 } from "swatchwatch-shared";
 import type { MatchListEntry, NameDecision } from "swatchwatch-shared";
-import type { resolveBrandFromText } from "./brand-resolve";
+import type { ResolvedBrand } from "./brand-resolve";
 import { BOTTLE_POOL_CATEGORY_SQL, stripReaderNotes, toBrandRef } from "./brand-resolve";
 import type {
   CaptureEvidence,
@@ -1039,7 +1039,8 @@ export async function loadColorDistances(
 
 export interface ResolveBottleDeps {
   query: typeof query;
-  resolveBrand: typeof resolveBrandFromText;
+  /** `resolveBrandFromText` for the session's user. */
+  resolveBrand: (text: string) => Promise<ResolvedBrand | null>;
   /**
    * Brand-less candidates (`loadBottleGlobalCandidates`). Called with the evidence's brand only
    * when it was typed (a hint or answer); a brand read off the bottle that did not resolve is dropped.
@@ -1233,7 +1234,7 @@ function scoreComponents(candidate: ScoredBottleCandidate) {
  * confidence was too low, and the brands the bottom and box text spells. None without a name to
  * look for, and none when they are more than `weakBrandMax`.
  */
-async function findWeakBrands(evidence: CaptureEvidence, deps: ResolveBottleDeps): Promise<WeakBrand[]> {
+async function findWeakBrands(evidence: CaptureEvidence, userId: number, deps: ResolveBottleDeps): Promise<WeakBrand[]> {
   const T = BOTTLE_RESOLVER_THRESHOLDS;
   if (!evidence.shadeName && !evidence.ocrReads) return [];
   const found = new Map<number, WeakBrand>();
@@ -1243,7 +1244,7 @@ async function findWeakBrands(evidence: CaptureEvidence, deps: ResolveBottleDeps
     if (resolved) found.set(resolved.brandId, { brandId: resolved.brandId, name: resolved.name, source: "low_confidence_read" });
   }
   if (evidence.ocrReads?.some((read) => !read.offBottle)) {
-    const spellings = await deps.query<BrandSpellingRow>(BRAND_SPELLINGS_SQL);
+    const spellings = await deps.query<BrandSpellingRow>(BRAND_SPELLINGS_SQL, [userId]);
     for (const brand of findOcrSpelledBrands(evidence.ocrReads, spellings.rows, T.weakBrandOcrMinChars)) {
       if (!found.has(brand.brandId)) found.set(brand.brandId, { ...brand, source: "ocr" });
     }
@@ -1264,7 +1265,7 @@ async function matchByWeakBrand(
   ctx: ResolveBottleContext,
   deps: ResolveBottleDeps
 ): Promise<{ audit: Record<string, unknown>; decision: ResolverDecision | null } | null> {
-  const brands = await findWeakBrands(evidence, deps);
+  const brands = await findWeakBrands(evidence, ctx.userId, deps);
   if (brands.length === 0) return null;
   const scoped = await resolveWithPlan(evidence, ctx, deps, {
     brand: null,

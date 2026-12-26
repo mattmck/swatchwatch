@@ -24,6 +24,8 @@ const {
   toBrandHintEcho,
 } = require("../dist/lib/brand-resolve");
 
+const USER = 77;
+
 function fakeDb(rows) {
   const calls = [];
   return {
@@ -43,7 +45,7 @@ describe("lib/brand-resolve — resolveBrandFromText", () => {
 
   it("blank text returns null without a query", async () => {
     const db = fakeDb([]);
-    assert.equal(await resolveBrandFromText("  ", db), null);
+    assert.equal(await resolveBrandFromText("  ", USER, db), null);
     assert.equal(db.calls.length, 0);
   });
 
@@ -52,22 +54,22 @@ describe("lib/brand-resolve — resolveBrandFromText", () => {
   // short typed hint only resolves in hint mode; the read mode needs most of the name.
   it("maps the best row to a numeric brand id (read mode by default)", async () => {
     const db = fakeDb([{ brandId: "3", name: "Loud Lacquer", score: 0.75 }]);
-    assert.deepEqual(await resolveBrandFromText("Loud Lacquar", db), { brandId: 3, name: "Loud Lacquer", score: 0.75 });
-    assert.deepEqual(db.calls[0].params, ["Loud Lacquar"]);
+    assert.deepEqual(await resolveBrandFromText("Loud Lacquar", USER, db), { brandId: 3, name: "Loud Lacquer", score: 0.75 });
+    assert.deepEqual(db.calls[0].params, ["Loud Lacquar", USER]);
     assert.equal(db.calls[0].sql, RESOLVE_BRAND_SQL);
   });
 
   it("trims the text it searches with", async () => {
     const db = fakeDb([{ brandId: "3", name: "Loud Lacquer", score: 0.75 }]);
-    await resolveBrandFromText("  Loud Lacquar ", db);
-    assert.deepEqual(db.calls[0].params, ["Loud Lacquar"]);
+    await resolveBrandFromText("  Loud Lacquar ", USER, db);
+    assert.deepEqual(db.calls[0].params, ["Loud Lacquar", USER]);
   });
 
   it("hint mode runs the word-similarity SQL with the trimmed text", async () => {
     const db = fakeDb([{ brandId: "3", name: "Loud Lacquer", score: 1 }]);
-    assert.deepEqual(await resolveBrandFromText("  Loud ", db, { mode: "hint" }), { brandId: 3, name: "Loud Lacquer", score: 1 });
+    assert.deepEqual(await resolveBrandFromText("  Loud ", USER, db, { mode: "hint" }), { brandId: 3, name: "Loud Lacquer", score: 1 });
     assert.equal(db.calls[0].sql, RESOLVE_BRAND_HINT_SQL);
-    assert.deepEqual(db.calls[0].params, ["Loud"]);
+    assert.deepEqual(db.calls[0].params, ["Loud", USER]);
   });
 
   it("the hint SQL scores word similarity and a name prefix, and ranks deterministically", () => {
@@ -85,11 +87,11 @@ describe("lib/brand-resolve — resolveBrandFromText", () => {
 
   it("a score under the minimum is no match", async () => {
     const db = fakeDb([{ brandId: "3", name: "Loud Lacquer", score: 0.42 }]);
-    assert.equal(await resolveBrandFromText("Loud", db), null);
+    assert.equal(await resolveBrandFromText("Loud", USER, db), null);
   });
 
   it("no row is no match", async () => {
-    assert.equal(await resolveBrandFromText("Loud", fakeDb([])), null);
+    assert.equal(await resolveBrandFromText("Loud", USER, fakeDb([])), null);
   });
 
   it("the SQL scores names and aliases with pg_trgm and ranks deterministically", () => {
@@ -98,6 +100,28 @@ describe("lib/brand-resolve — resolveBrandFromText", () => {
     assert.match(RESOLVE_BRAND_SQL, / % \$1/);
     assert.match(RESOLVE_BRAND_SQL, /ORDER BY (r\.)?score DESC, (r\.)?brand_id/);
     assert.match(RESOLVE_BRAND_SQL, /LIMIT 1/);
+  });
+});
+
+describe("lib/brand-resolve — only brands the caller may see", () => {
+  const visible = (param) =>
+    `EXISTS ( SELECT 1 FROM shade vs WHERE vs.brand_id = b.brand_id AND vs.merged_into_shade_id IS NULL AND (vs.status = 'active' OR (vs.status = 'user_submitted' AND vs.created_by_user_id = ${param})) )`;
+  const flat = (sql) => sql.replace(/\s+/g, " ");
+
+  it("every lookup asks for a live catalog shade or the caller's own private one, whichever way the text matched", () => {
+    const { BRAND_SPELLINGS_SQL } = require("../dist/lib/weak-brand");
+    // `(… OR …) AND visible`: without the brackets the first alternative would escape the filter.
+    assert.match(flat(RESOLVE_BRAND_SQL), /WHERE \(b\.name_canonical % \$1 OR EXISTS \(.*?\)\) AND EXISTS \( SELECT 1 FROM shade vs/);
+    assert.match(flat(RESOLVE_BRAND_HINT_SQL), /WHERE \(\$1::text <% b\.name_canonical OR .*? lower\(\$1::text\)\)\) AND EXISTS \( SELECT 1 FROM shade vs/);
+    for (const sql of [RESOLVE_BRAND_SQL, RESOLVE_BRAND_HINT_SQL, RESOLVE_BRAND_PREFIX_SQL]) assert.ok(flat(sql).includes(`AND ${visible("$2")}`));
+    assert.ok(flat(BRAND_SPELLINGS_SQL).includes(`AND ${visible("$1")}`));
+  });
+
+  it("binds the caller in both modes and the fallback", async () => {
+    const db = fakeDb([]);
+    await resolveBrandFromText("kbs", USER, db);
+    await resolveBrandFromText("kbs", USER, db, { mode: "hint" });
+    assert.deepEqual(db.calls.map((call) => call.params), [["kbs", USER], ["kbs", USER], ["kbs", USER]]);
   });
 });
 
@@ -111,10 +135,10 @@ describe("lib/brand-resolve — read mode: unique prefix fallback", () => {
       { brandId: "44", name: "KBShimmer", matched: "KBShimmer" },
       { brandId: "44", name: "KBShimmer", matched: "kb shimmer" },
     ]));
-    assert.deepEqual(await resolveBrandFromText(" Kbs ", db), { brandId: 44, name: "KBShimmer", score: BRAND_MATCH_MIN_SIMILARITY });
+    assert.deepEqual(await resolveBrandFromText(" Kbs ", USER, db), { brandId: 44, name: "KBShimmer", score: BRAND_MATCH_MIN_SIMILARITY });
     assert.equal(db.calls[0].sql, RESOLVE_BRAND_SQL);
     assert.equal(db.calls[1].sql, RESOLVE_BRAND_PREFIX_SQL);
-    assert.deepEqual(db.calls[1].params, ["kbs"]);
+    assert.deepEqual(db.calls[1].params, ["kbs", USER]);
   });
 
   it("two brands sharing the prefix: no match", async () => {
@@ -122,25 +146,25 @@ describe("lib/brand-resolve — read mode: unique prefix fallback", () => {
       { brandId: "44", name: "KBShimmer", matched: "KBShimmer" },
       { brandId: "45", name: "KB Lacquer", matched: "KB Lacquer" },
     ]));
-    assert.equal(await resolveBrandFromText("kbs", db), null);
+    assert.equal(await resolveBrandFromText("kbs", USER, db), null);
   });
 
   it("a read that is a whole word of the name is not an abbreviation: no match", async () => {
     const db = fakeDb(byQuery([{ brandId: "9", name: "Holo Taco", matched: "Holo Taco" }]));
-    assert.equal(await resolveBrandFromText("Holo", db), null);
+    assert.equal(await resolveBrandFromText("Holo", USER, db), null);
   });
 
   it("short or multi-word reads never run the prefix query", async () => {
     for (const text of ["kb", "Hush Hush", "k.b"]) {
       const db = fakeDb(byQuery([{ brandId: "44", name: "KBShimmer", matched: "KBShimmer" }]));
-      assert.equal(await resolveBrandFromText(text, db), null, text);
+      assert.equal(await resolveBrandFromText(text, USER, db), null, text);
       assert.equal(db.calls.length, 1, text);
     }
   });
 
   it("hint mode never runs the prefix query", async () => {
     const db = fakeDb(byQuery([{ brandId: "44", name: "KBShimmer", matched: "KBShimmer" }]));
-    assert.equal(await resolveBrandFromText("kbs", db, { mode: "hint" }), null);
+    assert.equal(await resolveBrandFromText("kbs", USER, db, { mode: "hint" }), null);
     assert.equal(db.calls.length, 1);
   });
 
@@ -160,7 +184,7 @@ describe("lib/brand-resolve — read mode: generic words and reader notes (#582)
           .filter((r) => r.name.toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(params[0]))
       : []);
   const catalog = () => catalogDb("Cracked Polish", "KBShimmer", "Holo Taco", "Starrily", "ILNP", "Polished for Days", "Dam Nail Polish");
-  const nameOf = async (text, db = catalog()) => (await resolveBrandFromText(text, db))?.name ?? null;
+  const nameOf = async (text, db = catalog()) => (await resolveBrandFromText(text, USER, db))?.name ?? null;
 
   it("a read that is the name without its generic trailing words resolves", async () => {
     assert.equal(await nameOf("CRACKED"), "Cracked Polish");

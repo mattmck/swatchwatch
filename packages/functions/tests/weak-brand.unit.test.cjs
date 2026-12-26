@@ -39,7 +39,10 @@ async function resolve(evidence, { shades = SHADES } = {}) {
   const deps = {
     query: async (sql, params) => {
       sqls.push(sql);
-      if (sql === BRAND_SPELLINGS_SQL) return { rows: BRANDS };
+      if (sql === BRAND_SPELLINGS_SQL) {
+        assert.equal(params.length, 1, "the caller, for the brands they may see");
+        return { rows: BRANDS };
+      }
       const pool = shades.filter((shade) => params[0].includes(shade.brandId));
       if (sql === BOTTLE_POOL_NAMES_SQL) {
         return { rows: pool.map((shade) => ({ shadeId: String(shade.id), shadeName: shade.name, collection: null, aliases: [] })) };

@@ -1,4 +1,5 @@
 import { normalizeMatchText } from "swatchwatch-shared";
+import { visibleBrandSql } from "./brand-resolve";
 import type { CaptureEvidence, CaptureOcrRead } from "./capture-evidence";
 
 /**
@@ -19,12 +20,13 @@ export interface BrandSpellingRow {
   aliases?: string[] | null;
 }
 
-/** Every catalog brand with its aliases; test fixture brands (`__…`) are left out, as in the closed brand list. */
+/** Every brand the caller ($1 user_id) may see (`visibleBrandSql`) with its aliases; test fixture brands (`__…`) are left out, as in the closed brand list. */
 export const BRAND_SPELLINGS_SQL = `SELECT b.brand_id::text AS "brandId",
        b.name_canonical AS name,
        ARRAY(SELECT ba.alias FROM brand_alias ba WHERE ba.brand_id = b.brand_id ORDER BY ba.alias) AS aliases
 FROM brand b
 WHERE b.name_canonical NOT LIKE '\\_\\_%'
+  AND ${visibleBrandSql("$1")}
 ORDER BY b.brand_id`;
 
 /** Most words of a line joined when looking for a brand ("The Right Brand Name Co"). */
