@@ -2,6 +2,7 @@
  * Per-source ingestion settings and source-kind rules, read once per job from
  * `data_source.metadata`.
  *
+ * - `displayName` is the name people see; it is read by the admin lists only (`sourceListName`).
  * - `kind` (`metadata.kind`): absent = `brand` (the brand's own store, the authority for its
  *   shades), `retailer` (a multi-brand store such as Polish Pickup listing shades the brand stores
  *   already created) or `feed` (a product feed). Retailer and feed listings adopt the brand's
@@ -21,6 +22,12 @@
 export const SOURCE_KINDS = ["brand", "retailer", "feed"] as const;
 
 export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/**
+ * Marks a row that is no store (lookups, manual entry). It is for people reading the table: every
+ * rule here treats it like a missing kind, and the admin console tells such rows by `needsStoreOk`.
+ */
+const REFERENCE_KIND = "reference";
 
 /** `shade.catalog_authority`: who the shade's catalog data belongs to. */
 export type CatalogAuthority = "brand_store" | "retailer";
@@ -65,7 +72,7 @@ function normalizeKindValue(value: unknown): SourceKind | "missing" | null {
   if (value === undefined || value === null) return "missing";
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
-  if (normalized === "") return "missing";
+  if (normalized === "" || normalized === REFERENCE_KIND) return "missing";
   return (SOURCE_KINDS as readonly string[]).includes(normalized) ? (normalized as SourceKind) : null;
 }
 

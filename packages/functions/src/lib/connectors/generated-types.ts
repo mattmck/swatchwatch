@@ -111,7 +111,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   CndShopify: "Shopify",
   ColorClubShopify: "Shopify",
   ColoresDeCarolBigCartel: "BigCartel",
-  CosIng: "GS1",
+  CosIng: "Custom",
   CoteShopify: "Shopify",
   CrackedPolishShopify: "Shopify",
   CupcakePolishShopify: "Shopify",

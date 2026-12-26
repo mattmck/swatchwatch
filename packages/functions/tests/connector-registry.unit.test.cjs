@@ -17,7 +17,7 @@ describe("connector registry", () => {
     assert.equal(protocolOf("HoloTacoShopify"), "HoloTaco");
     assert.equal(protocolOf("OpenBeautyFacts"), "OpenBeautyFacts");
     assert.equal(protocolOf("MakeupAPI"), "MakeupAPI");
-    assert.equal(protocolOf("CosIng"), "GS1");
+    assert.equal(protocolOf("CosIng"), "Custom");
     assert.equal(protocolOf("UserCapture"), "Custom");
   });
 

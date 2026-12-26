@@ -13,6 +13,8 @@ const { SHOPIFY_STORE_PRODUCT_FILTERS } = require("../dist/lib/connectors/store-
 const { SHOPIFY_STORE_TITLE_PARSERS } = require("../dist/lib/connectors/shopify-title");
 
 const REPO_ROOT = resolve(__dirname, "../../..");
+/** Names were added to every source later (source-display-names.unit.test.cjs), not by its own migration. */
+const withoutDisplayName = (key, value) => (key === "displayName" ? undefined : value);
 const SEED_SQL = readFileSync(resolve(REPO_ROOT, "docs/seed_data_sources.sql"), "utf8");
 const MIGRATIONS = resolve(__dirname, "../migrations");
 const FILE = "20261110120000000_enable-picture-painted-potion-polish-sources.sql";
@@ -38,7 +40,7 @@ function seedTuple(sql, name) {
 const metadataOf = (sql, name) => {
   const tuple = seedTuple(sql, name);
   const literal = tuple.slice(tuple.indexOf("'{"), tuple.lastIndexOf("}'") + 1);
-  return JSON.parse(literal.slice(1).replace(/''/g, "'"));
+  return JSON.parse(literal.slice(1).replace(/''/g, "'"), withoutDisplayName);
 };
 
 const at = MIGRATION.search(/^\s*--[\s-]*down\s+migration/im);

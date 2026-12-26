@@ -15,6 +15,8 @@ const {
 const { SUPPORTED_SOURCES } = require("../dist/lib/connectors/generated-types");
 
 const REPO_ROOT = resolve(__dirname, "../../..");
+/** Names were added to every source later (source-display-names.unit.test.cjs), not by its own migration. */
+const withoutDisplayName = (key, value) => (key === "displayName" ? undefined : value);
 const SEED_SQL = readFileSync(resolve(REPO_ROOT, "docs/seed_data_sources.sql"), "utf8");
 const MIGRATIONS_DIR = resolve(__dirname, "../migrations");
 
@@ -307,7 +309,7 @@ describe("Phase B retailer migrations", () => {
   const metadataOf = (sql, name) => {
     const tuple = seedTuple(sql, name);
     const literal = tuple.slice(tuple.indexOf("'{"), tuple.lastIndexOf("}'") + 1);
-    return JSON.parse(literal.slice(1).replace(/''/g, "'"));
+    return JSON.parse(literal.slice(1).replace(/''/g, "'"), withoutDisplayName);
   };
 
   for (const [name, file] of [
@@ -362,7 +364,7 @@ describe("clause-free brand stores (brand sources plan, Task 10)", () => {
   const metadataOf = (sql, name) => {
     const tuple = seedTuple(sql, name);
     const literal = tuple.slice(tuple.indexOf("'{"), tuple.lastIndexOf("}'") + 1);
-    return JSON.parse(literal.slice(1).replace(/''/g, "'"));
+    return JSON.parse(literal.slice(1).replace(/''/g, "'"), withoutDisplayName);
   };
 
   it("registers the ten enabled stores as brand stores with their base URLs", () => {
@@ -455,7 +457,7 @@ describe("clause-bound brand stores pending approval (brand sources plan, Task 1
   const metadataOf = (sql, name) => {
     const tuple = seedTuple(sql, name);
     const literal = tuple.slice(tuple.indexOf("'{"), tuple.lastIndexOf("}'") + 1);
-    return JSON.parse(literal.slice(1).replace(/''/g, "'"));
+    return JSON.parse(literal.slice(1).replace(/''/g, "'"), withoutDisplayName);
   };
 
   it("registers all twenty stores disabled, pending and clause-flagged", () => {

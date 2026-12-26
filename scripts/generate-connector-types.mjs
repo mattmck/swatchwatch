@@ -65,7 +65,7 @@ function protocolForSource(source) {
   if (source === "MakeupAPI") {
     return "MakeupAPI";
   }
-  if (source === "CosIng" || source === "GS1Lookup") {
+  if (source === "GS1Lookup") {
     return "GS1";
   }
   return "Custom";

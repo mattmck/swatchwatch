@@ -476,6 +476,11 @@ describe("toAdminSourceListItem", () => {
     });
   });
 
+  it("a stored displayName names the source, before metadata.brand", () => {
+    const named = sourceRow({ metadata: { displayName: "Olive & June", brand: "Olive and June" } });
+    assert.equal(toAdminSourceListItem(named).displayName, "Olive & June");
+  });
+
   it("a metadata.brand names the source", () => {
     assert.equal(toAdminSourceListItem(sourceRow({ metadata: { brand: " Bee's Knees " } })).displayName, "Bee's Knees");
     assert.equal(toAdminSourceListItem(sourceRow({ metadata: { brand: "" } })).displayName, "Hypnotic Polish");
