@@ -370,10 +370,6 @@ function PolishFormFields() {
       )}
 
       <Card className="relative overflow-hidden">
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-        />
         <CardHeader>
           <CardTitle>Polish details</CardTitle>
           {!catalogPolish && <CardDescription>Brand, name and color are enough. The rest is optional.</CardDescription>}

@@ -9,7 +9,6 @@ import { wishlistValueViewFromTotals, type WishlistValueView } from "@/lib/wishl
 import { averageRating, isOwnedPolish, summarizeCollection } from "@/lib/inventory-status";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { loadErrorMessage } from "@/lib/offline";
-import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/telemetry";
 import {
   Card,
@@ -18,18 +17,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FinishBadges } from "@/components/finish-badges";
 import { useReferenceData } from "@/hooks/use-reference-data";
-import { ColorDot } from "@/components/color-dot";
-import { BrandSpinner } from "@/components/brand-spinner";
+import { PolishTip } from "@/components/polish-tip";
+import { CollectionRack, CollectionRackSkeleton } from "@/components/collection-rack";
 import { ErrorState } from "@/components/error-state";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { PickForMeCard } from "@/components/pick-for-me";
 import { InstallPrompt } from "@/components/install-prompt";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
-import type { LucideIcon } from "lucide-react";
-import { Building2, ChevronRight, Droplets, FlaskConical, Heart, Sparkles } from "lucide-react";
+import { showsTopperSwatch } from "@/components/product-category";
 import { detailHref } from "@/lib/detail-href";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { ONBOARDING_SHOW_BELOW } from "@/lib/onboarding";
@@ -39,7 +36,6 @@ type StatCard = {
   label: string;
   value: string;
   subText: string;
-  icon: LucideIcon;
   /** The filtered list behind the number. */
   href?: string;
   /** Accessible name for the link (defaults to the label). */
@@ -72,7 +68,7 @@ async function loadWishlist(): Promise<Wishlist> {
 }
 
 function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
-  const card = { key: "wishlist", label: "Wishlist", icon: Heart, href: "/polishes?status=wishlist" };
+  const card = { key: "wishlist", label: "Wishlist", href: "/polishes?status=wishlist" };
   if (typeof wishlist === "string") {
     const subText = wishlist === "loading" ? "Loading…" : "Could not be loaded";
     const spoken = wishlist === "loading" ? "loading" : "could not be loaded";
@@ -151,7 +147,7 @@ export default function DashboardPage() {
         {error ? (
           <ErrorState message={error} onRetry={() => window.location.reload()} />
         ) : (
-          <BrandSpinner label="Loading your collection…" />
+          <CollectionRackSkeleton label="Loading your collection…" />
         )}
       </div>
     );
@@ -185,7 +181,6 @@ export default function DashboardPage() {
       label: "Polishes",
       value: totalPolishes.toLocaleString(),
       subText: rating ? `${rating.average.toFixed(1)}★ average, ${rating.count.toLocaleString()} rated` : "In your collection",
-      icon: Droplets,
       href: COLLECTION_HREF,
       linkLabel: `Polishes: ${totalPolishes.toLocaleString()}. View your collection`,
     },
@@ -194,7 +189,6 @@ export default function DashboardPage() {
       label: "Brands",
       value: uniqueBrands.toLocaleString(),
       subText: "In your collection",
-      icon: Building2,
     },
     {
       key: "finish",
@@ -203,7 +197,6 @@ export default function DashboardPage() {
       subText: leadingFinish
         ? `${leadingFinish[1].toLocaleString()} ${leadingFinish[1] === 1 ? "polish" : "polishes"}`
         : "No finishes recorded yet",
-      icon: Sparkles,
     },
     wishlistCard(wishlist),
     {
@@ -215,7 +208,6 @@ export default function DashboardPage() {
         summary.untriedPercent === null
           ? "Own a polish to track what you've tried"
           : `${summary.untried.toLocaleString()} of ${summary.owned.toLocaleString()} owned never tried`,
-      icon: FlaskConical,
       href: "/polishes?status=owned&untried=1",
       linkLabel:
         summary.untriedPercent === null
@@ -225,7 +217,7 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 sm:space-y-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="heading-page">Dashboard</h1>
         {/* A new user's one primary action is the checklist's first step, so this one steps back. */}
@@ -236,8 +228,10 @@ export default function DashboardPage() {
 
       {userId !== undefined && <GettingStarted ownedPolishes={polishes} userId={userId} />}
 
+      <CollectionRack polishes={polishes} />
+
       {!hasNothing && (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-6 border-y border-border sm:grid-cols-4">
           {statCards
             .filter((card) => SHOW_NON_BETA_FEATURES || card.beta !== false)
             .map((card) => (
@@ -247,36 +241,41 @@ export default function DashboardPage() {
       )}
 
       {totalPolishes > 0 && (
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-          <Card className="gap-3">
-            <CardHeader className="px-5">
-              <CardTitle>Recently added</CardTitle>
-            </CardHeader>
-            <CardContent className="px-3">
-              <ul>
-                {recentPolishes.map((polish) => (
-                  <li key={polish.id}>
-                    <Link
-                      href={detailHref(polish.id)}
-                      className="flex min-h-14 items-center gap-3 rounded-lg px-2 py-2 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <ColorDot hex={resolveDisplayHex(polish)} size="md" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{polish.name}</p>
-                        <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
-                      </div>
-                      <FinishBadges polish={polish} finishTypes={finishTypes} max={1} className="shrink-0 justify-end" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              <Button variant="outline" className="mx-2 mt-3" asChild>
+        <>
+          <section aria-labelledby="recently-added" className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="recently-added" className="heading-section">
+                Recently added
+              </h2>
+              <Button variant="link" size="sm" className="-mr-3" asChild>
                 <Link href={COLLECTION_HREF}>View my collection</Link>
               </Button>
-            </CardContent>
-          </Card>
+            </div>
+            <ul className="-mx-2 sm:grid sm:grid-cols-5 sm:gap-2">
+              {recentPolishes.map((polish) => (
+                <li key={polish.id} className="min-w-0">
+                  <Link
+                    href={detailHref(polish.id)}
+                    className="flex min-h-14 items-center gap-3 rounded-xl p-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:h-full sm:flex-col sm:items-start"
+                  >
+                    <PolishTip
+                      hex={resolveDisplayHex(polish)}
+                      finishes={resolvePolishFinishes(polish)}
+                      topper={showsTopperSwatch(polish.productCategory)}
+                      size="lg"
+                      className="sm:w-20"
+                    />
+                    <span className="min-w-0 max-w-full">
+                      <span className="block truncate font-semibold sm:line-clamp-2 sm:whitespace-normal">{polish.name}</span>
+                      <span className="block truncate text-sm text-muted-foreground">{polish.brand}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-          <div className="space-y-6">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
             <PickForMeCard polishes={polishes} />
 
             {topFinishes.length > 0 && (
@@ -288,9 +287,9 @@ export default function DashboardPage() {
                   {topFinishes.map(([finish, count]) => (
                     <div key={finish} className="flex items-center gap-3 text-sm">
                       <span className="w-24 truncate">{resolveFinishLabel(finish, finishTypes)}</span>
-                      <div className="h-3 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                         <div
-                          className="h-full rounded-full bg-primary"
+                          className="h-full rounded-full bg-foreground/70"
                           style={{ width: `${(count / totalPolishes) * 100}%` }}
                         />
                       </div>
@@ -300,8 +299,8 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
             )}
-          </div>
         </div>
+        </>
       )}
 
       {/* Spend, wear and cost-per-wear panels (#271); loads its own data. Hidden for the beta. */}
@@ -311,32 +310,23 @@ export default function DashboardPage() {
 }
 
 function StatTile({ card }: { card: StatCard }) {
-  const tile = (
-    <Card
-      className={cn(
-        "h-full gap-0 border-brand-purple/20 px-4 py-3 sm:px-5 sm:py-4",
-        card.href && "transition-colors group-hover:border-brand-purple/50 group-hover:bg-accent/40"
-      )}
-    >
-      <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-        <card.icon className="size-4 shrink-0 text-brand-purple dark:text-brand-lilac" aria-hidden="true" />
-        {card.label}
-        {card.href && <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden="true" />}
-      </p>
-      <p className="mt-1 truncate text-2xl font-bold leading-tight tabular-nums text-brand-purple-deep sm:text-3xl dark:text-brand-lilac">
+  const fact = (
+    <>
+      <p className="text-sm text-muted-foreground">{card.label}</p>
+      <p className="truncate text-2xl font-bold leading-tight tabular-nums font-stretch-expanded group-hover:underline group-hover:decoration-2 group-hover:underline-offset-4">
         {card.value}
       </p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{card.subText}</p>
-    </Card>
+      <p className="text-sm text-muted-foreground">{card.subText}</p>
+    </>
   );
-  if (!card.href) return tile;
+  if (!card.href) return <div className="py-4">{fact}</div>;
   return (
     <Link
       href={card.href}
       aria-label={card.linkLabel ?? card.label}
-      className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      className="group block rounded-lg py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {tile}
+      {fact}
     </Link>
   );
 }

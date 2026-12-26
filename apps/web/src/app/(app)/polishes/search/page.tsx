@@ -997,10 +997,6 @@ function ColorSearchPageContent() {
       <div className={`grid gap-4 sm:gap-6 ${layoutCols}`}>
         <div className="min-w-0 space-y-4 sm:space-y-6 xl:col-start-1">
           <Card className="relative gap-3 overflow-hidden py-4 sm:py-6">
-            <span
-              aria-hidden
-              className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-            />
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -1134,10 +1130,6 @@ function ColorSearchPageContent() {
           </Card>
 
           <Card className="relative gap-3 overflow-hidden py-4 sm:py-6">
-            <span
-              aria-hidden
-              className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-lilac via-brand-pink-soft to-brand-purple"
-            />
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -1419,10 +1411,6 @@ function ColorSearchPageContent() {
         </div>
 
         <Card ref={resultsRef} className="relative min-w-0 scroll-mt-2 gap-4 overflow-hidden py-4 sm:py-6 xl:col-start-2">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
-          />
           <CardHeader>
             <CardTitle>{isSimilarMode ? "Closest polishes" : "Polishes for this harmony"}</CardTitle>
             {!isSimilarMode && (

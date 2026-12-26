@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight, FileSpreadsheet, ScanBarcode, Search, X } from "lucide-react";
+import { PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
@@ -127,18 +128,14 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
     <Card
       aria-labelledby="getting-started-heading"
       className={cn(
-        "relative gap-0 overflow-hidden border border-brand-purple/25 py-0 shadow-[0_20px_45px_rgba(66,16,126,0.12)]",
+        "relative gap-0 overflow-hidden py-0",
         className
       )}
     >
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-      />
       <div className="relative space-y-4 px-5 py-5 sm:px-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="getting-started-heading" className="text-lg font-semibold leading-snug">
+            <h2 id="getting-started-heading" className="heading-section">
               {complete ? "Your collection is set up" : "Build your collection"}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -187,10 +184,10 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
                       "group flex min-h-16 items-center gap-3 px-3 py-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4",
                       primary
                         ? "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary-foreground"
-                        : "hover:bg-brand-pink-light/25 dark:hover:bg-brand-purple/15"
+                        : "hover:bg-muted"
                     )}
                   >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-brand-soft text-brand-purple-deep">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
                       <copy.icon className="size-5" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -221,10 +218,9 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
  * first; the rest are empty outlines.
  */
 function SwatchStrip({ polishes, label, count }: { polishes: Polish[]; label: string; count: number }) {
-  const hexes = [...polishes]
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .slice(0, ONBOARDING_GOAL)
-    .map((polish) => resolveDisplayHex(polish));
+  const oldest = [...polishes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, ONBOARDING_GOAL);
+  const hexes = oldest.map((polish) => resolveDisplayHex(polish));
+  const finishes = oldest.map((polish) => resolvePolishFinishes(polish));
 
   return (
     <div className="space-y-2">
@@ -241,17 +237,7 @@ function SwatchStrip({ polishes, label, count }: { polishes: Polish[]; label: st
           const filled = i < count;
           const hex = hexes[i];
           return (
-            <span
-              key={i}
-              aria-hidden
-              className={cn(
-                "aspect-[3/4] rounded-t-full rounded-b-[3px]",
-                filled
-                  ? "shadow-[inset_0_-2px_0_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.35)] ring-1 ring-inset ring-black/10 dark:ring-white/20"
-                  : "border border-dashed border-brand-purple/45 dark:border-brand-lilac/30"
-              )}
-              style={filled ? { backgroundColor: hex ?? "var(--brand-lilac)" } : undefined}
-            />
+            <PolishTip key={i} hex={filled ? (hex ?? "#b9a6d6") : null} finishes={finishes[i]} size="fill" />
           );
         })}
       </div>

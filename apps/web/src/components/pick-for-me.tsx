@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle, WandSparkles } from "lucide-react";
 import type { ManicureWearStat, Polish } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { resolvePolishFinishes, resolveDisplayHex } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ColorDot } from "@/components/color-dot";
+import { PolishTip } from "@/components/polish-tip";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
@@ -144,16 +144,12 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-4">
-        <span
-          aria-hidden
-          className="size-16 shrink-0 rounded-2xl border border-border shadow-inner"
-          style={{ backgroundColor: hex ?? "#ccc" }}
-        />
+        <PolishTip key={polish.id} hex={hex} finishes={resolvePolishFinishes(polish)} size="xl" className="animate-paint" />
         <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
           <p className="sr-only">Your pick:</p>
           <Link
             href={detailHref(polish.id)}
-            className="block truncate text-lg font-semibold hover:underline pointer-coarse:-my-2 pointer-coarse:py-2"
+            className="heading-section block truncate hover:underline pointer-coarse:-my-2 pointer-coarse:py-2"
           >
             {polish.name}
           </Link>
@@ -182,7 +178,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
             <ul className="space-y-2">
               {pairings.map((pairing) => (
                 <li key={`${pairing.polish.id}:${pairing.harmony}`} className="flex items-center gap-3">
-                  <ColorDot hex={resolveDisplayHex(pairing.polish)} size="md" />
+                  <PolishTip hex={resolveDisplayHex(pairing.polish)} finishes={resolvePolishFinishes(pairing.polish)} topper={pairing.harmony === "topper"} />
                   <div className="min-w-0 flex-1">
                     <Link
                       href={detailHref(pairing.polish.id)}

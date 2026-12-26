@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
-import { finishBadgeClassName, finishLabel } from "@/lib/constants";
+import { finishLabel } from "@/lib/constants";
 import { regionFromDrag, regionStyle, type ImageRegion, type Point } from "@/lib/image-region";
 import {
   PALETTE_KIND_LABELS,
@@ -399,7 +399,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
                 </Badge>
               )}
               {polish.finish && (
-                <Badge className={cn("hidden shrink-0 @2xl:inline-flex", finishBadgeClassName(polish.finish))}>
+                <Badge variant="secondary" className="hidden shrink-0 @2xl:inline-flex">
                   {finishLabel(polish.finish)}
                 </Badge>
               )}
