@@ -205,7 +205,7 @@ function LooksPageContent() {
           }
         }
         if (!stillSameAccount()) return;
-        const merged = mergeSavedLooks([...uploaded, ...server], []);
+        const merged = mergeSavedLooks(server, uploaded);
         const stillPending = looksToUpload(readLookList(pendingKey), merged);
         writeLookList(pendingKey, stillPending);
         writeLookList(SAVED_LOOKS_CACHE_KEY, merged);

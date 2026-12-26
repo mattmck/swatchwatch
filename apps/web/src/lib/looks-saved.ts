@@ -49,9 +49,17 @@ export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
   };
 }
 
-/** Newest first, deduped by id, capped at `MAX_SAVED_LOOKS`. */
+/**
+ * The most looks to keep when adding to `list`, as the API does it: one in, one out at the limit. An
+ * account merge can bring a list over the limit; those looks are kept (#724).
+ */
+function lookLimit(list: readonly SavedLook[]): number {
+  return Math.max(MAX_SAVED_LOOKS, list.length);
+}
+
+/** Newest first, deduped by id, capped (`lookLimit`). */
 export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
-  return [look, ...list.filter((l) => l.id !== look.id)].slice(0, MAX_SAVED_LOOKS);
+  return [look, ...list.filter((l) => l.id !== look.id)].slice(0, lookLimit(list));
 }
 
 export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLook[] {
@@ -73,7 +81,7 @@ export function parseSavedLooks(raw: string | null): SavedLook[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item) => toValidSavedLook(item) ?? []).slice(0, MAX_SAVED_LOOKS);
+    return parsed.flatMap((item) => toValidSavedLook(item) ?? []);
   } catch {
     return [];
   }
@@ -89,7 +97,7 @@ export function looksToUpload(local: readonly SavedLook[], server: readonly Save
 export function mergeSavedLooks(server: readonly SavedLook[], local: readonly SavedLook[]): SavedLook[] {
   const byId = new Map<string, SavedLook>();
   for (const look of [...server, ...local]) if (!byId.has(look.id)) byId.set(look.id, look);
-  return [...byId.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(0, MAX_SAVED_LOOKS);
+  return [...byId.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(0, lookLimit(server));
 }
 
 /** Read a stored list; empty when storage is blocked or unavailable. */

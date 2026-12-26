@@ -5,8 +5,9 @@
  * A saved look is an opaque display snapshot (template, vibe, steps with labels/hexes and optional
  * shade id/brand/name) validated by `validateSavedLookInput` from swatchwatch-shared and returned to
  * its owner as-is. It is never joined to `shade`, so saving a look that names someone else's
- * private shade id reveals nothing. Every statement is scoped to the authenticated user; each user
- * keeps at most `MAX_SAVED_LOOKS` (the oldest fall off on save).
+ * private shade id reveals nothing. Every statement is scoped to the authenticated user. Saving a
+ * new look at `MAX_SAVED_LOOKS` drops the oldest one; an admin merge can leave an account with more,
+ * and those are listed and kept: a save never drops more than the one look it adds.
  */
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import type { SavedLook, SavedLookListResponse } from "swatchwatch-shared";
@@ -55,9 +56,8 @@ async function listLooks(userId: number): Promise<HttpResponseInit> {
     `SELECT ${LOOK_COLUMNS}
      FROM user_look
      WHERE user_id = $1
-     ORDER BY saved_at DESC, user_look_id DESC
-     LIMIT $2`,
-    [userId, MAX_SAVED_LOOKS]
+     ORDER BY saved_at DESC, user_look_id DESC`,
+    [userId]
   );
   const body: SavedLookListResponse = { looks: result.rows.map(toSavedLook) };
   return { status: 200, jsonBody: body };
@@ -79,6 +79,12 @@ async function saveLook(request: HttpRequest, userId: number): Promise<HttpRespo
   const look = validation.look;
 
   const saved = await transaction(async (client) => {
+    // One save at a time per account, so two at once cannot both count the same looks.
+    await client.query(`SELECT 1 FROM app_user WHERE user_id = $1 FOR NO KEY UPDATE`, [userId]);
+    const before = await client.query<{ count: number }>(
+      `SELECT COUNT(*)::int AS count FROM user_look WHERE user_id = $1`,
+      [userId]
+    );
     const inserted = await client.query<UserLookRow>(
       `INSERT INTO user_look (user_id, look_key, template_id, name, vibe, steps)
        VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
@@ -91,7 +97,7 @@ async function saveLook(request: HttpRequest, userId: number): Promise<HttpRespo
        RETURNING ${LOOK_COLUMNS}`,
       [userId, look.id, look.templateId, look.name, JSON.stringify(look.vibe), JSON.stringify(look.steps)]
     );
-    // Keep the newest MAX_SAVED_LOOKS for this user.
+    // One in, one out at the limit. Looks a merge brought over the limit stay.
     await client.query(
       `DELETE FROM user_look
        WHERE user_id = $1
@@ -101,7 +107,7 @@ async function saveLook(request: HttpRequest, userId: number): Promise<HttpRespo
            ORDER BY saved_at DESC, user_look_id DESC
            LIMIT $2
          )`,
-      [userId, MAX_SAVED_LOOKS]
+      [userId, Math.max(MAX_SAVED_LOOKS, before.rows[0].count)]
     );
     return inserted.rows[0];
   });

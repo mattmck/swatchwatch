@@ -46,6 +46,22 @@ describe("saved look list", () => {
     assert.deepEqual(removeSavedLook(list, saved.id), []);
   });
 
+  it("keeps every look of a list an account merge brought over the limit (#724)", () => {
+    const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
+    const server = Array.from({ length: MAX_SAVED_LOOKS + 15 }, (_, i) => ({
+      ...saved,
+      name: `Look ${i}`,
+      savedAt: new Date(1000 * (100 - i)).toISOString(),
+    })).map((l, i) => ({ ...l, id: `x${i}` }));
+    assert.equal(mergeSavedLooks(server, []).length, server.length);
+    const added = addSavedLook(server, { ...saved, id: "new" });
+    assert.equal(added.length, server.length, "one in, one out");
+    assert.equal(added[0].id, "new");
+    assert.equal(addSavedLook(server, server[3]).length, server.length, "saving again drops nothing");
+    const stored = Array.from({ length: MAX_SAVED_LOOKS + 15 }, () => saved);
+    assert.equal(parseSavedLooks(JSON.stringify(stored)).length, stored.length, "the copy on this device too");
+  });
+
   it("parses stored JSON defensively", () => {
     const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
     assert.deepEqual(parseSavedLooks(JSON.stringify([saved])), [saved]);
