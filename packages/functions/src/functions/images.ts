@@ -402,6 +402,8 @@ async function serveImage(
       const headers = new Headers({
         "Content-Type": image.contentType,
         "Cache-Control": cacheControl,
+        // The browser must take the stored type as it is, never guess another from the bytes.
+        "X-Content-Type-Options": "nosniff",
       });
       // The response depends on the caller's token; no cache may reuse it across Authorization values.
       if (scope === "private") headers.set("Vary", "Authorization");

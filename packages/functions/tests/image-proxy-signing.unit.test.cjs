@@ -789,6 +789,7 @@ describe("functions/images — owner-scoped v3 ids (#227)", () => {
     );
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("Content-Type"), "image/webp");
+    assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
     assert.equal(res.headers.get("Cache-Control"), "private, max-age=300");
     assert.deepEqual(varyTokens(res), ["authorization", "origin"]);
     assert.equal(calls.length, 1);
