@@ -139,6 +139,7 @@ import { guideRegionForFrame } from "@/lib/guide-region";
 import { assessFrameQuality, FRAME_QUALITY_WARNING_COPY } from "@/lib/camera";
 import {
   EMPTY_SHELF,
+  manualSaveNotice,
   readShelf,
   safeShelfStorage,
   shelfActionEvent,
@@ -149,6 +150,7 @@ import {
   shelfReducer,
   shelfStartsEntry,
   shelfStorageKey,
+  takeManualSave,
   writeShelf,
   type ShelfEntry,
   type ShelfQuickAction,
@@ -366,6 +368,12 @@ export default function RapidAddPage() {
         const user = userId === null ? null : String(userId);
         const key = shelfStorageKey(user);
         dispatchShelf({ type: "hydrated", entries: readShelf(safeShelfStorage(), key) });
+        // Back from the manual form: say what it saved, and put it on the shelf (#786).
+        const saved = takeManualSave(safeSessionStorage());
+        if (saved) {
+          dispatchShelf({ type: "manual_saved", save: saved });
+          setNotice(manualSaveNotice(saved));
+        }
         setShelfKey(key);
         stickyUserRef.current = user;
         setStickyHints(readStickyHints(safeLocalStorage(), user), false);
