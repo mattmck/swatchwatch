@@ -347,9 +347,9 @@ export function planNameDuplicateMerges(rows: readonly NameDuplicateShadeRow[]):
     }
 
     for (const { row, codes } of mergeable) {
-      // The survivor has no code or store SKU in common with this copy to say which product it is, and another
-      // copy (a protected one counts) carries a different code: two products share the name, so
-      // this one is not folded in.
+      // The survivor has no code or store SKU in common with this copy to say which product it is,
+      // and another copy (a protected one counts) carries a different code: two products share the
+      // name, so this one is not folded in.
       const sharesTargetCode = [...codes].some((code) => targetCodes.has(code));
       const storeSkuMatch = !sharesTargetCode && hasTargetSku(codes);
       const conflicts =

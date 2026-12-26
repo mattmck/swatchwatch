@@ -3553,8 +3553,8 @@ type ExistingShadeLookup =
  *    re-release still gets its own shade, and the brand takes an adopted one over). The candidate
  *    rule (`pickSameNameCandidate`, #552) decides: a candidate whose vendor codes differ from the
  *    record's is another product and is left out, unless the record's code is a SKU of the
- *    candidate's brand-store listing (then it is the shade); a single remaining candidate is adopted
- *    whatever the guessed finishes say; several are told apart by the record's vendor code, else
+ *    candidate's brand-store listing; a single remaining candidate is adopted whatever the
+ *    guessed finishes say; several are told apart by that SKU, then the record's vendor code, else
  *    by `finishesFitRecord` (exactly one fit is adopted, none means a new shade, several skip the
  *    record; never picked by listing count). `candidateShadeIds` lists every same-name candidate
  *    so the caller can warn.

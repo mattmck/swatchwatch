@@ -25,7 +25,7 @@
  *   and renaming them would hand them to the name-duplicates job. The same reason skips a shade
  *   whose new name is already held by a shade of the brand with another vendor code among its
  *   aliases (the brand's own shade, or one this job renamed earlier: it keeps its code as an
- *   alias).
+ *   alias), unless the code is a SKU of that shade's own brand-store listing.
  * - A rename changes `shade_name_canonical` only (the `name_key` column follows). The old code
  *   name and the code the title now parses to are kept as aliases, so vendor-code matching still
  *   finds the shade. Finishes, hexes, category, listings and inventory are never touched.
