@@ -31,6 +31,9 @@ const USERS = {
 };
 const OWNER_PHOTO = 777;
 const ATTACKER_PHOTO = 888;
+/** An account an admin merged into OWNER: no `app_user` row any more, its photos keep its id. */
+const MERGED_ACCOUNT = 3;
+const MERGED_NAIL_PHOTO = 779;
 const PHOTO_URL = (name) => `http://127.0.0.1:10000/devstoreaccount1/nail-photos/${name}.jpg`;
 
 // ---------------------------------------------------------------------------
@@ -106,7 +109,7 @@ function manicureRow(id, m) {
     wornOn: m.wornOn,
     notes: m.notes,
     photoImageId: m.photo ? String(m.photo) : null,
-    photoStorageUrl: photo && photo.ownerId === m.userId ? photo.url : null,
+    photoStorageUrl: photo && (photo.ownerId === m.userId || !USERS[photo.ownerId]) ? photo.url : null,
     createdAt: new Date("2026-10-17T00:00:00Z"),
     updatedAt: new Date("2026-10-17T00:00:00Z"),
   };
@@ -137,7 +140,7 @@ function recompute(userId, shadeIds, fillTriedAt) {
 
 function handle(via, rawSql, params = []) {
   const sql = sqlOf(rawSql);
-  if (/FROM app_user/i.test(sql)) {
+  if (/^SELECT user_id, external_id.* FROM app_user/i.test(sql)) {
     const user = USERS[Number(params[0])];
     return { rows: user ? [user] : [] };
   }
@@ -155,9 +158,17 @@ function handle(via, rawSql, params = []) {
   if (/FROM user_inventory_item WHERE user_id = \$1 AND shade_id = ANY\(\$2::bigint\[\]\) ORDER BY inventory_item_id FOR UPDATE/.test(sql)) {
     return { rows: [] };
   }
-  if (/^SELECT storage_url AS "storageUrl" FROM image_asset WHERE image_id = \$1 AND owner_type = 'user' AND owner_id = \$2$/.test(sql)) {
-    const image = state.images.get(Number(params[0]));
-    return { rows: image && image.ownerId === Number(params[1]) ? [{ storageUrl: image.url }] : [] };
+  if (
+    /^SELECT ia\.storage_url AS "storageUrl", ia\.owner_id::text AS "ownerId" FROM image_asset ia WHERE ia\.image_id = \$1 AND ia\.owner_type = 'user' AND \( ia\.owner_id = \$2 OR \( NOT EXISTS \(SELECT 1 FROM app_user gone WHERE gone\.user_id = ia\.owner_id\) AND \( EXISTS \( SELECT 1 FROM inventory_nail_photo np JOIN user_inventory_item ui ON ui\.inventory_item_id = np\.inventory_item_id WHERE np\.image_id = ia\.image_id AND ui\.user_id = \$2 \) OR EXISTS \(SELECT 1 FROM manicure m WHERE m\.photo_image_id = ia\.image_id AND m\.user_id = \$2\) \) \) \)$/.test(sql)
+  ) {
+    const imageId = Number(params[0]);
+    const userId = Number(params[1]);
+    const image = state.images.get(imageId);
+    const linked =
+      image?.nailPhotoOf === userId ||
+      [...state.manicures.values()].some((m) => m.photo === imageId && m.userId === userId);
+    const allowed = image && (image.ownerId === userId || (!USERS[image.ownerId] && linked));
+    return { rows: allowed ? [{ storageUrl: image.url, ownerId: String(image.ownerId) }] : [] };
   }
   if (/^INSERT INTO manicure \(user_id, worn_on, notes, photo_image_id\)/.test(sql)) {
     const id = state.nextManicureId++;
@@ -747,6 +758,31 @@ describe("manicures — list and get", () => {
     assert.match(created.jsonBody.photoUrl, /^http:\/\/localhost:7071\/api\/images\/v3\./);
     const res = await getOne(created.jsonBody.id);
     assert.match(res.jsonBody.photoUrl, /\/api\/images\/v3\.[^.]+\.[^.]+\.1\./, "bound to owner id 1");
+  });
+
+  it("a photo that came with a merged account shows, and can be attached, only for the kept account (#715)", async () => {
+    const photo = (name) => ({ ownerId: MERGED_ACCOUNT, url: PHOTO_URL(`${MERGED_ACCOUNT}/${name}`) });
+    state.images.set(MERGED_NAIL_PHOTO, { ...photo("nail/a"), nailPhoto: true, nailPhotoOf: OWNER });
+
+    const attached = await create({ photoImageId: MERGED_NAIL_PHOTO, polishes: [{ shadeId: 10 }] });
+    assert.equal(attached.status, 201);
+    assert.match(attached.jsonBody.photoUrl, /\/api\/images\/v3\.[^.]+\.[^.]+\.1\./, "bound to the kept account");
+    const listed = await list("");
+    assert.equal(listed.jsonBody.manicures[0].photoUrl, attached.jsonBody.photoUrl);
+    // Saving the mani again with the photo it already has must not fail.
+    const saved = await update(attached.jsonBody.id, { notes: "again", photoImageId: MERGED_NAIL_PHOTO });
+    assert.equal(saved.status, 200);
+
+    const stranger = await create({ photoImageId: MERGED_NAIL_PHOTO, polishes: [{ shadeId: 20 }] }, ATTACKER);
+    assert.equal(stranger.status, 404);
+
+    // Not linked to anything of the caller's: the merged account's id alone proves nothing.
+    state.images.set(780, photo("nail/b"));
+    assert.equal((await create({ photoImageId: 780, polishes: [{ shadeId: 10 }] })).status, 404);
+
+    // A capture frame stays refused, in the merged account's folder too.
+    state.images.set(781, { ...photo("capture/c/d"), nailPhoto: true, nailPhotoOf: OWNER });
+    assert.equal((await create({ photoImageId: 781, polishes: [{ shadeId: 10 }] })).status, 400);
   });
 });
 
