@@ -1,0 +1,1 @@
+- ✅ A bottle whose brand was never read no longer matches on its name alone (#798, 2026-12-25) — without a brand, Rapid Add matches only when the measured glass color confirms the name or the label text spells the brand; otherwise it asks with that shade first.
