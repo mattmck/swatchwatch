@@ -191,6 +191,23 @@ locals {
     local.openai_batch_deployment_name_trimmed != "" &&
     local.openai_batch_deployment_name_trimmed != var.openai_deployment_name
   )
+  # Rapid Add's own deployment. Empty name = Rapid Add shares the hex deployment.
+  openai_label_deployment_name_trimmed = trimspace(var.openai_label_deployment_name)
+  openai_label_deployment_managed = (
+    local.openai_create_resources &&
+    local.openai_label_deployment_name_trimmed != "" &&
+    !contains(
+      [var.openai_deployment_name, local.openai_batch_deployment_name_trimmed],
+      local.openai_label_deployment_name_trimmed
+    )
+  )
+  # Read from the resource when Terraform manages it, so the app setting is
+  # written only after the deployment exists.
+  openai_label_deployment_name_value = (
+    local.openai_label_deployment_managed
+    ? azurerm_cognitive_deployment.openai_label[local.openai_primary_region_key].name
+    : local.openai_label_deployment_name_trimmed
+  )
   openai_key_secret_value = (
     local.openai_create_resources
     ? try(azurerm_cognitive_account.openai[local.openai_primary_region_key].primary_access_key, "")
@@ -719,6 +736,41 @@ resource "azurerm_monitor_action_group" "main" {
   }
 }
 
+# Monthly spend warning for the whole resource group. It only sends email: Azure
+# does not stop or slow anything when the amount is passed.
+resource "azurerm_consumption_budget_resource_group" "monthly" {
+  count             = var.monthly_budget_amount > 0 ? 1 : 0
+  name              = "${local.resource_prefix}-monthly-budget"
+  resource_group_id = azurerm_resource_group.main.id
+  amount            = var.monthly_budget_amount
+  time_grain        = "Monthly"
+
+  # Azure only accepts a start in the current month at creation, and changing it
+  # replaces the budget, so it is set once and then ignored.
+  time_period {
+    start_date = formatdate("YYYY-MM-01'T'00:00:00'Z'", plantimestamp())
+  }
+
+  dynamic "notification" {
+    for_each = {
+      actual_80    = { threshold = 80, type = "Actual" }
+      actual_100   = { threshold = 100, type = "Actual" }
+      forecast_100 = { threshold = 100, type = "Forecasted" }
+    }
+    content {
+      operator       = "GreaterThanOrEqualTo"
+      threshold      = notification.value.threshold
+      threshold_type = notification.value.type
+      contact_emails = local.alert_email != "" ? [local.alert_email] : []
+      contact_roles  = local.alert_email != "" ? [] : ["Owner"]
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [time_period]
+  }
+}
+
 # Server errors only: requests/failed also counts 4xx (401s from expired tokens,
 # 404s), which would page on normal traffic. Each 5xx result code is its own series.
 resource "azurerm_monitor_metric_alert" "api_5xx" {
@@ -1058,7 +1110,7 @@ resource "azurerm_linux_function_app" "main" {
     AZURE_AD_B2C_CLIENT_ID               = var.azure_ad_b2c_client_id
     AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT = var.enable_document_intelligence ? azurerm_cognitive_account.document_intelligence[0].endpoint : ""
     AZURE_DOCUMENT_INTELLIGENCE_KEY      = var.enable_document_intelligence ? "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.document_intelligence_key[0].versionless_id})" : ""
-    AZURE_OPENAI_DEPLOYMENT_LABEL        = var.openai_label_deployment_name
+    AZURE_OPENAI_DEPLOYMENT_LABEL        = local.openai_label_deployment_name_value
     AUTH_DEV_BYPASS                      = var.auth_dev_bypass ? "true" : "false"
     SHAREABLE_WISHLIST_ENABLED           = var.shareable_wishlist_enabled ? "true" : "false" # #268; off until roadmap section 6 decision 2
     SHAREABLE_LOOKS_ENABLED              = var.shareable_looks_enabled ? "true" : "false"    # saved-look share links; off until the owner turns them on
@@ -1310,6 +1362,32 @@ resource "azurerm_cognitive_deployment" "openai_hex_batch" {
     name     = var.openai_batch_deployment_sku_name
     capacity = var.openai_batch_deployment_capacity
   }
+}
+
+# Rapid Add's own deployment (label parse, sticker read, glass color), so bulk
+# ingestion on the hex deployment cannot use up its rate limit. Same model, and
+# billed per token: capacity is a rate limit, not a reservation.
+resource "azurerm_cognitive_deployment" "openai_label" {
+  for_each             = local.openai_label_deployment_managed ? azurerm_cognitive_account.openai : {}
+  name                 = local.openai_label_deployment_name_trimmed
+  cognitive_account_id = each.value.id
+
+  model {
+    format  = "OpenAI"
+    name    = var.openai_model_name
+    version = var.openai_model_version
+  }
+
+  sku {
+    name     = "GlobalStandard"
+    capacity = var.openai_label_deployment_capacity
+  }
+
+  # Azure rejects parallel deployment writes on one account.
+  depends_on = [
+    azurerm_cognitive_deployment.openai_hex,
+    azurerm_cognitive_deployment.openai_hex_batch,
+  ]
 }
 
 # Send Azure OpenAI diagnostics to the shared Log Analytics workspace

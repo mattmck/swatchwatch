@@ -3,7 +3,10 @@ const assert = require("node:assert/strict");
 const sharp = require("sharp");
 
 const {
+  CAPTURE_MAX_TEXT_FIELD_CHARS,
   CaptureBodyTooLargeError,
+  clipExtractedText,
+  hasLongTextField,
   jsonTooLarge,
   readCaptureJson,
   reencodeCapturePhoto,
@@ -24,6 +27,30 @@ describe("lib/capture-image (#672)", () => {
     assert.equal(await reencodeCapturePhoto(Buffer.from("not a photo, with a GPS position inside")), null);
   });
 
+  it("takes every raster format the upload allows, with the bytes re-encoding alone gives (#867)", async () => {
+    for (const format of ["jpeg", "png", "webp", "gif", "avif"]) {
+      const photo = await square(16).toFormat(format).toBuffer();
+      const expected = await sharp(photo, { failOn: "none" }).rotate().toBuffer();
+      assert.ok((await reencodeCapturePhoto(photo))?.equals(expected), format);
+    }
+  });
+
+  it("refuses a file that is not a photo, whatever its first bytes claim (#867)", async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>`;
+    const tiff = await square(4).tiff().toBuffer();
+    for (const file of [svg, `  ${svg}`, `<!--ftyp-->${svg}`, `GIF8${svg}`, tiff, ""]) {
+      assert.equal(await reencodeCapturePhoto(Buffer.from(file)), null, String(file).slice(0, 20));
+    }
+  });
+
+  it("decodes photos sent together, each its own (#867)", async () => {
+    const photos = await Promise.all([3, 4, 5, 6, 7].map((edge) => square(edge).png().toBuffer()));
+    const widths = await Promise.all(
+      photos.map(async (photo) => (await sharp(await reencodeCapturePhoto(photo)).metadata()).width)
+    );
+    assert.deepEqual(widths, [3, 4, 5, 6, 7]);
+  });
+
   it("refuses a photo over the pixel cap", async () => {
     const photo = await square(20).png().toBuffer();
     assert.equal(await reencodeCapturePhoto(photo, 100), null);
@@ -35,6 +62,32 @@ describe("lib/capture-image (#672)", () => {
     assert.equal(jsonTooLarge("abc", 5), false);
     assert.equal(jsonTooLarge("abcd", 5), true);
     assert.equal(jsonTooLarge({ note: "x".repeat(100) }, 50), true);
+  });
+
+  it("finds a long brand, name, finish or barcode wherever evidence is read from (#861)", () => {
+    const most = "x".repeat(CAPTURE_MAX_TEXT_FIELD_CHARS);
+    const places = [
+      (fields) => fields,
+      (fields) => ({ extracted: fields }),
+      (fields) => ({ answers: fields }),
+      (fields) => ({ answers: { brand_shade: fields } }),
+    ];
+    for (const place of places) {
+      for (const key of ["gtin", "upc", "ean", "gtinFormat", "barcodeFormat", "brand", "shadeName", "name", "finish"]) {
+        assert.equal(hasLongTextField(place({ [key]: most })), false, key);
+        assert.equal(hasLongTextField(place({ [key]: `${most}x` })), true, key);
+      }
+    }
+    // Not searched, so not limited here.
+    assert.equal(hasLongTextField({ fileName: `${most}x`, brand: 7, extracted: null, answers: [`${most}x`] }), false);
+    for (const value of [undefined, null, "text", 3, []]) assert.equal(hasLongTextField(value), false);
+  });
+
+  it("cuts what was read off a photo to the same limit, and nothing shorter", () => {
+    const read = { brand: "OPI", shadeName: "Big Apple Red", sizeMl: 15, shadeNameComplete: false };
+    assert.deepEqual(clipExtractedText(read), read);
+    const cut = clipExtractedText({ shadeName: "\u{1F485}".repeat(CAPTURE_MAX_TEXT_FIELD_CHARS + 5) }).shadeName;
+    assert.equal(cut, "\u{1F485}".repeat(CAPTURE_MAX_TEXT_FIELD_CHARS), "no half characters");
   });
 
   /** A real streamed request; `pulled` counts the chunks the reader took. */
