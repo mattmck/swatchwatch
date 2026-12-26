@@ -39,8 +39,10 @@ jobs:
         run: |
           # Newest by start time, so a re-run of an older deploy counts as the latest one.
           # An empty answer or a failed call makes the script treat infra as changed.
-          LAST_DEPLOYED_SHA="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-prod.yml/runs?status=success&per_page=20" \
-            --jq '.workflow_runs | max_by(.run_started_at) | .head_sha // ""')" || LAST_DEPLOYED_SHA=""
+          # Every page: a re-run keeps its old place in the list, which can be far down.
+          RUNS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-prod.yml/runs?status=success&per_page=100" \
+            --jq '.workflow_runs[] | "\(.run_started_at) \(.head_sha)"')" || RUNS=""
+          LAST_DEPLOYED_SHA="$(printf '%s\n' "$RUNS" | sort | tail -n 1 | cut -d ' ' -f 2)"
           export LAST_DEPLOYED_SHA
           .github/scripts/detect-infra-changes.sh >> "$GITHUB_OUTPUT"
 
