@@ -13,7 +13,6 @@ const {
   isStoreClosedError,
 } = require("../dist/lib/connectors/store-closed");
 const { ShopifyGenericConnector } = require("../dist/lib/connectors/shopify-generic");
-const { HoloTacoShopifyConnector } = require("../dist/lib/connectors/holo-taco-shopify");
 const { BigCartelConnector } = require("../dist/lib/connectors/big-cartel");
 const { readSourceSettings } = require("../dist/lib/source-settings");
 
@@ -168,9 +167,9 @@ describe("Shopify connectors stop on a locked store", () => {
     });
   });
 
-  it("HoloTacoShopifyConnector: a 401 on /products.json throws StoreClosedError", async () => {
+  it("the Holo Taco source: a 401 on /products.json throws StoreClosedError", async () => {
     answer = (url) => response({ status: 401, url, body: "Unauthorized" });
-    await assert.rejects(new HoloTacoShopifyConnector("https://holotaco.example", { currency: "USD" }).pullProducts(PULL), (error) => {
+    await assert.rejects(new ShopifyGenericConnector("HoloTacoShopify", "https://holotaco.example", { currency: "USD" }).pullProducts(PULL), (error) => {
       assert.equal(isStoreClosedError(error), true);
       assert.equal(error.source, "HoloTacoShopify");
       return true;

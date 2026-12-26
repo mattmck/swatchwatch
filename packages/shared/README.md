@@ -584,7 +584,7 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | Type | Description |
 |------|-------------|
 | `IngestionSourceName` | Allowed generated source names for connector ingestion jobs (OpenBeautyFacts, MakeupAPI, HoloTacoShopify, Shopify sources, CosIng, etc.) |
-| `ConnectorProtocol` | Connector protocol group: `"HoloTaco" \| "Shopify" \| "OpenBeautyFacts" \| "MakeupAPI" \| "GS1" \| "ProductFeed" \| "SitemapJsonLd" \| "WooCommerce" \| "BigCartel" \| "Custom"`; generated per source into `SOURCE_PROTOCOL_MAP` from the source-name suffix (`Shopify`, `Feed`, `Sitemap`, `WooCommerce`, `BigCartel`) |
+| `ConnectorProtocol` | Connector protocol group: `"Shopify" \| "OpenBeautyFacts" \| "MakeupAPI" \| "GS1" \| "ProductFeed" \| "SitemapJsonLd" \| "WooCommerce" \| "BigCartel" \| "Custom"`; generated per source into `SOURCE_PROTOCOL_MAP` from the source-name suffix (`Shopify`, `Feed`, `Sitemap`, `WooCommerce`, `BigCartel`) |
 | `IngestionJobStatus` | Job lifecycle status: `queued \| running \| succeeded \| failed \| cancelled` |
 | `INGESTION_STORE_CLOSED_STAGE` / `isStoreClosedIngestionJob` | `metrics.pipeline.stage` (`store_closed`) of a job whose store was closed or locked (#529; status `succeeded`), and the check the admin views use to label it "Store closed" |
 | `IngestionLogLevel` | Job log level: `debug \| info \| warn \| error` |

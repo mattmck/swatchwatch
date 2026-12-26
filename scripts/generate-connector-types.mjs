@@ -41,9 +41,6 @@ while ((match = sourcePattern.exec(sql)) !== null) {
 const sortedSources = Array.from(sources).sort();
 
 function protocolForSource(source) {
-  if (source === "HoloTacoShopify") {
-    return "HoloTaco";
-  }
   if (source.endsWith("Shopify")) {
     return "Shopify";
   }
