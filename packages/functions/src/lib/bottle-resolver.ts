@@ -439,12 +439,13 @@ export function decideBottleResolution(
     decision.method === "name" &&
     (!isDistinctiveBrandlessName(ctx.brandlessName) || ctx.brandlessShared === true);
   const colorConfirmed = !ctx.colorGuessed && top.colorDistance !== null && top.colorDistance <= BOTTLE_RESOLVER_THRESHOLDS.colorHigh;
-  const brandUnknownVeto = ctx.brandlessName !== undefined && ctx.brandUnknown === true && !colorConfirmed;
+  // No brand read, or a read that is no catalog brand.
+  const readConflictVeto = ctx.brandlessName !== undefined && ctx.brandUnknown === true && !colorConfirmed;
   // Competing weak signals: when another candidate carries one, the color must not pick between them.
   const signalOther = scored.find((candidate) => candidate.shadeId !== top.shadeId && (candidate.signals?.length ?? 0) > 0);
   const nameIncomplete = ctx.nameIncomplete && ctx.ocrShadeId !== top.shadeId;
   const nameVeto = nameIncomplete || ctx.frontDisagrees || ctx.nameFromBrandText || ctx.ocrAsks || ctx.checkFailed;
-  if (!nameVeto && !brandlessVeto && !brandUnknownVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
+  if (!nameVeto && !brandlessVeto && !readConflictVeto && (!frontOther || top.frontNamed) && !codeOther && !signalOther) {
     return decision;
   }
   const T = BOTTLE_RESOLVER_THRESHOLDS;
