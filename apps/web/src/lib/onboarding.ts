@@ -62,9 +62,10 @@ export function shouldFocusSearch(params: Pick<URLSearchParams, "get">): boolean
 export type PolishesEmptyStateKind = "collection" | "wishlist" | "status" | "filtered" | "catalog";
 
 export function polishesEmptyStateKind(
-  state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter">
+  state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter"> &
+    Partial<Pick<PolishesListState, "categoryFilter">>
 ): PolishesEmptyStateKind {
-  // Any filter besides the status presets (search, untried, tone, finish, color family).
+  // Any filter besides the status presets (search, untried, tone, finish, color family, category).
   if (hasActiveFilters({ ...state, statuses: [] })) return "filtered";
   const preset = statusPresetFor(state.statuses);
   if (preset === "collection") return "collection";

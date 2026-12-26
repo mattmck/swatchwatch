@@ -258,28 +258,19 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
   );
 }
 
-/** "Pick for me" button for `/polishes`: opens a dialog that loads the owned list on open. */
-export function PickForMeButton({ className, disabled = false }: { className?: string; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** The "Pick for me" dialog; loads the owned list when it opens. */
+export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <>
-      <Button type="button" variant="outline" className={className} onClick={() => setOpen(true)} disabled={disabled}>
-        <Dices className="size-4" aria-hidden />
-        Pick for me
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Pick for me</DialogTitle>
-            <DialogDescription>
-              {PICK_DESCRIPTION}
-            </DialogDescription>
-          </DialogHeader>
-          {/* Mounted only while open, so the collection loads on demand. */}
-          {open && <OwnedPickLoader />}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Pick for me</DialogTitle>
+          <DialogDescription>{PICK_DESCRIPTION}</DialogDescription>
+        </DialogHeader>
+        {/* Mounted only while open, so the collection loads on demand. */}
+        {open && <OwnedPickLoader />}
+      </DialogContent>
+    </Dialog>
   );
 }
 
