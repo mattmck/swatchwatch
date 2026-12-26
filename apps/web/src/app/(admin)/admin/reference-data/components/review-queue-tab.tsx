@@ -493,7 +493,7 @@ export function ReviewQueueTab() {
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         {/* Queue */}
         <div className="space-y-2">
           <div className="rounded-md border">
@@ -663,10 +663,10 @@ export function ReviewQueueTab() {
 
             {/* Candidates */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">Merge candidates</p>
                 <form
-                  className="flex items-center gap-2"
+                  className="flex max-w-full items-center gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void searchCandidates();
