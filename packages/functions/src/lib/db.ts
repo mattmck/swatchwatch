@@ -73,8 +73,8 @@ export function isRetryableConnectionError(error: unknown): boolean {
  */
 export function getPool(): Pool {
   if (!pool) {
-    // Azure Flexible Server always requires SSL.
-    // Enable SSL whenever PGHOST points to an Azure domain; skip for local dev.
+    // Azure Flexible Server always requires TLS; a local Postgres has none. The server's certificate
+    // is checked against Node's built-in roots, which include the ones Azure Postgres chains to.
     const isAzure = (process.env.PGHOST || "")
       .trim()
       .toLowerCase()
@@ -86,7 +86,7 @@ export function getPool(): Pool {
       database: process.env.PGDATABASE,
       user: process.env.PGUSER,
       password: process.env.PGPASSWORD,
-      ssl: isAzure ? { rejectUnauthorized: false } : undefined,
+      ssl: isAzure ? { rejectUnauthorized: true } : undefined,
       max: parseIntEnv(process.env.PG_POOL_MAX, DEFAULT_POOL_MAX, 1, 100),
       idleTimeoutMillis: parseIntEnv(
         process.env.PG_IDLE_TIMEOUT_MS,
