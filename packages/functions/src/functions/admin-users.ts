@@ -11,6 +11,7 @@ import { cacheDeleteByPrefix } from "../lib/cache";
 import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { recomputeWearStats } from "../lib/manicure";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { trackEvent } from "../lib/telemetry";
 import {
@@ -172,6 +173,18 @@ async function mergeUsers(
         });
       }
 
+      // Every polish the duplicate held or wore, read before its rows move: their wear stats are
+      // recomputed below.
+      const sourceShades = await client.query<{ shadeId: string }>(
+        `SELECT shade_id::text AS "shadeId" FROM user_inventory_item WHERE user_id = $1 AND shade_id IS NOT NULL
+         UNION
+         SELECT mp.shade_id::text
+         FROM manicure m
+         JOIN manicure_polish mp ON mp.manicure_id = m.manicure_id
+         WHERE m.user_id = $1`,
+        [sourceUserId]
+      );
+
       const mergeDuplicateInventory = await client.query(
         `UPDATE user_inventory_item target
          SET quantity = target.quantity + source.quantity,
@@ -184,8 +197,6 @@ async function mergeUsers(
                ELSE target.status
              END,
              tried_at = LEAST(target.tried_at, source.tried_at),
-             last_worn_at = GREATEST(target.last_worn_at, source.last_worn_at),
-             wear_count = target.wear_count + source.wear_count,
              -- What the person wrote on either row survives: the kept account's value wins, notes
              -- and tags are combined, and a price keeps its own currency.
              notes = CASE
@@ -291,9 +302,7 @@ async function mergeUsers(
         [targetUserId, sourceUserId]
       );
 
-      // Mani log (#269): the merged wear stats above (summed wear_count, latest last_worn_at)
-      // equal what the moved manicures derive, and their used-events were repointed with the
-      // other inventory_event rows.
+      // Mani log (#269); its used-events move with the other inventory_event rows below.
       const movedManicures = await client.query(
         `UPDATE manicure
          SET user_id = $1
@@ -321,6 +330,13 @@ async function mergeUsers(
            AND ui.user_id = $1
            AND ui.shade_id = ie.shade_id`,
         [targetUserId]
+      );
+      // Wear stats come from the mani log, never from adding up the two rows: either account can have
+      // worn a polish it no longer holds, which its own row then does not count (#765).
+      await recomputeWearStats(
+        client,
+        targetUserId,
+        sourceShades.rows.map((row) => Number(row.shadeId))
       );
 
       // Share links do not move: a link's token is derived from its owner's id, so the target could

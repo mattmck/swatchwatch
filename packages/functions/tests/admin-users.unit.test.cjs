@@ -730,6 +730,30 @@ describe("functions/admin-users — merge guards", () => {
     assert.ok(at(/UPDATE inventory_nail_photo/) < at(/DELETE FROM user_inventory_item/));
   });
 
+  it("recomputes wear stats from the mani log for every polish the source held or wore (#765)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    const run = transactionMock;
+    transactionMock = (cb) =>
+      run((client) =>
+        cb({
+          query: async (sql, params) => {
+            const result = await client.query(sql, params);
+            return /UNION\s+SELECT mp\.shade_id/.test(sql) ? { rows: [{ shadeId: "5" }, { shadeId: "9" }] } : result;
+          },
+        })
+      );
+    assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 200);
+    const at = (pattern) => statements.findIndex((s) => pattern.test(s.sql));
+    const collected = at(/FROM user_inventory_item WHERE user_id = \$1[\s\S]+UNION[\s\S]+WHERE m\.user_id = \$1/);
+    const recomputed = at(/SET wear_count\s+= COALESCE\(w\.wear_count, 0\)/);
+    assert.deepEqual(statements[collected].params, [10]);
+    assert.deepEqual(statements[recomputed].params, [20, [5, 9], true]);
+    assert.ok(collected < at(/UPDATE user_inventory_item target/), "read before the rows move");
+    assert.ok(recomputed > at(/UPDATE manicure\s/) && recomputed < at(/DELETE FROM app_user/), "after the mani log moved");
+    assert.doesNotMatch(statements[at(/UPDATE user_inventory_item target/)].sql, /wear_count|last_worn_at/);
+  });
+
   it("leaves the target's state alone when the source is active", async () => {
     queryMock = adminQueryMock(async () => ({ rows: [] }));
     const statements = mergeTx(false);
