@@ -22,7 +22,7 @@ export interface BottlePromptPanelProps {
   skipped: readonly BottleSurface[];
   /** No photo, barcode or hint to match on, so Find match is off. */
   nothingToCheck?: boolean;
-  /** Skipping is in flight, or a frame is still uploading. */
+  /** A skip or a check is in flight. A photo still being read does not count. */
   disabled: boolean;
   onSelectSurface: (surface: BottleSurface) => void;
   onSkip: () => void;

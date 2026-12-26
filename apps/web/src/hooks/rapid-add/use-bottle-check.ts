@@ -3,6 +3,7 @@
 import { useCallback, useRef } from "react";
 import {
   onlyOptionalBoxLeft,
+  serverWantsNoMoreFrames,
   shouldAutoCheck,
   type BottleSurface,
   type CaptureCheckResponse,
@@ -56,8 +57,11 @@ export function useBottleCheck(scan: BottleScan) {
     scanRef,
     ensureSession,
     framesRef,
+    uploadChainRef,
+    bottleRef,
     applyBottle,
     setManualSurface,
+    setQueuedSkips,
     setReadSoFar,
     stickyRef,
     failAction,
@@ -155,7 +159,28 @@ export function useBottleCheck(scan: BottleScan) {
     [dispatch, presentVerdict, scanRef],
   );
 
-  async function handleSkipSurface(surface: BottleSurface) {
+  /**
+   * "Can't see it". While a photo is still being read the skip waits its turn behind it (the server
+   * plans each ask from what came before), but the next side is asked for at once.
+   */
+  function handleSkipSurface(surface: BottleSurface) {
+    if (!framesRef.current.some((f) => f.status === "uploading")) return skipSurface(surface);
+    const scan = scanRef.current;
+    setManualSurface(null);
+    setQueuedSkips((queued) => (queued.includes(surface) ? queued : [...queued, surface]));
+    uploadChainRef.current = uploadChainRef.current.then(async () => {
+      if (scanRef.current !== scan) return;
+      // Not needed once the server has what it wants. After a photo that did not send, its message
+      // and "Try again" stay up, and this side is asked for again.
+      const needed =
+        !serverWantsNoMoreFrames(bottleRef.current) && !framesRef.current.some((f) => f.status === "failed");
+      if (needed) await skipSurface(surface);
+      if (scanRef.current === scan) setQueuedSkips((queued) => queued.filter((s) => s !== surface));
+    });
+    return uploadChainRef.current;
+  }
+
+  async function skipSurface(surface: BottleSurface) {
     const scan = scanRef.current;
     dispatch({ type: "busy", busy: "skipping" });
     try {
@@ -173,9 +198,10 @@ export function useBottleCheck(scan: BottleScan) {
       setManualSurface(null);
       dispatch({ type: "status_received", status: res.status, question: res.question });
       const uploaded = framesRef.current.filter((f) => f.status === "uploaded").length;
+      const waiting = framesRef.current.some((f) => f.status === "uploading");
       const done =
         shouldAutoCheck(next, uploaded) ||
-        (uploaded > 0 && onlyOptionalBoxLeft(next, { brandKnown: Boolean(stickyRef.current.brandId) }));
+        (uploaded > 0 && !waiting && onlyOptionalBoxLeft(next, { brandKnown: Boolean(stickyRef.current.brandId) }));
       if (done) await runBottleCheck();
     } catch (error) {
       if (scanRef.current !== scan) return;

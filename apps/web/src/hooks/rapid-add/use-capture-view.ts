@@ -33,6 +33,7 @@ export function useCaptureView(scan: BottleScan) {
     bottle,
     activeViewRef,
     manualSurface,
+    queuedSkips,
     hints,
     sticky,
     cameraFlash,
@@ -51,7 +52,7 @@ export function useCaptureView(scan: BottleScan) {
   // The next side is asked for as soon as a photo is taken, while the server still reads it.
   const pending = bottleSequence ? pendingSurfaces(frames) : [];
   const capturePlan = bottleSequence
-    ? deriveBottleCaptureView(bottle, { brandKnown: Boolean(sticky.brandId), pending })
+    ? deriveBottleCaptureView(bottle, { brandKnown: Boolean(sticky.brandId), pending: [...pending, ...queuedSkips] })
     : { view: null, reading: false };
   const bottleView = capturePlan.view;
   const activeView = manualSurface && bottleSequence ? viewForSurface(manualSurface, bottleView) : bottleView;

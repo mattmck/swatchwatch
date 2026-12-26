@@ -76,6 +76,8 @@ export function useBottleScan() {
   const [readSoFar, setReadSoFar] = useState<CaptureReadSummary | null>(null);
   /** A surface the user jumped to with a chip, until the next photo is taken. */
   const [manualSurface, setManualSurface] = useState<BottleSurface | null>(null);
+  /** Sides skipped while a photo was still being read: sent after it, passed over on screen at once. */
+  const [queuedSkips, setQueuedSkips] = useState<readonly BottleSurface[]>([]);
 
   const [hints, setHints] = useState(EMPTY_HINTS);
   const [frameType, setFrameType] = useState<CaptureFrameType>("label");
@@ -266,6 +268,7 @@ export function useBottleScan() {
     setLockedBottleCapture(null);
     setReadSoFar(null);
     setManualSurface(null);
+    setQueuedSkips([]);
     setQualityHint(null);
     setFrameType("label");
   }
@@ -332,6 +335,8 @@ export function useBottleScan() {
     activeViewRef,
     manualSurface,
     setManualSurface,
+    queuedSkips,
+    setQueuedSkips,
     readSoFar,
     setReadSoFar,
     qualityHint,

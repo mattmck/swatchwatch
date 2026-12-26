@@ -157,8 +157,11 @@ describe("VerdictCard buttons", () => {
     ]);
   });
 
-  it("leaves the other verdict kinds as they were", () => {
-    assert.deepEqual(highlighted(footerButtons({ kind: "add", evidence: {} })), ["Scan next"]);
+  it("highlights the way on when the bottle was not found, was asked about or has an unknown barcode", () => {
+    assert.deepEqual(footerButtons({ kind: "add", evidence: {} }), [
+      { label: "Add manually", variant: "brand" },
+      { label: "Scan next", variant: "outline" },
+    ]);
     assert.deepEqual(highlighted(footerButtons({ kind: "unknown_barcode", gtin: "0012345678905" })), ["Scan next"]);
     const pick = footerButtons({ kind: "pick", candidates: [], brandConflict: null, check: {} as CaptureCheckResponse });
     // The pick list asks for a tap on a shade, so the button that drops the scan is not highlighted (#674).
@@ -193,7 +196,7 @@ describe("VerdictCard buttons", () => {
     assert.ok(!idle.includes("Checking…") && !idle.includes("disabled="));
   });
 
-  it("keeps the near-dupe warning's Cancel highlighted", () => {
+  it("puts Add anyway where Add to collection is on any other new shade", () => {
     const dupes = { target: {}, dupes: [], dupeCount: 0 } as unknown as PolishDupesResponse;
     const buttons = footerButtons({
       kind: "near_dupe",
@@ -204,8 +207,8 @@ describe("VerdictCard buttons", () => {
       dupeKind: "dupe-owned",
     });
     assert.deepEqual(buttons, [
-      { label: "Cancel", variant: "brand" },
-      { label: "Add anyway", variant: "outline" },
+      { label: "Add anyway", variant: "brand" },
+      { label: "Cancel", variant: "outline" },
       { label: "Wishlist instead", variant: "outline" },
       { label: "View polish", variant: "outline" },
     ]);

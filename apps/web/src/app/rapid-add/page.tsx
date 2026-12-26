@@ -70,6 +70,7 @@ export default function RapidAddPage() {
     bottle,
     bottleKey,
     setManualSurface,
+    queuedSkips,
     readSoFar,
     qualityHint,
     hints,
@@ -158,7 +159,7 @@ export default function RapidAddPage() {
       ? "Not connected yet."
       : "Getting ready…"
     : frameSummary.uploading > 0
-      ? "Uploading frames…"
+      ? "Reading your photos…"
       : !canAddFrame(frames)
         ? frameCapMessage({ bottleSequence })
         : bottleSequence
@@ -250,12 +251,13 @@ export default function RapidAddPage() {
             // Sideways the picture and the shutter come first; the hint on the picture says what to show.
             <div className="landscape:[@media(max-height:500px)]:order-last">
               <BottlePromptPanel
-                view={activeView}
+                // Nothing is asked for while the match is looked up: the last ask would flash by.
+                view={matching ? null : activeView}
                 reading={capturePlan.reading || matching}
                 captured={[...bottle.captured, ...pending]}
-                skipped={bottle.skipped}
+                skipped={[...bottle.skipped, ...queuedSkips]}
                 nothingToCheck={nothingToCheck}
-                disabled={busy || frameSummary.uploading > 0}
+                disabled={captureBusy}
                 onSelectSurface={(surface) => setManualSurface(surface)}
                 onSkip={() => activeView && void handleSkipSurface(activeView.surface)}
               />
