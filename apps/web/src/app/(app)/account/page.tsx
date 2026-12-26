@@ -123,6 +123,7 @@ function AccountView({
 function ProfileName() {
   const [initial, setInitial] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,13 +137,22 @@ function ProfileName() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   if (failed) {
+    const retry = () => {
+      setFailed(false);
+      setAttempt((n) => n + 1);
+    };
     return (
-      <p role="alert" className="text-sm text-destructive">
-        We couldn&apos;t load your name. Check your connection, then reload this page.
-      </p>
+      <div className="space-y-2">
+        <p role="alert" className="text-sm text-destructive">
+          We couldn&apos;t load your name. Check your connection, then try again.
+        </p>
+        <Button type="button" variant="outline" onClick={retry}>
+          Try again
+        </Button>
+      </div>
     );
   }
   if (initial === null) {
