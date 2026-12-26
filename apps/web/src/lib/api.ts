@@ -225,6 +225,12 @@ export async function getCurrentUserId(options?: { admin?: boolean }): Promise<n
 }
 
 /**
+ * The delete dialog cannot be closed while this runs, so it may not wait for ever (#936). Longer than
+ * a cold start; past it the page says that it could not confirm the delete, and trying again is safe.
+ */
+const ACCOUNT_DELETE_TIMEOUT_MS = 60_000;
+
+/**
  * `DELETE /api/account` (#539): permanently deletes the caller's SwatchWatch data and account row.
  * The sign-in identity is not deleted (the response `message` says so). Call only after the user
  * has confirmed twice; the body's confirmation value is what the API requires.
@@ -235,6 +241,7 @@ export async function deleteAccount(): Promise<DeleteAccountResponse> {
     method: "DELETE",
     headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(ACCOUNT_DELETE_TIMEOUT_MS),
   });
   return handleResponse<DeleteAccountResponse>(response);
 }

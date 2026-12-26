@@ -2,7 +2,8 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { getAccountProfile, saveDisplayName } from "./account-api";
 import { accountProfileStore } from "./account-profile-store";
-import { getCurrentUserId } from "./api";
+import { accountDeleteErrorMessage, ACCOUNT_DELETE_UNCONFIRMED_MESSAGE } from "./account-deletion";
+import { deleteAccount, getCurrentUserId } from "./api";
 import { setAccessToken } from "./auth-token";
 
 const realFetch = globalThis.fetch;
@@ -12,6 +13,27 @@ afterEach(() => {
   globalThis.fetch = realFetch;
   AbortSignal.timeout = realTimeout;
   setAccessToken(null);
+});
+
+describe("account deletion (#936)", () => {
+  it("gives up on a request that never answers, and does not say that nothing was deleted", async () => {
+    let asked = 0;
+    AbortSignal.timeout = (ms) => {
+      asked = ms;
+      return realTimeout.call(AbortSignal, 5);
+    };
+    globalThis.fetch = (_url, init) =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+    setAccessToken("token");
+
+    const error = await Promise.race([
+      deleteAccount().then(() => null, (reason: unknown) => reason),
+      new Promise((resolve) => setTimeout(resolve, 200, "still waiting")),
+    ]);
+    assert.notEqual(error, "still waiting");
+    assert.equal(accountDeleteErrorMessage(error), ACCOUNT_DELETE_UNCONFIRMED_MESSAGE);
+    assert.equal(asked, 60_000);
+  });
 });
 
 describe("one user lookup per page load (#879)", () => {
