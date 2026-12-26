@@ -666,7 +666,7 @@ export interface CaptureMode {
  * Which Rapid Add path a scan takes. Until the server flags load every flag reads false, so a
  * scan started then would take the legacy finalize path (which adds the match) and switch to
  * the check-first bottle sequence mid-scan once the flags arrive. Nothing may start until the
- * flags have loaded (a failed or timed-out request loads as every flag off), and a started
+ * flags have loaded (a failed request is not an answer: the page offers "Try again", #716), and a started
  * session keeps the flag value it started with (`lockedBottleCapture`) until the next bottle.
  */
 export function resolveCaptureMode(input: {

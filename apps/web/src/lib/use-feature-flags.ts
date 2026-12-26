@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse } from "swatchwatch-shared";
+import { useOnlineRetry } from "@/hooks/use-online-retry";
 import { getFeatureFlags } from "@/lib/api";
 
 type Flags = FeatureFlagsResponse["flags"];
@@ -9,8 +10,9 @@ type Flags = FeatureFlagsResponse["flags"];
 const ALL_OFF = Object.fromEntries(FEATURE_FLAG_NAMES.map((name) => [name, false])) as Flags;
 
 /**
- * How long a page waits for `GET /config/flags` before treating every flag as off, so a request
- * that never answers (a stalled phone connection) cannot keep a page waiting on `loaded`.
+ * How long a page waits for `GET /config/flags` before it reports `failed`, so a request that
+ * never answers (a stalled phone connection) cannot keep a page waiting on `loaded`. An answer
+ * that still comes after this counts.
  */
 export const FEATURE_FLAGS_TIMEOUT_MS = 15000;
 
@@ -18,49 +20,59 @@ let cached: Flags | null = null;
 let inFlight: Promise<Flags> | null = null;
 
 /**
- * Fetched once per page load and kept in memory. A failure or a timeout counts as every flag
- * off, and the first outcome is kept for the rest of the page load, so flags never change once
- * they have loaded.
+ * Fetched once per page load and kept in memory, so flags never change once they have loaded. A
+ * failure is not kept: the next page or a retry asks again.
  */
 function loadFlags(): Promise<Flags> {
   if (cached) return Promise.resolve(cached);
-  inFlight ??= new Promise<Flags>((resolve) => {
-    const settle = (flags: Flags) => {
-      cached ??= flags;
-      resolve(cached);
-    };
-    const timer = setTimeout(() => settle(ALL_OFF), FEATURE_FLAGS_TIMEOUT_MS);
-    getFeatureFlags()
-      .then((res) => settle({ ...ALL_OFF, ...res.flags }))
-      .catch(() => settle(ALL_OFF))
-      .finally(() => clearTimeout(timer));
-  }).finally(() => {
-    inFlight = null;
-  });
+  if (!inFlight) {
+    const request = getFeatureFlags()
+      .then((res) => (cached ??= { ...ALL_OFF, ...res.flags }))
+      .finally(() => {
+        if (inFlight === request) inFlight = null;
+      });
+    inFlight = request;
+  }
   return inFlight;
 }
 
 export interface FeatureFlagsState {
   flags: Flags;
-  /** False until the flags request answered, failed or timed out; every flag is off until then. */
+  /** True once the server has answered; every flag is off until then. */
   loaded: boolean;
+  /** The request failed or timed out: the flags are unknown, not off. */
+  failed: boolean;
+  /** Ask again after a failure (the browser coming back online does it too). */
+  retry: () => void;
 }
 
-/** Server feature flags plus whether they have loaded (Rapid Add waits for them, #527). */
+/** Server feature flags plus whether they have loaded (Rapid Add waits for them, #527, #716). */
 export function useFeatureFlagsState(): FeatureFlagsState {
-  const [state, setState] = useState<FeatureFlagsState>(() =>
-    cached ? { flags: cached, loaded: true } : { flags: ALL_OFF, loaded: false },
-  );
+  const [flags, setFlags] = useState<Flags | null>(cached);
+  const { tick, retry } = useOnlineRetry();
+  /** The try that failed: a new one starts out as not failed. */
+  const [failedTick, setFailedTick] = useState<number | null>(null);
   useEffect(() => {
     let cancelled = false;
-    loadFlags().then((flags) => {
-      if (!cancelled) setState({ flags, loaded: true });
-    });
+    const fail = () => {
+      if (!cancelled) setFailedTick(tick);
+    };
+    const timer = setTimeout(() => {
+      // A retry sends a new request instead of waiting on this one.
+      inFlight = null;
+      fail();
+    }, FEATURE_FLAGS_TIMEOUT_MS);
+    loadFlags()
+      .then((loaded) => {
+        if (!cancelled) setFlags(loaded);
+      }, fail)
+      .finally(() => clearTimeout(timer));
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, []);
-  return state;
+  }, [tick]);
+  return { flags: flags ?? ALL_OFF, loaded: flags !== null, failed: flags === null && failedTick === tick, retry };
 }
 
 /** Server feature flags. Every flag is false until the response arrives (and when it fails). */
