@@ -14,7 +14,8 @@
  * - One name can be two products (OPI's lacquer `NLS066` and Infinite Shine `ISLS066`): listings
  *   whose vendor codes or product lines differ get a shade each, as ingestion and the
  *   name-duplicates job keep them apart (#911). A listing without a code joins the one shade it
- *   fits; when it fits several the whole shade is skipped.
+ *   fits, whatever order the listings were stored in; when it fits several the whole shade is
+ *   skipped.
  * - Each polish gets a new shade (`catalog_authority = 'retailer'`, no finish) with its listings,
  *   its code and title as aliases, and the barcodes that came from those listings. The old shade is
  *   set to `excluded`, never deleted; its picture and color belong to one unknown polish of the
@@ -104,21 +105,8 @@ export function planCollectionSplit(row: CollectionNamedShadeRow): CollectionSpl
     });
   }
 
-  // Codes first: a listing without one is then placed among the products they tell apart.
-  const products: ReadListing[][] = [];
-  const linesDiffer = (a: ReadListing, b: ReadListing) => a.lineKey !== "" && b.lineKey !== "" && a.lineKey !== b.lineKey;
-  for (const listing of [...read.filter((one) => one.codeKey !== null), ...read.filter((one) => one.codeKey === null)]) {
-    const fits = products.filter(
-      (product) =>
-        product[0].key === listing.key &&
-        (listing.codeKey !== null
-          ? product[0].codeKey === listing.codeKey
-          : !product.some((other) => linesDiffer(listing, other)))
-    );
-    if (fits.length > 1) return { action: "skip", reason: "listing_fits_several" };
-    if (fits.length === 1) fits[0].push(listing);
-    else products.push([listing]);
-  }
+  const products = groupByProduct(read);
+  if (products === null) return { action: "skip", reason: "listing_fits_several" };
 
   const distinct = (values: string[]) => [...new Set(values.filter((value) => value !== ""))];
   const shades = products
@@ -131,6 +119,54 @@ export function planCollectionSplit(row: CollectionNamedShadeRow): CollectionSpl
       aliases: distinct(product.flatMap((listing) => [listing.vendorCode, listing.listingTitle])),
     }));
   return { action: "split", shades };
+}
+
+/**
+ * The listings of each product, or null when one could belong to several. Listings are placed from
+ * the most to the least telling title (code, product line, name only), and each step looks only at
+ * what the steps before it settled, so the order the listings were stored in never decides.
+ */
+function groupByProduct(read: ReadListing[]): ReadListing[][] | null {
+  const products: Array<{ key: string; codeKey: string | null; lines: Set<string>; listings: ReadListing[] }> = [];
+  const add = (listing: ReadListing) =>
+    products.push({
+      key: listing.key,
+      codeKey: listing.codeKey,
+      lines: new Set(listing.lineKey ? [listing.lineKey] : []),
+      listings: [listing],
+    });
+
+  for (const listing of read.filter((one) => one.codeKey !== null)) {
+    const product = products.find((one) => one.key === listing.key && one.codeKey === listing.codeKey);
+    if (!product) {
+      add(listing);
+      continue;
+    }
+    product.listings.push(listing);
+    if (listing.lineKey) product.lines.add(listing.lineKey);
+  }
+
+  for (const listing of read.filter((one) => one.codeKey === null && one.lineKey !== "")) {
+    const fits = products.filter(
+      (product) => product.key === listing.key && [...product.lines].every((line) => line === listing.lineKey)
+    );
+    if (fits.length > 1) return null;
+    if (fits.length === 0) {
+      add(listing);
+      continue;
+    }
+    // Two lines that both fit a product whose coded titles name none: either could be that product.
+    if (fits[0].listings.some((other) => other.lineKey !== "" && other.lineKey !== listing.lineKey)) return null;
+    fits[0].listings.push(listing);
+  }
+
+  for (const listing of read.filter((one) => one.codeKey === null && one.lineKey === "")) {
+    const fits = products.filter((product) => product.key === listing.key);
+    if (fits.length > 1) return null;
+    if (fits.length === 1) fits[0].listings.push(listing);
+    else add(listing);
+  }
+  return products.map((product) => product.listings);
 }
 
 /** One listing's title as today's parser reads it. */

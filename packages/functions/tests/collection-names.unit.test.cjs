@@ -53,6 +53,36 @@ describe("planCollectionSplit", () => {
     });
   });
 
+  it("plans the same split whatever order the listings were stored in", () => {
+    const permutations = (items) =>
+      items.length < 2 ? [items] : items.flatMap((item, i) => permutations(items.toSpliced(i, 1)).map((rest) => [item, ...rest]));
+    /** The one outcome of every id order: a skip reason, or the titles that share a shade. */
+    const outcome = (...titles) => {
+      const outcomes = permutations(titles).map((ordered) => {
+        const plan = planCollectionSplit(row(ordered.map((listingTitle, i) => listing(i + 1, listingTitle))));
+        if (plan.action === "skip") return plan.reason;
+        return plan.shades.map((shade) => shade.externalProductIds.map((id) => ordered[id - 1]).sort()).sort();
+      });
+      for (const other of outcomes) assert.deepEqual(other, outcomes[0]);
+      return outcomes[0];
+    };
+    const coded = title("Queens Rule", "NLS066");
+    const codedNoLine = "OPI - Queens Rule 0.5 oz - #NLS066 - OPIcons Spring 2026";
+    const plain = "OPI - Queens Rule 0.5 oz";
+    const lacquer = "OPI Nail Lacquer - Queens Rule 0.5 oz";
+    const shine = "OPI Infinite Shine - Queens Rule 0.5 oz";
+
+    // Only the Infinite Shine listing, itself without a code, shows that there are two products.
+    assert.equal(outcome(coded, plain, shine), "listing_fits_several");
+    assert.equal(outcome(plain, lacquer, shine), "listing_fits_several");
+    // Either line could be the product with the code.
+    assert.equal(outcome(codedNoLine, lacquer, shine), "listing_fits_several");
+    // Nothing to guess: these still split.
+    assert.deepEqual(outcome(coded, lacquer, shine), [[shine], [lacquer, coded].sort()].sort());
+    assert.deepEqual(outcome(codedNoLine, shine, plain), [[codedNoLine, shine, plain].sort()]);
+    assert.deepEqual(outcome(plain, `${plain} `), [[plain, `${plain} `]]);
+  });
+
   it("leaves the shade alone when any listing does not clearly name another polish", () => {
     const good = listing(10, title("Queens Rule", "NLS066"));
     const reason = (...listings) => planCollectionSplit(row([good, ...listings])).reason;
