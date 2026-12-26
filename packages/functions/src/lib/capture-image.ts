@@ -22,6 +22,10 @@ export const CAPTURE_MAX_OBJECT_CHARS = 16 * 1024;
 /** Longest answer to a capture question, as JSON characters. It is searched against the catalog. */
 export const CAPTURE_MAX_ANSWER_CHARS = 1_000;
 
+/** Longest brand, shade name, finish or barcode of a scan. */
+export const CAPTURE_MAX_TEXT_FIELD_CHARS = 200;
+export const CAPTURE_LONG_TEXT_FIELD_ERROR = `A brand, name, finish or barcode can have at most ${CAPTURE_MAX_TEXT_FIELD_CHARS} characters`;
+
 /** The photo re-encoded without metadata, or `null` when it cannot be decoded within the cap. */
 export async function reencodeCapturePhoto(
   bytes: Buffer,
@@ -39,6 +43,43 @@ export async function reencodeCapturePhoto(
 /** Whether `value` is longer than `maxChars` once written as JSON. */
 export function jsonTooLarge(value: unknown, maxChars: number): boolean {
   return value !== undefined && (JSON.stringify(value)?.length ?? 0) > maxChars;
+}
+
+/** The keys evidence is read from (`lib/capture-evidence.ts`): each is searched against the catalog. */
+const EVIDENCE_TEXT_KEYS = ["gtin", "upc", "ean", "gtinFormat", "barcodeFormat", "brand", "shadeName", "name", "finish"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Whether a session's `metadata`, a frame's `quality` or an answer holds a brand, name, finish or
+ * barcode over `CAPTURE_MAX_TEXT_FIELD_CHARS`, in any place evidence is read from. The limit on the
+ * whole object is not enough: one field could take all of it, and a catalog search costs more the
+ * longer its text is.
+ */
+export function hasLongTextField(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const answers = isRecord(value.answers) ? value.answers : {};
+  return [value, value.extracted, answers, answers.brand_shade]
+    .filter(isRecord)
+    .some((record) =>
+      EVIDENCE_TEXT_KEYS.some((key) => {
+        const text = record[key];
+        return typeof text === "string" && text.length > CAPTURE_MAX_TEXT_FIELD_CHARS;
+      })
+    );
+}
+
+/** What was read off a photo, each text cut to the same limit. */
+export function clipExtractedText(extracted: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(extracted).map(([key, value]) => [
+      key,
+      // By character, not code unit: half an emoji cannot be stored as JSON.
+      typeof value === "string" ? [...value].slice(0, CAPTURE_MAX_TEXT_FIELD_CHARS).join("") : value,
+    ])
+  );
 }
 
 /** The request body is over the route's limit: answered 413. */
