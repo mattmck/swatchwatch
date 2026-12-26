@@ -564,11 +564,15 @@ export default function RapidAddPage() {
   );
 
   const uploadFrame = useCallback(
-    async (frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">, barcode: ScannedBarcode | null) => {
+    async (
+      frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">,
+      barcode: ScannedBarcode | null,
+      ahead = false,
+    ) => {
       const scan = scanRef.current;
       // Taken ahead of the server's answer, and that answer asked for nothing more (a barcode
       // matched, say): the photo is not needed, so it is dropped instead of read.
-      if (bottleSequenceRef.current && serverWantsNoMoreFrames(bottleRef.current)) {
+      if (ahead && serverWantsNoMoreFrames(bottleRef.current)) {
         framesRef.current = framesRef.current.filter((f) => f.localId !== frame.localId);
         dispatchFrames({ type: "dropped", localId: frame.localId });
         return;
@@ -633,9 +637,11 @@ export default function RapidAddPage() {
         return;
       }
       const scan = scanRef.current;
+      // A photo of a side picked by hand once the server wants nothing more is always sent (#787).
+      const ahead = !serverWantsNoMoreFrames(bottleRef.current);
       uploadChainRef.current = uploadChainRef.current.then(() =>
         // A photo of a scan that was abandoned meanwhile is never sent.
-        scanRef.current === scan ? uploadFrame(frame, barcode) : undefined,
+        scanRef.current === scan ? uploadFrame(frame, barcode, ahead) : undefined,
       );
     },
     [uploadFrame],

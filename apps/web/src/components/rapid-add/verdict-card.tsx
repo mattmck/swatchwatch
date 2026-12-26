@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, ScanBarcode, X } from "lucide-react";
 import type { CaptureBrandRef, CaptureCheckCandidate, CreateCardEdits } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
@@ -456,6 +456,22 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
   }
 }
 
+/** A result takes no taps this long: longer than a double tap, shorter than anyone can read it. */
+const CARD_SETTLE_MS = 500;
+
+/**
+ * Covers a card that has just appeared. It comes up by itself, or in place of the last one, so a
+ * tap already on its way was meant for what was there before and must not add a bottle (#788).
+ */
+function TapShield({ verdict }: { verdict: CaptureVerdict }) {
+  const [settled, setSettled] = useState<CaptureVerdict | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(verdict), CARD_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [verdict]);
+  return settled === verdict ? null : <div aria-hidden className="absolute inset-0 z-10" />;
+}
+
 export function VerdictCard(props: VerdictCardProps) {
   const layout = layoutFor(props);
   const display = props.verdict.display;
@@ -468,8 +484,10 @@ export function VerdictCard(props: VerdictCardProps) {
       // Focused by the page when a result arrives, which is what announces it.
       tabIndex={-1}
       aria-labelledby="rapid-add-verdict-title"
-      className={cn("space-y-3 rounded-xl border-2 p-4 outline-none md:space-y-4 md:p-5", TONE_CLASSES[layout.tone])}
+      className={cn("relative space-y-3 rounded-xl border-2 p-4 outline-none md:space-y-4 md:p-5", TONE_CLASSES[layout.tone])}
     >
+      {/* First, so that `space-y` keeps the rest where it is when this goes away. */}
+      <TapShield verdict={props.verdict} />
       <div className="flex items-start gap-3">
         {layout.icon}
         <div className="min-w-0 space-y-1">
