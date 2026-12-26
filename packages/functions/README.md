@@ -1690,6 +1690,12 @@ A single statement on this pool is cancelled after 4 minutes (`STATEMENT_TIMEOUT
 | `ORPHAN_MEDIA_SWEEP_BATCH_SIZE` | `100` | Candidates fetched per scan query, clamped 1–1000. |
 | `ORPHAN_MEDIA_SWEEP_MAX_PER_RUN` | `2000` | Most candidates one run examines, clamped 1–20000; the rest wait for the next run (`truncated: true` in the completed event). |
 
+### Background functions (`src/lib/background-functions.ts`, #885)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `BACKGROUND_FUNCTIONS_DISABLED` | `false` | `true` leaves every timer and queue consumer out of this app, for the time two Function Apps share one database and queue. Set by Terraform. |
+
 ### Nightly catalog refresh (`src/lib/catalog-refresh.ts`, #532)
 
 | Variable | Default | Purpose |

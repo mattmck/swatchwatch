@@ -176,6 +176,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Monthly budget | `azurerm_consumption_budget_resource_group.monthly` | Emails `alert_email` (or the subscription Owners when it is empty) at 80% and 100% of `monthly_budget_amount` spent, and when the forecast reaches 100%. A warning only: nothing is stopped |
 | App Service Plan | `azurerm_service_plan.main` | Linux Consumption plan (Y1) |
 | Function App | `azurerm_linux_function_app.main` | Node 22 function host (Managed Identity enabled, `https_only`: plain HTTP is redirected to HTTPS); platform CORS (`site_config.cors`) must stay while the app uses the host-reserved `CORS_ALLOWED_ORIGINS` name (see [Function App CORS](#function-app-cors)) |
+| Flex Consumption app *(optional, #885)* | `azurerm_function_app_flex_consumption.main`, `azurerm_service_plan.flex` (FC1), `azurerm_storage_container.function_releases` | The app the API is moving to, beside the current one (`function_app_flex_enabled=true`; see `docs/flex-consumption-plan-2026-12.md`). Node 22, 2 GB, one always-ready HTTP instance |
 | Static Web App | `azurerm_static_web_app.main` | Next.js frontend (Standard tier) |
 | Document Intelligence *(optional)* | `azurerm_cognitive_account.document_intelligence` | Server-side OCR for capture pipeline label/barcode extraction (`enable_document_intelligence=true`) |
 | Speech Services | `azurerm_cognitive_account.speech` | Speech-to-text for voice input |
@@ -281,6 +282,11 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `orphan_media_sweep_max_per_run` | `2000` | Function App setting `ORPHAN_MEDIA_SWEEP_MAX_PER_RUN` — Orphan media assets swept per run, 1-20000 |
 | `pg_pool_max` | `10` | Function App setting `PG_POOL_MAX` — Postgres pool size per Function instance, 1-100 |
 | `function_app_scale_limit` | `3` | Most Function App instances at once (`app_scale_limit`; GitHub variable `FUNCTION_APP_SCALE_LIMIT`). The plan fails unless this × `pg_pool_max` ≤ `pg_app_connection_limit` (#548) |
+| `function_app_flex_enabled` | `false` | Create the Flex Consumption app beside the current one (#885; GitHub variable `FUNCTION_APP_FLEX_ENABLED`). Paid |
+| `function_app_flex_background_enabled` | `false` | The Flex app runs the timers and queue functions and the current app stops (`BACKGROUND_FUNCTIONS_DISABLED`) |
+| `function_app_flex_always_ready` | `1` | Always-ready HTTP instances of the Flex app, 0-5; about $21 a month each |
+| `function_app_flex_max_instances` | `1` | Most on-demand instances per Flex scale group, 1-40: all HTTP routes are one group, each timer or queue function its own |
+| `function_app_flex_pg_pool_max` | `3` | `PG_POOL_MAX` of the Flex app. Its connections count toward `pg_app_connection_limit` with the current app's |
 | `pg_app_connection_limit` | `35` | Postgres connections left for the app (B1ms: 50 minus 15 reserved). Raise it when the server SKU changes |
 | `pg_idle_timeout_ms` | `30000` | Function App setting `PG_IDLE_TIMEOUT_MS` — Postgres pool idle client timeout |
 | `pg_connection_timeout_ms` | `15000` | Function App setting `PG_CONNECTION_TIMEOUT_MS` — Postgres connection timeout |
@@ -392,6 +398,7 @@ Key outputs after `terraform apply`:
 | `resource_group_name` | Name of the resource group |
 | `function_app_name` | Function App name |
 | `function_app_hostname` | Function App URL |
+| `function_app_flex_name`, `function_app_flex_hostname` | Flex Consumption app (#885); empty while it is off |
 | `static_web_app_hostname` | Static Web App URL |
 | `postgres_server_name` | PostgreSQL server name |
 | `postgres_fqdn` | PostgreSQL connection hostname |

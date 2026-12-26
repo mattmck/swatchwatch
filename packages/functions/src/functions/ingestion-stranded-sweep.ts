@@ -1,4 +1,5 @@
-import { app, InvocationContext, Timer } from "@azure/functions";
+import { InvocationContext, Timer } from "@azure/functions";
+import { registerTimer } from "../lib/background-functions";
 import { query } from "../lib/db";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import { enqueueIngestionContinuation } from "../lib/ingestion-continuation";
@@ -76,7 +77,7 @@ export async function runStrandedSweep(
   }
 }
 
-app.timer("ingestion-stranded-sweep", {
+registerTimer("ingestion-stranded-sweep", {
   schedule: strandedSweepSchedule(),
   runOnStartup: false,
   handler: (timer, context) => runStrandedSweep(timer, context),

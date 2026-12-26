@@ -1,4 +1,5 @@
-import { app, InvocationContext } from "@azure/functions";
+import { InvocationContext } from "@azure/functions";
+import { registerStorageQueue } from "../lib/background-functions";
 import { getIngestionJobById, markIngestionJobFailed } from "../lib/ingestion-repo";
 import type { IngestionJobRecord } from "../lib/ingestion-repo";
 import {
@@ -262,13 +263,13 @@ async function failPoisonedJob(
   });
 }
 
-app.storageQueue("ingestion-job-worker", {
+registerStorageQueue("ingestion-job-worker", {
   queueName: INGESTION_JOB_QUEUE_NAME,
   connection: "Storage",
   handler: ingestionJobWorker,
 });
 
-app.storageQueue("ingestion-job-poison", {
+registerStorageQueue("ingestion-job-poison", {
   queueName: INGESTION_JOB_POISON_QUEUE_NAME,
   connection: "Storage",
   handler: ingestionJobPoisonHandler,
