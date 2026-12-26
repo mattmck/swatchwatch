@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a double tap cannot add a bottle (#788, 2026-12-25) — the second tap on a "Which one is it?" row landed on the next card's "Add another bottle" and counted a bottle nobody asked for; a result now takes no taps for its first half second. Covered by `apps/web/e2e/rapid-add-one-tap.spec.ts`.

@@ -5,6 +5,7 @@
  * re-exports the analysis pieces. Pure; depends only on shared OKLAB.
  */
 import type { CollectionGapAnalysis, CollectionGapCell, HueFamily, LightnessBand } from "../types/palette";
+import { COLOR_FAMILY_THRESHOLDS } from "./color-family";
 import { clampOklchToSrgb } from "./gamut";
 import { hexToOklab, oklabToHex } from "./oklab";
 
@@ -23,13 +24,13 @@ export const LIGHTNESS_BAND_ORDER: LightnessBand[] = ["dark", "dark-medium", "me
 
 /** Display labels per hue family; `hue` is the OKLCH seed hue (null = neutrals). */
 export const GAP_HUE_META: Record<HueFamily, { label: string; hue: number | null }> = {
-  reds: { label: "Reds", hue: 8 },
-  "oranges-corals": { label: "Oranges/Corals", hue: 26 },
-  "yellows-golds": { label: "Yellows/Golds", hue: 52 },
-  greens: { label: "Greens", hue: 130 },
-  "blues-teals": { label: "Blues/Teals", hue: 205 },
-  "purples-violets": { label: "Purples/Violets", hue: 275 },
-  "pinks-magentas": { label: "Pinks/Magentas", hue: 328 },
+  reds: { label: "Reds", hue: 28 },
+  "oranges-corals": { label: "Oranges/Corals", hue: 58 },
+  "yellows-golds": { label: "Yellows/Golds", hue: 92 },
+  greens: { label: "Greens", hue: 142 },
+  "blues-teals": { label: "Blues/Teals", hue: 240 },
+  "purples-violets": { label: "Purples/Violets", hue: 305 },
+  "pinks-magentas": { label: "Pinks/Magentas", hue: 340 },
   neutrals: { label: "Neutrals", hue: null },
 };
 
@@ -68,15 +69,26 @@ export function parseGapCellKey(
   return { hueFamily: hueFamily as HueFamily, lightnessBand: lightnessBand as LightnessBand };
 }
 
-function classifyHueFamily(C: number, h: number): HueFamily {
+/**
+ * Hue family by OKLCH hue. The limits are the color families' (`COLOR_FAMILY_THRESHOLDS`), so the
+ * map and the color filters agree on what is red, yellow or blue (#804; OKLCH red is about 29,
+ * yellow 100 and blue 265 degrees, unlike HSL). Hue decides alone, whatever the lightness, so
+ * every cell can be filled, with two exceptions: dark pinks (wine, burgundy) are reds and dark
+ * greenish yellows (olive) are greens.
+ */
+function classifyHueFamily(L: number, C: number, h: number): HueFamily {
   if (C < 0.04 || Number.isNaN(h)) return "neutrals";
-  if (h >= 350 || h < 10) return "reds";
-  if (h < 40) return "oranges-corals";
-  if (h < 80) return "yellows-golds";
-  if (h < 170) return "greens";
-  if (h < 260) return "blues-teals";
-  if (h < 310) return "purples-violets";
-  return "pinks-magentas";
+  const t = COLOR_FAMILY_THRESHOLDS;
+  if (h >= t.magentaMinHue || h < t.redMinHue) {
+    const wine = L < t.darkPinkMaxLightness && (h >= t.berrySplitHue || h < t.redMinHue);
+    return wine ? "reds" : "pinks-magentas";
+  }
+  if (h < t.redOrangeSplitHue) return "reds";
+  if (h < t.yellowMinHue) return "oranges-corals";
+  if (h < t.greenMinHue) return L < t.oliveMaxLightness && h >= t.oliveSplitHue ? "greens" : "yellows-golds";
+  if (h < t.tealMinHue) return "greens";
+  if (h < t.purpleMinHue) return "blues-teals";
+  return "purples-violets";
 }
 
 function classifyLightnessBand(L: number): LightnessBand {
@@ -93,7 +105,7 @@ export function classifyHexToGapCell(hex: string): { hueFamily: HueFamily; light
   const { L, a, b } = hexToOklab(hex);
   const C = Math.sqrt(a * a + b * b);
   const h = C < 1e-8 ? NaN : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
-  return { hueFamily: classifyHueFamily(C, h), lightnessBand: classifyLightnessBand(L) };
+  return { hueFamily: classifyHueFamily(L, C, h), lightnessBand: classifyLightnessBand(L) };
 }
 
 /** Target seed chroma before the sRGB gamut clamp. */

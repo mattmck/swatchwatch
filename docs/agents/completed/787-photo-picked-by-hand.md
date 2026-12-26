@@ -1,0 +1,1 @@
+- ✅ Rapid Add: a photo of a side picked by hand is always sent (#787, 2026-12-25) — after every side was skipped the page said to pick a side, then dropped its photo without a word; only photos taken ahead of the server's "nothing more" are dropped now. Covered by `apps/web/e2e/rapid-add-recovery.spec.ts`.

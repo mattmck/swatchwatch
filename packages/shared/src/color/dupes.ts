@@ -23,7 +23,10 @@ import { confidenceForDistance } from "./thresholds";
  * ## The rule
  *
  * 1. Each shade's color is its display hex (`resolveDisplayHexDetailed`: vendor > detected >
- *    name). Shades without a usable 6-digit hex are skipped.
+ *    name). Shades without a usable 6-digit hex are skipped, and so are *estimated* ones whose
+ *    only hex is the guess from the color name (`displayHexSource: "name"`, #803): the guess is
+ *    often the same generic color for unrelated names, so it can neither warn nor be warned
+ *    about, the same rule color search uses (`isEstimatedDisplayHex`).
  * 2. `distance` = OKLAB Euclidean distance between the target and the owned shade.
  *    `colorGrade` = `confidenceForDistance(distance)`: HIGH ≤ 0.05, MEDIUM ≤ 0.10, else LOW —
  *    the same thresholds as photo matching (`POST /api/polishes/match-image`).
@@ -308,13 +311,13 @@ export function prepareDupeCandidates(shades: readonly DupeShade[]): PreparedDup
 export interface FindDupesResult {
   /** All HIGH/MEDIUM dupes, best first (not limited). */
   dupes: PolishDupe[];
-  /** Candidates compared (the pool minus the target itself and other product categories). */
+  /** Candidates compared (the pool minus the target itself, other product categories and guessed colors). */
   candidateCount: number;
 }
 
 /**
  * All dupes of `target` among `candidates`, best first. The target's own shade id is always
- * excluded. O(N) per target. Pure — callers are responsible for passing only owned shades.
+ * excluded. A color guessed from the shade's name, on either side, is never compared. O(N) per target. Pure — callers are responsible for passing only owned shades.
  * `options.finishFamilies` is the catalog family map (`buildFinishFamilyMap`); without it the
  * built-in `DUPE_FINISH_FAMILIES` are used.
  */
@@ -326,8 +329,9 @@ export function findDupes(
   const families = options.finishFamilies ?? DUPE_FINISH_FAMILIES;
   const dupes: PolishDupe[] = [];
   let candidateCount = 0;
+  if (target.displayHexSource === "name") return { dupes, candidateCount };
   for (const candidate of candidates) {
-    if (candidate.shadeId === target.shadeId) continue;
+    if (candidate.shadeId === target.shadeId || candidate.displayHexSource === "name") continue;
     if (!areDupeComparableCategories(target.productCategory, candidate.productCategory)) continue;
     candidateCount += 1;
     const distance = oklabDistance(target.lab, candidate.lab);

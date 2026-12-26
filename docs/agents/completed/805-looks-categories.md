@@ -1,0 +1,1 @@
+- ✅ Looks uses only color polishes and toppers (#805, 2026-12-26) — owned or catalog base coats, top coats, treatments and accessories are in no look and offered for no step, and a topper by category (`product_category`) is only ever the topper, whatever its finish. Rule in `packages/shared/src/looks/recommend.ts`, for the web and mobile screens.

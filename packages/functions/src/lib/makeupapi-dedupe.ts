@@ -36,7 +36,7 @@
  * Keyset-paginated over `brand_id`; idempotent.
  */
 import type { PoolClient } from "pg";
-import { mergeShadeInto } from "./shade-review";
+import { mergeShadeInto, NailPhotosOnBothError, type MergeShadeOutcome } from "./shade-review";
 
 export const MAKEUPAPI_SOURCE_NAME = "MakeupAPI";
 
@@ -373,18 +373,27 @@ export async function runMakeupApiDedupeBatch(
     report.makeupApiShades = rows.filter((row) => row.makeupApiOnly).length;
 
     const plan = planMakeupApiMerges(rows);
-    report.merges = plan.merges;
     report.skippedGroups = plan.skipped;
     const changed = new Set<number>();
 
+    const mergedAway = new Set<number>();
+
     for (const merge of plan.merges) {
-      const outcome = await mergeShadeInto(client as unknown as PoolClient, {
-        sourceShadeId: merge.sourceShadeId,
-        targetShadeId: merge.targetShadeId,
-        adminUserId: options.adminUserId,
-        sourceKind: "catalog",
-        note: `${MERGE_NOTE}: ${merge.reason}`,
-      });
+      let outcome: MergeShadeOutcome;
+      try {
+        outcome = await mergeShadeInto(client as unknown as PoolClient, {
+          sourceShadeId: merge.sourceShadeId,
+          targetShadeId: merge.targetShadeId,
+          adminUserId: options.adminUserId,
+          sourceKind: "catalog",
+          note: `${MERGE_NOTE}: ${merge.reason}`,
+        });
+      } catch (error) {
+        // Nothing was changed for this pair: both shades stay, and the batch goes on.
+        if (!(error instanceof NailPhotosOnBothError)) throw error;
+        continue;
+      }
+      mergedAway.add(merge.sourceShadeId);
       await client.query(
         `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
          VALUES ($1, NULL, 'shade.catalog_merge', $2::jsonb, $3)`,
@@ -410,8 +419,9 @@ export async function runMakeupApiDedupeBatch(
       changed.add(merge.targetShadeId);
     }
 
+    report.merges = plan.merges.filter((merge) => mergedAway.has(merge.sourceShadeId));
+
     // Delete what nothing uses: every MakeupAPI-only shade still standing plus the copies merged above.
-    const mergedAway = new Set(plan.merges.map((merge) => merge.sourceShadeId));
     const candidateIds = rows
       .filter((row) => row.makeupApiOnly || mergedAway.has(row.shadeId))
       .map((row) => row.shadeId);

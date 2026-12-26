@@ -608,6 +608,20 @@ export function actionFailureMessage(action: RapidAddAction, error: unknown): st
 }
 
 /**
+ * A save or undo that failed after the user went on to the next bottle (#789): its card is gone, so the
+ * message names the bottle and where to put it right. After a timeout it may have been saved
+ * all the same, so it does not say that it was not.
+ */
+export function lateFailureMessage(action: "add" | "wishlist" | "undo", display: string, error: unknown): string {
+  const what = {
+    add: `Couldn't add ${display} to your collection`,
+    wishlist: `Couldn't add ${display} to your wishlist`,
+    undo: `Couldn't take back the extra bottle of ${display}`,
+  }[action];
+  return `${what}: ${failureReason(error)}. Check it on the shelf below.`;
+}
+
+/**
  * What a failed request outside those actions shows. A timeout, no connection or an expired
  * sign-in says what did not happen (`what`) and what to tap (`next`); any other failure keeps the
  * API's own message, else `fallback`.

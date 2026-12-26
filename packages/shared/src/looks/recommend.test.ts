@@ -577,3 +577,49 @@ describe("recommendLooks — includeToppers (#386)", () => {
     assert.ok(looks.some((l) => l.steps.find((s) => s.role === "base")?.polish?.id === glitter.id));
   });
 });
+
+describe("recommendLooks — product categories (#805)", () => {
+  const OCCASIONS = ["work", "date", "party", "everyday", "formal"] as const;
+  const MOODS = ["soft", "bold", "edgy", "playful"] as const;
+  /** `role:id` of every polish used or offered over all occasions and moods. */
+  function usedSteps(polishes: Polish[], catalog: Polish[] = []): Set<string> {
+    const used = new Set<string>();
+    for (const occasion of OCCASIONS) {
+      for (const mood of MOODS) {
+        for (let seed = 1; seed <= 5; seed++) {
+          const { looks } = recommendLooks({ polishes, catalog, vibe: vibe({ occasion, mood }), seed });
+          for (const step of looks.flatMap((look) => look.steps)) {
+            for (const p of [step.polish, ...step.alternatives]) if (p) used.add(`${step.role}:${p.id}`);
+          }
+        }
+      }
+    }
+    return used;
+  }
+
+  it("never uses a coat, treatment or accessory, owned or from the catalog", () => {
+    // Colors that sit right on template bases and accents.
+    const others = (status?: "wishlist") =>
+      (["base_coat", "top_coat", "treatment", "accessory"] as const).flatMap((productCategory) =>
+        ["#F3E6E8", "#D8BFAA", "#B11226", "#111111"].map((hex) =>
+          polish(hex, { productCategory, ...(status ? { status } : {}) })
+        )
+      );
+    assert.deepEqual([...usedSteps(others(), others("wishlist"))], []);
+  });
+
+  it("uses a topper by category only as a topper, whatever its finish", () => {
+    const topper = polish("#B8B8C8", { productCategory: "topper", finishes: ["holographic"] });
+    const used = usedSteps([topper]);
+    assert.ok(used.has(`topper:${topper.id}`));
+    assert.ok(!used.has(`base:${topper.id}`) && !used.has(`accent:${topper.id}`), [...used].join(" "));
+  });
+
+  it("offers no coat to buy for a step", () => {
+    const [look] = recommendLooks({ polishes: collection(), vibe: vibe(), seed: 1 }).looks;
+    const base = look.steps[0];
+    const coat = polish(base.targetHex, { productCategory: "base_coat", status: "wishlist", finishes: ["sheer", "creme"] });
+    const color = polish(base.targetHex, { productCategory: "color", status: "wishlist", finishes: ["sheer", "creme"] });
+    assert.deepEqual(shopCandidatesForStep(look, 0, [coat, color], vibe()).map((p) => p.id), [color.id]);
+  });
+});

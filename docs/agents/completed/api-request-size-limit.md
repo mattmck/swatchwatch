@@ -1,0 +1,1 @@
+- ✅ The Functions host refuses requests over 20 MB (2026-12-25) — `FUNCTIONS_REQUEST_BODY_SIZE_LIMIT` in `infrastructure/main.tf` (was the 210 MB default), and the unused FTP publishing password is off.

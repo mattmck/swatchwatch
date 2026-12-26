@@ -1,0 +1,1 @@
+- ✅ Searching "OPI Test Twilight" finds the polish (#802, 2026-12-26) — the `/polishes` and mobile search (`GET /api/polishes?search=`) needs every word in some field instead of the whole text in one, so brand and shade name can be typed together. A curly apostrophe finds a straight one, and `%` and `_` are plain characters. `packages/functions/src/lib/polish-search.ts`.

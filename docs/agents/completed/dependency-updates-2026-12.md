@@ -1,0 +1,1 @@
+- ✅ Dependencies updated for the beta (2026-12-25) — 40 minor and patch updates (Next.js 16.5.3, MSAL, Radix, sharp, fast-xml-parser) and patched versions of the build tools GitHub reported; what is left has no fixed release yet or lives in the Expo command line.

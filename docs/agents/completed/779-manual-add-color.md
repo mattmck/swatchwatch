@@ -1,0 +1,1 @@
+- ✅ A manual add without a picked color is no longer black (#779, 2026-12-25) — `/polishes/new` sends no color when none was picked, sends an edited color only when it changed, refuses a broken color code with the reason, and folds the optional fields under "More details".
