@@ -14,6 +14,7 @@ import {
   runProductCategoryBackfill,
   setShadeProductCategory,
 } from "@/lib/api";
+import { storedCategory } from "@/lib/shade-classification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,10 +33,12 @@ type CategoryFilter = ProductCategory | "all";
 export function ProductCategorySelect({
   shadeId,
   value,
+  disabled,
   onChanged,
 }: {
   shadeId: string;
   value: ProductCategory;
+  disabled?: boolean;
   onChanged?: (category: ProductCategory, status: string) => void;
 }) {
   const [current, setCurrent] = useState<ProductCategory>(value);
@@ -60,7 +63,7 @@ export function ProductCategorySelect({
 
   return (
     <div className="flex items-center gap-2">
-      <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={pending}>
+      <Select value={current} onValueChange={(next) => void handleChange(next)} disabled={disabled || pending}>
         <SelectTrigger className="h-8 w-[130px]" aria-label="Product category">
           <SelectValue />
         </SelectTrigger>
@@ -267,7 +270,13 @@ export function ProductCategoryPanel() {
                             ({shade.holders} {shade.holders === 1 ? "holder" : "holders"})
                           </span>
                         </span>
-                        <ProductCategorySelect shadeId={shade.shadeId} value="accessory" />
+                        {/* Keyed by the stored category, which Apply changes. */}
+                        <ProductCategorySelect
+                          key={storedCategory(report, shade.shadeId, "accessory")}
+                          shadeId={shade.shadeId}
+                          value={storedCategory(report, shade.shadeId, "accessory")}
+                          disabled={running}
+                        />
                       </li>
                     ))}
                   </ul>
