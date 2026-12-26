@@ -104,21 +104,8 @@ export function planCollectionSplit(row: CollectionNamedShadeRow): CollectionSpl
     });
   }
 
-  // Codes first: a listing without one is then placed among the products they tell apart.
-  const products: ReadListing[][] = [];
-  const linesDiffer = (a: ReadListing, b: ReadListing) => a.lineKey !== "" && b.lineKey !== "" && a.lineKey !== b.lineKey;
-  for (const listing of [...read.filter((one) => one.codeKey !== null), ...read.filter((one) => one.codeKey === null)]) {
-    const fits = products.filter(
-      (product) =>
-        product[0].key === listing.key &&
-        (listing.codeKey !== null
-          ? product[0].codeKey === listing.codeKey
-          : !product.some((other) => linesDiffer(listing, other)))
-    );
-    if (fits.length > 1) return { action: "skip", reason: "listing_fits_several" };
-    if (fits.length === 1) fits[0].push(listing);
-    else products.push([listing]);
-  }
+  const products = groupByProduct(read);
+  if (products === null) return { action: "skip", reason: "listing_fits_several" };
 
   const distinct = (values: string[]) => [...new Set(values.filter((value) => value !== ""))];
   const shades = products
@@ -144,6 +131,49 @@ interface ReadListing {
   codeKey: string | null;
   /** Empty when the title names no product line. */
   lineKey: string;
+}
+
+/**
+ * The products the listings are of, or null when a listing fits more than one. Independent of the
+ * listings' order: the codes tell products apart first, then every product line without a code is
+ * placed as one group, then the listings with neither. A group that fits no product is one itself.
+ */
+function groupByProduct(listings: ReadListing[]): ReadListing[][] | null {
+  const groupBy = (of: ReadListing[], key: (listing: ReadListing) => string): ReadListing[][] => {
+    const groups = new Map<string, ReadListing[]>();
+    for (const listing of of) groups.set(key(listing), [...(groups.get(key(listing)) ?? []), listing]);
+    return [...groups.values()];
+  };
+  const products: ReadListing[][] = [];
+  for (const sameName of groupBy(listings, (listing) => listing.key)) {
+    const uncoded = sameName.filter((listing) => listing.codeKey === null);
+    const coded = groupBy(sameName.filter((listing) => listing.codeKey !== null), (listing) => listing.codeKey as string);
+    const lines = groupBy(uncoded.filter((listing) => listing.lineKey !== ""), (listing) => listing.lineKey);
+    const plain = uncoded.filter((listing) => listing.lineKey === "");
+
+    const found = coded.map((product) => [...product]);
+    const taken = new Set<number>();
+    for (const line of lines) {
+      const fits = coded.flatMap((product, index) =>
+        product.every((other) => other.lineKey === "" || other.lineKey === line[0].lineKey) ? [index] : []
+      );
+      // Two lines that fit one code of no known line: either could be that product.
+      if (fits.length > 1 || (fits.length === 1 && taken.has(fits[0]))) return null;
+      if (fits.length === 1) {
+        taken.add(fits[0]);
+        found[fits[0]].push(...line);
+      } else {
+        found.push(line);
+      }
+    }
+    if (plain.length > 0) {
+      if (found.length > 1) return null;
+      if (found.length === 1) found[0].push(...plain);
+      else found.push(plain);
+    }
+    products.push(...found);
+  }
+  return products;
 }
 
 export interface CollectionNameOptions {

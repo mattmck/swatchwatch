@@ -53,6 +53,23 @@ describe("planCollectionSplit", () => {
     });
   });
 
+  it("does not let the order of the listings decide which product one belongs to (#911)", () => {
+    const coded = (id) => listing(id, title("Queens Rule", "NLS066"));
+    const codedNoLine = (id) => listing(id, "OPI - Queens Rule 0.5 oz - #NLS066 - OPIcons Spring 2026");
+    const uncoded = (id, line = "") => listing(id, `OPI${line} - Queens Rule 0.5 oz`);
+    const several = { action: "skip", reason: "listing_fits_several" };
+    // The Infinite Shine listing is a second product, so the plain one fits both.
+    assert.deepEqual(planCollectionSplit(row([coded(10), uncoded(9), uncoded(11, " Infinite Shine")])), several);
+    assert.deepEqual(planCollectionSplit(row([coded(10), uncoded(11), uncoded(9, " Infinite Shine")])), several);
+    // Either line could be the code whose line is not named.
+    assert.deepEqual(planCollectionSplit(row([codedNoLine(10), uncoded(9, " Nail Lacquer"), uncoded(11, " Infinite Shine")])), several);
+    assert.deepEqual(planCollectionSplit(row([codedNoLine(10), uncoded(11, " Nail Lacquer"), uncoded(9, " Infinite Shine")])), several);
+    // One line fits it; listings with neither code nor line are one product.
+    const ids = (...listings) => planCollectionSplit(row(listings)).shades.map((shade) => shade.externalProductIds);
+    assert.deepEqual(ids(codedNoLine(10), uncoded(9, " Infinite Shine"), uncoded(11, " Infinite Shine")), [[9, 10, 11]]);
+    assert.deepEqual(ids(uncoded(9), uncoded(11)), [[9, 11]]);
+  });
+
   it("leaves the shade alone when any listing does not clearly name another polish", () => {
     const good = listing(10, title("Queens Rule", "NLS066"));
     const reason = (...listings) => planCollectionSplit(row([good, ...listings])).reason;
