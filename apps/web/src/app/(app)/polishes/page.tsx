@@ -711,7 +711,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           <div className="flex min-w-0 flex-1 basis-full items-center gap-2 lg:max-w-sm lg:basis-auto">
             <Input
               ref={searchInputRef}
-              type="search"
               enterKeyHint="search"
               autoComplete="off"
               autoFocus={focusSearchOnLoad}

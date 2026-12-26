@@ -30,6 +30,9 @@ test("the first polish is on the first screen, with the filters folded away", as
   await expect(page.getByRole("heading", { level: 1, name: "My Collection" })).toBeVisible();
   await expect(page.getByTestId("polish-card").first()).toBeInViewport({ ratio: 1 });
 
+  // Search is the main action here, so it never folds away with the filters.
+  await expect(page.getByRole("textbox", { name: "Search polishes" })).toBeInViewport({ ratio: 1 });
+
   const chips = page.getByRole("group", { name: "Filter by color family" });
   await expect(chips).toBeHidden();
   await page.getByRole("button", { name: "Filters" }).click();
@@ -55,5 +58,5 @@ test("a search with no match in the collection can go on in the whole catalog", 
   await page.goto("/polishes/?status=owned&q=shade");
   await page.getByRole("button", { name: "Search the whole catalog" }).click();
   await expect(page.getByTestId("polish-card")).toHaveCount(1);
-  await expect(page.getByRole("searchbox", { name: "Search polishes" })).toHaveValue("shade");
+  await expect(page.getByRole("textbox", { name: "Search polishes" })).toHaveValue("shade");
 });
