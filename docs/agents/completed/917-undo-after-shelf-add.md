@@ -1,0 +1,1 @@
+- ✅ Rapid Add (#917, 2026-12-26): "I didn't buy another" takes back one bottle from the count as it is now when the shelf changed it while the card was up; it used to write the count from before the card's Add and lose the shelf's bottle. Covered by `apps/web/e2e/rapid-add-one-tap.spec.ts`.

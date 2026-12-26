@@ -1,0 +1,1 @@
+- ✅ Sign-out and a change of account also clear the line the manual form leaves for Rapid Add (#935, 2026-12-26), `forgetCopies` in `apps/web/src/lib/device-account.ts`.

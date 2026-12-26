@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { FinishOption } from "@/lib/finish-options";
+import { HINT_MAX_CHARS } from "@/lib/rapid-add-flow";
 
 const ANY_FINISH = "__any__";
 
@@ -66,6 +67,7 @@ export function BatchBrandField({ hints, finishOptions, onConfirm, onDone }: Bat
         <Input
           aria-label="Brand for this batch"
           value={brand}
+          maxLength={HINT_MAX_CHARS}
           onChange={(e) => setBrand(e.target.value)}
           placeholder="Brand (e.g. OPI)"
         />
@@ -92,6 +94,7 @@ export function BatchBrandField({ hints, finishOptions, onConfirm, onDone }: Bat
           <Input
             aria-label="Collection for this batch"
             value={collection}
+            maxLength={HINT_MAX_CHARS}
             onChange={(e) => setCollection(e.target.value)}
             placeholder="Collection (optional)"
           />

@@ -784,10 +784,10 @@ describe("frameUploadFailureMessage", () => {
     assert.equal(frameUploadFailureMessage(blank), FRAME_LIMIT_FALLBACK_MESSAGE);
   });
 
-  it("shows the API's own sentence for a scan that is full, which no other photo can help (#870)", () => {
+  it("names the button that starts again for a scan that is full, which no other photo can help (#870)", () => {
     const full = "This scan can't take any more photos. Start a new scan to keep going.";
     const error = apiError(409, { error: full, code: "capture_session_full" });
-    assert.equal(frameUploadFailureMessage(error), full);
+    assert.equal(frameUploadFailureMessage(error), "This scan can't take any more photos. Tap Start over to keep going.");
     assert.equal(scanIsFull(error), true);
     assert.equal(photoNeedsRetake(error), false);
     // A cancelled scan is a 409 too.

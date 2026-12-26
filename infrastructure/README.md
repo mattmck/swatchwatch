@@ -634,7 +634,7 @@ Everything else on the registration stays hand-managed: app roles (`admin`), API
 
 **What the claims turned out to carry.** A fresh access token for an email-and-password account on dev has `email` and `xms_edov`, but `xms_edov` is `false`: the claim means the email's domain owner is verified (Microsoft and Google accounts, or sign-in by emailed code), not that the address was verified at sign-up. On that token alone the API stored no email for email-and-password accounts. Fixed in the API on 2026-12-25: `isEmailVerifiedClaim` (`packages/functions/src/lib/email-claims.ts`) also accepts the tenant's own accounts, whose addresses Entra checks by code at sign-up; see `docs/agents/auth-telemetry-backups.md`. Google accounts were not tried.
 
-Plan-only runs: dispatch **Deploy Infrastructure** (`deploy-infra.yml`) itself with `apply = false`. The `Deploy Infrastructure Dev` and `Deploy Infrastructure Prod` wrappers pass `inputs.apply || true`, which is always true, so they apply even with the box unticked.
+Plan-only runs: dispatch **Deploy Infrastructure** (`deploy-infra.yml`), or the `Deploy Infrastructure Dev` / `Deploy Infrastructure Prod` wrapper, with `apply = false`. It changes no Azure resource but does refresh the stored state. Before #922 the wrappers applied even with the box unticked, so use one only from a branch that has that fix.
 
 To plan locally, use the service principal section's command with `-var manage_ciam_app_registration=true` and these targets in place of its one: `-target=azuread_application_registration.ciam_web -target=azuread_application_redirect_uris.ciam_web_spa -target=azuread_application_redirect_uris.ciam_web_public_client -target=azuread_application_optional_claims.ciam_web`.
 
