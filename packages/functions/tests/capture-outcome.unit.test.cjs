@@ -404,7 +404,7 @@ describe("capture.stage_failed (#537)", () => {
       outcome: "dismissed",
       frames: 2,
       endedAt: "2026-12-24T10:00:00.000Z",
-      committed: 0,
+      committed: 1,
     });
   });
 

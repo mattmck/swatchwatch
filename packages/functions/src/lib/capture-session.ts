@@ -113,6 +113,10 @@ const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], cs.outcome)
  * locks the row first, so of two such requests exactly one sees `previousOutcome` NULL. The lock is
  * the one the UPDATE takes anyway: a plain FOR UPDATE conflicts with the foreign-key lock of a frame
  * being saved, and finalize, which already holds the row, could deadlock with it.
+ *
+ * Run it only in a transaction that has called `lockCaptureSession` (#766). On its own, `before` can
+ * lock a version of the row newer than the statement's snapshot, and the UPDATE then goes back to the
+ * old version, whose lock a waiting save holds while it waits for this statement: a deadlock.
  */
 export const RECORD_CAPTURE_OUTCOME_SQL = `WITH before AS (
   SELECT capture_session_id, outcome
@@ -183,7 +187,7 @@ export interface LockedCaptureSession {
  * - another save of the scan (finalize, answer, create, `PUT /api/polishes/{id}`): same order;
  * - a photo being saved, which holds the session's foreign-key lock (KEY SHARE) from its insert and
  *   updates the session last: NO KEY UPDATE does not conflict with that lock, FOR UPDATE would;
- * - dismiss and the hourly sweep: one statement each, and they lock only session rows;
+ * - dismiss: same order; the hourly sweep: one statement, and it locks only session rows;
  * - account deletion and the admin account merge, which lock the user before anything of theirs.
  */
 export async function lockCaptureSession(

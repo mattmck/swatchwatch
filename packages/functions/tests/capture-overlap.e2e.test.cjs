@@ -425,6 +425,37 @@ dbTest("a photo being saved, a dismissal and the hourly sweep do not deadlock wi
   assert.equal((await inventory(shadeId))[0].quantity, 1);
 });
 
+dbTest("a dismissal and a save do not deadlock when the session has just changed and a photo is being saved (#766)", async () => {
+  for (const dismissFirst of [true, false]) {
+    const { shadeId, captureId } = await scannedSession(`Dismiss ${dismissFirst}`);
+    const frame = new Client(pgConfig());
+    frame.on("error", () => {});
+    await frame.connect();
+    try {
+      // The photo's insert keeps its foreign-key lock on the session until it commits.
+      await frame.query("BEGIN");
+      await frame.query(
+        `WITH image AS (
+           INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('user', $2, 'inline:overlap') RETURNING image_id
+         )
+         INSERT INTO capture_frame (capture_session_id, image_id, frame_type)
+         SELECT cs.capture_session_id, image_id, 'label' FROM image, capture_session cs WHERE cs.capture_uuid = $1::uuid`,
+        [captureId, users.owner]
+      );
+      // Both requests start on the version of the row that this update replaces.
+      const change = { sql: `UPDATE capture_session SET updated_at = now() WHERE capture_uuid = $1::uuid`, params: [captureId] };
+      const requests = [() => dismiss(captureId), () => finalize(captureId)];
+      const answers = await overlap(change, dismissFirst ? requests : requests.reverse());
+      assert.deepEqual(answers.map((a) => a.status), [200, 200], JSON.stringify(answers));
+      await frame.query("COMMIT");
+    } finally {
+      await frame.end();
+    }
+    assert.equal((await storedSession(captureId)).outcome, "added");
+    assert.equal((await inventory(shadeId))[0].quantity, 1);
+  }
+});
+
 dbTest("another user's session is not found on any of the routes, and nothing is written", async () => {
   const { shadeId, captureId } = await scannedSession("Foreign");
   const asks = await newSession({}, { status: "needs_question", question: { key: "candidate_select" } });
