@@ -119,11 +119,30 @@ needs the owner's yes**.
 | `dev:1` token | 401 |
 | Browser preflight and a signed-in call from `dev.swatchwatch.app` | Both work, with CORS headers |
 | First Dashboard load after 30 quiet minutes, 10 times | Every API call under 1.5 s |
-| Dashboard load right after a deploy, 5 times | Recorded; compare the "recreate" and "rolling" update strategies |
+| Requests during a deploy, with rolling updates on (the owner's choice, 2026-12-26) | None fail, and none wait long |
 | Four bottle scans at once, as in the evaluation runs | No errors, no 429; times no worse than today |
 | Stats route with a pool of 3 | Median no more than 0.2 s slower than today |
 | Database connections during that load | Never above 35 |
 | Each timer once, and one small ingestion job | Runs once, not twice |
+
+## First rolling deploy (dev, 2026-12-26)
+
+Two requests a second went to both apps during a normal dev deploy, with one always-ready instance on the new app.
+
+| | Current app | New app, rolling |
+|---|---|---|
+| Failed requests | 0 | 0 |
+| Slowest answer | 14.1 s | 10.8 s |
+| Answers over 2 s | 16 | 23, all within about 18 s |
+
+**Not passed yet**, for two reasons:
+
+- **Waiting.** The one ready instance was replaced before its replacements were up. Azure does not promise that new
+  instances start first. Two always-ready instances (about $21 a month more) might fix it; not tried.
+- **More instances than the limit.** About 10 ran during the hand-over and 8 still two minutes later, against a limit
+  of 1 always ready plus 1 extra. Connections peaked at 26 of 35, without errors, but 10 instances with a pool of 3 can
+  hold 30 on their own. **The connection check in Terraform does not cover a rolling deploy.** Solve this before the
+  switch and before prod.
 
 ## Going back
 

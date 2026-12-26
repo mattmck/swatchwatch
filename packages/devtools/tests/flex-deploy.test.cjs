@@ -82,3 +82,26 @@ test('smoke check: fails when the app does not answer, or accepts the token', ()
   assert.equal(accepted.status, 1);
   assert.match(accepted.out, /Send no users to it/);
 });
+
+/** A fake `az` that keeps the update strategy in a file and logs each `set`. `sticks: false` ignores the change. */
+function ensureRolling(initial, { sticks = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flex-rolling-'));
+  fs.writeFileSync(path.join(dir, 'type'), initial);
+  const result = run('ensure-rolling-updates.sh', ['rg', 'flex-app'], {
+    az: `case "$4" in show) cat ${dir}/type ;; set) echo set >> ${dir}/sets; ${sticks ? `printf RollingUpdate > ${dir}/type;` : ''} echo RollingUpdate ;; *) exit 9 ;; esac`,
+  });
+  const sets = fs.existsSync(path.join(dir, 'sets')) ? fs.readFileSync(path.join(dir, 'sets'), 'utf8').trim().split('\n').length : 0;
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { ...result, sets };
+}
+
+test('rolling updates: writes nothing when they are on, since a write updates the app', () => {
+  const { status, sets } = ensureRolling('RollingUpdate');
+  assert.deepEqual([status, sets], [0, 0]);
+});
+
+test('rolling updates: turns them on when Azure has the default, and fails when that does not stick', () => {
+  const turnedOn = ensureRolling('Recreate');
+  assert.deepEqual([turnedOn.status, turnedOn.sets], [0, 1], turnedOn.out);
+  assert.equal(ensureRolling('Recreate', { sticks: false }).status, 1);
+});

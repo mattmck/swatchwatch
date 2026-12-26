@@ -447,6 +447,17 @@ jobs:
       # The same package on the Flex Consumption app, once it exists (#885). After the current app,
       # which serves the users, so a failure here cannot hold that one back. Its sign-in settings
       # come from Terraform alone.
+      # Replace instances in batches instead of stopping them all. Terraform's azurerm provider has no
+      # argument for this, so it is set here, and only when it is not on already: writing it is a
+      # site update of its own. During a deploy old and new code run side by side, after the
+      # migrations: see "Rolling deploys" in infrastructure/README.md.
+      - name: Turn on rolling updates for the Flex app
+        if: needs.resolve-infra-outputs.outputs.function_app_flex_name != ''
+        run: bash .github/scripts/ensure-rolling-updates.sh "$RESOURCE_GROUP" "$FLEX_APP"
+        env:
+          RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
+          FLEX_APP: ${{ needs.resolve-infra-outputs.outputs.function_app_flex_name }}
+
       - name: Deploy to the Flex app
         if: needs.resolve-infra-outputs.outputs.function_app_flex_name != ''
         uses: Azure/functions-action@v1
