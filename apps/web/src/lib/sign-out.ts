@@ -26,16 +26,21 @@ export interface SignOutSteps {
  */
 export const SIGN_OUT_REDIRECT_GRACE_MS = 20_000;
 
-const defaultWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /** Never rejects. Resolves only when the fallback ran (after a redirect the page is gone). */
 export async function signOutOrLeave(steps: SignOutSteps): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const defaultWait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    });
   try {
     // A redirect that worked unloads the page before the wait ends.
     const redirected = steps.redirect().then(() => new Promise<never>(() => {}));
     await Promise.race([redirected, (steps.wait ?? defaultWait)(SIGN_OUT_REDIRECT_GRACE_MS)]);
   } catch {
     // Fall through to the local sign-out.
+  } finally {
+    clearTimeout(timer);
   }
   try {
     await steps.forgetLocally();
