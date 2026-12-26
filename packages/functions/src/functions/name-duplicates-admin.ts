@@ -1,6 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { withAdmin } from "../lib/auth";
 import { query, transaction } from "../lib/db";
+import { parseCollectionNameBody, runCollectionNameBatch } from "../lib/collection-names";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { parseNameDuplicateBody, runNameDuplicateBatch } from "../lib/name-duplicates";
@@ -126,6 +127,56 @@ export async function backfillNameDuplicates(
     return internalServerError(context, error, "Name-key dedupe batch failed", "shades-admin.name-duplicates");
   }
 }
+
+/**
+ * POST /api/shades-admin/collection-names/backfill — split the retailer shades named after a
+ * collection ("OPIcons Spring 2026") into the polishes their listing titles name (#552).
+ *
+ * Admin-only. Dry run unless the body says `"dryRun": false`. Keyset-paginated: `limit`
+ * collection-named shades (default 50, max 200) after `afterShadeId`; repeat with
+ * `nextAfterShadeId` until it is null. Shades in use or edited are listed and left alone; the old
+ * shade is excluded, never deleted. Rules in `lib/collection-names.ts`.
+ */
+export async function backfillCollectionNames(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const read = await readJsonBody(request);
+  if ("error" in read) return read.error;
+  const parsed = parseCollectionNameBody(read.body);
+  if (typeof parsed === "string") {
+    return { status: 400, jsonBody: { error: parsed } };
+  }
+
+  try {
+    const { changedShadeIds, ...report } = await runCollectionNameBatch({ query, transaction }, { ...parsed, adminUserId });
+    await invalidateAfterCatalogChange(changedShadeIds, []);
+    context.log(
+      `[collection-names] after=${parsed.afterShadeId} dryRun=${parsed.dryRun} scanned=${report.scanned} split=${report.split} created=${report.shadesCreated} skipped=${report.skipped.length}`
+    );
+    trackEvent("collection_names.batch", {
+      dryRun: String(parsed.dryRun),
+      scanned: String(report.scanned),
+      split: String(report.split),
+      created: String(report.shadesCreated),
+      skipped: String(report.skipped.length),
+    });
+    return { status: 200, jsonBody: report };
+  } catch (error) {
+    if (missingAuditAction(error)) {
+      return { status: 503, jsonBody: { error: "The catalog correction audit migration is not applied yet" } };
+    }
+    return internalServerError(context, error, "Collection-name repair batch failed", "shades-admin.collection-names");
+  }
+}
+
+app.http("shades-admin-collection-names-backfill", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "shades-admin/collection-names/backfill",
+  handler: withCors(withAdmin(backfillCollectionNames)),
+});
 
 app.http("shades-admin-retailer-code-names-backfill", {
   methods: ["POST", "OPTIONS"],
