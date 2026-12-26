@@ -682,6 +682,19 @@ async function findOrCreateBrand(client: PoolClient, name: string): Promise<numb
 }
 
 /**
+ * The catalog's brand for a submission approved with its brand unedited: the lowest-id brand with
+ * the same name in any case, as ingestion matches one. The app stores a brand exactly as typed, so
+ * a submission can sit on its own "opi" beside the catalog's "OPI" (and escape the duplicate check).
+ */
+async function catalogBrandId(client: PoolClient, brandId: number): Promise<number> {
+  const result = await client.query<{ brandId: string | number | null }>(
+    `SELECT ${INGESTED_BRAND_ID_SQL("own.name_canonical")} AS "brandId" FROM brand own WHERE own.brand_id = $1`,
+    [brandId]
+  );
+  return Number(result.rows[0]?.brandId ?? brandId);
+}
+
+/**
  * Approve a `user_submitted` shade: apply edits and promote it to `active`. Refuses (409) when
  * an active shade of the same brand already has the same name (case-insensitive) and primary
  * finish (`finishes[1]`, falling back to the legacy `finish`): that is a duplicate the admin
@@ -697,10 +710,10 @@ export async function approveShade(
   const locked = await lockShades(client, [shadeId]);
   const shade = assertReviewable(locked.get(shadeId));
 
-  let brandId = shade.brandId;
-  if (edits.brand !== undefined) {
-    brandId = await findOrCreateBrand(client, edits.brand);
-  }
+  const brandId =
+    edits.brand === undefined
+      ? await catalogBrandId(client, shade.brandId)
+      : await findOrCreateBrand(client, edits.brand);
   const name = edits.name ?? shade.name;
 
   const duplicate = await client.query<{ shadeId: string }>(

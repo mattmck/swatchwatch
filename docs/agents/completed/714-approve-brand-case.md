@@ -1,0 +1,1 @@
+- ✅ Approving a submission without edits joins the catalog's brand (#714, 2026-12-25) — a submission stored under its own "opi" is approved into "OPI" (any case, lowest id, as ingestion matches), and an existing shade of that brand now answers 409 "merge instead". `approveShade` in `packages/functions/src/lib/shade-review.ts`.
