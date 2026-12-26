@@ -17,7 +17,9 @@ import { withAdmin } from "../lib/auth";
 import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { searchText } from "../lib/polish-request";
 import { cacheDelete, cacheDeleteByPrefix } from "../lib/cache";
+import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { trackEvent } from "../lib/telemetry";
 import { loadFinishCatalog } from "../lib/finishes";
 import { toImageProxyUrl } from "../lib/image-proxy";
@@ -288,7 +290,7 @@ async function listReviewQueue(request: HttpRequest, context: InvocationContext)
   const page = clampInt(url.searchParams.get("page"), 1, 1, 100_000);
   const pageSize = clampInt(url.searchParams.get("pageSize"), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
   const candidateLimit = clampInt(url.searchParams.get("candidates"), DEFAULT_LIST_CANDIDATES, 0, MAX_LIST_CANDIDATES);
-  const search = url.searchParams.get("q")?.trim() || "";
+  const search = searchText(url.searchParams.get("q"));
 
   const conditions = ["s.status = 'user_submitted'", QUEUE_STATE_SQL[state]];
   const params: Array<string | number> = [];
@@ -390,7 +392,7 @@ async function getCandidates(request: HttpRequest, context: InvocationContext): 
     return { status: 400, jsonBody: { error: "Shade id must be a positive integer" } };
   }
   const url = new URL(request.url);
-  const searchText = url.searchParams.get("q")?.trim() || null;
+  const candidateSearch = searchText(url.searchParams.get("q")) || null;
   const limit = clampInt(url.searchParams.get("limit"), DEFAULT_SEARCH_CANDIDATES, 1, MAX_SEARCH_CANDIDATES);
 
   try {
@@ -410,13 +412,13 @@ async function getCandidates(request: HttpRequest, context: InvocationContext): 
     const sourceRow = source.rows[0];
     const candidates = await loadCandidates(
       [{ shadeId: sourceRow.shadeId, displayHex: hexes(sourceRow).displayHex }],
-      searchText,
+      candidateSearch,
       limit,
       request.url
     );
     const body: ShadeReviewCandidatesResponse = {
       shadeId: sourceRow.shadeId,
-      query: searchText,
+      query: candidateSearch,
       candidates: candidates.get(sourceRow.shadeId) ?? [],
     };
     return { status: 200, jsonBody: body };
@@ -439,10 +441,7 @@ async function invalidateCaches(options: { userIds?: number[]; allUsers?: boolea
     tasks.push(cacheDeleteByPrefix("polishes:list:u:"), cacheDeleteByPrefix("polishes:detail:u:"));
   } else {
     for (const userId of new Set(options.userIds ?? [])) {
-      tasks.push(
-        cacheDeleteByPrefix(`polishes:list:u:${userId}:`),
-        ...options.shadeIds.map((shadeId) => cacheDeleteByPrefix(`polishes:detail:u:${userId}:id:${shadeId}:`))
-      );
+      tasks.push(invalidatePolishCachesForUser(userId, options.shadeIds));
     }
   }
   await Promise.all(tasks);

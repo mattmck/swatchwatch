@@ -11,6 +11,7 @@ import {
 import { withAdmin } from "../lib/auth";
 import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
+import { searchText } from "../lib/polish-request";
 import { withCors } from "../lib/http";
 import { invalidateCatalogWideCaches } from "../lib/polish-cache";
 import {
@@ -116,7 +117,7 @@ async function listByCategory(request: HttpRequest, context: InvocationContext):
   if (invalid) {
     return { status: 400, jsonBody: { error: `Invalid category '${invalid}'. Valid values: ${PRODUCT_CATEGORIES.join(", ")}` } };
   }
-  const search = request.query.get("q")?.trim() || "";
+  const search = searchText(request.query.get("q"));
   const page = clampInt(request.query.get("page"), 1, 1, 100_000);
   const pageSize = clampInt(request.query.get("pageSize"), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
 

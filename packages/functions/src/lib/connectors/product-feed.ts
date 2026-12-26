@@ -20,7 +20,7 @@ import { normalizeGtin } from "../barcodes.js";
 import { classifyIngestedProduct } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount, type ProductPrice } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
-import { readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
+import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
 import { resolveConnectorBrand } from "./shopify-generic.js";
@@ -494,7 +494,7 @@ function displayUrl(url: string): string {
 }
 
 export interface ProductFeedConnectorOptions {
-  /** Injected in tests; defaults to the global fetch. */
+  /** Injected in tests; defaults to `fetchStoreFeed` (redirects checked). */
   fetchImpl?: FetchLike;
 }
 
@@ -530,7 +530,7 @@ export class ProductFeedConnector implements ProductConnector {
     this.source = source;
     this.feedUrl = feedUrl;
     this.settings = settings;
-    this.fetchImpl = options.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
+    this.fetchImpl = options.fetchImpl ?? (fetchStoreFeed as unknown as FetchLike);
   }
 
   async pullProducts(options: ConnectorPullOptions): Promise<ConnectorPullResult> {

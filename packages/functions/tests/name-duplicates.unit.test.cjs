@@ -459,11 +459,17 @@ describe("planNameDuplicateMerges", () => {
       assert.deepEqual(pairs(planNameDuplicateMerges([mini(8, "Basket Case"), mini(5, "Basket Case")])), [[8, 5, "brand_store_shade"]]);
     });
 
-    it("still compares a retailer's copy with the mini that stands for the polish", () => {
-      const same = planNameDuplicateMerges([mini(5, "Foxy", { detectedHex: "#7A1F2B" }), row(9, ILNP, "Foxy", { detectedHex: "#7C2230" })]);
-      assert.deepEqual(pairs(same), [[9, 5, "brand_store_shade"]]);
-      const other = planNameDuplicateMerges([mini(5, "Foxy", { detectedHex: "#FFFFFF" }), row(9, ILNP, "Foxy", { detectedHex: "#7C2230" })]);
-      assert.deepEqual(kept(other), [[9, 5, "color_differs"]]);
+    it("never outlives a retailer's regular bottle, and is checked against it like any copy", () => {
+      const retail = (extra = {}) => row(9, ILNP, "Foxy", { detectedHex: "#7C2230", holders: 0, ...extra });
+      const same = planNameDuplicateMerges([mini(5, "Foxy", { detectedHex: "#7A1F2B", holders: 9 }), retail()]);
+      assert.deepEqual(pairs(same), [[5, 9, "retailer_copy"]]);
+      assert.ok(same.merges[0].review.includes("other_size"));
+      const kepts = (miniRow, copy = retail()) => kept(planNameDuplicateMerges([miniRow, copy]));
+      assert.deepEqual(kepts(mini(5, "Foxy", { detectedHex: "#FFFFFF" })), [[5, 9, "color_differs"]]);
+      assert.deepEqual(kepts(mini(5, "Foxy", { productCategory: "topper" })), [[5, 9, "category_mismatch"]]);
+      // Two minis and a retailer's bottle: both fold into the bottle.
+      const both = planNameDuplicateMerges([mini(5, "Foxy"), mini(6, "Foxy"), row(9, ILNP, "Foxy")]);
+      assert.deepEqual(pairs(both), [[5, 9, "retailer_copy"], [6, 9, "retailer_copy"]]);
     });
 
     it("two regular brand-store bottles of one name are still for a person to look at", () => {
@@ -688,7 +694,9 @@ describe("runNameDuplicateBatch", () => {
         if (/HAVING count\(\*\) > 1/.test(sql)) {
           return { rows: brandIds.map((brandId) => ({ brandId })), rowCount: brandIds.length };
         }
-        if (nailPhotosOnBoth && /JOIN inventory_nail_photo tp/.test(sql)) return { rows: [{}], rowCount: 1 };
+        const photosClash = typeof nailPhotosOnBoth === "function" ? nailPhotosOnBoth : () => nailPhotosOnBoth;
+        if (/JOIN inventory_nail_photo tp/.test(sql) && photosClash(params)) return { rows: [{}], rowCount: 1 };
+        if (/SET finishes = /.test(sql)) return { rows: [], rowCount: 1 };
         if (/UPDATE shade SET merged_into_shade_id/.test(sql)) return { rows: [], rowCount: 3 };
         return { rows: [], rowCount: /UPDATE bottle_eval_sample/.test(sql) ? 2 : 0 };
       },
@@ -796,6 +804,27 @@ describe("runNameDuplicateBatch", () => {
     ]);
     assert.deepEqual(report.changedShadeIds, []);
     assert.equal(db.statements.some((statement) => /INSERT INTO admin_audit_event/.test(statement.sql)), false);
+  });
+
+  it("a copy kept by a nail photo uploaded after the plan has no say in the finish (#948)", async () => {
+    const rows = [
+      dbRow(1, "brand_store"),
+      dbRow(2, "retailer", { finishes: ["glitter"] }),
+      dbRow(3, "retailer", { finishes: ["creme"] }),
+    ];
+    const db = fakeDb(rows, [ILNP], { nailPhotosOnBoth: ([source]) => source === 2 });
+    const report = await runNameDuplicateBatch(
+      db,
+      { afterBrandId: 0, limit: 10, dryRun: false, adminUserId: 1 },
+      { merge: async (_client, options) => ({ ...outcome, ...options }) }
+    );
+    assert.deepEqual(report.keptShades.map((shade) => [shade.shadeId, shade.reason]), [[2, "nail_photos_on_both"]]);
+    assert.deepEqual(report.merges.map((merge) => [merge.sourceShadeId, merge.copiedFinishes]), [[3, ["creme"]]]);
+    assert.ok(!report.merges[0].review.includes("finishes_disagree"));
+    const written = db.statements.filter(({ sql }) => /SET finishes = /.test(sql));
+    assert.deepEqual(written.map(({ params }) => params), [[1, ["creme"]]]);
+    const audits = db.statements.filter(({ sql }) => /INSERT INTO admin_audit_event/.test(sql));
+    assert.deepEqual(audits.map(({ params }) => JSON.parse(params[1]).copiedFinishes), [["creme"]]);
   });
 
   it("a dry run plans the same merges, rolls back and reports no changed ids", async () => {
