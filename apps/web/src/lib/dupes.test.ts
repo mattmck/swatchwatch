@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DUPE_LIMITS, type PolishDupe, type PolishDupeHint, type PolishDupesBatchResponse } from "swatchwatch-shared";
 import {
+  dupesUncheckedText,
   chunkShadeIds,
   dupeCalloutText,
   dupeHintLabel,
@@ -149,5 +150,23 @@ describe("dupeHref", () => {
     assert.equal(dupeHref({ shadeId: "7" }), "/polishes/detail?id=7");
     assert.equal(dupeHref({ shadeId: "7" }, null), "/polishes/detail?id=7");
     assert.equal(dupeHref({ shadeId: "7" }, "/polishes?scope=all"), "/polishes/detail?id=7&returnTo=%2Fpolishes%3Fscope%3Dall");
+  });
+});
+
+describe("dupesUncheckedText", () => {
+  const target = (displayHexSource: "vendor" | "detected" | "name" | "none") => ({
+    target: { shadeId: "1", displayHex: displayHexSource === "none" ? null : "#C8102E", displayHexSource, finishes: [] },
+  });
+
+  it("says so when there is no color, or only one guessed from the name", () => {
+    assert.match(dupesUncheckedText(target("none"), "color") ?? "", /no known color/);
+    assert.match(dupesUncheckedText(target("name"), "color") ?? "", /guess from its name/);
+  });
+
+  it("is silent when the check ran, has not answered, or does not apply", () => {
+    assert.equal(dupesUncheckedText(target("vendor"), "color"), null);
+    assert.equal(dupesUncheckedText(target("detected"), undefined), null);
+    assert.equal(dupesUncheckedText(null, "color"), null);
+    assert.equal(dupesUncheckedText(target("none"), "base_coat"), null);
   });
 });
