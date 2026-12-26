@@ -381,6 +381,13 @@ describe("lib/product-category — classifyIngestedProduct (connector gate)", ()
     assert.equal(gate("Remover", "Nail Polish Removers").accept, false);
   });
 
+  it("accepts a treatment that is also a color without a polish signal (Orly Breathable, #910)", () => {
+    const tags = ["Breathable", "Color_Pink", "Formula_Breathable", "Type_Creme"];
+    assert.deepEqual(gate("Don't Juno", "Breathable Treatment + Color", tags), { accept: true, category: "color", evidence: null });
+    assert.equal(gate("Just Breathe Breathable 11mL", "Breathable Treatment + Color Midi", ["breathable midi mix"]).accept, true);
+    assert.equal(gate("Color Wheel", "Color").accept, false, "a color word alone is no polish");
+  });
+
   it("accepts coats and treatments without a polish signal (D-E)", () => {
     assert.deepEqual(gate("Quick-Dry Base", "Base Coat", ["base-coat"]), { accept: true, category: "base_coat", evidence: "text" });
     assert.equal(gate("Cuticle Oil", "Nail Care", ["cuticle-oil"]).category, "treatment");

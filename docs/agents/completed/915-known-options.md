@@ -1,0 +1,1 @@
+- ✅ A mistyped option stops a job script (#915, 2026-12-26) — `--pairs=5-8378` was ignored and the run went over the whole catalog; the same-name, brand-store-rejected and gallery scripts now refuse options they do not know, and the same-name endpoint refuses unknown request fields. `packages/functions/scripts/known-options.cjs`.

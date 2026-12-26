@@ -16,13 +16,16 @@
  * planned merge is printed with both shades' detected hex, finishes, holders and listing product
  * lines, the distance between the hexes and the flags a person should look at (names_differ,
  * short_key, non_ascii_name, hex_distance, color_unchecked, product_line_unchecked, owned,
- * no_store_listing, finish_copied, finishes_disagree, no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
+ * no_store_listing, finish_copied, finishes_disagree, color_copied, no_brand_store_shade). Read a dry run before --write: a wrong merge tells a user they own a
  * polish they do not.
  * Idempotent: a re-run finds nothing new. On an error it prints the --after value to resume from.
  */
 const { openReport } = require("./backfill-report.cjs");
 
+const { requireKnownOptions } = require("./known-options.cjs");
+
 const args = process.argv.slice(2);
+requireKnownOptions(args, { values: ["after", "limit", "pairs", "out"], flags: ["write"] });
 function intOption(name, fallback) {
   const index = args.indexOf(`--${name}`);
   if (index === -1) return fallback;
@@ -70,7 +73,7 @@ async function main() {
     listingsMoved: 0,
     evalSamplesMoved: 0,
   };
-  const collected = { merges: [], keptShades: [], skippedGroups: [] };
+  const collected = { merges: [], keptShades: [], skippedGroups: [], unmatchedPairs: [] };
   const report = openReport({ outPath, dryRun: !write, after: afterBrandId, totals, collected });
   console.log(write ? "Merging same-name duplicate shades." : "Dry run (pass --write to apply).");
 
@@ -96,6 +99,7 @@ async function main() {
       console.log(`    copy:     ${facts(merge.source)}`);
       console.log(`    survivor: ${facts(merge.target)}`);
       if (merge.copiedFinishes) console.log(`    survivor has no finish, takes ${merge.copiedFinishes.join("/")}`);
+      if (merge.copiedColor) console.log(`    survivor has no color, takes ${merge.copiedColor.hex} (${merge.copiedColor.from})`);
       console.log(
         `    hex distance ${merge.hexDistance ?? "not compared"}; look at: ${merge.review.length > 0 ? merge.review.join(", ") : "nothing flagged"}`
       );
