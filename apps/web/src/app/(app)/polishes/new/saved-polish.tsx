@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { PolishCreateResponse } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
-import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { detailHref, returnToLabel } from "@/lib/detail-href";
@@ -21,7 +20,6 @@ interface SavedPolishProps {
 /** After a save: which polish it became (the catalog's or a private one), and the ways on. */
 export function SavedPolish({ polish, typedByHand, listHref, onAddAnother }: SavedPolishProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const hex = resolveDisplayHex(polish);
   const { title, text } = savedMessage(polish, savedOf(polish), { typedByHand });
 
   // The form that had the focus is gone; the heading also reads the news to a screen reader.
@@ -38,7 +36,7 @@ export function SavedPolish({ polish, typedByHand, listHref, onAddAnother }: Sav
       <Card>
         <CardContent className="space-y-5">
           <div className="flex items-start gap-3">
-            {hex && <ColorDot hex={hex} size="lg" className="shrink-0" />}
+            <PolishSwatch polish={polish} />
             <p id="saved-polish-text" className="min-w-0 break-words">
               {text}
             </p>

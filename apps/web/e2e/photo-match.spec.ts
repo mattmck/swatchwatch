@@ -384,8 +384,8 @@ for (const device of [
       await page.getByRole("link", { name: "Open these colors in Color Search" }).click();
       await expect(page.getByRole("heading", { name: "Closest polishes" })).toBeVisible();
       const names = page.locator("main a[href*='/polishes/detail'] p.font-medium");
-      await expect(names.first()).toHaveText("Catalog Pink");
-      await expect(names.last()).toHaveText("Harmony Teal");
+      await expect(names.first()).toContainText("Catalog Pink");
+      await expect(names.last()).toContainText("Harmony Teal");
       expect(mock.near[0]).toBe("C2185B");
       const panel = page.getByRole("button", { name: "Expand harmonies panel" });
       if (use.hasTouch) await panel.click();
@@ -422,7 +422,7 @@ for (const device of [
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
       const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
-      const add = page.getByRole("button", { name: "Add OPI Catalog Blue to your collection" });
+      const add = page.getByRole("button", { name: "Add to collection: OPI Catalog Blue" });
       await expect(heart).toBeEnabled();
       for (const { polish } of mock.byScope.catalog) Object.assign(polish, { status: "owned", quantity: 3 });
       await heart.click();
@@ -443,8 +443,8 @@ for (const device of [
       const mock = await mockApi(page);
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
-      const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
-      await expect(add).toHaveText("Add");
+      const add = page.getByRole("button", { name: "Add to collection: OPI Catalog Pink" });
+      await expect(add).toHaveText("Add", { useInnerText: true });
       await add.click();
       await expect(add).toHaveCount(0);
       await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
@@ -457,7 +457,7 @@ for (const device of [
       const mock = await mockApi(page);
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
-      const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+      const add = page.getByRole("button", { name: "Add to collection: OPI Catalog Pink" });
       await add.click();
       await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
       await result(page, /Catalog Pink/).click();
@@ -479,7 +479,7 @@ for (const device of [
       const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
       await expect(heart).toBeEnabled();
       await page.getByRole("link", { name: "Open in Color Search: Pink" }).click();
-      await page.locator("li, tr, div").filter({ hasText: "Catalog Pink" }).getByRole("button", { name: "Add", exact: true }).first().click();
+      await page.getByRole("button", { name: "Add to collection: OPI Catalog Pink" }).first().click();
       await expect.poll(() => mock.updates).toEqual(["11 owned"]);
 
       let answer = () => {};
@@ -489,7 +489,7 @@ for (const device of [
       await expect(heart).toBeDisabled();
       answer();
       await expect(heart).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add to collection: OPI Catalog Pink" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Add OPI Catalog Blue to wishlist" })).toBeEnabled();
       expect(mock.updates).toEqual(["11 owned"]);
     });
@@ -691,7 +691,7 @@ test("Undo while the polish's page is still loading is not undone by that answer
   const mock = await mockApi(page);
   await page.goto("/polishes/match/?scope=catalog");
   await choose(page);
-  await page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" }).click();
+  await page.getByRole("button", { name: "Add to collection: OPI Catalog Pink" }).click();
   // Saved, so that the request held below is not the add's own.
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   // The page's own read gets the polish as it was before Undo, after Undo is done.
@@ -722,7 +722,7 @@ test("Undo puts back the bottles there were just before the add, not the ones sh
   Object.assign(polish, { status: "destash", quantity: 1 });
   await page.goto("/polishes/match/?scope=catalog");
   await choose(page);
-  const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+  const add = page.getByRole("button", { name: "Add to collection: OPI Catalog Pink" });
   await expect(add).toBeEnabled();
   polish.quantity = 3;
   await add.click();

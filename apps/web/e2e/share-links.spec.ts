@@ -90,7 +90,7 @@ for (const { name, phone, use } of [
         await page.route(api, (route) => fulfill(route, { json: ready }));
         await page.goto(url);
         await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-        await expect(page.getByRole("link", { name: "See how it works" })).toHaveAttribute("href", "/");
+        await expect(page.getByRole("link", { name: "See what it does" })).toHaveAttribute("href", "/");
         const reads = requests.filter((request) => request.body?.includes(TOKEN));
         expect(reads.length).toBeGreaterThan(0);
         // Someone who is signed in reads it like anyone else (their own account is asked for by the app).
@@ -128,7 +128,7 @@ for (const { name, phone, use } of [
         await expect(main(page).getByRole("alert")).toContainText(thing === "look" ? "has turned the link off" : "turned off or replaced");
         await expect(page.getByRole("heading", { level: 1, name: title })).toHaveCount(0);
         await expect(main(page).getByRole("button")).toHaveCount(0);
-        await expect(page.getByRole("link", { name: "See how it works" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "See what it does" })).toBeVisible();
 
         await page.goto(url.replace(TOKEN, "cut-off"));
         await expect(main(page).getByRole("alert")).toContainText(`doesn't open a ${thing}`);
@@ -523,9 +523,9 @@ for (const { name, phone, use } of [
         await held;
         await route.fulfill(answer);
       });
-      page.on("dialog", (dialog) => void dialog.accept());
       await Promise.all([page.waitForRequest("**/api/look-share"), page.goto("/polishes/looks/?view=saved")]);
       await page.getByRole("button", { name: /^Remove Berry Gradient/ }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Remove look" }).click();
       await expect(page.getByText("Removed Berry Gradient")).toBeVisible();
       // The link went with the look, and so it is not back when the look is.
       shares = [];
@@ -541,23 +541,23 @@ for (const { name, phone, use } of [
       let answer: { status: number; json: unknown } = { status: 500, json: { error: "x" } };
       await mockApp(page, { shareableLooks: true });
       await page.route("**/api/look-share", (route) => route.fulfill(answer));
-      const questions: string[] = [];
-      page.on("dialog", (dialog) => {
-        questions.push(dialog.message());
-        void dialog.dismiss();
-      });
+      const question = page.getByRole("dialog");
+      const keepIt = () => question.getByRole("button", { name: "Cancel" }).click();
       const remove = page.getByRole("button", { name: /^Remove Berry Gradient/ });
       const loaded = () => page.waitForResponse("**/api/look-share");
 
       await Promise.all([loaded(), page.goto("/polishes/looks/?view=saved")]);
       await remove.click();
-      await expect.poll(() => questions).toEqual(["Remove Berry Gradient? If it has a share link, that link will stop working."]);
+      await expect(question).toContainText("Remove Berry Gradient?");
+      await expect(question).toContainText("If it has a share link, that link will stop working.");
+      await keepIt();
 
       answer = { status: 200, json: { shares: [{ lookKey: LOOK_KEY, enabled: true, token: TOKEN, path: `/l/?token=${TOKEN}`, displayName: null, createdAt: DATE, revokedAt: null }] } };
       await page.reload();
       await expect(page.getByText("Has a share link")).toBeVisible();
       await remove.click();
-      await expect.poll(() => questions.at(-1)).toBe("Remove Berry Gradient? Its share link will stop working.");
+      await expect(question).toContainText("Its share link will stop working.");
+      await keepIt();
 
       // Known to have none: nothing to ask.
       answer = { status: 200, json: { shares: [] } };
@@ -565,7 +565,7 @@ for (const { name, phone, use } of [
       const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/api/looks?"));
       await remove.click();
       await removed;
-      expect(questions).toHaveLength(2);
+      await expect(question).toHaveCount(0);
     });
   });
 }

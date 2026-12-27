@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { lookReadiness, type Polish } from "swatchwatch-shared";
 import { Copy, Loader2, Paintbrush, Share2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -121,7 +122,7 @@ function SavedLookBody({
           <ul className="divide-y divide-border">
             {opened.steps.map((step) => (
               <li key={`${step.role}-${step.label}`} className="flex items-center gap-3 py-2">
-                <ColorDot hex={step.hex} size="lg" className="shrink-0" />
+                {step.polish ? <PolishSwatch polish={step.polish} decorative /> : <ColorDot hex={step.hex} size="lg" className="shrink-0" />}
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</p>
                   {step.polish ? (

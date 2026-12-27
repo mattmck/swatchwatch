@@ -159,9 +159,18 @@ test("a large collection is shown from the stats, without loading every polish",
     families: [{ family: "red", count: 400 }, { family: "blue", count: 300 }],
     colors: [{ hex: "#C2185B", finishes: ["creme"], family: "red" }, { hex: "#1E3A9F", finishes: ["holographic"], family: "blue" }],
   };
-  await page.route("**/api/stats/**", (route) =>
-    route.fulfill({ json: { untried: { owned: 700, untried: 700, percent: 100 }, wishlist: { count: 0, listPrices: { byCurrency: [], unpricedCount: 0, latestSeenAt: null } }, owned } })
-  );
+  const stats = {
+    generatedAt: "2026-12-27T00:00:00.000Z",
+    totals: { byStatus: { owned: 700, wishlist: 0, destash: 0, archived: 0 }, total: 700 },
+    untried: { owned: 700, untried: 700, percent: 100 },
+    wornVsWaiting: { worn: 0, waiting: 700 },
+    spend: { currencies: [], months: [], pricedCount: 0, unpricedCount: 700 },
+    mostWorn: [],
+    costPerWear: { currencies: [], pricedUnwornCount: 0 },
+    wishlist: { count: 0, listPrices: { byCurrency: [], unpricedCount: 0, latestSeenAt: null } },
+    owned,
+  };
+  await page.route("**/api/stats/**", (route) => route.fulfill({ json: stats }));
   await page.goto("/dashboard/");
   await expect(page.getByRole("link", { name: "Polishes: 700, 4.3 star average, 80 rated. View your collection" })).toBeVisible();
   await expect(page.getByText("4.3 star average, 80 rated")).toBeVisible();

@@ -154,7 +154,7 @@ for (const { name, viewport } of [
 
       const create = card(page, "Not in the catalog yet");
       await expect(create.getByLabel("Shade name")).toHaveValue("Night");
-      await create.getByRole("button", { name: "Add", exact: true }).click();
+      await create.getByRole("button", { name: "Add to collection", exact: true }).click();
 
       await expect(card(page, "We couldn't tell what this is").getByText("Read off the bottle: Smudged")).toBeVisible();
       await answer(page, "Skip for now");
@@ -396,7 +396,7 @@ test.describe("at phone width", () => {
     const create = card(page, "Not in the catalog yet");
     await expect(create.getByText("You said Typed Brand, but this bottle reads Read Brand.")).toBeVisible();
     await create.getByRole("button", { name: "Switch to Read Brand" }).click();
-    await create.getByRole("button", { name: "Add", exact: true }).click();
+    await create.getByRole("button", { name: "Add to collection", exact: true }).click();
     await expect(card(page, "Which one is it?").getByText("You typed Typed Brand, but this bottle reads Read Brand.")).toBeVisible();
     await answer(page, "None of these");
     await expect(create.getByRole("button", { name: "Switch to Read Brand" })).toBeVisible();

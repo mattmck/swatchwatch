@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { CatalogMatchOffer, Polish } from "swatchwatch-shared";
 import { describeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { ApiError, answerCatalogMatch, getCatalogMatch } from "@/lib/api";
@@ -95,14 +95,14 @@ export function CatalogMatchBanner({ polish, listHref }: { polish: Polish; listH
       </h2>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="flex min-w-0 items-center gap-2">
-          {myHex && <ColorDot hex={myHex} size="md" className="shrink-0" />}
+          {myHex && <PolishSwatch polish={polish} size="sm" decorative />}
           <span className="min-w-0 break-words">
             Yours: {`${polish.brand} ${polish.name}`}
             {myHex && `, ${describeHexColor(myHex)}`}
           </span>
         </span>
         <span className="flex min-w-0 items-center gap-2">
-          {offer.displayHex && <ColorDot hex={offer.displayHex} size="md" className="shrink-0" />}
+          {offer.displayHex && <PolishTip hex={offer.displayHex} finishes={offer.finishes} size="sm" />}
           <span className="min-w-0 break-words">
             Catalog: {`${offer.brand} ${offer.name}`}
             {offer.displayHex && `, ${describeHexColor(offer.displayHex)}`}

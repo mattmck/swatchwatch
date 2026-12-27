@@ -18,7 +18,7 @@ export default function MarketingLayout({
       </a>
       <header className="sticky top-0 z-50 border-b bg-background pt-(--safe-top)">
         <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between px-5 sm:h-16 sm:px-6">
-          <Link href="/" className="shrink-0">
+          <Link href="/" className="flex min-h-11 shrink-0 items-center">
             <SwatchWatchWordmark
               iconSize={24}
               className="gap-2"

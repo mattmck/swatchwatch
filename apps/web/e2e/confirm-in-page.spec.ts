@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 
 /**
  * Questions before something is deleted or turned off are asked in the page. `window.confirm` is
@@ -58,16 +59,17 @@ test("turning off the wishlist link asks first", async ({ page }) => {
     return route.fulfill({ json: route.request().method() === "DELETE" ? off : on });
   });
   await page.goto("/polishes/?status=wishlist");
-  await page.getByRole("button", { name: "Turn off sharing" }).click();
-  const question = page.getByRole("dialog");
-  await expect(question).toContainText("The link stops working straight away.");
+  await page.getByRole("button", { name: /^Link is on/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Turn off link" }).click();
+  const question = page.getByRole("dialog").getByRole("group", { name: "Turn off link" });
+  await expect(question).toContainText("It stops working right away");
   expect(methods).not.toContain("DELETE");
-  await question.getByRole("button", { name: "Turn off sharing" }).click();
-  await expect(page.getByText("Sharing turned off")).toBeVisible();
+  await question.getByRole("button", { name: "Turn off link" }).click();
+  await expect(page.getByText("The link is off")).toBeVisible();
   expect(methods).toContain("DELETE");
 });
 
-test("deleting a mani asks first", async ({ page }) => {
+test("deleting a mani that cannot be put back asks first", async ({ page }) => {
   await start(page);
   let deletes = 0;
   const mani = {
@@ -80,11 +82,14 @@ test("deleting a mani asks first", async ({ page }) => {
     deletes += 1;
     return route.fulfill({ json: { message: "Deleted" } });
   });
+  await page.route("**/api/config/flags", (route) =>
+    route.fulfill({ json: { flags: { shareableWishlist: false, shareableLooks: false, bottleCapture: false }, features: allUserFeatures(true) } })
+  );
   await page.goto("/manis/");
-  await page.getByRole("button", { name: "Delete mani" }).first().click();
+  await page.getByRole("button", { name: /^Delete the mani from/ }).first().click();
   const question = page.getByRole("dialog");
   await expect(question).toContainText("Delete the mani from");
   expect(deletes).toBe(0);
-  await question.getByRole("button", { name: "Delete mani" }).click();
+  await question.getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(() => deletes).toBe(1);
 });
