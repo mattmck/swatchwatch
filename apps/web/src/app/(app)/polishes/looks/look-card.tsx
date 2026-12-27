@@ -18,7 +18,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import type { Polish } from "swatchwatch-shared";
-import { isEstimatedDisplayHex, resolveDisplayHex, wantedShade } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, lookReadiness, resolveDisplayHex, wantedShade } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
 import { detailHref } from "@/lib/detail-href";
 import { ColorDot } from "@/components/color-dot";
@@ -164,7 +164,12 @@ function StepRow({ step, filling, returnTo, onSwap }: StepRowProps) {
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</p>
           {polish ? (
-            <PolishLink polish={polish} returnTo={returnTo} />
+            <>
+              <PolishLink polish={polish} returnTo={returnTo} />
+              {step.source === "owned" && step.alternatives.length === 0 && (
+                <p className="text-xs text-muted-foreground">Nothing else you own fits here</p>
+              )}
+            </>
           ) : filling ? (
             <p className="flex items-center text-sm text-muted-foreground pointer-coarse:min-h-11">Looking for {aWantedShade(step)}…</p>
           ) : (
@@ -258,7 +263,7 @@ interface LookCardProps {
 
 /**
  * One look: swatch strip, steps with ownership and Swap, difficulty and time. It has one main button,
- * the most useful next step (wear it, see what to add, or how to do it); the rest is quieter, with the
+ * what is possible now (wear it when its colors are all there, else see what to add, or how to do it); the rest is quieter, with the
  * occasional actions under More.
  */
 export function LookCard({
@@ -288,7 +293,8 @@ export function LookCard({
     : !saved && fill === "failed" && emptySteps > 0
       ? `If you save it now, the saved look will have ${emptySteps} step${emptySteps === 1 ? "" : "s"} without a polish.`
       : null;
-  const main = onWear && look.ownedSteps > 0 ? "wear" : look.missingSteps > 0 ? "shop" : "details";
+  const { wear, missing } = lookReadiness(look);
+  const main = onWear && wear === "ready" ? "wear" : look.missingSteps > 0 ? "shop" : "details";
   const shopLabel = (
     <>
       <ShoppingBag className="size-4" aria-hidden />
@@ -322,13 +328,7 @@ export function LookCard({
             />
           ))}
         </ul>
-        {look.missingSteps > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {look.ownedSteps === 0
-              ? "You'd need every polish for this one."
-              : `Add ${look.missingSteps} polish${look.missingSteps === 1 ? "" : "es"} to finish this look.`}
-          </p>
-        )}
+        {missing && <p className="text-xs text-muted-foreground">{missing}</p>}
         {saveNote && (
           <p id={saveNoteId} className={unfinished ? "sr-only" : "text-xs"}>
             {saveNote}
@@ -365,6 +365,12 @@ export function LookCard({
           {saved ? "Saved" : "Save"}
         </Button>
         <div className="flex w-full flex-wrap gap-1">
+          {main !== "wear" && onWear && wear === "partly" && (
+            <Button type="button" variant="ghost" size="sm" onClick={onWear}>
+              <Paintbrush className="size-4" aria-hidden />
+              Wear this
+            </Button>
+          )}
           {main !== "shop" && look.missingSteps > 0 && (
             <Button type="button" variant="ghost" size="sm" onClick={onShop}>
               {shopLabel}

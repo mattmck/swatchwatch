@@ -179,6 +179,10 @@ for (const { name, phone, use } of SIZES) {
       const categories = api.catalogQueries.map((q) => q.get("category"));
       expect(new Set(categories)).toEqual(new Set(["color", "topper"]));
 
+      // In words of its own polishes; a step with nothing to swap to says so.
+      await expect(card(page)).toContainText("Dark red melting into pink, with one light pink accent nail, under a topper.");
+      await expect(step(page, "Accent nail").getByRole("button", { name: /Swap/ })).toHaveCount(0);
+
       // Said once, in one short sentence.
       await expect(page.getByRole("status").filter({ hasText: "3 looks:" })).toHaveCount(1);
       expect(await page.locator("main [aria-live]").count()).toBe(0);
@@ -218,6 +222,8 @@ for (const { name, phone, use } of SIZES) {
       await expect(page).toHaveURL(/\/polishes\/detail/);
       await page.goBack();
       await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
+
+      await expect(card(page)).toContainText("Pink melting into a lighter pink");
 
       // Back to the recommended polish, and Shuffle starts over.
       await step(page, "Base").getByRole("button", { name: "Swap Base" }).click();

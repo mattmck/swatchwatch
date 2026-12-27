@@ -4,6 +4,7 @@ import {
   applicationOrder,
   finishNotes,
   formatShoppingSubtotals,
+  lookReadiness,
   lookShareText,
   shoppingItemsForLook,
   shoppingListText,
@@ -63,6 +64,35 @@ describe("shoppingItemsForLook", () => {
 
   it("is empty for a fully owned look", () => {
     assert.deepEqual(shoppingItemsForLook(look([step("base", "Base", owned, "owned")])), []);
+  });
+});
+
+describe("lookReadiness", () => {
+  const of = (...sources: [string, LookStep["source"]][]) =>
+    lookReadiness(look(sources.map(([label, source]) => step(label === "Base" ? "base" : label === "Topper" ? "topper" : "accent", label, null, source))));
+
+  it("is ready to wear with every color, also without the topper", () => {
+    assert.deepEqual(of(["Base", "owned"], ["Tip", "owned"]), { wear: "ready", missing: null });
+    assert.deepEqual(of(["Base", "owned"], ["Tip", "owned"], ["Topper", "catalog"]), {
+      wear: "ready",
+      missing: "You own every color. Only the topper is missing.",
+    });
+  });
+
+  it("is a start with the base, and says what is still to add", () => {
+    assert.deepEqual(of(["Base", "owned"], ["Tip", "catalog"], ["Accent nail", "template"], ["Topper", "owned"]), {
+      wear: "partly",
+      missing: "You own 2 of 4. Still to add: tip and accent nail.",
+    });
+  });
+
+  it("is nothing to wear with only a topper or an accent (New Year's Eve: French tips in the second audit)", () => {
+    assert.deepEqual(of(["Base", "template"], ["Tip", "template"], ["Accent nail", "template"], ["Topper", "owned"]), {
+      wear: "no",
+      missing: "You own 1 of 4. Still to add: base, tip and accent nail.",
+    });
+    assert.equal(of(["Base", "catalog"], ["Tip", "owned"]).wear, "no");
+    assert.deepEqual(of(["Base", "catalog"], ["Tip", "catalog"]), { wear: "no", missing: "You'd need every polish for this one." });
   });
 });
 

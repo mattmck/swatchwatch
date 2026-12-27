@@ -741,7 +741,7 @@ function LooksPageContent() {
           </TrendingSets>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+            <aside aria-label="Choose a vibe" className="min-w-0 lg:sticky lg:top-6 lg:self-start">
               <VibeSelector vibe={vibe} onChange={changeVibe} toppers={toppers} onToppersChange={changeToppers} />
             </aside>
 

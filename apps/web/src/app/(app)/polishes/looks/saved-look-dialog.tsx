@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Polish } from "swatchwatch-shared";
+import { lookReadiness, type Polish } from "swatchwatch-shared";
 import { Copy, Loader2, Paintbrush, Share2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,7 @@ function SavedLookBody({
     return openSavedLook(look, polishes);
   }, [look, owned, others.rows]);
   const ready = others.status === "ready";
+  const { wear } = lookReadiness(opened);
   const items = shoppingItemsForLook(opened);
   const facts = [
     `${LOOK_OCCASION_LABELS[look.vibe.occasion]} · ${LOOK_MOOD_LABELS[look.vibe.mood]}`,
@@ -184,8 +185,8 @@ function SavedLookBody({
             Copy list
           </Button>
         )}
-        {onWear && opened.ownedSteps > 0 && (
-          <Button type="button" size="sm" onClick={() => onWear(opened)}>
+        {onWear && wear !== "no" && (
+          <Button type="button" size="sm" variant={wear === "ready" ? "default" : "outline"} onClick={() => onWear(opened)}>
             <Paintbrush className="size-4" aria-hidden />
             Wear this
           </Button>

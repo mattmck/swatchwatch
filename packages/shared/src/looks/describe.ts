@@ -62,16 +62,18 @@ export function describeLook(steps: readonly DescribedStep[]): string {
   const base = bases[0];
   if (!base) return "";
   const word = (step: DescribedStep) => wordBeside(step, base);
+  /** The word on its own: "a deeper red", "teal". */
+  const color = (step: DescribedStep) => word(step).replace(/^(lighter|deeper) /, "a $1 ");
   const onNails = nail.map((step) => `one ${word(step)} accent nail`);
   const onTips = tips.map((step) => `${word(step)} tips`);
   const list = (parts: readonly string[]) => parts.join(" and ");
 
   let text = stepColorWord(base);
   if (fade.length > 0) {
-    text += ` melting into ${list([...fade, ...cloud].map(word))}`;
+    text += ` melting into ${list([...fade, ...cloud].map(color))}`;
     if (onTips.length + onNails.length > 0) text += `, with ${list([...onTips, ...onNails])}`;
   } else if (nail.length > 1 && tips.length === 0) {
-    text += ` on most nails, with ${list(nail.map(word))} in between`;
+    text += ` on most nails, with ${list(nail.map(color))} in between`;
   } else {
     text += " nails";
     if (onTips.length + onNails.length > 0) text += ` with ${list([...onTips, ...onNails])}`;

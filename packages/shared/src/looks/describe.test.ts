@@ -40,6 +40,7 @@ describe("describeLook", () => {
 
   it("tells two steps of the same word apart by which is lighter", () => {
     assert.equal(describeLook([step("Base", "#F4C2C2"), step("Tip", "#FBDDE0")]), "Pale pink nails with lighter pink tips.");
+    assert.equal(describeLook([step("Base", "#A5385C"), step("Gradient", "#C2185B")]), "Pink melting into a lighter pink.");
   });
 
   it("uses a set's own name only while the color still counts as that one", () => {

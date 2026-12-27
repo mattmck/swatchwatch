@@ -12,6 +12,37 @@ import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, type Look, type LookStep, type 
  * no storage; the page wires them to the UI.
  */
 
+// ── What is possible now ─────────────────────────────────────
+
+export interface LookReadiness {
+  /**
+   * `ready`: the user owns every color (a topper is an extra), so wearing it is the next step. `partly`:
+   * only the base color and maybe more, enough to start from. `no`: without the base there is no look yet.
+   */
+  wear: "ready" | "partly" | "no";
+  /** One line on what is missing; null when the user owns everything. */
+  missing: string | null;
+}
+
+/** What the user can do with a look today, from the polishes they own. */
+export function lookReadiness(look: { steps: readonly Pick<LookStep, "role" | "label" | "source">[] }): LookReadiness {
+  const toAdd = look.steps.filter((step) => step.source !== "owned");
+  const colors = look.steps.filter((step) => step.role !== "topper");
+  const wear = colors.every((step) => step.source === "owned")
+    ? colors.length > 0
+      ? "ready"
+      : "no"
+    : colors.some((step) => step.role === "base" && step.source === "owned")
+      ? "partly"
+      : "no";
+  if (toAdd.length === 0) return { wear, missing: null };
+  if (toAdd.length === look.steps.length) return { wear, missing: "You'd need every polish for this one." };
+  const names = toAdd.map((step) => step.label.toLowerCase());
+  if (wear === "ready") return { wear, missing: `You own every color. Only the ${names.join(" and ")} is missing.` };
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return { wear, missing: `You own ${look.steps.length - toAdd.length} of ${look.steps.length}. Still to add: ${list}.` };
+}
+
 // ── Shopping list ────────────────────────────────────────────
 
 export interface ShoppingItem {
