@@ -128,16 +128,24 @@ export function useUnconfiguredAuth(): UseAuthReturn {
   };
 }
 
+/** Dev bypass only: set to `user` in localStorage to see the app as someone who is not an admin. */
+const DEV_ROLE_STORAGE_KEY = "swatchwatch:dev-role";
+
 /**
- * Stub auth state for dev bypass mode.
+ * Stub auth state for dev bypass mode: an admin, unless `DEV_ROLE_STORAGE_KEY` says otherwise.
  * No MSAL hooks — safe to call anywhere.
  */
 export function useDevAuth(): UseAuthReturn {
+  const isAdmin = useSyncExternalStore(
+    () => () => {},
+    () => safeLocalStorage()?.getItem(DEV_ROLE_STORAGE_KEY) !== "user",
+    () => true
+  );
   return {
     isAuthenticated: true,
     user: { name: "Dev User", email: "dev@swatchwatch.app" },
-    role: "admin",
-    isAdmin: true,
+    role: isAdmin ? "admin" : "user",
+    isAdmin,
     login: async () => {},
     logout: () => {},
   };

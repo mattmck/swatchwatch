@@ -9,8 +9,8 @@
  * (`afterShadeId` = its id - 1, `limit` 1), so it never touches anything else in the database.
  *
  * Runs against a live local Functions host started with AUTH_DEV_BYPASS=true (default
- * http://localhost:7071/api) and needs the host's Postgres (PG* / DATABASE_URL, missing values filled
- * from local.settings.json). It skips when either is missing, unless E2E_REQUIRE_HOST=true (CI's
+ * http://localhost:7071/api) and needs the host's Postgres (named in PGDATABASE or
+ * DATABASE_URL). It skips when either is missing, unless E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job), where a missing requirement fails instead.
  *
  * Run: node --test tests/private-matches.e2e.test.cjs (also part of npm run test:e2e).

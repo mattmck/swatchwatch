@@ -423,7 +423,7 @@ function PolishImportWizard() {
             )}
 
             {step === "review" ? (
-              <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-b-xl border-t bg-card px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:py-4">
+              <div className="sticky bottom-(--bottom-covered) -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-b-xl border-t bg-card px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:py-4">
                 <p className="text-sm text-muted-foreground">
                   <span className="max-sm:hidden">
                     {actions.match} matched

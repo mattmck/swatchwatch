@@ -12,7 +12,7 @@
  * dev-bypass mode, so it is safe to include in any test run; with E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job) it fails instead.
  *
- * Needs the host's Postgres too (DATABASE_URL, else PG*, else local.settings.json), to create the one
+ * Needs the host's Postgres too (named in PGDATABASE or DATABASE_URL), to create the one
  * catalog shade the attacker does not hold.
  *
  * Override with env vars: E2E_API_BASE, E2E_OWNER_TOKEN, E2E_ATTACKER_TOKEN, and E2E_OWNER_ID

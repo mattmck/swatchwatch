@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Dices, Loader2, Palette, Shuffle, WandSparkles } from "lucide-react";
+import { Dices, Loader2, Palette, Shuffle } from "lucide-react";
 import type { ManicureWearStat, Polish, UserFeatures } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -20,8 +20,10 @@ import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
 import { LogManiButton } from "@/components/log-mani-button";
+import { NavIcon } from "@/components/nav-icon";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { listAllPolishes } from "@/lib/api";
+import { appNavItems, type AppNavId } from "@/lib/app-nav";
 import { getHarmonyTypeOptions } from "@/lib/color-harmonies";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import {
@@ -231,9 +233,13 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   );
 }
 
+/** The pages that help decide what to wear or get next, linked while their feature is on. */
+const IDEA_PAGES: readonly AppNavId[] = ["looks", "match", "gaps"];
+
 /** Dashboard "Pick for me" card; `polishes` is the owned list the dashboard already loaded. */
 export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
   const features = useUserFeatures();
+  const ideas = appNavItems(false, features).filter(({ id }) => IDEA_PAGES.includes(id));
   return (
     <Card className="gap-4">
       <CardHeader className="px-5">
@@ -242,19 +248,21 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
           Pick for me
         </CardTitle>
         <CardDescription>Can&apos;t decide? {pickDescription(features)}</CardDescription>
-        {features.looks && (
-          <CardAction>
-            <Button asChild size="sm" variant="ghost">
-              <Link href="/polishes/looks">
-                <WandSparkles className="size-4" aria-hidden />
-                Looks
-              </Link>
-            </Button>
-          </CardAction>
-        )}
       </CardHeader>
       <CardContent className="px-5">
         <PickForMePanel polishes={polishes} source="dashboard" />
+        {ideas.length > 0 && (
+          <nav aria-label="More ideas" className="mt-4 flex flex-wrap gap-x-1 gap-y-2 border-t pt-3">
+            {ideas.map((item) => (
+              <Button key={item.id} asChild size="sm" variant="ghost" className="has-[>svg]:px-2">
+                <Link href={item.href}>
+                  <NavIcon id={item.id} />
+                  {item.label}
+                </Link>
+              </Button>
+            ))}
+          </nav>
+        )}
       </CardContent>
     </Card>
   );

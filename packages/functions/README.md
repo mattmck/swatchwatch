@@ -10,7 +10,7 @@ npm run setup            # Install workspace dependencies first
 npm run dev:infra        # Start local Postgres + Azurite
 npm run dev:functions    # TypeScript watch + func host on http://localhost:7071
 npm run test --workspace=swatchwatch-functions  # Run Functions unit tests
-npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the running local host
+PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the running local host and its database
 
 # Or for debugging (VS Code):
 # Press F5 → "Attach to Node Functions" (builds, watches, starts with --inspect on port 9229)
@@ -102,8 +102,15 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   `deleteUserMedia` deleting only what its rows name, never outside the folder of the row's owner,
   and counting each blob still in storage once, and storage errors logged without the response
   body.
-- **Database-only checks in `npm run test:e2e`** (no host; they read `DATABASE_URL`, else `PG*`, else
-  `local.settings.json`, and skip without a database unless `E2E_REQUIRE_HOST=true`):
+- **Name the database (#1014):** the end-to-end suites write to Postgres themselves, beside the host they
+  test. They connect only to a database named in the environment, `PGDATABASE` (or `DATABASE_URL`), and
+  refuse to run without one: `local.settings.json` usually names the shared `swatchwatch`, which a run
+  against another host must not touch. Name the one the host uses:
+  `PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions`. The server, user and
+  password still come from that file when they are not in the environment. A new suite takes its
+  connection from `pgConfig()` in `tests/helpers/catalog-barcode.cjs`, never from settings of its own.
+- **Database-only checks in `npm run test:e2e`** (no host; they skip when the database cannot be
+  reached, unless `E2E_REQUIRE_HOST=true`):
   `tests/shade-name-key.e2e.test.cjs` runs `SHADE_NAME_KEY_EXAMPLES`, `SHADE_NAME_KEY_PAIRS` and a Unicode
   sweep through `shadeNameKey()` and SQL `shade_name_key()` (read-only), then seeds a throwaway brand in
   a rolled-back transaction and runs the identity lookups against it (private-shade rule, row order,
@@ -1550,7 +1557,7 @@ cd packages/functions && npm run build && rm -rf /tmp/e2e-recording
 export REPLAY_PGDATABASE=swatchwatch_replay_e2e
 scripts/bottle-replay-db.sh seed
 scripts/bottle-replay-host.sh record /tmp/e2e-recording     # in one terminal, port 7171
-E2E_API_BASE=http://localhost:7171/api \
+PGDATABASE="$REPLAY_PGDATABASE" E2E_API_BASE=http://localhost:7171/api \
   node --test --test-name-pattern="recorded AI responses" tests/capture-replay.e2e.test.cjs
 rm -rf eval/ai-replay && cp -R /tmp/e2e-recording/ai eval/ai-replay && git add -A eval/ai-replay
 
@@ -1560,7 +1567,7 @@ AZURE_OPENAI_ENDPOINT=https://ai-replay.invalid AZURE_OPENAI_KEY=replay \
 AZURE_OPENAI_DEPLOYMENT=hex-detector AZURE_OPENAI_DEPLOYMENT_HEX=hex-detector AZURE_OPENAI_VISION_DETAIL=low \
 AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://ai-replay.invalid AZURE_DOCUMENT_INTELLIGENCE_KEY=replay \
   func start                              # environment variables win over local.settings.json
-npm run test:e2e --workspace=swatchwatch-functions
+PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions   # the host's database
 ```
 
 With the endpoints pointing at `ai-replay.invalid` (a reserved name that never resolves) any call that is not answered from a fixture fails, which proves a replay run makes no network calls. CI's "API E2E" job starts the host the same way (see Testing).

@@ -5,6 +5,7 @@ import {
   ADMIN_NAV_ITEMS,
   APP_NAV_ITEMS,
   COLLECTION_HREF,
+  PHONE_BAR_PLACES,
   RAPID_ADD_HREF,
   activeNavHref,
   appNavItems,
@@ -82,19 +83,46 @@ describe("appNavItems", () => {
 });
 
 describe("splitPhoneNav", () => {
-  for (const on of [false, true]) {
-    for (const isAdmin of [false, true]) {
-      it(`pins only Rapid Add and loses no link (features ${on}, admin ${isAdmin})`, () => {
-        const items = appNavItems(isAdmin, allUserFeatures(on));
-        const { pinned, scrolling } = splitPhoneNav(items);
-        assert.deepEqual(pinned.map((item) => item.id), ["rapid-add"]);
-        assert.deepEqual(
-          scrolling.map((item) => item.id),
-          items.filter((item) => item.id !== "rapid-add").map((item) => item.id)
-        );
-      });
+  const split = (isAdmin: boolean, features: UserFeatures) => {
+    const { bar, more } = splitPhoneNav(appNavItems(isAdmin, features));
+    return { bar: bar.map((item) => item.id), more: more.map((item) => item.id) };
+  };
+
+  it("has the beta's places in the bar and no More", () => {
+    const beta = ["dashboard", "polishes", "rapid-add", "search"];
+    assert.deepEqual(split(false, ALL_OFF), { bar: beta, more: [] });
+    assert.deepEqual(split(true, ALL_OFF), { bar: [...beta, "admin"], more: [] });
+  });
+
+  it("with every feature on, has four places and the rest behind More, in display order", () => {
+    const bar = ["dashboard", "polishes", "rapid-add", "looks"];
+    const more = ["search", "match", "gaps", "manis", "new"];
+    assert.deepEqual(split(false, ALL_ON), { bar, more: [...more, "account"] });
+    assert.deepEqual(split(true, ALL_ON), { bar, more: [...more, "admin", "account"] });
+  });
+
+  it("puts Color Search in the fourth place without Looks", () => {
+    const { bar, more } = split(false, { ...ALL_ON, looks: false });
+    assert.equal(bar[3], "search");
+    assert.deepEqual(more, ["match", "gaps", "manis", "new", "account"]);
+  });
+
+  it("for every set of features: Rapid Add in the third place, no link lost or shown twice, no More for one link", () => {
+    for (let set = 0; set < 2 ** USER_FEATURE_NAMES.length; set += 1) {
+      const features = Object.fromEntries(
+        USER_FEATURE_NAMES.map((name, index) => [name, Boolean(set & (1 << index))])
+      ) as UserFeatures;
+      for (const isAdmin of [false, true]) {
+        const items = appNavItems(isAdmin, features).map((item) => item.id);
+        const { bar, more } = split(isAdmin, features);
+        const label = `${JSON.stringify(features)} admin ${isAdmin}`;
+        assert.equal(bar[2], "rapid-add", label);
+        assert.deepEqual([...bar, ...more.filter((id) => id !== "account")], items, label);
+        assert.ok(bar.length + (more.length > 0 ? 1 : 0) <= PHONE_BAR_PLACES, label);
+        assert.ok(more.length === 0 || more.length >= 3, label);
+      }
     }
-  }
+  });
 });
 
 describe("activeNavHref", () => {

@@ -8,8 +8,8 @@
  * 404, or 403 for the bytes of a photo.
  *
  * Runs against a live local Functions host started with AUTH_DEV_BYPASS=true (default
- * http://localhost:7071/api) with AZURE_STORAGE_CONNECTION set, and needs the host's Postgres (PG* /
- * DATABASE_URL, missing values filled from local.settings.json) to create the users and shades. It skips
+ * http://localhost:7071/api) with AZURE_STORAGE_CONNECTION set, and needs the host's Postgres (named in PGDATABASE or
+ * DATABASE_URL) to create the users and shades. It skips
  * when the host, the database or the blob storage is missing, unless E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job), where a missing requirement fails instead.
  *

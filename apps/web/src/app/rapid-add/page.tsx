@@ -43,7 +43,7 @@ import { FindMatchBar } from "@/components/rapid-add/find-match-bar";
  * No margin or padding under the card: its buttons stick to the bottom of the sheet (#856).
  */
 const VERDICT_SHEET_CLASS =
-  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:max-h-[70dvh] max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pb-0 max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
+  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:max-h-[70dvh] max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pr-[calc(0.75rem+var(--safe-right))] max-md:pb-0 max-md:pl-[calc(0.75rem+var(--safe-left))] max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
 
 /**
  * Rapid Add. The page only lays things out: the scan lives in `useBottleScan`, and the other hooks

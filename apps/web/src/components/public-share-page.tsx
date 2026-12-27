@@ -28,7 +28,7 @@ export function PublicSharePage<T>({ thing, view, onRetry, widthClassName, child
   const column = cn("mx-auto px-4", widthClassName);
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b">
+      <header className="border-b pt-(--safe-top)">
         <div className={cn(column, "flex items-center justify-between gap-3 py-1")}>
           <Link href="/" className="flex min-h-11 items-center gap-2 font-semibold">
             <SwatchWatchIcon name="monogram" size={24} />
@@ -59,7 +59,7 @@ export function PublicSharePage<T>({ thing, view, onRetry, widthClassName, child
         {view.kind === "ready" && children(view.data)}
       </main>
 
-      <footer className={cn(column, "pb-10")}>
+      <footer className={cn(column, "pb-[calc(2.5rem+var(--safe-bottom))]")}>
         <section aria-labelledby="about-swatchwatch" className="rounded-xl border bg-card p-5 text-center">
           <h2 id="about-swatchwatch" className="font-medium">
             What is SwatchWatch?

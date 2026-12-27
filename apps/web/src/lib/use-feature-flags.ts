@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse } from "swatchwatch-shared";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
-import { getFeatureFlags } from "@/lib/api";
+import { getFeatureFlags, getUserFeatures } from "@/lib/api";
+import { createConfigFlags } from "@/lib/config-flags";
 
 type Flags = FeatureFlagsResponse["flags"];
 
@@ -16,7 +17,11 @@ const ALL_OFF = Object.fromEntries(FEATURE_FLAG_NAMES.map((name) => [name, false
  */
 export const FEATURE_FLAGS_TIMEOUT_MS = 15000;
 
-let cached: Flags | null = null;
+const config = createConfigFlags({ signedIn: getUserFeatures, signedOut: getFeatureFlags });
+
+/** The signed-in answer for `useUserFeatures`, shared with the hooks here. */
+export const askSignedInFlags = config.askSignedIn;
+
 let inFlight: Promise<Flags> | null = null;
 
 /**
@@ -24,16 +29,21 @@ let inFlight: Promise<Flags> | null = null;
  * failure is not kept: the next page or a retry asks again.
  */
 function loadFlags(): Promise<Flags> {
-  if (cached) return Promise.resolve(cached);
   if (!inFlight) {
-    const request = getFeatureFlags()
-      .then((res) => (cached ??= { ...ALL_OFF, ...res.flags }))
+    const request = config
+      .loadFlags()
+      .then((flags) => ({ ...ALL_OFF, ...flags }))
       .finally(() => {
         if (inFlight === request) inFlight = null;
       });
     inFlight = request;
   }
   return inFlight;
+}
+
+function knownFlags(): Flags | null {
+  const flags = config.knownFlags();
+  return flags && { ...ALL_OFF, ...flags };
 }
 
 export interface FeatureFlagsState {
@@ -48,7 +58,7 @@ export interface FeatureFlagsState {
 
 /** Server feature flags plus whether they have loaded (Rapid Add waits for them, #527, #716). */
 export function useFeatureFlagsState(): FeatureFlagsState {
-  const [flags, setFlags] = useState<Flags | null>(cached);
+  const [flags, setFlags] = useState<Flags | null>(knownFlags);
   const { tick, retry } = useOnlineRetry();
   /** The try that failed: a new one starts out as not failed. */
   const [failedTick, setFailedTick] = useState<number | null>(null);
