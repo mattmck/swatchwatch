@@ -290,7 +290,7 @@ interface PublicItemRow {
  * `user_submitted` shades stay hidden (private by default). The image is the shade's catalog
  * product swatch; it is exposed only as a public v2 proxy id (see `publicCatalogImageUrl`).
  */
-const PUBLIC_ITEMS_SQL = `
+export const PUBLIC_ITEMS_SQL = `
   SELECT
     COALESCE(b.name_canonical, '')        AS brand,
     COALESCE(s.shade_name_canonical, '')  AS name,

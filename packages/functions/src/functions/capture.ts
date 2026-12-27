@@ -336,6 +336,15 @@ function asksForName(sticker: StickerReadContext): boolean {
 }
 
 /**
+ * A model call that failed while the photo's text was still read: the person sees an unread label, so
+ * without this event an outage looks like bad photos. A read cut short by the time budget reports
+ * `capture.read_timed_out` instead.
+ */
+function reportReadFailure(read: "parse" | "sticker", signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) trackEvent("capture.read_failed", { frameType: "label", read });
+}
+
+/**
  * Closed-set vision read of the sticker, when needed (known brand, or unusable OCR). A brand
  * with more shades than the prompt list holds is read open: a partial list would force wrong
  * picks. The front is read for its brand only, so it is read (open) only when OCR is unusable.
@@ -397,6 +406,7 @@ async function runStickerRead(
       onModelCall: () => {
         audit.modelCalls += 1;
       },
+      onFailure: () => reportReadFailure("sticker", signal),
     }
   );
   audit.closedSet = vision?.closedSet ?? shadeNames.length > 0;
@@ -501,9 +511,14 @@ async function runFrameAiExtraction(
     if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
       try {
         llmResult = await timer.time("parse", () =>
-          parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal })
+          parseLabelText(ocrResult.rawText, hints, {
+            deployment: labelDeployment,
+            signal,
+            onFailure: () => reportReadFailure("parse", signal),
+          })
         );
       } catch (error) {
+        reportReadFailure("parse", signal);
         console.warn(
           `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
         );

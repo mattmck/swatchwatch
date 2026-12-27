@@ -7,6 +7,7 @@
 
 import { GENERIC_LABEL_NAMES, shadeNameKey } from "swatchwatch-shared";
 import type { SourceKind } from "../source-settings.js";
+import { MAX_PRODUCT_TITLE_LENGTH } from "../product-category.js";
 import { isLabelTextOnly } from "../suggested-shade-name";
 
 export interface RetailerTitle {
@@ -251,6 +252,7 @@ export function parseRetailerTitle(
   brand: string,
   extraPrefixes: readonly string[] = []
 ): RetailerTitle | null {
+  if (title.length > MAX_PRODUCT_TITLE_LENGTH) return null;
   const cleaned = hyphenateTitleDashes(title.replace(PRE_ORDER_REGEX, "").trim());
   if (!cleaned) return null;
 
@@ -286,6 +288,7 @@ function hyphenateTitleDashes(title: string): string {
  * the whole title; otherwise the trimmed title is the shade name, with no line or code.
  */
 export function parseBrandStoreTitle(title: string, brand: string, rawVendor?: string | null): RetailerTitle | null {
+  if (title.length > MAX_PRODUCT_TITLE_LENGTH) return null;
   const trimmed = title.trim();
   const parseable = hyphenateTitleDashes(trimmed);
   const segments = parseable.replace(PRE_ORDER_REGEX, "").split(" - ");
