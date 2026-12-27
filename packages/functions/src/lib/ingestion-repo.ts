@@ -229,6 +229,8 @@ export interface HoloTacoMaterializationOptions {
    * (`correctBrandStoreShade`). Unset or null: the correction is only in the job log.
    */
   actorUserId?: number | null;
+  /** The ingestion job this runs in; a picture in one of its batches is not asked again while it is alive. */
+  jobId?: number;
   /** Called as soon as a hex batch is submitted, before the call returns: the worker saves its id then. */
   onAiBatchSubmitted?: (batch: HoloTacoAiBatchDetails) => Promise<void>;
 }
@@ -2089,8 +2091,7 @@ async function prepareHoloTacoImageData(
             logItem(successMessage, successData);
           } else {
             logItem(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
-            // Only an answer: without configuration nothing was asked.
-            if (rawDetection.provider === "azure-openai") await rememberUnreadHexes(dataSourceId, questionOf(record.externalId));
+            if (rawDetection.foundNone) await rememberUnreadHexes(dataSourceId, questionOf(record.externalId));
           }
           // Pacing is per concurrency slot: this slot waits before taking the next record.
           const delayMs = getHexDetectionDelayMs();
@@ -2282,7 +2283,7 @@ async function prepareHoloTacoImageData(
                   detectedFinishes: detection.finishes,
                   provenance: provenanceFromDetection(detection),
                 });
-              } else if (rawDetection.provider === "azure-openai") {
+              } else if (rawDetection.foundNone) {
                 await rememberUnreadHexes(dataSourceId, questionOf(queued.customId));
               }
             } catch (detectionError) {
@@ -2325,7 +2326,7 @@ async function prepareHoloTacoImageData(
     // Outside the try: an error here must not send the same pictures through the fallback above. Saved
     // first of all, because a batch nobody knows about is paid for and never applied.
     await options?.onAiBatchSubmitted?.(aiBatch);
-    await rememberBatchedHexes(dataSourceId, queuedBatchRequests.flatMap(({ customId }) => questionOf(customId)));
+    if (options?.jobId) await rememberBatchedHexes(dataSourceId, options.jobId, queuedBatchRequests.flatMap(({ customId }) => questionOf(customId)));
   }
 
   return {

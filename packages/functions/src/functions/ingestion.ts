@@ -668,6 +668,11 @@ export async function processIngestionJobQueueMessage(
       });
     }
 
+    // Without a checkpoint too, and before the claim replaces the row's metrics: a worker that stopped in
+    // its first chunk may have submitted a batch already.
+    const submittedBatches = readAiBatchesFromMetrics(existingMetrics);
+    if (submittedBatches.length > 0) logger.updateBaseMetrics({ [AI_BATCHES_METRICS_KEY]: submittedBatches });
+
     const claimed = await logger.write((metrics) => markIngestionJobRunning(payload.jobId, metrics, fingerprint));
     if (!claimed) {
       // The row changed since it was read: the sweep recovered the job, it was cancelled, or a
@@ -774,9 +779,7 @@ export async function processIngestionJobQueueMessage(
       : false;
     // Hex batches submitted so far (including by earlier invocations). Their records are
     // already committed, so the worker keeps going and the poller applies each batch.
-    // Read without a checkpoint too: a worker that stopped in its first chunk had submitted one already.
     const aiBatches: IngestionAiBatchEntry[] = readAiBatchesFromMetrics(existingMetrics);
-    if (!startCheckpoint && aiBatches.length > 0) logger.updateBaseMetrics({ [AI_BATCHES_METRICS_KEY]: aiBatches });
     const addAiBatch = (batch: Record<string, unknown> & { batchId: string }): void => {
       if (aiBatches.some(({ batchId }) => batchId === batch.batchId)) return;
       aiBatches.push({ ...batch, status: "submitted", overwriteDetectedHex: batch.overwriteDetectedHex === true });
@@ -948,11 +951,16 @@ export async function processIngestionJobQueueMessage(
               sourceName: payload.request.source,
               // Audit actor of brand-store corrections (moved / merged shades).
               actorUserId: payload.userId,
+              jobId: payload.jobId,
               useBatchForHexDetection: hexBatchConfig.enabled && !hexBatchDegraded,
               batchMinImages: hexBatchConfig.minImages,
               onAiBatchSubmitted: async (batch) => {
                 addAiBatch({ ...batch });
-                await logger.flush();
+                // `write`, not `flush`: a flush does nothing while another one runs, which may have read the
+                // metrics before this batch was in them. An error must not lose the batch; later writes carry it.
+                await logger
+                  .write((metrics) => updateIngestionJobMetrics(payload.jobId, metrics))
+                  .catch((error) => context.warn(`Job ${payload.jobId} could not save batch ${batch.batchId} yet:`, error));
               },
               progressLogger: {
                 info: (message, data) => logger.info(message, data),

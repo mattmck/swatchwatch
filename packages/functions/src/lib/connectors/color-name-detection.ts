@@ -344,12 +344,14 @@ async function requestColorNameHex(requestUrl: string, requestInit: RequestInit)
     };
     const content = body.choices?.[0]?.message?.content;
 
+    // Filtered or cut short: no answer, so the caller may ask again.
     if (!content || typeof content !== "string") {
-      return { hex: null, confidence: null, provider: "azure-openai" };
+      return { hex: null, confidence: null, provider: "none" };
     }
 
     // Parse the JSON response
     const parsed = JSON.parse(content) as Record<string, unknown>;
+    if (!("hex" in parsed)) return { hex: null, confidence: null, provider: "none" };
     let hex: string | null = null;
 
     if (typeof parsed.hex === "string") {

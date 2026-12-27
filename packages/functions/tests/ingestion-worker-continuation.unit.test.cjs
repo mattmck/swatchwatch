@@ -709,7 +709,10 @@ describe("processIngestionJobQueueMessage — continuations", () => {
 
     // The message comes back with no checkpoint: the pictures are in the batch, so none is submitted now.
     job = { status: "running", metrics: { aiBatches: [{ batchId: "batch-1", status: "submitted", overwriteDetectedHex: false }] } };
-    materializeMock = async (records) => ({ processed: records.length, hexDetectionSkippedAsked: records.length });
+    materializeMock = async (records) => {
+      assert.equal(job.metrics.aiBatches?.length, 1, "claiming the job did not drop the batch");
+      return { processed: records.length, hexDetectionSkippedAsked: records.length };
+    };
     await processIngestionJobQueueMessage(fetched, context);
     assert.equal(job.metrics.pipeline.stage, "awaiting_ai");
     assert.deepEqual(job.metrics.aiBatches.map((b) => [b.batchId, b.status]), [["batch-1", "submitted"]]);

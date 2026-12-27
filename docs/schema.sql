@@ -1149,6 +1149,7 @@ CREATE TABLE external_product (
   hex_unread_key TEXT,                         -- picture checksum | prompt version the vision model answered without a color: not asked again (lib/hex-questions.ts)
   hex_asked_key TEXT,                          -- the same for a picture in a batch that has not come back
   hex_asked_at TIMESTAMPTZ,
+  hex_asked_job_id BIGINT,                     -- the job of that batch; once it has ended the picture may be asked again
   UNIQUE(data_source_id, external_id),
   UNIQUE(data_source_id, gtin, external_id)
 );

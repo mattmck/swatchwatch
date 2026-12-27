@@ -904,14 +904,14 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "ingestion_failed" {
   }
 }
 
-# Sign-in broken for everyone. An expired token is refused now and then, so refusals count only when no
-# request got in; a sign-in error the browser reports counts by itself, because people who are already
+# Sign-in broken for everyone. Refusals count only when no request got in, and not for an expired or
+# malformed token, which an old tab or a scanner sends; a sign-in error the browser reports counts by itself, because people who are already
 # signed in keep getting in. Cancelled, uninvited and disabled sign-ins are no fault (`kind`, auth-errors.ts).
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "sign_in_failing" {
   count                = local.alerts_enabled ? 1 : 0
   name                 = "${local.resource_prefix}-alert-sign-in-${local.unique_suffix}"
   display_name         = "${local.resource_prefix} sign-in failing"
-  description          = "Nobody gets in: the API refused ${var.alert_sign_in_failure_threshold}+ tokens in 15 minutes and accepted none, or ${var.alert_sign_in_failure_threshold}+ sign-ins came back from Microsoft with an error. After a deploy, check the client id and tenant settings first."
+  description          = "Nobody gets in: the API refused ${var.alert_sign_in_failure_threshold}+ tokens in 15 minutes and accepted none, or ${var.alert_sign_in_failure_threshold}+ sign-ins came back from Microsoft with an error. After a deploy, check the client id and tenant settings first. An error Microsoft shows on its own page, without sending the person back, is not seen here."
   resource_group_name  = azurerm_resource_group.main.name
   location             = azurerm_log_analytics_workspace.main.location
   scopes               = [azurerm_log_analytics_workspace.main.id]
@@ -926,7 +926,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "sign_in_failing" {
       | where Name in ("auth.success", "auth.failure", "auth.sign_in_failed")
       | summarize
           Accepted = sumif(ItemCount, Name == "auth.success"),
-          Refused = sumif(ItemCount, Name == "auth.failure" and tostring(Properties.reason) in ("token_rejected", "b2c_not_configured")),
+          Refused = sumif(ItemCount, Name == "auth.failure" and tostring(Properties.reason) in ("token_rejected", "b2c_not_configured") and tostring(Properties.code) !in ("ERR_JWT_EXPIRED", "ERR_JWT_INVALID", "ERR_JWS_INVALID")),
           BrowserFailed = sumif(ItemCount, Name == "auth.sign_in_failed" and tostring(Properties.kind) == "failed")
       | where (Refused >= ${var.alert_sign_in_failure_threshold} and Accepted == 0) or BrowserFailed >= ${var.alert_sign_in_failure_threshold}
     KQL
@@ -999,7 +999,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "timer_failed" {
   scopes               = [azurerm_log_analytics_workspace.main.id]
   severity             = 2
   evaluation_frequency = "PT15M"
-  window_duration      = "PT15M"
+  window_duration      = "PT30M" # a run is logged under its start time, so a long one arrives late
 
   criteria {
     query                   = <<-KQL

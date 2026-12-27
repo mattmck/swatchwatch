@@ -378,8 +378,8 @@ async function applyCompletedBatch(
     { sourceKind }
   );
 
-  // What the model could not read is not asked again (lib/hex-questions.ts); a failed request may be.
-  const unread = parsedDetections.filter((row) => !row.error && !row.detection?.hex).map((row) => row.customId);
+  // What the model found no color in is not asked again (lib/hex-questions.ts); a failed request may be.
+  const unread = parsedDetections.filter((row) => !row.error && row.detection?.foundNone).map((row) => row.customId);
   await settleBatchedHexes(job.dataSourceId, {
     unread,
     settled: parsedDetections.map((row) => row.customId).filter((externalId) => !unread.includes(externalId)),

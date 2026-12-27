@@ -50,7 +50,7 @@ const { materializeHoloTacoRecords, upsertExternalProducts } = require("../dist/
 const { settleBatchedHexes } = require("../dist/lib/hex-questions");
 
 const tag = `hexq-${process.pid}-${Date.now()}`;
-const noColor = { hex: null, confidence: null, finishes: null, usage: null, provider: "azure-openai" };
+const noColor = { hex: null, confidence: null, finishes: null, usage: null, provider: "azure-openai", foundNone: true };
 after(() => closePool());
 
 test("a picture is paid for once", async (t) => {
@@ -63,6 +63,8 @@ test("a picture is paid for once", async (t) => {
   const source = (
     await query(`INSERT INTO data_source (name, source_type, metadata) VALUES ($1, 'api', '{}') RETURNING data_source_id::int AS id`, [tag])
   ).rows[0].id;
+  const newJob = async () =>
+    (await query(`INSERT INTO ingestion_job (data_source_id, job_type) VALUES ($1, 'bulk_sync') RETURNING ingestion_job_id::int AS id`, [source])).rows[0].id;
   const run = async (name, options = {}) => {
     // A store gives a new picture a new address; one at a known address is not downloaded again.
     const image = `https://store.example/${name}-${picture}.jpg`;
@@ -104,16 +106,19 @@ test("a picture is paid for once", async (t) => {
         throw new Error("503");
       };
       assert.equal((await run("Outage")).calls, 1);
-      answer = async () => ({ ...noColor, provider: "none" });
+      answer = async () => ({ ...noColor, provider: "none", foundNone: undefined });
+      assert.equal((await run("Outage")).calls, 1);
+      answer = async () => ({ ...noColor, foundNone: false });
       assert.equal((await run("Outage")).calls, 1);
       answer = async () => noColor;
-      assert.equal((await run("Outage")).calls, 1);
+      assert.equal((await run("Outage")).calls, 1, "an empty answer was not remembered");
       assert.equal((await run("Outage")).calls, 0);
     });
 
     await t.test("a worker restarted after it submitted a batch does not submit it again", async () => {
       picture = "fourth";
-      const batch = { useBatchForHexDetection: true, batchMinImages: 1 };
+      const jobId = await newJob();
+      const batch = { jobId, useBatchForHexDetection: true, batchMinImages: 1 };
       const saved = [];
       await assert.rejects(
         run("Batched", { ...batch, onAiBatchSubmitted: async (entry) => { saved.push(entry.batchId); throw new Error("killed here"); } }),
@@ -130,6 +135,19 @@ test("a picture is paid for once", async (t) => {
       await settleBatchedHexes(source, { unread: [id("Batched")], settled: [] });
       assert.equal((await run("Batched", batch)).calls, 0, "it came back without a color");
     });
+
+    await t.test("a batch whose job has ended is not waited for", async () => {
+      picture = "fifth";
+      const jobId = await newJob();
+      const batch = { jobId, useBatchForHexDetection: true, batchMinImages: 1 };
+      assert.equal((await run("Dead", batch)).calls, 1);
+      for (const status of ["failed", "cancelled", "succeeded"]) {
+        await query(`UPDATE ingestion_job SET status = 'running' WHERE ingestion_job_id = $1`, [jobId]);
+        assert.equal((await run("Dead", batch)).calls, 0, "the job is alive");
+        await query(`UPDATE ingestion_job SET status = $2 WHERE ingestion_job_id = $1`, [jobId, status]);
+        assert.equal((await run("Dead", batch)).calls, 1, status);
+      }
+    });
   } finally {
     const shades = `(SELECT shade_id FROM shade WHERE brand_id IN (SELECT brand_id FROM brand WHERE name_canonical = $1))`;
     for (const sql of [`DELETE FROM swatch WHERE shade_id IN ${shades}`, `DELETE FROM shade_source_product WHERE shade_id IN ${shades}`, `DELETE FROM shade_alias WHERE shade_id IN ${shades}`, `DELETE FROM shade WHERE shade_id IN ${shades}`, `DELETE FROM brand WHERE name_canonical = $1`]) {
@@ -137,6 +155,7 @@ test("a picture is paid for once", async (t) => {
     }
     await query(`DELETE FROM image_asset WHERE owner_type = 'source' AND owner_id = $1`, [source]).catch(() => {});
     await query(`DELETE FROM external_product WHERE data_source_id = $1`, [source]).catch(() => {});
+    await query(`DELETE FROM ingestion_job WHERE data_source_id = $1`, [source]).catch(() => {});
     await query(`DELETE FROM data_source WHERE data_source_id = $1`, [source]).catch(() => {});
   }
 });

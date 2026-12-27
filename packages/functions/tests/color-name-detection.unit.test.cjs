@@ -373,3 +373,24 @@ describe("lib/connectors/color-name-detection — Azure request wiring (mocked f
     });
   });
 });
+
+describe("lib/connectors/color-name-detection — what counts as an answer", () => {
+  const saved = { fetch: global.fetch, env: Object.fromEntries(AZURE_ENV_KEYS.map((key) => [key, process.env[key]])) };
+  afterEach(() => {
+    global.fetch = saved.fetch;
+    for (const [key, value] of Object.entries(saved.env)) value === undefined ? delete process.env[key] : (process.env[key] = value);
+  });
+
+  it("says the AI knows no color only when it said so, never for an empty, cut or odd reply", async () => {
+    Object.assign(process.env, { AZURE_OPENAI_ENDPOINT: "https://ai.example", AZURE_OPENAI_KEY: "test", AZURE_OPENAI_DEPLOYMENT_HEX: "d" });
+    const reply = async (body) => {
+      global.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
+      return (await detectHexFromColorName("Zzyzx", { preferAi: true })).aiFoundNone === true;
+    };
+    const said = (content, finish_reason = "stop") => ({ choices: [{ finish_reason, message: { content } }] });
+    assert.equal(await reply(said('{"hex":null,"confidence":0}')), true);
+    for (const body of [said(null, "content_filter"), said("", "length"), said('{"hex":"#A1', "length"), said("{}"), { choices: [] }, {}]) {
+      assert.equal(await reply(body), false, JSON.stringify(body));
+    }
+  });
+});
