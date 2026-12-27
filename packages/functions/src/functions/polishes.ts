@@ -2,6 +2,8 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import {
   Polish,
   PolishCreateRequest,
+  PolishCreateResponse,
+  PolishSaved,
   PolishUpdateRequest,
   PolishListResponse,
   PolishImageMatchResponse,
@@ -106,7 +108,7 @@ import {
 } from "../lib/collection-export";
 import { PoolClient } from "pg";
 import { sourceKindRankSql } from "../lib/source-settings";
-import { parseIdText, parsePagingNumber, parsePolishBody, searchText } from "../lib/polish-request";
+import { parseIdText, parsePagingNumber, parsePolishBody, POLISH_MAX_QUANTITY, searchText } from "../lib/polish-request";
 import { RequestBodyError, readBytesCapped, readJsonObject } from "../lib/request-body";
 
 const FINISH_NORMALIZATION_MAP: Record<string, string> = {
@@ -606,7 +608,8 @@ async function applyArchiveEventPlan(
  * Insert or update the caller's inventory row for a shade (keyed on `(user_id, shade_id)`, so
  * it can only ever touch the caller's own row).
  *
- * Omitted fields keep their stored value. On a NEW row an omitted `status` defaults to
+ * Omitted fields keep their stored value, except that a row moving into `owned` or `destash` from
+ * another status without a `quantity` has at least one bottle. On a NEW row an omitted `status` defaults to
  * `owned` (only an explicit `quantity: 0` gives `wishlist`; `defaultStatusForNewItem`,
  * decision D5a) and an omitted `quantity` from the status (one bottle when owned/destash,
  * else none), so clients that predate the status model behave as before. Nothing moves to the
@@ -629,7 +632,8 @@ export async function upsertInventoryItem(
   userId: number,
   shadeId: number,
   body: PolishUpdateRequest,
-  fields: InventoryFieldsUpdate
+  fields: InventoryFieldsUpdate,
+  options: { addBottle?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   const quantity = body.quantity ?? null;
   const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
@@ -652,7 +656,16 @@ export async function upsertInventoryItem(
      -- The predicate makes the partial idx_user_inventory_unique_shade an arbiter too; without it two
      -- first adds at the same moment fail on that index.
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE SET
-       quantity          = CASE WHEN $3::int IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.quantity ELSE EXCLUDED.quantity END,
+       -- Moving a wishlist or archived row (0 bottles) into the collection without a number is one bottle.
+       quantity          = CASE
+                             WHEN $16::boolean AND user_inventory_item.status = 'owned' THEN user_inventory_item.quantity
+                             -- One more than is stored now, whatever the client last saw.
+                             WHEN $17::boolean THEN LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY})
+                             WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
+                             WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
+                               THEN GREATEST(user_inventory_item.quantity, 1)
+                             ELSE user_inventory_item.quantity
+                           END,
        notes             = CASE WHEN 'notes' = ANY($14::text[]) OR $4 IS NOT NULL THEN EXCLUDED.notes ELSE user_inventory_item.notes END,
        -- notes / tags / size / rating / purchase_date: an explicit null in the request clears them (listed in $14).
        purchase_date     = CASE WHEN 'purchaseDate' = ANY($14::text[]) OR $5 IS NOT NULL THEN EXCLUDED.purchase_date ELSE user_inventory_item.purchase_date END,
@@ -685,6 +698,7 @@ export async function upsertInventoryItem(
       [...providedInventoryFields(fields), ...(["notes", "size", "tags"] as const).filter((field) => body[field] === null)],
       insertStatus,
       Boolean(body.captureId) && fields.status === "wishlist",
+      options.addBottle === true,
     ]
   );
   const row = result.rows[0];
@@ -1183,6 +1197,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     // inventory row) never matches a status condition.
     if (normalizedScope === "collection") {
       conditions.push(`ui.status = 'owned'`);
+    } else if (normalizedScope === "catalog") {
+      conditions.push(`s.status = 'active' AND s.product_category <> 'accessory'`);
     }
 
     // Legacy `availability` alias for the status filter.
@@ -1333,6 +1349,11 @@ async function releaseCreatedCaptureFrames(
   }
 }
 
+async function isPrivateShade(shadeId: number): Promise<boolean> {
+  const result = await query<{ status: string }>(`SELECT status FROM shade WHERE shade_id = $1`, [shadeId]);
+  return result.rows[0]?.status === "user_submitted";
+}
+
 async function createPolish(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   context.log("POST /api/polishes");
 
@@ -1398,7 +1419,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
     let endedScan: EndedCaptureSession | null = null;
-    const { shadeId, alreadySaved } = await transaction(async (client) => {
+    const { shadeId, alreadySaved, alreadyHeld } = await transaction(async (client) => {
       let session: LockedCaptureSession | null = null;
       if (captureId) {
         // First, before any other row (`lockCaptureSession`): a create that finds the scan
@@ -1408,7 +1429,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
         const savedShadeId = await findSavedShade(client, session, userId);
-        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true };
       }
 
       const resolvedShadeId =
@@ -1437,7 +1458,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields, { addBottle: body.addBottle });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
       let sessionGtin: NormalizedGtin | null = null;
@@ -1462,7 +1483,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       capturedGtin = learnedGtin;
 
-      return { shadeId: resolvedShadeId, alreadySaved: false };
+      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false };
     });
 
     reportScanEnded(endedScan);
@@ -1482,6 +1503,11 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     if (created.rows.length === 0) {
       return { status: 500, jsonBody: { error: "Created polish not found" } };
     }
+    // Asked of the shade itself: a private polish can also be held by someone who did not create it.
+    const saved: PolishSaved = {
+      as: (await isPrivateShade(shadeId)) ? "private" : "catalog",
+      alreadyHeld,
+    };
 
     await Promise.all([
       invalidatePolishCachesForUser(userId, [shadeId]),
@@ -1501,7 +1527,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
 
     return {
       status: 201,
-      jsonBody: withReadableSwatchUrl(created.rows[0], request.url),
+      jsonBody: { ...withReadableSwatchUrl(created.rows[0], request.url), saved } satisfies PolishCreateResponse,
     };
   } catch (error: any) {
     if (error instanceof CaptureSessionNotFoundError) {

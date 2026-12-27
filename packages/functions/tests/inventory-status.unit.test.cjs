@@ -458,6 +458,19 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.match(call.text, /status\s+= CASE WHEN \$10::text IS NULL OR \(\$16::boolean AND user_inventory_item\.status = 'owned'\) THEN user_inventory_item\.status ELSE EXCLUDED\.status END/);
   });
 
+  it("a move into the collection without a quantity has at least one bottle (#1008)", async () => {
+    const { tx } = await put({ status: "owned" });
+    const call = upsertCall(tx);
+    assert.equal(param(call, 3), null, "no quantity was sent");
+    const quantity = /quantity\s+= CASE([\s\S]*?)\bEND,/.exec(call.text)[1].replace(/\s+/g, " ");
+    assert.equal(param(call, 17), false, "an edit never adds a bottle by flag");
+    // In this order: a scan's wishlist on an owned row, one more bottle, a number that was sent, the move, everything else.
+    assert.match(
+      quantity,
+      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
+    );
+  });
+
   it("PUT without status keeps the stored status (no quantity-derived status on update)", async () => {
     const { res, tx } = await put({ quantity: 0 });
     assert.equal(res.status, 200);
