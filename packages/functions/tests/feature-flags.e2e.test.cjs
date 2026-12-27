@@ -58,7 +58,12 @@ async function ready(t) {
 after(async () => {
   const looks = original?.find((feature) => feature.name === "looks");
   if (!looks) return;
-  await put("looks", { enabled: looks.enabled, audience: looks.audience, userIds: looks.users.map((user) => user.userId) });
+  const restored = await put("looks", {
+    enabled: looks.enabled,
+    audience: looks.audience,
+    userIds: looks.users.map((user) => user.userId),
+  });
+  assert.equal(restored.status, 200, `the original settings were not restored: ${JSON.stringify(restored.json)}`);
 });
 
 test("the flags answer signed out, with every feature, and are never cached", async (t) => {
@@ -174,8 +179,33 @@ test("merging accounts moves their place on a list, and a list with a gone accou
       assert.deepEqual(await listed(), [USER_ID]);
       assert.equal((await put("looks", { userIds: [USER_ID, gone] })).status, 400, "no longer on the list");
     } finally {
-      await put("looks", { userIds: [] });
-      await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [[kept, duplicate, gone]]);
+      try {
+        assert.equal((await put("looks", { userIds: [] })).status, 200);
+      } finally {
+        await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [[kept, duplicate, gone]]);
+      }
+    }
+  });
+});
+
+test("a save waits for an account that is being deleted, and then refuses it", async (t) => {
+  if (!(await ready(t))) return;
+  await withDatabase(async (db) => {
+    const created = await db.query(
+      `INSERT INTO app_user (external_id) VALUES ('e2e-feature-flags-' || gen_random_uuid()) RETURNING user_id::text AS id`
+    );
+    const leaving = Number(created.rows[0].id);
+    try {
+      await db.query("BEGIN");
+      await db.query(`SELECT 1 FROM app_user WHERE user_id = $1 FOR UPDATE`, [leaving]);
+      const saving = put("looks", { userIds: [leaving] });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await db.query(`DELETE FROM app_user WHERE user_id = $1`, [leaving]);
+      await db.query("COMMIT");
+      assert.equal((await saving).status, 400);
+    } finally {
+      await db.query("ROLLBACK");
+      await db.query(`DELETE FROM app_user WHERE user_id = $1`, [leaving]);
     }
   });
 });
