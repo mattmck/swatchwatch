@@ -1,6 +1,8 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
+  isEstimatedDisplayHex,
   resolveDisplayHex,
+  resolveProductCategory,
   wishlistSharePath,
   WISHLIST_SHARE_FEATURE_DISABLED_CODE,
   type PublicWishlistItem,
@@ -283,6 +285,7 @@ interface PublicItemRow {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  productCategory: string | null;
   imageUrl: string | null;
 }
 
@@ -300,6 +303,7 @@ export const PUBLIC_ITEMS_SQL = `
     s.vendor_hex                          AS "vendorHex",
     s.detected_hex                        AS "detectedHex",
     s.name_hex                            AS "nameHex",
+    s.product_category                    AS "productCategory",
     swatch_img.storage_url                AS "imageUrl"
   FROM user_inventory_item ui
   JOIN shade s ON s.shade_id = ui.shade_id
@@ -318,21 +322,26 @@ export const PUBLIC_ITEMS_SQL = `
   ORDER BY lower(b.name_canonical), lower(s.shade_name_canonical), s.shade_id
   LIMIT ${PUBLIC_WISHLIST_MAX_ITEMS}`;
 
-/** Map a row to the public allowlist. Nothing outside these five fields can leak. */
+/** Map a row to the public allowlist. Nothing outside these seven fields can leak. */
 export function toPublicWishlistItem(row: PublicItemRow, requestUrl: string): PublicWishlistItem {
   const finishes = Array.isArray(row.finishes)
     ? row.finishes.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
     : [];
   if (finishes.length === 0 && row.finish?.trim()) finishes.push(row.finish.trim());
+  const hexes = {
+    vendorHex: row.vendorHex ?? undefined,
+    detectedHex: row.detectedHex ?? undefined,
+    nameHex: row.nameHex ?? undefined,
+  };
+  const hex = resolveDisplayHex(hexes);
+  const hasHex = hex !== undefined && /^#[0-9A-Fa-f]{6}$/.test(hex);
   return {
     brand: row.brand ?? "",
     name: row.name ?? "",
     finishes,
-    hex: resolveDisplayHex({
-      vendorHex: row.vendorHex ?? undefined,
-      detectedHex: row.detectedHex ?? undefined,
-      nameHex: row.nameHex ?? undefined,
-    }) ?? null,
+    hex: hasHex ? hex : null,
+    estimated: hasHex && isEstimatedDisplayHex(hexes),
+    topper: resolveProductCategory(row.productCategory) === "topper",
     imageUrl: publicCatalogImageUrl(row.imageUrl, requestUrl),
   };
 }

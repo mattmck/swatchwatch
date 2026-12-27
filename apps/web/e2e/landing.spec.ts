@@ -21,12 +21,14 @@ test.describe("without scripts", () => {
     });
     expect(opacity).toBe(1);
     await expect(page.getByRole("main").getByRole("link", { name: "Open App" }).first()).toBeInViewport();
+    await expect(page.getByRole("img", { name: /color chart/i }).locator("[data-paint]")).toHaveCount(150);
   });
 });
 
 for (const [name, stats, line] of [
   ["a full catalog", { brands: 129, shades: 14487, colors: COLORS }, "The catalog has 120+ brands and 14,000+ polishes so far."],
   ["a nearly empty catalog", { brands: 3, shades: 12, colors: COLORS.slice(0, 12) }, null],
+  ["an empty catalog", { brands: 0, shades: 0, colors: [] }, null],
   ["an API that is down", null, null],
 ] as const) {
   test(`color chart and counts with ${name}: nothing on the page moves`, async ({ page }) => {
@@ -38,7 +40,9 @@ for (const [name, stats, line] of [
     });
     await page.goto("/");
     const chart = page.getByRole("img", { name: /color chart/i });
-    await expect(chart).toHaveCount(0);
+    const tips = () => chart.locator("[data-paint]").evaluateAll((all) => all.map((tip) => (tip as HTMLElement).style.getPropertyValue("--paint")));
+    // Whole before the API answers: 150 painted tips, none bare.
+    expect(await tips()).toHaveLength(150);
     const next = page.getByRole("heading", { name: "Rapid Add by photo" });
     const before = await next.boundingBox();
     const answered = page.waitForResponse("**/api/catalog/stats");
@@ -46,8 +50,9 @@ for (const [name, stats, line] of [
     await (await answered).finished();
     // Two frames: whatever the answer changes has been drawn.
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await expect(chart).toHaveCount(stats ? 1 : 0);
-    await expect(chart.locator("[data-paint]")).toHaveCount(stats ? stats.colors.length : 0);
+    const shown = await tips();
+    expect(shown).toHaveLength(150);
+    for (const { hex } of stats?.colors ?? []) expect(shown).toContain(hex);
     if (line) await expect(page.getByText(line)).toBeVisible();
     else await expect(page.getByText(/polishes so far/)).toHaveCount(0);
     expect(await next.boundingBox()).toEqual(before);
@@ -61,7 +66,6 @@ test("features in development are marked as not in the beta", async ({ page }) =
 });
 
 test("picking a polish shows the ones that go with it", async ({ page }) => {
-  await page.route("**/api/catalog/stats", (route) => route.fulfill({ json: { brands: 129, shades: 14487, colors: COLORS } }));
   await page.goto("/");
   const section = page.getByRole("region", { name: "See which colors go together" });
   const picks = section.getByRole("group", { name: "Pick a polish" }).getByRole("button");
@@ -72,11 +76,4 @@ test("picking a polish shows the ones that go with it", async ({ page }) => {
   await picks.nth(4).click();
   await expect(picks.nth(4)).toHaveAttribute("aria-pressed", "true");
   expect(await matches()).not.toEqual(first);
-});
-
-test("a small catalog has no colors to match, so that part is left out", async ({ page }) => {
-  await page.route("**/api/catalog/stats", (route) => route.fulfill({ json: { brands: 3, shades: 12, colors: COLORS.slice(0, 12) } }));
-  await page.goto("/");
-  await expect(page.getByRole("img", { name: /color chart/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "See which colors go together" })).toHaveCount(0);
 });

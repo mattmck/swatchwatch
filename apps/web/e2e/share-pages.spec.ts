@@ -50,14 +50,48 @@ test("a shared wishlist paints each polish and says its color in words", async (
       json: {
         displayName: "Sam",
         items: [
-          { brand: "OPI", name: "Big Apple Red", hex: "#C40D24", finishes: ["glitter"], imageUrl: null },
-          { brand: "Zoya", name: "Unlisted", hex: null, finishes: [], imageUrl: null },
+          { brand: "OPI", name: "Big Apple Red", hex: "#C40D24", finishes: ["glitter"], estimated: false, topper: false, imageUrl: null },
+          { brand: "Revlon", name: "Mirage", hex: "#708090", finishes: ["creme"], estimated: true, topper: false, imageUrl: null },
+          { brand: "Seche", name: "Clear Sparks", hex: "#EEEEEE", finishes: ["glitter"], estimated: false, topper: true, imageUrl: null },
+          { brand: "Zoya", name: "Unlisted", hex: null, finishes: [], estimated: false, topper: false, imageUrl: null },
         ],
       },
     }),
   );
   await page.goto(`/w/?token=${TOKEN}`);
   const items = page.getByRole("main").getByRole("listitem");
-  await expect(items).toHaveText([/Big Apple Red, Red.*OPI/, /Unlisted, color not known.*Zoya/]);
+  await expect(items).toHaveText([
+    /Big Apple Red, Red.*OPI/,
+    /Mirage, .*guessed from the name.*Revlon/,
+    /Clear Sparks, Topper, no color of its own.*Seche/,
+    /Unlisted, Color not known.*Zoya/,
+  ]);
   await expect(items.first().locator('[data-paint="glitter"]')).toBeVisible();
+  // As in the app: a guess has a dashed edge, a topper has glitter and no color.
+  await expect(page.getByRole("main").locator("[data-estimated]")).toHaveCount(1);
+  expect(await items.nth(2).locator("[data-paint]").getAttribute("style")).toBeNull();
+});
+
+test("a shared look paints a guessed color and a topper as the app does, and a loose color as a dot", async ({ page }) => {
+  const step = { finishes: ["creme"], estimated: false, topper: false, imageUrl: null };
+  await page.route("**/api/look/*", (route) =>
+    route.fulfill({
+      json: {
+        displayName: "Sam",
+        templateId: "glazed-donut",
+        vibe: { occasion: "date", mood: "soft", finish: null },
+        steps: [
+          { ...step, role: "base", brand: "Revlon", name: "Mirage", hex: "#708090", estimated: true },
+          { ...step, role: "topper", brand: "Seche", name: "Clear Sparks", hex: "#EEEEEE", topper: true },
+          { ...step, role: "accent", brand: null, name: null, hex: "#C40D24", finishes: [] },
+        ],
+      },
+    }),
+  );
+  await page.goto(`/l/?token=${TOKEN}`);
+  const items = page.getByRole("region", { name: "Polishes" }).getByRole("listitem");
+  await expect(items).toHaveText([/Mirage, .*guessed from the name/, /Clear Sparks, Topper, no color of its own/, /Any shade close to this color, Red/]);
+  await expect(items.nth(0).locator("[data-estimated]")).toHaveCount(1);
+  expect(await items.nth(1).locator("[data-paint]").getAttribute("style")).toBeNull();
+  await expect(items.nth(2).locator(".polish-tip")).toHaveCount(0);
 });

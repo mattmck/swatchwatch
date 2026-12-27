@@ -8,10 +8,10 @@ import { BrandSpinner } from "@/components/brand-spinner";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { FinishBadges } from "@/components/finish-badges";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import { SharePageFooter } from "@/components/share-page-footer";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
-import { colorWord } from "@/lib/catalog-chart";
+import { sharedPolish } from "@/lib/shared-polish";
 import { ApiError, getPublicLook } from "@/lib/api";
 import {
   publicLookDescription,
@@ -108,7 +108,7 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
               <li key={`${step.role}-${index}`} className="min-w-0">
                 <div className="flex items-end gap-2">
                   {isPolish ? (
-                    <PolishTip hex={step.hex} finishes={step.finishes} size="fill" className="max-w-36 shrink" />
+                    <PolishSwatch polish={sharedPolish(step)} decorative size="fill" className="max-w-36 shrink" />
                   ) : (
                     // The nail tip is for polishes; a color of its own is a dot.
                     <span
@@ -131,7 +131,7 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
                 <p className="mt-3 text-sm text-muted-foreground">{detailSteps[index].label}</p>
                 <p className="font-semibold leading-tight">
                   {isPolish ? step.name : "Any shade close to this color"}
-                  <span className="sr-only">, {colorWord(step.hex)}</span>
+                  <SwatchWords polish={sharedPolish(step)} />
                 </p>
                 <p className="mt-0.5 text-sm text-muted-foreground">{isPolish ? step.brand : step.hex}</p>
                 {step.finishes.length > 0 && <FinishBadges polish={{ finishes: step.finishes }} max={2} className="mt-2" />}

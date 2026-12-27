@@ -291,6 +291,7 @@ const PUBLIC_SHADES_SQL = `
     s.vendor_hex                          AS "vendorHex",
     s.detected_hex                        AS "detectedHex",
     s.name_hex                            AS "nameHex",
+    s.product_category                    AS "productCategory",
     swatch_img.storage_url                AS "imageUrl"
   FROM shade s
   JOIN brand b ON b.brand_id = s.brand_id

@@ -61,6 +61,10 @@ export interface PublicWishlistItem {
   finishes: string[];
   /** Display hex (vendor > detected > name), or null when the shade has no color data. */
   hex: string | null;
+  /** True when `hex` is only a guess from the color name: draw it as a guess, never as a known color. */
+  estimated: boolean;
+  /** True for a topper: glitter in a clear base, which has no color of its own whatever `hex` says. */
+  topper: boolean;
   /** Public catalog image (`/api/images/v2...`), or null. Never an owner-scoped private image. */
   imageUrl: string | null;
 }

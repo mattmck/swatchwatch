@@ -9,9 +9,9 @@ import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import { SharePageFooter } from "@/components/share-page-footer";
-import { colorWord } from "@/lib/catalog-chart";
+import { sharedPolish } from "@/lib/shared-polish";
 import { ApiError, getPublicWishlist } from "@/lib/api";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { publicWishlistErrorMessage, publicWishlistTitle, readShareToken } from "@/lib/wishlist-share";
@@ -97,7 +97,7 @@ function WishlistGrid({ data }: { data: PublicWishlistResponse }) {
           {data.items.map((item, index) => (
             <li key={`${item.brand}|${item.name}|${index}`} className="min-w-0">
               <div className="flex items-end gap-2">
-                <PolishTip hex={item.hex} finishes={item.finishes} size="fill" className="max-w-28 shrink" />
+                <PolishSwatch polish={sharedPolish(item)} decorative size="fill" className="max-w-28 shrink" />
                 {item.imageUrl && (
                   <SwatchThumbnail
                     src={item.imageUrl}
@@ -111,7 +111,7 @@ function WishlistGrid({ data }: { data: PublicWishlistResponse }) {
               </div>
               <p className="mt-3 font-semibold leading-tight">
                 {item.name}
-                <span className="sr-only">, {item.hex ? colorWord(item.hex) : "color not known"}</span>
+                <SwatchWords polish={sharedPolish(item)} />
               </p>
               <p className="mt-0.5 text-sm text-muted-foreground">{item.brand}</p>
               <FinishBadges polish={{ finishes: item.finishes }} max={2} className="mt-2" />

@@ -413,7 +413,7 @@ Shareable wishlist (#268), behind the server flag `SHAREABLE_WISHLIST_ENABLED` (
 |------|-------------|
 | `WishlistShareStatus` | Owner view of their link (`GET/POST/DELETE /api/wishlist-share`, `POST /api/wishlist-share/rotate`): `enabled`, `token` (re-derived; null when none or no longer derivable), `path` (`/w/?token=…`), `displayName`, `wishlistCount` (items the public page shows), `hiddenCount` (own `user_submitted` shades kept private), `createdAt`, `rotatedAt` |
 | `WishlistShareEnableRequest` | `{ displayName?: string \| null }` — optional public name (≤ 60 chars, no email addresses) |
-| `PublicWishlistItem` | Public allowlist entry: `brand`, `name`, `finishes`, `hex` (display hex), `imageUrl` (public catalog image or null) |
+| `PublicWishlistItem` | Public allowlist entry: `brand`, `name`, `finishes`, `hex` (display hex), `estimated` (only guessed from the name), `topper`, `imageUrl` (public catalog image or null) |
 | `PublicWishlistResponse` | `GET /api/wishlist/{token}`: `{ displayName, items }` — no ids, email, notes, prices or quantities |
 | `wishlistSharePath(token)` | Web path of the public page, `/w/?token=<token>` (static export → query param) |
 | `WISHLIST_SHARE_FEATURE_DISABLED_CODE` | `"feature_disabled"` — `code` of the 404 every wishlist-share route returns while the flag is off |
@@ -428,7 +428,7 @@ Shareable looks: a public, read-only link for one saved look, behind the server 
 | `LookShareStatus` | Owner view of one look's link (`GET/POST/DELETE /api/look-share`): `lookKey`, `enabled`, `token` (re-derived; null when off or no longer derivable), `path` (`/l/?token=…`), `displayName`, `createdAt`, `revokedAt` |
 | `LookShareListResponse` | `GET /api/look-share`: `{ shares }`, the caller's live links |
 | `LookShareCreateRequest` | `{ lookKey, displayName? }`: share a saved look and/or set its public name (≤ 60 chars, no email addresses; omit to keep) |
-| `PublicLookStep` | Public allowlist step: `role`, `brand`/`name` (null for a color chip), `finishes`, `hex`, `imageUrl` (public catalog image or null) |
+| `PublicLookStep` | Public allowlist step: `role`, `brand`/`name` (null for a color chip), `finishes`, `hex`, `estimated`, `topper`, `imageUrl` (public catalog image or null) |
 | `PublicLookVibe` | `{ occasion, mood, finish }` (no "owned only") |
 | `PublicLookResponse` | `GET /api/look/{token}`: `{ displayName, templateId, vibe, steps }`. No ids, email, ownership, notes, prices or saved free text |
 | `lookSharePath(token)` | Web path of the public page, `/l/?token=<token>` (static export → query param) |

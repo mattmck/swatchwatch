@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { HarmonyType } from "swatchwatch-shared";
 import { PolishTip } from "@/components/polish-tip";
-import { useCatalogStats } from "@/hooks/use-catalog-stats";
-import { chartTips, colorWord, matchesFor, MIN_COLORS_FOR_MATCHES, startingTips } from "@/lib/catalog-chart";
+import { BUILT_IN_COLORS, chartTips, colorWord, matchesFor, startingTips } from "@/lib/catalog-chart";
 import { cn } from "@/lib/utils";
 
-const CHOICES = 10;
+/** The built-in polishes, so a pick never changes under the visitor when the API answers. */
+const TIPS = chartTips(BUILT_IN_COLORS);
+const CHOICES = startingTips(TIPS, 10);
 
 const GROUPS: ReadonlyArray<{ harmony: HarmonyType; title: string; perTarget: number }> = [
   { harmony: "analogous", title: "Its neighbors", perTarget: 2 },
@@ -16,20 +17,14 @@ const GROUPS: ReadonlyArray<{ harmony: HarmonyType; title: string; perTarget: nu
 ];
 
 /**
- * "Which colors go together", tried on real polishes from the catalog: pick one, see the ones closest
- * to its harmonies. The same rules as in the app. Shown once the colors are here, and only when the
- * catalog has enough of them for a good answer.
+ * "Which colors go together", tried on real polishes: pick one, see the ones closest to its harmonies.
+ * The same rules as in the app.
  */
 export function MarketingColorShowcase() {
-  const stats = useCatalogStats();
-  const tips = useMemo(() => (stats ? chartTips(stats.colors) : []), [stats]);
   const [chosen, setChosen] = useState<number | null>(null);
-  if (tips.length < MIN_COLORS_FOR_MATCHES) return null;
-
-  const choices = startingTips(tips, CHOICES);
-  const from = choices[chosen ?? 0]!;
+  const from = CHOICES[chosen ?? 0]!;
   const groups = GROUPS.map(({ harmony, title, perTarget }) => {
-    const matches = matchesFor(from, harmony, tips, perTarget);
+    const matches = matchesFor(from, harmony, TIPS, perTarget);
     return { title, matches, words: [...new Set(matches.map((tip) => colorWord(tip.hex)))].join(", ") };
   });
 
@@ -44,7 +39,7 @@ export function MarketingColorShowcase() {
             SwatchWatch compares colors the way your eyes do. Pick a polish to see which others go with it.
           </p>
           <div role="group" aria-label="Pick a polish" className="mt-6 grid max-w-md grid-cols-5 gap-x-2 gap-y-3">
-            {choices.map((tip, index) => (
+            {CHOICES.map((tip, index) => (
               <button
                 key={tip.hex}
                 type="button"
