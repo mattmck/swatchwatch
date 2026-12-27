@@ -1,0 +1,1 @@
+- ✅ Finishes read from the photo (2026-12-27): a polish whose shop states no finish (2,595 on dev) shows what the AI read from its photo, marked as guessed, on the web and mobile lists and polish pages, and the finish filter finds it (`detectedFinishes`, `resolveShownFinishes`, `lib/detected-finishes.ts`). The guess is never saved as the polish's own finish.

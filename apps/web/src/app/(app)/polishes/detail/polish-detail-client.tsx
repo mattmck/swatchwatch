@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
-import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes, resolveShownFinishes } from "swatchwatch-shared";
 import { ChevronLeft, Heart } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, deletePolish, listPolishes, updatePolish } from "@/lib/api";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
@@ -620,8 +620,13 @@ export default function PolishDetailClient({
                 {isTopper ? "Topper (worn over another polish)" : colorName(polish)}
               </span>
             </DetailField>
-            <DetailField label={resolvePolishFinishes(polish).length > 1 ? "Finishes" : "Finish"}>
+            <DetailField label={resolveShownFinishes(polish).finishes.length > 1 ? "Finishes" : "Finish"}>
               <FinishBadges polish={polish} finishTypes={finishTypes} empty="Not known yet" />
+              {resolveShownFinishes(polish).guessed && (
+                <span aria-hidden="true" className="mt-1 block text-xs font-normal text-muted-foreground">
+                  Guessed from the photo
+                </span>
+              )}
             </DetailField>
             {polish.collection && <DetailField label="Collection">{polish.collection}</DetailField>}
             {polish.size && <DetailField label="Size">{polish.size}</DetailField>}

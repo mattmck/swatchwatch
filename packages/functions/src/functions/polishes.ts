@@ -77,6 +77,7 @@ import {
   resolveRequestedFinishes,
   type ShadeFinishUpdate,
 } from "../lib/finishes";
+import { DETECTED_FINISHES_SQL, finishFilterSql } from "../lib/detected-finishes";
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
@@ -395,6 +396,7 @@ const POLISH_COLUMNS = `
     -- Legacy single finish; falls back to the primary multi-finish value when unset.
     COALESCE(NULLIF(s.finish, ''), s.finishes[1], '') AS finish,
     COALESCE(s.finishes, ARRAY[]::text[])        AS finishes,
+    ${DETECTED_FINISHES_SQL} AS "detectedFinishes",
     COALESCE(s.collection, '')                   AS collection,
     ui.quantity,
     -- Inventory status model (migration 20261017061336791_inventory-status). NULL status means
@@ -703,7 +705,7 @@ const SORT_COLUMNS: Record<string, string> = {
     "CASE ui.status WHEN 'owned' THEN 0 WHEN 'wishlist' THEN 1 WHEN 'destash' THEN 2 WHEN 'archived' THEN 3 ELSE 4 END",
   name: "s.shade_name_canonical",
   brand: "b.name_canonical",
-  finish: "COALESCE(s.finishes[1], NULLIF(s.finish, ''), '')",
+  finish: `COALESCE(s.finishes[1], NULLIF(s.finish, ''), (${DETECTED_FINISHES_SQL})[1], '')`,
   collection: "COALESCE(s.collection, '')",
   createdAt: "COALESCE(ui.created_at, s.created_at)",
   rating: "ui.rating",
@@ -1148,15 +1150,11 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (finishFilterGroups.length > 0) {
       const catalog = await loadFinishCatalog();
       for (const group of finishFilterGroups) {
-        // Match the multi-finish array (canonical values), or the legacy single finish column
-        // only for shades that have no finishes array yet (a populated array is authoritative).
         const canonicalValues = canonicalizeFinishes(group, catalog);
         const legacyValues = Array.from(
           new Set([...group, ...canonicalValues, ...(canonicalValues.includes("creme") ? ["cream"] : [])])
         );
-        conditions.push(
-          `(COALESCE(s.finishes, ARRAY[]::text[]) && $${paramIndex}::text[] OR (cardinality(COALESCE(s.finishes, ARRAY[]::text[])) = 0 AND LOWER(s.finish) = ANY($${paramIndex + 1}::text[])))`
-        );
+        conditions.push(finishFilterSql(`$${paramIndex}`, `$${paramIndex + 1}`));
         params.push(canonicalValues, legacyValues);
         paramIndex += 2;
       }

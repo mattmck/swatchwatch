@@ -62,6 +62,12 @@ export interface Polish {
   finish?: FinishName;
   /** All finishes for the shade, primary first (e.g. `["shimmer", "holographic"]`). */
   finishes?: FinishName[];
+  /**
+   * Finishes the AI read from the photo (`shade.detected_finishes`), a guess. Sent only when the
+   * shade has no finish of its own and no admin emptied it on purpose. Show them through
+   * `resolveShownFinishes`; never save them as `finishes`.
+   */
+  detectedFinishes?: FinishName[] | null;
   collection?: string;
   /**
    * True only when the shade is the caller's own private `user_submitted` shade (created by
@@ -166,14 +172,27 @@ export function resolvePolishFinishes(
   return out;
 }
 
-/** True when the polish has `finish` among its finishes (case-insensitive). */
+type FinishesOfPolish = { finish?: string | null; finishes?: readonly string[] | null; detectedFinishes?: readonly string[] | null };
+
+/**
+ * The finishes to show for a polish: its own, or, when it has none, what the AI read from the photo
+ * (`guessed`). Forms use `resolvePolishFinishes`, so a guess is never saved as the polish's own.
+ */
+export function resolveShownFinishes(polish: FinishesOfPolish): { finishes: string[]; guessed: boolean } {
+  const own = resolvePolishFinishes(polish);
+  if (own.length > 0) return { finishes: own, guessed: false };
+  const guess = resolvePolishFinishes({ finishes: polish.detectedFinishes });
+  return { finishes: guess, guessed: guess.length > 0 };
+}
+
+/** True when the polish shows `finish` among its finishes, guessed ones included (case-insensitive). */
 export function polishHasFinish(
-  polish: { finish?: string | null; finishes?: readonly string[] | null },
+  polish: FinishesOfPolish,
   finish: string
 ): boolean {
   const target = finish.trim().toLowerCase();
   if (!target) return false;
-  return resolvePolishFinishes(polish).some((value) => value.toLowerCase() === target);
+  return resolveShownFinishes(polish).finishes.some((value) => value.toLowerCase() === target);
 }
 
 // Canonical entities (from schema)
