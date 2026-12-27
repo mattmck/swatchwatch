@@ -767,6 +767,8 @@ describe("functions/admin-users — merge guards", () => {
     assert.ok(collected < at(/UPDATE user_inventory_item target/), "read before the rows move");
     assert.ok(recomputed > at(/UPDATE manicure\s/) && recomputed < at(/DELETE FROM app_user/), "after the mani log moved");
     assert.doesNotMatch(statements[at(/UPDATE user_inventory_item target/)].sql, /wear_count|last_worn_at/);
+    // An undo of an earlier automatic add must see that the row changed (#533).
+    assert.match(statements[at(/UPDATE user_inventory_item target/)].sql, /updated_at = now\(\)/);
   });
 
   it("drops the request ids of the manis it moves, so none can clash with the target's (#990)", async () => {

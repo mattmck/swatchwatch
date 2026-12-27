@@ -575,5 +575,8 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     handleNearDupeLink,
     handleScanNext,
     handleStartOver,
+    leaveBottle,
   };
 }
+
+export type VerdictActions = ReturnType<typeof useVerdictActions>;

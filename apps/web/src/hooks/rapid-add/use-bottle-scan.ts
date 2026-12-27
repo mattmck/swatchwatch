@@ -12,6 +12,7 @@ import {
   type BottleCameraView,
   type BottleSurface,
   type CaptureBrandRef,
+  type CaptureCheckResponse,
   type CaptureReadSummary,
   type CaptureFrameType,
   type FinishName,
@@ -20,7 +21,7 @@ import {
 import { dismissCapture, listAllPolishes, startCapture } from "@/lib/api";
 import { trackEvent } from "@/lib/telemetry";
 import { createVerdictFunnel } from "@/lib/rapid-add-verdict-events";
-import { buildOwnershipSnapshot, type OwnershipSnapshot } from "@/lib/capture-verdict";
+import { buildOwnershipSnapshot, type CaptureVerdict, type OwnershipSnapshot } from "@/lib/capture-verdict";
 import { type SavedNotice, echoMatchesBatch } from "@/lib/bottle-rapid-add";
 import { safeLocalStorage, writeStickyHints } from "@/lib/sticky-hints-store";
 import { useFeatureFlagsState } from "@/lib/use-feature-flags";
@@ -42,6 +43,13 @@ import type { ViewfinderStatus } from "@/components/rapid-add/camera-capture";
 
 /** How long a repeat-read or "still checking" message stays over the camera. */
 const CAMERA_FLASH_MS = 2500;
+
+/** Takes the results of a scan in place of the verdict card, while inventory mode is on (`useInventoryRun`). */
+export interface InventoryRunHandler {
+  /** `dupesChecked`: the lookup for near-duplicates the user owns answered. */
+  result: (verdict: CaptureVerdict, check: CaptureCheckResponse, info: { dupesChecked: boolean }) => void;
+  checkFailed: () => void;
+}
 
 /** What the user typed under "Add hints", sent when a scan starts. */
 export interface ScanHints {
@@ -109,6 +117,11 @@ export function useBottleScan() {
   }, []);
   /** The latest Scan next handler, for a live read of a new bottle while a verdict shows. */
   const scanNextRef = useRef<() => void>(() => {});
+
+  /** Null while inventory mode is off. */
+  const runRef = useRef<InventoryRunHandler | null>(null);
+  /** The hourly photo cap refused a photo; `until` is when it takes one again. */
+  const [frameLimit, setFrameLimit] = useState<{ until: number } | null>(null);
 
   const [session, dispatch] = useReducer(sessionReducer, INITIAL_SESSION_STATE);
   const [frames, dispatchFrames] = useReducer(framesReducer, []);
@@ -378,6 +391,9 @@ export function useBottleScan() {
     shelfSavedRef,
     verdictFunnel,
     scanNextRef,
+    runRef,
+    frameLimit,
+    setFrameLimit,
     verdictRef,
     cameraSectionRef,
     scrollToVerdict,

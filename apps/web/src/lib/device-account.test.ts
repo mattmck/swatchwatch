@@ -12,6 +12,7 @@ import { clearLocalAccountData, isAccountDataKey } from "./account-deletion";
 import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
+import { inventoryModeStorageKey } from "./inventory-run";
 import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -118,10 +119,12 @@ describe("forgetDeviceAccount", () => {
       [skinToneStorageKey(null)]: '{"undertone":"warm","depth":"tan"}',
       [skinToneStorageKey("7")]: '{"undertone":"cool","depth":"fair"}',
       [gettingStartedStorageKey(null)]: "{}",
+      [inventoryModeStorageKey(null)]: "{}",
+      [inventoryModeStorageKey("7")]: "{}",
       [DEVICE_ACCOUNT_KEY]: "account-a",
     });
     forgetDeviceAccount(storage);
-    assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, skinToneStorageKey("7")].sort());
+    assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, skinToneStorageKey("7"), inventoryModeStorageKey("7")].sort());
   });
 
   it("forgets what the manual form saved for Rapid Add to say, on sign-out and on a change of account (#935)", (t) => {

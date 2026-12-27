@@ -16,6 +16,7 @@ import {
   canCheckBarcodeFromMetadata,
   canUseBarcodeStill,
   FRAME_UPLOAD_TIMEOUT_MS,
+  frameLimitSeconds,
   frameUploadFailureMessage,
   isDoneBottleInView,
   isOwnBarcodeWhileCollecting,
@@ -73,6 +74,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     stickyRef,
     setCameraFlash,
     scanNextRef,
+    setFrameLimit,
     scrollToVerdict,
   } = scan;
   const { runBottleCheck, checkBarcode } = check;
@@ -143,9 +145,11 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           retake: photoNeedsRetake(error) || scanIsFull(error),
         });
         dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
+        const wait = frameLimitSeconds(error);
+        if (wait !== null) setFrameLimit({ until: Date.now() + wait * 1000 });
       }
     },
-    [scanRef, bottleRef, framesRef, dispatchFrames, ensureSession, sessionRef, bottleSequenceRef, dispatch, setReadSoFar, checkBarcode, applyBottle, stickyRef, runBottleCheck],
+    [setFrameLimit, scanRef, bottleRef, framesRef, dispatchFrames, ensureSession, sessionRef, bottleSequenceRef, dispatch, setReadSoFar, checkBarcode, applyBottle, stickyRef, runBottleCheck],
   );
 
   /** Send a photo: at once on the legacy path, after the photos before it in the bottle sequence. */
@@ -387,3 +391,5 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     removeFailedFrames,
   };
 }
+
+export type ScanPhotos = ReturnType<typeof useScanPhotos>;

@@ -87,6 +87,8 @@ import {
 } from "../lib/sticker-read";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { evaluateFeatures, loadFeatureRows } from "../lib/user-features";
+import { rememberConfidentMatch } from "../lib/capture-auto-add";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { extractTextFromImage, OcrLine, OcrResult } from "../lib/ocr";
@@ -2755,12 +2757,14 @@ function trackCaptureChecked(response: CaptureCheckResponse, trigger: "check" | 
  * (owned/wishlisted/notOwned) to the match and to each candidate. Strictly read-only:
  * only SELECTs, no transaction, and nothing is written to inventory, inventory_event,
  * capture_session (status/metadata), capture_question or capture_answer. The session
- * stays exactly as it was, so a later finalize still resolves and adds as before.
+ * stays exactly as it was, so a later finalize still resolves and adds as before. The one
+ * exception is `matched_shade_id`, for a caller who has inventory mode (`rememberConfidentMatch`).
  */
 async function checkCapture(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/check");
 
@@ -2785,6 +2789,10 @@ async function checkCapture(
 
     trackCaptureChecked(response, "check");
     if (resolution) trackCaptureResolved(session.captureId, resolution);
+    // Inventory mode only: what an automatic add of this scan may add (#533).
+    if (evaluateFeatures(await loadFeatureRows(), { userId, role: auth?.role ?? "user" }).inventoryMode) {
+      await rememberConfidentMatch({ userId, captureId: session.captureId, response });
+    }
 
     return { status: 200, jsonBody: response };
   } catch (error: any) {

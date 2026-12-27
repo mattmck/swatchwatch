@@ -36,6 +36,8 @@ export interface CreateShadeCardProps {
   onCreate: (edits: CreateCardEdits, status: "owned" | "wishlist") => void;
   /** Leave without adding: the next bottle. */
   onNext: () => void;
+  /** What leaving is called where there is no next scan. */
+  nextLabel?: string;
   /** Use the brand read from the bottle for the rest of the batch. */
   onSwitchBrand: (read: CaptureBrandRef) => void;
 }
@@ -45,7 +47,7 @@ export interface CreateShadeCardProps {
  * photos showed. Nothing is saved until Add or Wishlist is tapped, and that tap also confirms a
  * brand only read off the bottle: the field says to check it, and takes no tap of its own.
  */
-export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNext, onSwitchBrand }: CreateShadeCardProps) {
+export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNext, nextLabel = "Scan next", onSwitchBrand }: CreateShadeCardProps) {
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(
     () => buildFinishOptions(finishTypes, card.finish ? [card.finish] : []),
@@ -169,7 +171,7 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
           <Heart aria-hidden /> Wishlist
         </Button>
         <Button type="button" variant="ghost" disabled={creating} onClick={onNext}>
-          Scan next
+          {nextLabel}
         </Button>
       </div>
     </div>
