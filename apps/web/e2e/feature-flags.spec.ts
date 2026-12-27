@@ -57,13 +57,17 @@ for (const [size, use] of Object.entries({
       await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0);
 
       await put("gapMap", { enabled: false });
-      await expect(link).toHaveCount(0, LIVE_WITHIN);
-      await expect(page.getByText(NOT_AVAILABLE)).toBeVisible();
+      await Promise.all([
+        expect(link).toHaveCount(0, LIVE_WITHIN),
+        expect(page.getByText(NOT_AVAILABLE)).toBeVisible(LIVE_WITHIN),
+      ]);
       await expect(nav(page).getByRole("link", { name: "Looks", exact: true })).toHaveCount(1);
 
       await put("gapMap", { enabled: true });
-      await expect(link).toHaveCount(1, LIVE_WITHIN);
-      await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0);
+      await Promise.all([
+        expect(link).toHaveCount(1, LIVE_WITHIN),
+        expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0, LIVE_WITHIN),
+      ]);
     });
 
     test("everything on: every link leads to its page, and the dashboard has the stats", async ({ page }) => {
@@ -192,6 +196,17 @@ test.describe("what the page shows before it knows", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0);
   });
+});
+
+test("an open tried-date dialog closes when the mani log is switched off", async ({ page }) => {
+  await setAll(true);
+  await page.goto("/polishes/?status=owned");
+  await page.getByRole("button", { name: /^More actions for / }).first().click();
+  await page.getByRole("menuitem", { name: "Mark tried on a date…" }).click();
+  const dialog = page.getByRole("dialog", { name: "When did you first try it?" });
+  await expect(dialog).toBeVisible();
+  await put("maniLog", { enabled: false });
+  await expect(dialog).toHaveCount(0, LIVE_WITHIN);
 });
 
 test.describe("the admin Features tab", () => {

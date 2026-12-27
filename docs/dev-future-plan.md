@@ -5,7 +5,7 @@ harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-pl
 This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
 own. Tracking issue: #963.
 
-**Status: first draft, waiting for the owner's okay. No feature work has started.**
+**Status: approved by the owner on 2026-12-26. Wave 0 is merged; wave 1 is running (section 10).**
 
 ## 1. Rules of this track
 
@@ -267,6 +267,9 @@ its PR; say so to change one)
 | 7 | Saved photo matches (changes "your photo is never saved")? | No |
 | 8 | A user's private shade becomes public when a brand store later lists the same shade | Left as is, written down and tested; changing it is yours |
 | 9 | Page names ("Color Lab", "Gap Map", "Match from Photo") | Unchanged |
+| 10 | With `manualAdd` off, "Add manually" leaves the "+ Add Polish" menu and "Manual Add" leaves the Rapid Add header (the page they open is closed). Editing a polish and finishing an unmatched scan by hand still work (#973) | Keep `manualAdd` on in the beta |
+| 11 | The dashboard's wear panels and "Untried" tile show only with both `stats` and `maniLog` on (#973) | As built |
+| 12 | A feature flag hides links and pages only; the API behind an off feature still answers a signed-in user for their own data (#973) | As built; not an access restriction |
 
 **Blocked on you**
 
@@ -285,7 +288,11 @@ its PR; say so to change one)
 
 ## 8. Migrations on this line
 
-None yet. Expected: the `feature_flag` table and its seed (F1); hemisphere on the account, if chosen
+| Migration | PR | What | At the join with `dev` |
+|---|---|---|---|
+| `20261226232106956_feature-flags.sql` | #973 | `feature_flag` table, a seed with every feature **on**, the audit action `feature_flag.update` | Re-stamp if `dev` has later migrations. The seed cannot be edited, so the beta needs a new migration (or the admin page, before any tester signs in) that turns off what it should not show |
+
+Still expected: hemisphere on the account, if chosen
 (5.2); mani client request id (A-T4); remembered "No" for the private-shade offer
 (D2c); share link expiry if wanted (C-T6); an automatic-add marker on capture sessions (D1e,
 optional); store registrations (D3d). Each is listed here with its file name when it merges, and
@@ -305,4 +312,29 @@ re-stamped in a new migration if `dev` has gained later ones by the time the lin
 
 ## 10. Pass records
 
-None yet.
+### Wave 0 (2026-12-26 to 27)
+
+| Task | PR | What changed | Verified, and how | Not verified |
+|---|---|---|---|---|
+| F0 | #964 | CI runs for PRs into `dev-future` | Its own PR ran all jobs green | — |
+| Plan | #967 | This file | Read by the owner, okayed in the coordinator's session | It ran no CI: its branch predated #964 |
+| F0b, F3 | #971 | CI also runs on a push to `dev-future`, with "Detect changes" working from the pushed commits; `setup:worktree` copies `apps/web/.env.local`; docs say to rebuild shared types after a branch switch | Diff read by the coordinator; the merge of #971 started a push run on `dev-future`. The session ran the classify script against GitHub for docs-only, code, forced, new-branch and 300-file pushes, and the setup script in a scratch repository | A new worktree's web app signing in end to end. How `dev`'s required check treats a commit that has both a push run and a PR run |
+| F1 | #973 | `SHOW_NON_BETA_FEATURES` is gone. Six features (`looks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`) are rows in `feature_flag`, switched at `/admin?tab=features` with an audience (everyone, admins, listed people), served by `GET /api/config/flags`, kept in the browser between visits. An off feature has no link and its page says "This isn't available yet" | Coordinator, local stack on a database built from migrations, 375 px: all on showed every link and the dashboard's Untried tile; switching Gap Map off in the admin page removed its link within 3 s and its page showed the notice with a way back. Three review agents (access control, docs, code) on the diff. CI green, including the new live-host suite and Playwright spec | A real sign-in (dev bypass only), a real phone, more than one API instance, anything in Azure |
+
+Found by review and fixed before #973 merged: an account merge left the old id in a feature's
+list of people, which lost that person the feature and could make the list uneditable; the
+15-second poll could send a signed-in person to the sign-in page while typing; the saved answer
+was missing from the browser's account-data list; phone navigation labels overlapped at 375 px with
+every feature on; the admin switches were 32 × 18 px; six stale doc lines. No cross-user leak was
+found. Eight minor CodeRabbit comments arrived after the last push; a small follow-up PR fixes or
+answers them.
+
+Tooling learned: the shared local database (`swatchwatch`) no longer matches the migrations (a
+plain migrate fails on it), and it belongs to the `dev` line. Each lane therefore uses its own
+database on the local Postgres: a template copy when it needs the large catalog and adds no
+migration, or one built from migrations when it adds one. `PGDATABASE` in the environment overrides
+`local.settings.json` for the Functions host.
+
+New sessions cannot be started from a turn that another session's note began, so wave 1 runs as
+agents in their own worktrees (Opus, high effort) rather than app sessions. Disk fell to 12 GB with
+five worktrees; a lane's worktree is removed when its PR merges, and Photo Match waits for room.

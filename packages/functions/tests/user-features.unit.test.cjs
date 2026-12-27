@@ -28,12 +28,12 @@ async function fakeQuery(sql, params = []) {
       })),
     };
   }
-  if (/FROM app_user/.test(text) && !/unnest/.test(text)) {
+  if (/FOR KEY SHARE/.test(text)) {
+    return { rows: params[0].filter((id) => db.users[id]).map((id) => ({ id: String(id) })) };
+  }
+  if (/FROM app_user/.test(text)) {
     const user = db.users[params[0]];
     return { rows: user ? [{ user_id: params[0], external_id: `x${params[0]}`, email: null, role: user.role, suspended: user.suspended }] : [] };
-  }
-  if (/unnest\(\$1::bigint\[\]\)/.test(text)) {
-    return { rows: params[0].filter((id) => !db.users[id]).map((id) => ({ id: String(id) })) };
   }
   if (/INSERT INTO feature_flag/.test(text)) {
     if (!db.rows.some((row) => row.name === params[0])) db.rows.push(row(params[0], false));
