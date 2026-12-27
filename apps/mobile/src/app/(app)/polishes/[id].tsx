@@ -1,7 +1,8 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Linking, ScrollView, View } from "react-native";
+import { Linking, ScrollView, View } from "react-native";
 import {
+  canLogAsWorn,
   resolveDisplayHex,
   resolvePolishFinishes,
   type Polish,
@@ -10,12 +11,11 @@ import {
   type PolishStatus,
 } from "swatchwatch-shared";
 import {
-  createManicure,
-  deleteManicure,
   deletePolish,
   errorMessage,
   getPolish,
   getPolishDupes,
+  undoManicure,
   updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
@@ -24,9 +24,10 @@ import { GoesWith } from "@/components/goes-with";
 import { NailPhotoSection } from "@/components/nail-photo-section";
 import { WearHistory } from "@/components/wear-history";
 import { ColorDot, Swatch } from "@/components/swatch";
-import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
+import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { readCache, writeCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
+import { logWithOneTap } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
 import { formatWornOn } from "@/lib/mani";
 import {
@@ -51,7 +52,7 @@ import {
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
-type Busy = "status" | "tried" | "mani" | "edit" | null;
+type Busy = "status" | "tried" | "mani" | "undo" | "edit" | null;
 
 /** api-cache key (per user) of the currency last saved with a purchase price. */
 const LAST_CURRENCY_KEY = "last-purchase-currency";
@@ -65,6 +66,8 @@ export default function PolishDetailScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
+  /** The mani the button logged, while it can be undone here. */
+  const [loggedMani, setLoggedMani] = useState<{ id: string; text: string } | null>(null);
   const [dupes, setDupes] = useState<PolishDupesResponse | null>(null);
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
@@ -200,7 +203,7 @@ export default function PolishDetailScreen() {
     setBusy("mani");
     setActionError(null);
     try {
-      const logged = await createManicure({
+      const { logged, isRepeat } = await logWithOneTap({
         wornOn: localIsoDate(),
         polishes: [{ shadeId: polish.id, role: quickLogRole(finishes) }],
       });
@@ -208,22 +211,29 @@ export default function PolishDetailScreen() {
       if (stat) {
         setPolish({ ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt, isUntried: !stat.triedAt });
       }
-      setNotice(`Logged today's mani${stat ? ` · worn ${stat.wearCount}×` : ""}.`);
-      Alert.alert("Logged today's mani", `${polish.brand} ${polish.name}`, [
-        {
-          text: "Undo",
-          style: "destructive",
-          onPress: () => {
-            deleteManicure(logged.id)
-              .then(load)
-              .then(() => setNotice("Mani log undone."))
-              .catch((err) => setActionError(errorMessage(err, "Couldn't undo the log.")));
-          },
-        },
-        { text: "OK" },
-      ]);
+      setNotice(null);
+      setLoggedMani({
+        id: logged.id,
+        text: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${stat ? ` · worn ${stat.wearCount}×` : ""}.`,
+      });
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't log the mani."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function undoTodaysMani() {
+    if (!loggedMani) return;
+    setBusy("undo");
+    setActionError(null);
+    try {
+      await undoManicure(loggedMani.id);
+      setLoggedMani(null);
+      setNotice("Mani log undone.");
+      await load();
+    } catch (err) {
+      setActionError(errorMessage(err, "Couldn't undo the log."));
     } finally {
       setBusy(null);
     }
@@ -263,16 +273,21 @@ export default function PolishDetailScreen() {
           </ScrollView>
         )}
 
-        {notice && (
-          <AppText variant="small" style={{ color: theme.colors.success }} accessibilityLiveRegion="polite">
-            {notice}
-          </AppText>
-        )}
-        {actionError && <ErrorBanner message={actionError} />}
+        {notice && <Notice message={notice} />}
+        {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />}
 
-        {show.polishWear && isOwnedPolish(polish) && (
+        {show.polishWear && canLogAsWorn(polish) && (
           <Card>
-            <Button title="Log today's mani" variant="brand" loading={busy === "mani"} disabled={busy !== null} onPress={() => void logTodaysMani()} />
+            {loggedMani ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
+                <View style={{ flex: 1 }}>
+                  <Notice message={loggedMani.text} testID="mani-logged" />
+                </View>
+                <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={busy === "undo"} disabled={busy !== null} onPress={() => void undoTodaysMani()} />
+              </View>
+            ) : (
+              <Button title="Log today's mani" variant="brand" loading={busy === "mani"} disabled={busy !== null} onPress={() => void logTodaysMani()} />
+            )}
             {polish.isUntried && (
               <Button title="Mark tried today" variant="outline" loading={busy === "tried"} disabled={busy !== null} onPress={() => void markTriedToday()} />
             )}
@@ -290,7 +305,7 @@ export default function PolishDetailScreen() {
           </Card>
         )}
 
-        {show.polishWear && isOwnedPolish(polish) && <WearHistory shadeId={polish.id} wearCount={polish.wearCount ?? 0} />}
+        {show.polishWear && polish.status && (canLogAsWorn(polish) || Boolean(polish.wearCount)) && <WearHistory shadeId={polish.id} wearCount={polish.wearCount ?? 0} />}
 
         {show.polishNailPhoto && <NailPhotoSection polish={polish} />}
 

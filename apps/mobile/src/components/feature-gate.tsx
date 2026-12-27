@@ -5,15 +5,14 @@ import { refreshUserFeatures, useUserFeaturesState } from "@/lib/use-user-featur
 import { EmptyState } from "./empty-state";
 import { CenteredState } from "./ui";
 
-/** Pops back to the Collection when it is underneath, else opens it. */
-const backToCollection = () => router.dismissTo("/");
-
 /**
  * A feature's screen while the feature is on, else a short notice with a way back (#991, web:
  * `FeatureGate`). Links to it are hidden (`lib/entry-points.ts`); this is for someone who follows a
- * link or has the screen open when it is switched off.
+ * link or has the screen open when it is switched off. `tab`: the screen is a tab of its own.
  */
-export function FeatureGate({ name, children }: { name: UserFeatureName; children: ReactNode }) {
+export function FeatureGate({ name, tab = false, children }: { name: UserFeatureName; tab?: boolean; children: ReactNode }) {
+  // A pushed screen is taken off the Collection; from another tab there is nothing to take off.
+  const backToCollection = () => (tab ? router.navigate("/") : router.dismissTo("/"));
   switch (featureGateView(useUserFeaturesState(), name)) {
     case "open":
       return children;

@@ -44,8 +44,9 @@ export default function TabsLayout() {
           title: "Mani log",
           tabBarLabel: "Manis",
           tabBarIcon: tabIcon("calendar-outline", "calendar"),
-          // `null` takes the tab out of the bar; the route stays, and says it isn't available.
-          href: show.manisTab ? undefined : null,
+          // Only the button goes: `href: null` would send a link to `/manis` to the Collection,
+          // where nothing says that the mani log isn't available.
+          ...(!show.manisTab && { tabBarButton: () => null, tabBarItemStyle: { display: "none" as const } }),
         }}
       />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon("person-outline", "person") }} />

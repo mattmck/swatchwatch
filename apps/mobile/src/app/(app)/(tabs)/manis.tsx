@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, View } from "react-native";
-import type { Manicure, Polish } from "swatchwatch-shared";
+import { canLogAsWorn, type Manicure, type Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
 import { MANIS_CACHE_KEY, readCache, writeCache } from "@/lib/api-cache";
-import { deleteManicure, errorMessage, getPolish, listManicures } from "@/api/client";
+import { errorMessage, getPolish, listManicures, undoManicure } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
 import { PrivateImage } from "@/components/private-image";
@@ -21,7 +21,7 @@ import { useTheme } from "@/theme/theme";
 /** Manis tab (web: `/manis`): the mani log, newest first, with a "Log a mani" sheet. */
 export default function ManisScreenRoute() {
   return (
-    <FeatureGate name="maniLog">
+    <FeatureGate name="maniLog" tab>
       <ManisScreen />
     </FeatureGate>
   );
@@ -42,8 +42,8 @@ function ManisScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   /** A delete that failed; the list itself keeps its own error. */
   const [actionError, setActionError] = useState<string | null>(null);
-  /** The polish of a "Log a mani with this" link that could not be loaded. */
-  const [linkError, setLinkError] = useState<{ id: string; message: string } | null>(null);
+  /** A "Log a mani with this" link that did not work; `id` when trying again can help. */
+  const [linkError, setLinkError] = useState<{ id: string | null; message: string } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preselected, setPreselected] = useState<Polish | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -100,6 +100,10 @@ function ManisScreen() {
     getPolish(log)
       .then((polish) => {
         if (cancelled) return;
+        if (!canLogAsWorn(polish)) {
+          setLinkError({ id: null, message: "Only a polish you own can be logged as worn." });
+          return;
+        }
         setLinkError(null);
         setPreselected(polish);
         setSheetOpen(true);
@@ -120,7 +124,7 @@ function ManisScreen() {
     setNotice(null);
     setActionError(null);
     try {
-      await deleteManicure(mani.id);
+      await undoManicure(mani.id);
       // The write already asked for the list again; offline that fails, and the row still has to go.
       dispatch({ type: "removed", id: mani.id });
       setNotice("Deleted.");
@@ -174,8 +178,8 @@ function ManisScreen() {
             {notice && <Notice message={notice} testID="manis-notice" />}
             {linkError && (
               <ErrorBanner
-                message={`Couldn't open that polish to log a mani with it. ${linkError.message}`}
-                onRetry={() => router.setParams({ log: linkError.id })}
+                message={linkError.id ? `Couldn't open that polish to log a mani with it. ${linkError.message}` : linkError.message}
+                onRetry={linkError.id ? () => router.setParams({ log: linkError.id ?? undefined }) : undefined}
                 onDismiss={() => setLinkError(null)}
                 testID="manis-link-error"
               />

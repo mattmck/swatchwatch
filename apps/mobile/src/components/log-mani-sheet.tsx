@@ -5,11 +5,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
+  canLogAsWorn,
   NAIL_PHOTO_MAX_EDGE,
   type Manicure,
   type Polish,
 } from "swatchwatch-shared";
-import { createManicure, errorMessage, listPolishes, uploadManicurePhoto } from "@/api/client";
+import { createManicure, errorMessage, listPolishes, updateManicure, uploadManicurePhoto } from "@/api/client";
+import { newClientRequestId } from "@/lib/client-request-id";
+import { createFormLog } from "@/lib/log-mani";
 import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import {
   addEntry,
@@ -79,6 +82,8 @@ function SheetBody({
   const [entries, setEntries] = useState<ManiEntry[]>(() =>
     initialEntries ? [...initialEntries] : initialPolish ? [entryFromPolish(initialPolish)] : [],
   );
+  /** One id for this mani, whatever number of attempts it takes. */
+  const [logForm] = useState(() => createFormLog(newClientRequestId(), { create: createManicure, update: updateManicure }));
   const [wornOn, setWornOn] = useState(localIsoDate());
   const [notes, setNotes] = useState("");
   const [query, setQuery] = useState("");
@@ -100,7 +105,7 @@ function SheetBody({
     let cancelled = false;
     const timer = setTimeout(() => {
       listPolishes({ status: ["owned"], search: q, pageSize: 8, sortBy: "name", sortOrder: "asc" })
-        .then((res) => !cancelled && setFound({ query: q, polishes: res.polishes, failed: null }))
+        .then((res) => !cancelled && setFound({ query: q, polishes: res.polishes.filter(canLogAsWorn), failed: null }))
         .catch((err: unknown) => !cancelled && setFound({ query: q, polishes: [], failed: errorMessage(err, "Search failed.") }));
     }, 300);
     return () => {
@@ -127,7 +132,7 @@ function SheetBody({
     setSaving(true);
     setError(null);
     try {
-      const saved = await createManicure(buildManiRequest({ entries, wornOn, notes }));
+      const saved = await logForm(buildManiRequest({ entries, wornOn, notes }));
       // The photo route needs the manicure id, so it is uploaded after the mani is written
       // (same order as the web form).
       if (photo) await savePhoto(saved, photo);

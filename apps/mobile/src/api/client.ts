@@ -34,6 +34,7 @@ import {
   type ManicureListResponse,
   type ManicureMutationResponse,
   type ManicurePhotoResponse,
+  type ManicureUpdateRequest,
   type NailPhotoResponse,
   type NailPhotoUploadRequest,
   type Polish,
@@ -300,8 +301,26 @@ export function listManicures(filters: ManicureFilters = {}): Promise<ManicureLi
   );
 }
 
+/** Log a mani. Screens go through `lib/log-mani.ts`, which keeps the `clientRequestId` across retries. */
 export function createManicure(data: ManicureCreateRequest): Promise<ManicureMutationResponse> {
   return collectionWrite(apiRequest<ManicureMutationResponse>("/manicures", { method: "POST", body: data }), { manis: true });
+}
+
+/** Change a mani (`PATCH /api/manicures/{id}`). */
+export function updateManicure(id: string | number, data: ManicureUpdateRequest): Promise<ManicureMutationResponse> {
+  return collectionWrite(apiRequest<ManicureMutationResponse>(`/manicures/${encodeURIComponent(String(id))}`, { method: "PATCH", body: data }), {
+    manis: true,
+  });
+}
+
+/** Delete a mani; one that is already gone (an earlier try whose answer was lost) resolves to null. */
+export async function undoManicure(id: string | number): Promise<ManicureDeleteResponse | null> {
+  try {
+    return await deleteManicure(id);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export function deleteManicure(id: string | number): Promise<ManicureDeleteResponse> {

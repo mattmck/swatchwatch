@@ -182,7 +182,17 @@ export function Chip({
     alignSelf: onPress ? "center" : "flex-start",
     ...(icon ? { flexDirection: "row", alignItems: "center", gap: 6 } : null),
   };
-  if (!onPress) return <View style={style}>{content}</View>;
+  if (!onPress) {
+    // The frame lets the row or column around it place the pill, without stretching it.
+    return (
+      <View style={styles.chipFrame} testID={testID}>
+        <View style={style}>
+          {icon}
+          {content}
+        </View>
+      </View>
+    );
+  }
   return (
     <Pressable
       accessibilityRole={role}
@@ -296,6 +306,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     borderWidth: 1,
+  },
+  chipFrame: {
+    justifyContent: "center",
   },
   chipTarget: {
     minHeight: MIN_TOUCH_TARGET,

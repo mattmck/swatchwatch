@@ -4,7 +4,7 @@ import { Pressable, View } from "react-native";
 import type { Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
 import { readCache, writeCache } from "@/lib/api-cache";
-import { createManicure, deleteManicure, errorMessage, listAllPolishes, listPolishes } from "@/api/client";
+import { errorMessage, listAllPolishes, listPolishes, undoManicure } from "@/api/client";
 import { GettingStarted } from "./getting-started";
 import { isBrandNewCollection } from "@/lib/onboarding";
 import { summarizeCollection, type CollectionSummary } from "@/lib/collection-summary";
@@ -20,6 +20,7 @@ import {
   type RandomSource,
 } from "@/lib/pick-for-me";
 import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
+import { logWithOneTap } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
@@ -122,13 +123,13 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
     setActionError(null);
     try {
       const request = buildPickManicure(pick.polish, pairings, selectedPairs, localIsoDate());
-      const entry = await createManicure(request);
+      const { logged: entry, isRepeat } = await logWithOneTap(request);
       const stat = entry.wearStats.find((s) => s.shadeId === pick.polish.id);
       const loggedIds = new Set(request.polishes.map((p) => p.shadeId));
       const extra = request.polishes.length - 1;
       setLogged({
         id: entry.id,
-        label: `Logged today's mani${extra > 0 ? ` with ${extra} more` : ""}${stat ? ` · worn ${stat.wearCount}×` : ""}`,
+        label: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${extra > 0 ? ` with ${extra} more` : ""}${stat ? ` · worn ${stat.wearCount}×` : ""}`,
         before: data.owned.filter((p) => loggedIds.has(p.id)),
       });
       // Reflect the new wear stats so the next pick respects the cooldown.
@@ -149,7 +150,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
   async function undoLog() {
     if (!logged) return;
     try {
-      await deleteManicure(logged.id);
+      await undoManicure(logged.id);
       // Put the pre-log row back so the cooldown and tried state match the server again.
       const before = new Map(logged.before.map((p) => [p.id, p]));
       setData((prev) => withOwned(prev, (p) => before.get(p.id) ?? p));
