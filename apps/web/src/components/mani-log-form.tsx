@@ -134,7 +134,7 @@ export function ManiLogForm(props: ManiLogFormProps) {
     } else if (props.manicure) {
       setAsking({ title: "Discard your changes?", text: "The mani stays as it was." });
     } else {
-      setAsking({ title: "Discard this mani?", text: "What you entered hasn't been logged." });
+      setAsking({ title: "Discard this mani?", text: "What you entered here will be lost." });
     }
   }
 
@@ -159,7 +159,15 @@ export function ManiLogForm(props: ManiLogFormProps) {
         </DialogContent>
       </Dialog>
       <Dialog open={asking !== null} onOpenChange={(next) => !next && setAsking(null)}>
-        <DialogContent className="sm:max-w-sm" showCloseButton={false}>
+        <DialogContent
+          className="sm:max-w-sm"
+          showCloseButton={false}
+          onOpenAutoFocus={(event) => {
+            // Enter must not discard: by default the first button would have the focus.
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-keep-editing]")?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{asking?.title}</DialogTitle>
             <DialogDescription>{asking?.text}</DialogDescription>
@@ -168,7 +176,7 @@ export function ManiLogForm(props: ManiLogFormProps) {
             <Button type="button" variant="destructive" onClick={close}>
               Discard
             </Button>
-            <Button type="button" autoFocus onClick={() => setAsking(null)}>
+            <Button type="button" data-keep-editing onClick={() => setAsking(null)}>
               Keep editing
             </Button>
           </DialogFooter>

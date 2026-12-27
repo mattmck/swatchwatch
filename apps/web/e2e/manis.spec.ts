@@ -198,7 +198,9 @@ for (const [size, use] of Object.entries({
       await form(page).getByLabel("Notes").fill("Half an hour of typing");
       const question = page.getByRole("dialog", { name: "Discard this mani?" });
       await page.keyboard.press("Escape");
-      await question.getByRole("button", { name: "Keep editing" }).click();
+      await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(question).toHaveCount(0);
       await expect(form(page).getByLabel("Notes")).toHaveValue("Half an hour of typing");
       await page.mouse.click(4, 4); // outside the form
       await expect(question).toBeVisible();

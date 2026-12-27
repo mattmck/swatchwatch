@@ -10,6 +10,12 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 
 **Wear stats:** `user_inventory_item.wear_count` and `last_worn_at` are derived from the mani log (`manicure` / `manicure_polish`, keyed by `shade_id`): `packages/functions/src/lib/manicure.ts` `recomputeWearStats()` rewrites them for the affected shades after every manicure create/edit/delete (and after polish create/update and an admin account merge), never by incrementing or decrementing. `tried_at` is only filled from the earliest wear when NULL, never cleared by the log.
 
+## What can be logged as worn
+
+**One rule (#990):** `canLogAsWorn` in `packages/shared/src/types/manicure.ts`: the polish is owned (`status = 'owned'`) and is not an accessory. The API refuses anything else on the user's list with 400, and every web control goes through `canLogPolish` (the same function), so nothing offers what the API refuses. A polish already in a mani stays in it when it is archived or removed later, and its wear history stays visible while it is on the user's list. A worn date is never in the future: the web form holds the user to their own local date, the API to today at UTC+14 because it does not know the timezone.
+
+**One mani per intention (#990):** a client makes one `clientRequestId` (UUID) per mani and sends it with every attempt; a repeat answers with the first mani (`alreadyLogged`) and adds no wear. Any new way to log a mani must send one, and must keep it across retries. The web form sends a `PATCH` after a repeat when it was changed in between.
+
 ## Collection stats
 
 **Collection stats:** `GET /api/stats/collection` (`packages/functions/src/lib/collection-stats.ts`) aggregates the caller's inventory in six `user_id`-scoped SQL queries, plus the wishlist value (`wishlist: { count, listPrices }`: the wishlist's buy-link list prices summed per currency server-side, so the web dashboard and the `/polishes` Wishlist header never page through every wishlist row). Money is grouped by `purchase_currency` and never summed across currencies (`null` currency is its own group); spend counts `owned`/`destash`/`archived` rows with a price, and the month bucket falls back from `purchase_date` to the UTC `created_at` date. Cached per user for 60s in Redis; `invalidatePolishCachesForUser()` (`lib/polish-cache.ts`) drops the entry, so any new inventory or mani-log write path must call it.

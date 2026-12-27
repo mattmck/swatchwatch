@@ -83,14 +83,15 @@ Mani log (#269): `/api/manicures` payloads. Logging, editing or deleting a manic
 | `isManicurePolishRole(value)` | Exact (case-sensitive) type guard |
 | `DEFAULT_MANICURE_POLISH_ROLE` | `color` — used when a request omits `role` |
 | `MAX_MANICURE_POLISHES` (20), `MAX_MANICURE_NOTES_LENGTH` (2000) | Request limits shared by the API and the web form |
+| `canLogAsWorn(polish)` / `LoggablePolish` | The one rule for what can be logged as worn (#990), used by the API and the web: owned (`status = 'owned'`) and not an accessory |
 | `Manicure` | `{ id, wornOn (YYYY-MM-DD), notes, photoImageId, photoUrl (owner-scoped v3 or null), polishes, createdAt, updatedAt }` |
 | `ManicurePolish` | One polish in a manicure: `shadeId`, the caller's current `inventoryItemId` (null after removal), `role`, `position`, `brand`, `name`, `vendorHex` / `detectedHex` / `nameHex` |
 | `ManicurePolishInput` | Request polish reference: `shadeId` or `inventoryItemId` (caller's inventory only) + optional `role` |
-| `ManicureCreateRequest` / `ManicureUpdateRequest` | Create (`polishes` required, `wornOn` defaults to today UTC) / partial update (`polishes` replaces the list; `null` clears `notes` / `photoImageId`) |
+| `ManicureCreateRequest` / `ManicureUpdateRequest` | Create (`polishes` required, `wornOn` defaults to today UTC) / partial update (`polishes` replaces the list; `null` clears `notes` / `photoImageId`). Create takes an optional `clientRequestId` (UUID, one per mani): a repeat answers with the first mani |
 | `buildWearHistory()` / `wearHistoryTitle()` / `WEAR_HISTORY_PREVIEW_COUNT` | pure helpers for the polish detail "Worn N times" panel (web and mobile): `WearHistoryEntry[]` newest first from `GET /api/manicures?shadeId=` rows |
 | `ManicureWearStat` | `{ shadeId, inventoryItemId, wearCount, lastWornAt, triedAt }` after a write |
 | `ManicurePhotoResponse` | `PUT /api/manicures/{id}/photo` response (#327): `{ manicureId, photoImageId (the new image_asset id), photoUrl (owner-scoped v3 or null) }`; the request body is a `NailPhotoUploadRequest` |
-| `ManicureMutationResponse` / `ManicureDeleteResponse` | Create/update response (`Manicure` + `wearStats`) / delete response (`{ message, id, wearStats }`) |
+| `ManicureMutationResponse` / `ManicureDeleteResponse` | Create/update response (`Manicure` + `wearStats`; `alreadyLogged: true` when a create was a repeat) / delete response (`{ message, id, wearStats }`) |
 | `ManicureListResponse` / `ManicureFilters` | `{ manicures, total, page, pageSize }` / `from`, `to`, `shadeId`, `page`, `pageSize` (max 200) |
 
 ### `types/polish-import.ts` (CSV import API, #263)
