@@ -99,8 +99,14 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
+  /** Changed from a toast (Undo) while the polish is being read, whose answer may be from before that. */
+  const changedRef = useRef<Polish | null>(null);
   useEffect(
-    () => onPolishChanged((changed) => setPolish((current) => (current?.id === changed.id ? { ...current, ...changed } : current))),
+    () =>
+      onPolishChanged((changed) => {
+        changedRef.current = changed;
+        setPolish((current) => (current?.id === changed.id ? { ...current, ...changed } : current));
+      }),
     []
   );
   // Nearest shades to this one, ranked over the whole catalog by the API (`?nearHex=`), keyed
@@ -140,8 +146,12 @@ export default function PolishDetailClient({
           setPolish(warm.data);
           setLoading(false);
         }
-        const data = await getPolish(id);
+        changedRef.current = null;
+        const read = await getPolish(id);
         if (cancelled) return;
+        // Set by a listener during the read, which the compiler cannot know.
+        const changed = changedRef.current as Polish | null;
+        const data = changed?.id === id ? { ...read, ...changed } : read;
         setPolish(data);
         setError(null);
         setNotFound(false);

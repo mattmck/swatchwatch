@@ -19,7 +19,7 @@ export function showAddedToast(before: Polish, added: Polish): void {
   const label = `${added.brand} ${added.name}`;
   const { status } = before;
   function undo() {
-    changeFreshPolish(added, () => (status ? { method: "update", body: { status } } : { method: "delete" }), {
+    changeFreshPolish(added, () => (status ? { method: "update", body: { status, quantity: before.quantity ?? 0 } } : { method: "delete" }), {
       untouched: true,
     })
       .then((polish) => {

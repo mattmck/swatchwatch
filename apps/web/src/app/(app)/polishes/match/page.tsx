@@ -230,7 +230,7 @@ function PolishImageMatchContent() {
   const progressRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<MatchImageTrigger>("filters");
 
-  /** Polishes changed from a toast while a match is on its way, whose answer may be from before that. */
+  /** Polishes changed, here or from a toast, while a match is on its way, whose answer may be from before that. */
   const changedRef = useRef(new Map<string, Polish>());
 
   /** `trigger` is null when a result from before is only brought up to date (nothing to report). */
@@ -465,13 +465,16 @@ function PolishImageMatchContent() {
       changeFreshPolish(original, request)
         .then((updated) => {
           const server = keepRowExtras(updated, original);
-          applyResponse((prev) => replacePolishInResponse(prev, id, server, optimistic));
+          changedRef.current.set(id, server);
+          // Whatever the row shows by now, a toast's update included: this is what was written last.
+          applyResponse((prev) => replacePolishInResponse(prev, id, server));
           onSuccess?.(server);
         })
         .catch((err: unknown) => {
           if (err instanceof PolishChangedError) {
             const now = keepRowExtras(err.current, original);
-            applyResponse((prev) => replacePolishInResponse(prev, id, now, optimistic));
+            changedRef.current.set(id, now);
+            applyResponse((prev) => replacePolishInResponse(prev, id, now));
             const { title, description } = changedElsewhereMessage(now);
             toast(title, { description });
             return;

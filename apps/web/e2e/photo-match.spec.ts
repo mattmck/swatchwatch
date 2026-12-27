@@ -686,3 +686,31 @@ for (const height of [812, 667]) {
     await expect(see).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("Undo while the polish's page is still loading is not undone by that answer (#1016)", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/match/?scope=catalog");
+  await choose(page);
+  await page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" }).click();
+  await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+  // The page's own read gets the polish as it was before Undo, after Undo is done.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  const before = structuredClone(mock.byScope.catalog[0].polish);
+  await page.route(
+    /\/api\/polishes\/11$/,
+    async (route) => {
+      await held;
+      await route.fulfill({ json: before });
+    },
+    { times: 1 }
+  );
+  const asked = page.waitForRequest(/\/api\/polishes\/11$/);
+  await result(page, /Catalog Pink/).click();
+  await asked;
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => mock.updates).toEqual(["11 owned", "11 deleted"]);
+  answer();
+  await expect(page.getByRole("heading", { level: 1, name: "Catalog Pink" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add to collection/ }).first()).toBeVisible();
+});

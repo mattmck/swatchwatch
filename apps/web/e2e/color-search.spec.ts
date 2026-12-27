@@ -164,7 +164,7 @@ test("two quick taps on + are two bottles, and + waits while one is saved (#1016
     button.click();
   });
   await expect(page.getByRole("main").getByText("3 bottles")).toBeVisible();
-  expect(row.quantity).toBe(3);
+  await expect.poll(() => row.quantity).toBe(3);
 
   let save = () => {};
   hold = new Promise((resolve) => (save = resolve));
@@ -172,8 +172,8 @@ test("two quick taps on + are two bottles, and + waits while one is saved (#1016
   await plus.click();
   await expect(plus).toBeDisabled();
   save();
+  await expect.poll(() => row.quantity).toBe(4);
   await expect(plus).toBeEnabled();
-  expect(row.quantity).toBe(4);
 });
 
 test("a wishlist choice is confirmed only once it is saved (#1016)", async ({ page }) => {

@@ -499,6 +499,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       onPolishChanged((changed) => {
         setPolishes((prev) => prev.map((p) => (p.id === changed.id ? keepBuyUrl(changed, p) : p)));
         pendingWritesRef.current += 1;
+        // It may not belong in this list any more, by its status or as untried.
+        refreshDueRef.current = true;
         settleWrite("owned", changed.status);
       }),
     [settleWrite]

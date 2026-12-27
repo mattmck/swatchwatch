@@ -162,20 +162,6 @@ function withChanged(owned: Polish[], changed: Polish): Polish[] {
   return isOwnedPolish(changed) && isColor ? [changed, ...others] : others;
 }
 
-/** The catalog counts after `row` left what the user could add (-1) or came back to it (+1). */
-function supplyWith(supply: Record<string, GapCellSupply> | null, row: Polish, change: 1 | -1) {
-  const key = buildGapMap([{ ...row, status: "owned" }]).placed[0]?.squareKey;
-  if (!supply || !key || !supply[key]) return supply;
-  const { available, measured } = supply[key];
-  return {
-    ...supply,
-    [key]: {
-      available: Math.max(0, available + change),
-      measured: Math.max(0, measured + (isEstimatedDisplayHex(row) ? 0 : change)),
-    },
-  };
-}
-
 function GapMapView({
   polishes,
   setPolishes,
@@ -282,11 +268,12 @@ function GapMapView({
       const key = buildGapMap([row]).placed[0]?.squareKey;
       // Another square may have been chosen, and loaded, while this was being saved.
       setMatches((prev) =>
-        prev && prev.key === key
+        prev && prev.key === key && prev.rows.some((p) => p.id === row.id)
           ? { ...prev, rows: prev.rows.filter((p) => p.id !== row.id), total: Math.max(0, prev.total - 1) }
           : prev
       );
-      setSupply((prev) => supplyWith(prev, row, -1));
+      // Asked for again, not counted here: an answer on its way may or may not have this add in it.
+      setSupplyAttempt((n) => n + 1);
       // The row and its buttons are gone from the list, and the focus with them.
       if (selectedKeyRef.current === key) detailHeadingRef.current?.focus({ preventScroll: true });
     },
@@ -294,13 +281,13 @@ function GapMapView({
   );
 
   // Undo of an add, also one made on an earlier visit: the page above takes it off the map, and the
-  // list is asked for as it now is.
+  // list and the counts are asked for as they now are.
   useEffect(
     () =>
       onPolishChanged((row) => {
         if (isOwnedPolish(row)) return;
         setMatchesAttempt((n) => n + 1);
-        if (ownedIdsRef.current.has(row.id)) setSupply((prev) => supplyWith(prev, row, 1));
+        setSupplyAttempt((n) => n + 1);
       }),
     []
   );
