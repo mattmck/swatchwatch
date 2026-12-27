@@ -125,7 +125,8 @@ test("a search starts on its first page after the Polishes link was used on a la
   await expect(page).not.toHaveURL(/page=/);
 });
 
-for (const from of ["status=wishlist", "", "status=owned&q=shade", "status=owned&page=2"]) {
+// Each as the page itself writes it: it would put another order right on load, and that is an address too.
+for (const from of ["status=wishlist", "", "q=shade&status=owned", "status=owned&page=2"]) {
   test(`the Polishes link leaves "${from || "all polishes"}" for the collection, once`, async ({ page }) => {
     await mockCollection(page, 45);
     await page.goto(`/polishes/?${from}`);

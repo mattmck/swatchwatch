@@ -144,6 +144,20 @@ function GapMapPage() {
   );
 }
 
+/** The catalog counts after `row` left what the user could add (-1) or came back to it (+1). */
+function supplyWith(supply: Record<string, GapCellSupply> | null, row: Polish, change: 1 | -1) {
+  const key = buildGapMap([{ ...row, status: "owned" }]).placed[0]?.squareKey;
+  if (!supply || !key || !supply[key]) return supply;
+  const { available, measured } = supply[key];
+  return {
+    ...supply,
+    [key]: {
+      available: Math.max(0, available + change),
+      measured: Math.max(0, measured + (isEstimatedDisplayHex(row) ? 0 : change)),
+    },
+  };
+}
+
 function GapMapView({
   polishes,
   setPolishes,
@@ -157,6 +171,10 @@ function GapMapView({
   const detailRef = useRef<HTMLDivElement>(null);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
+  const ownedIdsRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    ownedIdsRef.current = new Set(polishes.map((polish) => polish.id));
+  }, [polishes]);
   const selectedKeyRef = useRef(selectedKey);
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
@@ -205,7 +223,9 @@ function GapMapView({
       { signal: controller.signal }
     )
       .then((response) => {
-        setMatches({ key: selectedKey, rows: response.polishes, total: response.total });
+        // An add that was saved while this was on its way is on the map already.
+        const rows = response.polishes.filter((row) => !ownedIdsRef.current.has(row.id));
+        setMatches({ key: selectedKey, rows, total: response.total - (response.polishes.length - rows.length) });
         setSettled({ request: matchesRequest, failed: false });
       })
       .catch(() => {
@@ -248,24 +268,14 @@ function GapMapView({
           ? { ...prev, rows: prev.rows.filter((p) => p.id !== row.id), total: Math.max(0, prev.total - 1) }
           : prev
       );
-      setSupply((prev) => {
-        if (!prev || !key || !prev[key]) return prev;
-        const { available, measured } = prev[key];
-        return {
-          ...prev,
-          [key]: {
-            available: Math.max(0, available - 1),
-            measured: Math.max(0, measured - (isEstimatedDisplayHex(row) ? 0 : 1)),
-          },
-        };
-      });
+      setSupply((prev) => supplyWith(prev, row, -1));
       // The row and its buttons are gone from the list, and the focus with them.
       if (selectedKeyRef.current === key) detailHeadingRef.current?.focus({ preventScroll: true });
     },
     [setPolishes]
   );
 
-  /** Undo of an add: off the map again, and the list and the counts asked for as they now are. */
+  /** Undo of an add: off the map again, and the list asked for as it now is. */
   const undoRow = useCallback(
     (row: Polish) => {
       setPolishes((prev) => {
@@ -274,7 +284,7 @@ function GapMapView({
       });
       if (isOwnedPolish(row)) return;
       setMatchesAttempt((n) => n + 1);
-      setSupplyAttempt((n) => n + 1);
+      setSupply((prev) => supplyWith(prev, row, 1));
     },
     [setPolishes]
   );

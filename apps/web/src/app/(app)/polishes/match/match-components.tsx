@@ -497,7 +497,12 @@ export function ExtractedPalette({ colors, selection, names, onToggle }: Extract
             type="button"
             onClick={() => onToggle(color.hex)}
             aria-pressed={active}
-            aria-label={`${name}, ${share} of the photo${state === "hidden" ? `, left out: ${kind.toLowerCase()}` : ""}`}
+            // Starts with the text on the chip, as it stands there, for voice control (#1016).
+            aria-label={
+              state === "hidden"
+                ? `${name} ${kind.toLowerCase()}, left out, ${share} of the photo`
+                : `${name} ${share} of the photo`
+            }
             className={cn(
               "group relative flex h-20 w-[5.5rem] flex-col overflow-hidden rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active

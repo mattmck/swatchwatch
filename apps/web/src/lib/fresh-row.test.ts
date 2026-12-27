@@ -18,7 +18,7 @@ const polish = (overrides: Partial<Polish>): Polish => ({
 });
 
 /** An API that holds one polish and writes down what it is told to do. */
-function server(row: Polish) {
+function server(row: Polish, photo = false) {
   const writes: string[] = [];
   return {
     writes,
@@ -32,6 +32,7 @@ function server(row: Polish) {
         writes.push("DELETE");
         return { message: "", id: 7 };
       },
+      getNailPhoto: async () => ({ photo: photo ? ({} as never) : null }),
     },
   };
 }
@@ -73,11 +74,22 @@ describe("changeFreshPolish", () => {
     assert.deepEqual(writes, ['PUT {"quantity":5,"status":"owned"}']);
   });
 
-  it("stops on another count when asked to (Undo of an add)", async () => {
-    const { api, writes } = server(polish({ status: "owned", quantity: 2 }));
-    const added = polish({ status: "owned", quantity: 1 });
-    await assert.rejects(changeFreshPolish(added, () => ({ method: "delete" }), { api, sameCount: true }), PolishChangedError);
-    assert.deepEqual(writes, []);
+  it("undoes an add only while nothing was added to the polish since", async () => {
+    const added = polish({ status: "owned", quantity: 1, inventoryItemId: "70" });
+    const undo = ({ api }: ReturnType<typeof server>) =>
+      changeFreshPolish(added, () => ({ method: "delete" }), { api, untouched: true });
+    const since = [
+      server({ ...added, quantity: 2 }),
+      server({ ...added, notes: "from Angela", updatedAt: "2026-01-01T00:00:05.000Z" }),
+      server(added, true),
+    ];
+    for (const changed of since) {
+      await assert.rejects(undo(changed), PolishChangedError);
+      assert.deepEqual(changed.writes, []);
+    }
+    const same = server(added);
+    await undo(same);
+    assert.deepEqual(same.writes, ["DELETE"]);
   });
 
   it("gives back a catalog row after a delete", async () => {

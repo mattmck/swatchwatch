@@ -1,5 +1,5 @@
 import type { Polish, PolishStatus } from "swatchwatch-shared";
-import { deletePolish, getPolish, updatePolish } from "./api";
+import { deletePolish, getNailPhoto, getPolish, updatePolish } from "./api";
 import { optimisticPolish, type CollectionActionRequest } from "./collection-actions";
 
 /**
@@ -16,24 +16,30 @@ export class PolishChangedError extends Error {
   }
 }
 
-const API = { getPolish, updatePolish, deletePolish };
+const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
 
 /**
  * Reads the polish as it is now, and sends what `request` makes of that. Throws `PolishChangedError`
  * when its status is not the one in `shown`: the button that was tapped belongs to another state.
- * Another bottle count is no reason to stop, because the request is made from the current one, unless
- * `sameCount` asks for it.
+ * Another bottle count is no reason to stop, because the request is made from the current one.
+ *
+ * `untouched` is for Undo, which deletes what is there: it stops when anything about the polish was
+ * changed since `shown` (notes, rating, bottles, a wear), or a nail photo was added to it.
  */
 export async function changeFreshPolish(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
-  { sameCount = false, api = API }: { sameCount?: boolean; api?: typeof API } = {}
+  { untouched = false, api = API }: { untouched?: boolean; api?: typeof API } = {}
 ): Promise<Polish> {
   const current = await api.getPolish(shown.id);
   if (
     (current.status ?? null) !== (shown.status ?? null) ||
-    (sameCount && (current.quantity ?? 0) !== (shown.quantity ?? 0))
+    (untouched && ((current.quantity ?? 0) !== (shown.quantity ?? 0) || current.updatedAt !== shown.updatedAt))
   ) {
+    throw new PolishChangedError(current);
+  }
+  // A photo is stored apart from the polish, so the check above does not see it.
+  if (untouched && current.inventoryItemId && (await api.getNailPhoto(current.inventoryItemId)).photo) {
     throw new PolishChangedError(current);
   }
   const change = request(current);

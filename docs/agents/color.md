@@ -29,7 +29,7 @@ Generate hexes from OKLCH with `clampOklchToSrgb` (`color/gamut.ts`, chroma clam
 
 **Pale colors (#1016).** Matches are ranked, graded and given their % by `photoMatchDistance` (`packages/shared/src/color/photo-match-distance.ts`), not by plain OKLAB distance: it is the same distance, except that between light, nearly colorless shades a difference in tint counts up to about twice. Plain distance calls Ballet Slippers (pale pink) and Fairy Dust (lilac) "Similar" to a pale grey (0.056 and 0.081); a person sees other colors. Every pair with real color in it, or in the dark, keeps its OKLAB distance. Color Search, the dupe check and `nearHex=` keep plain OKLAB, so the % of a pale polish can be lower in Photo Match than there.
 
-**The photo's colors in Color Search (#1016).** "Open these colors" uses `harmony=palette`: the list takes the photo's colors in turn, never the harmonies built from them, which are colors the photo does not have. Each color is its own `nearHex=` request, because one with hundreds of close shades (a pale grey background) would leave no room for the others in one ranked page.
+**The photo's colors in Color Search (#1016).** "Open these colors" lists the closest polishes to the first color, with the photo's other colors in the palette (`focus=`). It never asks for harmonies: those are colors the photo does not have.
 
 The page names colors in words (`colorName`, `nameColors` in `polishes/match/match-utils.ts`, over the shared `describeHexColor`), never by hex alone, and calls a clear orange-red just under the coral family's lightness (#E8664D) coral: only the word, like the crimson rule of Looks. It shows the photo's color and the polish's side by side on every row.
 

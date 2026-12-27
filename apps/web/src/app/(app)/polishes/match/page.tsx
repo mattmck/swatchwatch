@@ -485,11 +485,14 @@ function PolishImageMatchContent() {
 
   /** A toast's own button (Undo, an archive reason) changed the polish. */
   const onToastUpdate = useCallback(
-    (updated: Polish) =>
+    (updated: Polish) => {
+      // The list on screen may be another one by now; those kept from before show the polish as it was.
+      forgetOtherPhotoMatchResponses(matchRequestKey(urlStateRef.current));
       applyResponse((prev) => {
         const current = findPolishInResponse(prev, updated.id);
         return current ? replacePolishInResponse(prev, updated.id, keepRowExtras(updated, current)) : prev;
-      }),
+      });
+    },
     [applyResponse]
   );
 
@@ -797,12 +800,20 @@ function PolishImageMatchContent() {
                         onShowAll={(showAll) => setPalette((prev) => ({ ...prev, showAll }))}
                       />
                       {active.length > 0 && (
-                        <Button asChild variant="outline" size="sm">
-                          <Link href={colorSearch}>
-                            <Palette aria-hidden="true" />
-                            {active.length === 1 ? "Open this color in Color Search" : "Open these colors in Color Search"}
-                          </Link>
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={colorSearch}>
+                              <Palette aria-hidden="true" />
+                              {active.length === 1 ? "Open this color in Color Search" : "Open these colors in Color Search"}
+                            </Link>
+                          </Button>
+                          {active.length > 1 && (
+                            <p className="text-xs text-muted-foreground">
+                              Starts with {(names.get(active[0].hex.toUpperCase()) ?? colorName(active[0].hex)).toLowerCase()}. The
+                              others are in your palette there, under Harmonies.
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -1179,7 +1190,7 @@ function ColorGroupSection({
             {expanded ? "Show fewer" : `Show ${more} more`}
           </button>
         )}
-        <Link href={searchHref} className={INLINE_BUTTON_CLASS} aria-label={`Open ${name} in Color Search`}>
+        <Link href={searchHref} className={INLINE_BUTTON_CLASS} aria-label={`Open in Color Search: ${name}`}>
           Open in Color Search
         </Link>
       </div>

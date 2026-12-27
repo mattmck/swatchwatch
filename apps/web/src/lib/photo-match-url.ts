@@ -112,8 +112,8 @@ export function matchPlaceId(list: string, polishId?: string): string {
 
 /**
  * Color Search with colors of the photo (#989), looking where the match looked, with a "Back to
- * Photo Match" link to `returnTo`. One color lists its closest polishes; several list the closest to
- * each of them. Never on the harmonies: those are colors the photo does not have (#1016).
+ * Photo Match" link to `returnTo`. The list there is the closest polishes to the first color; the
+ * others are in its palette. Never on the harmonies: those are colors the photo does not have (#1016).
  */
 export function photoColorSearchHref(hexes: readonly string[], scope: MatchScope, returnTo: string): string {
   const palette = hexes
@@ -123,7 +123,6 @@ export function photoColorSearchHref(hexes: readonly string[], scope: MatchScope
   return colorSearchHref({
     ...DEFAULT_COLOR_SEARCH_STATE,
     color: palette[0] ?? null,
-    harmony: palette.length > 1 ? "palette" : "similar",
     paletteAnchors: palette,
     resultsScope: scope === "owned" ? "collection" : "all",
     availabilityFilter: scope === "wishlist" ? "wishlist" : "all",

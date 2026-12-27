@@ -18,7 +18,7 @@ export function showAddedToast(before: Polish, added: Polish, onUndone: (polish:
   const { status } = before;
   function undo() {
     changeFreshPolish(added, () => (status ? { method: "update", body: { status } } : { method: "delete" }), {
-      sameCount: true,
+      untouched: true,
     })
       .then((polish) => {
         trackEvent("collection.status_changed", statusChangeEvent("owned", status ?? null, "quick-action"));
@@ -30,7 +30,10 @@ export function showAddedToast(before: Polish, added: Polish, onUndone: (polish:
       .catch((err: unknown) => {
         if (err instanceof PolishChangedError) {
           onUndone(err.current);
-          const { title, description } = changedElsewhereMessage(err.current);
+          const { title, description } =
+            err.current.status === "owned"
+              ? { title: `${label} stays in your collection`, description: "It was changed after you added it, so Undo left it alone." }
+              : changedElsewhereMessage(err.current);
           toast(title, { description });
           return;
         }

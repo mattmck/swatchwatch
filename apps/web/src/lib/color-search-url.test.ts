@@ -46,13 +46,6 @@ describe("parseColorSearchState (#348)", () => {
     assert.match(buildColorSearchQueryString({ ...DEFAULT_COLOR_SEARCH_STATE, harmony: "all" }), /harmony=all/);
   });
 
-  it("lists a palette's own colors when there are at least two (#1016)", () => {
-    const state = parseColorSearchState(qs("color=E8664D&harmony=palette&focus=E8664D,D9D5CC"));
-    assert.equal(state.harmony, "palette");
-    assert.equal(buildColorSearchQueryString(state), "color=E8664D&harmony=palette&focus=E8664D%2CD9D5CC");
-    assert.equal(parseColorSearchState(qs("harmony=palette&focus=E8664D")).harmony, "similar");
-  });
-
   it("accepts a color with a leading #, and the gap map's similar harmony", () => {
     const state = parseColorSearchState(qs("color=%23a1b2c3&harmony=similar"));
     assert.equal(state.color, "#A1B2C3");

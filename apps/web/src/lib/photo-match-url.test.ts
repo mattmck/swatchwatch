@@ -69,7 +69,7 @@ describe("photo-match-url", () => {
     assert.equal(palette.get("color"), "C2185B");
     assert.equal(palette.get("focus"), "C2185B,1F6FB2");
     // The photo's own colors, not the ones that go with them (#1016).
-    assert.equal(palette.get("harmony"), "palette");
+    assert.equal(palette.get("harmony"), null);
     assert.equal(palette.get("returnTo"), back);
     // One color lists its closest polishes, where the match looked.
     assert.equal(open(["#C2185B"], "owned").get("harmony"), null);

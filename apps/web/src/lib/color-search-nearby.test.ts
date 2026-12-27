@@ -6,7 +6,6 @@ import {
   contextNearbyTargets,
   listNearbyTargets,
   nearbyQueryKey,
-  takeTurns,
   uniqueHexes,
   type NearbyTargetsInput,
 } from "./color-search-nearby";
@@ -16,7 +15,6 @@ const base: NearbyTargetsInput = {
   selectedHex: "#aa0000",
   focusedTargetHex: null,
   similarMode: false,
-  paletteMode: false,
   paletteAnchors: [],
   rawHarmonyColors: ["#00AA00", "#0000AA"],
   paletteSlotHexes: [],
@@ -40,12 +38,6 @@ describe("listNearbyTargets", () => {
 
   it("uses only the focused target when one is set", () => {
     assert.deepEqual(listNearbyTargets({ ...base, focusedTargetHex: "#00aa00", hoverHex: "#123456" }), ["#00AA00"]);
-  });
-
-  it("ranks a palette's list against its own colors only, not their harmonies or the hover color (#1016)", () => {
-    const palette = { ...base, similarMode: true, paletteMode: true, paletteAnchors: ["#e8664d", "#D9D5CC"] };
-    assert.deepEqual(listNearbyTargets({ ...palette, hoverHex: "#123456" }), ["#E8664D", "#D9D5CC"]);
-    assert.deepEqual(listNearbyTargets({ ...palette, focusedTargetHex: "#D9D5CC" }), ["#D9D5CC"]);
   });
 
   it("is empty with no selection in harmony mode, and caps at the API limit", () => {
@@ -86,16 +78,7 @@ describe("nearbyQueryKey", () => {
     assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], brand: "Holo Taco" }));
     assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], finish: "holo" }));
     assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], tone: "cool" }));
-    assert.notEqual(plain, nearbyQueryKey({ nearHex: ["#AA0000"], perColor: true }));
     assert.equal(plain, nearbyQueryKey({ nearHex: ["#AA0000"] }));
-  });
-});
-
-describe("takeTurns", () => {
-  const row = (name: string, matchedHarmonyIndex: number, estimated = false) => ({ name, matchedHarmonyIndex, estimated });
-  it("gives every color its closest polish before any gets a second, guessed colors last", () => {
-    const ranked = [row("grey 1", 1), row("grey 2", 1), row("grey 3", 1), row("coral 1", 0), row("coral 2", 0), row("guess", 0, true)];
-    assert.deepEqual(takeTurns(ranked).map(({ name }) => name), ["coral 1", "grey 1", "coral 2", "grey 2", "grey 3", "guess"]);
   });
 });
 

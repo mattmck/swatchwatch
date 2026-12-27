@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { allUserFeatures } from "swatchwatch-shared";
+import { allUserFeatures, generateHarmonyColors } from "swatchwatch-shared";
 
 /** Photo Match (#105, #989) with the API answered here; the photo is prepared by the real browser code. */
 const PHOTO = path.join(__dirname, "fixtures", "bottle-front.jpg");
@@ -233,9 +233,9 @@ for (const device of [
       const mock = await mockApi(page);
       await page.goto("/polishes/match/");
       await choose(page);
-      const pink = page.getByRole("button", { name: "Pink, 60% of the photo" });
+      const pink = page.getByRole("button", { name: "Pink 60% of the photo" });
       await expect(pink).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByRole("button", { name: "White, 10% of the photo, left out: background" })).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByRole("button", { name: "White background, left out, 10% of the photo" })).toHaveAttribute("aria-pressed", "false");
       await pink.click();
       await expect(result(page, /Hot Pink/)).toHaveCount(0);
       await expect(result(page, /Deep Sea/)).toBeVisible();
@@ -356,7 +356,7 @@ for (const device of [
       await expect(page.getByText("Matching the area you picked.")).toBeVisible();
 
       await page.getByRole("link", { name: "Open these colors in Color Search" }).click();
-      await expect(page).toHaveURL(/\/polishes\/search\/?\?color=C2185B&harmony=palette&focus=C2185B%2C1F6FB2&returnTo=/);
+      await expect(page).toHaveURL(/\/polishes\/search\/?\?color=C2185B&focus=C2185B%2C1F6FB2&returnTo=/);
       await page.getByRole("link", { name: "Back to Photo Match" }).click();
       await expect(result(page, /Catalog Pink/)).toBeVisible();
       await expect(page.getByText("Matching the area you picked.")).toBeVisible();
@@ -367,30 +367,29 @@ for (const device of [
       expect(await shownArea(page)).toEqual(area);
       await page.getByRole("button", { name: "Cancel" }).click();
 
-      await page.getByRole("link", { name: "Open Blue in Color Search" }).click();
+      await page.getByRole("link", { name: "Open in Color Search: Blue" }).click();
       await expect(page).toHaveURL(/\/polishes\/search\/?\?color=1F6FB2&focus=1F6FB2&returnTo=/);
       await page.goBack();
       await expect(result(page, /Catalog Pink/)).toBeVisible();
     });
 
-    test("the photo's colors list polishes in those colors, each color in its turn (#1016)", async ({ page }) => {
+    test("the photo's colors open on polishes in a color of the photo, not on harmonies (#1016)", async ({ page }) => {
       const mock = await mockApi(page);
-      // A color that goes with the pink, but is not in the photo, and one far nearer to the blue than anything to the pink.
-      mock.byScope.catalog.push(
-        row("13", "Harmony Green", { vendorHex: "#00C274" }, "low", NOT_OWNED),
-        row("14", "Exact Blue", { vendorHex: "#1F6FB2" }, "high", { matchedColor: BLUE, ...NOT_OWNED })
-      );
+      // Exactly the complement of the pink: the first row while the link asked for every harmony.
+      const [complement] = generateHarmonyColors(PINK, "complementary");
+      mock.byScope.catalog.push(row("13", "Harmony Teal", { vendorHex: complement }, "low", NOT_OWNED));
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
+      await expect(page.getByText("Starts with pink. The others are in your palette there, under Harmonies.")).toBeVisible();
       await page.getByRole("link", { name: "Open these colors in Color Search" }).click();
-      await expect(page.getByRole("heading", { name: "Closest to your palette" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Closest polishes" })).toBeVisible();
       const names = page.locator("main a[href*='/polishes/detail'] p.font-medium");
-      await expect(names).toHaveText(["Catalog Pink", "Exact Blue", "Catalog Blue", "Harmony Green"]);
-      await expect(page.getByRole("button", { name: /^Show only polishes near/ })).toHaveCount(2);
-      // Each color is asked for alone, or one with many close polishes would push the other out.
-      expect(mock.near).toEqual(expect.arrayContaining(["C2185B", "1F6FB2"]));
-      await page.getByRole("button", { name: `Show only polishes near ${BLUE}` }).click();
-      await expect(names.first()).toHaveText("Exact Blue");
+      await expect(names.first()).toHaveText("Catalog Pink");
+      await expect(names.last()).toHaveText("Harmony Teal");
+      expect(mock.near[0]).toBe("C2185B");
+      const panel = page.getByRole("button", { name: "Expand harmonies panel" });
+      if (use.hasTouch) await panel.click();
+      await expect(page.getByText("2 colors", { exact: true })).toBeVisible();
     });
 
     test("the way back lands on the color or the polish that was left (#1016)", async ({ page }) => {
@@ -401,7 +400,7 @@ for (const device of [
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
       await page.getByRole("button", { name: "Show 4 more matches for Pink" }).click();
-      const blue = page.getByRole("link", { name: "Open Blue in Color Search" });
+      const blue = page.getByRole("link", { name: "Open in Color Search: Blue" });
       await blue.click();
       await expect(page).toHaveURL(/\/polishes\/search/);
       await page.getByRole("link", { name: "Back to Photo Match" }).click();
@@ -460,7 +459,7 @@ for (const device of [
       await choose(page);
       const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
       await expect(heart).toBeEnabled();
-      await page.getByRole("link", { name: "Open Pink in Color Search" }).click();
+      await page.getByRole("link", { name: "Open in Color Search: Pink" }).click();
       await page.locator("li, tr, div").filter({ hasText: "Catalog Pink" }).getByRole("button", { name: "Add", exact: true }).first().click();
       await expect.poll(() => mock.updates).toEqual(["11 owned"]);
 
@@ -480,7 +479,7 @@ for (const device of [
       const mock = await mockApi(page);
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
-      await page.getByRole("link", { name: "Open Pink in Color Search" }).click();
+      await page.getByRole("link", { name: "Open in Color Search: Pink" }).click();
       mock.fail.catalog = 500;
       await page.getByRole("link", { name: "Back to Photo Match" }).click();
       await expect(alerts(page)).toContainText("These matches may be out of date.");

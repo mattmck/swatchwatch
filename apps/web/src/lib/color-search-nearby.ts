@@ -34,8 +34,6 @@ export interface NearbyTargetsInput {
   /** Hovered or locked harmony swatch: the list is then ranked against it alone. */
   focusedTargetHex: string | null;
   similarMode: boolean;
-  /** The list is ranked against the palette's own colors (`harmony=palette`). */
-  paletteMode: boolean;
   paletteAnchors: readonly string[];
   /**
    * Harmony targets of the selected color before they are snapped to polishes, so the query
@@ -52,7 +50,6 @@ export interface NearbyTargetsInput {
 /** The colors the result list is ranked against, so its catalog rows are the nearest ones. */
 export function listNearbyTargets(input: NearbyTargetsInput): string[] {
   if (input.focusedTargetHex) return uniqueHexes([input.focusedTargetHex]);
-  if (input.paletteMode) return uniqueHexes(input.paletteAnchors);
   if (input.similarMode) return uniqueHexes([input.hoverHex ?? input.selectedHex]);
   if (!input.selectedHex) return [];
   return uniqueHexes([input.selectedHex, ...input.rawHarmonyColors]).slice(0, MAX_NEAR_HEX_TARGETS);
@@ -80,38 +77,12 @@ export interface NearbyQuery {
   tone?: Undertone;
   /** The Wishlist filter: ranks the user's wishlist instead of the whole catalog. */
   wishlist?: boolean;
-  /** Ask for the closest to each color, not to any: hundreds of pale greys would crowd out a coral. */
-  perColor?: boolean;
 }
 
 /** One key per distinct query; `null` when there is nothing to ask for. */
 export function nearbyQueryKey(query: NearbyQuery): string | null {
   if (query.nearHex.length === 0) return null;
-  return JSON.stringify([
-    query.nearHex, query.brand ?? null, query.finish ?? null, query.tone ?? null, query.wishlist ?? false, query.perColor ?? false,
-  ]);
-}
-
-/**
- * Rows ranked closest first, reordered so that every color has its turn: the closest to each color,
- * then the second closest to each, and so on. Colors guessed from a name stay after measured ones.
- */
-export function takeTurns<T extends { matchedHarmonyIndex: number; estimated: boolean }>(ranked: readonly T[]): T[] {
-  const seen = new Map<string, number>();
-  return ranked
-    .map((row) => {
-      const key = `${row.estimated}:${row.matchedHarmonyIndex}`;
-      const turn = seen.get(key) ?? 0;
-      seen.set(key, turn + 1);
-      return { row, turn };
-    })
-    .sort(
-      (a, b) =>
-        Number(a.row.estimated) - Number(b.row.estimated) ||
-        a.turn - b.turn ||
-        a.row.matchedHarmonyIndex - b.row.matchedHarmonyIndex
-    )
-    .map(({ row }) => row);
+  return JSON.stringify([query.nearHex, query.brand ?? null, query.finish ?? null, query.tone ?? null, query.wishlist ?? false]);
 }
 
 export interface LatestLoaderOptions<P, T> {

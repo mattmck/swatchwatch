@@ -9,11 +9,12 @@ import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
 import { ArrowDown, ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
-import { getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
+import { getPolishDupes, listAllPolishes, listPolishes } from "@/lib/api";
 import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
-import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
+import { isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
 import { applyInventoryPatch } from "@/lib/collection-actions";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
 import {
   colorDistance,
   hexToHsl,
@@ -64,7 +65,6 @@ import {
   contextNearbyTargets,
   listNearbyTargets,
   nearbyQueryKey,
-  takeTurns,
   uniqueHexes,
   type NearbyQuery,
   type NearbyTargetsInput,
@@ -233,10 +233,8 @@ function ColorSearchPageContent() {
   const resultsRef = useRef<HTMLDivElement>(null);
   const wheelSize = useWheelSize();
   const [harmonyType, setHarmonyType] = useState<HarmonyType>(
-    initialUrlState.harmony === "all" ? "complementary" : initialUrlState.harmony === "palette" ? "similar" : initialUrlState.harmony
+    initialUrlState.harmony === "all" ? "complementary" : initialUrlState.harmony
   );
-  /** Opened to list the polishes closest to the palette's own colors (#1016), until a color is picked. */
-  const [matchPalette, setMatchPalette] = useState(initialUrlState.harmony === "palette");
   const [includeAllHarmonies, setIncludeAllHarmonies] = useState(initialUrlState.harmony === "all");
   const [wheelMode, setWheelMode] = useState<WheelMode>(initialUrlState.wheelMode);
   const [harmonyColorSet, setHarmonyColorSet] = useState<HarmonyColorSet>(initialUrlState.harmonyColorSet);
@@ -260,7 +258,7 @@ function ColorSearchPageContent() {
   // Phones: folded unless the link asks for a harmony, so the results are near the wheel. The static
   // HTML holds only the Suspense fallback (`useSearchParams`), so reading the width cannot mismatch it.
   const [harmoniesPanelCollapsed, setHarmoniesPanelCollapsed] = useState(
-    () => ["similar", "palette"].includes(initialUrlState.harmony) && typeof window !== "undefined" && window.innerWidth < 768
+    () => initialUrlState.harmony === "similar" && typeof window !== "undefined" && window.innerWidth < 768
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [activeRecommendedPaletteId, setActiveRecommendedPaletteId] = useState<string | null>(
@@ -288,14 +286,11 @@ function ColorSearchPageContent() {
     });
   }, [lightness]);
 
-  const isSimilarMode = !includeAllHarmonies && harmonyType === "similar";
-  const isPaletteMode = matchPalette && isSimilarMode && paletteAnchors.length > 1;
-
   // Canonical URL for the current state (hover, panels and toasts stay in memory).
   const urlState = useMemo<ColorSearchUrlState>(
     () => ({
       color: selectedHex,
-      harmony: includeAllHarmonies ? "all" : isPaletteMode ? "palette" : harmonyType,
+      harmony: includeAllHarmonies ? "all" : harmonyType,
       wheelMode,
       harmonyColorSet,
       resultsScope,
@@ -309,7 +304,7 @@ function ColorSearchPageContent() {
       returnTo: openedFrom,
     }),
     [
-      selectedHex, includeAllHarmonies, isPaletteMode, harmonyType, wheelMode, harmonyColorSet, resultsScope, toneFilter,
+      selectedHex, includeAllHarmonies, harmonyType, wheelMode, harmonyColorSet, resultsScope, toneFilter,
       brandFilter, finishFilter, availabilityFilter, paletteAnchors, lockedTarget, activeRecommendedPaletteId,
       openedFrom,
     ]
@@ -327,8 +322,7 @@ function ColorSearchPageContent() {
     setSelectedHsl(nextHsl);
     if (nextHsl) setLightness(nextHsl.l);
     setIncludeAllHarmonies(next.harmony === "all");
-    if (next.harmony !== "all") setHarmonyType(next.harmony === "palette" ? "similar" : next.harmony);
-    setMatchPalette(next.harmony === "palette");
+    if (next.harmony !== "all") setHarmonyType(next.harmony);
     setWheelMode(next.wheelMode);
     setHarmonyColorSet(next.harmonyColorSet);
     setResultsScope(next.resultsScope);
@@ -382,6 +376,7 @@ function ColorSearchPageContent() {
 
   // The color we're actively matching against (hover takes priority over click)
   const activeHex = previewHex ?? selectedHex;
+  const isSimilarMode = !includeAllHarmonies && harmonyType === "similar";
   const recommendationHarmonyFilter: "all" | HarmonyType =
     includeAllHarmonies || isSimilarMode ? "all" : harmonyType;
 
@@ -526,12 +521,11 @@ function ColorSearchPageContent() {
       selectedHex,
       focusedTargetHex,
       similarMode: isSimilarMode,
-      paletteMode: isPaletteMode,
       paletteAnchors,
       rawHarmonyColors,
       paletteSlotHexes,
     }),
-    [previewHex, selectedHex, focusedTargetHex, isSimilarMode, isPaletteMode, paletteAnchors, rawHarmonyColors, paletteSlotHexes]
+    [previewHex, selectedHex, focusedTargetHex, isSimilarMode, paletteAnchors, rawHarmonyColors, paletteSlotHexes]
   );
   const brandQuery = brandFilter !== "all" ? brandFilter : undefined;
   const finishQuery = finishFilter !== "all" ? finishFilter : undefined;
@@ -545,9 +539,8 @@ function ColorSearchPageContent() {
       finish: finishQuery,
       tone: toneQuery,
       wishlist: availabilityFilter === "wishlist",
-      perColor: isPaletteMode,
     }),
-    [listTargetsKey, brandQuery, finishQuery, toneQuery, availabilityFilter, isPaletteMode]
+    [listTargetsKey, brandQuery, finishQuery, toneQuery, availabilityFilter]
   );
   const contextQuery = useMemo<NearbyQuery>(
     () => ({ nearHex: contextTargetsKey ? contextTargetsKey.split(",") : [], brand: brandQuery, finish: finishQuery }),
@@ -565,25 +558,19 @@ function ColorSearchPageContent() {
     const createLoader = (setRows: Dispatch<SetStateAction<NearbyRows>>) =>
       new LatestLoader<NearbyQuery, Polish[]>({
         minIntervalMs: NEARBY_FETCH_MIN_INTERVAL_MS,
-        load: (query, signal) => {
-          const lists = query.perColor ? query.nearHex.map((hex) => [hex]) : [query.nearHex];
-          return Promise.all(
-            lists.map((nearHex) =>
-              listPolishes(
-                {
-                  categories: ["color"],
-                  nearHex,
-                  brand: query.brand,
-                  finish: query.finish,
-                  tone: query.tone,
-                  ...(query.wishlist ? { status: ["wishlist" as const] } : {}),
-                  pageSize: Math.ceil(NEARBY_CATALOG_PAGE_SIZE / lists.length),
-                },
-                { signal }
-              )
-            )
-          ).then((responses) => mergePolishes([], responses.flatMap((response) => response.polishes)));
-        },
+        load: (query, signal) =>
+          listPolishes(
+            {
+              categories: ["color"],
+              nearHex: query.nearHex,
+              brand: query.brand,
+              finish: query.finish,
+              tone: query.tone,
+              ...(query.wishlist ? { status: ["wishlist" as const] } : {}),
+              pageSize: NEARBY_CATALOG_PAGE_SIZE,
+            },
+            { signal }
+          ).then((response) => response.polishes),
         onLoaded: (key, rows) => setRows({ key, rows, failedKey: null }),
         onFailed: (key) => setRows((prev) => ({ ...prev, failedKey: key })),
       });
@@ -735,20 +722,19 @@ function ColorSearchPageContent() {
     if (activeRecommendedPalette) {
       return activeRecommendedPalette.slotHexes;
     }
-    if (isPaletteMode) return paletteAnchors;
     if (isSimilarMode) {
       return activeHex ? [activeHex] : [];
     }
     if (!selectedHex) return [];
     return [selectedHex, ...harmonyColors];
-  }, [activeRecommendedPalette, isPaletteMode, paletteAnchors, isSimilarMode, activeHex, selectedHex, harmonyColors]);
+  }, [activeRecommendedPalette, isSimilarMode, activeHex, selectedHex, harmonyColors]);
 
   // Sort polishes by distance — if a target is focused, match only that color. Hexes guessed
   // from the color name rank after every measured one (`compareColorSearchRank`, like `?nearHex=`).
   const sortedPolishes = useMemo(() => {
     const colorsToMatch = focusedTargetHex ? [focusedTargetHex] : targetColors;
     if (colorsToMatch.length === 0) return [];
-    const ranked = filteredScopedColorPolishes
+    return filteredScopedColorPolishes
       .map((p) => {
         let minDist = Infinity;
         let matchedHarmonyHex = colorsToMatch[0];
@@ -770,8 +756,7 @@ function ColorSearchPageContent() {
         };
       })
       .sort(compareColorSearchRank);
-    return isPaletteMode ? takeTurns(ranked) : ranked;
-  }, [focusedTargetHex, targetColors, filteredScopedColorPolishes, isPaletteMode]);
+  }, [focusedTargetHex, targetColors, filteredScopedColorPolishes]);
 
   const handleHover = useCallback(
     (hex: string, _hsl: HSL) => { // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -786,7 +771,6 @@ function ColorSearchPageContent() {
     setPreviewHex(null);
     setSelectedHsl(hsl);
     setLightness(hsl.l);
-    setMatchPalette(false);
     setActiveRecommendedPaletteId(null);
     // Clear focus/lock on new wheel selection
     setLockedTarget(null);
@@ -797,7 +781,6 @@ function ColorSearchPageContent() {
     const hsl = hexToHsl(hex);
     setSelectedHsl(hsl);
     setLightness(hsl.l);
-    setMatchPalette(false);
     setActiveRecommendedPaletteId(null);
   }, []);
 
@@ -910,19 +893,26 @@ function ColorSearchPageContent() {
     });
   }, []);
 
-  // Optimistic inventory update (rolled back on failure)
+  // Optimistic inventory update (rolled back on failure). `changeOf` is asked again about the polish as
+  // it is now, which may not be what this list shows (#1016).
   const applyInventoryChange = useCallback(
-    (original: Polish, change: Pick<PolishUpdateRequest, "quantity" | "status">) => {
-      upsertPolish(applyInventoryPatch(original, change));
+    (original: Polish, changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">) => {
+      upsertPolish(applyInventoryPatch(original, changeOf(original)));
 
-      updatePolish(original.id, change)
+      changeFreshPolish(original, (current) => ({ method: "update", body: changeOf(current) }))
         .then((updated) => {
           upsertPolish(updated);
-          if (isArchivingChange(original, change)) {
+          if (isOwnedPolish(original) && updated.status === "archived") {
             showArchivedToast({ polish: updated, onUpdated: upsertPolish });
           }
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          if (err instanceof PolishChangedError) {
+            upsertPolish(err.current);
+            const { title, description } = changedElsewhereMessage(err.current);
+            toast(title, { description });
+            return;
+          }
           upsertPolish(original);
           toast.error(`Couldn’t update ${original.brand} ${original.name}`);
         });
@@ -945,19 +935,19 @@ function ColorSearchPageContent() {
           loadDupes: () => getPolishDupes(original.id),
           proceed: (intent) => {
             if (intent === "wishlist") {
-              applyInventoryChange(original, wishlistInsteadUpdate());
+              applyInventoryChange(original, wishlistInsteadUpdate);
               toast.success("Added to wishlist", {
                 description: `${original.brand} ${original.name} is on your wishlist.`,
               });
               return;
             }
-            applyInventoryChange(original, quantityChangeUpdate(original, delta));
+            applyInventoryChange(original, (polish) => quantityChangeUpdate(polish, delta));
           },
         });
         return;
       }
 
-      applyInventoryChange(original, quantityChangeUpdate(original, delta));
+      applyInventoryChange(original, (polish) => quantityChangeUpdate(polish, delta));
     },
     [allPolishes, guardAdd, applyInventoryChange]
   );
@@ -977,7 +967,6 @@ function ColorSearchPageContent() {
     setPreviewHex(null);
     setActiveRecommendedPaletteId(candidate.id);
     setIncludeAllHarmonies(false);
-    setMatchPalette(false);
     setHarmonyType(candidate.harmony);
     setSelectedHsl(sourceHsl);
     setLightness(sourceHsl.l);
@@ -1075,7 +1064,6 @@ function ColorSearchPageContent() {
                         value={lightness}
                         onChange={(e) => {
                           setPreviewHex(null);
-                          setMatchPalette(false);
                           setLightness(parseFloat(e.target.value));
                         }}
                         className="h-[200px] w-8 accent-primary"
@@ -1189,7 +1177,6 @@ function ColorSearchPageContent() {
                     className="font-medium"
                     onClick={() => {
                       setIncludeAllHarmonies(true);
-                      setMatchPalette(false);
                       setActiveRecommendedPaletteId(null);
                       setLockedTarget(null);
                       setFocusedTargetHex(null);
@@ -1209,7 +1196,6 @@ function ColorSearchPageContent() {
                       onClick={() => {
                         setIncludeAllHarmonies(false);
                         setHarmonyType(h.value);
-                        setMatchPalette(false);
                         setActiveRecommendedPaletteId(null);
                         setLockedTarget(null);
                         setFocusedTargetHex(null);
@@ -1446,7 +1432,7 @@ function ColorSearchPageContent() {
             className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
           />
           <CardHeader>
-            <CardTitle>{isPaletteMode ? "Closest to your palette" : isSimilarMode ? "Closest polishes" : "Polishes for this harmony"}</CardTitle>
+            <CardTitle>{isSimilarMode ? "Closest polishes" : "Polishes for this harmony"}</CardTitle>
             {!isSimilarMode && (
               <Button
                 type="button"
@@ -1600,16 +1586,10 @@ function ColorSearchPageContent() {
               </p>
               <ColorSearchResults
                 polishes={sortedPolishes}
-                countLabel={
-                  isPaletteMode && !focusedTargetHex
-                    ? "The closest to each color in turn. Tap a color to see only its polishes."
-                    : resultsScope === "all"
-                      ? "Closest first"
-                      : undefined
-                }
+                countLabel={resultsScope === "all" ? "Closest first" : undefined}
                 provisional={catalogPending}
                 harmonyColors={targetColors}
-                showMatchDots={isPaletteMode || !isSimilarMode}
+                showMatchDots={!isSimilarMode}
                 finishTypes={finishTypes}
                 focusedTargetHex={focusedTargetHex}
                 onQuantityChange={handleQuantityChange}

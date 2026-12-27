@@ -124,3 +124,23 @@ test("someone looking for a name is sent to the search box", async ({ page }) =>
   await page.getByRole("link", { name: "search by name" }).click();
   await expect(page.getByRole("textbox", { name: "Search polishes" })).toBeFocused();
 });
+
+test("an old Add does not reset the bottles of a polish added in another tab (#1016)", async ({ page }) => {
+  await mockShades(page);
+  const writes: string[] = [];
+  await page.route(/\/api\/polishes\/1(\/dupes)?$/, (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/dupes")) {
+      return route.fulfill({ json: { target: {}, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } });
+    }
+    if (request.method() !== "GET") writes.push(request.method());
+    return route.fulfill({ json: { ...PINK, status: "owned", quantity: 3 } });
+  });
+  await page.goto("/polishes/search/?color=c2185b");
+  await expect(names(page).first()).toContainText("Hot Pink");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("OPI Hot Pink is already in your collection")).toBeVisible();
+  await expect(names(page).first()).toContainText("Owned");
+  await expect(page.getByRole("main").getByText("3 bottles")).toBeVisible();
+  expect(writes).toEqual([]);
+});

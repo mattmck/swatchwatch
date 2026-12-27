@@ -14,12 +14,9 @@ import { safeReturnTo } from "@/lib/detail-href";
  * color), `focus` (comma list of palette hexes, without `#`) and `returnTo` (a same-origin
  * relative path, checked with `safeReturnTo`). `returnTo` is kept in the canonical query, so the
  * page's "Back to …" link survives the page's own URL rewrites and a detail round trip.
- *
- * `harmony=palette` (#1016, Photo Match) lists the polishes closest to the `focus` colors
- * themselves, not to colors that go with them. It needs at least two; with fewer it is `similar`.
  */
 
-export type ColorSearchHarmony = "all" | "palette" | HarmonyType;
+export type ColorSearchHarmony = "all" | HarmonyType;
 export type ColorSearchWheelMode = "free" | "snap";
 export type ColorSearchHarmonyColorSet = "any" | "all" | "collection";
 export type ColorSearchResultsScope = "all" | "collection";
@@ -98,11 +95,10 @@ function parseAnchors(value: string | null): string[] {
 }
 
 export function parseColorSearchState(params: ReadableParams): ColorSearchUrlState {
-  const paletteAnchors = parseAnchors(params.get("focus"));
-  const harmony = oneOf<ColorSearchHarmony>(params.get("harmony"), ["all", "palette", ...HARMONIES], "similar");
+  const harmony = params.get("harmony");
   return {
     color: parseHexParam(params.get("color")),
-    harmony: harmony === "palette" && paletteAnchors.length < 2 ? "similar" : harmony,
+    harmony: harmony === "all" ? "all" : oneOf<ColorSearchHarmony>(harmony, HARMONIES, "similar"),
     wheelMode: oneOf<ColorSearchWheelMode>(params.get("wheel"), ["free", "snap"], "free"),
     harmonyColorSet: oneOf<ColorSearchHarmonyColorSet>(params.get("set"), ["any", "all", "collection"], "any"),
     resultsScope: oneOf<ColorSearchResultsScope>(params.get("scope"), ["all", "collection"], "all"),
@@ -110,7 +106,7 @@ export function parseColorSearchState(params: ReadableParams): ColorSearchUrlSta
     brandFilter: params.get("brand") || "all",
     finishFilter: params.get("finish") || "all",
     availabilityFilter: oneOf<ColorSearchAvailability>(params.get("avail"), ["owned", "wishlist"], "all"),
-    paletteAnchors,
+    paletteAnchors: parseAnchors(params.get("focus")),
     target: parseHexParam(params.get("target")),
     paletteId: params.get("palette") || null,
     returnTo: safeReturnTo(params.get("returnTo"), "") || null,
