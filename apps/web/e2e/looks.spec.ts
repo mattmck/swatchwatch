@@ -285,6 +285,7 @@ for (const { name, phone, use } of SIZES) {
       api.owned = "ok";
       await alert.getByRole("button", { name: "Try again" }).click();
       await expect(alert).toBeHidden();
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("DIV");
       await expect(page.getByRole("main")).toContainText(/can be made/);
     });
 

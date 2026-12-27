@@ -150,6 +150,7 @@ function LooksPageContent() {
   const trackedKeyRef = useRef<string | null>(null);
   // Saves and removals under way, so a second tap does nothing.
   const savingIds = useRef(new Set<string>());
+  const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!shareableLooks) return;
@@ -293,6 +294,12 @@ function LooksPageContent() {
     if (!recommended) return;
     setPlace({ swaps: withLookSwap(place.swaps, recommended, stepIndex, polish) });
     setSwapSaid({ stateKey, text: `${look.name}, ${look.steps[stepIndex].label}: now ${polish.name}.` });
+  }
+
+  /** Try again, with the focus on the content: the button goes away with its message. */
+  function tryAgain(retry: () => void) {
+    contentRef.current?.focus({ preventScroll: true });
+    retry();
   }
 
   /** ♡ a catalog step from a shopping list, through the add guard (owned near-dupes first). */
@@ -484,112 +491,114 @@ function LooksPageContent() {
         {place.saved ? "" : swapSaid?.stateKey === stateKey ? swapSaid.text : looksSaid}
       </p>
 
-      {place.saved ? (
-        <SavedLooks
-          looks={saved.looks}
-          pendingIds={saved.pendingIds}
-          status={saved.status}
-          onRetry={saved.retry}
-          shares={shares}
-          onOpen={(look) => setPlace({ openLook: look.id })}
-          onWear={maniLog ? wearSaved : undefined}
-          onUpload={(look) => void saveLook(look)}
-          onRemove={removeLook}
-        />
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
-            <VibeSelector vibe={vibe} onChange={changeVibe} toppers={toppers} onToppersChange={changeToppers} />
-          </aside>
+      <div ref={contentRef} tabIndex={-1} className="outline-none">
+        {place.saved ? (
+          <SavedLooks
+            looks={saved.looks}
+            pendingIds={saved.pendingIds}
+            status={saved.status}
+            onRetry={() => tryAgain(saved.retry)}
+            shares={shares}
+            onOpen={(look) => setPlace({ openLook: look.id })}
+            onWear={maniLog ? wearSaved : undefined}
+            onUpload={(look) => void saveLook(look)}
+            onRemove={removeLook}
+          />
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+            <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+              <VibeSelector vibe={vibe} onChange={changeVibe} toppers={toppers} onToppersChange={changeToppers} />
+            </aside>
 
-          <section
-            aria-label={`Looks for ${vibeSummary}`}
-            aria-busy={ownedStatus === "loading" || (result !== null && !gaps.settled)}
-            className="@container min-w-0 space-y-4"
-          >
-            {result && ownedCount === 0 && (
-              <Notice
-                actions={
-                  <>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/rapid-add">Rapid Add</Link>
-                    </Button>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/polishes/import">Import your collection</Link>
-                    </Button>
-                    {vibe.ownedOnly && (
-                      <Button type="button" size="sm" variant="ghost" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
-                        Show looks to shop for
+            <section
+              aria-label={`Looks for ${vibeSummary}`}
+              aria-busy={ownedStatus === "loading" || (result !== null && !gaps.settled)}
+              className="@container min-w-0 space-y-4"
+            >
+              {result && ownedCount === 0 && (
+                <Notice
+                  actions={
+                    <>
+                      <Button asChild size="sm" variant="outline">
+                        <Link href="/rapid-add">Rapid Add</Link>
                       </Button>
-                    )}
-                  </>
-                }
-              >
-                {vibe.ownedOnly
-                  ? "You haven't added polishes you own yet. Add a few bottles to see looks you can wear today."
-                  : "You haven't added polishes you own yet, so these looks are all to shop for. Add a few bottles to see looks you can wear today."}
-              </Notice>
-            )}
-            {result && result.shortfall && ownedCount > 0 && (
-              <Notice
-                actions={
-                  vibe.ownedOnly && (
-                    <Button type="button" size="sm" variant="outline" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
-                      Show looks with polishes to add
-                    </Button>
-                  )
-                }
-              >
-                {looks.length === 0
-                  ? "None of our looks can be made only from polishes you own yet."
-                  : `Only ${looks.length} of ${LOOK_COUNT} looks can be made from polishes you own for this vibe.`}
-              </Notice>
-            )}
-            {settled && gaps.failed && openGaps && (
-              <Notice alert actions={<TryAgainButton onClick={retryFill} />}>
-                Couldn&apos;t load polishes to add, so some steps show only a color.
-              </Notice>
-            )}
+                      <Button asChild size="sm" variant="outline">
+                        <Link href="/polishes/import">Import your collection</Link>
+                      </Button>
+                      {vibe.ownedOnly && (
+                        <Button type="button" size="sm" variant="ghost" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
+                          Show looks to shop for
+                        </Button>
+                      )}
+                    </>
+                  }
+                >
+                  {vibe.ownedOnly
+                    ? "You haven't added polishes you own yet. Add a few bottles to see looks you can wear today."
+                    : "You haven't added polishes you own yet, so these looks are all to shop for. Add a few bottles to see looks you can wear today."}
+                </Notice>
+              )}
+              {result && result.shortfall && ownedCount > 0 && (
+                <Notice
+                  actions={
+                    vibe.ownedOnly && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
+                        Show looks with polishes to add
+                      </Button>
+                    )
+                  }
+                >
+                  {looks.length === 0
+                    ? "None of our looks can be made only from polishes you own yet."
+                    : `Only ${looks.length} of ${LOOK_COUNT} looks can be made from polishes you own for this vibe.`}
+                </Notice>
+              )}
+              {settled && gaps.failed && openGaps && (
+                <Notice alert actions={<TryAgainButton onClick={() => tryAgain(retryFill)} />}>
+                  Couldn&apos;t load polishes to add, so some steps show only a color.
+                </Notice>
+              )}
 
-            {ownedStatus === "error" ? (
-              <ErrorState
-                title="Couldn't load your collection"
-                message="Looks are built from the polishes you own. Check your connection and try again."
-                onRetry={retryOwned}
-                className="min-h-[240px]"
-              />
-            ) : !result ? (
-              <BrandSpinner label="Mixing your looks…" />
-            ) : (
-              <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                {looks.map((look, index) => {
-                  const entry = toSavedLook(look, vibe, new Date(0));
-                  return (
-                    <LookCard
-                      key={look.templateId}
-                      look={look}
-                      returnTo={looksReturnTo}
-                      filling={!gaps.settled}
-                      saved={saved.ids.has(entry.id)}
-                      onWear={maniLog ? () => wearLook(look, index) : undefined}
-                      onSave={() => toggleSave(look)}
-                      onShop={() => setShoppingId(look.templateId)}
-                      onDetails={() => setDrawerId(look.templateId)}
-                      onCopy={() => void copyLook(look)}
-                      onShareLink={shares ? () => shareLook(toSavedLook(look, vibe, new Date())) : undefined}
-                      shared={Boolean(shares?.has(entry.id))}
-                      colorSearchHref={lookColorLabHref(look.steps, looksReturnTo)}
-                      onColorSearch={() => colorSearchOpened(look, "card", index)}
-                      backdrop={vibe.skinTone ? skinToneBackdropFor(vibe.skinTone) : undefined}
-                      onSwap={(stepIndex, polish) => swap(look, stepIndex, polish)}
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+              {ownedStatus === "error" ? (
+                <ErrorState
+                  title="Couldn't load your collection"
+                  message="Looks are built from the polishes you own. Check your connection and try again."
+                  onRetry={() => tryAgain(retryOwned)}
+                  className="min-h-[240px]"
+                />
+              ) : !result ? (
+                <BrandSpinner label="Mixing your looks…" />
+              ) : (
+                <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                  {looks.map((look, index) => {
+                    const entry = toSavedLook(look, vibe, new Date(0));
+                    return (
+                      <LookCard
+                        key={look.templateId}
+                        look={look}
+                        returnTo={looksReturnTo}
+                        filling={!gaps.settled}
+                        saved={saved.ids.has(entry.id)}
+                        onWear={maniLog ? () => wearLook(look, index) : undefined}
+                        onSave={() => toggleSave(look)}
+                        onShop={() => setShoppingId(look.templateId)}
+                        onDetails={() => setDrawerId(look.templateId)}
+                        onCopy={() => void copyLook(look)}
+                        onShareLink={shares ? () => shareLook(toSavedLook(look, vibe, new Date())) : undefined}
+                        shared={Boolean(shares?.has(entry.id))}
+                        colorSearchHref={lookColorLabHref(look.steps, looksReturnTo)}
+                        onColorSearch={() => colorSearchOpened(look, "card", index)}
+                        backdrop={vibe.skinTone ? skinToneBackdropFor(vibe.skinTone) : undefined}
+                        onSwap={(stepIndex, polish) => swap(look, stepIndex, polish)}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
 
       <LookDrawer
         look={drawerLook}

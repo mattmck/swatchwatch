@@ -67,7 +67,7 @@ export function ShoppingItems({
                     variant="outline"
                     aria-disabled={!idle}
                     aria-label={`${onList ? "On wishlist" : "Wishlist"}: ${item.polish?.name}`}
-                    className={cn(!idle && "opacity-60")}
+                    className={cn(!idle && !onList && "opacity-60")}
                     onClick={() => idle && onWishlist(item)}
                   >
                     {onList ? <Check className="size-4" aria-hidden /> : <Heart className="size-4" aria-hidden />}
@@ -128,7 +128,7 @@ export function ShoppingListDialog({ look, onOpenChange, onCopy, ...list }: Shop
           <DialogDescription>
             {items.length === 0
               ? "You own everything in this look."
-              : `${items.length} polish${items.length === 1 ? "" : "es"} to add. Wishlist them or buy from the brand.`}
+              : `${items.length} polish${items.length === 1 ? "" : "es"} to add. Put ${items.length === 1 ? "it" : "them"} on your wishlist, or buy from the brand.`}
           </DialogDescription>
         </DialogHeader>
         <ShoppingItems items={items} {...list} />
