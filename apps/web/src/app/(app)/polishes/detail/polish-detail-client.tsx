@@ -35,6 +35,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
+import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useAddGuard } from "@/hooks/use-add-guard";
@@ -354,6 +356,8 @@ export default function PolishDetailClient({
     });
   }
 
+  const paint = isTopper ? "glitter" : paintFor(polish ? resolvePolishFinishes(polish) : []);
+
   const backToList = (
     <Button variant="outline" asChild>
       <Link href={listHref}>Back to {returnToLabel(listHref)}</Link>
@@ -398,53 +402,47 @@ export default function PolishDetailClient({
         {returnToLabel(listHref)}
       </Link>
 
+      {/* The page opens in the polish's own color. The finish shines in its own strip, never under the words. */}
       <div
-        className="relative overflow-hidden rounded-2xl border border-border/60 p-5 sm:p-8"
-        style={{
-          background: displayHex
-            ? `linear-gradient(135deg, ${displayHex}33 0%, ${displayHex}11 100%)`
-            : undefined,
-        }}
+        className={cn(
+          "relative flex min-h-52 flex-col justify-end overflow-hidden rounded-2xl border border-foreground/10 p-5 sm:min-h-72 sm:p-8",
+          (displayHex || isTopper) && "pt-24 sm:pt-8",
+          !displayHex && "bg-muted"
+        )}
+        style={displayHex ? { backgroundColor: displayHex, color: inkOn(displayHex) } : undefined}
       >
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full opacity-30 blur-3xl"
-          style={{ background: displayHex || "transparent" }}
-        />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex min-w-0 items-center gap-4">
-            {isTopper ? (
-              <TopperSwatch size="lg" className="size-16 rounded-xl shadow-lg ring-2 ring-white/50" />
-            ) : (
-              <div
-                className="size-16 shrink-0 rounded-xl shadow-lg ring-2 ring-white/50"
-                style={{ backgroundColor: displayHex || "#ccc" }}
-              />
+        {(displayHex || isTopper) && (
+          <span
+            aria-hidden="true"
+            data-testid="polish-shine"
+            data-paint={paint}
+            className="polish-paint polish-flood animate-paint absolute! inset-x-0 top-0 h-20 sm:left-auto sm:h-full sm:w-2/5"
+            style={displayHex ? paintStyle(displayHex, paint) : undefined}
+          />
+        )}
+        <div className="relative sm:max-w-[60%]" data-testid="polish-words">
+          <h1 className="text-balance break-words text-3xl font-bold leading-[1.05] font-stretch-expanded sm:text-5xl">
+            {polish.name}
+          </h1>
+          <p className="mt-1.5 text-lg sm:text-xl">{polish.brand}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <StatusChip status={polish.status} className="border-current bg-transparent text-current dark:border-current dark:bg-transparent dark:text-current" />
+            <ProductCategoryPill category={polish.productCategory} />
+            {isTopper && (
+              <FinishBadges polish={polish} finishTypes={finishTypes} empty={<span>Topper</span>} />
             )}
-            <div className="min-w-0">
-              <h1 className="heading-page break-words">
-                {polish.name}
-                <ProductCategoryPill category={polish.productCategory} className="ml-2 align-middle" />
-              </h1>
-              <p className="text-muted-foreground">{polish.brand}</p>
-              {isTopper && (
-                <div className="mt-1">
-                  <FinishBadges polish={polish} finishTypes={finishTypes} empty={<span className="text-xs text-muted-foreground">Topper</span>} />
-                </div>
-              )}
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <StatusChip status={polish.status} />
-                {isOwnedPolish(polish) && (polish.quantity ?? 1) > 1 && <span>{polish.quantity} bottles</span>}
-                {displayHex && (
-                  <span>
-                    <span className="font-mono">{displayHex}</span>, {colorSourceLabel(polish)}
-                  </span>
-                )}
-                {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}
-              </div>
-            </div>
+            {isOwnedPolish(polish) && (polish.quantity ?? 1) > 1 && <span>{polish.quantity} bottles</span>}
+            {displayHex && (
+              <span>
+                <span className="tabular-nums">{displayHex}</span>, {colorSourceLabel(polish)}
+              </span>
+            )}
+            {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}
           </div>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
+        </div>
+      </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             {/* Not owned yet: adding it is the main action, with the same near-dupe check as the list. */}
             {!isOwnedPolish(polish) && polish.status !== "archived" && (
               <Button size="sm" disabled={adding || offline} onClick={() => void handleAdd("own")}>
@@ -455,21 +453,6 @@ export default function PolishDetailClient({
               <Button variant="outline" size="sm" disabled={adding || offline} onClick={() => void handleAdd("wishlist")}>
                 <Heart aria-hidden="true" />
                 Wishlist
-              </Button>
-            )}
-            <BuyFromBrandLink
-              url={polish.buyUrl}
-              brand={polish.brand}
-              name={polish.name}
-              price={polish}
-              variant="button"
-            />
-            {SHOW_NON_BETA_FEATURES && (
-              <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
-            )}
-            {canRebuy(polish) && (
-              <Button variant="outline" size="sm" onClick={handleRebuy} disabled={rebuying || offline}>
-                {rebuying ? "Adding…" : "Rebuy"}
               </Button>
             )}
             {/* A catalog polish that is not on the user's list has nothing of theirs to edit. */}
@@ -487,6 +470,14 @@ export default function PolishDetailClient({
                 Edit
               </Button>
             )}
+            {SHOW_NON_BETA_FEATURES && (
+              <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
+            )}
+            {canRebuy(polish) && (
+              <Button variant="outline" size="sm" onClick={handleRebuy} disabled={rebuying || offline}>
+                {rebuying ? "Adding…" : "Rebuy"}
+              </Button>
+            )}
             {polish.status && (
               <Button
                 variant="ghost"
@@ -498,9 +489,14 @@ export default function PolishDetailClient({
                 {deleting ? "Removing…" : "Remove"}
               </Button>
             )}
+            <BuyFromBrandLink
+              url={polish.buyUrl}
+              brand={polish.brand}
+              name={polish.name}
+              price={polish}
+              variant="button"
+            />
           </div>
-        </div>
-      </div>
 
       {/* Admins only: sip a ground-truth hex from the catalog images (#351). Not mounted for others. */}
       <AdminHexSipSection key={`hex-sip-${polish.id}`} shadeId={polish.id} />
@@ -561,10 +557,6 @@ export default function PolishDetailClient({
 
       {dupes && dupeCallout && (
         <Card className="relative overflow-hidden" data-testid="dupe-callout">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-emerald-300 via-brand-lilac to-amber-300"
-          />
           <CardHeader>
             <CardTitle>{dupeCallout}</CardTitle>
             <CardDescription>
@@ -577,7 +569,7 @@ export default function PolishDetailClient({
                 <Link
                   key={dupe.shadeId}
                   href={dupeHref(dupe)}
-                  className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-brand-pink-light/15"
+                  className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="flex shrink-0 items-center" aria-hidden>
                     {isTopper ? (
@@ -625,10 +617,6 @@ export default function PolishDetailClient({
 
       <div className="min-w-0 space-y-6">
       <Card className="relative overflow-hidden">
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-        />
         <CardHeader>
           <CardTitle>Details</CardTitle>
         </CardHeader>
@@ -736,10 +724,6 @@ export default function PolishDetailClient({
 
       {colorProfile && (
         <Card className="relative overflow-hidden">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-lilac via-brand-pink-soft to-brand-purple"
-          />
           <CardHeader>
             <CardTitle>About this color</CardTitle>
           </CardHeader>
@@ -768,10 +752,6 @@ export default function PolishDetailClient({
 
       {relatedShades.length > 0 && (
         <Card className="relative overflow-hidden">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
-          />
           <CardHeader>
             <CardTitle>Similar colors</CardTitle>
             <CardDescription>
@@ -786,15 +766,14 @@ export default function PolishDetailClient({
                 <Link
                   key={related.id}
                   href={detailHref(related.id)}
-                  className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-brand-pink-light/15"
+                  className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <ColorDot
-                    hex={resolveDisplayHex(related)}
-                    size="md"
-                    className="ring-2 ring-white/80 shadow-[0_0_0_1px_rgba(66,16,126,0.18),0_8px_18px_rgba(66,16,126,0.14)]"
-                  />
+                  <PolishSwatch polish={related} decorative />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{related.name}</p>
+                    <p className="truncate font-medium">
+                      {related.name}
+                      <SwatchWords polish={related} />
+                    </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {related.brand}
                       {resolvePolishFinishes(related).length > 0
@@ -857,7 +836,7 @@ function ColorMetricBar({
         <div className="absolute inset-0" style={{ background: gradient }} />
         <span
           aria-hidden
-          className="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-brand-purple shadow-sm"
+          className="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-black shadow-sm"
           style={{ left: `calc(${Math.max(0, Math.min(100, markerPct))}% - 8px)` }}
         />
       </div>

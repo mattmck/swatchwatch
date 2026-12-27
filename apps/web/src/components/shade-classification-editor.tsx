@@ -19,7 +19,6 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { finishBadgeClassName } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 export interface ShadeClassificationEditorProps {
@@ -152,7 +151,7 @@ export function ShadeClassificationEditor({
         <div className="flex min-h-7 flex-wrap items-center gap-1" aria-label="Selected finishes">
           {draftFinishes.length === 0 ? <span className="text-xs text-muted-foreground">No finish</span> : null}
           {draftFinishes.map((finish, index) => (
-            <Badge key={finish} className={cn("gap-1 pr-1", finishBadgeClassName(finish))}>
+            <Badge key={finish} variant="secondary" className="gap-1 pr-1">
               <button
                 type="button"
                 className="inline-flex items-center gap-1"

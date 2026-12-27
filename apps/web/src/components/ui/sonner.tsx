@@ -4,7 +4,7 @@ import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 const BASE_CLASSNAMES: NonNullable<ToasterProps["toastOptions"]>["classNames"] = {
   toast:
-    "group toast group-[.toaster]:rounded-xl group-[.toaster]:border group-[.toaster]:border-border/70 group-[.toaster]:bg-card group-[.toaster]:text-card-foreground group-[.toaster]:shadow-[0_18px_44px_rgba(66,16,126,0.16)]",
+    "group toast group-[.toaster]:rounded-xl group-[.toaster]:border group-[.toaster]:border-border/70 group-[.toaster]:bg-card group-[.toaster]:text-card-foreground group-[.toaster]:shadow-float",
   title: "group-[.toast]:font-semibold",
   description: "group-[.toast]:text-muted-foreground",
   actionButton:

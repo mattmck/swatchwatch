@@ -17,7 +17,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -56,6 +56,9 @@
   --radius-4xl: calc(var(--radius) + 16px);
 
   /* Brand palette as Tailwind utilities (bg-brand-pink, text-brand-purple, etc.) */
+  /* Only what floats over the page casts a shadow. */
+  --shadow-float: 0 1px 2px oklch(0.2 0.03 298 / 8%), 0 12px 32px -8px oklch(0.2 0.03 298 / 28%);
+
   --color-brand-pink: var(--brand-pink);
   --color-brand-pink-light: var(--brand-pink-light);
   --color-brand-pink-soft: var(--brand-pink-soft);
@@ -84,81 +87,82 @@
   --gradient-hero: linear-gradient(135deg, var(--brand-pink-light) 0%, var(--brand-lilac) 40%, var(--brand-pink-soft) 100%);
 
   /* ── Glows ── */
-  --glow-pink: 0 0 20px oklch(0.703 0.233 348.1 / 40%);
-  --glow-purple: 0 0 20px oklch(0.546 0.275 290.7 / 40%);
-  --glow-brand: 0 4px 24px oklch(0.703 0.233 348.1 / 25%), 0 2px 8px oklch(0.546 0.275 290.7 / 15%);
+  /* Kept for the class names; nothing glows any more, so the polishes are what shines. */
+  --glow-pink: none;
+  --glow-purple: none;
+  --glow-brand: none;
 
   /* ── shadcn theme tokens (brand-infused) ── */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.21 0.045 298);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.21 0.045 298);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.546 0.275 290.7);
+  --popover-foreground: oklch(0.21 0.045 298);
+  --primary: oklch(0.333 0.164 296.4);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.97 0.005 340);
-  --secondary-foreground: oklch(0.230 0.076 298.2);
-  --muted: oklch(0.97 0.005 340);
-  --muted-foreground: oklch(0.556 0.02 298);
-  --accent: oklch(0.920 0.055 340.3);
+  --secondary: oklch(0.955 0 0);
+  --secondary-foreground: oklch(0.21 0.045 298);
+  --muted: oklch(0.955 0 0);
+  --muted-foreground: oklch(0.47 0.015 298);
+  --accent: oklch(0.945 0.028 340);
   --accent-foreground: oklch(0.333 0.164 296.4);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0.01 300);
-  --input: oklch(0.922 0.01 300);
-  --ring: oklch(0.703 0.233 348.1);
+  --border: oklch(0.895 0 0);
+  --input: oklch(0.64 0 0);
+  --ring: oklch(0.546 0.275 290.7);
   --chart-1: oklch(0.703 0.233 348.1);
   --chart-2: oklch(0.546 0.275 290.7);
   --chart-3: oklch(0.785 0.128 299.5);
   --chart-4: oklch(0.852 0.107 341.3);
   --chart-5: oklch(0.333 0.164 296.4);
-  --sidebar: oklch(0.965 0.02 340);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.546 0.275 290.7);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.21 0.045 298);
+  --sidebar-primary: oklch(0.333 0.164 296.4);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.920 0.055 340.3 / 50%);
+  --sidebar-accent: oklch(0.945 0.028 340);
   --sidebar-accent-foreground: oklch(0.333 0.164 296.4);
-  --sidebar-border: oklch(0.922 0.01 300);
+  --sidebar-border: oklch(0.895 0 0);
   --sidebar-ring: oklch(0.703 0.233 348.1);
 }
 
 .dark {
-  --background: oklch(0.145 0.01 296);
+  --background: oklch(0.165 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0.015 296);
+  --card: oklch(0.21 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0.015 296);
+  --popover: oklch(0.25 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.785 0.128 299.5);
   --primary-foreground: oklch(0.230 0.076 298.2);
-  --secondary: oklch(0.269 0.02 296);
+  --secondary: oklch(0.28 0 0);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0.02 296);
-  --muted-foreground: oklch(0.708 0.02 298);
-  --accent: oklch(0.333 0.164 296.4 / 30%);
+  --muted: oklch(0.265 0 0);
+  --muted-foreground: oklch(0.74 0.012 298);
+  --accent: oklch(0.31 0.045 300);
   --accent-foreground: oklch(0.920 0.055 340.3);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.852 0.107 341.3);
+  --border: oklch(1 0 0 / 14%);
+  --input: oklch(1 0 0 / 36%);
+  --ring: oklch(0.785 0.128 299.5);
   --chart-1: oklch(0.703 0.233 348.1);
   --chart-2: oklch(0.785 0.128 299.5);
   --chart-3: oklch(0.852 0.107 341.3);
   --chart-4: oklch(0.546 0.275 290.7);
   --chart-5: oklch(0.920 0.055 340.3);
-  --sidebar: oklch(0.230 0.076 298.2);
+  --sidebar: oklch(0.165 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.785 0.128 299.5);
   --sidebar-primary-foreground: oklch(0.230 0.076 298.2);
-  --sidebar-accent: oklch(0.333 0.164 296.4 / 30%);
+  --sidebar-accent: oklch(0.31 0.045 300);
   --sidebar-accent-foreground: oklch(0.920 0.055 340.3);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: oklch(1 0 0 / 14%);
   --sidebar-ring: oklch(0.852 0.107 341.3);
 
   --gradient-hero: linear-gradient(135deg, oklch(0.230 0.076 298.2) 0%, oklch(0.333 0.164 296.4) 40%, oklch(0.230 0.076 298.2) 100%);
-  --glow-pink: 0 0 30px oklch(0.703 0.233 348.1 / 30%);
-  --glow-purple: 0 0 30px oklch(0.546 0.275 290.7 / 30%);
-  --glow-brand: 0 4px 32px oklch(0.703 0.233 348.1 / 20%), 0 2px 12px oklch(0.546 0.275 290.7 / 12%);
+  --glow-pink: none;
+  --glow-purple: none;
+  --glow-brand: none;
 }
 
 @layer base {
@@ -179,6 +183,12 @@
   }
 }
 
+/* Mona Sans turns its fixed-width zero into a slashed one, which reads as code. Its ordinary digits are
+   close enough in width for the counts and tables here. Unlayered, so it wins over Tailwind's utility. */
+.tabular-nums {
+  font-variant-numeric: normal;
+}
+
 /* "Reduce motion": no floating, sliding or pulsing. Not zero, so animation-end events still fire. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -195,15 +205,15 @@
 
 @layer utilities {
   .heading-page {
-    @apply text-2xl font-bold tracking-tight;
+    @apply text-[1.375rem] font-bold leading-[1.15] font-stretch-expanded min-[400px]:text-2xl sm:text-[2rem];
   }
 
   .heading-section {
-    @apply text-lg font-semibold tracking-tight;
+    @apply text-xl font-bold leading-tight font-stretch-semi-expanded;
   }
 
   .heading-card {
-    @apply text-base font-medium leading-none;
+    @apply text-lg font-bold leading-tight font-stretch-semi-expanded;
   }
 
   .marketing-kicker {
@@ -242,14 +252,19 @@
   }
 
   /* Gradient backgrounds */
+  /* A main action, not a decoration: the brand's deep purple. The gradient is the logo's. */
   .bg-gradient-brand {
-    background: var(--gradient-brand);
+    background: var(--brand-purple-deep);
   }
   .bg-gradient-brand-soft {
     background: var(--gradient-brand-soft);
   }
   .bg-gradient-hero {
     background: var(--gradient-hero);
+  }
+
+  :is(.dark *).bg-gradient-brand {
+    background: oklch(0.47 0.22 292);
   }
 
   /* Text gradients */
@@ -292,6 +307,116 @@
     border-color: oklch(1 0 0 / 8%);
   }
 
+  /* ── A polish, painted (components/polish-tip.tsx, the polish page) ──
+     --paint is the polish's own color and always fills the shape. The finish is light on top of it,
+     kept off a good part of the shape so the true color can be judged. */
+  .polish-tip {
+    border-radius: 50% 50% 22% 22% / 40% 40% 14% 14%;
+    border: 1.5px dashed var(--input);
+  }
+  .polish-paint {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border: 0;
+    background-color: var(--paint, var(--muted));
+  }
+  .polish-paint::before,
+  .polish-paint::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  /* The gloss of a wet coat, and an edge so white and black show on any page. */
+  .polish-paint::after {
+    background: linear-gradient(100deg, transparent 14%, oklch(1 0 0 / 50%) 21%, oklch(1 0 0 / 12%) 30%, transparent 36%);
+    box-shadow: inset 0 0 0 1px oklch(0 0 0 / 14%);
+  }
+  .dark .polish-paint::after {
+    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 22%);
+  }
+  .polish-paint[data-paint="matte"]::after {
+    background: none;
+  }
+  /* A color guessed from the name: no wet shine, and an edge drawn as a sketch. */
+  .polish-paint[data-estimated]::after {
+    background: none;
+    box-shadow: none;
+    border: 1.5px dashed color-mix(in oklab, var(--paint) 45%, var(--foreground));
+  }
+  /* Too small for dashes in the rack: only the shine is missing. */
+  .polish-rack .polish-paint[data-estimated]::after {
+    border: 0;
+    box-shadow: inset 0 0 0 1px oklch(0 0 0 / 14%);
+  }
+  .dark .polish-rack .polish-paint[data-estimated]::after {
+    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 22%);
+  }
+  .polish-paint[data-paint="jelly"]::before {
+    background: linear-gradient(to bottom, transparent 40%, oklch(1 0 0 / 38%));
+  }
+  .polish-paint[data-paint="shimmer"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Ccircle cx='23.6' cy='7.4' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='10.8' cy='19.2' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='22.1' cy='31.1' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='23.7' cy='25.0' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='15.2' cy='21.0' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='17.8' cy='39.0' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='37.1' cy='24.5' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='20.9' cy='7.7' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='23.7' cy='16.9' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='6.3' cy='17.6' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='27.7' cy='7.9' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='37.6' cy='33.4' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='22.3' cy='2.5' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='34.0' cy='33.2' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='29.7' cy='4.8' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='16.8' cy='7.1' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='34.5' cy='17.7' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='34.9' cy='12.9' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='35.6' cy='7.0' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='22.7' cy='22.6' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='41.1' cy='14.0' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='31.5' cy='11.3' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='40.9' cy='10.5' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='31.9' cy='23.9' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='33.2' cy='40.1' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='35.8' cy='22.1' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='12.8' cy='37.8' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='15.0' cy='40.4' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='39.9' cy='7.1' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='40.2' cy='40.3' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='13.4' cy='17.8' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='37.6' cy='14.6' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='5.0' cy='3.5' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='39.3' cy='29.0' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='18.1' cy='16.3' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='39.7' cy='3.3' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='24.8' cy='27.7' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='42.6' cy='18.2' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='35.8' cy='30.7' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='13.5' cy='22.8' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='27.4' cy='13.3' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='12.8' cy='11.2' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='23.9' cy='40.9' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='43.2' cy='2.1' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='25.0' cy='37.7' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='36.6' cy='39.1' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='31.0' cy='35.5' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='13.1' cy='6.4' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='2.8' cy='35.8' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='8.6' cy='10.1' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='8.8' cy='16.0' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='17.4' cy='30.1' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='40.5' cy='33.0' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='38.9' cy='43.5' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='3.7' cy='28.1' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='19.3' cy='22.2' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='16.5' cy='18.7' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='12.6' cy='28.7' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='9.7' cy='38.0' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='10.6' cy='25.7' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='7.4' cy='43.3' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='29.4' cy='42.9' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='43.9' cy='38.6' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='9.2' cy='4.8' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='20.4' cy='38.5' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='32.3' cy='19.1' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='8.0' cy='26.2' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='39.0' cy='20.2' r='0.35' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='13.3' cy='25.9' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='30.2' cy='2.2' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='35.1' cy='43.6' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='19.2' cy='3.3' r='0.5' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='16.8' cy='25.5' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='25.4' cy='11.0' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='27.9' cy='36.7' r='0.7' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='24.6' cy='30.3' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='13.4' cy='3.0' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='25.3' cy='4.6' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='12.3' cy='40.8' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='41.3' cy='22.2' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='2.4' cy='7.9' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='15.6' cy='32.4' r='0.5' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='23.3' cy='13.6' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='43.7' cy='28.3' r='0.7' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='20.9' cy='15.1' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='11.0' cy='9.6' r='0.35' fill='%23fff' opacity='0.4'/%3E%3Ccircle cx='17.7' cy='9.7' r='0.7' fill='%23fff' opacity='0.6'/%3E%3Ccircle cx='2.9' cy='18.8' r='0.35' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='4.2' cy='6.0' r='0.5' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='34.0' cy='2.9' r='0.5' fill='%23fff' opacity='0.6'/%3E%3C/svg%3E");
+  }
+  .polish-paint[data-paint="glitter"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cpath d='M22.1 25.8 21.2 26.6 20.2 26.3 19.9 25.2 20.8 24.4 21.8 24.8z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M42.4 21.8 41.4 23.1 39.8 22.8 39.2 21.3 40.3 20.1 41.8 20.3z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M10.4 24.4 9.4 24.5 8.7 23.7 9.1 22.6 10.2 22.5 10.8 23.3z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M29.5 35.6 28.8 36.4 27.7 36.1 27.4 35.0 28.2 34.2 29.2 34.5z' fill='%23ffc4ec' opacity='0.6'/%3E%3Cpath d='M7.0 16.0 5.4 16.2 4.4 15.0 4.9 13.5 6.5 13.2 7.5 14.5z' fill='%23ffc4ec' opacity='0.95'/%3E%3Cpath d='M6.5 36.9 5.4 37.0 4.7 36.1 5.1 35.1 6.2 35.0 6.9 35.9z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M31.8 4.1 31.1 4.6 30.4 4.2 30.4 3.4 31.1 3.0 31.8 3.3z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M43.8 43.1 43.0 43.3 42.5 42.7 42.7 41.9 43.5 41.8 44.0 42.3z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M30.2 28.1 29.7 28.6 28.9 28.4 28.7 27.6 29.3 27.1 30.0 27.3z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M9.3 3.1 8.5 3.4 7.9 3.0 8.0 2.2 8.7 1.8 9.3 2.3z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M24.9 5.3 23.9 5.5 23.1 4.7 23.5 3.7 24.5 3.5 25.3 4.3z' fill='%23ffe9a8' opacity='0.6'/%3E%3Cpath d='M11.6 12.3 10.7 13.6 9.1 13.5 8.4 12.0 9.3 10.7 10.9 10.8z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M4.1 21.5 3.6 22.2 2.8 22.2 2.5 21.5 2.9 20.8 3.7 20.8z' fill='%23ffe9a8' opacity='0.6'/%3E%3Cpath d='M22.0 37.9 20.8 39.0 19.3 38.4 19.0 36.8 20.2 35.8 21.7 36.4z' fill='%23ffe9a8' opacity='0.6'/%3E%3Cpath d='M25.4 29.1 24.4 30.4 22.8 30.2 22.2 28.7 23.2 27.4 24.8 27.6z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M22.0 14.4 20.9 14.7 20.2 14.0 20.4 12.9 21.5 12.6 22.3 13.4z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M38.1 32.5 37.0 32.8 36.2 32.0 36.5 30.9 37.6 30.7 38.4 31.5z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M16.8 11.8 15.9 13.1 14.3 12.9 13.7 11.5 14.6 10.2 16.2 10.4z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M15.4 6.0 13.9 6.5 12.6 5.5 12.9 3.9 14.4 3.4 15.6 4.4z' fill='%23ffe9a8' opacity='0.95'/%3E%3Cpath d='M35.0 19.0 34.5 19.6 33.7 19.4 33.4 18.7 33.9 18.1 34.7 18.2z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M42.8 38.1 42.1 38.4 41.5 37.8 41.6 37.1 42.4 36.8 43.0 37.3z' fill='%23ffc4ec' opacity='0.6'/%3E%3Cpath d='M2.6 11.4 1.8 11.6 1.3 11.0 1.5 10.2 2.2 10.0 2.8 10.6z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M6.1 29.6 4.6 30.0 3.5 28.8 4.0 27.2 5.6 26.9 6.6 28.1z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M36.2 14.0 34.9 14.9 33.4 14.3 33.2 12.7 34.5 11.7 36.0 12.4z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M26.9 21.5 25.6 22.4 24.2 21.7 24.1 20.1 25.4 19.2 26.8 19.9z' fill='%23ffc4ec' opacity='0.95'/%3E%3Cpath d='M10.7 33.2 10.0 33.5 9.3 33.1 9.3 32.3 10.0 31.9 10.7 32.4z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M8.4 20.2 7.2 21.2 5.7 20.7 5.4 19.2 6.6 18.1 8.1 18.6z' fill='%23ffe9a8' opacity='0.8'/%3E%3Cpath d='M15.3 39.8 14.5 39.9 14.0 39.3 14.3 38.6 15.0 38.4 15.6 39.0z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M12.4 18.9 11.3 20.1 9.7 19.7 9.3 18.2 10.4 17.0 12.0 17.4z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M7.2 44.1 6.2 44.7 5.3 44.1 5.3 43.0 6.2 42.5 7.2 43.0z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M12.9 28.1 11.8 28.3 11.1 27.5 11.5 26.4 12.6 26.2 13.3 27.0z' fill='%23ffe9a8' opacity='0.6'/%3E%3Cpath d='M18.6 21.5 17.7 22.1 16.7 21.7 16.6 20.6 17.5 19.9 18.5 20.4z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M34.5 42.2 33.1 43.1 31.7 42.3 31.6 40.7 33.0 39.9 34.4 40.6z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M11.0 42.2 10.3 42.7 9.6 42.4 9.5 41.6 10.2 41.1 10.9 41.4z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M39.8 27.6 39.2 28.1 38.4 27.9 38.3 27.1 38.9 26.6 39.7 26.8z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M20.1 7.0 19.3 7.1 18.9 6.4 19.3 5.7 20.1 5.7 20.5 6.3z' fill='%23ffc4ec' opacity='0.95'/%3E%3Cpath d='M28.4 15.2 27.0 15.9 25.6 15.0 25.7 13.4 27.1 12.7 28.5 13.6z' fill='%23ffc4ec' opacity='0.8'/%3E%3Cpath d='M42.0 11.2 40.7 12.2 39.2 11.5 39.1 9.9 40.4 9.0 41.8 9.7z' fill='%23fff' opacity='0.95'/%3E%3Cpath d='M44.5 30.4 43.1 31.2 41.8 30.3 41.8 28.7 43.2 28.0 44.6 28.8z' fill='%23ffe9a8' opacity='0.6'/%3E%3Cpath d='M3.4 40.7 2.6 41.0 2.0 40.5 2.1 39.7 2.9 39.4 3.5 39.9z' fill='%23ffe9a8' opacity='0.8'/%3E%3Cpath d='M23.3 33.9 21.7 34.2 20.7 33.0 21.2 31.5 22.8 31.2 23.8 32.4z' fill='%23fff' opacity='0.8'/%3E%3Cpath d='M16.8 44.7 15.4 45.6 14.0 44.8 14.0 43.2 15.4 42.4 16.8 43.1z' fill='%23ffe9a8' opacity='0.6'/%3E%3Cpath d='M34.1 31.6 33.5 32.5 32.4 32.5 31.9 31.5 32.4 30.6 33.5 30.6z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M17.4 31.7 16.3 31.8 15.7 30.9 16.2 29.9 17.3 29.8 17.9 30.7z' fill='%23fff' opacity='0.6'/%3E%3Cpath d='M32.4 24.0 30.9 24.4 29.8 23.3 30.2 21.7 31.8 21.3 32.9 22.5z' fill='%23ffc4ec' opacity='0.6'/%3E%3Cpath d='M29.4 40.8 28.5 42.1 26.9 42.0 26.2 40.5 27.1 39.2 28.7 39.4z' fill='%23fff' opacity='0.8'/%3E%3C/svg%3E");
+  }
+  .polish-paint[data-paint="flake"]::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Cpath d='M9.7 44.4 8.9 44.2 7.8 38.3 8.8 39.1z' fill='%23fff3c9' opacity='0.35'/%3E%3Cpath d='M23.0 41.1 21.8 41.8 22.1 42.3 19.8 39.5z' fill='%23d8fff4' opacity='0.35'/%3E%3Cpath d='M37.7 21.3 36.5 21.8 33.3 19.3 34.8 15.6z' fill='%23d8fff4' opacity='0.35'/%3E%3Cpath d='M14.9 24.9 10.3 26.5 10.2 25.0 9.9 19.0z' fill='%23fff' opacity='0.5'/%3E%3Cpath d='M42.8 45.2 37.2 40.3 37.9 39.5 38.3 37.9z' fill='%23d8fff4' opacity='0.5'/%3E%3Cpath d='M23.3 8.1 22.9 5.5 23.6 4.4 25.7 5.7z' fill='%23d8fff4' opacity='0.5'/%3E%3Cpath d='M10.8 28.9 14.2 27.3 15.4 29.4 17.3 31.3z' fill='%23ffe3f6' opacity='0.7'/%3E%3Cpath d='M46.9 4.1 44.8 7.3 46.1 2.1 47.4 3.3z' fill='%23fff' opacity='0.5'/%3E%3Cpath d='M10.1 2.8 9.6 4.1 7.5 3.7 6.5 2.1z' fill='%23fff3c9' opacity='0.5'/%3E%3Cpath d='M25.2 28.0 21.7 29.3 25.1 24.4 25.6 24.7z' fill='%23fff3c9' opacity='0.35'/%3E%3Cpath d='M40.0 28.4 36.8 29.7 36.3 29.0 35.7 27.9z' fill='%23fff' opacity='0.35'/%3E%3Cpath d='M32.2 32.8 33.4 29.9 33.5 29.8 34.4 31.0z' fill='%23d8fff4' opacity='0.7'/%3E%3Cpath d='M29.3 41.2 26.3 38.7 28.5 33.0 30.2 34.4z' fill='%23ffe3f6' opacity='0.35'/%3E%3Cpath d='M12.7 11.7 10.3 12.2 11.7 9.0 12.4 10.0z' fill='%23ffe3f6' opacity='0.7'/%3E%3Cpath d='M29.5 18.9 27.6 18.6 31.1 14.4 30.3 15.2z' fill='%23d8fff4' opacity='0.7'/%3E%3Cpath d='M41.2 11.4 38.9 12.1 39.0 8.5 40.5 9.3z' fill='%23fff' opacity='0.35'/%3E%3Cpath d='M18.0 22.5 15.0 20.2 17.6 17.7 17.6 16.9z' fill='%23fff' opacity='0.35'/%3E%3Cpath d='M33.6 11.0 33.1 11.3 29.8 10.9 30.8 8.8z' fill='%23d8fff4' opacity='0.5'/%3E%3Cpath d='M6.9 28.1 6.1 27.7 5.7 27.6 3.8 25.4z' fill='%23ffe3f6' opacity='0.7'/%3E%3Cpath d='M2.5 35.4 0.8 34.2 3.4 31.9 4.6 33.0z' fill='%23fff' opacity='0.35'/%3E%3Cpath d='M3.6 12.5 2.3 11.1 1.6 9.8 3.0 9.2z' fill='%23fff' opacity='0.35'/%3E%3Cpath d='M5.3 22.5 3.6 19.9 3.6 17.1 9.0 16.7z' fill='%23fff' opacity='0.35'/%3E%3Cpath d='M32.8 26.0 30.9 28.1 28.1 29.1 28.0 27.8z' fill='%23d8fff4' opacity='0.35'/%3E%3Cpath d='M22.1 15.8 20.8 14.6 21.7 12.8 21.7 12.8z' fill='%23fff3c9' opacity='0.35'/%3E%3Cpath d='M36.4 4.7 33.9 7.3 33.6 1.4 37.4 1.2z' fill='%23fff3c9' opacity='0.35'/%3E%3Cpath d='M43.9 24.5 43.6 26.0 39.9 21.8 40.5 20.0z' fill='%23d8fff4' opacity='0.5'/%3E%3Cpath d='M18.2 31.0 19.0 30.4 21.1 30.8 20.9 31.0z' fill='%23ffe3f6' opacity='0.35'/%3E%3Cpath d='M18.2 7.0 18.1 6.8 16.2 5.5 14.7 3.3z' fill='%23d8fff4' opacity='0.5'/%3E%3Cpath d='M39.0 43.4 36.5 45.2 35.4 46.5 33.6 45.0z' fill='%23ffe3f6' opacity='0.35'/%3E%3Cpath d='M38.2 34.4 43.8 30.1 43.3 30.4 44.9 33.4z' fill='%23fff' opacity='0.7'/%3E%3C/svg%3E");
+  }
+  .polish-paint[data-paint="metallic"]::before {
+    background: linear-gradient(100deg, oklch(0 0 0 / 22%), transparent 30%, oklch(1 0 0 / 40%) 52%, transparent 70%, oklch(0 0 0 / 20%));
+  }
+  .polish-paint[data-paint="magnetic"]::before {
+    background: linear-gradient(155deg, oklch(0 0 0 / 35%) 15%, transparent 38%, oklch(1 0 0 / 55%) 50%, transparent 62%, oklch(0 0 0 / 35%) 88%);
+  }
+  .polish-paint[data-paint="holographic"]::before {
+    background: linear-gradient(
+      125deg,
+      transparent 30%,
+      oklch(0.80 0.17 25 / 60%) 42%,
+      oklch(0.90 0.16 95 / 60%) 51%,
+      oklch(0.85 0.17 150 / 60%) 60%,
+      oklch(0.78 0.14 235 / 60%) 69%,
+      oklch(0.75 0.16 310 / 60%) 78%,
+      transparent 92%
+    );
+  }
+  .polish-paint[data-paint="multichrome"]::before {
+    background: linear-gradient(135deg, transparent 45%, var(--paint-shift-1) 78%, var(--paint-shift-2));
+  }
+  /* The light on the polish page's flood: a strip of its own beside the words (above them on a phone),
+     so they always stand on the plain color `inkOn()` was computed for. */
+  .polish-flood::before,
+  .polish-flood::after {
+    box-shadow: none !important;
+    mask-image: linear-gradient(to bottom, black 35%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, black 35%, transparent);
+  }
+  @media (width >= 40rem) {
+    .polish-flood::before,
+    .polish-flood::after {
+      mask-image: linear-gradient(to left, black 35%, transparent);
+      -webkit-mask-image: linear-gradient(to left, black 35%, transparent);
+    }
+  }
+  /* The wet shine of the flood; a matte polish has none. */
+  .polish-flood:not([data-paint="matte"])::after {
+    background: linear-gradient(104deg, transparent 66%, oklch(1 0 0 / 42%) 71%, oklch(1 0 0 / 10%) 79%, transparent 84%, oklch(1 0 0 / 22%) 88%, transparent 91%);
+  }
+  /* One brush stroke of light when a polish opens. Its color and its words are there from the start. */
+  .animate-paint::before,
+  .animate-paint::after {
+    animation: paint-on 520ms cubic-bezier(0.22, 0.8, 0.2, 1) both;
+  }
+
+  /* Loading: a coat goes on from the cuticle down, and starts over. */
+  .animate-coat {
+    animation: coat 1.4s cubic-bezier(0.3, 0.7, 0.3, 1) infinite both;
+  }
+
   /* Shimmer animation */
   .shimmer {
     position: relative;
@@ -311,6 +436,28 @@
     );
     transform: translateX(-100%);
     animation: shimmer-slide 2.5s ease-in-out infinite;
+  }
+}
+
+@keyframes paint-on {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes coat {
+  0% {
+    transform: translateY(-100%);
+  }
+  55%,
+  85% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(100%);
   }
 }
 

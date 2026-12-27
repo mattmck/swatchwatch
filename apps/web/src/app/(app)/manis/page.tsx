@@ -1,10 +1,12 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
 import type { Manicure, Polish } from "swatchwatch-shared";
+import { isEstimatedDisplayHex } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { deleteManicure, listAllPolishes, listManicures } from "@/lib/api";
 import {
@@ -18,7 +20,6 @@ import {
   type CalendarDay,
 } from "@/lib/mani-log";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ColorDot } from "@/components/color-dot";
 import { useConfirm } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -308,10 +309,6 @@ function ManicureCard({
 }) {
   return (
     <Card className="relative overflow-hidden">
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-      />
       <CardContent className="flex gap-4 py-4">
         {manicure.photoUrl && (
           <PrivateImage
@@ -339,7 +336,7 @@ function ManicureCard({
             {manicure.polishes.map((polish) => (
               <li key={`${polish.shadeId}-${polish.role}`}>
                 <Badge variant="outline" className="gap-1.5 py-1">
-                  <ColorDot hex={manicurePolishHex(polish)} size="sm" />
+                  <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} size="xs" />
                   <Link
                     href={`/polishes/detail?id=${polish.shadeId}&returnTo=${encodeURIComponent("/manis")}`}
                     className="max-w-[14rem] truncate hover:underline"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import type { ActiveAddGuard, AddGuardChoiceOptions } from "@/hooks/use-add-guard";
 import type { AddGuardChoice } from "@/lib/add-guard";
@@ -12,7 +13,6 @@ import {
 } from "@/lib/dupes";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { useReferenceData } from "@/hooks/use-reference-data";
-import { ColorDot } from "@/components/color-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -127,8 +127,8 @@ function AddGuardDialogBody({
                 className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-brand-pink-light/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
-                  <ColorDot hex={targetHex} size="lg" className="ring-2 ring-white/80" />
-                  <ColorDot hex={dupe.displayHex} size="lg" className="-ml-3 ring-2 ring-white/80" />
+                  <PolishTip hex={targetHex} finishes={response.target.finishes} size="lg" />
+                  <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} size="lg" className="ml-1" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{dupe.name}</span>

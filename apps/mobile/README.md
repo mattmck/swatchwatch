@@ -367,8 +367,8 @@ Private media rules (shared with mani photos, `src/lib/private-image*.ts`,
 
 `src/theme/theme.tsx` reads `LIGHT_THEME_COLORS` / `DARK_THEME_COLORS` / `BRAND_COLOR_TOKENS`
 from `swatchwatch-shared`. That file is generated from the web theme
-(`apps/web/src/app/globals.css`, `oklch()` → hex) by `npm run sync:design-tokens`; CI fails
-when it drifts. Change colors in `globals.css`, then rerun the script.
+(`scripts/mobile-theme.css`, a pinned copy of the web theme from before its new look, `oklch()` → hex) by `npm run sync:design-tokens`; CI fails
+when it drifts. Change colors in that file, then rerun the script.
 
 ## Monorepo notes
 

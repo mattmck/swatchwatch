@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { PolishTip, PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import { Bookmark, BookmarkCheck, Check, Clock, Info, Link2, Paintbrush, Palette, Plus, Repeat, Search, Share2, ShoppingBag } from "lucide-react";
 import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
 import { detailHref } from "@/lib/detail-href";
-import { ColorDot } from "@/components/color-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -119,7 +118,7 @@ function StepRow({ step, returnTo, onSwap }: StepRowProps) {
   return (
     <li className="py-2.5">
       <div className="flex items-center gap-3">
-        <ColorDot hex={step.hex} size="lg" className="shrink-0" />
+        {step.polish ? <PolishSwatch polish={step.polish} /> : <PolishTip hex={step.hex} />}
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</p>
           {polish ? (
@@ -173,9 +172,10 @@ function StepRow({ step, returnTo, onSwap }: StepRowProps) {
                   setSwapOpen(false);
                 }}
               >
-                <ColorDot hex={resolveDisplayHex(alt)} size="sm" />
+                <PolishSwatch polish={alt} size="sm" decorative />
                 <span className="min-w-0 flex-1 truncate">
                   {alt.name} <span className="text-muted-foreground">· {alt.brand}</span>
+                  <SwatchWords polish={alt} />
                 </span>
               </button>
             </li>

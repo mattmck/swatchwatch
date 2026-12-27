@@ -80,7 +80,7 @@ import {
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
-import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName } from "../lib/manual-add";
+import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName, lockPolishCreates } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
@@ -207,6 +207,7 @@ async function renameOwnShade(
   brandName: string,
   shadeName: string
 ): Promise<void> {
+  await lockPolishCreates(client, userId);
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
     [brandName]
@@ -481,6 +482,7 @@ export async function findOrCreateShade(
   finishUpdate?: ShadeFinishUpdate,
   options: { matchCatalogName?: boolean } = {}
 ): Promise<number> {
+  await lockPolishCreates(client, userId);
   // Find or create brand
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
@@ -1380,6 +1382,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
       }
 
+      if (shadeIdFromBody === null) await lockPolishCreates(client, userId);
       const resolvedShadeId =
         shadeIdFromBody ??
         (await findHeldShadeByName(

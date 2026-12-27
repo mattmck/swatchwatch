@@ -11,6 +11,19 @@ import { POLISH_MAX_QUANTITY } from "./polish-request";
 
 type Db = Pick<PoolClient, "query">;
 
+/** First key of the two-int advisory lock below; the frame cap uses 568_001, job admission 532_001. */
+const POLISH_CREATE_LOCK_CLASS = 552_002;
+
+/**
+ * One create or rename at a time per user, until the transaction ends: no unique index stops two shades of the
+ * same name (`product_line_id` is NULL), so the same polish added from two tabs became two copies.
+ * Take it before looking for the polish, or the second add looks too early, and before writing any
+ * inventory row, or two transactions can wait on each other.
+ */
+export async function lockPolishCreates(client: Db, userId: number): Promise<void> {
+  await client.query(`SELECT pg_advisory_xact_lock($1::int, ($2::bigint % 2147483647)::int)`, [POLISH_CREATE_LOCK_CLASS, userId]);
+}
+
 /** The catalog's spelling of a typed brand ("opi" → "OPI"), or the typed text when no visible brand has it. */
 export async function catalogBrandName(client: Db, userId: number, typed: string): Promise<string> {
   const brand = typed.trim();
