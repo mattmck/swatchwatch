@@ -2078,99 +2078,42 @@ describe("buy-from-brand links (#267)", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// functions/voice — input validation
+// functions/voice — not built, and says so (#1023)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("functions/voice — route registration", () => {
-  it("registers voice-process POST route", () => {
-    assert.ok(registeredRoutes["voice-process"]);
-    expectMethods("voice-process", ["POST"]);
-    assert.equal(registeredRoutes["voice-process"].route, "voice");
-  });
-});
+describe("functions/voice", () => {
+  const post = (options) =>
+    registeredRoutes["voice-process"].handler(
+      fakeRequest({ method: "POST", url: "http://localhost:7071/api/voice", ...options }),
+      fakeContext()
+    );
 
-describe("functions/voice — processVoiceInput validation", () => {
-  // voice-process requires auth; authenticate as dev user 1 for validation tests.
-  const authenticateAsDevUser = () => {
+  beforeEach(() => {
     process.env.AUTH_DEV_BYPASS = "true";
     queryMock = async () => ({
       rows: [{ user_id: 1, external_id: "dev-user-1", email: null, role: "user" }],
     });
-  };
+  });
+
+  it("registers voice-process POST route", () => {
+    expectMethods("voice-process", ["POST"]);
+    assert.equal(registeredRoutes["voice-process"].route, "voice");
+  });
 
   it("returns 401 without an Authorization header", async () => {
-    authenticateAsDevUser();
-    const handler = registeredRoutes["voice-process"].handler;
-    const req = fakeRequest({
-      method: "POST",
-      url: "http://localhost:7071/api/voice",
-      contentType: "audio/wav",
-    });
-    req.arrayBuffer = async () => new ArrayBuffer(1024);
-    const res = await handler(req, fakeContext());
-    assert.equal(res.status, 401);
+    assert.equal((await post({ contentType: "audio/wav" })).status, 401);
   });
 
-  it("returns 400 for non-audio content type", async () => {
-    authenticateAsDevUser();
-    const handler = registeredRoutes["voice-process"].handler;
-    const req = fakeRequest({
-      method: "POST",
-      url: "http://localhost:7071/api/voice",
-      headers: { authorization: "Bearer dev:1" },
-      contentType: "application/json",
+  for (const contentType of ["audio/wav", "multipart/form-data; boundary=---", "application/json"]) {
+    it(`answers 501 with a stable code to ${contentType}, and never claims a result`, async () => {
+      const res = await post({ headers: { authorization: "Bearer dev:1" }, contentType });
+      assert.equal(res.status, 501);
+      assert.deepEqual(res.jsonBody, {
+        error: "Adding polishes by voice is not available yet.",
+        code: "voice_not_available",
+      });
     });
-    const res = await handler(req, fakeContext());
-    assert.equal(res.status, 400);
-    assert.ok(res.jsonBody.error.toLowerCase().includes("content type"));
-  });
-
-  it("returns 400 for empty audio body", async () => {
-    authenticateAsDevUser();
-    const handler = registeredRoutes["voice-process"].handler;
-    const req = fakeRequest({
-      method: "POST",
-      url: "http://localhost:7071/api/voice",
-      headers: { authorization: "Bearer dev:1" },
-      contentType: "audio/wav",
-    });
-    req.arrayBuffer = async () => new ArrayBuffer(0);
-    const res = await handler(req, fakeContext());
-    assert.equal(res.status, 400);
-    assert.ok(res.jsonBody.error.toLowerCase().includes("no audio"));
-  });
-
-  it("accepts multipart/form-data content type", async () => {
-    authenticateAsDevUser();
-    const handler = registeredRoutes["voice-process"].handler;
-    const req = fakeRequest({
-      method: "POST",
-      url: "http://localhost:7071/api/voice",
-      headers: { authorization: "Bearer dev:1" },
-      contentType: "multipart/form-data; boundary=---",
-    });
-    req.arrayBuffer = async () => new ArrayBuffer(1024);
-    const res = await handler(req, fakeContext());
-    assert.equal(res.status, 200);
-  });
-
-  it("returns stub response for valid audio", async () => {
-    authenticateAsDevUser();
-    const handler = registeredRoutes["voice-process"].handler;
-    const req = fakeRequest({
-      method: "POST",
-      url: "http://localhost:7071/api/voice",
-      headers: { authorization: "Bearer dev:1" },
-      contentType: "audio/wav",
-    });
-    req.arrayBuffer = async () => new ArrayBuffer(1024);
-    const res = await handler(req, fakeContext());
-    assert.equal(res.status, 200);
-    assert.equal(res.jsonBody.message, "Voice input processed");
-    assert.ok("parsedDetails" in res.jsonBody);
-    assert.ok("transcription" in res.jsonBody);
-    assert.equal(res.jsonBody.parsedDetails.confidence, 0);
-  });
+  }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

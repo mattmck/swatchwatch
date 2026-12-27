@@ -132,8 +132,8 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 
 ## Known State & TODOs
 
-Early development. The web UI is fully API-driven. Backend stubs are marked with `TODO` comments:
-- Voice processing in `voice.ts` stubs Speech-to-text and OpenAI parsing (returns empty transcription + zero-confidence parsed details)
+Early development. The web UI is fully API-driven.
+- Voice is not built: `POST /api/voice` answers 501 (design: `docs/voice-rapid-add-design.md`)
 
 ## Environment Variables
 
