@@ -1011,3 +1011,83 @@ Left:
 - #845 stays held: on the 161 labelled bottles it turns two correct matches into questions and
   prevents no wrong match. Whether #798 came from a real wrong match was not checked.
 - Still nobody has done the hand checks: a real Entra account, a real phone, Safari.
+
+#### Release #908 and pass 6 (2026-12-26 21:45 to 2026-12-27 02:15 UTC)
+
+**Release.** #908 (`dev` → `main`, 51 commits) was merged at 21:45 UTC as `76e3f15b`, on the
+owner's word, after a plan-only Terraform run from `dev` (2 to add, 5 to change, 0 to destroy, as
+expected) and the owner's confirmation that no ingestion job was running on production. Deploy
+Prod succeeded, Terraform apply included; the public pages answer. It took #845 with it, which had
+been merged into `dev` at 21:29 UTC. Nobody has signed in or scanned a bottle on production since.
+
+**Pass 6.** The owner asked for the next full pass and then widened it: "review and improve the
+whole app", "everything security performance ui usability looks and design it should look
+awesome", and later "keep this review moving forward without me, no more questions on merging,
+order, approval". From that point the coordinating session merged pass 6 PRs into `dev` itself.
+Five sessions with separate files, each PR read by a second agent (Copilot's review quota ran out
+early in the pass; CodeRabbit was rate limited). Twenty-one PRs are on `dev`, which is at
+`96e96be2`; none of it is on `main`.
+
+| Merged (UTC) | PR | What it is |
+|---|---|---|
+| 21:51, 21:56 | #956, #957 | Orly minis are a bottle size, not a second polish; the brand name Olive Ave Polish |
+| 22:37 | #959 | Review of the ten unread merges: the mini merge could keep the mini over the regular bottle (fixed), the three cases of #948, input limits on admin routes |
+| 22:40 | #960 | Rapid Add: "Add it as new" could fail for good when digits on the label were taken for a barcode (7 of 64 new-shade cards); Cancel sat where Add belongs; one tap fewer on every new shade |
+| 22:43, 23:35 | #962, #966 | Signed-in pages: an edit of a polish that failed to load no longer overwrites it; a manual add finds the catalog's polish; the tone filter 44 s → 1 s; lists compressed. #962 was merged before its review fixes were pushed, which left an overwrite on `dev` for 52 minutes; #966 is the fix |
+| 23:04 | #961 | Admin questions asked in the page (the browser pane blocks pop-ups, so Apply did nothing there); dry run is the main button; "In the works" strip and live catalog counts on the landing page |
+| 23:35 | #958 | Sign-in: a token renewal that never answers gives up after 20 s and a retry starts fresh; public pages paint without waiting for the sign-in library (3.1 s → 1.0 s, slowed phone profile) |
+| 00:14 | #965 | Whole-system review: a database dump can be restored (the long-term backup came back with no shades); one lock per brand when imports create a shade; hidden failures reported; 22 tests that never ran |
+| 00:39 | #968 | Rapid Add: one-tap Undo, a scan that returns after a reload or Back, "None of these, add it as new", a pre-filled card where "Not found" was empty |
+| 00:40, 00:50, 01:59 | #974, #975, #981 | Catalog: batch files expire; a dry-run job that merges shades left under a second spelling of a brand; nine shops whose products the filter dropped (about 1,150 polishes) |
+| 00:50, 01:34, 02:00 | #972, #977, #982 | The new look (below); two tabs adding the same polish make one; edits send only what changed |
+| 01:19 | #976 | The web deploys after the API and migrations; actions pinned; alerts for sign-in and photo-reading failures (off on dev); an image the AI cannot read is not paid for twice; a report-only CSP |
+| 01:35, 01:35, 01:46 | #978, #979, #980 | The new look on Rapid Add, on the landing, share and admin pages, and on the sign-in and account screens |
+
+**The look.** Approved by the coordinating session on the owner's standing word, from before and
+after boards (`pass6-design-direction.md` in the sessions' shared notes): neutral surroundings,
+every polish drawn as a painted nail tip with its finish, the Dashboard and the landing page open
+with a colour chart of real polishes, a polish page opens in its own colour, one deep purple for
+actions. Seen by the coordinating session on the deployed dev site in dark mode at desktop width
+only. The mobile app keeps its old colours.
+
+**Checks.**
+
+- The Rapid Add replay of the 161 labelled bottles: 68 matched, 14 asked, 78 refused, 1 unmatched,
+  0 wrong, with or without each Rapid Add PR. Without #845 it is the old 70 and 12; #845 was kept
+  because a silent wrong add costs about four taps to undo and a question costs one, and #798 is
+  closed. #798 came from statistics, not from a wrong match anyone saw.
+- 13,884 hostile requests against a local copy found no way for one user to read or change
+  another's data (the review session's run, not repeated here).
+- An integration check of `dev` at `96e96be2` with #983 and #984 merged in locally: every unit
+  suite, 152 API end-to-end and 187 browser tests pass, the replay as above, the five migrations a
+  release adds take one second on the full catalog copy, a dump restores with equal row counts.
+  Verdict: fit to release. Not covered by anyone: the deployed sites, a real sign-in, a phone,
+  Safari, live AI answers.
+- Every Deploy Dev run after a merge succeeded, including the first under #976's changed workflow.
+
+**The catalog on dev.** The owner asked for the ingestion runs and backfills to be done for them
+("do the ingestion jobs yourself and track them", "yes all on you" in the catalog session). That
+session runs every enabled store on dev, one at a time, and applies cleanup jobs whose dry runs
+are clean; its ledger (`catalog-fill-ledger.md`, shared notes) holds every run. The 114 Orly mini
+merges were applied at 22:54 UTC after #959 was live. Dev had 14,137 active shades and 107 brands
+before the runs. Production was not touched.
+
+**Left.**
+
+- Open and ready, to go in at the next pause of the imports: #983 (share pages mark guessed
+  colours; the landing chart always paints 150 real polishes) and #984 (a test that failed at
+  random). In progress: "cream" and "creme" are two finishes on dev (339 polishes missing from the
+  Creme filter), and the wording and layout seams the integration check listed.
+- The release to `main` is the owner's. Before it: look at Finish Types on production for the
+  same cream / creme pair; the Terraform plan should add three alerts and change one.
+- Only the owner can: restrict the GitHub `prod` environment to `main` and `dev` to `dev` (any
+  pushed branch can use them today); turn on secret scanning and push protection; decide a daily
+  limit on photo reading (300 photos an hour per account, about 21,600 AI calls a day at most);
+  try one backup restore; add governing-law and liability clauses to the terms; decide whether
+  the 392 old batch input files on dev are deleted (batches work either way); record permission
+  for the 34 enabled stores that have none and decide on the 15 that are off.
+- Production's catalog is still small, so its landing chart is mostly the built-in polishes until
+  the fill runs there.
+- `dev-future` (#963, PRs #971 and #973) is another session's branch line for the hidden features
+  and is not part of this pass. #973's migration is dated before migrations now on `dev`.
+- The hand checks on a real phone and a real Entra account, now 13 steps in `pass6-signin.md`.
