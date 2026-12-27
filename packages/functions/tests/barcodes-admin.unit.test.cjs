@@ -170,7 +170,12 @@ describe("write bodies", () => {
   it("a code that is not shared is 404, and one that changed since is 409", async () => {
     const missing = await call("retire", { body: expected });
     assert.deepEqual([missing.status, missing.jsonBody.code], [404, "barcode_not_shared"]);
-    answer = (sql) => (/FOR UPDATE OF bc/.test(sql) ? [{ barcodeId: "1", source: "ingestion", externalProductId: null, retired: false, shadeId: "8", brand: "OPI", name: "Y", active: true }] : null);
+    answer = (sql) => {
+      if (/FROM barcode WHERE gtin = \$1 FOR UPDATE$/.test(sql)) return [{ barcodeId: "1" }];
+      return /WHERE bc\.barcode_id = \$1/.test(sql)
+        ? [{ barcodeId: "1", source: "ingestion", externalProductId: null, retired: false, shadeId: "8", brand: "OPI", name: "Y", active: true }]
+        : null;
+    };
     const changed = await call("retire", { body: expected });
     assert.deepEqual([changed.status, changed.jsonBody.code], [409, "barcode_changed"]);
     assert.ok(calls.every(({ sql }) => !/\b(INSERT|UPDATE barcode|DELETE)\b/.test(sql)));

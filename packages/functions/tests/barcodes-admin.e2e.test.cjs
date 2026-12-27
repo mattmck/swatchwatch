@@ -267,6 +267,31 @@ hostTest("a correction is what scans answer from then on, a feed run does not un
   assert.deepEqual(trail[1].changes.shadeId, { from: right, to: null });
 });
 
+hostTest("a correction that waited for another admin's move is told the code changed", async () => {
+  const [from, first, second] = [await newShade("Contested"), await newShade("First move"), await newShade("Second move")];
+  const gtin = newGtin();
+  for (const shadeId of [first, from]) await materializeProductBarcodes(db, { shadeId, dataSourceId: source, record: { gtin: shadeId === from ? gtin : newGtin() } });
+  await db.query("BEGIN");
+  await db.query(`UPDATE barcode SET sku_id = (SELECT sku_id FROM sku WHERE shade_id = $2) WHERE gtin = $1`, [gtin, first]);
+  const waiting = post("move", { gtin, expectedShadeId: from, expectedRetired: false, shadeId: second });
+  const other = new Client(pgConfig());
+  await other.connect();
+  try {
+    let blocked = 0;
+    for (let i = 0; i < 100 && !blocked; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      blocked = (await other.query(`SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, [db.processID])).rowCount;
+    }
+    assert.ok(blocked, "the second move waits for the first");
+  } finally {
+    await db.query("COMMIT");
+    await other.end();
+  }
+  const answer = await waiting;
+  assert.deepEqual([answer.status, answer.json.code], [409, "barcode_changed"]);
+  assert.equal((await lookup(gtin)).shared.shade.shadeId, first);
+});
+
 hostTest("a code three users learned for one polish can be shared, and the answers never say who they are", async (t) => {
   if (!(await promotionOn(t))) return;
   const shade = await newShade("Agreed");

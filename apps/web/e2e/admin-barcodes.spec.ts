@@ -179,6 +179,38 @@ test("shares and dismisses a code people agree on, only after asking, and opens 
   await expect(page.getByRole("searchbox", { name: "Find a code" })).toHaveValue(GTIN);
 });
 
+test("deciding the last row of the last page opens the page before it", async ({ page }) => {
+  const rows = Array.from({ length: 26 }, (_, index) => ({ ...CANDIDATE, gtin: `40063813${String(index).padStart(5, "0")}` }));
+  // The same for the disagreements: their second page empties at the same moment.
+  const shown = { candidates: rows, conflicts: rows.map(({ gtin }) => ({ gtin, shared: RED, learned: [{ shade: SHRIMP, userCount: 2 }] })) };
+  await openTab(page, {
+    intercept: async (action, route) => {
+      if (action === "promote") {
+        shown.candidates = rows.slice(0, 25);
+        shown.conflicts = shown.conflicts.slice(0, 25);
+      }
+      if (action !== "candidates" && action !== "conflicts") return false;
+      const asked = Number(new URL(route.request().url()).searchParams.get("page"));
+      const all: unknown[] = shown[action];
+      await route.fulfill({ json: { minUsers: 3, page: asked, pageSize: 25, total: all.length, [action]: all.slice((asked - 1) * 25, asked * 25) } });
+      return true;
+    },
+  });
+  const agreed = page.getByRole("list", { name: "Codes people agree on" }).getByRole("listitem");
+  const disagreed = page.getByRole("button", { name: /^Open code / });
+  for (const label of ["learned codes", "disagreements"]) {
+    await page.getByRole("navigation", { name: `Pages of ${label}` }).getByRole("button", { name: "Next" }).click();
+  }
+  await expect(agreed).toHaveCount(1);
+  await expect(disagreed).toHaveCount(1);
+  await agreed.getByRole("button", { name: /^Share/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Share" }).click();
+  await expect(agreed).toHaveCount(25);
+  await expect(disagreed).toHaveCount(25);
+  await expect(page.getByText("None right now.")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: /^Pages of/ })).toHaveCount(0);
+});
+
 test("sharing switched off is said, and a part that fails to load can be tried again", async ({ page }) => {
   let failing = true;
   await openTab(page, {

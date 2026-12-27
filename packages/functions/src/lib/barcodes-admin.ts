@@ -280,7 +280,16 @@ interface LockedBarcode {
   externalProductId: string | null;
 }
 
+/**
+ * Two statements on purpose: a statement that waited for the lock re-checks its join against the SKU
+ * it first read, so after another admin's move it would find no row at all.
+ */
 async function lockBarcode(client: Client, gtin: string): Promise<LockedBarcode | null> {
+  const locked = await client.query<{ barcodeId: string }>(
+    `SELECT barcode_id::text AS "barcodeId" FROM barcode WHERE gtin = $1 FOR UPDATE`,
+    [gtin]
+  );
+  if (!locked.rows[0]) return null;
   const found = await client.query<ShadeColumns & Omit<LockedBarcode, "shade">>(
     `SELECT bc.barcode_id::text AS "barcodeId", bc.source, bc.external_product_id::text AS "externalProductId",
             bc.retired_at IS NOT NULL AS retired,
@@ -290,9 +299,8 @@ async function lockBarcode(client: Client, gtin: string): Promise<LockedBarcode 
      JOIN sku k ON k.sku_id = bc.sku_id
      LEFT JOIN shade s ON s.shade_id = k.shade_id
      LEFT JOIN brand b ON b.brand_id = s.brand_id
-     WHERE bc.gtin = $1
-     FOR UPDATE OF bc`,
-    [gtin]
+     WHERE bc.barcode_id = $1`,
+    [locked.rows[0].barcodeId]
   );
   const row = found.rows[0];
   return row ? { ...row, shade: shadeRef(row) } : null;
@@ -348,12 +356,17 @@ export async function moveBarcode(client: Client, request: BarcodeMoveRequest, a
   });
 }
 
-/** Takes a shared code out of service. The row stays, so no feed can bring it back. */
+/**
+ * Takes a shared code out of service. The row stays, so no feed can bring it back, and on the polish
+ * it was on: like a moved one it no longer belongs to a store product (`assignBarcode`).
+ */
 export async function retireBarcode(client: Client, request: BarcodeExpectation, adminUserId: number): Promise<void> {
   const current = await lockExpected(client, request);
   if (current.retired) return;
   await client.query(
-    `UPDATE barcode SET retired_at = now(), decided_at = now(), decided_by_user_id = $2 WHERE barcode_id = $1`,
+    `UPDATE barcode
+     SET retired_at = now(), decided_at = now(), decided_by_user_id = $2, external_product_id = NULL
+     WHERE barcode_id = $1`,
     [current.barcodeId, adminUserId]
   );
   await recordAdminAuditEvent(client, {
@@ -365,6 +378,7 @@ export async function retireBarcode(client: Client, request: BarcodeExpectation,
       shadeId: { from: current.shade?.shadeId ?? null, to: null },
       polish: { from: polishText(current.shade), to: null },
       retired: { from: false, to: true },
+      externalProductId: { from: current.externalProductId, to: null },
     },
   });
 }

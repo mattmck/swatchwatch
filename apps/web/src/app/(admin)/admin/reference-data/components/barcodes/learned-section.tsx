@@ -9,13 +9,15 @@ import { LearnedLines } from "./code-lookup";
 import { DecisionDialog } from "./decision-dialog";
 import { PagedSection, usePagedList } from "./paged-list";
 
+const listTotal = (data: { total: number }) => data.total;
+
 /**
  * Codes several people taught the app (#1023): those that agree, for the admin to share, and those
  * that stand for two polishes. Counts only; the API never says who.
  */
 export function LearnedSection({ version, onDecided, onOpenCode }: { version: number; onDecided: () => void; onOpenCode: (gtin: string) => void }) {
-  const candidates = usePagedList(listBarcodeCandidates, version);
-  const conflicts = usePagedList(listBarcodeConflicts, version);
+  const candidates = usePagedList(listBarcodeCandidates, listTotal, version);
+  const conflicts = usePagedList(listBarcodeConflicts, listTotal, version);
   const [open, setOpen] = useState<{ action: "promote" | "dismiss"; candidate: BarcodeCandidate } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const off = candidates.data?.minUsers === null;
@@ -56,7 +58,7 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
       </p>
       {!off && (
         <>
-          <PagedSection list={candidates} label="learned codes" total={(data) => data.total}>
+          <PagedSection list={candidates} label="learned codes">
             {(data) =>
               data.candidates.length === 0 ? (
                 <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">None right now.</p>
@@ -104,7 +106,7 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
               wrong, open the code and correct it.
             </p>
           </div>
-          <PagedSection list={conflicts} label="disagreements" total={(data) => data.total}>
+          <PagedSection list={conflicts} label="disagreements">
             {(data) =>
               data.conflicts.length === 0 ? (
                 <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">None right now.</p>

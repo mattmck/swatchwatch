@@ -8,6 +8,8 @@ import { loadErrorMessage } from "@/lib/offline";
 
 export const PAGE_SIZE = 25;
 
+const pageCount = (total: number, pageSize: number) => Math.max(1, Math.ceil(total / pageSize));
+
 interface Page {
   page: number;
   pageSize: number;
@@ -15,9 +17,14 @@ interface Page {
 
 /**
  * One page of an admin list. Changing `version` loads it again; what was shown stays until the answer
- * is there, so a decision does not empty the list.
+ * is there, so a decision does not empty the list. When the page is gone (its last row was decided),
+ * the last page there is opens instead. `load` and `total` must keep their identity.
  */
-export function usePagedList<T extends Page>(load: (page: number, pageSize: number) => Promise<T>, version: number) {
+export function usePagedList<T extends Page>(
+  load: (page: number, pageSize: number) => Promise<T>,
+  total: (data: T) => number,
+  version: number
+) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<T | null>(null);
@@ -29,6 +36,11 @@ export function usePagedList<T extends Page>(load: (page: number, pageSize: numb
     load(page, PAGE_SIZE).then(
       (answer) => {
         if (cancelled) return;
+        const last = pageCount(total(answer), answer.pageSize);
+        if (page > last) {
+          setPage(last);
+          return;
+        }
         setData(answer);
         setSettled({ key, error: null });
       },
@@ -39,11 +51,12 @@ export function usePagedList<T extends Page>(load: (page: number, pageSize: numb
     return () => {
       cancelled = true;
     };
-  }, [load, page, key]);
+  }, [load, total, page, key]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const answered = settled?.key === key ? settled : null;
-  return { data, page, setPage, retry, loading: !answered, error: answered?.error ?? null };
+  const pages = data ? pageCount(total(data), data.pageSize) : 1;
+  return { data, page, pages, setPage, retry, loading: !answered, error: answered?.error ?? null };
 }
 
 export type PagedList<T extends Page> = ReturnType<typeof usePagedList<T>>;
@@ -52,17 +65,14 @@ export type PagedList<T extends Page> = ReturnType<typeof usePagedList<T>>;
 export function PagedSection<T extends Page>({
   list,
   label,
-  total,
   children,
 }: {
   list: PagedList<T>;
   /** What the list holds, for the page buttons: "brands". */
   label: string;
-  total: (data: T) => number;
   children: (data: T) => ReactNode;
 }) {
-  const { data, page, setPage, loading, error, retry } = list;
-  const pages = data ? Math.max(1, Math.ceil(total(data) / data.pageSize)) : 1;
+  const { data, page, pages, setPage, loading, error, retry } = list;
   return (
     <div className="space-y-3" aria-busy={loading}>
       {error && (

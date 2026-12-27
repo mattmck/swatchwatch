@@ -1,6 +1,6 @@
 "use client";
 
-import type { BarcodeCoverageBrand } from "swatchwatch-shared";
+import type { BarcodeCoverageBrand, BarcodeCoverageResponse } from "swatchwatch-shared";
 import { getBarcodeCoverage } from "@/lib/api";
 import { coveragePercent } from "@/lib/admin-barcodes";
 import { PagedSection, usePagedList } from "./paged-list";
@@ -14,11 +14,12 @@ const COLUMNS: { key: keyof BarcodeCoverageBrand; label: string }[] = [
 ];
 const GRID = "lg:grid lg:grid-cols-[minmax(8rem,1.4fr)_repeat(5,minmax(4.5rem,1fr))] lg:items-center lg:gap-3";
 
+const brandTotal = (data: BarcodeCoverageResponse) => data.totals.brands;
 const number = (value: number) => value.toLocaleString("en-US");
 
 /** Per brand, how many polishes a scan finds (#1023). Brands with the most polishes missing come first. */
 export function CoverageSection({ version }: { version: number }) {
-  const list = usePagedList(getBarcodeCoverage, version);
+  const list = usePagedList(getBarcodeCoverage, brandTotal, version);
   return (
     <section aria-labelledby="barcode-coverage-heading" className="space-y-3">
       <div>
@@ -30,7 +31,7 @@ export function CoverageSection({ version }: { version: number }) {
           only the person who taught it.
         </p>
       </div>
-      <PagedSection list={list} label="brands" total={(data) => data.totals.brands}>
+      <PagedSection list={list} label="brands">
         {({ brands, totals }) =>
           totals.brands === 0 ? (
             <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">The catalog has no polishes yet.</p>
