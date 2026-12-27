@@ -6,6 +6,7 @@ import { colorDistance, hexToOklab, oklabDistance, oklabToHex } from "../color/o
 import type { Polish } from "../types/polish";
 import { savedLookKey, validateSavedLookInput } from "../types/looks";
 import { lookFillQueries, type LookFillQuery } from "./catalog-fill";
+import { colorsCountedAs } from "./counts-as";
 import { LOOK_MIN_BASE_DISTANCE, LOOK_TEMPLATES, DEFAULT_VIBE, fillLooks, recommendLooks, shopCandidatesForStep } from "./recommend";
 import {
   areSeasonsStale,
@@ -200,6 +201,47 @@ describe("trendLookTemplates", () => {
     for (const look of looks) for (const i of [0, 1, 2]) assert.deepEqual(shopCandidatesForStep(look, i, catalog, input.vibe, fire), []);
   });
 
+  describe("a black of a set", () => {
+    const owned = (id: string, hex: string) => ({ ...mine(id, 0), vendorHex: hex }) as Polish;
+    /** The hexes chosen for the steps that want the set's black. */
+    const blacksOf = (set: TrendSet, name: string, polishes: Polish[], catalog: Polish[] = []) => {
+      const black = trendStopHex(set.stops.find((s) => s.name === name)!);
+      const { looks } = recommendLooks({ ...input, templates: trendLookTemplates(set), polishes, catalog });
+      return looks.flatMap((l) => l.steps).filter((s) => s.role !== "topper" && s.targetHex === black).map((s) => s.polish?.vendorHex ?? null);
+    };
+    const newYear = HOLIDAY_TREND_SETS.find((s) => s.id === "new-year")!;
+    const halloween = HOLIDAY_TREND_SETS.find((s) => s.id === "halloween")!;
+
+    it("is any ordinary black, as dark as it comes, owned or to buy", () => {
+      // Black Out, One Coat Black, the #000000 most black cremes have, The Black Horse, and a tinted one.
+      for (const hex of ["#0A0A0A", "#050505", "#000000", "#1C1C1C", "#0B0B14"]) {
+        assert.deepEqual(blacksOf(newYear, "midnight black", [owned("20", hex)]), [hex, hex], hex);
+        assert.ok(blacksOf(halloween, "black", [owned("20", hex)]).every((h) => h === hex), hex);
+        assert.deepEqual(blacksOf(newYear, "midnight black", [], [{ ...owned("21", hex), status: undefined } as Polish]), [hex, hex], hex);
+      }
+    });
+
+    it("is not a dark color that still shows", () => {
+      // Navy, dark plum, black cherry, dark green and charcoal.
+      for (const hex of ["#1A1E3F", "#3B1F2B", "#3B0A0A", "#0B3D2E", "#3A3A3A"]) {
+        assert.deepEqual(blacksOf(newYear, "midnight black", [owned("20", hex)]), [null, null], hex);
+      }
+    });
+
+    it("leaves no black out between two of the colors it asks the API for", () => {
+      for (const stop of [newYear.stops[2], halloween.stops[0]]) {
+        const colors = colorsCountedAs(trendStopHex(stop));
+        for (let v = 0; v <= 0x1c; v++) {
+          const grey = `#${v.toString(16).padStart(2, "0").repeat(3)}`;
+          assert.ok(Math.min(...colors.map((c) => colorDistance(c, grey))) <= TREND_MAX_DISTANCE, grey);
+        }
+      }
+      // Every other color of the written sets stands for itself only.
+      const several = ALL.flatMap((s) => s.stops).filter((s) => colorsCountedAs(trendStopHex(s)).length > 1);
+      assert.deepEqual(several.map((s) => s.name), ["black", "midnight black"]);
+    });
+  });
+
   it("can be saved, and are found again by id", () => {
     for (const template of ALL.flatMap(trendLookTemplates)) {
       assert.equal(templateOfLook(template.id, template.steps)?.name, template.name);
@@ -224,6 +266,8 @@ describe("filling a set from the catalog", () => {
   const shade = (hex: string, extra: Partial<Polish> = {}) =>
     ({ id: String(nextId++), brand: "B", name: "S", vendorHex: hex, finishes: ["creme"], productCategory: "color", ...extra }) as Polish;
 
+  const counts = (hex: string, target: string) => colorsCountedAs(target).some((color) => colorDistance(hex, color) <= TREND_MAX_DISTANCE);
+
   /** A shade the limit accepts, in another color family than the target when there is one. */
   function closeNeighbor(target: string): string {
     const { L, a, b } = hexToOklab(target);
@@ -234,7 +278,7 @@ describe("filling a set from the catalog", () => {
         return length === 0 ? [] : [oklabToHex({ L: L + (d * x) / length, a: a + (d * y) / length, b: b + (d * z) / length }).toUpperCase()];
       })
     );
-    const accepted = near.filter((hex) => colorDistance(hex, target) <= TREND_MAX_DISTANCE);
+    const accepted = near.filter((hex) => counts(hex, target));
     return accepted.find((hex) => classifyHexColorFamily(hex) !== classifyHexColorFamily(target)) ?? accepted[0];
   }
 
@@ -252,7 +296,7 @@ describe("filling a set from the catalog", () => {
   const targets = [...new Set(ALL.flatMap(trendLookTemplates).flatMap((t) => t.steps.filter((s) => s.role !== "topper").map((s) => s.hex)))];
   // Many measured shades of every family, none close enough to any color a set wants.
   const crowd = Array.from({ length: 24 ** 3 }, (_, i) => `#${[i % 24, Math.floor(i / 24) % 24, Math.floor(i / 576)].map((v) => (v * 11).toString(16).padStart(2, "0")).join("")}`)
-    .filter((hex) => targets.every((target) => colorDistance(hex, target) > TREND_MAX_DISTANCE))
+    .filter((hex) => targets.every((target) => !counts(hex, target)))
     .map((hex) => shade(hex));
 
   function emptySteps(set: TrendSet, catalog: readonly Polish[]): string[] {
@@ -281,7 +325,7 @@ describe("filling a set from the catalog", () => {
     const colors = lookFillQueries(looks.slice(0, 1), { includeOwned: true, maxDistance: TREND_MAX_DISTANCE }).filter((q) => q.filters.categories![0] === "color");
     assert.equal(colors.length, 3);
     for (const { filters } of colors) {
-      assert.equal(filters.nearHex!.length, 1);
+      assert.deepEqual(filters.nearHex, colorsCountedAs(filters.nearHex![0]));
       assert.equal(filters.families, undefined);
       assert.equal(filters.within, TREND_MAX_DISTANCE);
     }

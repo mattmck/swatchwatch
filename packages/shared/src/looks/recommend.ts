@@ -73,6 +73,7 @@ import { resolveDisplayHex, resolvePolishFinishes, type Polish } from "../types/
 import { resolveProductCategory } from "../constants/product-categories";
 import type { LookFinish, LookMood, LookOccasion, LookStepRole, LookStepSource, LookVibe } from "../types/looks";
 import type { SkinTone } from "../types/looks";
+import { colorsCountedAs } from "./counts-as";
 import { SKIN_TIE_BAND, skinToneAdjustment } from "./skin-tone";
 import { createSeededRandom, type RandomSource } from "./seeded-random";
 
@@ -673,8 +674,15 @@ function templateSteps(template: LookTemplate, vibe: Vibe, includeToppers = true
   return template.steps;
 }
 
-function scoreBase(c: Candidate, step: LookTemplateStep, vibe: Vibe): Scored {
-  const distance = dist(c.hex, step.hex);
+/** The colors that count as a step's own: more than one only for a black that must be met (`colorsCountedAs`). */
+function stepColors(template: Pick<LookTemplate, "maxDistance">, step: LookTemplateStep): string[] {
+  return template.maxDistance === undefined ? [step.hex] : colorsCountedAs(step.hex);
+}
+
+const nearest = (hex: string, colors: readonly string[]): number => Math.min(...colors.map((color) => dist(hex, color)));
+
+function scoreBase(c: Candidate, step: LookTemplateStep, colors: readonly string[], vibe: Vibe): Scored {
+  const distance = nearest(c.hex, colors);
   return { candidate: c, distance, score: distance + finishPenalty(c.finishes, stepFinishes(step, vibe)) };
 }
 
@@ -691,7 +699,7 @@ function scoreAccent(
   baseHex: string,
   otherHexes: readonly string[] = []
 ): Scored | null {
-  const distance = Math.min(...targets.map((t) => dist(c.hex, t)));
+  const distance = nearest(c.hex, targets);
   if (distance > ACCENT_MAX_DISTANCE) return null;
   const contrast = dist(c.hex, baseHex);
   if (contrast < ACCENT_MIN_CONTRAST) return null;
@@ -810,12 +818,13 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   const used = new Set<string>();
   const out: LookStep[] = [];
   const close = closeEnough(template);
+  const baseColors = stepColors(template, baseStep);
 
   // Base.
   const baseRanked = sortScored(
     ctx.owned
       .filter((c) => !isTopOnly(c) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
-      .map((c) => scoreBase(c, baseStep, vibe))
+      .map((c) => scoreBase(c, baseStep, baseColors, vibe))
       .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s))
       .map((s) => withSkinTone(s, ctx.skinTone))
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
@@ -828,7 +837,7 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
       : sortScored(
           ctx.catalog
             .filter((c) => !isTopOnly(c) && !(hasTopper && c.family === "glitter"))
-            .map((c) => scoreBase(c, baseStep, vibe))
+            .map((c) => scoreBase(c, baseStep, baseColors, vibe))
             .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s))
             .map((s) => withSkinTone(s, ctx.skinTone))
             .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
@@ -869,7 +878,7 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
     // Accents are never a polish an earlier look used (toppers may repeat: few people own many).
     if (step.role === "accent") {
       const harmony = step.harmony ?? "fixed";
-      const targets = harmony === "fixed" ? [step.hex] : [step.hex, ...generateHarmonyColors(baseHex, harmony)];
+      const targets = [...stepColors(template, step), ...(harmony === "fixed" ? [] : generateHarmonyColors(baseHex, harmony))];
       const otherAccents = out.filter((s) => s.role === "accent").map((s) => s.hex);
       rank = (c) => {
         const scored =
@@ -1109,6 +1118,7 @@ export function shopCandidatesForStep(
     : undefined;
   if (!templateStep) return [];
   const used = new Set([...look.steps.flatMap((s) => (s.polish ? [s.polish.id] : [])), ...current.alternatives.map((a) => a.id)]);
+  const colors = stepColors(template!, templateStep);
   const baseHex = look.steps.find((s) => s.role === "base")?.hex ?? templateStep.hex;
   const hasTopper = look.steps.some((s) => s.role === "topper");
 
@@ -1125,11 +1135,11 @@ export function shopCandidatesForStep(
     else if (isTopOnly(c)) s = null;
     else if (role === "base") {
       // No glitter-on-glitter: a look with a topper step never gets a glitter base.
-      s = hasTopper && c.family === "glitter" ? null : scoreBase(c, templateStep, vibe);
+      s = hasTopper && c.family === "glitter" ? null : scoreBase(c, templateStep, colors, vibe);
       within = (scored) => scored.score <= CATALOG_MAX_DISTANCE;
     } else {
       const otherAccents = look.steps.filter((st, i) => i !== index && st.role === "accent").map((st) => st.hex);
-      s = scoreAccent(c, templateStep, [templateStep.hex], baseHex, otherAccents);
+      s = scoreAccent(c, templateStep, colors, baseHex, otherAccents);
     }
     if (s && within(s) && (role === "topper" || closeEnough(template!)(s))) scored.push(s);
   }

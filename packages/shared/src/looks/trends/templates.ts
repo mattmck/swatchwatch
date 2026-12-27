@@ -45,6 +45,7 @@ const TOPPERS = ["topper", "flake", "glitter"];
  * A polish counts as one of a set's colors within this OKLAB distance, a little over a `high` match
  * (`HIGH_CONFIDENCE_MAX_DISTANCE`). The tab says which of these colors you own, so a pink may not stand
  * in for champagne, nor lilac for silver; both are within the 0.075 of Color Search's "you have this".
+ * For a black the limit is on the tint: any darker black counts too (`colorsCountedAs`).
  */
 export const TREND_MAX_DISTANCE = 0.055;
 
