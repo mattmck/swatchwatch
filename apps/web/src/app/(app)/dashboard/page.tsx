@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/telemetry";
 import { Button } from "@/components/ui/button";
 import { useReferenceData } from "@/hooks/use-reference-data";
-import { PolishSwatch } from "@/components/polish-tip";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import { CollectionRack, CollectionRackSkeleton } from "@/components/collection-rack";
 import { ErrorState } from "@/components/error-state";
 import { AddPolishMenu } from "@/components/add-polish-menu";
@@ -133,7 +133,7 @@ export default function DashboardPage() {
         else statsLoad.then((stats) => setOwned(stats?.owned ?? "failed"));
         // The getting-started card leads a new user's page and depends on both, so wait for them
         // instead of moving the page when they arrive.
-        if (total < ONBOARDING_SHOW_BELOW) await Promise.all([wishlistLoad, userIdLoad]);
+        if (total < ONBOARDING_SHOW_BELOW) await Promise.all([wishlistLoad.catch(() => null), userIdLoad]);
         setNewest(response.polishes);
         setTotalPolishes(total);
         // Sprint 1 success metric: how much of the collection carries status/tried data.
@@ -178,7 +178,6 @@ export default function DashboardPage() {
   // Multi-finish shades count once toward each of their finishes.
   const topFinishes = summary?.finishes.slice(0, 4) ?? [];
   const leadingFinish = topFinishes[0];
-  const recentPolishes = newest.slice(0, 5);
 
   const statCards: StatCard[] = [
     {
@@ -301,10 +300,11 @@ function PolishShelf({ title, polishes, phoneLimit }: { title: string; polishes:
               href={detailHref(polish.id)}
               className="flex h-full flex-col gap-2 rounded-xl p-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <PolishSwatch polish={polish} size="xl" className="sm:w-20" />
+              <PolishSwatch polish={polish} size="xl" decorative className="sm:w-20" />
               <span className="min-w-0">
                 <span className="line-clamp-3 break-words font-semibold leading-snug">{polish.name}</span>
                 <span className="block truncate text-sm text-muted-foreground">{polish.brand}</span>
+                <SwatchWords polish={polish} />
               </span>
             </Link>
           </li>

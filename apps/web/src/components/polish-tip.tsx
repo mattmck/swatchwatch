@@ -1,4 +1,5 @@
 import {
+  classifyColorFamily,
   COLOR_FAMILY_LABELS,
   isEstimatedDisplayHex,
   resolveDisplayHex,
@@ -62,13 +63,20 @@ type SwatchPolish = Pick<Polish, "vendorHex" | "detectedHex" | "nameHex" | "fini
 export function swatchLabel(polish: SwatchPolish): string {
   if (resolveProductCategory(polish.productCategory) === "topper") return "Topper, no color of its own";
   if (!resolveDisplayHex(polish)) return "Color not known";
-  const color = polish.colorFamily ? COLOR_FAMILY_LABELS[polish.colorFamily] : "Color";
+  const family = polish.colorFamily ?? classifyColorFamily(polish);
+  const color = family ? COLOR_FAMILY_LABELS[family] : "Color";
   return isEstimatedDisplayHex(polish) ? `${color}, guessed from the name` : color;
+}
+
+/** The color in words, for a link: after the name, so the name is what a screen reader says first. */
+export function SwatchWords({ polish }: { polish: SwatchPolish }) {
+  return <span className="sr-only">, {swatchLabel(polish)}</span>;
 }
 
 /**
  * The tip of a polish, with its color, finish and category taken from it and its color said in words.
- * `decorative` inside a button, where the words would become part of its name.
+ * `decorative` inside a link or a button, whose name would begin with the color (`SwatchWords` adds it
+ * at the end).
  */
 export function PolishSwatch({ polish, decorative = false, ...look }: { polish: SwatchPolish; decorative?: boolean } & TipLook) {
   return (

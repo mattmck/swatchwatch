@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
-import { COLOR_FAMILY_LABELS, COLOR_FAMILY_SWATCH_HEX, type ColorFamily, type OwnedSummaryStats } from "swatchwatch-shared";
+import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, COLOR_FAMILY_SWATCH_HEX, type ColorFamily, type OwnedSummaryStats } from "swatchwatch-shared";
 import { PolishTip } from "@/components/polish-tip";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { rackOf } from "@/lib/polish-paint";
@@ -31,15 +31,22 @@ export function CollectionRack({ owned: { colors, families } }: { owned: OwnedSu
     () => new Set([...families].sort((a, b) => b.count - a.count).slice(0, FAMILIES_ON_PHONE).map(({ family }) => family)),
     [families]
   );
+  // Counted from the tips' own colors: the links below also count toppers, which have no tip here.
+  const spoken = useMemo(
+    () =>
+      COLOR_FAMILIES.map((family) => ({ family, count: colors.filter((color) => color.family === family).length }))
+        .filter(({ count }) => count > 0)
+        .map(({ family, count }) => `${count} ${COLOR_FAMILY_LABELS[family].toLowerCase()}`)
+        .join(", "),
+    [colors]
+  );
   if (tips.length === 0) return null;
 
   return (
     <section aria-label="Your colors" className="space-y-3">
       <div
         role="img"
-        aria-label={`${colors.length.toLocaleString()} polishes by color: ${families
-          .map(({ family, count }) => `${count} ${COLOR_FAMILY_LABELS[family].toLowerCase()}`)
-          .join(", ")}`}
+        aria-label={`${colors.length.toLocaleString()} polishes by color: ${spoken}`}
         className={cn("polish-rack", RACK_CLASS)}
         style={{ gridTemplateRows: `repeat(${rows}, auto)` }}
       >

@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight, FileSpreadsheet, ScanBarcode, Search, X } from "lucide-react";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
@@ -219,8 +218,6 @@ export function GettingStarted({ ownedPolishes, ownedCount, userId, className }:
  */
 function SwatchStrip({ polishes, label, count }: { polishes: Polish[]; label: string; count: number }) {
   const oldest = [...polishes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, ONBOARDING_GOAL);
-  const hexes = oldest.map((polish) => resolveDisplayHex(polish));
-  const finishes = oldest.map((polish) => resolvePolishFinishes(polish));
 
   return (
     <div className="space-y-2">
@@ -233,13 +230,13 @@ function SwatchStrip({ polishes, label, count }: { polishes: Polish[]; label: st
         aria-label="Polishes added"
         className="grid max-w-[18rem] grid-cols-10 gap-1.5 sm:max-w-xl sm:grid-cols-[repeat(20,minmax(0,1fr))]"
       >
-        {Array.from({ length: ONBOARDING_GOAL }, (_, i) => {
-          const filled = i < count;
-          const hex = hexes[i];
-          return (
-            <PolishTip key={i} hex={filled ? (hex ?? "#b9a6d6") : null} finishes={finishes[i]} size="fill" />
-          );
-        })}
+        {Array.from({ length: ONBOARDING_GOAL }, (_, i) =>
+          i < count && oldest[i] ? (
+            <PolishSwatch key={i} polish={oldest[i]} size="fill" decorative />
+          ) : (
+            <PolishTip key={i} size="fill" />
+          )
+        )}
       </div>
       <p className="text-sm font-medium tabular-nums text-brand-purple-deep dark:text-brand-lilac">{label}</p>
     </div>

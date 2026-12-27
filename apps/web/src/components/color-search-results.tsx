@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PolishSwatch } from "@/components/polish-tip";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
@@ -158,7 +158,7 @@ export function ColorSearchResults({
                   onColorSelect?.(h);
                 }}
               >
-                <PolishSwatch polish={polish} />
+                <PolishSwatch polish={polish} decorative />
               </span>
               {showMatchDot && (
                 <span
@@ -175,7 +175,10 @@ export function ColorSearchResults({
                 />
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{polish.name}</p>
+                <p className="truncate font-medium">
+                  {polish.name}
+                  <SwatchWords polish={polish} />
+                </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {owned && <span className="font-medium text-emerald-700 dark:text-emerald-300">Owned · </span>}
                   {polish.brand}

@@ -136,7 +136,7 @@ test("a large collection is shown from the stats, without loading every polish",
   await expect(page.getByRole("link", { name: /Red\s*400/ })).toHaveAttribute("href", /status=owned&family=red/);
   expect(asked.map((query) => query.get("pageSize"))).toEqual(["20"]);
 
-  await expect(page.getByRole("img", { name: /^2 polishes by color: 400 red, 300 blue$/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^2 polishes by color: 1 red, 1 blue$/ })).toBeVisible();
   // What to do next is on the first screen, and a pick, which needs them all, loads them when asked.
   await expect(page.getByRole("button", { name: "Pick a polish" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Pick a polish" }).click();
@@ -166,4 +166,36 @@ test("a small collection is shown by name, and every size has its next step on t
     const next = count < 5 ? page.getByRole("link", { name: /Scan a bottle/ }) : page.getByRole("button", { name: "Pick a polish" });
     await expect(next, `${count} polishes`).toBeInViewport({ ratio: 1 });
   }
+});
+
+test("a pick that cannot load says so, tries again, and takes the focus", async ({ page }) => {
+  let failing = false;
+  await page.route("**/api/polishes?*", (route) =>
+    failing
+      ? route.fulfill({ status: 500, json: { error: "none" } })
+      : route.fulfill({ json: { polishes: [1, 2, 3, 4, 5].map((id) => polish(id)), total: 5, page: 1, pageSize: 100 } })
+  );
+  await page.route("**/api/stats/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.goto("/dashboard/");
+  await expect(page.getByRole("button", { name: "Pick a polish" })).toBeVisible();
+
+  failing = true;
+  await page.getByRole("button", { name: "Pick a polish" }).click();
+  const pick = page.getByRole("group", { name: "Your pick" });
+  await expect(pick).toBeFocused();
+  await expect(pick.getByRole("alert")).toBeVisible();
+
+  failing = false;
+  await pick.getByRole("button", { name: "Try again" }).click();
+  await expect(pick.getByRole("alert")).toHaveCount(0);
+  await expect(pick.getByRole("link", { name: /Shade \d/ }).first()).toBeVisible();
+});
+
+test("a new user's page shows even when the stats and the wishlist both fail", async ({ page }) => {
+  await mockCollection(page, [polish(1), polish(2)]);
+  await page.route("**/api/polishes?*status=wishlist*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.goto("/dashboard/");
+  await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
+  // The name comes first for a screen reader, then the color.
+  await expect(page.getByRole("link", { name: /^Shade 1\s*OPI\s*, (Pink|Red)$/ })).toBeVisible();
 });

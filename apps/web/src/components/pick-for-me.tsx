@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle, WandSparkles } from "lucide-react";
 import type { ManicureWearStat, Polish } from "swatchwatch-shared";
@@ -31,6 +31,7 @@ import {
   type PickResult,
 } from "@/lib/pick-for-me";
 import { trackEvent } from "@/lib/telemetry";
+import { loadErrorMessage } from "@/lib/offline";
 import { detailHref } from "@/lib/detail-href";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 
@@ -228,6 +229,11 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
  */
 export function PickForMeCard() {
   const [picking, setPicking] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  // The button goes away when it is used: what it brings takes the focus.
+  useEffect(() => {
+    if (picking) resultRef.current?.focus({ preventScroll: true });
+  }, [picking]);
   return (
     <Card className="gap-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5">
@@ -254,7 +260,7 @@ export function PickForMeCard() {
         )}
       </div>
       {picking && (
-        <CardContent className="px-5">
+        <CardContent ref={resultRef} tabIndex={-1} role="group" aria-label="Your pick" className="px-5 outline-none">
           <OwnedPickLoader source="dashboard" />
         </CardContent>
       )}
@@ -281,6 +287,7 @@ export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenC
 function OwnedPickLoader({ source }: { source: PickSource }) {
   const [owned, setOwned] = useState<Polish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -289,18 +296,31 @@ function OwnedPickLoader({ source }: { source: PickSource }) {
         if (!cancelled) setOwned(rows.filter(isOwnedPolish));
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Couldn't load your collection");
+        if (!cancelled) setError(loadErrorMessage(err, "Your collection could not be loaded."));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   if (error) {
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setError(null);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
     );
   }
   if (!owned) {

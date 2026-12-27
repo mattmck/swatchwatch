@@ -172,7 +172,7 @@ function StepRow({ step, returnTo, onSwap }: StepRowProps) {
                   setSwapOpen(false);
                 }}
               >
-                <PolishSwatch polish={alt} size="sm" />
+                <PolishSwatch polish={alt} size="sm" decorative />
                 <span className="min-w-0 flex-1 truncate">
                   {alt.name} <span className="text-muted-foreground">· {alt.brand}</span>
                 </span>

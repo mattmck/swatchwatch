@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { PolishSwatch } from "@/components/polish-tip";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
@@ -362,30 +362,32 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
               onClick={() => onOpen?.(match, rank)}
               className="flex min-w-[14rem] flex-1 items-center gap-3 overflow-hidden p-2"
             >
-              {polish.swatchImageUrl ? (
+              <span
+                className="flex shrink-0 items-center gap-1"
+                title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
+              >
+                <PolishSwatch polish={polish} decorative />
+                {!hideMatchedColor && (
+                  <span className="hidden items-center gap-1 @sm:flex">
+                    <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>
+                    <ColorDot hex={matchedColor} size="sm" />
+                  </span>
+                )}
+              </span>
+              {polish.swatchImageUrl && (
                 <SwatchThumbnail
                   src={polish.swatchImageUrl}
                   displaySize={40}
-                  alt={`${polish.brand} ${polish.name} swatch`}
+                  alt=""
+                  hideWhenMissing
                   className="h-10 w-10 shrink-0 rounded-md border object-cover"
                 />
-              ) : (
-                <div className="h-10 w-10 shrink-0 rounded-md border bg-muted/40" />
               )}
-              <span
-                className="hidden shrink-0 items-center gap-1 @sm:flex"
-                title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
-              >
-                <PolishSwatch polish={polish} />
-                {!hideMatchedColor && (
-                  <>
-                    <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>
-                    <ColorDot hex={matchedColor} size="sm" />
-                  </>
-                )}
-              </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{polish.name}</p>
+                <p className="truncate font-medium">
+                  {polish.name}
+                  <SwatchWords polish={polish} />
+                </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
