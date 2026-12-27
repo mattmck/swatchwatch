@@ -18,12 +18,15 @@ export function createRowChanges(apply: ApplyChange) {
       for (const since of waiting) since.set(id, polish);
       apply(id, polish);
     },
-    /** Show what `request` (sent just now) answers, with the changes made since. Rejects as it does. */
-    async load<T>(request: Promise<T>, show: (answer: T) => void): Promise<void> {
+    /**
+     * Show what `request` (sent just now) answers, with the changes made since. Rejects as it does.
+     * `show` returns false when a newer request took over: its changes are then not put back either.
+     */
+    async load<T>(request: Promise<T>, show: (answer: T) => void | false): Promise<void> {
       const since = new Map<string, Polish>();
       waiting.add(since);
       try {
-        show(await request);
+        if (show(await request) === false) return;
         since.forEach((polish, id) => apply(id, polish));
       } finally {
         waiting.delete(since);

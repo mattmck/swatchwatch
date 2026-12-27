@@ -95,7 +95,7 @@ function TextSearch() {
     try {
       let found = 0;
       await load(listPolishes({ search: q, pageSize: PAGE_SIZE, sortBy: "name", sortOrder: "asc" }), (res) => {
-        if (gen !== generation.current) return;
+        if (gen !== generation.current) return false;
         found = res.polishes.length;
         setResults(res.polishes);
         setTotal(res.total);

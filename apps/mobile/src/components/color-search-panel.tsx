@@ -98,7 +98,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     let cancelled = false;
     const fams = familyKey ? (familyKey.split(",") as ColorFamily[]) : [];
     load(listOwnedColorPolishes(fams), (rows) => {
-      if (cancelled) return;
+      if (cancelled) return false;
       setOwned(rows);
       setLoadError(null);
     })
@@ -125,7 +125,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     const timer = setTimeout(() => {
       const fams = familyKey ? (familyKey.split(",") as ColorFamily[]) : [];
       load(listColorPolishes(catalogColorQuery(pickedHex, fams)), (res) => {
-        if (cancelled) return;
+        if (cancelled) return false;
         setCatalog(res.polishes);
         setLoadError(null);
       })

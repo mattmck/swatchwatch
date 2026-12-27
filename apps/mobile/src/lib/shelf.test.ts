@@ -207,6 +207,11 @@ describe("shelfWrite", () => {
     assert.deepEqual(shelfWrite("add", now("destash", 2)).patch, { status: "owned", quantity: 2 });
   });
 
+  it("trying again after a lost answer adds one bottle, not two", () => {
+    assert.deepEqual(shelfWrite("bought_another", now("owned", 2), 2), { patch: null, acted: "bought_another", quantity: 2 });
+    assert.deepEqual(shelfWrite("bought_another", now("owned", 1), 2).patch, { status: "owned", quantity: 2 }, "that try did not go through");
+  });
+
   it("another bottle of one that is no longer owned is the first again", () => {
     assert.deepEqual(shelfWrite("bought_another", now(null, 4)).patch, { status: "owned", quantity: 1 });
   });

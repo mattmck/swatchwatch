@@ -10,7 +10,7 @@ function list() {
   const changes = createRowChanges((id, next) => (rows = rows.map((row) => (row.id === id ? next : row))));
   const ask = () => {
     let answer!: (rows: Polish[]) => void;
-    const done = changes.load(new Promise<Polish[]>((resolve) => (answer = resolve)), (next) => (rows = next));
+    const done = changes.load(new Promise<Polish[]>((resolve) => (answer = resolve)), (next) => void (rows = next));
     return { arrive: async (next: Polish[]) => (answer(next), done) };
   };
   return { changes, ask, statuses: () => rows.map((row) => row.status) };
@@ -41,6 +41,17 @@ describe("an answer that is older than a row", () => {
       await request.arrive([polish("1", null), polish("2", null)]);
       assert.deepEqual(statuses(), ["owned", null]);
     }
+  });
+
+  it("a request that was superseded puts nothing back over the newer answer", async () => {
+    const { changes, ask, statuses } = list();
+    let answer!: () => void;
+    const old = changes.load(new Promise<void>((resolve) => (answer = resolve)), () => false);
+    changes.replace("1", polish("1", "wishlist"));
+    await ask().arrive([polish("1", "owned"), polish("2", null)]);
+    answer();
+    await old;
+    assert.deepEqual(statuses(), ["owned", null]);
   });
 
   it("a failed request fails, and changes nothing", async () => {

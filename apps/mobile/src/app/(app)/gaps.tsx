@@ -336,7 +336,7 @@ function SquarePanel({ square, owned, onClose }: { square: GapSquare; owned: Pla
   useEffect(() => {
     let cancelled = false;
     load(listPolishes({ gap: key, availability: "not-owned", nearHex: [seedHex], pageSize: SQUARE_CATALOG_ROWS }), (res) => {
-      if (cancelled) return;
+      if (cancelled) return false;
       setCatalog({ rows: res.polishes, total: res.total });
       setError(null);
     }).catch((err: unknown) => !cancelled && setError(errorMessage(err, "Couldn't load polishes to add.")));

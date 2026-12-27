@@ -2,10 +2,11 @@ import { useCallback, useState } from "react";
 import type { Polish, PolishStatus } from "swatchwatch-shared";
 import { deletePolish, errorMessage, getPolish, updatePolish } from "@/api/client";
 import { confirmAddWithDupes } from "./add-guard";
+import { currentSession } from "./api-cache";
 import { createStatusChange } from "./status-change";
 
 /** Move a polish to another status; see `status-change.ts` for the rule it follows. */
-export const changeStatus = createStatusChange({ read: getPolish, write: updatePolish, remove: deletePolish });
+export const changeStatus = createStatusChange({ read: getPolish, write: updatePolish, remove: deletePolish, session: currentSession });
 
 /**
  * Add / ♡ Wishlist on a row, behind the add guard (#266). `replace` puts what the polish is now into

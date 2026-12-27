@@ -22,6 +22,7 @@ import {
   type CaptureReadSummary,
   type CreateCardEdits,
   type CreateCardModel,
+  type Polish,
   type StickyHints,
   resolveDisplayHex,
 } from "swatchwatch-shared";
@@ -46,7 +47,8 @@ import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/co
 import { ShelfList } from "@/components/shelf-list";
 import { VerdictCard, type VerdictBusy } from "@/components/verdict-card";
 import { fetchOwnedDupes } from "@/lib/add-guard";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { currentSession, readCache, writeCache } from "@/lib/api-cache";
+import { outcomeUnknown } from "@/lib/collection-writes";
 import { useFeatureFlags } from "@/lib/feature-flags";
 import { guideOutlineRect, nativeGuideRegion } from "@/lib/guide-outline";
 import { prepareJpeg } from "@/lib/image-prep";
@@ -88,7 +90,7 @@ import {
   type ShelfEntry,
   type ShelfQuickAction,
 } from "@/lib/shelf";
-import { outdatedMessage } from "@/lib/status-change";
+import { outdatedMessage, SIGNED_OUT } from "@/lib/status-change";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -165,6 +167,8 @@ export default function RapidAddScreen() {
   /** Frames queued for this scan, counted when a photo starts so quick taps can't pass the cap. */
   const frameCount = useRef(0);
   const hintsRef = useRef({ brand: "", shadeName: "" });
+  /** Bottle counts "I bought another" asked for without an answer, by shade id (`shelfWrite`). */
+  const unansweredCounts = useRef(new Map<string, number>());
 
   // Bottle sequence (BOTTLE_CAPTURE_ENABLED): prompts from the server, a remembered brand for
   // "going through one brand", and the create card. All unused while the flag is off.
@@ -580,8 +584,20 @@ export default function RapidAddScreen() {
    * owned although ♡ was tapped, or nothing had to be added.
    */
   async function writeNow(shadeId: string, action: ShelfQuickAction, captureId?: string) {
-    const plan = shelfWrite(action, await getPolish(shadeId));
-    const updated = plan.patch && (await updatePolish(shadeId, { ...plan.patch, captureId }));
+    const sameSession = currentSession();
+    const now = await getPolish(shadeId);
+    if (!sameSession()) throw new Error(SIGNED_OUT);
+    const plan = shelfWrite(action, now, unansweredCounts.current.get(shadeId));
+    let updated: Polish | null = null;
+    if (plan.patch) {
+      try {
+        updated = await updatePolish(shadeId, { ...plan.patch, captureId });
+      } catch (err) {
+        if (action === "bought_another" && outcomeUnknown(err)) unansweredCounts.current.set(shadeId, plan.patch.quantity ?? 1);
+        throw err;
+      }
+    }
+    unansweredCounts.current.delete(shadeId);
     // The API answers a scan's ♡ with the owned polish when an Add got there in between.
     if (action === "wishlist" && updated?.status === "owned") {
       return { acted: "added" as const, quantity: updated.quantity ?? 1, message: outdatedMessage(updated), alreadyOwned: true };

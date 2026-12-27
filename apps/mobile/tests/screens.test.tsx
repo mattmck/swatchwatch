@@ -553,6 +553,18 @@ describe("Rapid Add", () => {
     assert.match(screen.text(), /You now have 5 bottles/);
   });
 
+  it("another bottle, tried again after its answer was lost, is one bottle", async () => {
+    const { screen, sent, become } = await scan();
+    become({ status: "owned", quantity: 1 });
+    await screen.press("Add to collection");
+    answerWith({ "PUT /polishes/50": offline });
+    await screen.press("I bought another");
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    await screen.press("I bought another");
+    assert.deepEqual(sent.map((body) => body.quantity), [2], "it had gone through");
+    assert.match(screen.text(), /You now have 2 bottles/);
+  });
+
   it("a plain Add still says which scan it came from", async () => {
     const { screen, sent } = await scan();
     await screen.press("Add to collection");

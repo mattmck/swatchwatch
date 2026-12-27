@@ -35,7 +35,7 @@ import { useTheme } from "@/theme/theme";
 import { useFeatureHold } from "./feature-hold";
 import { PhotoErrorBanner } from "./photo-error";
 import { ColorDot } from "./swatch";
-import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
+import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET, Notice } from "./ui";
 
 /**
  * "Log a mani" sheet (web: `mani-log-form.tsx`): polishes with roles (tap a role to cycle),
@@ -214,9 +214,10 @@ function SheetBody({
       <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
         <View style={{ padding: theme.spacing(4), gap: theme.spacing(4) }} testID="mani-logged-farewell">
           <AppText variant="heading" accessibilityRole="header">
-            {maniLoggedText(farewell.mani.wornOn, { withoutPhoto: farewell.withoutPhoto })}
+            Your mani is saved
           </AppText>
-          <AppText>The mani log was switched off in the meantime. Your mani is saved and will be there when the log is back.</AppText>
+          <Notice message={maniLoggedText(farewell.mani.wornOn, { withoutPhoto: farewell.withoutPhoto })} />
+          <AppText>The mani log was switched off in the meantime. This one will be there when the log is back.</AppText>
           <Button title="Done" variant="brand" onPress={() => void close()} />
         </View>
       </SafeAreaView>

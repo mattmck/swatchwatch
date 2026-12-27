@@ -245,11 +245,14 @@ export interface ShelfWrite {
  * What a quick action does given what the polish is `now`, read right before (#1013); for the shelf,
  * which is kept across days, and the verdict card, which stays while the shelf below it is used. A
  * polish the shopper has or had is never moved to the wishlist, and a count is never set back.
+ * `unanswered`: the count an earlier "I bought another" asked for without getting an answer. When it is
+ * there now, that try went through, and trying again must not add one more.
  */
-export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | "status" | "quantity">): ShelfWrite {
+export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | "status" | "quantity">, unanswered?: number): ShelfWrite {
   /** A polish marked for destash is still there. */
   const bottles = now.status === "owned" || now.status === "destash" ? Math.max(1, now.quantity ?? 1) : 0;
   if (action === "bought_another") {
+    if (now.status === "owned" && bottles === unanswered) return { patch: null, acted: "bought_another", quantity: bottles };
     const quantity = bottles + 1;
     return { patch: { status: "owned", quantity }, acted: "bought_another", quantity };
   }

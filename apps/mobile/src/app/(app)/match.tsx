@@ -84,7 +84,7 @@ function MatchScreen() {
     }
     try {
       await load(matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope }), (res) => {
-        if (gen !== generation.current) return;
+        if (gen !== generation.current) return false;
         setResult(res);
         setOutdated(false);
       });

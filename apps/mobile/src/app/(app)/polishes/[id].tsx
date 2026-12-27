@@ -95,7 +95,8 @@ export default function PolishDetailScreen() {
   useEffect(() => {
     let cancelled = false;
     loadRow(getPolish(id), (loaded) => {
-      if (!cancelled) setPolish(loaded);
+      if (cancelled) return false;
+      setPolish(loaded);
     }).catch((err: unknown) => {
       if (!cancelled) setError(errorMessage(err, "Couldn't load this polish."));
     });

@@ -23,7 +23,11 @@ export interface StatusChangeApi {
   read: (id: string) => Promise<Polish>;
   write: (id: string, patch: PolishUpdateRequest) => Promise<Polish>;
   remove: (id: string) => Promise<unknown>;
+  /** Taken at the start; false once someone else may be signed in, whose collection this is not about. */
+  session: () => () => boolean;
 }
+
+export const SIGNED_OUT = "You were signed out, so nothing was changed.";
 
 const statusOf = (polish: Pick<Polish, "status">): StatusTarget => polish.status ?? null;
 
@@ -62,6 +66,7 @@ export function createStatusChange(api: StatusChangeApi) {
     target: StatusTarget,
     ask?: (id: string, target: "owned" | "wishlist") => Promise<AddGuardChoice>,
   ): Promise<StatusChange> {
+    const sameSession = api.session();
     let to = target;
     if (ask && (target === "owned" || target === "wishlist")) {
       const choice = await ask(shown.id, target);
@@ -69,6 +74,7 @@ export function createStatusChange(api: StatusChangeApi) {
       if (choice === "wishlist") to = "wishlist";
     }
     const now = await api.read(shown.id);
+    if (!sameSession()) throw new Error(SIGNED_OUT);
     if (statusOf(now) === to) return { kind: "done", polish: now };
     if (statusOf(now) !== statusOf(shown)) return { kind: "outdated", polish: now, message: outdatedMessage(now) };
     try {

@@ -7,7 +7,7 @@ const polish = (status: PolishStatus | null, extra: Partial<Polish> = {}): Polis
   ({ id: "7", name: "Coral", brand: "B", status, quantity: status === "owned" ? 2 : 0, ...extra }) as Polish;
 
 /** A collection with one polish, and what was sent to it. */
-function collection(status: PolishStatus | null, options: { write?: (sent: unknown) => Promise<never> } = {}) {
+function collection(status: PolishStatus | null, options: { write?: (sent: unknown) => Promise<never>; session?: () => boolean } = {}) {
   const sent: unknown[] = [];
   const store = { status, quantity: status === "owned" ? 2 : 0 };
   const change = createStatusChange({
@@ -18,6 +18,7 @@ function collection(status: PolishStatus | null, options: { write?: (sent: unkno
       Object.assign(store, patch);
       return polish(store.status, { quantity: store.quantity });
     },
+    session: () => options.session ?? (() => true),
     remove: async () => {
       sent.push("remove");
       store.status = null;
@@ -82,8 +83,15 @@ describe("changeStatus", () => {
       read: () => Promise.reject(new Error("offline")),
       write: async (_id, patch) => (sent.push(patch), polish("owned")),
       remove: async () => sent.push("remove"),
+      session: () => () => true,
     });
     await assert.rejects(change(polish(null), "owned", add), /offline/);
+    assert.deepEqual(sent, []);
+  });
+
+  it("someone else signed in while it was read: their collection is not written to", async () => {
+    const { change, sent } = collection(null, { session: () => false });
+    await assert.rejects(change(polish(null), "owned", add), /signed out/);
     assert.deepEqual(sent, []);
   });
 
