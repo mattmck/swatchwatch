@@ -10,6 +10,7 @@ import {
   mergeSavedLooks,
   parseSavedLooks,
   removeSavedLook,
+  replaceSavedLook,
   saveFailure,
   suggestedReplacement,
   toSavedLook,
@@ -63,6 +64,17 @@ describe("saved look list", () => {
     assert.deepEqual(mergeSavedLooks(server, [waiting]).map((l) => l.id), ["waiting", ...server.map((l) => l.id)]);
     const stored = Array.from({ length: MAX_SAVED_LOOKS + 15 }, () => saved);
     assert.equal(parseSavedLooks(JSON.stringify(stored)).length, stored.length, "the copy on this device too");
+  });
+
+  it("renames a look in its place, and keeps when it was worn in the copy on this device", () => {
+    const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
+    const list = replaceSavedLook([{ ...saved, id: "x" }, saved], { ...saved, name: "Court date" });
+    assert.deepEqual(list.map((l) => l.name), ["Office Neutral", "Court date"]);
+    const worn = { count: 2, lastOn: "2026-12-24" };
+    assert.deepEqual(parseSavedLooks(JSON.stringify([{ ...saved, worn }]))[0].worn, worn);
+    for (const bad of [null, { count: 0, lastOn: "2026-12-24" }, { count: 1, lastOn: "today" }, 3]) {
+      assert.deepEqual(parseSavedLooks(JSON.stringify([{ ...saved, worn: bad }])), [saved]);
+    }
   });
 
   it("parses stored JSON defensively", () => {

@@ -59,6 +59,17 @@ export interface ManicurePolish {
   nameHex?: string | null;
 }
 
+/** Longest look name a mani keeps. */
+export const MAX_MANICURE_LOOK_NAME_LENGTH = 80;
+
+/** The look a mani was logged from. */
+export interface ManicureLook {
+  /** The look's key (`savedLookKey`: template or trend set id, then shade ids), whether or not it is saved. */
+  key: string;
+  /** Its name when the mani was logged. */
+  name: string;
+}
+
 export interface Manicure {
   id: string;
   /** Calendar date worn, `YYYY-MM-DD` (the user's local date). */
@@ -69,6 +80,8 @@ export interface Manicure {
   /** Owner-scoped `/api/images/v3.*` URL for the photo; null when there is none or it cannot be served. */
   photoUrl: string | null;
   polishes: ManicurePolish[];
+  /** Set when it was logged with a look's "Wear this". */
+  look?: ManicureLook | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -97,10 +110,12 @@ export interface ManicureCreateRequest {
    * repeat (double tap, retry after a lost answer) answers with the first mani and logs nothing.
    */
   clientRequestId?: string;
+  /** The look being worn. Kept with the mani until an update leaves none of its polishes. */
+  look?: ManicureLook | null;
 }
 
 /** Partial update: omitted fields are kept; `polishes`, when sent, replaces the whole list. */
-export type ManicureUpdateRequest = Partial<Omit<ManicureCreateRequest, "clientRequestId">>;
+export type ManicureUpdateRequest = Partial<Omit<ManicureCreateRequest, "clientRequestId" | "look">>;
 
 /** Wear stats of one inventory row after a mani-log write. */
 export interface ManicureWearStat {

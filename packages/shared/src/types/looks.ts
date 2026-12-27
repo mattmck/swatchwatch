@@ -3,7 +3,7 @@
  *
  * The recommender itself runs in the web app (`apps/web/src/lib/looks.ts`); what lives here is
  * what the API also needs: the vibe enums and the saved-look shape stored in `user_look`
- * (`GET/POST/DELETE /api/looks`). A saved look is an opaque display snapshot the client sends and
+ * (`GET/POST/PATCH/DELETE /api/looks`). A saved look is an opaque display snapshot the client sends and
  * the API returns to its owner as-is (never joined to shades), validated by
  * `validateSavedLookInput` on both sides.
  */
@@ -74,6 +74,7 @@ export interface SavedLookInput {
   /** Look key, `savedLookKey(templateId, steps)`: the same combo is saved once. */
   id: string;
   templateId: string;
+  /** The template's name, or the one its owner gave it (`PATCH /api/looks`). Never on the public page. */
   name: string;
   vibe: LookVibe;
   steps: SavedLookStep[];
@@ -82,6 +83,31 @@ export interface SavedLookInput {
 export interface SavedLook extends SavedLookInput {
   /** ISO timestamp of the (latest) save. */
   savedAt: string;
+  /** Manis logged from this look; null when there is none, absent when it is not known. */
+  worn?: LookWear | null;
+}
+
+export interface LookWear {
+  count: number;
+  /** `YYYY-MM-DD` of the latest one. */
+  lastOn: string;
+}
+
+/** Longest name a user can give a saved look (`PATCH /api/looks`). */
+export const MAX_LOOK_NAME_LENGTH = 60;
+
+/** Body of `PATCH /api/looks`: name a saved look. Its key, and so its share link, stays. */
+export interface SavedLookRenameRequest {
+  /** The look's key (`SavedLook.id`). */
+  id: string;
+  name: string;
+}
+
+/** A look's name as typed, tidied to one line; null when it is empty or too long. */
+export function normalizeLookName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const name = raw.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return name.length >= 1 && name.length <= MAX_LOOK_NAME_LENGTH ? name : null;
 }
 
 /** `GET /api/looks`: the caller's saved looks, newest first. */
@@ -117,6 +143,13 @@ export interface SavedLooksFullResponse {
 /** `<templateId>:<shadeId or "-" per step>`, e.g. `office-neutral:12,-`. */
 export function savedLookKey(templateId: string, steps: readonly Pick<SavedLookStep, "shadeId">[]): string {
   return `${templateId}:${steps.map((s) => s.shadeId ?? "-").join(",")}`;
+}
+
+const LOOK_KEY_RE = /^[a-z0-9-]{1,40}:[\d,-]{1,119}$/;
+
+/** Whether `value` can be a look's key (`savedLookKey`). */
+export function isSavedLookKey(value: unknown): value is string {
+  return typeof value === "string" && LOOK_KEY_RE.test(value);
 }
 
 const LIMITS = { label: 40, name: 80, brand: 120, shadeName: 160 } as const;

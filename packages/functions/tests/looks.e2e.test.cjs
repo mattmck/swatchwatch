@@ -1,5 +1,5 @@
 /**
- * Saved looks (`GET/POST/DELETE /api/looks`, #992) against a live local host and its Postgres: two new
+ * Saved looks (`GET/POST/PATCH/DELETE /api/looks`, #992) against a live local host and its Postgres: two new
  * people save looks; neither can read, change, replace or delete the other's, and a full account
  * loses nothing unless its owner names the look to replace.
  *
@@ -142,6 +142,35 @@ test("a person reads, changes and deletes only their own looks", async (t) => {
   assert.equal(hers.status, 204);
   assert.deepEqual(await names(bea), []);
   assert.deepEqual(await names(ada), ["Ada's second", "Ada's"]);
+});
+
+test("a look is named by its owner only, and the name never reaches its public page", async (t) => {
+  if (!ready(t)) return;
+  const ada = await person("name-ada");
+  const bea = await person("name-bea");
+  const rename = (userId, name) => looksApi(userId, { method: "PATCH", body: { id: keyOf(1), name } });
+  assert.equal((await looksApi(null, { method: "PATCH", body: { id: keyOf(1), name: "x" } })).status, 401);
+  await save(ada, 1, "Office Neutral");
+  assert.equal((await rename(bea, "Bea was here")).status, 404);
+  const renamed = await rename(ada, "  Court   date ");
+  assert.equal(renamed.status, 200);
+  assert.deepEqual([renamed.json.id, renamed.json.name], [keyOf(1), "Court date"]);
+  assert.equal((await rename(ada, "x".repeat(61))).status, 400);
+  // Saving it again from its card, which knows only the template's name, keeps hers.
+  assert.equal((await save(ada, 1, "Office Neutral")).json.name, "Court date");
+  assert.deepEqual(await names(ada), ["Court date"]);
+
+  const { flags } = await (await fetch(`${BASE}/config/flags`)).json();
+  if (!flags.shareableLooks) return;
+  const shared = await fetch(`${BASE}/look-share`, {
+    method: "POST",
+    headers: { Authorization: `Bearer dev:${ada}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ lookKey: keyOf(1) }),
+  });
+  const { token } = await shared.json();
+  const page = await fetch(`${BASE}/shared-look`, { method: "POST", body: JSON.stringify({ token }) });
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(await page.text(), /Court/);
 });
 
 test("a full account loses nothing unless its owner names the look, and its share link", async (t) => {

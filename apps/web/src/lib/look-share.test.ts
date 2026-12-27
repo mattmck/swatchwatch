@@ -81,7 +81,7 @@ describe("public look content", () => {
 
 describe("owner share link", () => {
   it("tells the owner what is and isn't shared", () => {
-    for (const phrase of ["display name", "email", "own", "notes", "prices", "color only", "index", "deleting the saved look"]) {
+    for (const phrase of ["display name", "email", "the name you gave the look", "own", "notes", "prices", "color only", "index", "deleting the saved look"]) {
       assert.ok(LOOK_SHARE_PRIVACY_NOTE.includes(phrase), phrase);
     }
   });

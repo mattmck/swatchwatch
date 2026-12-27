@@ -6,6 +6,7 @@ import { Check, ImageOff, Loader2, Lock, Plus, Trash2, X } from "lucide-react";
 import type {
   Manicure,
   ManicureCreateRequest,
+  ManicureLook,
   ManicureMutationResponse,
   ManicurePolishRole,
   Polish,
@@ -84,6 +85,8 @@ interface ManiLogFormProps {
   initialShadeIds?: string[];
   /** New mani: polishes with roles to start with (e.g. "Wear this" on `/polishes/looks`); wins over `initialShadeIds`. */
   initialEntries?: { shadeId: string; role: ManicurePolishRole }[];
+  /** New mani: the look it is logged from, kept with it. */
+  look?: ManicureLook;
   /**
    * Called once, as the form closes, with the mani as it is saved: also when the user leaves without
    * the photo that would not upload.
@@ -222,6 +225,7 @@ function ManiLogFormBody({
   initialDate,
   initialShadeIds,
   initialEntries,
+  look,
   onStateChange,
   onRequestClose,
   onDone,
@@ -231,6 +235,7 @@ function ManiLogFormBody({
   onDone: (saved: ManicureMutationResponse) => void;
 }) {
   const editing = Boolean(manicure);
+  const lookName = manicure ? manicure.look?.name : look?.name;
   const pickable = useMemo(() => pickablePolishes(collection), [collection]);
   /** The form as it was opened or last saved. */
   const [start, setStart] = useState<ManiDraft>(() =>
@@ -342,7 +347,7 @@ function ManiLogFormBody({
     if (existing) return updateManicure(existing.id, request);
 
     attempted.current.push(content);
-    const logged = await createManicure({ ...request, clientRequestId });
+    const logged = await createManicure({ ...request, clientRequestId, ...(look ? { look } : {}) });
     trackManiLogged({ polishCount: logged.polishes.length, via: "form" });
     setSaved(logged);
     setStart(draftOf(logged));
@@ -453,6 +458,12 @@ function ManiLogFormBody({
           Pick the polishes you wore. Logging updates each polish&apos;s wear count and last-worn date.
         </DialogDescription>
       </DialogHeader>
+
+      {lookName && (
+        <p className="text-sm">
+          Look: <span className="font-medium">{lookName}</span>
+        </p>
+      )}
 
       <div className="space-y-1.5">
         <label htmlFor="mani-worn-on" className="text-sm font-medium">

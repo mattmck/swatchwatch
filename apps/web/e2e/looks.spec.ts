@@ -116,6 +116,12 @@ async function mockApi(page: Page): Promise<MockApi> {
     const query = new URL(request.url()).searchParams;
     if (api.looks === "fail") return route.fulfill(failure);
     if (request.method() === "GET") return route.fulfill({ json: { looks: api.saved } });
+    if (request.method() === "PATCH") {
+      if (api.saving === "fail") return route.abort();
+      const { id, name } = request.postDataJSON() as SavedLook;
+      api.saved = api.saved.map((l) => (l.id === id ? { ...l, name } : l));
+      return route.fulfill({ json: api.saved.find((l) => l.id === id) });
+    }
     if (request.method() === "DELETE") {
       api.saved = api.saved.filter((l) => l.id !== query.get("key"));
       return route.fulfill({ status: 204 });
@@ -265,6 +271,49 @@ for (const { name, phone, use } of SIZES) {
       await expect(page.getByRole("button", { name: "Open Berry Gradient" })).toBeVisible();
     });
 
+    test("saved looks can be told apart: a name of one's own, where each is from, and when it was saved and worn", async ({ page }) => {
+      const api = await mockApi(page);
+      const trend = { ...savedLook(1), id: "new-year-french:101,3,10", templateId: "new-year-french", name: "New Year's Eve: French tips" };
+      api.saved = [{ ...savedLook(2), name: "Berry Gradient", worn: { count: 2, lastOn: "2026-12-24" } }, trend];
+      await page.goto("/polishes/looks/?view=saved");
+      const saved = page.getByRole("region", { name: "Saved looks" });
+      const item = saved.locator("ul > li").first();
+      await expect(item).toContainText("Date · Bold · Saved Nov 2, 2026");
+      await expect(item).toContainText("Worn twice, last on Dec 24, 2026");
+      await expect(saved.locator("ul > li").nth(1)).toContainText("Trending now · Saved Nov 1, 2026");
+
+      await item.getByRole("button", { name: "Rename Berry Gradient" }).click();
+      const input = item.getByRole("textbox", { name: "Name for Berry Gradient" });
+      await expect(input).toBeFocused();
+      await expect(input).toHaveAttribute("maxlength", "60");
+      if (phone) expect(await smallTargets(page)).toEqual([]);
+      expect(await pageWidth(page)).toBeLessThanOrEqual(0);
+      await input.fill("  Court date ");
+      api.saving = "fail";
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Couldn't rename this look")).toBeVisible();
+      await expect(input).toHaveValue("  Court date ");
+      api.saving = "ok";
+      await item.getByRole("button", { name: "Save name" }).click();
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      await expect(item.getByRole("button", { name: "Rename Court date" })).toBeFocused();
+      await expect(item).toContainText("Berry Gradient · Date · Bold · Saved Nov 2, 2026");
+      expect(api.saved[0]).toMatchObject({ id: savedLook(2).id, name: "Court date" });
+
+      await item.getByRole("button", { name: "Open Court date" }).click();
+      await expect(page.getByRole("dialog", { name: "Court date" })).toContainText("Dark red melting into pink, with one light pink accent nail.");
+      await page.keyboard.press("Escape");
+
+      // Emptied, it goes by its own title again.
+      await item.getByRole("button", { name: "Rename Court date" }).click();
+      await item.getByRole("textbox").fill("");
+      await page.keyboard.press("Enter");
+      await expect(item.getByRole("heading", { name: "Berry Gradient" })).toBeVisible();
+      await item.getByRole("button", { name: "Rename Berry Gradient" }).click();
+      await page.keyboard.press("Escape");
+      await expect(item.getByRole("button", { name: "Rename Berry Gradient" })).toBeFocused();
+    });
+
     test("a full account asks which look to replace, and never suggests a shared one", async ({ page }) => {
       const api = await mockApi(page);
       api.saved = Array.from({ length: 30 }, (_, i) => savedLook(30 - i));
@@ -391,7 +440,7 @@ for (const { name, phone, use } of SIZES) {
 
     test("Wear this logs a mani with the owned polishes, and is gone while the mani log is off", async ({ page }) => {
       const api = await mockApi(page);
-      let logged: { polishes: { shadeId: string; role: string }[] } | null = null;
+      let logged: { polishes: { shadeId: string; role: string }[]; look?: { key: string; name: string } } | null = null;
       await page.route("**/api/manicures", (route) => {
         logged = route.request().postDataJSON();
         return route.fulfill({ status: 201, json: { id: "1", wornOn: DATE.slice(0, 10), notes: null, polishes: [], createdAt: DATE, updatedAt: DATE, wearStats: [] } });
@@ -401,12 +450,14 @@ for (const { name, phone, use } of SIZES) {
       await expect(step(page, "Accent nail")).toContainText("Pink Pop");
       await card(page).getByRole("button", { name: "Wear this" }).click();
       const form = page.getByRole("dialog", { name: "Log a mani" });
+      await expect(form).toContainText("Look: Berry Gradient");
       await form.getByRole("button", { name: /^(Save|Log)/ }).click();
       await expect(form).toBeHidden();
       expect(logged!.polishes).toEqual([
         { shadeId: "1", role: "color" },
         { shadeId: "3", role: "accent" },
       ]);
+      expect(logged!.look).toEqual({ key: "berry-gradient:1,3,10", name: "Berry Gradient" });
 
       api.maniLog = false;
       await page.reload();

@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, WandSparkles } from "lucide-react";
-import type { LookShareStatus, ManicurePolishRole, Polish } from "swatchwatch-shared";
+import type { LookShareStatus, ManicureLook, ManicurePolishRole, Polish } from "swatchwatch-shared";
 import { TREND_MAX_DISTANCE, lookFillQueries, trendLookTemplates } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { BrandSpinner } from "@/components/brand-spinner";
@@ -34,6 +34,7 @@ import {
   type Vibe,
 } from "@/lib/looks";
 import { toSavedLook, type SavedLook } from "@/lib/looks-saved";
+import { templateNameOf } from "@/lib/saved-look-view";
 import { applyLookSwaps, wearEntries, withLookSwap } from "@/lib/looks-swaps";
 import {
   buildLooksPageQuery,
@@ -78,8 +79,13 @@ export default function LooksPage() {
   );
 }
 
-/** Mani-log entries to start with. */
-type WearEntries = { shadeId: string; role: ManicurePolishRole }[];
+/** A look being worn: the mani form's entries to start with, and what the mani keeps of the look. */
+interface Wear {
+  entries: { shadeId: string; role: ManicurePolishRole }[];
+  look: ManicureLook;
+}
+
+const shareTargetOf = (look: SavedLook): LookShareTarget => ({ lookKey: look.id, name: look.name, title: templateNameOf(look) });
 
 /** What a full account was asked to take: the look, and whether its share dialog comes next. */
 interface FullAccount extends ReplaceRequest {
@@ -171,7 +177,7 @@ function LooksPageContent() {
   const [wishlisted, setWishlisted] = useState<ReadonlySet<string>>(() => new Set());
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking: isGuardChecking } = useAddGuard();
   const [wishlistBusy, setWishlistBusy] = useState<ReadonlySet<string>>(() => new Set());
-  const [wear, setWear] = useState<WearEntries | null>(null);
+  const [wear, setWear] = useState<Wear | null>(null);
   const [todayIso] = useState(() => toLocalIsoDate(new Date()));
   /** The last swap, said once to a screen reader; tied to the looks it was made in. */
   const [swapSaid, setSwapSaid] = useState<{ key: string; text: string } | null>(null);
@@ -411,7 +417,8 @@ function LooksPageContent() {
   function wearLook(look: Look, position: number) {
     const swapped = place.swaps.some((s) => s.templateId === look.templateId);
     trackLooksWearClicked({ look, position, swapped });
-    setWear(wearEntries(look));
+    const entry = savedCopy(look);
+    setWear({ entries: wearEntries(look), look: { key: entry.id, name: entry.name } });
   }
 
   /** Save to the account and say what happened. A full account asks which look makes room. */
@@ -433,7 +440,7 @@ function LooksPageContent() {
     if (outcome.kind === "saved") {
       // The API may not have needed the replacement, and then its link still works: ask, don't assume.
       if (options?.replace) setSharesAsked((n) => n + 1);
-      if (thenShare) setShareTarget({ lookKey: outcome.look.id, name: outcome.look.name });
+      if (thenShare) setShareTarget(shareTargetOf(outcome.look));
       else toast.success(`Saved ${entry.name}`);
     } else if (outcome.kind === "device" && !thenShare) {
       toast.success(`Saved ${entry.name} on this device`, { description: "It will sync to your account next time." });
@@ -444,7 +451,23 @@ function LooksPageContent() {
     }
   }
 
-  const savedCopy = (look: Look) => toSavedLook(look, ask?.vibe ?? vibe, new Date());
+  /** The look as it is saved, with the name it has there, or as it would be. */
+  function savedCopy(look: Look): SavedLook {
+    const entry = toSavedLook(look, ask?.vibe ?? vibe, new Date());
+    return saved.looks.find((l) => l.id === entry.id) ?? entry;
+  }
+
+  async function renameLook(look: SavedLook, name: string): Promise<boolean> {
+    const renamed = await saved.rename(look, name);
+    if (renamed) toast.success(`Now called ${name}`);
+    else toast.error("Couldn't rename this look", { description: "Check your connection and try again." });
+    return renamed;
+  }
+
+  /** The mani is in the log, or may be: a saved look says when it was worn. */
+  function worn() {
+    if (wear && saved.ids.has(wear.look.key)) saved.retry();
+  }
 
   async function removeLook(look: SavedLook): Promise<boolean> {
     // Removing the look ends its link, so ask, also while nobody knows whether it has one.
@@ -478,7 +501,7 @@ function LooksPageContent() {
   /** Open the Share link dialog. The link needs the account's copy, so a look not there yet is saved first. */
   function shareLook(entry: SavedLook) {
     const inAccount = saved.ids.has(entry.id) && !saved.pendingIds.has(entry.id);
-    if (inAccount) setShareTarget({ lookKey: entry.id, name: entry.name });
+    if (inAccount) setShareTarget(shareTargetOf(entry));
     else void saveLook(entry, true);
   }
 
@@ -515,11 +538,12 @@ function LooksPageContent() {
       swapped: false,
       surface: "saved",
     });
-    setWear(
-      wearEntries({
+    setWear({
+      look: { key: look.id, name: look.name },
+      entries: wearEntries({
         steps: steps.map((s) => ({ role: s.role, label: s.label, hex: s.hex, targetHex: s.hex, polish: ownedById.get(s.shadeId!)!, source: "owned", distance: null, alternatives: [] })),
-      })
-    );
+      }),
+    });
   }
 
   const ownedCount = result?.ownedCount ?? 0;
@@ -706,6 +730,7 @@ function LooksPageContent() {
             shares={shares}
             onOpen={(look) => setPlace({ openLook: look.id })}
             onWear={maniLog ? wearSaved : undefined}
+            onRename={renameLook}
             onUpload={(look) => void saveLook(look)}
             onRemove={removeLook}
           />
@@ -842,8 +867,13 @@ function LooksPageContent() {
           todayIso={todayIso}
           collection={owned ?? []}
           collectionLoading={ownedStatus === "loading"}
-          initialEntries={wear ?? undefined}
-          onSaved={() => setWear(null)}
+          initialEntries={wear?.entries}
+          look={wear?.look}
+          onSaved={() => {
+            worn();
+            setWear(null);
+          }}
+          onUnconfirmed={worn}
         />
       )}
     </div>

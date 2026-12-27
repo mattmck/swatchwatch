@@ -332,7 +332,7 @@ test("a shared look from Trending now carries what its page is named from", asyn
   const { status, json } = await visit("look", token);
   assert.equal(status, 200);
   assert.equal(templateOfLook(json.templateId, json.steps).name, "Arriving now: French tips");
-  assert.match(templateOfLook(json.templateId, json.steps).description, /^Dark green nails with pale pink tips/);
+  assert.deepEqual(templateOfLook(json.templateId, json.steps).steps.map((step) => step.colorName), ["dark green", "pale pink", "dark blue"]);
 });
 
 test("a link's token goes in the body: the old address with the token in it is gone", async (t) => {

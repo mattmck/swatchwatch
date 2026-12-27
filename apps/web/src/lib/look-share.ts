@@ -81,7 +81,7 @@ export function publicLookDetailSteps(look: PublicLookResponse): DetailStep[] {
 /** Short privacy note shown in the owner's Share link dialog. */
 export const LOOK_SHARE_PRIVACY_NOTE =
   "Anyone with the link can see this look's colors and, for catalog polishes, the brand, shade, finish and picture, " +
-  "plus the display name you choose. They can't see your email, which polishes you own, your notes, prices " +
-  "or the rest of your collection; polishes you added that aren't in the shared catalog show as a color only. " +
+  "plus the display name you choose. They can't see your email, the name you gave the look, which polishes you " +
+  "own, your notes, prices or the rest of your collection; polishes you added that aren't in the shared catalog show as a color only. " +
   "Search engines are asked not to index the page. Turn the link off at any time and it stops working " +
   "immediately; deleting the saved look deletes the link too.";

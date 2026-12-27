@@ -11,7 +11,10 @@ import { LOOK_SHARE_PRIVACY_NOTE } from "@/lib/look-share";
 export interface LookShareTarget {
   /** The saved look's key (`SavedLook.id`). */
   lookKey: string;
+  /** The name its owner knows it by, which stays on this side of the link. */
   name: string;
+  /** Its title on the public page. */
+  title: string;
 }
 
 interface LookShareDialogProps {
@@ -55,7 +58,7 @@ export function LookShareDialog({ target, status, links, onReload, onOpenChange,
         ) : (
           <ShareLinkPanel
             link={status ?? { enabled: false, path: null, displayName: null }}
-            shareTitle={`${target.name}, a nail look`}
+            shareTitle={`${target.title}, a nail look`}
             offQuestion={{
               text: "Turn the link off? It stops working right away for everyone you sent it to. If you share this look again later, it gets a new link.",
               confirm: "Turn off link",

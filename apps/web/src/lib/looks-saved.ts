@@ -1,4 +1,4 @@
-import type { SavedLook, SavedLookReplaceOption, SavedLookStep } from "swatchwatch-shared";
+import type { LookWear, SavedLook, SavedLookReplaceOption, SavedLookStep } from "swatchwatch-shared";
 import {
   MAX_SAVED_LOOKS,
   SAVED_LOOK_SHARED_CODE,
@@ -9,7 +9,7 @@ import {
 import type { Look, Vibe } from "./looks";
 
 /**
- * Saved looks. The source of truth is the caller's `user_look` rows (`GET/POST/DELETE /api/looks`).
+ * Saved looks. The source of truth is the caller's `user_look` rows (`GET/POST/PATCH/DELETE /api/looks`).
  * localStorage keeps two lists:
  *
  * - **pending** (`SAVED_LOOKS_PENDING_KEY`): saves the server has not accepted yet (offline, an API
@@ -63,6 +63,11 @@ export function addSavedLook(list: readonly SavedLook[], look: SavedLook): Saved
   return [look, ...list.filter((l) => l.id !== look.id)];
 }
 
+/** `list` with the look of `next`'s key replaced by it, in the same place. */
+export function replaceSavedLook(list: readonly SavedLook[], next: SavedLook): SavedLook[] {
+  return list.map((l) => (l.id === next.id ? next : l));
+}
+
 export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLook[] {
   return list.filter((l) => l.id !== id);
 }
@@ -71,9 +76,14 @@ export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLo
 export function toValidSavedLook(value: unknown): SavedLook | null {
   const result = validateSavedLookInput(value);
   if (!result.ok) return null;
-  const savedAt = (value as { savedAt?: unknown }).savedAt;
+  const { savedAt, worn } = value as { savedAt?: unknown; worn?: unknown };
   if (typeof savedAt !== "string" || !Number.isFinite(Date.parse(savedAt))) return null;
-  return { ...result.look, savedAt };
+  return { ...result.look, savedAt, ...(isLookWear(worn) ? { worn } : {}) };
+}
+
+function isLookWear(value: unknown): value is LookWear {
+  const { count, lastOn } = (value ?? {}) as { count?: unknown; lastOn?: unknown };
+  return typeof count === "number" && count > 0 && typeof lastOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(lastOn);
 }
 
 /** Parse the stored list; anything malformed is dropped rather than thrown. */

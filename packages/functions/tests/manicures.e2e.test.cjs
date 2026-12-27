@@ -173,6 +173,48 @@ test("mani log and private photos, end to end (#990, #326)", async (t) => {
       assert.equal(await maniCount(owner), 0);
     });
 
+    await t.test("a mani keeps the look it was logged from, and the saved look says when it was worn (#1015)", async () => {
+      const key = `french-modern:${shade.red},${shade.blue},-`;
+      const look = { key, name: "Date night" };
+      const wear = (user, wornOn, shadeId, worn = look) =>
+        api("/manicures", { method: "POST", user, body: { wornOn, polishes: [{ shadeId }], look: worn } });
+      const steps = [
+        { role: "base", label: "Base", hex: "#C81E5A", source: "owned", shadeId: String(shade.red), brand: "B", name: "Red" },
+        { role: "accent", label: "Tip", hex: "#1E3A78", source: "owned", shadeId: String(shade.blue), brand: "B", name: "Blue" },
+        { role: "accent", label: "Accent nail", hex: "#D98A9E", source: "template" },
+      ];
+      const vibe = { occasion: "date", mood: "bold", finish: null, ownedOnly: false };
+      const saved = await api("/looks", { method: "POST", user: owner, body: { id: key, templateId: "french-modern", name: "French Modern", vibe, steps } });
+      expectStatus(saved, 201, "save the look");
+      assert.equal(saved.json.worn, null);
+
+      const manis = [await wear(owner, "2026-11-02", shade.red), await wear(owner, "2026-11-20", shade.red)];
+      for (const mani of manis) expectStatus(mani, 201, "wear");
+      assert.deepEqual(manis[0].json.look, look);
+      // Somebody else wearing a look of the same key is not counted here.
+      const theirs = await wear(other, "2026-11-25", shade.otherOwn);
+      expectStatus(theirs, 201, "their mani");
+      const worn = async (user) => (await api("/looks", { user })).json.looks.map((l) => l.worn);
+      assert.deepEqual(await worn(owner), [{ count: 2, lastOn: "2026-11-20" }]);
+      assert.deepEqual(await worn(other), []);
+      const listed = (await api("/manicures", { user: owner })).json.manicures;
+      assert.deepEqual(listed.map((m) => m.look), [look, look]);
+
+      // With one of its polishes it is still that look; with none it is not.
+      const edit = (body) => api(`/manicures/${manis[1].json.id}`, { method: "PATCH", user: owner, body });
+      assert.deepEqual((await edit({ polishes: [{ shadeId: shade.blue }] })).json.look, look);
+      const id = await createShade("not-in-the-look");
+      await hold(owner, id);
+      assert.equal((await edit({ polishes: [{ shadeId: id }] })).json.look, null);
+      assert.deepEqual(await worn(owner), [{ count: 1, lastOn: "2026-11-02" }]);
+      expectStatus(await wear(owner, "2026-11-02", shade.red, { key: "'; --", name: "x" }), 400, "a key that is none");
+
+      for (const mani of manis) expectStatus(await api(`/manicures/${mani.json.id}`, { method: "DELETE", user: owner }), 200, "cleanup");
+      expectStatus(await api(`/manicures/${theirs.json.id}`, { method: "DELETE", user: other }), 200, "cleanup");
+      assert.deepEqual(await worn(owner), [null]);
+      expectStatus(await api(`/looks?key=${encodeURIComponent(key)}`, { method: "DELETE", user: owner }), 204, "cleanup");
+    });
+
     let maniId;
     await t.test("create, edit and delete keep the wear counts right in Postgres", async () => {
       const post = (wornOn, shadeId) =>

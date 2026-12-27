@@ -1,6 +1,6 @@
 import { describeLook, type Polish, type SavedLook } from "swatchwatch-shared";
 import { applicationOrder, type ApplicationStep } from "./looks-detail";
-import { templateOfLook, type Look, type LookStep } from "./looks";
+import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, templateOfLook, type Look, type LookStep } from "./looks";
 
 /** A saved look's step: today's polish row when it is known, plus the names kept when it was saved. */
 export interface OpenedLookStep extends LookStep {
@@ -49,6 +49,41 @@ export function openSavedLook(saved: SavedLook, polishes: ReadonlyMap<string, Po
     steps,
     ownedSteps,
     missingSteps: steps.length - ownedSteps,
+  };
+}
+
+/** The name a saved look has without one of the user's own. */
+export function templateNameOf(saved: Pick<SavedLook, "templateId" | "steps" | "name">): string {
+  return templateOfLook(saved.templateId, saved.steps)?.name ?? saved.name;
+}
+
+/** What tells one saved look from another in the list, beside its name and colors. */
+export interface SavedLookFacts {
+  /** "Everyday · Soft" or the trend set, after the look's own title when the user renamed it. */
+  from: string;
+  /** "Saved Dec 27, 2026". */
+  saved: string;
+  /** "Worn twice, last on Dec 24, 2026", or null. */
+  worn: string | null;
+}
+
+/** A calendar day (`YYYY-MM-DD`) or a moment (ISO), as "Dec 27, 2026". */
+const inDays = (iso: string) => {
+  const isDay = iso.length === 10;
+  return new Date(isDay ? `${iso}T00:00:00Z` : iso).toLocaleDateString(undefined, { dateStyle: "medium", ...(isDay ? { timeZone: "UTC" } : {}) });
+};
+
+export function savedLookFacts(saved: SavedLook): SavedLookFacts {
+  const template = templateOfLook(saved.templateId, saved.steps);
+  const renamed = template !== undefined && template.name !== saved.name;
+  const vibe = `${LOOK_OCCASION_LABELS[saved.vibe.occasion]} · ${LOOK_MOOD_LABELS[saved.vibe.mood]}`;
+  const { worn } = saved;
+  const times = !worn ? null : worn.count === 1 ? "Worn once, on" : `Worn ${worn.count === 2 ? "twice" : `${worn.count} times`}, last on`;
+  return {
+    // A set's look is titled "<set>: <style>", so the title says the set.
+    from: template?.setTitle ? (renamed ? template.name : "Trending now") : renamed ? `${template.name} · ${vibe}` : vibe,
+    saved: `Saved ${inDays(saved.savedAt)}`,
+    worn: worn && times ? `${times} ${inDays(worn.lastOn)}` : null,
   };
 }
 

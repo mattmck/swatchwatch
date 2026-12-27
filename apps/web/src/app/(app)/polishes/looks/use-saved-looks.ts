@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SavedLookReplaceOption } from "swatchwatch-shared";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
-import { deleteSavedLook, listSavedLooks, saveLookToServer } from "@/lib/api";
+import { deleteSavedLook, listSavedLooks, renameSavedLook, saveLookToServer } from "@/lib/api";
 import { readDeviceAccount } from "@/lib/device-account";
 import {
   SAVED_LOOKS_CACHE_KEY,
@@ -13,6 +13,7 @@ import {
   pendingLooksKey,
   readLookList,
   removeSavedLook,
+  replaceSavedLook,
   saveFailure,
   writeLookList,
   type SavedLook,
@@ -148,6 +149,26 @@ export function useSavedLooks() {
     [lists.server, pendingKey, stillSameAccount]
   );
 
+  /** Resolves false when the name was not taken; the look then keeps the one it has. */
+  const rename = useCallback(
+    async (look: SavedLook, name: string): Promise<boolean> => {
+      let renamed: SavedLook = { ...look, name };
+      if (lists.server.some((l) => l.id === look.id)) {
+        try {
+          renamed = await renameSavedLook(look.id, name);
+        } catch {
+          return false;
+        }
+      }
+      changes.current += 1;
+      setLists((current) => ({ server: replaceSavedLook(current.server, renamed), pending: replaceSavedLook(current.pending, renamed) }));
+      if (stillSameAccount()) writeLookList(SAVED_LOOKS_CACHE_KEY, replaceSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), renamed));
+      writeLookList(pendingKey, replaceSavedLook(readLookList(pendingKey), renamed));
+      return true;
+    },
+    [lists.server, pendingKey, stillSameAccount]
+  );
+
   const looks = useMemo(() => mergeSavedLooks(lists.server, lists.pending), [lists]);
   const ids = useMemo(() => new Set(looks.map((l) => l.id)), [looks]);
   /** Looks that are only on this device. */
@@ -157,5 +178,5 @@ export function useSavedLooks() {
   }, [lists]);
   const status: "loading" | "ready" | "error" = answer?.tick !== tick ? "loading" : answer.ok ? "ready" : "error";
 
-  return { looks, ids, pendingIds, status, retry, save, remove };
+  return { looks, ids, pendingIds, status, retry, save, rename, remove };
 }
