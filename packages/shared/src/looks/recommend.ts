@@ -55,11 +55,17 @@
  *    dark muted shades that vanish and like higher chroma and lighter-than-skin picks. It is a soft
  *    preference, never a filter (owned still beats a catalog gap, templates keep their identity),
  *    and no skin tone leaves every result exactly as it was.
+ * 10. **Guessed colors** (`isEstimatedDisplayHex`: the only color stored is a guess from the
+ *    shade's name). A guess is chosen only when no measured shade fits the step, from the collection
+ *    or, unless owned only, from the catalog; the owned guesses are then offered as swaps. So an
+ *    owned guess still leads to a catalog query (`catalogQueriesForLooks`), and every list puts
+ *    measured shades first. Clients label a guess "Estimated color".
  */
 import type { ColorFamily } from "../color/color-family";
 import { classifyHexColorFamily } from "../color/color-family";
 import { finishCompatibility, finishFamily } from "../color/dupes";
 import { generateHarmonyColors } from "../color/harmonies";
+import { isEstimatedDisplayHex } from "../color/estimated-hex";
 import { TOPPER_FINISHES } from "../color/pair-it";
 import { hexToOklab, oklabDistance, colorDistance, type OKLab } from "../color/oklab";
 import type { ManicurePolishRole } from "../types/manicure";
@@ -488,7 +494,7 @@ export interface LookStep {
   source: LookStepSource;
   /** OKLAB distance from the polish to the step target (null without a polish). */
   distance: number | null;
-  /** Next-best owned polishes for "Swap" (never the chosen one). */
+  /** Next-best owned polishes for "Swap" (never the chosen one), measured colors first. */
   alternatives: Polish[];
 }
 
@@ -524,6 +530,12 @@ export interface RecommendLooksInput {
   includeToppers?: boolean;
   /** Optional skin tone (default: `vibe.skinTone`, else none = today's looks). */
   skinTone?: SkinTone | null;
+  /**
+   * Build exactly these templates, in this order, instead of ranking them all. For a client that
+   * recommends once from the collection and again with catalog rows: the second pass fills the gaps
+   * of the looks already on screen and never replaces them. One that cannot be built is left out.
+   */
+  templateIds?: readonly string[];
 }
 
 // ── Internals ────────────────────────────────────────────────
@@ -561,6 +573,8 @@ interface Candidate {
   family: string | undefined;
   /** The product is a topper (`product_category`), whatever its finishes say. */
   topperProduct: boolean;
+  /** The color is only a guess from the shade's name. */
+  estimated: boolean;
 }
 
 /** Null for a polish without a usable color, and for coats, treatments and accessories (#805). */
@@ -576,6 +590,7 @@ function toCandidate(polish: Polish): Candidate | null {
     finishes,
     family: finishes[0] ? finishFamily(finishes[0]) : undefined,
     topperProduct: category === "topper",
+    estimated: isEstimatedDisplayHex(polish),
   };
 }
 
@@ -682,9 +697,11 @@ function scoreTopper(c: Candidate, step: LookTemplateStep): Scored | null {
   return { candidate: c, distance, score: topperRank(c) * 0.05 + distance * 0.5 + finishPenalty(c.finishes, step.finishes) };
 }
 
+/** Best first; every measured color comes before every guessed one, whatever their scores. */
 function sortScored(list: Scored[]): Scored[] {
   return list.sort(
     (a, b) =>
+      Number(a.candidate.estimated) - Number(b.candidate.estimated) ||
       a.score - b.score ||
       a.candidate.polish.brand.localeCompare(b.candidate.polish.brand) ||
       a.candidate.polish.name.localeCompare(b.candidate.polish.name) ||
@@ -755,6 +772,17 @@ function filledStep(step: LookTemplateStep, scored: Scored, source: LookStepSour
   };
 }
 
+/** The polish for a step from its two sorted lists: a guessed color only when neither has a measured one. */
+function pickSource(owned: readonly Scored[], catalog: readonly Scored[]): "owned" | "catalog" | null {
+  if (owned[0] && !owned[0].candidate.estimated) return "owned";
+  if (catalog[0] && !catalog[0].candidate.estimated) return "catalog";
+  return owned[0] ? "owned" : catalog[0] ? "catalog" : null;
+}
+
+const asSwaps = (list: readonly Scored[]): Polish[] =>
+  // Extra headroom: alternatives used by other steps are filtered out at the end.
+  list.slice(0, MAX_STEP_ALTERNATIVES * 2).map((s) => s.candidate.polish);
+
 /** Build one look from a template, or null when it can't be built (owned-only, or no diverse base). */
 function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   const { vibe } = ctx;
@@ -775,41 +803,44 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
       .map((s) => withSkinTone(s, ctx.skinTone))
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
   );
+  if (baseRanked.length === 0 && vibe.ownedOnly) return null;
+  // Looked at only when the collection has no measured base.
+  const baseCatalog =
+    vibe.ownedOnly || (baseRanked[0] && !baseRanked[0].candidate.estimated)
+      ? []
+      : sortScored(
+          ctx.catalog
+            .filter((c) => !isTopOnly(c) && !(hasTopper && c.family === "glitter"))
+            .map((c) => scoreBase(c, baseStep, vibe))
+            .filter((s) => s.score <= CATALOG_MAX_DISTANCE)
+            .map((s) => withSkinTone(s, ctx.skinTone))
+            .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
+        );
+  const baseSource = pickSource(baseRanked, baseCatalog);
   let baseHex: string;
   let baseFamily: string | undefined;
-  if (baseRanked.length > 0) {
+  if (baseSource === "owned") {
     // With a skin tone the near-ties narrow to the best adjusted scores, so the preference decides
     // among equally good bases and the seed only breaks what is still tied.
     const tieBand = ctx.skinTone ? SKIN_TIE_BAND : BASE_TIE_BAND;
-    const ties = baseRanked.filter((s) => s.score <= baseRanked[0].score + tieBand);
+    const best = baseRanked[0];
+    const ties = baseRanked.filter((s) => s.candidate.estimated === best.candidate.estimated && s.score <= best.score + tieBand);
     const pick = ties[Math.floor(seededRandom(ctx.seed, template.id)() * ties.length)];
-    // Extra headroom: alternatives used by later steps are filtered out at the end.
-    const alternatives = baseRanked.filter((s) => s !== pick).slice(0, MAX_STEP_ALTERNATIVES * 2).map((s) => s.candidate.polish);
-    out.push(filledStep(baseStep, pick, "owned", alternatives));
+    out.push(filledStep(baseStep, pick, "owned", asSwaps(baseRanked.filter((s) => s !== pick))));
+    used.add(pick.candidate.polish.id);
+    baseHex = pick.candidate.hex;
+    baseFamily = pick.candidate.family;
+  } else if (baseSource === "catalog") {
+    const pick = baseCatalog[0];
+    out.push(filledStep(baseStep, pick, "catalog", asSwaps(baseRanked)));
     used.add(pick.candidate.polish.id);
     baseHex = pick.candidate.hex;
     baseFamily = pick.candidate.family;
   } else {
-    if (vibe.ownedOnly) return null;
-    const catalogPick = sortScored(
-      ctx.catalog
-        .filter((c) => !isTopOnly(c) && !(hasTopper && c.family === "glitter"))
-        .map((c) => scoreBase(c, baseStep, vibe))
-        .filter((s) => s.score <= CATALOG_MAX_DISTANCE)
-        .map((s) => withSkinTone(s, ctx.skinTone))
-        .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
-    )[0];
-    if (catalogPick) {
-      out.push(filledStep(baseStep, catalogPick, "catalog", []));
-      used.add(catalogPick.candidate.polish.id);
-      baseHex = catalogPick.candidate.hex;
-      baseFamily = catalogPick.candidate.family;
-    } else {
-      if (!diverseFrom(baseStep.hex, undefined, null, ctx.chosenBases)) return null;
-      out.push(emptyStep(baseStep, []));
-      baseHex = baseStep.hex;
-      baseFamily = undefined;
-    }
+    if (!diverseFrom(baseStep.hex, undefined, null, ctx.chosenBases)) return null;
+    out.push(emptyStep(baseStep, []));
+    baseHex = baseStep.hex;
+    baseFamily = undefined;
   }
 
   // Accents and topper, in template order.
@@ -835,32 +866,29 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
     const ownedRanked = sortScored(
       ctx.owned.filter((c) => !used.has(c.polish.id)).flatMap((c) => rank(c) ?? [])
     );
-    const pick = ownedRanked[0];
-    if (pick) {
-      const alternatives = ownedRanked.slice(1, 1 + MAX_STEP_ALTERNATIVES * 2).map((s) => s.candidate.polish);
-      out.push(filledStep(step, pick, "owned", alternatives));
-      used.add(pick.candidate.polish.id);
-      continue;
-    }
-    const optional = step.optional || step.role === "topper";
-    if (vibe.ownedOnly) {
-      if (optional) continue;
+    if (ownedRanked.length === 0 && vibe.ownedOnly) {
+      if (step.optional || step.role === "topper") continue;
       return null;
     }
-    const catalogPick = sortScored(
-      ctx.catalog
-        .filter((c) => !used.has(c.polish.id))
-        .flatMap((c) => {
-          const scored = rank(c);
-          return scored && scored.distance <= CATALOG_MAX_DISTANCE ? [scored] : [];
-        })
-    )[0];
-    if (catalogPick) {
-      out.push(filledStep(step, catalogPick, "catalog", []));
-      used.add(catalogPick.candidate.polish.id);
-    } else {
+    const catalogRanked =
+      vibe.ownedOnly || (ownedRanked[0] && !ownedRanked[0].candidate.estimated)
+        ? []
+        : sortScored(
+            ctx.catalog
+              .filter((c) => !used.has(c.polish.id))
+              .flatMap((c) => {
+                const scored = rank(c);
+                return scored && scored.distance <= CATALOG_MAX_DISTANCE ? [scored] : [];
+              })
+          );
+    const source = pickSource(ownedRanked, catalogRanked);
+    if (!source) {
       out.push(emptyStep(step, []));
+      continue;
     }
+    const pick = source === "owned" ? ownedRanked[0] : catalogRanked[0];
+    out.push(filledStep(step, pick, source, asSwaps(source === "owned" ? ownedRanked.slice(1) : ownedRanked)));
+    used.add(pick.candidate.polish.id);
   }
 
   // A swap never offers a polish another step of this look already uses.
@@ -905,12 +933,16 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     includeToppers: input.includeToppers ?? true,
     skinTone: input.skinTone ?? input.vibe.skinTone ?? null,
   };
-  const remaining = [...LOOK_TEMPLATES];
+  const fixed = input.templateIds;
+  const remaining = fixed
+    ? fixed.flatMap((id) => LOOK_TEMPLATES.find((t) => t.id === id) ?? [])
+    : [...LOOK_TEMPLATES];
   const looks: Look[] = [];
 
   while (looks.length < count && remaining.length > 0) {
     let best: { look: Look; template: LookTemplate; rank: number } | null = null;
-    for (const template of remaining) {
+    // A fixed list is taken in its order, one template per round.
+    for (const template of fixed ? remaining.slice(0, 1) : remaining) {
       const look = buildLook(template, ctx);
       if (!look) continue;
       const rank =
@@ -920,7 +952,11 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
         (OWNED_BONUS * look.ownedSteps) / look.steps.length;
       if (!best || rank > best.rank) best = { look, template, rank };
     }
-    if (!best) break;
+    if (!best) {
+      if (!fixed) break;
+      remaining.shift();
+      continue;
+    }
     looks.push(best.look);
     remaining.splice(remaining.indexOf(best.template), 1);
     for (const step of best.look.steps) if (step.polish) ctx.usedIds.add(step.polish.id);
@@ -948,8 +984,16 @@ export function maniEntriesForLook(look: Pick<Look, "steps">): { shadeId: string
     .map((s) => ({ shadeId: s.polish!.id, role: maniRoleForStep(s.role) }));
 }
 
+/** The step's color is only a guess from its polish's name: show "Estimated color" with it. */
+export function isEstimatedStep(step: Pick<LookStep, "polish">): boolean {
+  return step.polish !== null && isEstimatedDisplayHex(step.polish);
+}
+
 export interface LookCatalogQueries {
-  /** Color families of the color steps no owned polish filled (unique, first-seen order). */
+  /**
+   * Color families of the color steps no owned polish filled, or only one whose color is a guess
+   * (unique, first-seen order).
+   */
   families: ColorFamily[];
   /**
    * The target hexes of those steps per family (uppercase, unique, sorted), sent as `?nearHex=`
@@ -969,7 +1013,7 @@ export function catalogQueriesForLooks(
   const targetsByFamily: Partial<Record<ColorFamily, string[]>> = {};
   let toppers = false;
   for (const step of looks.flatMap((l) => l.steps)) {
-    if (step.source === "owned" && !options.includeOwned) continue;
+    if (step.source === "owned" && !options.includeOwned && !isEstimatedStep(step)) continue;
     if (step.role === "topper") {
       toppers = true;
       continue;

@@ -2,6 +2,7 @@ import { safeOutboundUrl } from "../constants/outbound-links";
 import { formatListAmount, listPriceOf, sumListPrices, type ListPriceSubtotal } from "../money/price-totals";
 import { resolvePolishFinishes } from "../types/polish";
 import type { LookStepRole } from "../types/looks";
+import { wantedShade } from "./color-words";
 import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, type Look, type LookStep, type Vibe } from "./recommend";
 
 /**
@@ -88,7 +89,7 @@ export function shoppingListText(look: Pick<Look, "name" | "steps">): string {
     const price = item.price ? formatListAmount(item.price.amount, item.price.currency) : null;
     const what = item.polish
       ? `${item.polish.name} — ${item.polish.brand}${price ? `, ${price}` : ""}${item.buyUrl ? ` (${item.buyUrl})` : ""}`
-      : `any shade close to ${item.targetHex}`;
+      : `any ${wantedShade(item)}`;
     lines.push(`${item.label}: ${what}`);
   }
   const subtotal = formatShoppingSubtotals(shoppingSubtotals(items).subtotals);
@@ -105,7 +106,7 @@ export function lookShareText(look: Pick<Look, "name" | "steps">, vibe: Vibe, ur
     if (step.polish) {
       lines.push(`${step.label}: ${step.polish.name} (${step.polish.brand})${step.source === "owned" ? "" : " — to add"}`);
     } else {
-      lines.push(`${step.label}: any shade close to ${step.targetHex} — to add`);
+      lines.push(`${step.label}: any ${wantedShade(step)} — to add`);
     }
   }
   if (url) lines.push(url);
@@ -135,7 +136,7 @@ function finishesOf(step: Pick<DetailStep, "polish">): string[] {
 }
 
 function nameOf(step: DetailStep): string {
-  return polishLabel(step) ?? `any shade close to ${step.targetHex}`;
+  return polishLabel(step) ?? `any ${wantedShade(step)}`;
 }
 
 /** Order to apply a look: base coat, base color, accent/tip, topper, top coat. */
