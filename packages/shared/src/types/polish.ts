@@ -216,6 +216,11 @@ export interface PolishCreateRequest {
    */
   captureId?: string;
   /**
+   * Update only, with `captureId`: names this one save (a UUID), so that sending it again changes
+   * nothing more and `POST /api/capture/{captureId}/take-back` can put the polish back as it was.
+   */
+  saveId?: string;
+  /**
    * Optional shade id when attaching an existing catalog entry to a user's collection.
    * When omitted, a new shade (brand/name) will be created or matched by name.
    */
@@ -252,8 +257,9 @@ export interface PolishCreateRequest {
   barcodeFormat?: string;
   quantity?: number;
   /**
-   * Create only: one bottle more than the list has at that moment (a new row gets its default), for
-   * a client whose own count may be old. Not together with `quantity` (400). Ignored by PUT.
+   * One bottle more than the list has at that moment (a new row gets its default), for
+   * a client whose own count may be old. Not together with `quantity` (400). PUT takes it only
+   * with `saveId`, whose repeat adds nothing, and ignores it otherwise.
    */
   addBottle?: boolean;
   /**

@@ -16,6 +16,7 @@ import {
   dispatchWhileCurrent,
   FRAME_LIMIT_FALLBACK_MESSAGE,
   frameCapMessage,
+  frameLimitSeconds,
   frameUploadFailureMessage,
   failureReason,
   framesReducer,
@@ -751,6 +752,17 @@ describe("actionFailureMessage", () => {
   it("falls back to a network error when the failure has no message", () => {
     assert.equal(actionFailureMessage("wishlist", "boom"), "Couldn't add it to your wishlist: network error. Try again.");
     assert.equal(actionFailureMessage("undo", new Error("  ")), "Couldn't update the quantity: network error. Try again.");
+  });
+});
+
+describe("frameLimitSeconds", () => {
+  it("is the wait of the frame cap's own refusal, and nothing for any other failure", () => {
+    const refused = (status: number, body: unknown) => Object.assign(new Error("x"), { status, body });
+    assert.equal(frameLimitSeconds(refused(429, { code: "capture_rate_limited", retryAfterSeconds: 720 })), 720);
+    assert.equal(frameLimitSeconds(refused(429, { code: "capture_rate_limited" })), 3600);
+    assert.equal(frameLimitSeconds(refused(429, { error: "slow down" })), null);
+    assert.equal(frameLimitSeconds(refused(409, { code: "capture_rate_limited", retryAfterSeconds: 720 })), null);
+    assert.equal(frameLimitSeconds(new TypeError("Failed to fetch")), null);
   });
 });
 

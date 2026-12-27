@@ -271,7 +271,7 @@ describe("shelf views", () => {
       { verdict: "not_found" },
       { verdict: "not_found" },
     ]);
-    assert.deepEqual(counts, { total: 6, owned: 1, wishlist: 1, new: 2, nearDupe: 1, notFound: 2 });
+    assert.deepEqual(counts, { total: 6, owned: 1, wishlist: 1, new: 2, nearDupe: 1, notFound: 2, pick: 0 });
   });
 
   it("offers the quick actions for the entry's current state", () => {
