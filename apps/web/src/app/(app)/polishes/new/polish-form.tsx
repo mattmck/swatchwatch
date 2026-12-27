@@ -168,6 +168,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const [savedFinishes, setSavedFinishes] = useState<string[]>([]);
   /** Adding it again would only write over the user's own row. */
   const alreadyOwned = picked?.status === "owned";
+  /** A scan sent here is finished by the save, also on a polish the user has: it learns the barcode. */
+  const finishesScan = Boolean(scanPrefill.barcode || scanPrefill.captureId);
   const minQuantity = isEditing ? 0 : 1;
   const quantity = form.quantity === "" ? minQuantity : Math.max(minQuantity, Math.floor(Number(form.quantity)) || 0);
   const { finishTypes } = useReferenceData();
@@ -204,6 +206,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     onPick: (polish) => {
       flushSync(() => {
         setPicked(polish);
+        // Their own count, so the box never shows a number that is not theirs.
+        if (polish.status === "owned" && !quantityTyped) setForm((prev) => ({ ...prev, quantity: String(polish.quantity ?? 1) }));
         setFieldErrors({});
         setSubmitError(null);
       });
@@ -214,7 +218,10 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
 
   /** Back to the typed brand and name, which were kept. */
   function unpick() {
-    flushSync(() => setPicked(null));
+    flushSync(() => {
+      setPicked(null);
+      if (!quantityTyped) setForm((prev) => ({ ...prev, quantity: "1" }));
+    });
     document.getElementById("name")?.focus();
   }
 
@@ -274,8 +281,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     };
   }, [editId, loadAttempt]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit(e?: React.FormEvent, options: { anotherBottle?: boolean } = {}) {
+    e?.preventDefault();
+    if (alreadyOwned && !finishesScan) return;
     setSubmitError(null);
     const errors = validateManualAdd(form, { catalogPolish: catalogPolish || picked !== null });
     showFieldErrors(errors);
@@ -302,7 +310,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const payload: PolishUpdateRequest = {
       // A chosen catalog polish is named by its id; nothing about the shade itself is sent.
       ...(picked ? { shadeId: picked.id } : catalogPolish ? {} : shadeFields),
-      quantity: quantityTyped ? quantity : undefined,
+      quantity: options.anotherBottle ? quantity + 1 : quantityTyped ? quantity : undefined,
       status,
       purchasePrice: price ?? emptyValue,
       purchaseCurrency: currency || emptyValue,
@@ -373,6 +381,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             hex: resolveDisplayHex(created),
             status: created.status ?? undefined,
             quantity: created.quantity,
+            alreadyHeld: created.saved.alreadyHeld && alreadyOwned,
           });
           router.replace(listHref);
         } else {
@@ -467,6 +476,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 polish={picked}
                 finishTypes={finishTypes}
                 openHref={detailHref(picked.id, listHref)}
+                scan={!finishesScan ? null : scanPrefill.barcode ? "barcode" : "photos"}
+                onAddBottle={submitting ? undefined : () => void handleSubmit(undefined, { anotherBottle: true })}
                 onChange={unpick}
               />
             ) : catalogPolish ? (
@@ -803,11 +814,19 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"
-                disabled={submitting || alreadyOwned}
+                disabled={submitting || (alreadyOwned && !finishesScan)}
                 aria-describedby={alreadyOwned ? "picked-note" : undefined}
                 className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90 disabled:opacity-60"
               >
-                {submitting ? "Saving…" : isEditing ? "Save Changes" : "Save Polish"}
+                {submitting
+                  ? "Saving…"
+                  : isEditing
+                    ? "Save Changes"
+                    : alreadyOwned && finishesScan
+                      ? scanPrefill.barcode
+                        ? "Save the barcode to it"
+                        : "This is my bottle"
+                      : "Save Polish"}
               </Button>
               <Button
                 type="button"
@@ -841,12 +860,17 @@ function PickedPolish({
   polish,
   finishTypes,
   openHref,
+  scan,
+  onAddBottle,
   onChange,
 }: {
   ref: React.Ref<HTMLDivElement>;
   polish: Polish;
   finishTypes: readonly FinishType[];
   openHref: string;
+  /** What Rapid Add sent along, which saving to an owned polish keeps; null without a scan. */
+  scan: "barcode" | "photos" | null;
+  onAddBottle: (() => void) | undefined;
   onChange: () => void;
 }) {
   const owned = polish.status === "owned";
@@ -874,11 +898,20 @@ function PickedPolish({
       </div>
       <p id="picked-note" className="text-sm text-muted-foreground">
         {owned
-          ? "You already have this polish. Open it to change the number of bottles or your notes."
+          ? scan === "barcode"
+            ? "You already have this polish. Save the barcode to it, so your next scan finds it, or add another bottle."
+            : scan
+              ? "You already have this polish. Say it is this bottle to finish the scan, or add another bottle."
+              : "You already have this polish. Open it to change the number of bottles or your notes."
           : "Saving adds this catalog polish. Its name, color and finish are the catalog’s; everything below is yours."}
       </p>
       <div className="flex flex-wrap gap-2">
-        {owned && (
+        {owned && scan && (
+          <Button type="button" variant="outline" size="sm" disabled={!onAddBottle} onClick={onAddBottle}>
+            Add another bottle
+          </Button>
+        )}
+        {owned && !scan && (
           <Button asChild size="sm">
             <Link href={openHref}>Open it</Link>
           </Button>

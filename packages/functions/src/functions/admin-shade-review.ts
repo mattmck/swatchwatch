@@ -25,10 +25,9 @@ import { trackEvent } from "../lib/telemetry";
 import { loadFinishCatalog } from "../lib/finishes";
 import { toImageProxyUrl } from "../lib/image-proxy";
 import { isCatalogStorageUrl } from "../lib/blob-storage";
-import { EXACT_MATCH_ORDER_SQL, loadPrivateShades, matchPrivateShade } from "../lib/private-matches";
+import { EXACT_MATCH_ORDER_SQL, loadPrivateShades, matchPrivateShade, mergeReviewedShade } from "../lib/private-matches";
 import {
   approveShade,
-  mergeShadeInto,
   parseApproveEdits,
   parseReviewNote,
   rejectShade,
@@ -517,16 +516,20 @@ async function merge(request: HttpRequest, context: InvocationContext, adminUser
     if (body?.keepNameAsAlias !== undefined && typeof body.keepNameAsAlias !== "boolean") {
       return { status: 400, jsonBody: { error: "keepNameAsAlias must be a boolean" } };
     }
+    if (body?.overrideDeclined !== undefined && typeof body.overrideDeclined !== "boolean") {
+      return { status: 400, jsonBody: { error: "overrideDeclined must be a boolean" } };
+    }
     const note = parseReviewNote(body?.note);
     const creatorId = await createdByUserId(shadeId);
 
     const outcome = await transaction((client) =>
-      mergeShadeInto(client, {
-        sourceShadeId: shadeId,
+      mergeReviewedShade(client, {
+        shadeId,
         targetShadeId,
         adminUserId,
-        keepNameAsAlias: body?.keepNameAsAlias as boolean | undefined,
         note,
+        keepNameAsAlias: body?.keepNameAsAlias as boolean | undefined,
+        overrideDeclined: body?.overrideDeclined === true,
       })
     );
 

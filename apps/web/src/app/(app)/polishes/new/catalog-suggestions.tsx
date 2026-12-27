@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FinishType, Polish } from "swatchwatch-shared";
 import { isEstimatedDisplayHex, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { ColorDot } from "@/components/color-dot";
@@ -38,8 +38,11 @@ export function useCatalogSuggestions(options: {
   const [attempt, setAttempt] = useState(0);
   // The text the user closed the list for; typing on opens it again.
   const [closedFor, setClosedFor] = useState<string | null>(null);
-  const [active, setActive] = useState({ key, index: -1 });
-  const [picking, setPicking] = useState<{ id: string; error: string | null } | null>(null);
+  // The highlighted row, of the very list it was highlighted in: another list starts without one.
+  const [active, setActive] = useState<{ key: string | null; list: CatalogSuggestions | null; index: number }>({ key, list: null, index: -1 });
+  const [picking, setPicking] = useState<{ id: string; key: string | null; error: string | null } | null>(null);
+  // Counts what outdates a pick that is still loading: newer text, a closed list, another pick.
+  const pickTurn = useRef(0);
 
   useEffect(() => {
     if (key === null) return;
@@ -60,6 +63,13 @@ export function useCatalogSuggestions(options: {
     };
   }, [key, attempt]);
 
+  useEffect(
+    () => () => {
+      pickTurn.current += 1;
+    },
+    [key]
+  );
+
   const current = key !== null && answer?.key === key ? answer : null;
   const searching = key !== null && !current;
   const failed = current !== null && current.found === null;
@@ -68,28 +78,33 @@ export function useCatalogSuggestions(options: {
   const closed = key !== null && closedFor === key;
   const suggestions = !closed && !failed ? (found?.suggestions ?? []) : [];
   const open = suggestions.length > 0;
-  const activeIndex = open && active.key === key ? active.index : -1;
+  const activeIndex = open && active.key === key && active.list === found ? active.index : -1;
 
   async function pick(suggestion: CatalogSuggestion) {
+    const turn = ++pickTurn.current;
     if (suggestion.polish) {
       setPicking(null);
       onPick(suggestion.polish);
       return;
     }
     // A close spelling comes without its color and without the user's own status.
-    setPicking({ id: suggestion.id, error: null });
+    setPicking({ id: suggestion.id, key, error: null });
     try {
       const polish = await getPolish(suggestion.id);
+      if (turn !== pickTurn.current) return;
       setPicking(null);
       onPick(polish);
     } catch (error) {
-      setPicking({ id: suggestion.id, error: loadErrorMessage(error, "That polish could not be loaded. Try again.") });
+      if (turn !== pickTurn.current) return;
+      setPicking({ id: suggestion.id, key, error: loadErrorMessage(error, "That polish could not be loaded. Try again.") });
     }
   }
 
   function close() {
+    pickTurn.current += 1;
+    setPicking(null);
     setClosedFor(key);
-    setActive({ key, index: -1 });
+    setActive({ key, list: null, index: -1 });
   }
 
   /** The list's last row is "None of these". */
@@ -99,11 +114,13 @@ export function useCatalogSuggestions(options: {
   }
 
   function highlight(index: number) {
-    setActive({ key, index });
+    setActive({ key, list: found, index });
     document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // The keys belong to the input method while it composes a character.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (closed) setClosedFor(null);
       if (!open) return;
@@ -138,7 +155,7 @@ export function useCatalogSuggestions(options: {
       closed: closed && (found?.suggestions.length ?? 0) > 0,
       nothing: current?.found?.suggestions.length === 0,
       activeIndex,
-      picking,
+      picking: picking?.key === key ? picking : null,
       choose,
       reopen: () => setClosedFor(null),
       retry: () => {

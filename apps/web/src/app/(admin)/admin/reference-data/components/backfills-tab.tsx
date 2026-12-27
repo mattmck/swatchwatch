@@ -48,6 +48,10 @@ interface BackfillDefinition {
   applyConfirm: string;
 }
 
+/** Both colors of a private polish and its catalog match, and how far apart they are (OKLAB). */
+const pairColors = (pair: Record<string, unknown>) =>
+  `(${pair.hex ?? "no color"} / ${pair.targetHex ?? "no color"}, distance ${pair.hexDistance ?? "not compared"})`;
+
 const BACKFILLS: BackfillDefinition[] = [
   {
     id: "image-variants",
@@ -400,7 +404,7 @@ const BACKFILLS: BackfillDefinition[] = [
     id: "private-matches",
     title: "Private polishes the catalog has now",
     description:
-      "Merges a polish a user added themselves into the catalog's, once exactly one catalog shade has the same brand and name (#536). The user's row, manis, listings and learned barcodes move; the catalog shade itself does not change. Left alone and listed: several shades of that name, vendor codes, finishes or collections that contradict each other, a user with a nail photo on both, and a user who said \"No thanks\" to the catalog's polish. Rejected submissions are not read. A merge cannot be undone, so read the dry run first.",
+      "Merges a polish a user added themselves into the catalog's, once exactly one catalog shade has the same brand and name (#536). The user's row, manis, listings and learned barcodes move; the catalog shade itself does not change. Left alone and listed: several shades of that name, vendor codes, finishes, collections or colors that contradict each other, a user with a nail photo on both, and a user who said \"No thanks\" to the catalog's polish. Rejected submissions are not read. A merge cannot be undone, so read the dry run first; it shows both colors of every pair.",
     command: "npm run backfill:private-matches --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/private-matches/backfill",
     cursorKey: "afterShadeId",
@@ -434,13 +438,13 @@ const BACKFILLS: BackfillDefinition[] = [
       {
         key: "merges",
         label: "Merges",
-        format: (m) => `${m.shadeId} ${m.brand} "${m.name}" → ${m.targetShadeId} ${m.targetBrand} "${m.targetName}"`,
+        format: (m) => `${m.shadeId} ${m.brand} "${m.name}" → ${m.targetShadeId} ${m.targetBrand} "${m.targetName}" ${pairColors(m)}`,
       },
       {
         key: "skipped",
         label: "Left alone",
         format: (k) =>
-          `${k.shadeId} ${k.brand} "${k.name}" (${Array.isArray(k.reasons) ? k.reasons.join(", ") : ""}): ${Array.isArray(k.candidateShadeIds) ? k.candidateShadeIds.join(", ") : ""}`,
+          `${k.shadeId} ${k.brand} "${k.name}" (${Array.isArray(k.reasons) ? k.reasons.join(", ") : ""}): ${Array.isArray(k.candidateShadeIds) ? k.candidateShadeIds.join(", ") : ""} ${pairColors(k)}`,
       },
     ],
     applyConfirm:

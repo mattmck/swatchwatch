@@ -30,6 +30,7 @@ const DIFFERENCE_TEXT: Record<PrivateMatchDifference, string> = {
   finish: "the finishes differ",
   collection: "the collections differ",
   vendor_code: "the vendor codes differ",
+  color_differs: "the colors are clearly different",
   holder_declined: "a holder said “No thanks” to the catalog’s polish",
 };
 

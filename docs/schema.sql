@@ -728,6 +728,8 @@ CREATE TABLE user_inventory_item (
   -- When the owner declined "This polish is in the catalog now. Use it?" on their private shade
   -- (migration 20261227082244000_catalog-offer-declined, #1008); NULL = never asked or not declined.
   catalog_offer_declined_at TIMESTAMPTZ,
+  -- The catalog shade that was declined (migration 20261227093626000_catalog-offer-declined-shade); another match is offered again.
+  catalog_offer_declined_shade_id BIGINT REFERENCES shade(shade_id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT uq_user_inventory_shade UNIQUE (user_id, shade_id)

@@ -381,3 +381,101 @@ test("the seeded catalog answers what is typed (real API, nothing saved)", async
   await page.getByRole("option", { name: /Big Apple Red/ }).click();
   await expect(page.getByTestId("picked-polish")).toContainText("OPI Big Apple Red");
 });
+
+test("text typed after a pick, a later pick and a closed list all outdate a slow one (#1008)", async ({ page }) => {
+  const similar = [
+    { shadeId: "12", brand: "OPI", name: "Big Apple Red", finishes: ["creme"], similarity: 0.8 },
+    { shadeId: "14", brand: "Orly", name: "The Big Apple", finishes: [], similarity: 0.5 },
+  ];
+  await mockAddForm(page, { similar });
+  const waiting: (() => void)[] = [];
+  await page.route("**/api/polishes/12", async (route) => {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+    await route.fulfill({ json: catalogRow() }).catch(() => {});
+  });
+  await page.route("**/api/polishes/14", (route) => route.fulfill({ json: catalogRow({ id: "14", brand: "Orly", name: "The Big Apple" }) }));
+  const name = page.getByLabel(/^Name/);
+  const slow = async () => {
+    const started = waiting.length;
+    await page.getByRole("option", { name: /OPI Big Apple Red/ }).click();
+    await expect.poll(() => waiting.length).toBe(started + 1);
+  };
+  const answerSlow = async () => {
+    const answered = page.waitForResponse("**/api/polishes/12");
+    waiting.at(-1)!();
+    await answered;
+    await page.waitForTimeout(200);
+  };
+
+  await name.fill("big aple");
+  await slow();
+  await name.fill("big aple r");
+  await answerSlow();
+  await expect(page.getByTestId("picked-polish")).toHaveCount(0);
+  await expect(name).toHaveValue("big aple r");
+
+  await slow();
+  await name.press("Escape");
+  await answerSlow();
+  await expect(page.getByTestId("picked-polish")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Show the catalog matches" }).click();
+  await slow();
+  await page.getByRole("option", { name: /Orly The Big Apple/ }).click();
+  await expect(page.getByTestId("picked-polish")).toContainText("Orly The Big Apple");
+  await answerSlow();
+  await expect(page.getByTestId("picked-polish")).toContainText("Orly The Big Apple");
+});
+
+test("the highlight belongs to the list it was set in, and composing keys are left alone (#1008)", async ({ page }) => {
+  let release: (() => void) | undefined;
+  await mockAddForm(page, {});
+  await page.route("**/api/polishes?*", async (route) => {
+    const text = new URL(route.request().url()).searchParams.get("search") ?? "";
+    const rows = text === "big" ? ["One", "Two", "Three"] : ["Four"];
+    if (text === "bigger") await new Promise<void>((resolve) => (release = resolve));
+    await route.fulfill({ json: { polishes: rows.map((n, i) => catalogRow({ id: `${text.length}${i}`, name: n })), total: rows.length, page: 1, pageSize: 12 } });
+  });
+  const name = page.getByLabel(/^Name/);
+  await name.fill("big");
+  await expect(page.getByRole("option", { name: /Three/ })).toBeVisible();
+  await name.fill("bigger");
+  await expect.poll(() => release !== undefined).toBe(true);
+  // The old list is still shown while the new search runs: highlight its third row.
+  for (let i = 0; i < 3; i += 1) await name.press("ArrowDown");
+  await expect(page.getByRole("option", { name: /Three/ })).toHaveAttribute("aria-selected", "true");
+  release!();
+  await expect(page.getByRole("option", { name: /Four/ })).toBeVisible();
+  await expect(name).not.toHaveAttribute("aria-activedescendant");
+  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
+
+  const press = (isComposing: boolean) =>
+    name.evaluate((input, composing) => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true, isComposing: composing }));
+    }, isComposing);
+  await press(true);
+  await expect(name).not.toHaveAttribute("aria-activedescendant");
+  await press(false);
+  await expect(name).toHaveAttribute("aria-activedescendant", "catalog-suggestions-0");
+});
+
+test("a scan finished on a polish the user owns saves its barcode, with or without another bottle (#1008)", async ({ page }) => {
+  const owned = catalogRow({ status: "owned", quantity: 3 });
+  const { saves } = await mockAddForm(page, {
+    search: () => [owned],
+    save: (body) => ({ status: 201, json: { ...owned, quantity: body.quantity ?? 3, saved: { as: "catalog", alreadyHeld: true } } }),
+  });
+  const scan = "/polishes/new/?barcode=0036000291452&barcodeFormat=upc_a&capture=0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a&name=Big+Apple+Red&returnTo=%2Frapid-add";
+  for (const [button, quantity] of [["Save the barcode to it", undefined], ["Add another bottle", 4]] as const) {
+    await page.goto(scan);
+    await page.getByRole("option", { name: /Big Apple Red.*Owned/ }).click();
+    await expect(page.getByTestId("picked-polish")).toContainText("You already have this polish. Save the barcode to it");
+    await page.getByRole("button", { name: button }).click();
+    await expect(page).toHaveURL(/\/rapid-add/);
+    const body = saves.at(-1)!;
+    expect(body).toMatchObject({ shadeId: "12", barcode: "0036000291452", captureId: "0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a" });
+    expect(body.quantity).toBe(quantity);
+    await expect(page.getByText("Saved to a polish you have")).toBeVisible();
+  }
+  expect(saves).toHaveLength(2);
+});

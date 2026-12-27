@@ -10,9 +10,9 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 
 **One rule (#1003):** a polish is untried when it is owned, has no `tried_at`, and is a color polish or a topper (`WEAR_CATEGORIES`). Base coats, top coats, treatments and accessories are never untried. In code that is `isUntriedInventory` (`packages/shared/src/types/inventory.ts`) and its SQL mirror `UNTRIED_SQL` (`packages/functions/src/lib/inventory.ts`); `Polish.isUntried`, `GET /api/polishes?untried=true`, the export and the collection stats all use them. Never write the condition out again. A row with only a SKU (no `shade_id`) is never untried, in the export as in the stats: it is not on the polish list and cannot be logged as worn. On the dashboard the "Untried" tile and the "Worn vs waiting" panel both show `untried` of `GET /api/stats/collection`, and the tile links to the list with the same total.
 
-**Private polish the catalog has now (#1008):** `user_inventory_item.catalog_offer_declined_at` remembers the owner's "No thanks" to the catalog's polish; it is not an inventory status and no response carries it. Rules: `docs/agents/catalog-finishes-and-categories.md`.
+**Private polish the catalog has now (#1008):** `user_inventory_item.catalog_offer_declined_at` and `catalog_offer_declined_shade_id` remember the owner's "No thanks" to the catalog's polish and which one it was; they are no inventory status and no response carries them. Rules: `docs/agents/catalog-finishes-and-categories.md`.
 
-**Adding by hand:** `/polishes/new` sends `quantity` only when the user changed it, so adding a polish that is already on the list does not reset its bottle count; the API gives a new row its default.
+**Adding by hand:** `/polishes/new` sends `quantity` only when the user changed it, so adding a polish that is already on the list does not reset its bottle count. Without a `quantity` the API gives a new row its default, and a row that moves into `owned` or `destash` from another status at least one bottle (a wishlist or archived row has none).
 
 ## Wear stats
 

@@ -8,8 +8,10 @@
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
  *   npm run backfill:private-matches --workspace=swatchwatch-functions -- [--write] [--after <shadeId>] [--limit <1-200>] [--out report.json]
  *
- * A dry run executes each batch's statements and rolls them back, so its report is exact. Read it
- * before --write: a merge cannot be undone. Idempotent. On an error it prints the --after value to
+ * A dry run executes each batch's statements and rolls them back, so its report is exact for that
+ * batch. A later batch does not see what an earlier one would have changed (one user holding two
+ * private copies of a polish), so a real run can differ there. Read it before --write: a merge cannot
+ * be undone. Every pair is printed with both colors and the OKLAB distance between them. Idempotent. On an error it prints the --after value to
  * resume from.
  */
 const { openReport } = require("./backfill-report.cjs");
@@ -59,11 +61,13 @@ async function main() {
     const batch = await response.json();
     for (const key of Object.keys(totals)) totals[key] += batch[key];
     for (const key of Object.keys(collected)) collected[key].push(...batch[key]);
+    const colors = (pair) =>
+      `(${pair.hex ?? "no color"} / ${pair.targetHex ?? "no color"}, distance ${pair.hexDistance ?? "not compared"})`;
     for (const merge of batch.merges) {
-      console.log(`  merge ${merge.shadeId} ${merge.brand} "${merge.name}" → ${merge.targetShadeId} ${merge.targetBrand} "${merge.targetName}"`);
+      console.log(`  merge ${merge.shadeId} ${merge.brand} "${merge.name}" → ${merge.targetShadeId} ${merge.targetBrand} "${merge.targetName}" ${colors(merge)}`);
     }
     for (const skip of batch.skipped) {
-      console.log(`  skipped ${skip.shadeId} ${skip.brand} "${skip.name}" (${skip.reasons.join(", ")}): ${skip.candidateShadeIds.join(", ")}`);
+      console.log(`  skipped ${skip.shadeId} ${skip.brand} "${skip.name}" (${skip.reasons.join(", ")}): ${skip.candidateShadeIds.join(", ")} ${colors(skip)}`);
     }
     console.log(`after=${afterShadeId}: ${batch.scanned} private shades with a match, ${batch.merged} ${write ? "merged" : "to merge"}, ${batch.skipped.length} skipped`);
     report.save(batch.nextAfterShadeId);

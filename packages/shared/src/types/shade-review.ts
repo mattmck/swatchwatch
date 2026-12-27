@@ -49,10 +49,11 @@ export interface ShadeReviewMergeCandidate extends ShadeReviewHexes {
 
 /**
  * What speaks against a private shade and its exact catalog match being one polish. `finish`,
- * `collection` and `vendor_code`: both sides have one and they disagree. `holder_declined`: someone
- * who holds the private shade answered "No thanks" to the catalog's polish.
+ * `collection` and `vendor_code`: both sides have one and they disagree. `color_differs`: both have a
+ * color and the two are more than 0.10 OKLAB apart. `holder_declined`: someone who holds the private
+ * shade answered "No thanks" to this catalog polish.
  */
-export type PrivateMatchDifference = "finish" | "collection" | "vendor_code" | "holder_declined";
+export type PrivateMatchDifference = "finish" | "collection" | "vendor_code" | "color_differs" | "holder_declined";
 
 /** The one active catalog shade with a submission's brand and name (`shade.name_key`). */
 export interface ShadeReviewExactMatch {
@@ -62,6 +63,9 @@ export interface ShadeReviewExactMatch {
   /** Empty when nothing contradicts the merge. */
   differences: PrivateMatchDifference[];
 }
+
+/** `code` of the 409 of a merge that a holder said "No thanks" to; send `overrideDeclined` to merge anyway. */
+export const HOLDER_DECLINED_CODE = "holder_declined";
 
 /** One `user_submitted` shade awaiting (or after) admin review. */
 export interface ShadeReviewItem extends ShadeReviewHexes {
@@ -128,8 +132,10 @@ export interface ShadeReviewApproveRequest {
 /** `POST /api/shades-admin/review/{id}/merge` */
 export interface ShadeReviewMergeRequest {
   targetShadeId: string | number;
-  /** Add the submitted name as an alias of the target when it differs (default true). */
+  /** Add the submitted name as an alias of the target when it differs (default true; false for an exact match). */
   keepNameAsAlias?: boolean;
+  /** Merge although a holder answered "No thanks" to the target (409 `holder_declined` otherwise). */
+  overrideDeclined?: boolean;
   note?: string;
 }
 

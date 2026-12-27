@@ -18,11 +18,16 @@
  */
 import type { PoolClient } from "pg";
 import {
+  colorDistance,
+  HOLDER_DECLINED_CODE,
+  MEDIUM_CONFIDENCE_MAX_DISTANCE,
   resolveDisplayHexDetailed,
+  savedLookKey,
   shadeNameKey,
   type CatalogMatchAnswerRequest,
   type CatalogMatchOffer,
   type PrivateMatchDifference,
+  type SavedLookStep,
 } from "swatchwatch-shared";
 import { recomputeWearStats } from "./manicure";
 import { parseIdText } from "./polish-request";
@@ -31,6 +36,7 @@ import {
   lockShades,
   mergeShadeInto,
   NailPhotosOnBothError,
+  ShadeReviewError,
   type MergeShadeOptions,
   type MergeShadeOutcome,
 } from "./shade-review";
@@ -82,22 +88,22 @@ interface ShadeFacts {
   finish: string | null;
   collection: string | null;
   aliases: string[] | null;
-}
-
-export interface CatalogCandidate extends ShadeFacts {
-  /** SKUs of the shade's brand-store listings: a match only, never a difference. */
-  storeSkus: string[] | null;
-  colorName: string | null;
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
   hexAgreement: number | null;
 }
 
+export interface CatalogCandidate extends ShadeFacts {
+  /** SKUs of the shade's brand-store listings: a match only, never a difference. */
+  storeSkus: string[] | null;
+  colorName: string | null;
+  /** Someone who holds the private shade answered "No thanks" to this one. */
+  holderDeclined: boolean;
+}
+
 export interface PrivateShadeRow extends ShadeFacts {
   createdByUserId: string | null;
-  /** Someone who holds it answered "No thanks" to the catalog's polish. */
-  holderDeclined: boolean;
   /** Every shade `catalogCandidateSql` finds, lowest id first. */
   candidates: CatalogCandidate[];
 }
@@ -110,6 +116,25 @@ export type PrivateShadeMatch =
 function finishesOf(shade: ShadeFacts): string[] {
   const finishes = shade.finishes?.length ? shade.finishes : shade.finish ? [shade.finish] : [];
   return finishes.map((finish) => finish.trim().toLowerCase()).filter(Boolean);
+}
+
+/** The hex the app displays for a shade (vendor > detected > name), or null. */
+function displayHexOf(shade: ShadeFacts): string | null {
+  const { hex } = resolveDisplayHexDetailed({
+    vendorHex: shade.vendorHex ?? undefined,
+    detectedHex: shade.detectedHex ?? undefined,
+    nameHex: shade.nameHex ?? undefined,
+    hexAgreement: shade.hexAgreement,
+  });
+  return hex ?? null;
+}
+
+/** The colors of a pair and their OKLAB distance; the distance is null when a side has no color. */
+export function comparePairColors(mine: ShadeFacts, listed: ShadeFacts) {
+  const hex = displayHexOf(mine);
+  const targetHex = displayHexOf(listed);
+  const distance = hex && targetHex ? colorDistance(hex, targetHex) : Number.NaN;
+  return { hex, targetHex, hexDistance: Number.isFinite(distance) ? Math.round(distance * 1000) / 1000 : null };
 }
 
 /** The matching rule applied to a row of `loadPrivateShades`. Pure. */
@@ -140,7 +165,11 @@ export function matchPrivateShade(row: PrivateShadeRow): PrivateShadeMatch {
     differences.push("vendor_code");
   }
 
-  if (row.holderDeclined) differences.push("holder_declined");
+  // The line past which the repo calls two colors noticeably different (as the name-duplicates job).
+  const { hexDistance } = comparePairColors(row, target);
+  if (hexDistance !== null && hexDistance > MEDIUM_CONFIDENCE_MAX_DISTANCE) differences.push("color_differs");
+
+  if (target.holderDeclined) differences.push("holder_declined");
   return { outcome: "exact", target, differences };
 }
 
@@ -163,11 +192,11 @@ export async function loadPrivateShades(
             src.finish,
             src.collection,
             ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = src.shade_id) AS aliases,
+            src.vendor_hex AS "vendorHex",
+            src.detected_hex AS "detectedHex",
+            src.name_hex AS "nameHex",
+            src.hex_agreement::float8 AS "hexAgreement",
             src.created_by_user_id::text AS "createdByUserId",
-            EXISTS (
-              SELECT 1 FROM user_inventory_item ui
-              WHERE ui.shade_id = src.shade_id AND ui.catalog_offer_declined_at IS NOT NULL
-            ) AS "holderDeclined",
             COALESCE((
               SELECT jsonb_agg(
                 jsonb_build_object(
@@ -183,7 +212,11 @@ export async function loadPrivateShades(
                   'vendorHex', cat.vendor_hex,
                   'detectedHex', cat.detected_hex,
                   'nameHex', cat.name_hex,
-                  'hexAgreement', cat.hex_agreement
+                  'hexAgreement', cat.hex_agreement,
+                  'holderDeclined', EXISTS (
+                    SELECT 1 FROM user_inventory_item ui
+                    WHERE ui.shade_id = src.shade_id AND ui.catalog_offer_declined_shade_id = cat.shade_id
+                  )
                 ) ORDER BY cat.shade_id
               )
               FROM shade cat
@@ -216,6 +249,8 @@ export interface PrivateMatchBatchOptions {
   adminUserId: number;
 }
 
+type PrivateMatchColors = ReturnType<typeof comparePairColors>;
+
 export type PrivateMatchSkipReason = PrivateMatchDifference | "several_matches" | "nail_photos_on_both";
 
 export interface PrivateMatchBatchReport {
@@ -227,8 +262,22 @@ export interface PrivateMatchBatchReport {
   inventoryRowsMoved: number;
   /** Rows folded into the row the user already had for the catalog's polish. */
   inventoryRowsCombined: number;
-  merges: { shadeId: number; targetShadeId: number; brand: string; name: string; targetBrand: string; targetName: string }[];
-  skipped: { shadeId: number; brand: string; name: string; reasons: PrivateMatchSkipReason[]; candidateShadeIds: number[] }[];
+  merges: (PrivateMatchColors & {
+    shadeId: number;
+    targetShadeId: number;
+    brand: string;
+    name: string;
+    targetBrand: string;
+    targetName: string;
+  })[];
+  /** The colors are null when several shades match: there is no one pair to compare. */
+  skipped: (PrivateMatchColors & {
+    shadeId: number;
+    brand: string;
+    name: string;
+    reasons: PrivateMatchSkipReason[];
+    candidateShadeIds: number[];
+  })[];
   /** Pass as `afterShadeId` for the next batch; null when the scan is finished. */
   nextAfterShadeId: number | null;
 }
@@ -256,6 +305,98 @@ export function parsePrivateMatchBatchBody(raw: unknown): Omit<PrivateMatchBatch
   return { afterShadeId, limit, dryRun };
 }
 
+/**
+ * How a private shade is merged into its exact match, by the job and from the queue. One name key:
+ * every lookup finds the shade under the user's spelling, so it adds no alias to the catalog. A
+ * wishlist row never adds a bottle to an owned one.
+ */
+const EXACT_PAIR_MERGE = { keepNameAsAlias: false, inventoryQuantity: "same_status" } as const;
+
+async function auditMerge(
+  client: Queryable,
+  merge: {
+    adminUserId: number;
+    outcome: MergeShadeOutcome;
+    sourceName: string | null;
+    targetName: string | null;
+    reason: "private_shade" | "review_queue";
+    note: string | null;
+    declinedOverridden?: boolean;
+  }
+): Promise<void> {
+  const { outcome } = merge;
+  await client.query(
+    `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
+     VALUES ($1, NULL, 'shade.catalog_merge', $2::jsonb, $3)`,
+    [
+      merge.adminUserId,
+      JSON.stringify({
+        sourceShadeId: outcome.sourceShadeId,
+        targetShadeId: outcome.targetShadeId,
+        sourceName: merge.sourceName,
+        targetName: merge.targetName,
+        reason: merge.reason,
+        inventoryRowsMoved: outcome.movedInventoryRows,
+        inventoryRowsCombined: outcome.combinedInventoryRows,
+        ...(merge.declinedOverridden ? { declinedOverridden: true } : {}),
+      }),
+      merge.note,
+    ]
+  );
+}
+
+/**
+ * An admin's merge from the review queue, in the caller's transaction. Refused (409
+ * `holder_declined`) while someone who holds the private shade has said "No thanks" to the target,
+ * unless the admin says to merge anyway. A merge into the exact match follows the batch job's rules
+ * (`EXACT_PAIR_MERGE`); one into any other shade adds the counts and keeps the submitted name as an
+ * alias, which is then another spelling.
+ */
+export async function mergeReviewedShade(
+  client: PoolClient,
+  options: {
+    shadeId: number;
+    targetShadeId: number;
+    adminUserId: number;
+    note: string | null;
+    keepNameAsAlias?: boolean;
+    overrideDeclined: boolean;
+  }
+): Promise<MergeShadeOutcome> {
+  const { shadeId, targetShadeId, adminUserId, note } = options;
+  const locked = await lockShades(client, [shadeId, targetShadeId]);
+  const declined = await client.query(
+    `SELECT 1 FROM user_inventory_item WHERE shade_id = $1 AND catalog_offer_declined_shade_id = $2 LIMIT 1`,
+    [shadeId, targetShadeId]
+  );
+  if (declined.rows.length > 0 && !options.overrideDeclined) {
+    throw new ShadeReviewError(409, "Someone who has this polish said “No thanks” to the catalog’s polish.", {
+      code: HOLDER_DECLINED_CODE,
+    });
+  }
+  const [row] = await loadPrivateShades(client, [shadeId]);
+  const match = row ? matchPrivateShade(row) : null;
+  const exact = match?.outcome === "exact" && Number(match.target.shadeId) === targetShadeId;
+  const outcome = await mergeShadeInto(client, {
+    sourceShadeId: shadeId,
+    targetShadeId,
+    adminUserId,
+    note,
+    ...(exact ? EXACT_PAIR_MERGE : {}),
+    ...(options.keepNameAsAlias === undefined ? {} : { keepNameAsAlias: options.keepNameAsAlias }),
+  });
+  await auditMerge(client, {
+    adminUserId,
+    outcome,
+    sourceName: locked.get(shadeId)?.name ?? null,
+    targetName: locked.get(targetShadeId)?.name ?? null,
+    reason: "review_queue",
+    note,
+    declinedOverridden: declined.rows.length > 0,
+  });
+  return outcome;
+}
+
 class DryRunRollback extends Error {
   constructor() {
     super("Private-match dry run (rolled back)");
@@ -266,7 +407,8 @@ class DryRunRollback extends Error {
  * One batch: merges each pending private shade into its exact catalog match when nothing speaks
  * against it, and lists the rest with the reason. Rejected submissions are left alone: an admin has
  * decided about those. A dry run executes the same statements and rolls them back, so its report is
- * exact. Keyset-paginated over the private shade's id; idempotent (a merged shade is no longer
+ * exact for the batch; a run is several batches, and what an earlier one would have changed (two
+ * private copies of one polish, one user holding both) is not there for a later one. Keyset-paginated over the private shade's id; idempotent (a merged shade is no longer
  * pending).
  */
 export async function runPrivateMatchBatch(
@@ -287,8 +429,9 @@ export async function runPrivateMatchBatch(
   const changedShadeIds = new Set<number>();
   const affectedUserIds = new Set<number>();
 
-  const page = await db.query<{ shadeId: string }>(
-    `SELECT src.shade_id::text AS "shadeId"
+  const page = await db.query<{ shadeId: string; candidateShadeIds: string[] }>(
+    `SELECT src.shade_id::text AS "shadeId",
+            ARRAY(SELECT cat.shade_id::text FROM shade cat WHERE ${catalogCandidateSql("src", "cat")}) AS "candidateShadeIds"
      FROM shade src
      WHERE src.shade_id > $1
        AND ${privateShadeSql("src")}
@@ -305,13 +448,15 @@ export async function runPrivateMatchBatch(
 
   const apply = async (client: PoolClient) => {
     // Locked before they are judged: an edit or review saved in between would be merged away unseen.
-    const locked = await lockShades(client, shadeIds);
+    // Both sides of every pair at once, so the locks are taken in ascending id as everywhere else.
+    const locked = await lockShades(client, [...new Set([...shadeIds, ...page.rows.flatMap((row) => row.candidateShadeIds.map(Number))])]);
     const pending = shadeIds.filter((id) => locked.get(id)?.reviewStatus === null);
     for (const row of await loadPrivateShades(client, pending)) {
       const shadeId = Number(row.shadeId);
-      const skip = (reasons: PrivateMatchSkipReason[], candidateShadeIds: number[]) =>
-        report.skipped.push({ shadeId, brand: row.brand, name: row.name, reasons, candidateShadeIds });
       const match = matchPrivateShade(row);
+      const colors = match.outcome === "exact" ? comparePairColors(row, match.target) : { hex: null, targetHex: null, hexDistance: null };
+      const skip = (reasons: PrivateMatchSkipReason[], candidateShadeIds: number[]) =>
+        report.skipped.push({ shadeId, brand: row.brand, name: row.name, reasons, candidateShadeIds, ...colors });
       if (match.outcome === "none") continue;
       if (match.outcome === "several") {
         skip(["several_matches"], match.candidateShadeIds);
@@ -329,10 +474,7 @@ export async function runPrivateMatchBatch(
           targetShadeId,
           adminUserId: options.adminUserId,
           note: MERGE_NOTE,
-          // One name key: every lookup finds the shade under the user's spelling without an alias.
-          keepNameAsAlias: false,
-          // A wishlist row never adds a bottle to an owned one.
-          inventoryQuantity: "same_status",
+          ...EXACT_PAIR_MERGE,
         });
       } catch (error) {
         // Refused before anything was changed.
@@ -347,24 +489,16 @@ export async function runPrivateMatchBatch(
         name: row.name,
         targetBrand: match.target.brand,
         targetName: match.target.name,
+        ...colors,
       };
-      await client.query(
-        `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
-         VALUES ($1, NULL, 'shade.catalog_merge', $2::jsonb, $3)`,
-        [
-          options.adminUserId,
-          JSON.stringify({
-            sourceShadeId: shadeId,
-            targetShadeId,
-            sourceName: row.name,
-            targetName: match.target.name,
-            reason: "private_shade",
-            inventoryRowsMoved: outcome.movedInventoryRows,
-            inventoryRowsCombined: outcome.combinedInventoryRows,
-          }),
-          MERGE_NOTE,
-        ]
-      );
+      await auditMerge(client, {
+        adminUserId: options.adminUserId,
+        outcome,
+        sourceName: row.name,
+        targetName: match.target.name,
+        reason: "private_shade",
+        note: MERGE_NOTE,
+      });
       report.merges.push(merge);
       report.merged += 1;
       report.inventoryRowsMoved += outcome.movedInventoryRows;
@@ -419,12 +553,6 @@ export function parseCatalogMatchAnswer(body: Record<string, unknown>): {
 }
 
 function toOffer(target: CatalogCandidate): CatalogMatchOffer {
-  const { hex } = resolveDisplayHexDetailed({
-    vendorHex: target.vendorHex ?? undefined,
-    detectedHex: target.detectedHex ?? undefined,
-    nameHex: target.nameHex ?? undefined,
-    hexAgreement: target.hexAgreement,
-  });
   return {
     shadeId: target.shadeId,
     brand: target.brand,
@@ -432,30 +560,29 @@ function toOffer(target: CatalogCandidate): CatalogMatchOffer {
     finishes: finishesOf(target),
     collection: target.collection || null,
     colorName: target.colorName || null,
-    displayHex: hex ?? null,
+    displayHex: displayHexOf(target),
   };
 }
 
 /**
  * What to offer `userId` on the page of `shadeId`, or null. Null too when the shade is not on their
- * list, so the answer never tells anyone about another user's private polish; when they declined
- * before; and when they already have the catalog's polish, since two rows cannot become one here.
+ * list, so the answer never tells anyone about another user's private polish; when they declined this
+ * very shade before (another match is asked about again); and when they already have the catalog's polish, since two rows cannot become one here.
  */
 export async function loadCatalogOffer(client: Queryable, userId: number, shadeId: number): Promise<CatalogMatchOffer | null> {
-  const own = await client.query(
-    `SELECT 1
+  const own = await client.query<{ declinedShadeId: string | null }>(
+    `SELECT ui.catalog_offer_declined_shade_id::text AS "declinedShadeId"
      FROM user_inventory_item ui
      JOIN shade s ON s.shade_id = ui.shade_id
      WHERE ui.user_id = $1
        AND ui.shade_id = $2
-       AND ui.catalog_offer_declined_at IS NULL
        AND ${privateShadeSql("s")}`,
     [userId, shadeId]
   );
   if (own.rows.length === 0) return null;
   const [row] = await loadPrivateShades(client, [shadeId]);
   const match = row ? matchPrivateShade(row) : null;
-  if (match?.outcome !== "exact") return null;
+  if (match?.outcome !== "exact" || match.target.shadeId === own.rows[0].declinedShadeId) return null;
   const held = await client.query(`SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [
     userId,
     match.target.shadeId,
@@ -463,50 +590,115 @@ export async function loadCatalogOffer(client: Queryable, userId: number, shadeI
   return held.rows.length > 0 ? null : toOffer(match.target);
 }
 
-/** Remembers the "No thanks" on the user's own row. */
-export async function declineCatalogOffer(client: Queryable, userId: number, shadeId: number): Promise<void> {
+/** Remembers the "No thanks" on the user's own row, with the shade it was about. */
+export async function declineCatalogOffer(
+  client: Queryable,
+  { userId, shadeId, catalogShadeId }: { userId: number; shadeId: number; catalogShadeId: number }
+): Promise<void> {
   const declined = await client.query(
     `UPDATE user_inventory_item ui
-     SET catalog_offer_declined_at = now()
+     SET catalog_offer_declined_at = now(), catalog_offer_declined_shade_id = $3
      FROM shade s
      WHERE ui.user_id = $1
        AND ui.shade_id = $2
        AND s.shade_id = ui.shade_id
        AND s.status = 'user_submitted'
+       -- Only a public shade can have been offered; any other id is not remembered.
+       AND EXISTS (SELECT 1 FROM shade offered WHERE offered.shade_id = $3 AND offered.status = 'active')
      RETURNING ui.inventory_item_id`,
-    [userId, shadeId]
+    [userId, shadeId, catalogShadeId]
   );
   if (declined.rows.length === 0) throw NOT_YOURS();
 }
 
 /**
+ * The user's saved looks name the catalog's shade instead of their private one, so "Wear" and the
+ * polish links still find it. A look's key is made of its shade ids (`savedLookKey`), so it changes
+ * too; the row stays, and with it a share link. When the user already has a saved look of the new
+ * combination the two are one look: the one without a live share link goes, and if both have one the
+ * old look is left as it was.
+ */
+async function moveSavedLooks(client: Queryable, userId: number, shadeId: number, target: CatalogCandidate): Promise<void> {
+  const looks = await client.query<{ id: string; key: string; templateId: string; steps: SavedLookStep[]; shared: boolean }>(
+    `SELECT ul.user_look_id::text AS id,
+            ul.look_key AS key,
+            ul.template_id AS "templateId",
+            ul.steps,
+            EXISTS (
+              SELECT 1 FROM look_share ls
+              WHERE ls.user_look_id = ul.user_look_id AND ls.user_id = $1 AND ls.revoked_at IS NULL
+            ) AS shared
+     FROM user_look ul
+     WHERE ul.user_id = $1
+     ORDER BY ul.user_look_id`,
+    [userId]
+  );
+  const byKey = new Map(looks.rows.map((look) => [look.key, look]));
+  for (const look of looks.rows) {
+    if (!look.steps.some((step) => step.shadeId === String(shadeId))) continue;
+    const steps = look.steps.map((step) =>
+      step.shadeId === String(shadeId) ? { ...step, shadeId: target.shadeId, brand: target.brand, name: target.name } : step
+    );
+    const key = savedLookKey(look.templateId, steps);
+    const same = byKey.get(key);
+    if (same?.shared && look.shared) continue;
+    if (same) {
+      await client.query(`DELETE FROM user_look WHERE user_id = $1 AND user_look_id = $2`, [userId, same.shared ? look.id : same.id]);
+      if (same.shared) continue;
+    }
+    await client.query(`UPDATE user_look SET look_key = $3, steps = $4::jsonb WHERE user_id = $1 AND user_look_id = $2`, [
+      userId,
+      look.id,
+      key,
+      JSON.stringify(steps),
+    ]);
+    byKey.delete(look.key);
+    byKey.set(key, look);
+  }
+}
+
+/**
  * Puts one user's polish on the catalog's shade: their inventory row (with everything on it, the
- * nail photo included: it hangs on the row), their mani log entries, wear history and learned
- * barcodes. Must run inside a transaction. Unlike `mergeShadeInto` nothing of any other holder
+ * nail photo included: it hangs on the row), their mani log entries, wear history, learned barcodes
+ * and saved looks. Must run inside a transaction. Unlike `mergeShadeInto` nothing of any other holder
  * moves, and nothing is written to the catalog shade.
  *
  * The private shade is retired only when nobody has anything on it any more: `review_status =
  * 'merged'` with `merged_into_shade_id`, `status` still `user_submitted`, as after an admin merge.
  * Every visibility check, search, bottle match and ingestion lookup already leaves such a row out,
  * and adding the same name again resolves to the catalog shade. Otherwise it stays as it is for the
- * review queue.
+ * review queue. One an admin rejected stays rejected, with the admin's record.
+ *
+ * An accept sent again (the answer was lost, or two at once) finds the polish moved already and
+ * succeeds without doing anything.
  */
 export async function moveToCatalogShade(
   client: PoolClient,
   { userId, shadeId, catalogShadeId }: { userId: number; shadeId: number; catalogShadeId: number }
 ): Promise<{ retired: boolean }> {
+  const holds = async (id: number) =>
+    (await client.query(`SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [userId, id])).rows.length > 0;
+  /** True when the private row is there to move; false when an earlier accept (or a merge) moved it. */
+  const stillPrivate = async () => {
+    if (await holds(shadeId)) return true;
+    if (await holds(catalogShadeId)) return false;
+    throw NOT_YOURS();
+  };
   // Before any lock: nobody can hold up a shade that is not on their own list.
-  const own = `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`;
-  if ((await client.query(own, [userId, shadeId])).rows.length === 0) throw NOT_YOURS();
+  if (!(await stillPrivate())) return { retired: false };
 
-  // Shades before inventory rows, as `mergeShadeInto` locks them.
+  // One change of a user's looks at a time, as `POST /api/looks` does it. Then shades before
+  // inventory rows, as `mergeShadeInto` locks them.
+  await client.query(`SELECT 1 FROM app_user WHERE user_id = $1 FOR NO KEY UPDATE`, [userId]);
   await lockShades(client, [shadeId, catalogShadeId]);
+  // Another accept can have committed while this one waited.
+  if (!(await stillPrivate())) return { retired: false };
   const [row] = await loadPrivateShades(client, [shadeId]);
   const match = row ? matchPrivateShade(row) : null;
   if (match?.outcome !== "exact" || Number(match.target.shadeId) !== catalogShadeId) {
     throw new CatalogMatchError(409, "The catalog has changed since. Open this polish again to see what it offers now.", "match_changed");
   }
-  if ((await client.query(own, [userId, catalogShadeId])).rows.length > 0) {
+  if (await holds(catalogShadeId)) {
     throw new CatalogMatchError(
       409,
       "You already have the catalog’s polish on your list. Remove one of the two first.",
@@ -517,7 +709,7 @@ export async function moveToCatalogShade(
   const params = [userId, shadeId, catalogShadeId];
   const moved = await client.query(
     `UPDATE user_inventory_item
-     SET shade_id = $3, catalog_offer_declined_at = NULL, updated_at = now()
+     SET shade_id = $3, catalog_offer_declined_at = NULL, catalog_offer_declined_shade_id = NULL, updated_at = now()
      WHERE user_id = $1 AND shade_id = $2`,
     params
   );
@@ -559,6 +751,7 @@ export async function moveToCatalogShade(
   await client.query(`UPDATE inventory_event SET shade_id = $3 WHERE user_id = $1 AND shade_id = $2`, params);
   await client.query(`UPDATE user_shade_barcode SET shade_id = $3 WHERE user_id = $1 AND shade_id = $2`, params);
   await recomputeWearStats(client, userId, [catalogShadeId]);
+  await moveSavedLooks(client, userId, shadeId, match.target);
 
   const retired = await client.query(
     `UPDATE shade s
@@ -570,6 +763,7 @@ export async function moveToCatalogShade(
          updated_at = now()
      WHERE s.shade_id = $1
        AND ${privateShadeSql("s")}
+       AND s.review_status IS DISTINCT FROM 'rejected'
        AND NOT EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id)
        AND NOT EXISTS (SELECT 1 FROM manicure_polish mp WHERE mp.shade_id = s.shade_id)
        AND NOT EXISTS (SELECT 1 FROM user_shade_barcode ub WHERE ub.shade_id = s.shade_id)`,

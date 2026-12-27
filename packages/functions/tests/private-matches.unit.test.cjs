@@ -6,20 +6,22 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   CatalogMatchError,
+  comparePairColors,
   matchPrivateShade,
   parseCatalogMatchAnswer,
   parsePrivateMatchBatchBody,
   runPrivateMatchBatch,
 } = require("../dist/lib/private-matches");
+const { retryDeadlocks } = require("../dist/functions/private-matches");
 const { NailPhotosOnBothError } = require("../dist/lib/shade-review");
 
 const candidate = (over = {}) => ({
   shadeId: "10", brand: "OPI", name: "Big Apple Red", finishes: [], finish: null, collection: null, aliases: [], storeSkus: [],
-  colorName: null, vendorHex: null, detectedHex: null, nameHex: null, hexAgreement: null, ...over,
+  colorName: null, vendorHex: null, detectedHex: null, nameHex: null, hexAgreement: null, holderDeclined: false, ...over,
 });
 const privateShade = (over = {}) => ({
   shadeId: "500", brand: "OPI", name: "Big Apple Red", finishes: [], finish: null, collection: null, aliases: [],
-  createdByUserId: "1", holderDeclined: false, candidates: [candidate()], ...over,
+  vendorHex: null, detectedHex: null, nameHex: null, hexAgreement: null, createdByUserId: "1", candidates: [candidate()], ...over,
 });
 const differences = (mine, listed) => matchPrivateShade(privateShade({ ...mine, candidates: [candidate(listed)] })).differences;
 
@@ -59,9 +61,19 @@ describe("matchPrivateShade: exactly one catalog shade with the brand and the na
     assert.deepEqual(differences({}, { aliases: ["ISLN25"] }), []);
   });
 
+  it("colors contradict past 0.10 OKLAB, and only when both sides have one (Stella Chroma Classic Red)", () => {
+    assert.deepEqual(differences({ vendorHex: "#C75B7F" }, { vendorHex: "#C8102E" }), ["color_differs"]);
+    assert.deepEqual(differences({ vendorHex: "#C4113C" }, { vendorHex: "#C8102E" }), []);
+    assert.deepEqual(differences({ vendorHex: "#0000FF" }, {}), []);
+    assert.deepEqual(differences({}, { detectedHex: "#0000FF" }), []);
+    // The color shown is the one compared: vendor, then detected, then the name's.
+    assert.deepEqual(differences({ nameHex: "#C8102E" }, { detectedHex: "#0000FF" }), ["color_differs"]);
+    assert.deepEqual(comparePairColors(privateShade({ vendorHex: "#C75B7F" }), candidate()), { hex: "#C75B7F", targetHex: null, hexDistance: null });
+  });
+
   it("names every difference, a holder's No among them", () => {
     assert.deepEqual(
-      differences({ finishes: ["matte"], collection: "A", holderDeclined: true }, { finishes: ["creme"], collection: "B" }),
+      differences({ finishes: ["matte"], collection: "A" }, { finishes: ["creme"], collection: "B", holderDeclined: true }),
       ["finish", "collection", "holder_declined"]
     );
   });
@@ -93,14 +105,36 @@ describe("request bodies", () => {
   });
 });
 
+describe("retryDeadlocks", () => {
+  const deadlock = () => Object.assign(new Error("deadlock detected"), { code: "40P01" });
+  it("starts a move again that Postgres ended for a deadlock, three times at most", async () => {
+    let runs = 0;
+    assert.equal(await retryDeadlocks(async () => { if (++runs < 3) throw deadlock(); return "moved"; }), "moved");
+    assert.equal(runs, 3);
+    runs = 0;
+    await assert.rejects(retryDeadlocks(async () => { runs += 1; throw deadlock(); }), { code: "40P01" });
+    assert.equal(runs, 3);
+  });
+  it("passes any other failure on at once", async () => {
+    let runs = 0;
+    await assert.rejects(retryDeadlocks(async () => { runs += 1; throw new CatalogMatchError(409, "x", "match_changed"); }), { code: "match_changed" });
+    assert.equal(runs, 1);
+  });
+});
+
 describe("runPrivateMatchBatch", () => {
   /** A database that answers the page, the lock and the facts, and records the rest. */
   function fakeDb(rows, { reviewed = [] } = {}) {
     const statements = [];
     const query = async (sql, params) => {
       statements.push({ sql, params });
-      if (/^SELECT src\.shade_id::text AS "shadeId"\s+FROM shade src/.test(sql)) {
-        return { rows: rows.filter((r) => Number(r.shadeId) > params[0]).slice(0, params[1]).map((r) => ({ shadeId: r.shadeId })), rowCount: null };
+      if (/AS "candidateShadeIds"/.test(sql)) {
+        return {
+          rows: rows
+            .filter((r) => Number(r.shadeId) > params[0])
+            .slice(0, params[1])
+            .map((r) => ({ shadeId: r.shadeId, candidateShadeIds: r.candidates.map((c) => c.shadeId) })),
+        };
       }
       if (/FOR UPDATE/.test(sql)) {
         return {
@@ -161,6 +195,21 @@ describe("runPrivateMatchBatch", () => {
     assert.equal(db.statements.filter((s) => /INSERT INTO admin_audit_event/.test(s.sql)).length, 1);
     assert.deepEqual([report.changedShadeIds, report.affectedUserIds], [[501, 10], [7, 1]]);
     assert.equal(report.nextAfterShadeId, null);
+    // Both sides of every pair are locked by one statement, which orders them by id.
+    const locks = db.statements.filter((s) => /FOR UPDATE/.test(s.sql));
+    assert.equal(locks.length, 1);
+    assert.deepEqual([...locks[0].params[0]].sort((a, b) => a - b), [10, 11, 501, 502, 503, 504, 505]);
+    assert.match(locks[0].sql, /ORDER BY shade_id\s+FOR UPDATE/);
+  });
+
+  it("reports both colors and their distance for merged and skipped pairs", async () => {
+    const pair = (shadeId, hex, targetHex) => privateShade({ shadeId, vendorHex: hex, candidates: [candidate({ vendorHex: targetHex })] });
+    const db = fakeDb([pair("501", "#C4113C", "#C8102E"), pair("502", "#0000FF", "#C8102E"), pair("503", null, "#C8102E")]);
+    const quiet = async () => ({ movedInventoryRows: 0, combinedInventoryRows: 0, affectedUserIds: [] });
+    const report = await runPrivateMatchBatch(db, { afterShadeId: 0, limit: 50, dryRun: true, adminUserId: 9 }, { merge: quiet });
+    const colors = ({ hex, targetHex, hexDistance }) => [hex, targetHex, hexDistance === null ? null : hexDistance > 0.1];
+    assert.deepEqual(report.merges.map(colors), [["#C4113C", "#C8102E", false], [null, "#C8102E", null]]);
+    assert.deepEqual(report.skipped.map((s) => [s.reasons, ...colors(s)]), [[["color_differs"], "#0000FF", "#C8102E", true]]);
   });
 
   it("a dry run rolls back and reports the same, with nothing to invalidate", async () => {

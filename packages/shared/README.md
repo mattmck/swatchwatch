@@ -388,13 +388,14 @@ Admin review queue for `user_submitted` shades (`/api/shades-admin/review*`).
 | `ShadeReviewQueueState` | Queue slice to list: `"pending" \| "rejected"` |
 | `ShadeReviewHexes` | Vendor/detected/name hexes plus `displayHex`/`displaySource` |
 | `ShadeReviewItem` | One submission: brand, name, finishes, hexes, `createdAt`, `createdByUserId`, `submitterCount`, last review decision, `exactMatch` and `candidates` |
-| `ShadeReviewExactMatch` / `PrivateMatchDifference` | The one active catalog shade with a submission's brand and name (`shadeId`, `brand`, `name`), and what contradicts the pair: `"finish" \| "collection" \| "vendor_code" \| "holder_declined"` |
+| `ShadeReviewExactMatch` / `PrivateMatchDifference` | The one active catalog shade with a submission's brand and name (`shadeId`, `brand`, `name`), and what contradicts the pair: `"finish" \| "collection" \| "vendor_code" \| "color_differs" \| "holder_declined"` |
+| `HOLDER_DECLINED_CODE` | `code` of the 409 of a queue merge a holder said "No thanks" to (`overrideDeclined` merges anyway) |
 | `CatalogMatchOffer` / `CatalogMatchResponse` | The catalog's polish offered for a private one (`GET /api/polishes/{id}/catalog-match`: `{ offer }`, null when there is nothing to ask) |
 | `CatalogMatchAnswerRequest` / `CatalogMatchAnswerResponse` | `{ answer: "accept" \| "decline", catalogShadeId }` / the answer and the shade the user's polish is on now |
 | `ShadeReviewMergeCandidate` | An active shade it could merge into: `similarity` (0.7 × name/alias + 0.3 × brand trigram), `nameSimilarity`, `sameBrand`, OKLAB `colorDistance`, `inventoryCount`, `swatchImageUrl` |
 | `ShadeReviewListResponse` / `ShadeReviewCandidatesResponse` | Queue page (`items`, `total`, `page`, `pageSize`, `state`) / candidate search result (`shadeId`, `query`, `candidates`) |
 | `ShadeReviewApproveRequest` | Optional approve edits (`brand`, `name`, `finishes`, `collection`, `colorName`, `vendorHex`, `nameHex`, `note`) |
-| `ShadeReviewMergeRequest` / `ShadeReviewRejectRequest` | `{ targetShadeId, keepNameAsAlias?, note? }` / `{ note? }` |
+| `ShadeReviewMergeRequest` / `ShadeReviewRejectRequest` | `{ targetShadeId, keepNameAsAlias?, overrideDeclined?, note? }` / `{ note? }` |
 | `ShadeReviewActionResponse` / `ShadeReviewMergeResponse` | Action result (`status`, `reviewStatus`, `reviewedAt`, `reviewedByUserId`, `message`); merge adds `targetShadeId` and moved/combined inventory, alias, SKU and swatch counts |
 
 ### `types/looks.ts`

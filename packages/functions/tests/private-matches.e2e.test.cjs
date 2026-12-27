@@ -17,6 +17,7 @@
  */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { LOOK_MOODS, LOOK_OCCASIONS, savedLookKey, validateSavedLookInput } = require("swatchwatch-shared");
 const { pgConfig, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
@@ -104,6 +105,16 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
     );
     await db.query(`INSERT INTO inventory_nail_photo (inventory_item_id, image_id, content_type) VALUES ($1, $2, 'image/jpeg')`, [itemId, image.id]);
   };
+  const look = async (user, name, shadeIds) => {
+    const steps = shadeIds.map((shadeId, i) => ({
+      role: i === 0 ? "base" : "topper", label: `Step ${i + 1}`, hex: "#C4113C", source: "owned", shadeId: String(shadeId), brand: "Mine", name: "Typed",
+    }));
+    const vibe = { occasion: LOOK_OCCASIONS[0], mood: LOOK_MOODS[0], finish: null, ownedOnly: false };
+    const res = await api("/looks", { method: "POST", user, body: { id: savedLookKey(name, steps), templateId: name, name, vibe, steps } });
+    expectStatus(res, 201, `save look ${name}`);
+    return res.json.id;
+  };
+  const looksOf = async (user) => (await api("/looks", { user })).json.looks;
   const mani = async (user, shadeIds, wornOn) => {
     const { id } = await row(`INSERT INTO manicure (user_id, worn_on) VALUES ($1, $2) RETURNING manicure_id::text AS id`, [user, wornOn]);
     for (const shadeId of shadeIds) await db.query(`INSERT INTO manicure_polish (manicure_id, shade_id) VALUES ($1, $2)`, [id, shadeId]);
@@ -134,6 +145,23 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
 
       const own = await api("/polishes", { method: "POST", user: owner, body: { ...typed, name: name("Lisded") } });
       assert.deepEqual(own.json.saved, { as: "private", alreadyHeld: false });
+    });
+
+    await t.test("a wishlist or archived polish added again without a number is one bottle, never none", async () => {
+      for (const status of ["wishlist", "archived"]) {
+        const shade = await catalogShade(name(`Again ${status}`));
+        await hold(owner, shade, status, 0);
+        const byName = { brand: TEST_BRAND, name: name(`Again ${status}`), color: "Red", status: "owned" };
+        const added = await api("/polishes", { method: "POST", user: owner, body: byName });
+        assert.deepEqual([added.json.id, added.json.status, added.json.quantity], [String(shade), "owned", 1], status);
+        assert.deepEqual(added.json.saved, { as: "catalog", alreadyHeld: true });
+        // Once owned, saving it again keeps the count, and a number given is the number.
+        await db.query(`UPDATE user_inventory_item SET quantity = 3 WHERE user_id = $1 AND shade_id = $2`, [owner, shade]);
+        const again = await api("/polishes", { method: "POST", user: owner, body: { shadeId: String(shade), status: "owned" } });
+        assert.equal(again.json.quantity, 3);
+        const wished = await api(`/polishes/${shade}`, { method: "PUT", user: owner, body: { status: "wishlist" } });
+        assert.equal(wished.json.quantity, 3, "leaving the collection changes no count");
+      }
     });
 
     const mine = await addPrivate(owner, name("Later Red"), { finishes: ["creme"], notes: "three coats", rating: 4, quantity: 2 });
@@ -180,6 +208,12 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
         await db.query(`INSERT INTO user_shade_barcode (user_id, gtin, shade_id) VALUES ($1, $2, $3)`, [user, gtin, mine]);
       }
       const catalogBefore = await shadeRow(listed);
+      // Three looks of the owner: one with the private polish, one that is the same look with the catalog's
+      // already, and one of another user, which stays as it is.
+      const looks = [await look(owner, "e2e-solo", [mine]), await look(owner, "e2e-pair", [mine]), await look(owner, "e2e-pair", [listed])];
+      const share = await api("/look-share", { method: "POST", user: owner, body: { lookKey: looks[0] } });
+      if (process.env.E2E_REQUIRE_HOST === "true") assert.ok(share.json?.token, `share the look → ${share.text.slice(0, 200)}`);
+      const othersLook = await look(other, "e2e-solo", [mine]);
 
       const accepted = await answer(mine, owner, { answer: "accept", catalogShadeId: String(listed) });
       expectStatus(accepted, 200, "accept");
@@ -190,6 +224,17 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.deepEqual([moved.notes, moved.rating, moved.quantity, moved.status], ["three coats", 4, 2, "owned"]);
       assert.equal(moved.wear_count, 2);
       assert.equal(await itemOf(owner, mine), undefined);
+      const after = await looksOf(owner);
+      assert.deepEqual(new Set(after.map((l) => l.id)), new Set([`e2e-solo:${listed}`, `e2e-pair:${listed}`]), "one look per combination");
+      for (const saved of after) assert.ok(validateSavedLookInput(saved).ok, "the web app keeps only looks whose key fits");
+      const solo = after.find((l) => l.templateId === "e2e-solo");
+      assert.deepEqual([solo.steps[0].shadeId, solo.steps[0].name], [String(listed), name("LATER RED!")]);
+      assert.deepEqual((await looksOf(other)).map((l) => l.id), [othersLook], "another user's look is not touched");
+      if (share.json?.token) {
+        const opened = await api("/shared-look", { method: "POST", body: { token: share.json.token } });
+        expectStatus(opened, 200, "the share link still works");
+        assert.equal(opened.json.steps[0].name, name("LATER RED!"), "and names the catalog's polish");
+      }
       assert.ok(await row(`SELECT 1 FROM inventory_nail_photo WHERE inventory_item_id = $1`, [moved.inventory_item_id]), "the nail photo stayed on the row");
       assert.deepEqual(await maniShades(maniId), [listed]);
       assert.deepEqual(await maniShades(bothMani), [listed], "listed once in a mani that had both");
@@ -201,6 +246,10 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       const left = await shadeRow(mine);
       assert.deepEqual([left.status, left.review_status, left.merged_into_shade_id], ["user_submitted", null, null], "left for the review queue");
       assert.deepEqual(await shadeRow(listed), catalogBefore, "the shared shade is untouched (#224)");
+
+      // The answer was lost and the user presses again: done is done.
+      const repeat = await answer(mine, owner, { answer: "accept", catalogShadeId: String(listed) });
+      assert.deepEqual([repeat.status, repeat.json], [200, { answer: "accept", shadeId: String(listed) }]);
 
       // The last holder's answer retires it, as an admin merge would.
       expectStatus(await answer(mine, other, { answer: "accept", catalogShadeId: String(listed) }), 200, "the other holder accepts");
@@ -231,6 +280,73 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       expectStatus(await answer(own, owner, { answer: "decline", catalogShadeId: String(catalog) }), 200, "decline");
       assert.deepEqual((await match(own, owner)).json, { offer: null });
       assert.ok(await itemOf(owner, own), "still theirs");
+
+      // The catalog's polish of that name is another one now: a new question.
+      await db.query(`UPDATE shade SET status = 'excluded' WHERE shade_id = $1`, [catalog]);
+      const other2 = await db.query(
+        `INSERT INTO shade (brand_id, shade_name_canonical, finish, status) SELECT brand_id, $2, 'creme', 'active' FROM brand WHERE name_canonical = $1
+         RETURNING shade_id::text AS id`,
+        [TEST_BRAND, name("Declined")]
+      );
+      assert.equal((await match(own, owner)).json.offer.shadeId, other2.rows[0].id);
+      await db.query(`UPDATE shade SET status = 'excluded' WHERE shade_id = $1`, [other2.rows[0].id]);
+      await db.query(`UPDATE shade SET status = 'active' WHERE shade_id = $1`, [catalog]);
+      assert.deepEqual((await match(own, owner)).json, { offer: null }, "still No to the first");
+    });
+
+    await t.test("two accepts at once both succeed and move it once", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const own = await addPrivate(owner, name(`Double ${round}`));
+        const catalog = await catalogShade(name(`Double ${round}`));
+        const answers = await Promise.all(
+          Array.from({ length: 4 }, () => answer(own, owner, { answer: "accept", catalogShadeId: String(catalog) }))
+        );
+        assert.deepEqual(answers.map((res) => [res.status, res.json.shadeId]), Array(4).fill([200, String(catalog)]));
+        assert.equal((await itemOf(owner, catalog)).quantity, 1);
+        assert.equal((await shadeRow(own)).merged_into_shade_id, catalog);
+      }
+    });
+
+    await t.test("an admin's rejection stays on record when its last holder takes the catalog's polish", async () => {
+      const own = await addPrivate(owner, name("Rejected"));
+      expectStatus(await api(`/shades-admin/review/${own}/reject`, { method: "POST", user: admin, body: { note: "not a polish" } }), 200, "reject");
+      const catalog = await catalogShade(name("Rejected"));
+      const before = await shadeRow(own);
+      expectStatus(await answer(own, owner, { answer: "accept", catalogShadeId: String(catalog) }), 200, "accept");
+      assert.ok(await itemOf(owner, catalog));
+      assert.deepEqual(await shadeRow(own), before);
+      assert.equal(before.review_note, "not a polish");
+    });
+
+    await t.test("an admin cannot merge past a No without saying so, and the merge is on record", async () => {
+      const own = await addPrivate(owner, name("Asked"));
+      const catalog = await catalogShade(name("Asked!"));
+      const elsewhere = await catalogShade(name("Asked Elsewhere"));
+      await answer(own, owner, { answer: "decline", catalogShadeId: String(catalog) });
+      const merge = (id, body) => api(`/shades-admin/review/${id}/merge`, { method: "POST", user: admin, body });
+      const refused = await merge(own, { targetShadeId: catalog });
+      assert.deepEqual([refused.status, refused.json.code], [409, "holder_declined"]);
+      assert.ok(await itemOf(owner, own), "nothing moved");
+      expectStatus(await merge(own, { targetShadeId: catalog, overrideDeclined: "yes" }), 400, "a mistyped override");
+      const done = await merge(own, { targetShadeId: catalog, overrideDeclined: true });
+      expectStatus(done, 200, "override");
+      assert.equal(done.json.copiedAliasRows, 0, "an exact match adds no alias");
+      const audit = await row(`SELECT action, changes FROM admin_audit_event WHERE actor_user_id = $1 ORDER BY created_at DESC LIMIT 1`, [admin]);
+      assert.equal(audit.action, "shade.catalog_merge");
+      assert.deepEqual(
+        [audit.changes.reason, audit.changes.sourceShadeId, audit.changes.targetShadeId, audit.changes.declinedOverridden],
+        ["review_queue", own, catalog, true]
+      );
+
+      // The exact match combines rows as the batch job does; any other target as before.
+      const exact = await addPrivate(owner, name("Counted"), { quantity: 2 });
+      const listedToo = await catalogShade(name("Counted"));
+      await hold(owner, listedToo, "wishlist", 1);
+      expectStatus(await merge(exact, { targetShadeId: listedToo }), 200, "exact match");
+      assert.equal((await itemOf(owner, listedToo)).quantity, 2, "the wishlist row adds no bottle");
+      const typo = await addPrivate(owner, name("Askd Elsewhere"));
+      const aliased = await merge(typo, { targetShadeId: elsewhere });
+      assert.equal(aliased.json.copiedAliasRows, 1, "another spelling is kept as an alias");
     });
 
     await t.test("two catalog polishes of one name are no match", async () => {
@@ -286,7 +402,7 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       const kept = await itemOf(owner, catalog);
       assert.deepEqual([kept.status, kept.quantity], ["owned", 3], "the wishlist row adds no bottle");
       assert.equal((await shadeRow(own)).merged_into_shade_id, catalog);
-      const audit = await row(`SELECT action, changes FROM admin_audit_event WHERE actor_user_id = $1`, [admin]);
+      const audit = await row(`SELECT action, changes FROM admin_audit_event WHERE actor_user_id = $1 ORDER BY created_at DESC LIMIT 1`, [admin]);
       assert.deepEqual([audit.action, audit.changes.sourceShadeId, audit.changes.targetShadeId], ["shade.catalog_merge", own, catalog]);
 
       const reasonsFor = async (label, { mine: typed = {}, listed: known = {}, prepare } = {}) => {
@@ -304,6 +420,10 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.deepEqual(
         await reasonsFor("Code", { prepare: async (id, target) => { await alias(id, "NLN25"); await alias(target, "ISLN25"); } }),
         ["vendor_code"]
+      );
+      assert.deepEqual(
+        await reasonsFor("Color", { mine: { vendorHex: "#F5F0EB" } }),
+        ["color_differs"]
       );
       assert.deepEqual(
         await reasonsFor("Photos", {

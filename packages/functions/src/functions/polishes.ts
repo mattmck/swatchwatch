@@ -608,7 +608,8 @@ async function applyArchiveEventPlan(
  * Insert or update the caller's inventory row for a shade (keyed on `(user_id, shade_id)`, so
  * it can only ever touch the caller's own row).
  *
- * Omitted fields keep their stored value. On a NEW row an omitted `status` defaults to
+ * Omitted fields keep their stored value, except that a row moving into `owned` or `destash` from
+ * another status without a `quantity` has at least one bottle. On a NEW row an omitted `status` defaults to
  * `owned` (only an explicit `quantity: 0` gives `wishlist`; `defaultStatusForNewItem`,
  * decision D5a) and an omitted `quantity` from the status (one bottle when owned/destash,
  * else none), so clients that predate the status model behave as before. Nothing moves to the
@@ -654,7 +655,14 @@ export async function upsertInventoryItem(
      -- The predicate makes the partial idx_user_inventory_unique_shade an arbiter too; without it two
      -- first adds at the same moment fail on that index.
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE SET
-       quantity          = CASE WHEN $3::int IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.quantity ELSE EXCLUDED.quantity END,
+       -- Moving a wishlist or archived row (0 bottles) into the collection without a number is one bottle.
+       quantity          = CASE
+                             WHEN $16::boolean AND user_inventory_item.status = 'owned' THEN user_inventory_item.quantity
+                             WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
+                             WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
+                               THEN GREATEST(user_inventory_item.quantity, 1)
+                             ELSE user_inventory_item.quantity
+                           END,
        notes             = CASE WHEN 'notes' = ANY($14::text[]) OR $4 IS NOT NULL THEN EXCLUDED.notes ELSE user_inventory_item.notes END,
        -- notes / tags / size / rating / purchase_date: an explicit null in the request clears them (listed in $14).
        purchase_date     = CASE WHEN 'purchaseDate' = ANY($14::text[]) OR $5 IS NOT NULL THEN EXCLUDED.purchase_date ELSE user_inventory_item.purchase_date END,

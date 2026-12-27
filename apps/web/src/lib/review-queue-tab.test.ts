@@ -8,11 +8,14 @@ import {
   describeColorDistance,
   formatSimilarity,
   loadReviewQueueState,
+  mergeAskingAgain,
   mergeConfirmationMessage,
+  planMerge,
   runReviewAction,
   shownCandidates,
   validateApproveForm,
 } from "../app/(admin)/admin/reference-data/components/review-queue-tab";
+import { ApiError } from "./api";
 
 function buildItem(overrides: Partial<ShadeReviewItem> = {}): ShadeReviewItem {
   return {
@@ -227,5 +230,48 @@ describe("shownCandidates", () => {
     assert.deepEqual(shownCandidates(item, { shadeId: "499", candidates: found }), listed);
     assert.deepEqual(shownCandidates(item, null), listed);
     assert.deepEqual(shownCandidates(null, { shadeId: "500", candidates: found }), []);
+  });
+});
+
+describe("merging into the exact match (#1008)", () => {
+  const target = buildCandidate();
+  const matched = (differences: NonNullable<ShadeReviewItem["exactMatch"]>["differences"]) =>
+    buildItem({ exactMatch: { shadeId: "100", brand: "OPI", name: "Big Apple Red", differences } });
+  const NO = "a holder said “No thanks” to the catalog’s polish";
+
+  it("both buttons ask the same question, with what speaks against the merge", () => {
+    const item = matched(["color_differs", "holder_declined"]);
+    const plan = planMerge(item, target);
+    assert.deepEqual(planMerge(item, item.exactMatch!), plan);
+    assert.match(plan.question, /^Look first: the colors are clearly different, a holder said “No thanks”/);
+    assert.deepEqual([plan.doubted, plan.overrideDeclined], [true, true]);
+    const clear = planMerge(matched([]), target);
+    assert.deepEqual([clear.doubted, clear.overrideDeclined], [false, false]);
+    // What speaks against the exact match says nothing about another candidate.
+    assert.equal(planMerge(item, { ...target, shadeId: "101" }).doubted, false);
+  });
+
+  it("sends the override only after the admin has read about the No", async () => {
+    const sent: unknown[] = [];
+    const questions: string[] = [];
+    const refuse = async (_id: string | number, data: { overrideDeclined?: boolean }) => {
+      sent.push(data);
+      if (!data.overrideDeclined) throw new ApiError(409, "Someone said No thanks", { code: "holder_declined" });
+      return { message: "Merged" } as never;
+    };
+    const run = (answer: boolean, known = false) =>
+      mergeAskingAgain(buildItem(), target, known, refuse, (question) => {
+        questions.push(question);
+        return answer;
+      });
+    await assert.rejects(run(false), /No thanks/);
+    assert.deepEqual(sent, [{ targetShadeId: "100" }]);
+    assert.ok(questions[0].includes(NO));
+    assert.equal((await run(true)).message, "Merged");
+    assert.deepEqual(sent.at(-1), { targetShadeId: "100", overrideDeclined: true });
+    // Asked already, by the button.
+    questions.length = 0;
+    await run(true, true);
+    assert.deepEqual(questions, []);
   });
 });
