@@ -14,6 +14,7 @@ const assert = require("node:assert/strict");
 const { Client } = require("pg");
 const { pgConfig, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
 const { hasValidGtinCheckDigit, materializeProductBarcodes } = require("../dist/lib/barcodes");
+const { mergeShadeInto } = require("../dist/lib/shade-review");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const USER = "dev:1";
@@ -290,6 +291,31 @@ hostTest("a correction that waited for another admin's move is told the code cha
   const answer = await waiting;
   assert.deepEqual([answer.status, answer.json.code], [409, "barcode_changed"]);
   assert.equal((await lookup(gtin)).shared.shade.shadeId, first);
+});
+
+hostTest("when a polish is merged into another, its corrected and its retired codes go with it", async () => {
+  const [store, copy, survivor] = [await newShade("Store's guess"), await newShade("Copy"), await newShade("Survivor")];
+  const [corrected, retired] = [newGtin(), newGtin()];
+  const product = await storeProduct(corrected, store);
+  await feedRun(corrected, store, product);
+  await materializeProductBarcodes(db, { shadeId: copy, dataSourceId: source, record: { gtin: retired } });
+  assert.equal((await post("move", { gtin: corrected, expectedShadeId: store, expectedRetired: false, shadeId: copy })).status, 200);
+  assert.equal((await post("retire", { gtin: retired, expectedShadeId: copy, expectedRetired: false })).status, 200);
+
+  await db.query("BEGIN");
+  try {
+    await mergeShadeInto(db, { sourceShadeId: copy, targetShadeId: survivor, adminUserId: 2, sourceKind: "catalog", keepNameAsAlias: false });
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+  assert.equal(await scan(corrected), survivor);
+  assert.equal(await scan(retired), null);
+  const kept = (await lookup(retired)).shared;
+  assert.deepEqual([kept.shade.shadeId, kept.retired], [survivor, true]);
+  await feedRun(corrected, store, product);
+  assert.equal(await scan(corrected), survivor, "a feed run still does not undo it");
 });
 
 hostTest("a code three users learned for one polish can be shared, and the answers never say who they are", async (t) => {
