@@ -7,6 +7,7 @@
 import {
   GETTING_STARTED_STEPS as SHARED_STEPS,
   type GettingStartedStepId,
+  type UserFeatures,
 } from "swatchwatch-shared";
 import { hasActiveFilters, statusPresetFor, type PolishesListState } from "./polish-list-url";
 
@@ -80,4 +81,11 @@ export function polishesEmptyStateKind(
  */
 export function emptyStateOffersImport(kind: PolishesEmptyStateKind): boolean {
   return kind === "collection";
+}
+
+/** What a full checklist says now works, naming only the features that are on (#969). */
+export function collectionReadyText({ stats, gapMap }: Pick<UserFeatures, "stats" | "gapMap">): string {
+  const ready = [...(stats ? ["stats"] : []), ...(gapMap ? ["the gap map"] : [])];
+  const text = `${(ready.length > 0 ? ready : ["color search"]).join(", ")} and Pick for me now have enough to work with.`;
+  return text[0].toUpperCase() + text.slice(1);
 }

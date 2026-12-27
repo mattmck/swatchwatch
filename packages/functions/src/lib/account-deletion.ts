@@ -202,6 +202,12 @@ export const USER_OWNED_DELETES: ReadonlyArray<{ table: string; sql: string; cou
   { table: "user_external_identities", sql: `DELETE FROM user_external_identities WHERE user_id = $1` },
 ];
 
+/** `$1` user id. The people a feature is limited to (#969) are an array, which no foreign key covers. */
+export const REMOVE_FROM_FEATURE_FLAGS_SQL = `
+  UPDATE feature_flag
+  SET user_ids = array_remove(user_ids, $1::bigint)
+  WHERE $1::bigint = ANY(user_ids)`;
+
 /** `$1` shade ids from `SELECT_PRIVATE_SHADES_SQL`. `shade_alias` has no cascade. */
 export const DELETE_PRIVATE_SHADE_ALIASES_SQL = `
   DELETE FROM shade_alias
@@ -299,6 +305,8 @@ export async function deleteAccountRows(client: Queryable, userId: number): Prom
     const result = await client.query(step.sql, [userId]);
     if (step.count) counts[step.count] += result.rowCount ?? 0;
   }
+
+  await client.query(REMOVE_FROM_FEATURE_FLAGS_SQL, [userId]);
 
   if (privateShadeIds.length > 0) {
     await client.query(DELETE_PRIVATE_SHADE_ALIASES_SQL, [privateShadeIds]);

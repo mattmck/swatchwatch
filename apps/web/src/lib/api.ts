@@ -112,12 +112,20 @@ import type {
   CollectionExportFormat,
   CollectionStatsResponse,
 } from "swatchwatch-shared";
-import { WISHLIST_SHARE_FEATURE_DISABLED_CODE, type FeatureFlagsResponse } from "swatchwatch-shared";
+import {
+  WISHLIST_SHARE_FEATURE_DISABLED_CODE,
+  type AdminFeatureFlag,
+  type AdminFeatureFlagListResponse,
+  type AdminFeatureFlagUpdateRequest,
+  type FeatureFlagsResponse,
+  type UserFeatureName,
+} from "swatchwatch-shared";
 import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
 import { getFreshAccessToken } from "./auth-token";
+import type { AccessTokenOptions } from "./token-renewal";
 import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
@@ -142,7 +150,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Record<string, string>> {
+export async function getAuthHeaders(
+  options?: { admin?: boolean } & AccessTokenOptions
+): Promise<Record<string, string>> {
   if (process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true") {
     const devUserId = options?.admin
       ? process.env.NEXT_PUBLIC_AUTH_DEV_ADMIN_USER_ID || "2"
@@ -150,7 +160,7 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
     return { Authorization: `Bearer dev:${devUserId}` };
   }
 
-  const token = await getFreshAccessToken();
+  const token = await getFreshAccessToken({ interactive: options?.interactive });
   if (token) {
     return { Authorization: `Bearer ${token}` };
   }
@@ -1713,8 +1723,43 @@ export async function getPublicLook(token: string): Promise<PublicLookResponse> 
 
 // ── Feature flags (#313) ────────────────────────────────────────────────────
 
-/** Public feature flags (anonymous, cached 60s by the API). */
+/** Public feature flags, asked without signing in. For the user-facing features use `getUserFeatures`. */
 export async function getFeatureFlags(): Promise<FeatureFlagsResponse> {
   const response = await fetch(`${API_BASE_URL}/config/flags`);
   return handleResponse<FeatureFlagsResponse>(response);
+}
+
+/**
+ * The user-facing features as the signed-in person sees them (#969). Read them with `useUserFeatures`.
+ * `interactive: false` for the timer: it may not send someone to the sign-in while they are typing.
+ */
+export async function getUserFeatures(
+  options: AccessTokenOptions
+): Promise<Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">> {
+  const headers = await getAuthHeaders(options);
+  // Without a token the server would answer for a stranger, and that answer would be kept.
+  if (!headers.Authorization) throw new Error("No access token");
+  const response = await fetch(`${API_BASE_URL}/config/flags`, { headers, cache: "no-store" });
+  return handleResponse<FeatureFlagsResponse>(response);
+}
+
+/** Admin Features tab: every feature with its switch and audience (`GET /api/feature-flags-admin`). */
+export async function listAdminFeatures(): Promise<AdminFeatureFlagListResponse> {
+  const response = await fetch(`${API_BASE_URL}/feature-flags-admin`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<AdminFeatureFlagListResponse>(response);
+}
+
+/** Switch a feature or change who sees it (`PUT /api/feature-flags-admin/{name}`); audited server-side. */
+export async function updateAdminFeature(
+  name: UserFeatureName,
+  data: AdminFeatureFlagUpdateRequest
+): Promise<AdminFeatureFlag> {
+  const response = await fetch(`${API_BASE_URL}/feature-flags-admin/${name}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<AdminFeatureFlag>(response);
 }

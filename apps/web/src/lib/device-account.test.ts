@@ -9,6 +9,7 @@ import {
   readDeviceAccount,
 } from "./device-account";
 import { clearLocalAccountData, isAccountDataKey } from "./account-deletion";
+import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
@@ -44,6 +45,7 @@ const pendingNames = (storage: Storage, account: string) =>
 
 const COPIES = {
   [SAVED_LOOKS_CACHE_KEY]: "[2]",
+  [USER_FEATURES_STORAGE_KEY]: "{}",
   "swatchwatch:api-cache:v1:account-a:polish:1": "{}",
   "swatchwatch-theme": "dark",
 };
@@ -55,6 +57,7 @@ describe("claimDeviceForAccount", () => {
     const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
     claimDeviceForAccount(storage, "account-b");
     assert.equal(storage.getItem(SAVED_LOOKS_CACHE_KEY), null);
+    assert.equal(storage.getItem(USER_FEATURES_STORAGE_KEY), null);
     assert.equal(storage.getItem("swatchwatch:api-cache:v1:account-a:polish:1"), null);
     assert.equal(storage.getItem("swatchwatch-theme"), "dark", "device settings stay");
     assert.equal(readDeviceAccount(storage), "account-b");

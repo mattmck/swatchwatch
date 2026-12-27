@@ -31,7 +31,7 @@ import { CollectionStatsSection } from "@/components/stats/collection-stats-sect
 import type { LucideIcon } from "lucide-react";
 import { Building2, ChevronRight, Droplets, FlaskConical, Heart, Sparkles } from "lucide-react";
 import { detailHref } from "@/lib/detail-href";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { ONBOARDING_SHOW_BELOW } from "@/lib/onboarding";
 
 type StatCard = {
@@ -44,8 +44,8 @@ type StatCard = {
   href?: string;
   /** Accessible name for the link (defaults to the label). */
   linkLabel?: string;
-  /** `false`: a wear stat outside the beta, shown only while `SHOW_NON_BETA_FEATURES` is on. */
-  beta?: false;
+  /** `false`: belongs to a feature that is off (#969). */
+  shown?: boolean;
 };
 
 const COLLECTION_HREF = "/polishes?status=owned";
@@ -89,6 +89,7 @@ function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
 
 export default function DashboardPage() {
   const { finishTypes } = useReferenceData();
+  const features = useUserFeatures();
   const [polishes, setPolishes] = useState<Polish[]>([]);
   const [wishlist, setWishlist] = useState<Wishlist | "loading" | "failed">("loading");
   // Keys the getting-started dismissal per user; null (lookup failed) falls back to one shared key,
@@ -208,7 +209,8 @@ export default function DashboardPage() {
     wishlistCard(wishlist),
     {
       key: "untried",
-      beta: false,
+      // Polishes are marked as tried through the mani log.
+      shown: features.stats && features.maniLog,
       label: "Untried",
       value: summary.untriedPercent === null ? "—" : `${summary.untriedPercent}%`,
       subText:
@@ -239,7 +241,7 @@ export default function DashboardPage() {
       {!hasNothing && (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {statCards
-            .filter((card) => SHOW_NON_BETA_FEATURES || card.beta !== false)
+            .filter((card) => card.shown !== false)
             .map((card) => (
               <StatTile key={card.key} card={card} />
             ))}
@@ -304,8 +306,8 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. Hidden for the beta. */}
-      {SHOW_NON_BETA_FEATURES && <CollectionStatsSection />}
+      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. */}
+      {features.stats && <CollectionStatsSection />}
     </div>
   );
 }
