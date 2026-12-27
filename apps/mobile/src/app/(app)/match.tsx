@@ -1,12 +1,12 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import type { ColorMatchGroup, MatchScope, Polish, PolishImageMatchResponse, PolishMatch, PolishStatus } from "swatchwatch-shared";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { resolveDisplayHex, type ColorMatchGroup, type MatchScope, type Polish, type PolishImageMatchResponse, type PolishMatch, type PolishStatus } from "swatchwatch-shared";
 import { errorMessage, matchPolishesToImage } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { PhotoErrorBanner } from "@/components/photo-error";
-import { ColorDot, Swatch } from "@/components/swatch";
+import { ColorDot } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import {
   activeColorGroups,
@@ -29,6 +29,7 @@ import {
 } from "@/lib/photo-match";
 import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import { isOwnedPolish, POLISH_STATUS_LABELS } from "@/lib/status";
+import { hexRouteParam } from "@/lib/goes-with";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
@@ -305,6 +306,14 @@ function ColorGroup({
         <AppText style={{ fontWeight: "600", flex: 1 }}>
           {photoColorName(group.hex)} · {formatFraction(fraction)} of the photo
         </AppText>
+        <Button
+          title="Search"
+          variant="ghost"
+          compact
+          accessibilityLabel={`Search ${photoColorName(group.hex).toLowerCase()} polishes`}
+          // `at` makes a second tap a new link: Search may show something else by now.
+          onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(group.hex), at: String(Date.now()) } })}
+        />
       </View>
       {group.matches.length === 0 ? (
         <AppText variant="small" muted>
@@ -312,7 +321,7 @@ function ColorGroup({
         </AppText>
       ) : (
         group.matches.map((match) => (
-          <MatchRow key={match.polish.id} match={match} busy={Boolean(pending[match.polish.id])} error={rowError?.id === match.polish.id ? rowError.message : null} onSetStatus={onSetStatus} />
+          <MatchRow key={match.polish.id} match={match} photoHex={group.hex} busy={Boolean(pending[match.polish.id])} error={rowError?.id === match.polish.id ? rowError.message : null} onSetStatus={onSetStatus} />
         ))
       )}
     </Card>
@@ -321,11 +330,14 @@ function ColorGroup({
 
 function MatchRow({
   match,
+  photoHex,
   busy,
   error,
   onSetStatus,
 }: {
   match: PolishMatch;
+  /** The photo's color, drawn against the polish's own (left and right half): the match is judged by eye. */
+  photoHex: string;
   busy: boolean;
   /** Its last Add / ♡ failed; the buttons below try again. */
   error: string | null;
@@ -342,12 +354,15 @@ function MatchRow({
         onPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
         style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3) }}
       >
-        <Swatch polish={polish} size={48} />
+        <View style={{ flexDirection: "row", borderRadius: theme.radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border, overflow: "hidden" }}>
+          <View style={{ width: 28, height: 48, backgroundColor: photoHex }} />
+          <View style={{ width: 28, height: 48, backgroundColor: resolveDisplayHex(polish) ?? theme.colors.muted }} />
+        </View>
         <View style={{ flex: 1 }}>
           <AppText variant="tiny" muted numberOfLines={1}>
             {polish.brand}
           </AppText>
-          <AppText style={{ fontWeight: "600" }} numberOfLines={1}>
+          <AppText style={{ fontWeight: "600" }} numberOfLines={2}>
             {polish.name}
           </AppText>
           <AppText variant="tiny" muted>

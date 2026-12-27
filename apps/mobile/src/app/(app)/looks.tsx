@@ -30,7 +30,7 @@ import {
   type LookFillQuery,
   type Vibe,
 } from "swatchwatch-shared";
-import { deleteSavedLook, errorMessage, listAllPolishes, listPolishes, listSavedLooks, saveLook } from "@/api/client";
+import { deleteSavedLook, errorMessage, listAllPolishes, listPolishes, listSavedLooks, listSharedLookKeys, saveLook } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
@@ -43,6 +43,7 @@ import { cacheWriter, readCache, writeCache } from "@/lib/api-cache";
 import {
   addSavedLook,
   applySwaps,
+  deleteLookQuestion,
   fillState,
   maniEntriesFromLook,
   maniEntriesFromSavedLook,
@@ -77,6 +78,8 @@ import { useTheme } from "@/theme/theme";
  * comes of a tap is said on that look's card, or in the sheet while one is open. A request that
  * failed says so with Retry; it is never shown as an empty collection or an empty catalog.
  */
+
+const SHARED_KEYS_TIMEOUT_MS = 3000;
 
 type LookSheet = { kind: "swap" | "details" | "shop"; templateId: string; stepIndex?: number };
 
@@ -291,8 +294,11 @@ function LooksScreen() {
   }
 
   async function remove(look: SavedLook) {
-    if (!(await confirmDestructive("Delete this saved look?", `${look.name} is removed here and on the web.`, "Delete"))) return;
     await work(look.id, async () => {
+      // Asked now: a link can be made or turned off on the web at any time. It must not hold up the question.
+      const slow = new Promise<null>((resolve) => setTimeout(() => resolve(null), SHARED_KEYS_TIMEOUT_MS));
+      const sharedKeys = await Promise.race([listSharedLookKeys().catch(() => null), slow]);
+      if (!(await confirmDestructive("Delete this saved look?", deleteLookQuestion(look, sharedKeys), "Delete"))) return;
       try {
         await deleteSavedLook(look.id);
         setSaved((list) => list && list.filter((l) => l.id !== look.id));

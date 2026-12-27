@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import {
   canLogAsWorn,
+  describeHexColor,
   resolveDisplayHex,
   resolvePolishFinishes,
   type Polish,
@@ -28,7 +29,7 @@ import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
 import { logWithOneTap } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
-import { wearLine, withWearStat } from "@/lib/mani";
+import { maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
   defaultCurrency,
@@ -189,15 +190,15 @@ export default function PolishDetailScreen() {
       .finally(() => setBusy(null));
   }
 
-  async function markTriedToday() {
+  async function markTried(triedAt: string | null) {
     if (!polish) return;
     setBusy("tried");
     setActionError(null);
     try {
-      setPolish(await updatePolish(polish.id, { triedAt: localIsoDate() }));
-      setNotice("Marked as tried today.");
+      setPolish(keepShownExtras(await updatePolish(polish.id, { triedAt }), polish));
+      setNotice(triedAt ? "Marked as tried today." : "Marked as untried.");
     } catch (err) {
-      setActionError(errorMessage(err, "Couldn't mark it tried."));
+      setActionError(errorMessage(err, triedAt ? "Couldn't mark it tried." : "Couldn't mark it untried."));
     } finally {
       setBusy(null);
     }
@@ -231,9 +232,9 @@ export default function PolishDetailScreen() {
     setBusy("undo");
     setActionError(null);
     try {
-      await undoManicure(loggedMani.id);
+      const undone = await undoManicure(loggedMani.id);
       setLoggedMani(null);
-      setNotice("Mani log undone.");
+      setNotice(maniUndoneText(undone?.wearStats.find((s) => s.shadeId === polish?.id)));
       await load();
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't undo the log."));
@@ -292,7 +293,11 @@ export default function PolishDetailScreen() {
               <Button title="Log today's mani" variant="brand" loading={busy === "mani"} disabled={busy !== null} onPress={() => void logTodaysMani()} />
             )}
             {polish.isUntried && (
-              <Button title="Mark tried today" variant="outline" loading={busy === "tried"} disabled={busy !== null} onPress={() => void markTriedToday()} />
+              <Button title="Mark tried today" variant="outline" loading={busy === "tried"} disabled={busy !== null} onPress={() => void markTried(localIsoDate())} />
+            )}
+            {/* An undone log leaves the date behind. A polish that was worn was tried. */}
+            {polish.triedAt && !polish.wearCount && (
+              <Button title="Mark as untried" variant="outline" compact loading={busy === "tried"} disabled={busy !== null} onPress={() => void markTried(null)} />
             )}
             <AppText variant="small" muted testID="wear-stats">
               {wearLine(polish)}
@@ -429,7 +434,7 @@ function HexRow({ label, hex }: { label: string; hex?: string }) {
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {label}
+        {label}: {describeHexColor(hex)}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}

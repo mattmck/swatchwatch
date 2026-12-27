@@ -62,6 +62,12 @@ export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
   };
 }
 
+/** What to ask before deleting a saved look, whose share link goes with it. `sharedKeys` null = could not be loaded. */
+export function deleteLookQuestion(look: Pick<SavedLook, "id" | "name">, sharedKeys: ReadonlySet<string> | null): string {
+  const link = sharedKeys === null ? " If it has a share link, that link will stop working." : sharedKeys.has(look.id) ? " Its share link will stop working." : "";
+  return `${look.name} is removed here and on the web.${link}`;
+}
+
 /** Newest first, deduped by id, capped at `MAX_SAVED_LOOKS`. */
 export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
   return [look, ...list.filter((l) => l.id !== look.id)].slice(0, MAX_SAVED_LOOKS);
