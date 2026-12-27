@@ -141,18 +141,56 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 - **A save starts the next bottle.** After Add, "Add anyway", a wishlist save or the create card, the page shows "Added to your collection: …" with a View link above the camera (`savedNotice`) and resets for the next bottle; the shelf keeps the result. "Add another bottle" is the exception: its card stays, because "I didn't buy another" is on it. A saved scan is not dismissed.
 - **"Add manually" comes back (#786).** The form's save returns to `/rapid-add` with the same line and marks the scan's not-found shelf entry as added. The form hands the save over once in sessionStorage (`leaveManualSave` / `takeManualSave`, `rapid-add-shelf.ts`).
 - **The bottle still in the hand is not a new scan.** After a save or "Scan next", live reads of the same barcode are ignored until it was out of view for `DONE_BARCODE_QUIET_MS` (4 s, `isDoneBottleInView`). A photo of it still works.
-- **A result waits for its answer (#785).** Another barcode in view never replaces it (`planLiveBarcode`: `finish_first`); the picture offers "Scan it instead". After photos alone the barcode is often the same bottle's own.
+- **A result waits for its answer (#785).** (In inventory mode it waits on the shelf instead.) Another barcode in view never replaces it (`planLiveBarcode`: `finish_first`); the picture offers "Scan it instead". After photos alone the barcode is often the same bottle's own.
 - **A save that comes back after "Scan next" (#789)** marks its shelf entry when it landed, and says which bottle failed above the camera when it did not (`lateFailureMessage`).
 - **A new result takes no taps for its first half second (#788, `VerdictCard`).** The second tap of a double tap on a pick row used to land on the next card's "Add another bottle".
 - **One tap skips one side (#853).** "Can't see it" is off for the first half second of each new side (`BottlePromptPanel`).
 - **A side can be skipped while a photo is being read.** The next side is asked for at once (`queuedSkips` in `useBottleScan`) and the skip is sent behind the photo (`uploadChainRef`), because the server plans each ask from what came before. It is not sent when a photo it waited behind ended the scan or failed (that photo's message and "Try again" stay up and the side is asked for again), when a result is up, or when the user picked the side again with its chip (`selectSurface`).
 - **A new shade takes one tap.** Add on the create card also confirms a brand only read off the bottle; the field says "Read from the bottle, check it." (The mobile app still asks for the confirmation.) When no name was read, the card says that is what Add waits for.
 - **The bottle's own barcode in view says nothing new** while its photos are taken (`isOwnBarcodeWhileCollecting`): the picture keeps showing how the photos are going. And no photo is asked for while the match is looked up.
-- **Nothing is added without a tap.** The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
+- **Nothing is added without a tap**, except in inventory mode, which the user turns on (#533, below). The "More options" switch is gone: its "Find match" ran finalize, which adds the match. The label / barcode chips and finalize remain for `BOTTLE_CAPTURE_ENABLED` off.
 - **Typed hints belong to one bottle.** "Add hints" is cleared with the bottle (`clearHints` in `leaveBottle`), so the next scan does not send the last one's names; "Start over" keeps them. The batch brand is separate and stays.
 - **One save at a time:** a card's Add and Wishlist are both off while either runs.
 - **Shelf actions read the polish first** (`GET /api/polishes/{id}`, `shelfQuantity`), because an entry can be a week old: "Add" never lowers the count, "I bought another" counts from what is owned now, and "Wishlist" leaves an owned polish alone. A retry sets the same count as the first try. "Add another bottle" on a card does the same, and so does any save on a card whose shade was saved from the shelf during the scan (`readIfStale`, #855); a plain "Add to collection" is not read first, to keep it fast.
 - **A photo answered with 400 or 413 asks for a retake** (`photoNeedsRetake`); sending the same bytes again cannot work.
+
+## Inventory mode
+
+**Going through a bin (web, #533, feature `inventoryMode`, off by default):** a switch on Rapid Add, off until the user turns it on and remembered for them on the device. While it is on, a bottle we are sure about is added without a tap and everything else waits on the shelf for one review pass. It is the one documented exception to "nothing is added without a tap" and "a result waits for its answer"; with the mode off neither rule changes. It exists only with the guided sequence (`BOTTLE_CAPTURE_ENABLED`), whose check adds nothing by itself.
+
+**The gate:** turn the feature on anywhere only after `npm run eval:bottle:replay` shows 0 wrong matches on the code that will run, and only the owner does it. Run it again before a change to the matcher ships while the mode is on. The replay answers from one recording of the reader: it says nothing about how often a live read differs.
+
+**Add or hold** (`planInventoryMode`, `apps/web/src/lib/inventory-mode.ts`; exhaustive, so a new verdict kind fails type-checking until it is decided):
+
+| Result of the check | What happens |
+|---|---|
+| Matched (by label or barcode), not on the user's list, no near-duplicate they own | **added** |
+| Matched, owned | held `owned`; never counted again by itself |
+| Matched, on the wishlist | held `wishlist` |
+| Matched, close to one they own | held `near_dupe` |
+| Matched, the near-duplicate lookup failed or took over 8 s | held `dupe_unchecked` |
+| Matched, but the typed (batch) brand and the read brand disagree | held `brand_conflict` |
+| Matched a barcode product without a shade | held `no_shade` |
+| Matched, but on the list as used up or given away (found by the server's add) | held `had_before` |
+| Pick list | held `pick`, with its candidates |
+| Not in the catalog | held `create`, with the suggested new shade |
+| Nothing to offer | held `unknown`, with what was read |
+| The lookup failed | held `check_failed`; "Look it up again" needs no new photo |
+| The add failed twice, or its answer was lost | held `save_failed` |
+
+A photo that does not send holds nothing: the run stops at that bottle with the usual message and "Try again".
+
+- **The add only inserts (`POST /api/capture/{captureId}/auto-add`, `packages/functions/src/lib/capture-auto-add.ts`).** A row the user already has, whatever its status, is never touched; the answer says what it is and the bottle is held. The route needs the feature for the caller. It runs under `lockCaptureSession`, so a repeat, an overlapping request and a tapped save of the same scan save one bottle (#648).
+- **The undo is exact (`DELETE`, same route).** It removes the row that add inserted. Was a bottle counted on top since, it takes one off (`one_less`); was the polish rated, worn, moved or photographed since, it is left alone (`kept`). An undo that overtakes its add refuses it. It works with the feature off. Undo is on the line that says "Added …", on the shelf entry and in the summary.
+- **Measuring:** `capture_session.auto_added_at` marks the scans added without a tap and `auto_add_undone_at` those taken back; `outcome` stays `added` for both, as for every undone add. Wrong automatic adds: `SELECT count(*) FILTER (WHERE auto_add_undone_at IS NOT NULL) AS undone, count(*) AS added FROM capture_session WHERE auto_added_at IS NOT NULL`. Client events `rapid_add.inventory_*` are in `docs/observability-plan.md`. A result taken by the mode is no card, so it sends no `rapid_add.verdict`.
+- **The shelf keeps the questions** (`apps/web/src/lib/rapid-add-shelf.ts`): entry kinds `pick` (`candidates`) and `create` (`card`), `hold` (`reason`, and `waiting` / `skipped` / `done`), `auto`, `run`. They are written in inventory mode only. Every entry can be answered without its photo, which the server deletes after about a day. Entries stored before the mode read back unchanged; a stored question that cannot be read still waits, as a bottle to scan again.
+- **An entry is its scan** (`capture:<id>`), not its barcode, so two bottles of one shade are two questions; the same shade scanned again while it waits is one.
+- **The bottle is on the shelf before its add is sent** (as `save_failed`), so a page closed in between leaves it waiting, not lost.
+- **Limits:** the shelf still holds 100 entries and drops them after 7 idle days or on sign-out. A bottle that waits, and one this run can undo, is never dropped to make room. From 90 entries the page says that the oldest finished ones will drop off; when nothing may be dropped the run stops and asks for the review. "Clear finished" keeps both kinds.
+- **The hourly photo cap** stops the run: no photo is taken, everything so far is kept, and the page says when to go on. "Carry on" sends the refused photo again. Do not raise `CAPTURE_FRAMES_PER_HOUR` for the mode.
+- **The review pass** (`components/rapid-add/review-pass.tsx`, `hooks/rapid-add/use-shelf-review.ts`) takes the camera's place: one bottle at a time, oldest first, answered or skipped, then a summary with Undo for each automatic add; "Done" ends the run. Each answer is stored as it is given. It opens from "Review N waiting" (above the camera and on the shelf) also with the mode or the feature off, so nothing that waits is stranded.
+- **A bottle count an answer sets is stored with the entry** (`target`) before it is sent, so the answer given again after a reload does not count twice.
+- **What is said:** each result is one line in a live region and over the camera picture. "Say each result out loud" (off by default) uses the device's own voice (`lib/speak.ts`); a voice that would send the text away is never used.
 
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.
 

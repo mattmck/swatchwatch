@@ -1,0 +1,345 @@
+/**
+ * Rapid Add's inventory mode (#533): a bin of bottles held up to a simulated camera one after
+ * another. What we are sure about is added without a tap, the rest waits for the review pass. The
+ * API is mocked in the browser and keeps a collection (`inventory-mode-mock.ts`).
+ */
+import { expect, test, type Page } from "@playwright/test";
+import {
+  installFakeCamera,
+  mockInventoryApi,
+  nameOf,
+  showBottle,
+  type Bottle,
+} from "./inventory-mode-mock";
+import { alerts, uploadFrontPhoto } from "./rapid-add-mock-api";
+
+const mode = (page: Page) => page.getByRole("switch", { name: "Inventory mode" });
+const shelf = (page: Page) => page.getByRole("region", { name: /This shelf/ });
+const onShelf = (page: Page, name: string) => shelf(page).getByRole("listitem").filter({ hasText: name });
+const notice = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
+const reviewButton = (page: Page) => page.getByRole("button", { name: /^Review \d+ waiting$/ }).first();
+const card = (page: Page, title: string) => page.getByRole("region", { name: title });
+const answer = (page: Page, name: string | RegExp) => page.getByRole("button", { name }).click();
+
+/** The bottles of the long run, with what should become of each. */
+const BIN: Bottle[] = [
+  { shade: "1" },
+  { shade: "2" },
+  { shade: "3" },
+  { shade: "4", lostAnswers: 1 }, // saved, but the answer is lost: the repeat must not add another
+  { shade: "5" },
+  { shade: "20" }, // 6: owned before the run
+  { shade: "6" },
+  { shade: "7" },
+  { shade: "3" }, // 9: the third bottle again
+  { shade: "21" }, // 10: on the wishlist
+  { shade: "8" },
+  { shade: "22", dupe: true }, // 12: close to one they own
+  { pick: ["31", "32", "33"] }, // 13
+  { shade: "9" },
+  { create: { brand: "Tiny Brand", name: "Night" } }, // 15
+  { unknown: true }, // 16
+  { shade: "10" },
+  { checkFails: "40" }, // 18
+  { shade: "41", appears: { status: "archived", quantity: 0 } }, // 19
+  { shade: "11" },
+];
+
+for (const { name, viewport } of [
+  { name: "phone", viewport: { width: 375, height: 667 } },
+  { name: "desktop", viewport: { width: 1280, height: 800 } },
+]) {
+  test.describe(name, () => {
+    test.use({ viewport, permissions: ["camera"] });
+
+    test("20 bottles: the sure ones go in by themselves, the rest is answered at the end", async ({ page }, info) => {
+      test.setTimeout(240_000);
+      await installFakeCamera(page);
+      const api = await mockInventoryApi(page, {
+        bottles: BIN,
+        rows: { 20: { status: "owned", quantity: 1 }, 21: { status: "wishlist", quantity: 0 } },
+      });
+      await page.goto("/rapid-add/");
+      await expect(mode(page)).not.toBeChecked();
+      await mode(page).click();
+      await expect(mode(page)).toBeChecked();
+      await expect(page.getByLabel("Live camera preview")).toBeVisible();
+
+      const hold = async (n: number, says: string | RegExp) => {
+        await showBottle(page, n);
+        await expect(notice(page, says).first(), `bottle ${n}`).toBeVisible();
+      };
+      await hold(1, `Added E2E ${nameOf("1")}`);
+      expect(api.inventory.get("1")).toEqual({ status: "owned", quantity: 1 });
+      // Undo on the line that says it was added.
+      await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+      await expect(notice(page, `Took back E2E ${nameOf("1")}`)).toBeVisible();
+      expect(api.inventory.has("1")).toBe(false);
+
+      await hold(2, `Added E2E ${nameOf("2")}`);
+      await hold(3, `Added E2E ${nameOf("3")}`);
+      await hold(4, `Added E2E ${nameOf("4")}`);
+      await hold(5, `Added E2E ${nameOf("5")}`);
+      await hold(6, /Shade 20 waits for you: already in your collection/);
+      await page.screenshot({ path: info.outputPath("held.png") });
+      await hold(7, `Added E2E ${nameOf("6")}`);
+      await page.screenshot({ path: info.outputPath("added.png") });
+      if (name === "phone") {
+        await expect(page.getByRole("button", { name: "Capture", exact: true })).toBeInViewport({ ratio: 1 });
+        await expect(reviewButton(page)).toBeInViewport({ ratio: 1 });
+      }
+      await hold(8, `Added E2E ${nameOf("7")}`);
+      await hold(9, /Shade 3 waits for you: already in your collection/);
+      await hold(10, /Shade 21 waits for you: on your wishlist/);
+      await hold(11, `Added E2E ${nameOf("8")}`);
+      await hold(12, /Shade 22 waits for you: close to one you own/);
+
+      // The tab is closed and opened again half way through the bin.
+      await page.reload();
+      await expect(mode(page)).toBeChecked();
+      await expect(page.getByRole("button", { name: "Review 4 waiting" }).first()).toBeVisible();
+      await expect(page.getByText("7 added", { exact: true })).toBeVisible();
+      await expect(page.getByLabel("Live camera preview")).toBeVisible();
+
+      await hold(13, /Read name waits for you: could be a few shades/);
+      await hold(14, `Added E2E ${nameOf("9")}`);
+      await hold(15, /Tiny Brand Night waits for you: not in the catalog/);
+      await hold(16, /Smudged waits for you: we couldn't tell what it is/);
+      await hold(17, `Added E2E ${nameOf("10")}`);
+      await hold(18, /waits for you: looking it up didn't go through/);
+      await hold(19, /Shade 41 waits for you: you had this one before/);
+      await hold(20, `Added E2E ${nameOf("11")}`);
+
+      // One photo and one scan per bottle, no card, and every add by the scan's own route.
+      expect(api.count("POST", /\/frame$/)).toBe(20);
+      expect(api.count("PUT", /^\/polishes\//)).toBe(0);
+      const owned = () =>
+        [...api.inventory]
+          .filter(([, row]) => row.status === "owned")
+          .map(([id, row]) => `${id}x${row.quantity}`)
+          .sort();
+      expect(owned()).toEqual(["2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "20"].map((id) => `${id}x1`).sort());
+
+      // Undo from the shelf is as exact.
+      await onShelf(page, nameOf("5")).getByRole("button", { name: /^Undo/ }).click();
+      await expect(onShelf(page, nameOf("5")).getByText("Taken back")).toBeVisible();
+      expect(api.inventory.has("5")).toBe(false);
+
+      await page.getByRole("button", { name: "Review 9 waiting" }).first().click();
+      const ownedCard = card(page, "Already in your collection");
+      await expect(ownedCard).toBeFocused();
+      await expect(ownedCard.getByText("Bottle 1 of 9")).toBeVisible();
+      await expect(ownedCard.getByText("You have 1 bottle. Bought another?")).toBeVisible();
+      await page.screenshot({ path: info.outputPath("review.png") });
+      await answer(page, "No, same bottle");
+      await expect(page.getByText("Bottle 2 of 9")).toBeVisible();
+      await answer(page, "Yes, add another bottle");
+      await expect(page.getByText("Bottle 3 of 9")).toBeVisible();
+
+      // Closed in the middle: the two answers are kept, and the other seven still wait.
+      await page.reload();
+      await page.getByRole("button", { name: "Review 7 waiting" }).first().click();
+      await expect(card(page, "On your wishlist")).toBeVisible();
+      await answer(page, "Yes, I bought it");
+      await expect(card(page, "New to you, but close").getByText(/A close dupe of your OPI Cajun Shrimp/)).toBeVisible();
+      await answer(page, "Don't add");
+
+      await page.getByRole("list", { name: "Possible shades" }).getByRole("button", { name: nameOf("32") }).click();
+      await expect(card(page, "You don't own this yet").getByText(`E2E — ${nameOf("32")}`)).toBeVisible();
+      await answer(page, "Add it");
+
+      const create = card(page, "Not in the catalog yet");
+      await expect(create.getByLabel("Shade name")).toHaveValue("Night");
+      await create.getByRole("button", { name: "Add", exact: true }).click();
+
+      await expect(card(page, "We couldn't tell what this is").getByText("Read off the bottle: Smudged")).toBeVisible();
+      await answer(page, "Skip for now");
+      await answer(page, "Look it up again");
+      await expect(card(page, "You don't own this yet").getByText(`E2E — ${nameOf("40")}`)).toBeVisible();
+      await answer(page, "Add it");
+      await expect(card(page, "You had this one before")).toBeVisible();
+      await answer(page, "Yes, add it");
+
+      const summary = card(page, "That's this run");
+      await expect(summary).toBeFocused();
+      await expect(
+        summary.getByText("9 added, 1 already owned, 6 added by hand, 1 not added, 2 taken back, 1 skipped"),
+      ).toBeVisible();
+      await page.screenshot({ path: info.outputPath("summary.png") });
+      // The bottles added by themselves can still be taken back.
+      await summary.getByRole("button", { name: `Undo: E2E — ${nameOf("2")}` }).click();
+      await expect(summary.getByText(/^8 added, .*3 taken back/)).toBeVisible();
+
+      expect(owned()).toEqual(
+        ["3x2", ...["4", "6", "7", "8", "9", "10", "11", "20", "21", "32", "40", "41", "500"].map((id) => `${id}x1`)].sort(),
+      );
+      await answer(page, "Done");
+      await expect(page.getByText("0 added", { exact: true })).toBeVisible();
+      await expect(alerts(page)).toHaveCount(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+      ).toBeLessThanOrEqual(0);
+    });
+  });
+}
+
+test.describe("at phone width", () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test("the hour's photo limit stops the run, keeps everything and says when to go on", async ({ page }) => {
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }, { shade: "2" }] });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    await uploadFrontPhoto(page);
+    await expect(notice(page, `Added E2E ${nameOf("1")}`)).toBeVisible();
+
+    api.cap.left = 0;
+    api.cap.retryAfterSeconds = 4;
+    await uploadFrontPhoto(page);
+    await expect(alerts(page)).toHaveText(
+      /That's all the photos for this hour\. Everything scanned so far is saved\. You can carry on at about \d+:\d\d/,
+    );
+    await expect(page.getByRole("button", { name: "Upload photo" })).toBeDisabled();
+    await expect(onShelf(page, nameOf("1"))).toBeVisible();
+    expect(api.count("POST", /\/frame$/)).toBe(2);
+
+    // The photo that was refused is kept, and goes first.
+    await expect(alerts(page)).toContainText("You can take photos again.");
+    api.cap.left = Infinity;
+    await answer(page, "Carry on");
+    await expect(notice(page, `Added E2E ${nameOf("2")}`)).toBeVisible();
+    expect(api.scans).toHaveLength(2);
+  });
+
+  test("an add that does not get through waits, and is counted once when it had", async ({ page }) => {
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1", lostAnswers: 9 }, { shade: "2", lostAnswers: 9 }] });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    await uploadFrontPhoto(page);
+    await expect(notice(page, /Shade 1 waits for you: adding it didn't go through/)).toBeVisible();
+    await uploadFrontPhoto(page);
+    await expect(notice(page, /Shade 2 waits for you: adding it didn't go through/)).toBeVisible();
+    // Both did get there. "Add it" keeps one bottle, "Don't add" takes it out again.
+    await reviewButton(page).click();
+    await answer(page, "Add it");
+    await expect(page.getByText("Bottle 2 of 2")).toBeVisible();
+    await answer(page, "Don't add");
+    await expect(card(page, "That's this run")).toBeVisible();
+    expect([...api.inventory]).toEqual([["1", { status: "owned", quantity: 1 }]]);
+  });
+
+  test("an extra bottle whose answer was lost is counted once, also after a reload", async ({ page }) => {
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }], rows: { 1: { status: "owned", quantity: 1 } } });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    await uploadFrontPhoto(page);
+    await reviewButton(page).click();
+    let lose = true;
+    await page.route("**/api/polishes/1", async (route) => {
+      if (route.request().method() !== "PUT" || !lose) return route.fallback();
+      lose = false;
+      api.inventory.set("1", { status: "owned", quantity: route.request().postDataJSON().quantity });
+      return route.abort("connectionreset");
+    });
+    await answer(page, "Yes, add another bottle");
+    await expect(alerts(page)).toContainText("no connection");
+    await page.reload();
+    await reviewButton(page).click();
+    await answer(page, "Yes, add another bottle");
+    await expect(card(page, "That's this run")).toBeVisible();
+    expect(api.inventory.get("1")).toEqual({ status: "owned", quantity: 2 });
+  });
+
+  test("the review works by keyboard alone", async ({ page }) => {
+    const api = await mockInventoryApi(page, {
+      bottles: [{ shade: "1" }, { pick: ["31", "32"] }],
+      rows: { 1: { status: "wishlist", quantity: 0 } },
+    });
+    await page.goto("/rapid-add/");
+    await mode(page).focus();
+    await page.keyboard.press("Space");
+    await uploadFrontPhoto(page);
+    await expect(notice(page, /on your wishlist/)).toBeVisible();
+    await uploadFrontPhoto(page);
+    await expect(notice(page, /could be a few shades/)).toBeVisible();
+
+    await reviewButton(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(card(page, "On your wishlist")).toBeFocused();
+    const press = async (label: string | RegExp) => {
+      for (let i = 0; i < 12; i += 1) {
+        await page.keyboard.press("Tab");
+        const focused = page.locator(":focus");
+        if (await focused.filter({ hasText: label }).count()) return page.keyboard.press("Enter");
+      }
+      throw new Error(`${label} was not reached with Tab`);
+    };
+    await press("Yes, I bought it");
+    await expect(card(page, "Which one is it?")).toBeFocused();
+    await press(nameOf("32"));
+    await expect(card(page, "You don't own this yet")).toBeFocused();
+    await press("Add it");
+    await expect(card(page, "That's this run")).toBeFocused();
+    expect([...api.inventory.keys()].sort()).toEqual(["1", "32"]);
+  });
+
+  test("with the mode off nothing changes: a match asks, and a list that was passed on is not kept", async ({ page }) => {
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }, { pick: ["31", "32"] }] });
+    await page.goto("/rapid-add/");
+    await expect(mode(page)).not.toBeChecked();
+    await uploadFrontPhoto(page);
+    await expect(card(page, "You don't own this yet")).toBeVisible();
+    await answer(page, "Scan next");
+    await uploadFrontPhoto(page);
+    await expect(card(page, "Which one is it?")).toBeVisible();
+    await answer(page, "Scan next");
+    await expect(shelf(page).getByRole("listitem").filter({ hasText: /Shade 3/ })).toHaveCount(0);
+    expect(api.count("POST", /auto-add$/)).toBe(0);
+    expect(api.inventory.size).toBe(0);
+  });
+
+  test("with the feature off there is no switch, and what already waits can still be answered", async ({ page }) => {
+    await mockInventoryApi(page, { bottles: [{ shade: "9" }], feature: false });
+    await page.addInitScript(() => {
+      if (localStorage.getItem("swatchwatch.rapid-add.shelf:1")) return;
+      const entry = { captureId: "c1", run: "r1", firstScannedAt: 1, lastScannedAt: 1, scanCount: 1 };
+      const waiting = {
+        ...entry,
+        key: "capture:c1",
+        verdict: "wishlist",
+        shadeId: "21",
+        display: "E2E — Shade 21",
+        hold: { reason: "wishlist", state: "waiting" },
+      };
+      localStorage.setItem("swatchwatch.rapid-add.shelf:1", JSON.stringify({ savedAt: Date.now(), entries: [waiting] }));
+      // The mode was on when the feature was taken away.
+      localStorage.setItem("swatchwatch.rapid-add.inventory-mode:1", JSON.stringify({ on: true, run: "r1", aloud: false }));
+    });
+    await page.goto("/rapid-add/");
+    await expect(reviewButton(page)).toBeVisible();
+    await expect(mode(page)).toHaveCount(0);
+    await uploadFrontPhoto(page);
+    await expect(card(page, "You don't own this yet")).toBeVisible();
+    await answer(page, "Scan next");
+    await reviewButton(page).click();
+    await answer(page, "Yes, I bought it");
+    await expect(card(page, "That's this run")).toBeVisible();
+  });
+});
+
+test.describe("barcode", () => {
+  test.use({ permissions: ["camera"] });
+
+  test("a barcode held up to the camera adds its bottle once, while it stays in view", async ({ page }) => {
+    // The camera shows the same barcode all the time (playwright.config.ts).
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }] });
+    await page.addInitScript(() => {
+      localStorage.setItem("swatchwatch.rapid-add.inventory-mode:1", JSON.stringify({ on: true, run: "r1", aloud: false }));
+    });
+    await page.goto("/rapid-add/");
+    await expect(notice(page, `Added E2E ${nameOf("1")}`)).toBeVisible();
+    await page.waitForTimeout(6_000);
+    expect(api.count("POST", /\/check$/)).toBe(1);
+    expect(api.inventory.get("1")).toEqual({ status: "owned", quantity: 1 });
+  });
+});
