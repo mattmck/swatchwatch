@@ -693,6 +693,31 @@ describe("processIngestionJobQueueMessage — continuations", () => {
     assert.equal(resumeMessage.checkpoint.recordOffset, 0);
   });
 
+  it("a worker restarted before its first checkpoint keeps waiting for the batch it had submitted", async () => {
+    process.env.HEX_DETECTION_BATCH_ENABLED = "true";
+    pages[1] = { records: makeRecords(1, 20), metadata: {} };
+    const fetched = makePayload({ request: { pageSize: 100 } });
+    // First run: the id is on the job's row the moment the batch exists, before the chunk is finished.
+    let savedAtSubmit;
+    materializeMock = async (records, options) => {
+      await options.onAiBatchSubmitted({ batchId: "batch-1", status: "submitted", requestCount: records.length });
+      savedAtSubmit = job.metrics.aiBatches?.map((b) => b.batchId);
+      throw new Error("killed");
+    };
+    await processIngestionJobQueueMessage(fetched, context).catch(() => {});
+    assert.deepEqual(savedAtSubmit, ["batch-1"]);
+
+    // The message comes back with no checkpoint: the pictures are in the batch, so none is submitted now.
+    job = { status: "running", metrics: { aiBatches: [{ batchId: "batch-1", status: "submitted", overwriteDetectedHex: false }] } };
+    materializeMock = async (records) => {
+      assert.equal(job.metrics.aiBatches?.length, 1, "claiming the job did not drop the batch");
+      return { processed: records.length, hexDetectionSkippedAsked: records.length };
+    };
+    await processIngestionJobQueueMessage(fetched, context);
+    assert.equal(job.metrics.pipeline.stage, "awaiting_ai");
+    assert.deepEqual(job.metrics.aiBatches.map((b) => [b.batchId, b.status]), [["batch-1", "submitted"]]);
+  });
+
   it("counts only pending batches toward the cap on a continuation", async () => {
     process.env.HEX_DETECTION_BATCH_ENABLED = "true";
     process.env.HEX_DETECTION_BATCH_MAX_IN_FLIGHT = "2";

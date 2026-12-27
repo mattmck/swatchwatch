@@ -483,13 +483,13 @@ describe("orphan-media-sweep timer", () => {
     );
   });
 
-  it("reports a failed run without throwing", async () => {
+  it("reports a failed run and ends it as failed", async () => {
     process.env.AZURE_STORAGE_CONNECTION =
       "DefaultEndpointsProtocol=https;AccountName=swatchwatchacct;AccountKey=dGVzdA==;EndpointSuffix=core.windows.net";
     queryMock = async () => {
       throw new Error("db down");
     };
-    await registeredTimers["orphan-media-sweep"].handler({}, context());
+    await assert.rejects(registeredTimers["orphan-media-sweep"].handler({}, context()), /^Error: orphan-media-sweep failed: db down$/);
     assert.deepEqual(telemetry.events.map((e) => e.name), ["orphan_media_sweep.failed"]);
     assert.equal(telemetry.exceptions.length, 1);
   });
@@ -503,7 +503,7 @@ describe("orphan-media-sweep timer", () => {
       queried = true;
       return { rows: [] };
     };
-    await registeredTimers["orphan-media-sweep"].handler({}, context());
+    await assert.rejects(registeredTimers["orphan-media-sweep"].handler({}, context()), /orphan-media-sweep failed/);
     assert.equal(queried, false);
     assert.deepEqual(telemetry.events.map((e) => e.name), ["orphan_media_sweep.failed"]);
   });

@@ -170,6 +170,7 @@ describe("ShopifyGenericConnector — reuse of stored name colors (#532)", () =>
       brand: first[id].brand,
       colorName: first[id].colorName,
       nameHex: "#ABCDEF",
+      nameHexSource: "ai-lookup",
     });
 
     const { asked, byId } = await pullWith({ 1001: keep(1001), 1002: { ...keep(1002), colorName: "Old Name" } });
@@ -198,6 +199,21 @@ describe("ShopifyGenericConnector — reuse of stored name colors (#532)", () =>
       assert.equal(records[0].normalized.colorName, "Wildberry");
     }
     assert.deepEqual(lookedUp, ["Wildberry", "Wildberry", "Wildberry"]);
+  });
+
+  it("does not ask again when the AI knew no color, and keeps the guess made then", async () => {
+    answer = { hex: "#FF0000", provider: "builtin", aiFoundNone: true };
+    const { byId: first } = await pullWith(null);
+    assert.deepEqual([first[1001].nameHexSource, first[1001].nameHexAiFoundNone], ["builtin-lookup", true]);
+    const stored = (id, nameHex, nameHexSource) => ({ brand: first[id].brand, colorName: first[id].colorName, nameHex, nameHexSource });
+    const { byId } = await pullWith({
+      1001: stored(1001, "#FF0000", "builtin-lookup"),
+      1002: stored(1002, null, null),
+      1003: { ...stored(1003, null, null), colorName: "Old Name" },
+    });
+    assert.equal(lookups, 1, "only the renamed product");
+    assert.deepEqual([byId[1001].nameHex, byId[1001].nameHexSource, byId[1001].nameHexAiFoundNone], ["#FF0000", "builtin-lookup", true]);
+    assert.deepEqual([byId[1002].nameHex, byId[1002].nameHexSource, byId[1002].nameHexAiFoundNone], [null, null, true]);
   });
 
   it("records a builtin guess as one, so a later run asks the AI again", async () => {

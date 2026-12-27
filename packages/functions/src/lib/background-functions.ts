@@ -11,6 +11,18 @@
 import { app } from "@azure/functions";
 import { isFeatureEnabled } from "./feature-flags";
 
+/**
+ * Ends a timer's run as failed when something in it went wrong. A timer that caught its error and
+ * returned was recorded as a success, so a cleanup could stop for weeks with nobody told; the "scheduled
+ * job failed" alert (infrastructure/main.tf) reads the failed runs. Call it last: the steps that still
+ * could run have run by then. A timer has no retry, so the next run is the next try.
+ */
+export function failTimerRun(timer: string, problems: readonly unknown[]): void {
+  if (problems.length === 0) return;
+  const texts = problems.map((problem) => (problem instanceof Error ? problem.message : String(problem)));
+  throw new Error(`${timer} failed: ${texts.join("; ")}`, { cause: problems[0] });
+}
+
 export const registerTimer: typeof app.timer = (name, options) => {
   if (!isFeatureEnabled("backgroundFunctionsDisabled")) app.timer(name, options);
 };

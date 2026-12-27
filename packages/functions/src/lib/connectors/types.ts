@@ -46,7 +46,9 @@ export class ConnectorCheckpointSupersededError extends Error {
 export interface StoredNameColor {
   brand: string | null;
   colorName: string;
-  nameHex: string;
+  /** The AI's color, or the built-in guess (null when there is none) stored after the AI knew none. */
+  nameHex: string | null;
+  nameHexSource: "ai-lookup" | "builtin-lookup" | null;
 }
 
 /** A pull's line in the job log (the worker passes its job logger). */

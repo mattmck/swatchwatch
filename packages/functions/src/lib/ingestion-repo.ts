@@ -20,6 +20,7 @@ import {
   type DetectedHexProvenance,
 } from "./hex-provenance";
 import { submitVisionHexBatch } from "./azure-openai-batch";
+import { findAskedHexQuestions, rememberBatchedHexes, rememberUnreadHexes, type HexQuestion } from "./hex-questions";
 import { uploadSourceImageToBlob, ensureContainer } from "./blob-storage";
 import { describeImageStoreFailure } from "./image-store-error";
 import { toImageProxyUrlFromOrigin } from "./image-proxy";
@@ -228,6 +229,10 @@ export interface HoloTacoMaterializationOptions {
    * (`correctBrandStoreShade`). Unset or null: the correction is only in the job log.
    */
   actorUserId?: number | null;
+  /** The ingestion job this runs in; a picture in one of its batches is not asked again while it is alive. */
+  jobId?: number;
+  /** Called as soon as a hex batch is submitted, before the call returns: the worker saves its id then. */
+  onAiBatchSubmitted?: (batch: HoloTacoAiBatchDetails) => Promise<void>;
 }
 
 interface MakeupColorVariant {
@@ -337,6 +342,8 @@ interface HoloTacoImagePreparationMetrics {
   hexDetectionSkipped: number;
   /** Subset of hexDetectionSkipped: same image as last run and the shade already has a hex. */
   hexDetectionSkippedUnchanged: number;
+  /** The model already answered for this picture without a color, or it is in a batch now. */
+  hexDetectionSkippedAsked: number;
   /** Subset of hexDetectionSkipped: not a color polish (topper, coat, treatment; #349, D-D). */
   hexDetectionSkippedCategory: number;
   /** Subset of hexDetected whose hex was replaced by a measured palette chip (`HEX_DETECTION_SNAP_ENABLED`). */
@@ -1463,6 +1470,7 @@ async function prepareHoloTacoImageData(
     hexDetectionFailures: 0,
     hexDetectionSkipped: 0,
     hexDetectionSkippedUnchanged: 0,
+    hexDetectionSkippedAsked: 0,
     hexDetectionSkippedCategory: 0,
     hexSnapped: 0,
     batchRequestsQueued: 0,
@@ -1866,6 +1874,23 @@ async function prepareHoloTacoImageData(
         : `${sourceLogPrefix} Skipping AI for ${unchangedWithHex.size} record(s) with an unchanged image and an existing detected hex`
     );
   }
+  // Pictures the model already answered without a color, or that are in a batch now (hex-questions.ts).
+  const detectionChecksums = new Map<string, string>();
+  if (detectHexFromImage) {
+    for (const result of uploadResults) {
+      const checksumSha256 = detectionImages.get(result)?.checksumSha256 ?? result.checksumSha256;
+      if (result.holo && checksumSha256 && detectsHex(result.holo)) detectionChecksums.set(result.record.externalId, checksumSha256);
+    }
+  }
+  const askedBefore = await findAskedHexQuestions(
+    dataSourceId,
+    [...detectionChecksums].map(([externalId, checksumSha256]) => ({ externalId, checksumSha256 })),
+    { overwrite: overwriteDetectedHex }
+  );
+  const questionOf = (externalId: string): HexQuestion[] => {
+    const checksumSha256 = detectionChecksums.get(externalId);
+    return checksumSha256 ? [{ externalId, checksumSha256 }] : [];
+  };
   const detectionStartedAt = Date.now();
   const detectionConcurrency = getHexDetectionConcurrency();
   progressLogger?.info(
@@ -1948,6 +1973,14 @@ async function prepareHoloTacoImageData(
         adoptsExistingShades
           ? `${sourceLogPrefix} Skipping AI for ${record.externalId}: shade already has a detected hex`
           : `${sourceLogPrefix} Skipping AI for ${record.externalId}: image unchanged and shade already has a detected hex`
+      );
+    } else if (shouldRunAiDetection && holo && askedBefore.has(record.externalId)) {
+      metrics.hexDetectionSkipped += 1;
+      metrics.hexDetectionSkippedAsked += 1;
+      logItem(
+        askedBefore.get(record.externalId) === "waiting"
+          ? `${sourceLogPrefix} Skipping AI for ${record.externalId}: this image is in a batch that has not come back`
+          : `${sourceLogPrefix} Skipping AI for ${record.externalId}: the model already found no color in this image`
       );
     } else if (shouldRunAiDetection && holo) {
       if (!imageForAi) {
@@ -2058,6 +2091,7 @@ async function prepareHoloTacoImageData(
             logItem(successMessage, successData);
           } else {
             logItem(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
+            if (rawDetection.foundNone) await rememberUnreadHexes(dataSourceId, questionOf(record.externalId));
           }
           // Pacing is per concurrency slot: this slot waits before taking the next record.
           const delayMs = getHexDetectionDelayMs();
@@ -2096,7 +2130,8 @@ async function prepareHoloTacoImageData(
       detectedHex,
       detectedFinishes,
       detectedHexProvenance,
-      detectionApplies: Boolean(shouldRunAiDetection && imageForAi),
+      // No color will come for a picture the model cannot read, so a takeover must not wait for one.
+      detectionApplies: Boolean(shouldRunAiDetection && imageForAi) && askedBefore.get(record.externalId) !== "unread",
       additionalImages,
       imageSetComplete: result.imageSetComplete,
     };
@@ -2167,6 +2202,7 @@ async function prepareHoloTacoImageData(
       hexDetectionFailures: metrics.hexDetectionFailures,
       hexDetectionSkipped: metrics.hexDetectionSkipped,
       hexDetectionSkippedUnchanged: metrics.hexDetectionSkippedUnchanged,
+      hexDetectionSkippedAsked: metrics.hexDetectionSkippedAsked,
       hexDetectionSkippedCategory: metrics.hexDetectionSkippedCategory,
       hexSnapped: metrics.hexSnapped,
       batchRequestsQueued: metrics.batchRequestsQueued,
@@ -2247,6 +2283,8 @@ async function prepareHoloTacoImageData(
                   detectedFinishes: detection.finishes,
                   provenance: provenanceFromDetection(detection),
                 });
+              } else if (rawDetection.foundNone) {
+                await rememberUnreadHexes(dataSourceId, questionOf(queued.customId));
               }
             } catch (detectionError) {
               metrics.hexDetectionFailures += 1;
@@ -2282,6 +2320,13 @@ async function prepareHoloTacoImageData(
         });
       }
     }
+  }
+
+  if (aiBatch) {
+    // Outside the try: an error here must not send the same pictures through the fallback above. Saved
+    // first of all, because a batch nobody knows about is paid for and never applied.
+    await options?.onAiBatchSubmitted?.(aiBatch);
+    if (options?.jobId) await rememberBatchedHexes(dataSourceId, options.jobId, queuedBatchRequests.flatMap(({ customId }) => questionOf(customId)));
   }
 
   return {
@@ -2821,7 +2866,8 @@ export async function cancelIngestionJobsWaitingForMessage(cancelReason: string)
 
 /**
  * The AI name colors stored for these products of a data source, by external id (#532). A builtin
- * guess (the AI call failed) is left out, so the next run asks again. Rows stored before
+ * guess made because the AI call failed is left out, so the next run asks again; one made because the AI
+ * knew no color (`nameHexAiFoundNone`) is kept. Rows stored before
  * `nameHexSource` existed count when `hexSource` says the AI answered.
  */
 export async function loadStoredNameColors(
@@ -2832,13 +2878,20 @@ export async function loadStoredNameColors(
     `SELECT external_id AS "externalId",
             normalized_json ->> 'brand' AS "brand",
             normalized_json ->> 'colorName' AS "colorName",
-            normalized_json ->> 'nameHex' AS "nameHex"
+            normalized_json ->> 'nameHex' AS "nameHex",
+            CASE WHEN normalized_json ->> 'nameHexAiFoundNone' = 'true'
+                 THEN normalized_json ->> 'nameHexSource' ELSE 'ai-lookup' END AS "nameHexSource"
      FROM external_product
      WHERE data_source_id = $1
        AND external_id = ANY($2::text[])
        AND normalized_json ->> 'colorName' IS NOT NULL
-       AND normalized_json ->> 'nameHex' ~ '^#[0-9A-Fa-f]{6}$'
-       AND COALESCE(normalized_json ->> 'nameHexSource', normalized_json ->> 'hexSource') = 'ai-lookup'`,
+       AND (
+         normalized_json ->> 'nameHexAiFoundNone' = 'true'
+         OR (
+           normalized_json ->> 'nameHex' ~ '^#[0-9A-Fa-f]{6}$'
+           AND COALESCE(normalized_json ->> 'nameHexSource', normalized_json ->> 'hexSource') = 'ai-lookup'
+         )
+       )`,
     [dataSourceId, externalIds]
   );
   return new Map(

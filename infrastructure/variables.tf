@@ -382,6 +382,18 @@ variable "alert_api_5xx_threshold" {
   default     = 5
 }
 
+variable "alert_sign_in_failure_threshold" {
+  description = "Sign-in alert: refused tokens in 15 minutes with none accepted, or failed sign-ins the browser reports, that raise it."
+  type        = number
+  default     = 3
+}
+
+variable "alert_photo_read_failure_threshold" {
+  description = "Photo reading alert: Rapid Add reads that failed or timed out in 15 minutes that raise it."
+  type        = number
+  default     = 5
+}
+
 variable "alert_server_exception_threshold" {
   description = "Exception-spike alert fires when Functions (server) exceptions exceed this count in 15 minutes."
   type        = number

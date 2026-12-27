@@ -1200,6 +1200,7 @@ export async function enrichShopifyRecord(
   const vendorHex = extractHexFromProduct(product);
   let nameHex: string | null = null;
   let nameHexSource: "ai-lookup" | "builtin-lookup" | null = null;
+  let nameHexAiFoundNone = false;
   let hexSource: string | null = null;
 
   if (vendorHex) {
@@ -1211,7 +1212,8 @@ export async function enrichShopifyRecord(
   const colorName = name;
   if (storedNameColor?.colorName === colorName && storedNameColor.brand === vendor) {
     nameHex = storedNameColor.nameHex;
-    nameHexSource = "ai-lookup";
+    nameHexSource = storedNameColor.nameHexSource;
+    nameHexAiFoundNone = nameHexSource !== "ai-lookup";
   } else {
     // Brand-aware lookup: "Mooncat Wildberry" is a specific product, not the
     // generic word, so hand the model the vendor, collection, description and tags.
@@ -1226,6 +1228,7 @@ export async function enrichShopifyRecord(
         finishes,
       },
     });
+    nameHexAiFoundNone = aiResult.aiFoundNone === true;
     if (aiResult.hex) {
       nameHex = aiResult.hex;
       nameHexSource = aiResult.provider === "azure-openai" ? "ai-lookup" : "builtin-lookup";
@@ -1282,6 +1285,8 @@ export async function enrichShopifyRecord(
       nameHex: nameHex || null,
       // Who answered for nameHex: only an AI answer is reused by later runs, a builtin guess is not.
       nameHexSource,
+      // The AI knows no color for this name: later runs do not ask while the brand and name stay.
+      ...(nameHexAiFoundNone ? { nameHexAiFoundNone } : {}),
       hexSource,
       createdAt: asNonEmptyString(product.created_at),
       updatedAt: asNonEmptyString(product.updated_at),

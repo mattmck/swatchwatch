@@ -74,6 +74,11 @@ export interface HexDetectionResult {
   model?: string | null;
   /** `PROMPT_VERSION` the request was built with. */
   promptVersion?: string | null;
+  /**
+   * The model answered that it sees no color, or the content filter refused the picture: asking again gets
+   * the same. Not set for an empty or garbled answer, which may be better next time.
+   */
+  foundNone?: boolean;
 }
 
 export interface HexDetectionTokenUsage {
@@ -276,9 +281,12 @@ export async function parseHexDetectionContent(
   options?: HexDetectionOptions,
   usage?: HexDetectionTokenUsage | null
 ): Promise<HexDetectionResult> {
+  let foundNone = false;
   try {
     const parsed = JSON.parse(content) as Record<string, unknown>;
     const hex = normalizeHex(parsed.hex);
+    // Not a color in another notation ("#F5E", "rgb(…)"): the next answer may be readable.
+    foundNone = parsed.hex === null || parsed.hex === "";
     const confidence = parseConfidence(parsed.confidence);
     const finishes = await parseDetectedFinishes(parsed.finishes, options);
     const errorReason = typeof parsed.error === "string" ? parsed.error : null;
@@ -321,6 +329,7 @@ export async function parseHexDetectionContent(
     provider: "azure-openai",
     method: HEX_DETECTION_METHOD_VISION_DIRECT,
     promptVersion: PROMPT_VERSION,
+    ...(foundNone && !hex ? { foundNone } : {}),
   };
 }
 
@@ -821,7 +830,7 @@ export async function detectHexWithAzureOpenAI(
     return { hex: null, confidence: null, finishes: null, usage: null, provider: "none" };
   }
   if (response.reason === "content_filtered") {
-    return { hex: null, confidence: null, finishes: null, usage: null, provider: "azure-openai" };
+    return { hex: null, confidence: null, finishes: null, usage: null, provider: "azure-openai", foundNone: true };
   }
   if (response.content === null) {
     return {

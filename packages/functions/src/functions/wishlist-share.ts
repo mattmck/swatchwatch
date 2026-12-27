@@ -23,6 +23,7 @@ import {
   parseShareToken,
   recoverShareToken,
 } from "../lib/wishlist-share";
+import { readShareToken } from "../lib/share-link-request";
 
 /**
  * Shareable wishlist (issue #268), behind `SHAREABLE_WISHLIST_ENABLED` (off by default).
@@ -359,7 +360,7 @@ export async function getPublicWishlist(
     return tooManyRequests(ipDecision.retryAfterSeconds);
   }
 
-  const rawToken = request.params.token ?? "";
+  const { token: rawToken, inHeader } = readShareToken(request);
   if (rawToken.length > MAX_TOKEN_PARAM_LENGTH) return notFound();
   const tokenDecision = publicWishlistTokenLimiter.take(`token:${hashShareToken(rawToken)}`);
   if (!tokenDecision.allowed) {
@@ -394,7 +395,7 @@ export async function getPublicWishlist(
     trackEvent("wishlist_share.viewed", { itemCount: body.items.length });
     return {
       status: 200,
-      headers: { "Cache-Control": PUBLIC_CACHE_CONTROL, ...PUBLIC_HEADERS },
+      headers: inHeader ? NO_STORE_HEADERS : { "Cache-Control": PUBLIC_CACHE_CONTROL, ...PUBLIC_HEADERS },
       jsonBody: body,
     };
   } catch (error) {
