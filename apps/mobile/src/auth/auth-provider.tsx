@@ -35,6 +35,7 @@ import { entraApiScopes, entraExtraParams, entraIssuer, entraLoginScopes, entraR
 import { clearApiCache } from "@/lib/api-cache";
 import { clearExportFiles } from "@/lib/share-export";
 import { clearPrivateImages } from "@/lib/private-image-loader";
+import { clearTempPhotos } from "@/lib/temp-photos";
 import { clearQuickLogs } from "@/lib/quick-log";
 import { clearUserFeatures } from "@/lib/use-user-features";
 import { claimString, decodeJwtPayload, nameClaim } from "./jwt";
@@ -171,6 +172,7 @@ function DevBypassAuthProvider({ children }: { children: ReactNode }) {
     clearPrivateImages();
     clearUserFeatures();
     clearQuickLogs();
+    clearTempPhotos();
     clearExportFiles();
     await clearApiCache();
     // Last: this is the only step that can fail, and the saved data must be gone either way.
@@ -338,6 +340,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     clearPrivateImages();
     clearUserFeatures();
     clearQuickLogs();
+    clearTempPhotos();
     clearExportFiles();
     await clearApiCache();
     // Last: this is the only step that can fail, and the saved data must be gone either way.
@@ -360,6 +363,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
       clearPrivateImages();
       clearUserFeatures();
       clearQuickLogs();
+      clearTempPhotos();
       clearExportFiles();
       setError("Your session expired. Sign in again.");
       setStatus("signedOut");

@@ -194,7 +194,7 @@ function ManisScreen() {
             )}
           </View>
         }
-        renderItem={({ item }) => <ManiCard mani={item} onDelete={() => void remove(item)} />}
+        renderItem={({ item }) => <ManiCard mani={item} onDelete={() => void remove(item)} onPhotoRetry={() => void load(1, loadedPages)} />}
         ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.primary} /> : undefined}
         ListEmptyComponent={
           loading ? (
@@ -229,7 +229,7 @@ function ManisScreen() {
   );
 }
 
-function ManiCard({ mani, onDelete }: { mani: Manicure; onDelete: () => void }) {
+function ManiCard({ mani, onDelete, onPhotoRetry }: { mani: Manicure; onDelete: () => void; onPhotoRetry: () => void }) {
   const theme = useTheme();
   return (
     <Card testID="mani-card">
@@ -238,7 +238,7 @@ function ManiCard({ mani, onDelete }: { mani: Manicure; onDelete: () => void }) 
         <Button title="Delete" variant="ghost" compact onPress={onDelete} accessibilityLabel={`Delete the mani from ${formatWornOn(mani.wornOn)}`} />
       </View>
       {mani.photoUrl ? (
-        <PrivateImage url={mani.photoUrl} compact style={{ width: 96, height: 96 }} accessibilityLabel={`Your mani photo from ${formatWornOn(mani.wornOn)}`} />
+        <PrivateImage url={mani.photoUrl} compact style={{ width: 96, height: 96 }} accessibilityLabel={`Your mani photo from ${formatWornOn(mani.wornOn)}`} onRetry={onPhotoRetry} />
       ) : null}
       {mani.polishes.map((polish) => (
         <View key={`${polish.shadeId}:${polish.role}`} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>

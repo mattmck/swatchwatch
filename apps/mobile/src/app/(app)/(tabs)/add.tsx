@@ -41,7 +41,7 @@ import { useAuth } from "@/auth/auth-provider";
 import { BatchBrandBar, BottlePrompt } from "@/components/bottle-prompt";
 import { BottleReadPanel } from "@/components/bottle-read-panel";
 import { FrameStrip } from "@/components/frame-strip";
-import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import { ShelfList } from "@/components/shelf-list";
 import { VerdictCard, type VerdictBusy } from "@/components/verdict-card";
 import { fetchOwnedDupes } from "@/lib/add-guard";
@@ -90,9 +90,9 @@ import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 const FRAME_TYPES: { type: CaptureFrameType; label: string }[] = [
-  { type: "barcode", label: "Barcode" },
   { type: "label", label: "Label" },
   { type: "color", label: "Color" },
+  { type: "barcode", label: "Barcode" },
 ];
 
 type Busy = "checking" | "capturing" | null;
@@ -134,7 +134,7 @@ export default function RapidAddScreen() {
   const cameraRef = useRef<CameraView>(null);
   const [focused, setFocused] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [frameType, setFrameType] = useState<CaptureFrameType>("barcode");
+  const [frameType, setFrameType] = useState<CaptureFrameType>("label");
   const [frames, dispatchFrames] = useReducer(framesReducer, []);
   const [barcode, setBarcode] = useState<ScannedBarcode | null>(null);
   const [verdict, setVerdict] = useState<RapidAddVerdict | null>(null);
@@ -696,7 +696,7 @@ export default function RapidAddScreen() {
     setVerdict(null);
     setBarcode(null);
     setError(null);
-    setFrameType("barcode");
+    setFrameType("label");
     dispatchFrames({ type: "reset" });
   }
 
@@ -748,7 +748,7 @@ export default function RapidAddScreen() {
         />
       ) : (
         <>
-          <AppText muted>Scan a bottle to see if you already own it, then add it in one tap.</AppText>
+          <AppText muted>Photograph a bottle to see if you already own it, then add it in one tap.</AppText>
 
           {bottle && (
             <>
@@ -854,7 +854,7 @@ export default function RapidAddScreen() {
             )}
             {showCamera && !barcode && (
               <View pointerEvents="none" style={{ position: "absolute", top: theme.spacing(3) }}>
-                <Chip label={bottle ? "Or scan the barcode" : "Point at the barcode"} />
+                <Chip label={bottle ? "Or scan the barcode" : "Photograph the label, or scan the barcode"} />
               </View>
             )}
           </View>
@@ -898,7 +898,13 @@ export default function RapidAddScreen() {
           </View>
 
           <Card>
-            <Pressable accessibilityRole="button" onPress={() => setShowHints((v) => !v)}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Know the name? Add hints"
+              accessibilityState={{ expanded: showHints }}
+              onPress={() => setShowHints((v) => !v)}
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
               <AppText style={{ fontWeight: "600" }}>{showHints ? "▾" : "▸"} Know the name? Add hints</AppText>
             </Pressable>
             {showHints && (
@@ -906,9 +912,10 @@ export default function RapidAddScreen() {
                 <AppText variant="tiny" muted>
                   {sessionStarted
                     ? "Hints are sent when a scan starts; they apply to your next scan."
-                    : "Brand and shade help when there's no barcode. With hints alone, Check works without a photo."}
+                    : "Brand and shade help when the label is hard to read. With hints alone, Check works without a photo."}
                 </AppText>
                 <HintInput
+                  label="Brand hint"
                   value={brandHint}
                   placeholder="Brand (e.g. OPI)"
                   editable={!sessionStarted}
@@ -918,6 +925,7 @@ export default function RapidAddScreen() {
                   }}
                 />
                 <HintInput
+                  label="Shade hint"
                   value={shadeHint}
                   placeholder="Shade (e.g. Big Apple Red)"
                   editable={!sessionStarted}
@@ -952,12 +960,12 @@ export default function RapidAddScreen() {
   );
 }
 
-function HintInput(props: { value: string; placeholder: string; editable: boolean; onChangeText: (v: string) => void }) {
+function HintInput({ label, ...props }: { label: string; value: string; placeholder: string; editable: boolean; onChangeText: (v: string) => void }) {
   const theme = useTheme();
   return (
     <TextInput
       {...props}
-      accessibilityLabel={props.placeholder}
+      accessibilityLabel={label}
       placeholderTextColor={theme.colors.mutedForeground}
       autoCorrect={false}
       style={{
@@ -966,6 +974,7 @@ function HintInput(props: { value: string; placeholder: string; editable: boolea
         borderRadius: theme.radius.lg,
         paddingHorizontal: theme.spacing(3),
         paddingVertical: theme.spacing(2),
+        minHeight: MIN_TOUCH_TARGET,
         color: theme.colors.foreground,
         opacity: props.editable ? 1 : 0.5,
       }}
@@ -999,7 +1008,7 @@ function CameraPlaceholder({
   return (
     <View style={{ alignItems: "center", gap: theme.spacing(3), padding: theme.spacing(6) }}>
       <AppText style={{ color: "#fff", textAlign: "center" }}>
-        Rapid Add needs the camera to scan barcodes and labels.{" "}
+        Rapid Add needs the camera to photograph your bottles.{" "}
         {statesRetention
           ? "Photos are only sent to match this bottle and are kept for up to 24 hours."
           : "Photos are only sent to match this bottle."}

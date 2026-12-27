@@ -19,7 +19,7 @@ const NEEDS = {
   addPhotoMatch: ["photoMatch"],
   /** "Can't find it? Add it manually" on Search. Finishing a scan by hand is always possible. */
   searchManualAdd: ["manualAdd"],
-  /** Collection: the Untried preset, switch and badges; the wear reasons of "Pick for me". */
+  /** Collection: the Untried preset, filter and badges; the wear reasons of "Pick for me". */
   triedState: ["maniLog"],
   /** Polish screen: log buttons, "Mark tried", worn / tried line and wear history. */
   polishWear: ["maniLog"],

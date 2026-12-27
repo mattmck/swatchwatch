@@ -8,14 +8,14 @@ import { Swatch } from "./swatch";
 import { AppText, Chip } from "./ui";
 
 /** One collection row: swatch, brand + shade, finishes, status chip and (with the mani log on) the untried badge. */
-export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => void }) {
+export function PolishRow({ polish, onPress, note }: { polish: Polish; onPress: () => void; /** A line under the name. */ note?: string }) {
   const theme = useTheme();
   const show = useEntryPoints();
   const finishes = resolvePolishFinishes(polish);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${polish.brand} ${polish.name}`}
+      accessibilityLabel={`${polish.brand} ${polish.name}${note ? `, ${note.toLowerCase()}` : ""}`}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
@@ -39,6 +39,11 @@ export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => 
             {finishes.map(finishLabel).join(" · ")}
           </AppText>
         )}
+        {note ? (
+          <AppText variant="tiny" muted>
+            {note}
+          </AppText>
+        ) : null}
       </View>
       <View style={{ alignItems: "flex-end", gap: 4 }}>
         {polish.status && polish.status !== "owned" && <Chip label={POLISH_STATUS_LABELS[polish.status]} />}

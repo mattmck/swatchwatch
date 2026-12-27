@@ -97,9 +97,12 @@ export const readCache = apiCache.read;
 export const writeCache = apiCache.write;
 export const clearApiCache = apiCache.clear;
 
+/** One display hex per owned color polish, for the gap map. */
+export const GAPS_CACHE_KEY = "gaps-colors";
+
 /** Cache entries that depend on the inventory (Collection pages, Home counts, Insights, gaps). */
 export function isInventoryCacheKey(key: string): boolean {
-  return key.startsWith("polishes:") || key === "home-summary" || key === "collection-stats" || key === "wishlist-value" || key === "gaps-hexes";
+  return key.startsWith("polishes:") || key === "home-summary" || key === "collection-stats" || key === "wishlist-value" || key === GAPS_CACHE_KEY;
 }
 
 /** The saved first page of the mani log. */

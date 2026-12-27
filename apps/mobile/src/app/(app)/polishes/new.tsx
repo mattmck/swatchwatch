@@ -161,6 +161,7 @@ function NewPolishScreen() {
 
         <Field label="Brand" required error={errors.brand}>
           <FormInput
+            accessibilityLabel="Brand"
             value={form.brand}
             onChangeText={(v) => update("brand", v)}
             placeholder="e.g. Holo Taco"
@@ -171,6 +172,7 @@ function NewPolishScreen() {
 
         <Field label="Shade name" required error={errors.name}>
           <FormInput
+            accessibilityLabel="Shade name"
             value={form.name}
             onChangeText={(v) => update("name", v)}
             placeholder="e.g. Scattered Holo Taco"
@@ -209,6 +211,7 @@ function NewPolishScreen() {
 
         <Field label="Notes" error={errors.notes}>
           <FormInput
+            accessibilityLabel="Notes"
             value={form.notes}
             onChangeText={(v) => update("notes", v)}
             placeholder="Where you bought it, how many coats…"

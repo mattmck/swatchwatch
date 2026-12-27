@@ -28,6 +28,7 @@ import {
   type ColorFamily,
   type FeatureFlagsResponse,
   type FinishTypeListResponse,
+  type GapSquaresResponse,
   type ManicureCreateRequest,
   type ManicureDeleteResponse,
   type ManicureFilters,
@@ -73,6 +74,9 @@ export class ApiError extends Error {
   }
 }
 
+/** No address in it: that means nothing to the people who read it. */
+const UNREACHABLE = "Can't reach SwatchWatch. Check your connection and try again.";
+
 /** Default timeout; capture frames get longer (uploads on cellular). */
 const DEFAULT_TIMEOUT_MS = 20_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
@@ -114,7 +118,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const aborted = error instanceof Error && error.name === "AbortError";
     throw new ApiError(
       0,
-      aborted ? "The request timed out. Check your connection and try again." : `Can't reach SwatchWatch at ${API_BASE_URL}.`,
+      aborted ? "The request timed out. Check your connection and try again." : UNREACHABLE,
     );
   } finally {
     clearTimeout(timer);
@@ -196,12 +200,19 @@ export function listPolishes(filters: PolishFilters = {}): Promise<PolishListRes
       family: filters.families?.length ? filters.families.join(",") : undefined,
       category: filters.categories?.length ? filters.categories.join(",") : undefined,
       nearHex: filters.nearHex?.length ? filters.nearHex.map((hex) => hex.replace(/^#/, "").toUpperCase()).join(",") : undefined,
+      gap: filters.gap,
+      availability: filters.availability && filters.availability !== "all" ? filters.availability : undefined,
       sortBy: filters.sortBy,
       sortOrder: filters.sortOrder,
       page: filters.page,
       pageSize: filters.pageSize,
     })}`,
   );
+}
+
+/** How many polishes the user could add per square of the gap map (`GET /api/catalog/gap-squares`). */
+export function getGapSquares(): Promise<GapSquaresResponse> {
+  return apiRequest<GapSquaresResponse>("/catalog/gap-squares");
 }
 
 const LIST_ALL_PAGE_SIZE = 250;
@@ -547,7 +558,7 @@ export async function downloadCollectionExport(
     const aborted = error instanceof Error && error.name === "AbortError";
     throw new ApiError(
       0,
-      aborted ? "The export timed out. Check your connection and try again." : `Can't reach SwatchWatch at ${API_BASE_URL}.`,
+      aborted ? "The export timed out. Check your connection and try again." : UNREACHABLE,
     );
   }
   try {

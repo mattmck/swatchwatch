@@ -25,7 +25,7 @@ import { AppText, Button, Card } from "./ui";
 
 const STEP_COPY: Record<GettingStartedStepId, string> = {
   import: "Bring a CSV from Google Sheets, Notion or another polish app.",
-  scan: "Point your camera at the barcode or label.",
+  scan: "Photograph the bottle's label.",
   search: "Find shades by brand or name and add them in a tap.",
 };
 

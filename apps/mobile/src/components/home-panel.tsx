@@ -25,7 +25,7 @@ import { localIsoDate } from "@/lib/status";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
-import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
 
 interface HomeData {
   owned: Polish[];
@@ -45,7 +45,7 @@ function withOwned(data: HomeData | null, change: (polish: Polish) => Polish): H
  * (`lib/entry-points.ts`). `refreshToken` reloads it
  * (pull-to-refresh); the previous numbers stay on screen while it does.
  */
-export function HomePanel({ refreshToken }: { refreshToken: number }) {
+export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onRetry: () => void }) {
   const theme = useTheme();
   const { user } = useAuth();
   const features = useUserFeatures();
@@ -195,8 +195,8 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       )}
 
       {/* A failed refresh with saved counts on screen is already explained by the list's banner. */}
-      {error && !summary && <ErrorBanner message={error} />}
-      {actionError && <ErrorBanner message={actionError} />}
+      {error && !summary && <ErrorBanner message={error} onRetry={onRetry} />}
+      {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />}
 
       {pick ? (
         <Card testID="pick-card">
@@ -300,6 +300,7 @@ function PairRow({
         flexDirection: "row",
         alignItems: "center",
         gap: theme.spacing(2.5),
+        minHeight: MIN_TOUCH_TARGET,
         padding: theme.spacing(2),
         borderRadius: theme.radius.lg,
         borderWidth: 1,

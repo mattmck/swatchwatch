@@ -15,7 +15,7 @@ import {
 } from "swatchwatch-shared";
 import { commitPolishImport, createPolishImport, errorMessage } from "@/api/client";
 import { Swatch } from "@/components/swatch";
-import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import {
   IMPORT_TABS,
   IMPORT_TAB_LABELS,
@@ -248,7 +248,7 @@ function MappingStep({
       <Card>
         <AppText variant="heading">Match your columns</AppText>
         <AppText muted>
-          {fileName ?? "Your file"}: {dataRows} {dataRows === 1 ? "row" : "rows"}, {preview.columnCount} columns
+          {fileName ?? "Your file"}: {dataRows} {dataRows === 1 ? "row" : "rows"}, {preview.columnCount} {preview.columnCount === 1 ? "column" : "columns"}
           {headerRowIndex < 0 ? ", no header row" : ""}.
         </AppText>
         {!preview.confident ? (
@@ -277,7 +277,9 @@ function MappingStep({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Column ${column.label}: ${field ? POLISH_IMPORT_FIELD_LABELS[field] : "not imported"}`}
+              accessibilityState={{ expanded: open }}
               onPress={() => setOpenColumn(open ? null : column.index)}
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
             >
               <AppText style={{ fontWeight: "700" }}>{column.label}</AppText>
               {column.samples.length > 0 ? (
@@ -415,9 +417,9 @@ function ReviewStep({
         {error ? <ErrorBanner message={error} /> : null}
         <AppText variant="small" muted>
           {importable} will be imported{pending > 0 ? `, ${pending} still undecided (skipped)` : ""}
-          {undecided > 0 ? `, ${undecided} need wishlist or used up` : ""}.
+          {undecided > 0 ? `, ${undecided} ${undecided === 1 ? "needs" : "need"} wishlist or used up` : ""}.
         </AppText>
-        <Button title={`Import ${importable} polishes`} onPress={onCommit} disabled={importable === 0} testID="import-commit" />
+        <Button title={`Import ${importable} ${importable === 1 ? "polish" : "polishes"}`} onPress={onCommit} disabled={importable === 0} testID="import-commit" />
         <Button title="Cancel" variant="ghost" compact onPress={onCancel} />
       </View>
     </View>

@@ -383,13 +383,13 @@ function CreateVerdictCard(props: VerdictCardProps & { verdict: Extract<RapidAdd
         />
       )}
       <Field label="Brand" required hint={confirmBrand ? "Read from the bottle. Check it, or fix it." : undefined}>
-        <FormInput value={brand} onChangeText={setBrand} placeholder="Brand" autoCapitalize="words" />
+        <FormInput accessibilityLabel="Brand" value={brand} onChangeText={setBrand} placeholder="Brand" autoCapitalize="words" />
         {confirmBrand && brand.trim() !== "" && (
           <Button title={`Yes, it's ${brand.trim()}`} variant="outline" compact onPress={() => setBrandConfirmed(true)} />
         )}
       </Field>
       <Field label="Shade name" required>
-        <FormInput value={shadeName} onChangeText={setShadeName} placeholder="Shade name" autoCapitalize="words" />
+        <FormInput accessibilityLabel="Shade name" value={shadeName} onChangeText={setShadeName} placeholder="Shade name" autoCapitalize="words" />
       </Field>
       <ColorField
         hex={hexText}

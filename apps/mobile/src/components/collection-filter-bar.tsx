@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Switch, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import {
   COLOR_FAMILIES,
   COLOR_FAMILY_LABELS,
@@ -16,7 +16,7 @@ import {
 } from "@/lib/collection-filters";
 import { useTheme } from "@/theme/theme";
 import { ColorDot } from "./swatch";
-import { AppText, Chip } from "./ui";
+import { AppText, Chip, MIN_TOUCH_TARGET } from "./ui";
 
 /**
  * Collapsible filter bar for the Collection tab (web: the `/polishes` family / Category chips,
@@ -30,7 +30,7 @@ export function CollectionFilterBar({
 }: {
   view: CollectionView;
   onChange: (next: CollectionView) => void;
-  /** The "Untried only" switch, while the mani log is on. */
+  /** "Untried only", while the mani log is on. */
   showUntried: boolean;
 }) {
   const theme = useTheme();
@@ -54,6 +54,7 @@ export function CollectionFilterBar({
           accessibilityLabel={count > 0 ? `Filters, ${count} active` : "Filters"}
           onPress={() => setOpen((o) => !o)}
           testID="filters-toggle"
+          style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, justifyContent: "center" }}
         >
           <AppText variant="small" style={{ fontWeight: "600", color: theme.colors.primary }}>
             {open ? "Hide filters" : "Filters"}
@@ -61,7 +62,12 @@ export function CollectionFilterBar({
           </AppText>
         </Pressable>
         {count > 0 && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={() => onChange(clearBarFilters(view))}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear filters"
+            onPress={() => onChange(clearBarFilters(view))}
+            style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, justifyContent: "center" }}
+          >
             <AppText variant="small" muted>
               Clear
             </AppText>
@@ -78,35 +84,15 @@ export function CollectionFilterBar({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: theme.spacing(2), paddingHorizontal: theme.spacing(4) }}
           >
-            {COLOR_FAMILIES.map((family) => {
-              const selected = view.families.includes(family);
-              return (
-                <Pressable
-                  key={family}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={`${COLOR_FAMILY_LABELS[family]} family`}
-                  onPress={() => onChange({ ...view, families: toggleInList(view.families, family, COLOR_FAMILIES) })}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: theme.radius.pill,
-                    backgroundColor: selected ? theme.colors.primary : theme.colors.secondary,
-                  }}
-                >
-                  <ColorDot hex={COLOR_FAMILY_SWATCH_HEX[family]} size={12} />
-                  <AppText
-                    variant="tiny"
-                    style={{ fontWeight: "600", color: selected ? theme.colors.primaryForeground : theme.colors.secondaryForeground }}
-                  >
-                    {COLOR_FAMILY_LABELS[family]}
-                  </AppText>
-                </Pressable>
-              );
-            })}
+            {COLOR_FAMILIES.map((family) => (
+              <Chip
+                key={family}
+                label={COLOR_FAMILY_LABELS[family]}
+                icon={<ColorDot hex={COLOR_FAMILY_SWATCH_HEX[family]} size={12} />}
+                selected={view.families.includes(family)}
+                onPress={() => onChange({ ...view, families: toggleInList(view.families, family, COLOR_FAMILIES) })}
+              />
+            ))}
           </ScrollView>
 
           <AppText variant="label" muted style={{ paddingHorizontal: theme.spacing(4) }}>
@@ -131,20 +117,8 @@ export function CollectionFilterBar({
           </ScrollView>
 
           {showUntried && view.preset === "owned" && (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingHorizontal: theme.spacing(4),
-              }}
-            >
-              <AppText variant="small">Untried only</AppText>
-              <Switch
-                value={view.untried}
-                onValueChange={(untried) => onChange({ ...view, untried })}
-                accessibilityLabel="Untried only"
-              />
+            <View style={{ flexDirection: "row", paddingHorizontal: theme.spacing(4) }}>
+              <Chip label="Untried only" selected={view.untried} onPress={() => onChange({ ...view, untried: !view.untried })} />
             </View>
           )}
 

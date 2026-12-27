@@ -6,7 +6,7 @@ import { HomePanel } from "@/components/home-panel";
 import { CollectionFilterBar } from "@/components/collection-filter-bar";
 import { EmptyState, startCollectionActions, goTo } from "@/components/empty-state";
 import { PolishRow } from "@/components/polish-row";
-import { AppText, CenteredState, Chip, ErrorBanner } from "@/components/ui";
+import { AppText, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import {
   activeFilterCount,
   clearBarFilters,
@@ -54,7 +54,7 @@ export default function CollectionScreen() {
   const list = usePagedPolishes(filters, user ? String(user.userId) : undefined);
   const [homeToken, setHomeToken] = useState(0);
   // Wishlist preset: what the wishlist adds up to in brand list prices (all wishlist rows).
-  const wishlistValue = useWishlistValue(user ? String(user.userId) : undefined, preset === "wishlist", homeToken);
+  const { value: wishlistValue } = useWishlistValue(user ? String(user.userId) : undefined, preset === "wishlist", homeToken);
   const refreshAll = () => {
     setHomeToken((n) => n + 1);
     list.refresh();
@@ -70,7 +70,7 @@ export default function CollectionScreen() {
 
   const header = (
     <View>
-      <HomePanel refreshToken={homeToken} />
+      <HomePanel refreshToken={homeToken} onRetry={refreshAll} />
       <View style={{ gap: theme.spacing(3) }}>
         <View style={{ paddingHorizontal: theme.spacing(4) }}>
           <TextInput
@@ -91,6 +91,7 @@ export default function CollectionScreen() {
               color: theme.colors.foreground,
               backgroundColor: theme.colors.card,
               fontSize: theme.font.body,
+              minHeight: MIN_TOUCH_TARGET,
             }}
           />
         </View>

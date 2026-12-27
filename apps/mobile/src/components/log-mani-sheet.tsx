@@ -27,6 +27,7 @@ import {
 } from "@/lib/mani";
 import { localIsoDate } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
+import { PhotoErrorBanner } from "./photo-error";
 import { ColorDot } from "./swatch";
 import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
 
@@ -94,6 +95,7 @@ function SheetBody({
   const [error, setError] = useState<string | null>(null);
   /** Optional photo (#327): a prepared JPEG data URL, uploaded once the mani is saved. */
   const [photo, setPhoto] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<unknown>(null);
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   /** The mani is in the log, but its photo is not. */
   const [photoFailure, setPhotoFailure] = useState<{ mani: Manicure; message: string } | null>(null);
@@ -158,13 +160,13 @@ function SheetBody({
   }
 
   async function choosePhoto(from: PhotoSource) {
-    setError(null);
+    setPickError(null);
     setPreparingPhoto(true);
     try {
       const prepared = await pickPreparedPhoto(from, { maxEdge: NAIL_PHOTO_MAX_EDGE, compress: 0.85 });
       if (prepared) setPhoto(prepared.dataUrl);
     } catch (err) {
-      setError(errorMessage(err, "Couldn't use that photo."));
+      setPickError(err);
     } finally {
       setPreparingPhoto(false);
     }
@@ -345,6 +347,7 @@ function SheetBody({
             </View>
           </View>
 
+          {pickError ? <PhotoErrorBanner error={pickError} fallback="Couldn't use that photo." /> : null}
           {error && <ErrorBanner message={error} />}
           <Button title="Log mani" variant="brand" loading={saving} disabled={preparingPhoto} onPress={() => void save()} testID="log-mani-save" />
         </ScrollView>
