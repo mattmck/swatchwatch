@@ -38,12 +38,14 @@ describe("savedLookFacts", () => {
   });
 
   it("says when it was saved and worn", () => {
-    assert.match(savedLookFacts(saved).saved, /^Saved .*2026$/);
+    const day = (iso: string, timeZone?: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium", timeZone });
+    assert.equal(savedLookFacts(saved).saved, `Saved ${day(saved.savedAt)}`);
     assert.equal(savedLookFacts(saved).worn, null);
     const worn = (count: number) => savedLookFacts({ ...saved, worn: { count, lastOn: "2026-12-24" } }).worn;
-    assert.match(worn(1)!, /^Worn once, on .*24.*2026$/);
-    assert.match(worn(2)!, /^Worn twice, last on /);
-    assert.match(worn(3)!, /^Worn 3 times, last on /);
+    const lastDay = day("2026-12-24T00:00:00Z", "UTC");
+    assert.equal(worn(1), `Worn once, on ${lastDay}`);
+    assert.equal(worn(2), `Worn twice, last on ${lastDay}`);
+    assert.equal(worn(3), `Worn 3 times, last on ${lastDay}`);
   });
 });
 

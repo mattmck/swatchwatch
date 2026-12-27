@@ -32,6 +32,7 @@ import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import {
   ManicureRequestError,
   findManicureByRequestId,
+  hasPolishOfLook,
   lockInventoryRows,
   parseManicureBody,
   parseManicureListQuery,
@@ -234,6 +235,15 @@ async function currentPhotoImageId(client: PoolClient, userId: number, manicureI
   return result.rows[0]?.photoImageId ?? null;
 }
 
+/** `look_key` of a manicure already locked by `lockOwnManicure`. */
+async function currentLookKey(client: PoolClient, userId: number, manicureId: number): Promise<string | null> {
+  const result = await client.query<{ lookKey: string | null }>(
+    `SELECT look_key AS "lookKey" FROM manicure WHERE manicure_id = $1 AND user_id = $2`,
+    [manicureId, userId]
+  );
+  return result.rows[0]?.lookKey ?? null;
+}
+
 /** Lock the caller's manicure and return its current shade ids; 404 when it is not theirs. */
 async function lockOwnManicure(client: PoolClient, userId: number, manicureId: number): Promise<number[]> {
   const found = await client.query(
@@ -368,6 +378,7 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
       }
       const shadeIds = Array.from(new Set(resolved.map((p) => p.shadeId)));
       await lockInventoryRows(client, userId, shadeIds);
+      const look = body.look && hasPolishOfLook(body.look.key, shadeIds) ? body.look : null;
 
       const inserted = await client.query<{ manicureId: string }>(
         `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id, client_request_id, look_key, look_name)
@@ -380,8 +391,8 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
           body.notes ?? null,
           body.photoImageId ?? null,
           clientRequestId,
-          body.look?.key ?? null,
-          body.look?.name ?? null,
+          look?.key ?? null,
+          look?.name ?? null,
         ]
       );
       if (inserted.rows.length === 0) {
@@ -439,18 +450,19 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
       );
       await lockInventoryRows(client, userId, affected);
 
+      const lookKey = resolved ? await currentLookKey(client, userId, manicureId) : null;
+      const lookGone = Boolean(resolved && lookKey && !hasPolishOfLook(lookKey, resolved.map((p) => p.shadeId)));
+
       const provided: string[] = [];
       if (body.notes !== undefined) provided.push("notes");
       if (body.photoImageId !== undefined) provided.push("photoImageId");
-      // A mani with none of its look's polishes left is no longer that look.
-      const lookGone = `$7::text[] IS NOT NULL AND NOT string_to_array(split_part(look_key, ':', 2), ',') && $7::text[]`;
       await client.query(
         `UPDATE manicure
          SET worn_on        = COALESCE($3::date, worn_on),
              notes          = CASE WHEN 'notes' = ANY($6::text[]) THEN $4 ELSE notes END,
              photo_image_id = CASE WHEN 'photoImageId' = ANY($6::text[]) THEN $5::bigint ELSE photo_image_id END,
-             look_key       = CASE WHEN ${lookGone} THEN NULL ELSE look_key END,
-             look_name      = CASE WHEN ${lookGone} THEN NULL ELSE look_name END,
+             look_key       = CASE WHEN $7::boolean THEN NULL ELSE look_key END,
+             look_name      = CASE WHEN $7::boolean THEN NULL ELSE look_name END,
              updated_at     = now()
          WHERE manicure_id = $1 AND user_id = $2`,
         [
@@ -460,7 +472,7 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
           body.notes ?? null,
           body.photoImageId ?? null,
           provided,
-          resolved?.map((polish) => String(polish.shadeId)) ?? null,
+          lookGone,
         ]
       );
       if (resolved) {

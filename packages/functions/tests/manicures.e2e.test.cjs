@@ -191,9 +191,12 @@ test("mani log and private photos, end to end (#990, #326)", async (t) => {
       const manis = [await wear(owner, "2026-11-02", shade.red), await wear(owner, "2026-11-20", shade.red)];
       for (const mani of manis) expectStatus(mani, 201, "wear");
       assert.deepEqual(manis[0].json.look, look);
-      // Somebody else wearing a look of the same key is not counted here.
+      // Logged with none of the look's polishes, a mani is not that look.
       const theirs = await wear(other, "2026-11-25", shade.otherOwn);
       expectStatus(theirs, 201, "their mani");
+      assert.equal(theirs.json.look, null);
+      // Somebody else's mani with the same key is not counted here.
+      await db.query(`UPDATE manicure SET look_key = $2, look_name = $3 WHERE manicure_id = $1`, [theirs.json.id, look.key, look.name]);
       const worn = async (user) => (await api("/looks", { user })).json.looks.map((l) => l.worn);
       assert.deepEqual(await worn(owner), [{ count: 2, lastOn: "2026-11-20" }]);
       assert.deepEqual(await worn(other), []);

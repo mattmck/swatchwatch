@@ -856,7 +856,9 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
   );
   const includedBase = include && place === baseStep ? scoreBase(include, baseStep, baseColors, vibe) : null;
-  if (includedBase && (includedBase.distance > BASE_MAX_DISTANCE || !close(includedBase) || (hasTopper && include!.family === "glitter"))) return null;
+  // As far as any owned base, or any to buy, may be.
+  const includeMax = includeSource === "owned" ? BASE_MAX_DISTANCE : CATALOG_MAX_DISTANCE;
+  if (includedBase && (includedBase.distance > includeMax || !close(includedBase) || (hasTopper && include!.family === "glitter"))) return null;
   if (!includedBase && baseRanked.length === 0 && vibe.ownedOnly) return null;
   // Looked at only when the collection has no measured base.
   const baseCatalog =

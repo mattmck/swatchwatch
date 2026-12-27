@@ -35,6 +35,15 @@ export interface SaveLookOptions {
   endShare?: boolean;
 }
 
+/**
+ * A look can be renamed on this device while it is being uploaded: the account has the name that was
+ * sent, so it is told the new one. When that fails the look keeps the name the account has.
+ */
+async function sendLatestName(pendingKey: string, sent: SavedLook, stored: SavedLook): Promise<SavedLook> {
+  const local = readLookList(pendingKey).find((l) => l.id === sent.id);
+  return local && local.name !== sent.name ? renameSavedLook(sent.id, local.name).catch(() => stored) : stored;
+}
+
 interface Lists {
   /** The account's looks as last heard from the server (or the copy on this device). */
   server: SavedLook[];
@@ -69,16 +78,21 @@ export function useSavedLooks() {
       try {
         const startedAt = changes.current;
         const server = await listSavedLooks();
-        const uploaded: SavedLook[] = [];
+        const uploads: { sent: SavedLook; stored: SavedLook }[] = [];
         for (const look of looksToUpload(readLookList(pendingKey), server)) {
           // Signed out or switched meanwhile: the rest must not go up as someone else.
           if (!stillSameAccount()) return;
           try {
-            uploaded.push(await saveLookToServer(look));
+            uploads.push({ sent: look, stored: await saveLookToServer(look) });
           } catch (error) {
             // It stays on this device, where the Saved tab says so. A full account takes none of the rest either.
             if (saveFailure(error).kind === "full") break;
           }
+        }
+        const uploaded: SavedLook[] = [];
+        for (const { sent, stored } of uploads) {
+          if (!stillSameAccount()) return;
+          uploaded.push(await sendLatestName(pendingKey, sent, stored));
         }
         if (!stillSameAccount()) return;
         // Something was saved or removed meanwhile: ask again rather than undo it on screen.
@@ -103,7 +117,7 @@ export function useSavedLooks() {
   const save = useCallback(
     async (look: SavedLook, options?: SaveLookOptions): Promise<SaveResult> => {
       try {
-        const stored = await saveLookToServer(look, options);
+        const stored = await sendLatestName(pendingKey, look, await saveLookToServer(look, options));
         changes.current += 1;
         const removeReplaced = (list: readonly SavedLook[]) => (options?.replace ? removeSavedLook(list, options.replace) : list);
         setLists((current) => ({
@@ -159,6 +173,9 @@ export function useSavedLooks() {
         } catch {
           return false;
         }
+      } else if (!writeLookList(pendingKey, replaceSavedLook(readLookList(pendingKey), renamed))) {
+        // The copy on this device is the only one: a name that was not written is gone after a reload.
+        return false;
       }
       changes.current += 1;
       setLists((current) => ({ server: replaceSavedLook(current.server, renamed), pending: replaceSavedLook(current.pending, renamed) }));

@@ -25,6 +25,12 @@ export function publicLookName(templateId: string, steps: ShownSteps = []): stri
   return templateOfLook(templateId, steps)?.name ?? "A nail look";
 }
 
+/** The heading of a message with the link. Never the owner's own name for the look, also when its template is retired. */
+export function lookShareTitle(look: { templateId: string; steps: ShownSteps }): string {
+  const title = templateOfLook(look.templateId, look.steps)?.name;
+  return title ? `${title}, a nail look` : "A nail look";
+}
+
 /** The look in words, from the colors on the page; empty without a base. */
 export function publicLookDescription(templateId: string, steps: ShownSteps): string {
   return describeLook(publicSteps(templateId, steps));

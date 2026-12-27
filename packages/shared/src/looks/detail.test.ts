@@ -249,5 +249,7 @@ describe("finishNotes", () => {
     const notes = finishNotes(l);
     assert.deepEqual(notes.map((n) => n.finish), ["holographic", "flake"]);
     assert.ok(notes.every((n) => n.note.length > 10));
+    const odd = look([step("base", "Base", polish("8", "Odd", { finishes: ["constructor", "__proto__"] }), "owned")]);
+    assert.deepEqual(finishNotes(odd), []);
   });
 });

@@ -258,7 +258,7 @@ export function finishNotes(look: { steps: readonly DetailStep[] }): FinishNote[
   const notes: FinishNote[] = [];
   for (const step of look.steps) {
     for (const finish of finishesOf(step)) {
-      const note = FINISH_NOTES[finish];
+      const note = Object.hasOwn(FINISH_NOTES, finish) ? FINISH_NOTES[finish] : null;
       if (!note || seen.has(finish)) continue;
       seen.add(finish);
       notes.push({ finish, note });

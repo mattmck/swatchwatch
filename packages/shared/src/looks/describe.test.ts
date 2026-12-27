@@ -36,6 +36,10 @@ describe("describeLook", () => {
       "Dark green on most nails, with pale pink and dark blue in between."
     );
     assert.equal(describeLook([step("Tip", "#FFFFFF")]), "");
+    // A saved label is text a client sent: any other one is a nail of its own.
+    for (const label of ["Pinky", "constructor", "__proto__"]) {
+      assert.equal(describeLook([step("Base", "#000000"), step(label, "#FFFFFF")]), "Black nails with one white accent nail.");
+    }
   });
 
   it("tells two steps of the same word apart by which is lighter", () => {

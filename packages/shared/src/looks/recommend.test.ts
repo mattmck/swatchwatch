@@ -763,6 +763,12 @@ describe("looks with one polish (include)", () => {
     assert.deepEqual(recommendLooks({ polishes: collection, vibe: vibe({ ownedOnly: true }), seed: 1, include: toBuy }).looks, []);
   });
 
+  it("allow a base to buy as much distance as the catalog's own", () => {
+    const toBuy = { ...polish("#000000"), status: undefined } as Polish;
+    const input = { polishes: collection, vibe: vibe(), seed: 1, templateIds: ["monochrome-slick"] };
+    assert.equal(recommendLooks({ ...input, include: toBuy }).looks[0].steps[0].polish?.id, toBuy.id);
+  });
+
   it("put a topper on top, also with toppers off", () => {
     const topper = polish("#E6E6FA", { finishes: ["topper"] });
     const { looks } = recommendLooks({ polishes: [...collection, topper], vibe: vibe(), seed: 1, include: topper, includeToppers: false });

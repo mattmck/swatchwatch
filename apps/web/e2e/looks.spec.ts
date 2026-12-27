@@ -75,6 +75,7 @@ class MockApi {
   saves: URLSearchParams[] = [];
   /** Held back until it resolves. */
   catalogGate: Promise<void> = Promise.resolve();
+  saveGate: Promise<void> = Promise.resolve();
 }
 
 const failure = { status: 500, json: { error: "relation user_look does not exist" } };
@@ -111,7 +112,7 @@ async function mockApi(page: Page): Promise<MockApi> {
       },
     })
   );
-  await page.route(/\/api\/looks(\?.*)?$/, (route) => {
+  await page.route(/\/api\/looks(\?.*)?$/, async (route) => {
     const request = route.request();
     const query = new URL(request.url()).searchParams;
     if (api.looks === "fail") return route.fulfill(failure);
@@ -127,6 +128,7 @@ async function mockApi(page: Page): Promise<MockApi> {
       return route.fulfill({ status: 204 });
     }
     api.saves.push(query);
+    await api.saveGate;
     if (api.saving === "fail") return route.abort();
     const look = { ...(request.postDataJSON() as SavedLook), savedAt: new Date().toISOString() };
     if (api.saved.length >= 30) {
@@ -312,6 +314,71 @@ for (const { name, phone, use } of SIZES) {
       await item.getByRole("button", { name: "Rename Berry Gradient" }).click();
       await page.keyboard.press("Escape");
       await expect(item.getByRole("button", { name: "Rename Berry Gradient" })).toBeFocused();
+    });
+
+    test("a look only on this device keeps a new name: through its upload, and never one that was not stored", async ({ page }) => {
+      const api = await mockApi(page);
+      api.saving = "fail";
+      await page.addInitScript(
+        ([key, look]) => {
+          if (!localStorage.getItem(key)) localStorage.setItem(key, look);
+        },
+        ["swatchwatch.looks.saved.v1", JSON.stringify([savedLook(1)])]
+      );
+      await page.goto("/polishes/looks/?view=saved");
+      const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      await expect(item).toContainText("Only on this device");
+      const rename = async (from: string, to: string) => {
+        await item.getByRole("button", { name: `Rename ${from}` }).click();
+        await item.getByRole("textbox").fill(to);
+        await page.keyboard.press("Enter");
+      };
+
+      // The device refuses the write: no success, and the look keeps its name.
+      await page.evaluate(() => {
+        const original = Storage.prototype.setItem;
+        Object.assign(window, { restoreStorage: () => (Storage.prototype.setItem = original) });
+        Storage.prototype.setItem = () => {
+          throw new DOMException("full", "QuotaExceededError");
+        };
+      });
+      await rename("Old look 1", "Court date");
+      await expect(page.getByText("Couldn't rename this look")).toBeVisible();
+      await expect(page.getByText("Now called Court date")).toHaveCount(0);
+      await page.evaluate(() => (window as unknown as { restoreStorage: () => void }).restoreStorage());
+      await item.getByRole("button", { name: "Cancel" }).click();
+      await expect(item.getByRole("heading", { name: "Old look 1" })).toBeVisible();
+
+      // Renamed while the upload is under way: the account is told the new name.
+      api.saving = "ok";
+      let release = () => {};
+      api.saveGate = new Promise((resolve) => (release = resolve));
+      const sent = api.saves.length;
+      await item.getByRole("button", { name: "Save to account" }).click();
+      await expect.poll(() => api.saves.length).toBe(sent + 1);
+      await rename("Old look 1", "Court date");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      release();
+      await expect(item).not.toContainText("Only on this device");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      expect(api.saved.map((l) => l.name)).toEqual(["Court date"]);
+
+      // The same for the upload a page load does by itself.
+      api.saved = [];
+      api.saveGate = new Promise((resolve) => (release = resolve));
+      await page.evaluate((look) => {
+        localStorage.removeItem("swatchwatch.looks.cache.v1");
+        localStorage.setItem("swatchwatch.looks.saved.v1", look);
+      }, JSON.stringify([savedLook(1)]));
+      const before = api.saves.length;
+      await page.reload();
+      await expect.poll(() => api.saves.length).toBe(before + 1);
+      await rename("Old look 1", "Gala");
+      await expect(item.getByRole("heading", { name: "Gala" })).toBeVisible();
+      release();
+      await expect(item).not.toContainText("Only on this device");
+      await expect(item.getByRole("heading", { name: "Gala" })).toBeVisible();
+      expect(api.saved.map((l) => l.name)).toEqual(["Gala"]);
     });
 
     test("looks with one polish, from its page and back", async ({ page }) => {

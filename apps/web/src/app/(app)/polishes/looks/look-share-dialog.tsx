@@ -13,8 +13,8 @@ export interface LookShareTarget {
   lookKey: string;
   /** The name its owner knows it by, which stays on this side of the link. */
   name: string;
-  /** Its title on the public page. */
-  title: string;
+  /** Heads the message in the phone's share sheet, so it is not that name (`lookShareTitle`). */
+  shareTitle: string;
 }
 
 interface LookShareDialogProps {
@@ -58,7 +58,7 @@ export function LookShareDialog({ target, status, links, onReload, onOpenChange,
         ) : (
           <ShareLinkPanel
             link={status ?? { enabled: false, path: null, displayName: null }}
-            shareTitle={`${target.title}, a nail look`}
+            shareTitle={target.shareTitle}
             offQuestion={{
               text: "Turn the link off? It stops working right away for everyone you sent it to. If you share this look again later, it gets a new link.",
               confirm: "Turn off link",

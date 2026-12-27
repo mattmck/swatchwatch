@@ -232,6 +232,10 @@ function handle(via, rawSql, params = []) {
     const m = state.manicures.get(Number(params[0]));
     return { rows: m && m.userId === Number(params[1]) ? [{ manicure_id: params[0] }] : [] };
   }
+  if (/^SELECT look_key AS "lookKey" FROM manicure WHERE manicure_id = \$1 AND user_id = \$2$/.test(sql)) {
+    const m = state.manicures.get(Number(params[0]));
+    return { rows: m && m.userId === Number(params[1]) ? [{ lookKey: m.lookKey }] : [] };
+  }
   if (/^SELECT DISTINCT shade_id::text AS "shadeId" FROM manicure_polish WHERE manicure_id = \$1$/.test(sql)) {
     const m = state.manicures.get(Number(params[0]));
     return { rows: [...new Set(m.polishes.map((p) => p.shadeId))].map((s) => ({ shadeId: String(s) })) };
@@ -241,7 +245,7 @@ function handle(via, rawSql, params = []) {
     if (m && m.userId === Number(params[1])) {
       if (params[2]) m.wornOn = params[2];
       if (params[5].includes("notes")) m.notes = params[3];
-      if (params[6] && m.lookKey && !m.lookKey.split(":")[1].split(",").some((id) => params[6].includes(id))) m.lookKey = m.lookName = null;
+      if (params[6]) m.lookKey = m.lookName = null;
       if (params[5].includes("photoImageId")) m.photo = params[4] === null ? null : Number(params[4]);
     }
     return { rows: [] };
@@ -806,6 +810,10 @@ describe("manicures — the look a mani was logged from (#1015)", () => {
     assert.equal((await update(id, { polishes: [{ shadeId: 12 }] })).jsonBody.look, null);
     const plain = await create({ wornOn: "2026-10-15", polishes: [{ shadeId: 10 }] });
     assert.equal(plain.jsonBody.look, null);
+    // Every polish of the look was exchanged in the form before it was logged.
+    const other = await create({ wornOn: "2026-10-16", polishes: [{ shadeId: 12 }], look });
+    assert.equal(other.status, 201);
+    assert.equal(other.jsonBody.look, null);
   });
 });
 

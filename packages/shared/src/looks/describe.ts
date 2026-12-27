@@ -15,10 +15,15 @@ import { countsAsColor } from "./counts-as";
 export type StepPlacement = "base" | "nail" | "tips" | "fade" | "cloud" | "topper";
 
 /** By the label of an accent step; any other label is a nail of its own. */
-const ACCENT_PLACEMENTS: Record<string, StepPlacement> = { tip: "tips", gradient: "fade", fade: "fade", nebula: "cloud" };
+const ACCENT_PLACEMENTS = new Map<string, StepPlacement>([
+  ["tip", "tips"],
+  ["gradient", "fade"],
+  ["fade", "fade"],
+  ["nebula", "cloud"],
+]);
 
 export function stepPlacement(step: { role: LookStepRole; label: string }): StepPlacement {
-  return step.role === "accent" ? (ACCENT_PLACEMENTS[step.label.toLowerCase()] ?? "nail") : step.role;
+  return step.role === "accent" ? (ACCENT_PLACEMENTS.get(step.label.toLowerCase()) ?? "nail") : step.role;
 }
 
 /** The steps of a look by where they go, each in the look's order. */

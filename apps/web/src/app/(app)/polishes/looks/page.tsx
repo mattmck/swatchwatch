@@ -34,7 +34,7 @@ import {
   type Vibe,
 } from "@/lib/looks";
 import { toSavedLook, type SavedLook } from "@/lib/looks-saved";
-import { templateNameOf } from "@/lib/saved-look-view";
+import { lookShareTitle } from "@/lib/look-share";
 import { applyLookSwaps, wearEntries, withLookSwap } from "@/lib/looks-swaps";
 import {
   buildLooksPageQuery,
@@ -86,7 +86,7 @@ interface Wear {
   look: ManicureLook;
 }
 
-const shareTargetOf = (look: SavedLook): LookShareTarget => ({ lookKey: look.id, name: look.name, title: templateNameOf(look) });
+const shareTargetOf = (look: SavedLook): LookShareTarget => ({ lookKey: look.id, name: look.name, shareTitle: lookShareTitle(look) });
 
 /** What a full account was asked to take: the look, and whether its share dialog comes next. */
 interface FullAccount extends ReplaceRequest {

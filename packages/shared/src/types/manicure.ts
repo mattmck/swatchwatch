@@ -110,7 +110,7 @@ export interface ManicureCreateRequest {
    * repeat (double tap, retry after a lost answer) answers with the first mani and logs nothing.
    */
   clientRequestId?: string;
-  /** The look being worn. Kept with the mani until an update leaves none of its polishes. */
+  /** The look being worn. Kept with the mani while at least one of its polishes is in it. */
   look?: ManicureLook | null;
 }
 
