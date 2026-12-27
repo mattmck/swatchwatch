@@ -5,7 +5,7 @@ harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-pl
 This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
 own. Tracking issue: #963.
 
-**Status: approved by the owner on 2026-12-26. Wave 0 is merged; wave 1 is running (section 10).**
+**Status: approved by the owner on 2026-12-26. Waves 0 and 1 are merged; wave 2 is running (section 10).**
 
 ## 1. Rules of this track
 
@@ -270,6 +270,11 @@ its PR; say so to change one)
 | 10 | With `manualAdd` off, "Add manually" leaves the "+ Add Polish" menu and "Manual Add" leaves the Rapid Add header (the page they open is closed). Editing a polish and finishing an unmatched scan by hand still work (#973) | Keep `manualAdd` on in the beta |
 | 11 | The dashboard's wear panels and "Untried" tile show only with both `stats` and `maniLog` on (#973) | As built |
 | 12 | A feature flag hides links and pages only; the API behind an off feature still answers a signed-in user for their own data (#973) | As built; not an access restriction |
+| 13 | Gap Map (#994): the title is "Gap Map" (was "Collection Gap Map"); no square is chosen when the page opens; a guessed color counts on the map but never justifies a suggestion; two polishes in a square still count as "Covered" | As built |
+| 14 | Looks (#997): a measured catalog polish beats an owned polish whose color is only guessed (Owned only still uses the owned one); the page says "Color Search" where it said "Color Lab"; no looks are shown when the collection fails to load | As built |
+| 15 | Mani Log (#998): a destashed polish can no longer be logged as worn ("only owned" read literally); the API refuses dates after today at UTC+14 because it does not know the time zone, the web form refuses anything after the user's own today; a pairing tapped after its single polish logs a second mani | As built |
+| 16 | Photo Match (#1000): several colors open Color Search on its harmonies, one color on its closest polishes; "Take photo" shows only on touch devices; color chips no longer show a match count; the heading stays "Match from Photo" | As built |
+| 17 | Trending Looks (#999): may one set's "why now" name Pantone's 2027 color, with our own approximate color and no logo? | Named, marked in the PR for you to keep or strike |
 
 **Blocked on you**
 
@@ -292,7 +297,9 @@ its PR; say so to change one)
 |---|---|---|---|
 | `20261226232106956_feature-flags.sql` | #973 | `feature_flag` table, a seed with every feature **on**, the audit action `feature_flag.update` | Re-stamp if `dev` has later migrations. The seed cannot be edited, so the beta needs a new migration (or the admin page, before any tester signs in) that turns off what it should not show |
 
-Still expected: hemisphere on the account, if chosen
+| `20261227052801523_manicure-client-request-id.sql` | #998 | `manicure.client_request_id` (nullable UUID) and a partial unique index on `(user_id, client_request_id)` | Re-stamp if `dev` has later migrations |
+
+Still expected: the `trendingLooks` flag row (#999); hemisphere on the account, if chosen
 (5.2); mani client request id (A-T4); remembered "No" for the private-shade offer
 (D2c); share link expiry if wanted (C-T6); an automatic-add marker on capture sessions (D1e,
 optional); store registrations (D3d). Each is listed here with its file name when it merges, and
@@ -338,3 +345,30 @@ migration, or one built from migrations when it adds one. `PGDATABASE` in the en
 New sessions cannot be started from a turn that another session's note began, so wave 1 runs as
 agents in their own worktrees (Opus, high effort) rather than app sessions. Disk fell to 12 GB with
 five worktrees; a lane's worktree is removed when its PR merges, and Photo Match waits for room.
+
+### Wave 1 (2026-12-27)
+
+Four lanes, each an agent in its own worktree with its own database and ports. Every PR had three
+review agents on its diff (access control, docs, code), a run by the coordinator on the local stack
+at 375 px, one fix round, and green CI before it merged.
+
+| Lane | PR | What changed | Verified by the coordinator | Found by review, fixed before merge |
+|---|---|---|---|---|
+| Gap Map | #994 | The page loads the collection and one table of 40 catalog counts, then one small `nearHex` request per tap (was 28 requests and 3 MB). All 40 squares fit 375 px with labels. Squares are named for screen readers. Suggestions name only gaps the catalog can fill. Wishlist and Own from the list. New `GET /api/catalog/gap-squares`; `gap=` and `availability=not-owned` on `GET /api/polishes` | Real API, 7,574-shade catalog: 3 requests on load, 1 per tap, no overflow, no target under 44 px, a tapped square listed 370 shades closest first | A failed "Show more" was silent; a square the user already had its share of could be suggested; marking as tried sent the wrong telemetry; no two-user test |
+| Looks | #997 | Honest error states; fills through shared `lookFillQueries` (`nearHex`, `category`); guessed colors last and labelled; saved looks open; a save at 30 asks which look to replace and never ends a share link unasked; swaps live in the URL; one shared `fillLooks` for web and mobile | Real API: three looks, inline swap list, save, saved look listed with Open and Wear, no overflow, no target under 44 px | **The shared change made the mobile app swap looks for different ones when catalog rows arrived** (142 of 300 simulated runs with a fifth of colors guessed); mobile lacked the "Estimated color" label and an undo; a failed replace promised a sync that could not happen; the page could forget a share link that still worked; a half-filled look could be saved |
+| Mani Log | #998 | A form that asks before discarding and cannot close mid-save; each page part loads and retries alone; one rule for what can be logged (`canLogAsWorn`); a client request id so a repeat answers with the first mani; a calendar paged by month with 44 px days, kept in the URL; lazy 240 px photo tiles with a viewer; live-host photo tests against Azurite in CI (#326's subject) | Fresh database: the discard question appeared with focus on "Keep editing"; a double tap on "Log mani" left one mani | An expired photo link could never be retried in the viewer; two one-tap buttons on the polish page logged two manis; discarding after a lost answer hid a logged mani; a lost delete answer could never be confirmed; a retry could overwrite a later edit elsewhere. CodeRabbit added 12 (one major: an unchanged retry could delete a photo attached from another device); all fixed and resolved |
+| Photo Match | #1000 | Every row shows the photo's color beside the polish's; an explicit "Pick an area" mode that lets a finger scroll past the photo and works by keyboard; errors tied to their photo and filters; HEIC converted in the browser; colors named in words; a hand-off to Color Search with a way back. Whole-catalog match measured at about 41 ms p95 locally, so ranking stays in Node and no API code changed | Real API: a HEIC photo converted and returned 20 matches, no overflow, no target under 44 px | **Results were stale after the Color Search round trip, so a tap could move a just-added polish from owned to wishlist**; the picked area was not restored; a second finger disturbed a drag; a tap inside the box did nothing; a mouse click outside the box disabled the arrow keys |
+
+Not verified in wave 1, for any lane: a real phone, Safari, a real camera, a screen reader, a real
+sign-in, anything in Azure. The coordinator's runs were on each PR's first ready commit; the fix
+rounds were checked by reading the fix commit and by CI, and for Photo Match by the agent replaying
+the ownership scenario on the real API. The mobile changes in #997 were never seen on a screen.
+
+Left open by wave 1: a phone's Back button leaves an open mani form without asking; an ordinary
+look save that loses its connection on a full account says it will sync and cannot (the look stays
+on the device with "Save to account"); `#326` stays open until this line reaches `main`.
+
+Process notes: CodeRabbit reviewed one of the four PRs (#998) and skipped the rest, as expected.
+Each merge made the open PRs conflict in shared docs and test lists; the agent on each branch merged
+`dev-future` in, never the coordinator. Agents shared one scratch folder and overwrote each other's
+files once; each lane now has its own subfolder.
