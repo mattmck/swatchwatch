@@ -337,6 +337,21 @@ describe("lib/color-match — rankColorMatches", () => {
     { hex: "#1030c0", fraction: 0.2 },
   ];
 
+  it("does not call another pale tint similar to a pale grey, in either list (#1016)", () => {
+    const photo = [{ hex: "#D9D5CC", fraction: 1 }];
+    const pink = polish(11, "#F4C2C2", { name: "Ballet Slippers" });
+    const lilac = polish(12, "#F0E6FF", { name: "Fairy Dust" });
+    const grey = polish(13, "#D5D5D5", { name: "Grey" });
+    const shades = [pink, lilac, grey];
+    for (const matches of [rankColorMatches(shades, photo, 5)[0].matches, rankPolishMatches(shades, photo, 5).matches]) {
+      assert.deepEqual(matches.map((m) => [m.polish.name, m.confidence]), [
+        ["Grey", "high"],
+        ["Ballet Slippers", "low"],
+        ["Fairy Dust", "low"],
+      ]);
+    }
+  });
+
   it("returns one group per extracted color, in palette order, each sorted by distance to that color", () => {
     const groups = rankColorMatches([blue, darkRed, red, noHex], colors, 5);
     assert.deepEqual(groups.map((g) => g.hex), ["#D01020", "#1030C0"]);
