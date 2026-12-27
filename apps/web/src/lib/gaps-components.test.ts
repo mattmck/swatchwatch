@@ -2,96 +2,61 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LightnessBand, Polish } from "swatchwatch-shared";
-import {
-  CellMatchesList,
-  Row,
-  type CellBoundPolish,
-} from "../app/(app)/polishes/gaps/gaps-components";
+import type { Polish } from "swatchwatch-shared";
+import { PolishRow, SquareGrid, SuggestionList } from "../app/(app)/polishes/gaps/gaps-components";
+import { buildGapMap } from "../app/(app)/polishes/gaps/gaps-utils";
 
-function polish(overrides: Partial<Polish>): Polish {
-  return {
-    id: "1",
-    shadeId: "1",
-    userId: "1",
-    brand: "Zoya",
-    name: "Default",
-    color: "Default",
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    ...overrides,
-  };
-}
+const polish = (id: string, overrides: Partial<Polish> = {}): Polish => ({
+  id,
+  shadeId: id,
+  userId: "1",
+  brand: "Zoya",
+  name: `Shade ${id}`,
+  color: "",
+  status: "owned",
+  vendorHex: "#4A0E0E",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  ...overrides,
+});
+const map = buildGapMap([polish("1"), polish("2"), polish("3")]);
+const buttons = (html: string) => html.match(/<button[^>]*>/g) ?? [];
 
-function boundPolish(id: string): CellBoundPolish {
-  return {
-    polish: polish({ id, brand: `Brand-${id}`, name: `Shade-${id}` }),
-    colorHex: "#AA11CC",
-    hueFamily: "reds",
-    lightnessBand: "medium",
-    owned: true,
-  };
-}
-
-describe("CellMatchesList", () => {
-  it("delegates visible item selection to injected helper", () => {
-    const items = [boundPolish("1"), boundPolish("2")];
-    let calls = 0;
-
-    const html = renderToStaticMarkup(
-      createElement(CellMatchesList, {
-        title: "Test",
-        items,
-        emptyLabel: "None",
-        resolveVisibleItems: (input: CellBoundPolish[], maxVisible = 6) => {
-          calls += 1;
-          assert.equal(maxVisible, 6);
-          assert.equal(input.length, 2);
-          return [];
-        },
-      }),
-    );
-
-    assert.equal(calls, 1);
-    assert.equal((html.match(/\/polishes\/detail\?id=/g) ?? []).length, 0);
-    assert.match(html, /None/);
+describe("SquareGrid", () => {
+  const html = renderToStaticMarkup(createElement(SquareGrid, { map, selectedKey: "reds:dark", onSelect: () => {} }));
+  it("is 40 squares that say their color, their count and which one is selected", () => {
+    assert.equal(buttons(html).length, 40);
+    const pressed = buttons(html).filter((tag) => tag.includes('aria-pressed="true"'));
+    assert.equal(pressed.length, 1);
+    assert.match(pressed[0], /aria-label="Reds, dark: 3 polishes"/);
+    assert.match(html, /aria-label="Neutrals, light: none yet"/);
+  });
+  it("shows none, few and covered by more than a color", () => {
+    const tag = (label: string) => buttons(html).find((button) => button.includes(label)) ?? "";
+    assert.match(tag("Neutrals, light: none yet"), /border-dashed/);
+    assert.doesNotMatch(tag("Reds, dark: 3 polishes"), /border-dashed/);
   });
 });
 
-describe("Row", () => {
-  it("delegates per-cell derivation to injected resolver", () => {
-    let calls = 0;
-    const selected: string[] = [];
+describe("PolishRow", () => {
+  const row = (item: Polish, estimated: boolean) =>
+    renderToStaticMarkup(createElement(PolishRow, { polish: item, hex: "#4A0E0E", estimated, returnTo: "/polishes/gaps?cell=reds%3Adark" }));
+  it("links to the polish with a way back to the square", () => {
+    assert.match(row(polish("7"), false), /href="\/polishes\/detail\?id=7&amp;returnTo=%2Fpolishes%2Fgaps%3Fcell%3Dreds%253Adark"/);
+  });
+  it("says when the color is a guess and when the polish is already wished for", () => {
+    assert.match(row(polish("7", { status: "wishlist" }), true), /Estimated color[\s\S]*Wishlist/);
+    assert.doesNotMatch(row(polish("7"), false), /Estimated color|Wishlist/);
+  });
+});
 
+describe("SuggestionList", () => {
+  it("says what the user has and what the catalog has", () => {
+    const cells = map.analysis.cells.filter((cell) => cell.hueFamily === "greens" && cell.lightnessBand === "light");
     const html = renderToStaticMarkup(
-      createElement(Row, {
-        lightnessBand: "dark" as LightnessBand,
-        cellsByKey: new Map(),
-        maxCellCount: 0,
-        missingKeys: new Set<string>(),
-        thinKeys: new Set<string>(),
-        selectedCellKey: null,
-        onSelect: (key: string) => selected.push(key),
-        resolveCellPresentation: ({ hueFamily, lightnessBand }) => {
-          calls += 1;
-          if (hueFamily !== "reds") return null;
-          return {
-            key: `${hueFamily}:${lightnessBand}`,
-            title: "Reds • Dark: 0",
-            severity: "missing",
-            className: "row-test-class",
-            style: undefined,
-            count: 0,
-            lightnessShort: "D",
-            severityLabel: "Missing",
-          };
-        },
-      }),
+      createElement(SuggestionList, { cells, map, supply: { "greens:light": { available: 1184, measured: 900 } }, onSelect: () => {} })
     );
-
-    assert.equal(calls, 8);
-    assert.match(html, /row-test-class/);
-    assert.match(html, /Missing/);
-    assert.equal(selected.length, 0);
+    assert.match(html, /Light greens/);
+    assert.match(html.replace(/<!-- -->/g, ""), /None yet · 1,184 in the catalog/);
   });
 });

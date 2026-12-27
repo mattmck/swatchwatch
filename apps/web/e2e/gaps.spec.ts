@@ -1,0 +1,201 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** The Gap Map (#993) with a mocked API: three owned polishes and a catalog that answers per square. */
+const shade = (id: number, name: string, vendorHex: string | null, extra: Record<string, unknown> = {}) => ({
+  id: String(id),
+  shadeId: String(id),
+  brand: "OPI",
+  name,
+  color: "",
+  vendorHex,
+  finishes: ["creme"],
+  productCategory: "color",
+  status: null as string | null,
+  quantity: null as number | null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  ...extra,
+});
+const OWNED = [
+  shade(1, "Oxblood One", "#4A0E0E", { status: "owned", quantity: 1 }),
+  shade(2, "Oxblood Two", "#4A0E0E", { status: "owned", quantity: 1 }),
+  shade(3, "Guessed Navy", null, { nameHex: "#1B2A4E", status: "owned", quantity: 1 }),
+];
+const CATALOG = [
+  shade(11, "Sky High", "#A9D3F5"),
+  shade(12, "Cloud Nine", "#B4DBF7", { status: "wishlist" }),
+  shade(13, "Maybe Blue", null, { nameHex: "#B0D8F8" }),
+];
+const SQUARES = {
+  "reds:dark": { available: 22, measured: 14 },
+  "blues-teals:light": { available: 370, measured: 262 },
+  "greens:light": { available: 12, measured: 12 },
+  // Only guesses, and nothing at all: neither can be recommended.
+  "neutrals:light": { available: 40, measured: 0 },
+  "yellows-golds:dark": { available: 0, measured: 0 },
+};
+
+interface Mock {
+  /** Every request to the API, as "METHOD path?query". */
+  requests: string[];
+  fail: { owned?: boolean; squares?: boolean; matches?: boolean };
+}
+
+async function mockApi(page: Page, owned = OWNED): Promise<Mock> {
+  const mock: Mock = { requests: [], fail: {} };
+  const catalog = CATALOG.map((row) => ({ ...row }));
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/") || request.method() === "OPTIONS") return;
+    mock.requests.push(`${request.method()} ${url.pathname.slice(4)}${url.search}`);
+  });
+  await page.route("**/api/catalog/gap-squares", (route) =>
+    mock.fail.squares ? route.fulfill({ status: 500, json: { error: "x" } }) : route.fulfill({ json: { squares: SQUARES } })
+  );
+  await page.route("**/api/polishes?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has("gap")) {
+      if (mock.fail.matches) return route.fulfill({ status: 500, json: { error: "x" } });
+      const blue = query.get("gap") === "blues-teals:light";
+      return route.fulfill({ json: { polishes: blue ? catalog : [], total: blue ? 370 : 0, page: 1, pageSize: 6 } });
+    }
+    if (mock.fail.owned) return route.fulfill({ status: 500, json: { error: "Failed to fetch polishes" } });
+    return route.fulfill({ json: { polishes: owned, total: owned.length, page: 1, pageSize: 250 } });
+  });
+  await page.route(/\/api\/polishes\/\d+(\/dupes)?$/, async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/dupes")) {
+      return route.fulfill({ json: { target: {}, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } });
+    }
+    const row = [...OWNED, ...catalog].find((p) => request.url().endsWith(`/${p.id}`));
+    if (request.method() === "PUT" && row) Object.assign(row, request.postDataJSON());
+    return route.fulfill({ json: row });
+  });
+  return mock;
+}
+
+const square = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
+const LIGHT_BLUES = /^Blues\/Teals, light:/;
+const detail = (page: Page) => page.getByRole("heading", { name: "Light blues/teals" });
+
+for (const device of [
+  { name: "phone", viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true },
+  { name: "desktop", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false },
+]) {
+  const { name, ...use } = device;
+  test.describe(name, () => {
+    test.use(use);
+
+    test("loads the collection only, and a square asks once for its closest polishes", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/gaps/");
+      await expect(square(page, "Reds, dark: 2 polishes")).toBeVisible();
+      await expect(square(page, "Blues/Teals, dark: 1 polish, just a few")).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Light blues\/teals/ })).toBeVisible();
+      const lists = mock.requests.filter((r) => r.startsWith("GET /polishes"));
+      expect(new Set(lists).size).toBe(1);
+      expect(lists[0]).toContain("availability=owned");
+
+      mock.requests.length = 0;
+      await square(page, LIGHT_BLUES).click();
+      await expect(detail(page)).toBeInViewport({ ratio: 1 });
+      await expect(square(page, LIGHT_BLUES)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("heading", { name: "You could add (370)" })).toBeVisible();
+      await expect(page.getByRole("link", { name: /Maybe Blue.*Estimated color/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: /Cloud Nine.*Wishlist/ })).toBeVisible();
+      const asked = mock.requests.filter((r) => r.startsWith("GET /polishes"));
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatch(/gap=blues-teals%3Alight.*nearHex=[0-9A-F]{6}.*pageSize=6/);
+    });
+
+    test("fits the screen, with every square at least 44 px", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/polishes/gaps/");
+      const squares = page.getByRole("group", { name: /Your colors/ }).getByRole("button");
+      await expect(squares).toHaveCount(40);
+      const layout = await squares.evaluateAll((buttons) =>
+        buttons.map((button) => button.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, x: r.x, right: r.right }))
+      );
+      for (const box of layout) {
+        expect(box.w).toBeGreaterThanOrEqual(44);
+        expect(box.h).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(use.viewport.width);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    });
+
+    test("Back returns to the square, from a polish and from Color Search", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/polishes/gaps/");
+      await square(page, LIGHT_BLUES).click();
+      await page.getByRole("link", { name: /Sky High/ }).click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.goBack();
+      await expect(square(page, LIGHT_BLUES)).toHaveAttribute("aria-pressed", "true");
+      await expect(detail(page)).toBeVisible();
+
+      await page.getByRole("link", { name: "See all in Color Search" }).click();
+      await expect(page).toHaveURL(/\/polishes\/search\/?\?color=/);
+      await page.getByRole("link", { name: "Back to Gap Map" }).click();
+      await expect(square(page, LIGHT_BLUES)).toHaveAttribute("aria-pressed", "true");
+    });
+  });
+}
+
+test("suggests only colors the catalog has measured polishes in, and opens them", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  const suggestions = page.getByRole("button", { name: /in the catalog$/ });
+  await expect(suggestions).toHaveCount(2);
+  await expect(suggestions.first()).toHaveText(/Light blues\/teals.*None yet · 370 in the catalog/);
+  await suggestions.first().click();
+  await expect(detail(page)).toBeInViewport({ ratio: 1 });
+});
+
+test("wishing for and owning a polish from the list changes the map", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  await page.getByRole("button", { name: "Add OPI Sky High to wishlist" }).click();
+  await expect(page.getByRole("link", { name: /Sky High.*Wishlist/ })).toBeVisible();
+  expect(mock.requests).toContain("GET /polishes/11/dupes");
+  await expect(square(page, "Blues/Teals, light: none yet")).toBeVisible();
+
+  await page.getByRole("button", { name: "Mark OPI Sky High as owned" }).click();
+  await expect(square(page, "Blues/Teals, light: 1 polish, just a few")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "In your collection (1)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You could add (369)" })).toBeVisible();
+  await expect(detail(page)).toBeFocused();
+  await expect(page.getByRole("definition").first()).toContainText("4");
+});
+
+test("an empty collection leads to Rapid Add and import", async ({ page }) => {
+  const mock = await mockApi(page, []);
+  await page.goto("/polishes/gaps/");
+  await expect(page.getByText("Your gap map needs a few polishes")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Scan a bottle" })).toHaveAttribute("href", /\/rapid-add/);
+  await expect(page.getByRole("link", { name: "Import a spreadsheet" })).toHaveAttribute("href", /\/polishes\/import/);
+  expect(mock.requests.filter((r) => r.includes("gap"))).toEqual([]);
+});
+
+test("each failed request says so and can be tried again", async ({ page }) => {
+  const mock = await mockApi(page);
+  mock.fail = { owned: true, squares: true, matches: true };
+  await page.goto("/polishes/gaps/");
+  await expect(page.getByText("Couldn’t load your collection")).toBeVisible();
+  mock.fail.owned = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  await expect(page.getByText("Suggestions didn’t load.")).toBeVisible();
+  mock.fail.squares = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: /370 in the catalog/ })).toBeVisible();
+
+  await square(page, LIGHT_BLUES).click();
+  await expect(page.getByText("The catalog didn’t answer.")).toBeVisible();
+  await expect(page.getByText(/Nothing in the catalog/)).toHaveCount(0);
+  mock.fail.matches = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("link", { name: /Sky High/ })).toBeVisible();
+});

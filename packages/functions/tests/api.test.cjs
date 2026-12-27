@@ -224,6 +224,7 @@ describe("Polishes API — pagination and quantity controls", () => {
       const res = await fetch(`${BASE}${path}`, { headers: AUTH_HEADERS });
       return { status: res.status, body: await res.json() };
     };
+    // No other suite puts a polish on this square: they run at the same time on this database.
     const square = "greens:medium-light";
     const counts = async () => (await get("/catalog/gap-squares")).body.squares[square];
     const toAdd = () => get(`/polishes?gap=${square}&availability=not-owned&category=color&nearHex=6AB06A&pageSize=5`);
