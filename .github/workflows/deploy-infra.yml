@@ -207,7 +207,7 @@ jobs:
       TF_VAR_telemetry_alerts_enabled: ${{ vars.TELEMETRY_ALERTS_ENABLED || 'true' }}
 
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Azure login (OIDC)
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
