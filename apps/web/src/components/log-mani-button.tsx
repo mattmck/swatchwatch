@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { CalendarHeart, Loader2 } from "lucide-react";
-import type { ManicureWearStat, Polish } from "swatchwatch-shared";
+import type { ManicureMutationResponse, ManicureWearStat, Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ApiError, createManicure, deleteManicure } from "@/lib/api";
+import { ApiError, createManicure, getPolish } from "@/lib/api";
+import { ManiChangedError, deleteShownMani, findNotLoggable, notLoggableText } from "@/lib/fresh-mani";
 import {
   canLogPolish,
   maniErrorMessage,
@@ -32,6 +33,8 @@ interface LogManiButtonProps {
   companions?: readonly QuickLogCompanion[];
   /** Called after a successful log (before any undo). */
   onLogged?: (manicureId: string) => void;
+  /** Called with a polish that turned out not to be loggable any more, as it is now: the page is out of date. */
+  onNotLoggable?: (current: Polish) => void;
   /** Disabled while offline (a saved copy is shown): the log needs the API. */
   disabled?: boolean;
 }
@@ -51,6 +54,7 @@ export function LogManiButton({
   onWearStatsChange,
   companions = [],
   onLogged,
+  onNotLoggable,
   disabled = false,
 }: LogManiButtonProps) {
   const [pending, setPending] = useState(false);
@@ -59,26 +63,56 @@ export function LogManiButton({
 
   if (!canLogPolish(polish)) return null;
 
-  function undo(manicureId: string) {
-    deleteManicure(manicureId)
-      .then(
-        (removed) => onWearStatsChange?.(removed.wearStats),
-        (err: unknown) => {
-          // Already gone, e.g. by an earlier try whose answer was lost.
-          if (!(err instanceof ApiError && err.status === 404)) throw err;
-        }
-      )
-      .then(() => {
-        notifyManisChanged();
-        toast("Mani removed");
-      })
-      .catch((err: unknown) => {
+  /** The wear stats as they are now, after a mani that somebody else had undone already. */
+  async function readWearStats(): Promise<ManicureWearStat[]> {
+    const now = await Promise.all([polish.id, ...companions.map((companion) => companion.id)].map(getPolish)).catch(() => []);
+    return now.flatMap((p) =>
+      p.inventoryItemId
+        ? [
+            {
+              shadeId: p.id,
+              inventoryItemId: p.inventoryItemId,
+              wearCount: p.wearCount ?? 0,
+              lastWornAt: p.lastWornAt ?? null,
+              triedAt: p.triedAt ?? null,
+            },
+          ]
+        : []
+    );
+  }
+
+  async function undo(logged: ManicureMutationResponse) {
+    try {
+      const removed = await deleteShownMani(logged);
+      onWearStatsChange?.(removed ? removed.wearStats : await readWearStats());
+      toast(removed ? "Mani removed" : "That mani was already removed");
+    } catch (err: unknown) {
+      if (err instanceof ManiChangedError) {
+        toast.error("The mani wasn't removed", {
+          description: "It was changed somewhere else since. Open the mani log to see it, or to delete it there.",
+        });
+      } else {
         toast.error("The mani wasn't removed", {
           ...UNDO_TOAST,
           description: maniErrorMessage(err, "Please try again."),
-          action: { label: "Try again", onClick: () => undo(manicureId) },
+          action: { label: "Try again", onClick: () => void undo(logged) },
         });
-      });
+      }
+    } finally {
+      notifyManisChanged();
+    }
+  }
+
+  /** The API refused it. When a polish was archived or removed meanwhile, say so and tell the page. */
+  async function describeRefusal(err: unknown): Promise<string> {
+    if (err instanceof ApiError && [400, 404].includes(err.status)) {
+      const current = await findNotLoggable([polish.id, ...companions.map((companion) => companion.id)]);
+      if (current) {
+        onNotLoggable?.(current);
+        return `${notLoggableText(current)} Nothing was logged.`;
+      }
+    }
+    return maniErrorMessage(err, "Please try again.");
   }
 
   async function handleClick() {
@@ -101,10 +135,10 @@ export function LogManiButton({
         description: `${polish.brand} ${polish.name}${stat ? ` · worn ${stat.wearCount}×` : ""}${
           companions.length > 0 ? ` + ${companions.length} more` : ""
         }`,
-        action: { label: "Undo", onClick: () => undo(logged.id) },
+        action: { label: "Undo", onClick: () => void undo(logged) },
       });
     } catch (err: unknown) {
-      toast.error("Couldn't log the mani", { description: maniErrorMessage(err, "Please try again.") });
+      toast.error("Couldn't log the mani", { description: await describeRefusal(err) });
     } finally {
       sending.current = false;
       setPending(false);

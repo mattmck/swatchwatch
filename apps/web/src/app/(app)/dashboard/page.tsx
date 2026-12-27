@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
@@ -52,14 +52,31 @@ type StatCard = {
   icon: LucideIcon;
   /** The filtered list behind the number. */
   href?: string;
-  /** Accessible name for the link (defaults to the label). */
-  linkLabel?: string;
+  /** Where the link leads, said after what the tile shows: "View your collection". */
+  leadsTo?: string;
 };
+
+/** What a tile shows, and where it leads, in one sentence for a screen reader. */
+function tileName({ label, value, subText }: Pick<StatCard, "label" | "value" | "subText">, leadsTo: string): string {
+  return `${label}: ${value === NO_VALUE ? "" : `${value}, `}${subText.replace(/…$/, "")}. ${leadsTo}`;
+}
+
+/** Stands in for a number that is not known, or for nothing to count. */
+const NO_VALUE = "—";
 
 interface Wishlist {
   count: number;
   /** Brand list-price totals of every wishlist row (per currency, unpriced counted). */
   value: WishlistValueView | null;
+}
+
+/**
+ * Owned rows only: the dashboard never needs the shared catalog, and the catalog is orders of
+ * magnitude larger than any user's collection.
+ */
+async function loadOwned(): Promise<Polish[]> {
+  const rows = await listAllPolishes({ status: ["owned"], sortBy: "createdAt", sortOrder: "desc" });
+  return rows.filter(isOwnedPolish);
 }
 
 /**
@@ -82,35 +99,35 @@ async function loadWishlist(): Promise<Wishlist> {
  * toppers only, from the stats, so all three agree.
  */
 function untriedCard({ data, error }: Refreshable<CollectionStatsResponse>): StatCard {
-  const card = { key: "untried", label: "Untried", icon: FlaskConical, href: "/polishes?status=owned&untried=1" };
-  if (!data) {
-    const state = error ? "Could not be loaded" : "Loading…";
-    const spoken = error ? "could not be loaded" : "loading";
-    return { ...card, value: "—", subText: state, linkLabel: `Untried: ${spoken}. View untried polishes` };
-  }
-  const untried = untriedSummary(data);
-  if (!untried) return { ...card, value: "—", subText: "No color polishes yet", linkLabel: "Untried polishes" };
-  return {
-    ...card,
-    value: untried.percent,
-    subText: untried.detail,
-    linkLabel: `Untried: ${untried.percent}, ${untried.detail}. View untried polishes`,
+  const card = {
+    key: "untried",
+    label: "Untried",
+    icon: FlaskConical,
+    href: "/polishes?status=owned&untried=1",
+    leadsTo: "View untried polishes",
   };
+  if (!data) return { ...card, value: NO_VALUE, subText: error ? "Could not be loaded" : "Loading…" };
+  const untried = untriedSummary(data);
+  if (!untried) return { ...card, value: NO_VALUE, subText: "No color polishes yet" };
+  return { ...card, value: untried.percent, subText: untried.detail };
 }
 
 function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
-  const card = { key: "wishlist", label: "Wishlist", icon: Heart, href: "/polishes?status=wishlist" };
+  const card = {
+    key: "wishlist",
+    label: "Wishlist",
+    icon: Heart,
+    href: "/polishes?status=wishlist",
+    leadsTo: "View wishlist",
+  };
   if (typeof wishlist === "string") {
-    const subText = wishlist === "loading" ? "Loading…" : "Could not be loaded";
-    const spoken = wishlist === "loading" ? "loading" : "could not be loaded";
-    return { ...card, value: "—", subText, linkLabel: `Wishlist: ${spoken}. View wishlist` };
+    return { ...card, value: NO_VALUE, subText: wishlist === "loading" ? "Loading…" : "Could not be loaded" };
   }
   const { count, value } = wishlist;
   return {
     ...card,
     value: count.toLocaleString(),
     subText: (count > 0 ? value?.amounts : null) ?? (count === 1 ? "Polish you want next" : "Polishes you want next"),
-    linkLabel: `Wishlist: ${count.toLocaleString()} ${count === 1 ? "polish" : "polishes"}. View wishlist`,
   };
 }
 
@@ -137,6 +154,14 @@ export default function DashboardPage() {
     [refreshStats]
   );
 
+  /** A polish shown here turned out to be archived or removed: read the collection again, quietly. */
+  const reloadCollection = useCallback(() => {
+    forgetCollectionStatsInFlight();
+    refreshStats();
+    // Without an answer the page stays as it is; what could not be done has been said already.
+    loadOwned().then(setPolishes, () => {});
+  }, [refreshStats]);
+
   useEffect(() => {
     async function fetchData() {
       try {
@@ -150,14 +175,7 @@ export default function DashboardPage() {
         const wishlistLoad = loadWishlist();
         wishlistLoad.then(setWishlist, () => setWishlist("failed"));
 
-        // Owned rows only: the dashboard never needs the shared catalog, and the
-        // catalog is orders of magnitude larger than any user's collection.
-        const response = await listAllPolishes({
-          status: ["owned"],
-          sortBy: "createdAt",
-          sortOrder: "desc",
-        });
-        const owned = response.filter(isOwnedPolish);
+        const owned = await loadOwned();
         // The getting-started card leads a new user's page and depends on both, so wait for them
         // instead of moving the page when they arrive.
         if (owned.length < ONBOARDING_SHOW_BELOW) await Promise.all([wishlistLoad, userIdLoad]);
@@ -223,10 +241,12 @@ export default function DashboardPage() {
       key: "total",
       label: "Polishes",
       value: totalPolishes.toLocaleString(),
-      subText: rating ? `${rating.average.toFixed(1)}★ average, ${rating.count.toLocaleString()} rated` : "In your collection",
+      subText: rating
+        ? `${rating.average.toFixed(1)} star average, ${rating.count.toLocaleString()} rated`
+        : "In your collection",
       icon: Droplets,
       href: COLLECTION_HREF,
-      linkLabel: `Polishes: ${totalPolishes.toLocaleString()}. View your collection`,
+      leadsTo: "View your collection",
     },
     {
       key: "brands",
@@ -238,7 +258,7 @@ export default function DashboardPage() {
     {
       key: "finish",
       label: "Top finish",
-      value: leadingFinish ? resolveFinishLabel(leadingFinish[0], finishTypes) : "—",
+      value: leadingFinish ? resolveFinishLabel(leadingFinish[0], finishTypes) : NO_VALUE,
       subText: leadingFinish
         ? `${leadingFinish[1].toLocaleString()} ${leadingFinish[1] === 1 ? "polish" : "polishes"}`
         : "No finishes recorded yet",
@@ -301,16 +321,17 @@ export default function DashboardPage() {
           </Card>
 
           <div className="space-y-6">
-            <PickForMeCard polishes={polishes} />
+            <PickForMeCard polishes={polishes} onOutdated={reloadCollection} />
 
             {topFinishes.length > 0 && (
               <Card className="gap-4">
                 <CardHeader className="px-5">
                   <CardTitle>Your top finishes</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3 px-5">
+                <CardContent className="px-5">
+                  <ul role="list" className="space-y-3">
                   {topFinishes.map(([finish, count]) => (
-                    <div key={finish} className="flex items-center gap-3 text-sm">
+                    <li key={finish} className="flex items-center gap-3 text-sm">
                       <span className="w-24 truncate">{resolveFinishLabel(finish, finishTypes)}</span>
                       <div className="h-3 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                         <div
@@ -318,9 +339,13 @@ export default function DashboardPage() {
                           style={{ width: `${(count / totalPolishes) * 100}%` }}
                         />
                       </div>
-                      <span className="w-10 text-right tabular-nums text-muted-foreground">{count.toLocaleString()}</span>
-                    </div>
+                      <span className="w-10 text-right tabular-nums text-muted-foreground">
+                        {count.toLocaleString()}
+                        <span className="sr-only"> {count === 1 ? "polish" : "polishes"}</span>
+                      </span>
+                    </li>
                   ))}
+                  </ul>
                 </CardContent>
               </Card>
             )}
@@ -357,7 +382,7 @@ function StatTile({ card }: { card: StatCard }) {
   return (
     <Link
       href={card.href}
-      aria-label={card.linkLabel ?? card.label}
+      aria-label={tileName(card, card.leadsTo ?? "")}
       className="group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       {tile}

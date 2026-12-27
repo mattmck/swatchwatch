@@ -19,6 +19,8 @@ import {
   polishToLog,
   ringArc,
   sharePercent,
+  statsLayout,
+  untriedNote,
   untriedSummary,
 } from "./collection-stats";
 
@@ -147,6 +149,44 @@ describe("untriedSummary", () => {
   it("counts polishes in words", () => {
     assert.equal(countPolishes(1), "1 polish");
     assert.equal(countPolishes(0), "0 polishes");
+  });
+});
+
+describe("untriedNote", () => {
+  const of = (untried: number, waiting: number) =>
+    untriedNote(stats({ untried: { owned: 20, untried, percent: null }, wornVsWaiting: { worn: 20 - waiting, waiting } }));
+  it("explains why waiting and untried differ, and says nothing when they agree", () => {
+    assert.equal(of(15, 15), null);
+    assert.match(of(13, 15)!, /undoing a mani leaves its polishes tried.*Mark as untried/);
+    assert.match(of(15, 13)!, /in your mani log are marked as untried/);
+  });
+});
+
+describe("statsLayout", () => {
+  const color = { owned: 5, untried: 5, percent: 100 };
+  const worn = { mostWorn: [{}] as CollectionStatsResponse["mostWorn"] };
+  const priced = { spend: { ...stats().spend, currencies: [spendGroup("USD")] } };
+  const on = { maniLog: true };
+
+  it("a new user gets the worn ring and one list of steps, not five panels", () => {
+    assert.deepEqual(statsLayout(stats({ untried: color }), on), {
+      spend: false, worn: true, mostWorn: false, costPerWear: false, steps: ["price", "mani"],
+    });
+  });
+
+  it("each step goes once it is done", () => {
+    assert.deepEqual(statsLayout(stats({ untried: color, ...priced }), on).steps, ["mani"]);
+    assert.deepEqual(statsLayout(stats({ untried: color, ...worn }), on).steps, ["price"]);
+    assert.deepEqual(statsLayout(stats({ untried: color, ...priced, ...worn }), on), {
+      spend: true, worn: true, mostWorn: true, costPerWear: true, steps: [],
+    });
+  });
+
+  it("without a color polish there is nothing to wear yet; with the mani log off nothing about it", () => {
+    assert.deepEqual(statsLayout(stats(priced), on).steps, ["polish"]);
+    assert.deepEqual(statsLayout(stats({ untried: color, ...worn }), { maniLog: false }), {
+      spend: false, worn: false, mostWorn: false, costPerWear: false, steps: ["price"],
+    });
   });
 });
 

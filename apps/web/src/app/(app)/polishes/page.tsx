@@ -28,7 +28,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sp
 import { ColorDot } from "@/components/color-dot";
 import { LogManiButton } from "@/components/log-mani-button";
 import { useUserFeatures } from "@/lib/use-user-features";
-import { WishlistShareCard } from "@/components/wishlist-share-card";
+import { WishlistShare } from "@/components/wishlist-share";
 import { WishlistValue } from "@/components/wishlist-value";
 import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
 import { StatusChip, UntriedBadge } from "@/components/status-chip";
@@ -707,7 +707,12 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const renderRowActions = (polish: Polish) => (
     <>
       {features.maniLog && isOwnedPolish(polish) && (
-        <LogManiButton polish={polish} variant="icon" disabled={offline} />
+        <LogManiButton
+          polish={polish}
+          variant="icon"
+          disabled={offline}
+          onNotLoggable={() => setRefreshTick((tick) => tick + 1)}
+        />
       )}
       <CollectionQuickActions
         polish={polish}
@@ -815,10 +820,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         </div>
       </div>
 
-      {/* Opt-in public wishlist link (#268); hidden unless the server flag is on. */}
-      {statusPreset === "wishlist" && <WishlistShareCard />}
-      {/* What the wishlist adds up to (brand list prices, per currency; all wishlist rows, not the page). */}
-      {statusPreset === "wishlist" && <WishlistValue refreshKey={total} />}
+      {statusPreset === "wishlist" && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          {/* What the wishlist adds up to (brand list prices, per currency; all wishlist rows, not the page). */}
+          <WishlistValue refreshKey={total} />
+          {/* Opt-in public wishlist link (#268); hidden unless the server flag is on. */}
+          <WishlistShare empty={showEmptyState && emptyStateKind === "wishlist"} />
+        </div>
+      )}
 
       {/* In place of the list: the search box and the filters stay, with what was typed in them. */}
       {error && <ErrorState message={error} onRetry={retryNow} />}

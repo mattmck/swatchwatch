@@ -207,7 +207,7 @@ for (const { name, phone, use } of [
       let heldBack: Promise<void> | null = null;
       const sent: string[] = [];
       const names: unknown[] = [];
-      await mockApp(page, { shareableWishlist: true });
+      await mockApp(page, { shareableWishlist: true, wishlist: 2 });
       await page.route("**/api/wishlist-share**", async (route) => {
         const request = route.request();
         const method = request.url().endsWith("/rotate") ? "ROTATE" : request.method();
@@ -251,8 +251,11 @@ for (const { name, phone, use } of [
       await page.goto("/polishes/?status=wishlist");
       await expect(page.getByText("We couldn't check whether your wishlist is shared.")).toBeVisible();
       failing = false;
-      const card = page.locator("[data-slot=card]", { hasText: "Share your wishlist" });
-      await card.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Share your wishlist" }).click();
+      const card = page.getByRole("dialog", { name: "Share your wishlist" });
+      // Before there is a link: what sharing shows. Afterwards the link comes first (#1017).
+      await expect(card).toHaveAccessibleDescription(/^Anyone with the link can see the brand, shade, finish.+They can't see your email/);
 
       await card.getByLabel("Display name").fill("Sam");
       await card.getByRole("button", { name: "Create share link" }).click();
@@ -261,12 +264,18 @@ for (const { name, phone, use } of [
       await expect(preview).toHaveAttribute("target", "_blank");
       await expect(preview).toBeFocused();
       if (phone) expect((await layout(page)).sideways).toBeLessThanOrEqual(0);
+      await expect(card).toHaveAccessibleDescription("Anyone with the link can see your wishlist, without signing in.");
+      const privacy = card.getByText(/They can't see your email/);
+      await expect(privacy).toBeHidden();
+      await card.getByText("What people can see").click();
+      await expect(privacy).toBeVisible();
 
       await card.getByRole("button", { name: "Share", exact: true }).click();
       await card.getByRole("button", { name: "Copy link" }).click();
       const url = await preview.getAttribute("href");
       const shared = () => page.evaluate(() => (window as unknown as { shared: ShareData[] }).shared);
       await expect.poll(shared).toEqual([{ title: "Sam's wishlist", url }, { text: url }]);
+      await expect(page.getByText("Link copied"), "said once").toHaveCount(1);
 
       const question = card.getByRole("group", { name: "Replace link" });
       await card.getByRole("button", { name: "Replace link" }).click();
@@ -325,9 +334,87 @@ for (const { name, phone, use } of [
       await expect(page.getByText("Sharing was already turned off")).toBeVisible();
       await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
       expect(link).toBeNull();
+      await expect(page.getByRole("button", { name: "Share your wishlist", includeHidden: true })).toHaveCount(1);
+
+      // Turned off in another tab, then copied here: not called copied (#1017).
+      await card.getByRole("button", { name: "Create share link" }).click();
+      await expect(preview).toBeVisible();
+      link = null;
+      await card.getByRole("button", { name: "Copy link" }).click();
+      await expect(page.getByText("That link no longer works")).toBeVisible();
+      await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
+      // Turned off there, then turned off again here: off, and said so.
+      await card.getByRole("button", { name: "Create share link" }).click();
+      await expect(preview).toBeVisible();
+      link = null;
+      await card.getByRole("button", { name: "Turn off link" }).click();
+      await off.getByRole("button", { name: "Turn off link" }).click();
+      await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
+      expect(link).toBeNull();
+      // Turned off while the user was in the other tab: right as soon as they are back.
+      await card.getByRole("button", { name: "Create share link" }).click();
+      await expect(preview).toBeVisible();
+      link = null;
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
     });
 
-    test("with sharing off on the server there is no share card", async ({ page }) => {
+    test("the wishlist comes first, and sharing it is one button (#1017)", async ({ page }) => {
+      let live = false;
+      await mockApp(page, { shareableWishlist: true, wishlist: 3 });
+      await page.route("**/api/wishlist-share", (route) =>
+        route.fulfill({
+          json: { enabled: live, token: live ? TOKEN : null, path: live ? `/w/?token=${TOKEN}` : null, displayName: null, wishlistCount: 3, hiddenCount: 0, createdAt: null, rotatedAt: null },
+        })
+      );
+      await page.goto("/polishes/?status=wishlist");
+      const share = page.getByRole("button", { name: "Share your wishlist" });
+      await expect(share).toBeVisible();
+      const first = page.getByText("Wish 1", { exact: true }).locator("visible=true").first();
+      const top = (await first.boundingBox())!.y;
+      expect(top, "the first polish is on the first screen").toBeLessThan(500);
+      if (phone) expect((await layout(page)).small.filter((text) => /share/i.test(text))).toEqual([]);
+
+      await share.click();
+      const dialog = page.getByRole("dialog", { name: "Share your wishlist" });
+      await expect(dialog.getByRole("button", { name: "Create share link" })).toBeVisible();
+      await page.goBack();
+      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL(/status=wishlist/);
+      await expect(share).toBeFocused();
+
+      live = true;
+      await page.reload();
+      await expect(page.getByRole("button", { name: /^Link is on/ })).toBeVisible();
+    });
+
+    test("an empty wishlist offers no sharing, but a link that is on can be turned off (#1017)", async ({ page }) => {
+      let live = false;
+      await mockApp(page, { shareableWishlist: true });
+      await page.route("**/api/wishlist-share", (route) => {
+        if (route.request().method() === "DELETE") live = false;
+        return route.fulfill({
+          json: { enabled: live, token: live ? TOKEN : null, path: live ? `/w/?token=${TOKEN}` : null, displayName: null, wishlistCount: 0, hiddenCount: 0, createdAt: null, rotatedAt: null },
+        });
+      });
+      const asked = page.waitForResponse("**/api/wishlist-share");
+      await page.goto("/polishes/?status=wishlist");
+      await asked;
+      await expect(page.getByText("Nothing on your wishlist yet")).toBeVisible();
+      await expect(page.getByRole("button", { name: /share|link is on/i })).toHaveCount(0);
+
+      live = true;
+      await page.reload();
+      await page.getByRole("button", { name: /^Link is on/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Share your wishlist" });
+      await dialog.getByRole("button", { name: "Turn off link" }).click();
+      await dialog.getByRole("group", { name: "Turn off link" }).getByRole("button", { name: "Turn off link" }).click();
+      await expect(dialog.getByRole("button", { name: "Create share link" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: /share|link is on/i })).toHaveCount(0);
+    });
+
+    test("with sharing off on the server there is no share button", async ({ page }) => {
       await mockApp(page, { shareableWishlist: false });
       await page.route("**/api/wishlist-share", (route) =>
         route.fulfill({ status: 404, json: { error: "off", code: "feature_disabled" } })
@@ -335,7 +422,7 @@ for (const { name, phone, use } of [
       await page.goto("/polishes/?status=wishlist");
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.waitForLoadState("networkidle");
-      await expect(page.getByText("Share your wishlist")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /share/i })).toHaveCount(0);
       await expect(page.getByText("whether your wishlist is shared")).toHaveCount(0);
     });
 
@@ -460,8 +547,24 @@ for (const { name, phone, use } of [
   });
 }
 
-/** What the owner's pages need besides the share routes: the flags, an empty collection and one saved look. */
-async function mockApp(page: Page, flags: { shareableWishlist?: boolean; shareableLooks?: boolean }) {
+/** What the owner's pages need besides the share routes: the flags, a list of polishes (empty unless asked) and one saved look. */
+async function mockApp(
+  page: Page,
+  { wishlist = 0, ...flags }: { shareableWishlist?: boolean; shareableLooks?: boolean; /** Polishes on every list. */ wishlist?: number }
+) {
+  const polishes = Array.from({ length: wishlist }, (_, i) => ({
+    id: String(i + 1),
+    shadeId: String(i + 1),
+    brand: "OPI",
+    name: `Wish ${i + 1}`,
+    color: "Pink",
+    vendorHex: "#F7D6E0",
+    finishes: ["creme"],
+    status: "wishlist",
+    quantity: 0,
+    createdAt: DATE,
+    updatedAt: DATE,
+  }));
   await page.route("**/api/config/flags", (route) =>
     route.fulfill({
       json: {
@@ -470,7 +573,7 @@ async function mockApp(page: Page, flags: { shareableWishlist?: boolean; shareab
       },
     })
   );
-  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 250 } }));
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes, total: wishlist, page: 1, pageSize: 250 } }));
   await page.route(/\/api\/looks(\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
       return route.fulfill({ status: 201, json: { ...route.request().postDataJSON(), savedAt: DATE } });

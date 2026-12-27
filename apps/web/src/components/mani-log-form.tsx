@@ -24,12 +24,16 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ColorDot } from "@/components/color-dot";
+import { ConfirmDialog, type ConfirmQuestion } from "@/components/confirm-dialog";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
 import { RetryNotice } from "@/components/retry-notice";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { ApiError, createManicure, deleteManicurePhoto, getManicure, updateManicure, uploadManicurePhoto } from "@/lib/api";
+import { ManiChangedError, ManiGoneError, findNotLoggable, notLoggableText, readForUpdate } from "@/lib/fresh-mani";
 import { trackManiLogged } from "@/lib/metrics-events";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
+import { isBrowserOffline } from "@/lib/offline";
 import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
 import {
   MANICURE_ROLE_LABELS,
@@ -47,6 +51,7 @@ import {
   maniPhotoSaveAction,
   newClientRequestId,
   pickablePolishes,
+  quickPicks,
   toLocalIsoDate,
   validateManiForm,
   type ManiDraft,
@@ -89,7 +94,7 @@ interface ManiLogFormProps {
    * the photo that would not upload.
    */
   onSaved: (saved: ManicureMutationResponse) => void;
-  /** Called as the form closes after a save that got no answer: it may have worked, so look again. */
+  /** Called as the form closes and the mani may not be as the page shows it (a save without an answer, a change made elsewhere): look again. */
   onUnconfirmed?: () => void;
 }
 
@@ -103,13 +108,18 @@ interface FormState {
   saved: ManicureMutationResponse | null;
   /** The last save got no answer, so it may have worked. */
   unconfirmed: boolean;
+  /** The mani was changed or deleted somewhere else while the form was open. */
+  elsewhere: "changed" | "deleted" | null;
 }
 
-const UNTOUCHED: FormState = { busy: false, changed: false, saved: null, unconfirmed: false };
+const UNTOUCHED: FormState = { busy: false, changed: false, saved: null, unconfirmed: false, elsewhere: null };
 
-/** True unless the server said no: a lost answer, or a failure that may have come after the write. */
-function mayHaveWorked(error: unknown): boolean {
-  return !(error instanceof ApiError && error.status < 500);
+/**
+ * True unless the server said no: a lost answer, or a failure that may have come after the write.
+ * With the phone offline from the start (`sentOffline`) nothing left it.
+ */
+function mayHaveWorked(error: unknown, sentOffline: boolean): boolean {
+  return !sentOffline && !(error instanceof ApiError && error.status < 500);
 }
 
 /** The form's content for a mani as it is saved. */
@@ -127,42 +137,54 @@ function draftOf(manicure: Manicure): ManiDraft {
  * private photo (#327). The photo is prepared on pick (HEIC converted, metadata stripped, see
  * `prepareNailPhotoUpload`) and uploaded right after the manicure is saved.
  *
- * Nothing entered is lost (#990): closing a changed form asks first, it cannot close while it saves,
- * and a photo that fails to upload stays in the open form to be tried again.
+ * Nothing entered is lost (#990): closing a changed form asks first, also with the phone's Back
+ * (#1017), it cannot close while it saves, and a photo that fails to upload stays in the open form to
+ * be tried again. An edit that would write over a change made elsewhere is held back and says so.
  */
 export function ManiLogForm(props: ManiLogFormProps) {
   const { open, onOpenChange, onSaved, onUnconfirmed } = props;
   const state = useRef<FormState>(UNTOUCHED);
-  const [asking, setAsking] = useState<{ title: string; text: string; confirm?: string } | null>(null);
+  const [asking, setAsking] = useState<ConfirmQuestion | null>(null);
 
   function close() {
-    const { saved, unconfirmed } = state.current;
+    const { saved, unconfirmed, elsewhere } = state.current;
     state.current = UNTOUCHED;
     setAsking(null);
     if (saved) onSaved(saved);
-    else if (unconfirmed) onUnconfirmed?.();
+    else if (unconfirmed || elsewhere) onUnconfirmed?.();
     onOpenChange(false);
   }
 
-  function requestClose() {
-    const { busy, changed, saved, unconfirmed } = state.current;
-    if (busy) return;
+  function ask(title: string, text: string, confirm = "Discard") {
+    setAsking({ title, text, confirm, cancel: "Keep editing" });
+  }
+
+  /** Returns false when the form stays: it is saving, or asks first. */
+  function requestClose(): boolean {
+    const { busy, changed, saved, unconfirmed, elsewhere } = state.current;
+    if (busy) return false;
     if (unconfirmed) {
-      setAsking({
-        title: "Leave without an answer?",
-        text: "The last try got no answer, so this may already be in your log. Try again to be sure, or leave and check the log.",
-        confirm: "Leave",
-      });
+      ask(
+        "Leave without an answer?",
+        "The last try got no answer, so this may already be in your log. Try again to be sure, or leave and check the log.",
+        "Leave"
+      );
     } else if (!changed) {
       close();
+      return true;
     } else if (saved) {
-      setAsking({ title: "Leave without saving the rest?", text: "The mani is in your log, but what you changed since, or its photo, isn't saved." });
+      ask("Leave without saving the rest?", "The mani is in your log, but what you changed since, or its photo, isn't saved.");
+    } else if (elsewhere === "deleted") {
+      ask("Discard your changes?", "The mani was deleted somewhere else, so they can't be saved to it.");
     } else if (props.manicure) {
-      setAsking({ title: "Discard your changes?", text: "The mani stays as it was." });
+      ask("Discard your changes?", elsewhere ? "The mani stays as it was changed somewhere else." : "The mani stays as it was.");
     } else {
-      setAsking({ title: "Discard this mani?", text: "What you entered here will be lost." });
+      ask("Discard this mani?", "What you entered here will be lost.");
     }
+    return false;
   }
+
+  useBackToClose(open, requestClose);
 
   return (
     <>
@@ -184,30 +206,7 @@ export function ManiLogForm(props: ManiLogFormProps) {
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={asking !== null} onOpenChange={(next) => !next && setAsking(null)}>
-        <DialogContent
-          className="sm:max-w-sm"
-          showCloseButton={false}
-          onOpenAutoFocus={(event) => {
-            // Enter must not discard: by default the first button would have the focus.
-            event.preventDefault();
-            (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-keep-editing]")?.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{asking?.title}</DialogTitle>
-            <DialogDescription>{asking?.text}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="destructive" onClick={close}>
-              {asking?.confirm ?? "Discard"}
-            </Button>
-            <Button type="button" data-keep-editing onClick={() => setAsking(null)}>
-              Keep editing
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog question={asking} onConfirm={close} onCancel={() => setAsking(null)} />
     </>
   );
 }
@@ -255,7 +254,10 @@ function ManiLogFormBody({
   const [saved, setSaved] = useState<ManicureMutationResponse | null>(null);
   const [photoFailure, setPhotoFailure] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
-  /** Every content sent so far to log this mani; any of them may be the one that got through. */
+  /** The mani being edited, as the form last saw it. */
+  const [base, setBase] = useState<Manicure | null>(manicure ?? null);
+  const [elsewhere, setElsewhere] = useState<FormState["elsewhere"]>(null);
+  /** Every content sent so far to save this mani; any of them may be the one that got through. */
   const attempted = useRef<string[]>([]);
   /** The content `saved` answers for. The mani itself may differ: it can be edited elsewhere meanwhile. */
   const settled = useRef<string | null>(null);
@@ -282,7 +284,7 @@ function ManiLogFormBody({
   const changed = preparingPhoto || isManiDraftChanged({ wornOn, notes, entries, photo }, start);
 
   useEffect(() => {
-    onStateChange({ busy: saving, changed, saved, unconfirmed });
+    onStateChange({ busy: saving, changed, saved, unconfirmed, elsewhere });
   });
 
   // Closing the tab or reloading would lose it too; the browser asks in its own words.
@@ -295,6 +297,9 @@ function ManiLogFormBody({
 
   const matches = useMemo(() => (search.trim() ? filterPickable(pickable, search) : []), [pickable, search]);
   const results = matches.slice(0, MAX_PICKER_RESULTS);
+
+  const quick =
+    entries.length < MAX_MANICURE_POLISHES ? quickPicks(pickable, new Set(entries.map((entry) => entry.shadeId))) : [];
 
   const isPicked = (entry: ManiFormEntry) => entries.some((e) => e.shadeId === entry.shadeId && e.role === entry.role);
 
@@ -338,8 +343,12 @@ function ManiLogFormBody({
   async function saveMani(request: ManicureCreateRequest): Promise<ManicureMutationResponse> {
     const content = JSON.stringify(request);
     if (saved && settled.current === content) return saved;
-    const existing = saved ?? manicure;
-    if (existing) return updateManicure(existing.id, request);
+    const existing = saved ?? base;
+    if (existing) {
+      await readForUpdate(existing, attempted.current.map((earlier) => JSON.parse(earlier) as ManicureCreateRequest));
+      attempted.current.push(content);
+      return updateManicure(existing.id, request);
+    }
 
     attempted.current.push(content);
     const logged = await createManicure({ ...request, clientRequestId });
@@ -358,9 +367,10 @@ function ManiLogFormBody({
   /** Apply the photo change to the just-saved manicure. */
   async function savePhoto(mani: ManicureMutationResponse): Promise<ManicureMutationResponse> {
     const action = maniPhotoSaveAction(photo, mani, uploadUnconfirmed);
+    const sentOffline = isBrowserOffline();
     if (action.kind === "upload") {
       const { photoImageId, photoUrl } = await uploadManicurePhoto(mani.id, action.dataUrl).catch((err: unknown) => {
-        if (mayHaveWorked(err)) setUploadUnconfirmed(true);
+        if (mayHaveWorked(err, sentOffline)) setUploadUnconfirmed(true);
         throw err;
       });
       setUploadUnconfirmed(false);
@@ -374,19 +384,60 @@ function ManiLogFormBody({
     return mani;
   }
 
+  /** The mani changed or went elsewhere: say so and write nothing. Saving again then keeps what is in the form. */
+  function handleElsewhere(err: unknown): boolean {
+    if (err instanceof ManiChangedError) {
+      setElsewhere("changed");
+      if (saved) setSaved({ ...err.current, wearStats: saved.wearStats });
+      else setBase(err.current);
+      return true;
+    }
+    if (!(err instanceof ManiGoneError)) return false;
+    setElsewhere("deleted");
+    setError("This mani was deleted somewhere else, so there is nothing left to change.");
+    return true;
+  }
+
+  /** Put the mani as it is now into the form, in place of what was entered. */
+  function takeCurrent(current: Manicure) {
+    const draft = draftOf(current);
+    setStart(draft);
+    setWornOn(draft.wornOn);
+    setNotes(draft.notes);
+    setEntries(draft.entries);
+    setPhoto(draft.photo);
+    setElsewhere(null);
+  }
+
+  /** Why the save failed. A polish that was archived meanwhile is named; the API only says that one can't be logged. */
+  async function describeFailure(err: unknown): Promise<string> {
+    if (err instanceof ApiError && [400, 404].includes(err.status)) {
+      const known = new Set((saved ?? base)?.polishes.map((polish) => polish.shadeId));
+      const polish = await findNotLoggable(entries.map((entry) => entry.shadeId).filter((id) => !known.has(id)));
+      if (polish) {
+        onRetryCollection?.();
+        return `${notLoggableText(polish)} Take it out to save the rest.`;
+      }
+    }
+    return maniErrorMessage(err, "Could not save the mani.");
+  }
+
   async function save(values: ManiFormValues) {
     const request = buildManicureRequest(values);
+    const sentOffline = isBrowserOffline();
     let mani: ManicureMutationResponse;
     try {
       mani = await saveMani(request);
     } catch (err: unknown) {
-      setError(maniErrorMessage(err, "Could not save the mani."));
+      if (handleElsewhere(err)) return;
+      setError(await describeFailure(err));
       // A refusal says nothing about an earlier try that got no answer.
-      if (mayHaveWorked(err)) setUnconfirmed(true);
+      if (mayHaveWorked(err, sentOffline)) setUnconfirmed(true);
       // It may have written this content over the one that was confirmed.
       settled.current = null;
       return;
     }
+    setElsewhere(null);
     settled.current = JSON.stringify(request);
     setUnconfirmed(false);
     setSaved(mani);
@@ -439,7 +490,7 @@ function ManiLogFormBody({
     }
   }
 
-  const photoAction = maniPhotoSaveAction(photo, saved ?? manicure, uploadUnconfirmed);
+  const photoAction = maniPhotoSaveAction(photo, saved ?? base, uploadUnconfirmed);
   const hasPhoto = photo.kind === "pending" || photo.kind === "saved";
   let submitLabel = editing ? "Save changes" : "Log mani";
   if (saved) submitLabel = fieldsChanged ? "Save changes" : photoAction.kind === "keep" ? "Done" : "Retry photo";
@@ -506,6 +557,32 @@ function ManiLogFormBody({
         )}
         {entries.length >= MAX_MANICURE_POLISHES && (
           <p className="text-sm text-muted-foreground">That is the most one mani can hold.</p>
+        )}
+        {!search.trim() && quick.length > 0 && (
+          <div role="group" aria-label="Pick without typing" className="space-y-2">
+            {quick.map(({ title, polishes }, index) => (
+              <div key={title}>
+                <p id={`mani-quick-${index}`} className="text-xs text-muted-foreground">
+                  {title}
+                </p>
+                <ul aria-labelledby={`mani-quick-${index}`} className="mt-1 flex flex-wrap gap-1.5">
+                  {polishes.map((polish) => (
+                    <li key={polish.id} className="max-w-full">
+                      <button
+                        type="button"
+                        onClick={() => addPolish(polish)}
+                        aria-label={`Add ${polish.brand} ${polish.name}`}
+                        className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                      >
+                        <ColorDot hex={entryFromPolish(polish).hex} size="sm" className="shrink-0" />
+                        <span className="min-w-0 truncate">{polish.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         )}
         {search.trim() && (
           <div className="rounded-lg border">
@@ -662,6 +739,18 @@ function ManiLogFormBody({
         </p>
       )}
 
+      {elsewhere === "changed" && (saved ?? base) && (
+        <div role="alert" className="space-y-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-sm">
+          <p>
+            <span className="font-medium">This mani was changed somewhere else, so nothing was saved.</span> Save again to
+            keep what is in this form, or see how it is now.
+          </p>
+          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => takeCurrent((saved ?? base)!)}>
+            Show how it is now
+          </Button>
+        </div>
+      )}
+
       {photoFailure && (
         <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-sm">
           <p className="font-medium">
@@ -675,7 +764,7 @@ function ManiLogFormBody({
         <Button type="button" variant="outline" onClick={onRequestClose} disabled={saving}>
           {saved ? "Close" : "Cancel"}
         </Button>
-        <Button type="submit" disabled={saving || preparingPhoto}>
+        <Button type="submit" disabled={saving || preparingPhoto || elsewhere === "deleted"}>
           {saving && <Loader2 className="size-4 animate-spin" />}
           {submitLabel}
         </Button>

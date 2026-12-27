@@ -23,6 +23,7 @@ const { pgConfig, createTestShade, deleteTestShades } = functionsRequire("./test
 const { Client } = functionsRequire("pg") as { Client: new (config: object) => Db };
 
 const BRAND = "__TEST__The Very Independent Lacquer Company";
+const API = process.env.E2E_API_BASE ?? "http://localhost:7071/api";
 const MIN_TOUCH = 44;
 const STATS_ROUTE = "**/api/stats/collection";
 
@@ -93,6 +94,8 @@ const panel = (page: Page, title: string) =>
   section(page)
     .locator('[data-slot="card"]')
     .filter({ has: page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${title}$`) }) });
+/** The next steps of the card that stands in for the panels with nothing to show. */
+const steps = (page: Page) => panel(page, "See more here").getByRole("listitem");
 const untriedTile = (page: Page) => page.getByRole("link", { name: /^Untried/ });
 
 async function openDashboard(page: Page) {
@@ -149,7 +152,7 @@ for (const [size, use] of Object.entries({
 
     test("the tile, the panel and the list behind the link say the same number", async ({ page }) => {
       await openDashboard(page);
-      await expect(page.getByRole("link", { name: "Polishes: 8. View your collection" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Polishes: 8, In your collection. View your collection" })).toBeVisible();
       await expect(untriedTile(page)).toHaveAccessibleName(/5 of 5 color polishes never tried/);
       await expect(panel(page, "Worn vs waiting").getByText("5 of 5 color polishes never tried")).toBeVisible();
 
@@ -176,7 +179,7 @@ for (const [size, use] of Object.entries({
 
     test("a mani logged and undone here changes the numbers, with one request each and no reload", async ({ page }) => {
       await openDashboard(page);
-      await expect(panel(page, "Most worn").getByText(/No color polish in your mani log yet/)).toBeVisible();
+      await expect(steps(page)).toHaveText([/^Log a mani/]);
       let requests = 0;
       page.on("request", (request) => (requests += Number(request.url().endsWith("/api/stats/collection"))));
       // Gone after a reload.
@@ -189,7 +192,12 @@ for (const [size, use] of Object.entries({
       expect(requests).toBe(1);
 
       await page.getByRole("button", { name: "Undo" }).click();
-      await expect(panel(page, "Most worn").getByText(/No color polish in your mani log yet/)).toBeVisible();
+      await expect(panel(page, "Most worn")).toHaveCount(0);
+      await expect(steps(page)).toHaveText([/^Log a mani/]);
+      // Two different numbers now, so the card says why (#1017).
+      await expect(panel(page, "Worn vs waiting")).toContainText("Waiting (never worn)5");
+      await expect(panel(page, "Worn vs waiting")).toContainText("4 of 5 color polishes never tried");
+      await expect(panel(page, "Worn vs waiting")).toContainText("undoing a mani leaves its polishes tried");
       await expect(panel(page, "Worn vs waiting").getByRole("img", { name: /^0 of 5 color polishes worn/ })).toBeVisible();
       expect(requests).toBe(2);
       expect(await page.evaluate(() => (window as { sameVisit?: boolean }).sameVisit)).toBe(true);
@@ -304,7 +312,7 @@ for (const [size, use] of Object.entries({
       await page.route(STATS_ROUTE, (route) => route.fulfill({ status: 500, json: { error: "none" } }));
       await openDashboard(page);
       await expect(section(page).getByRole("alert")).toContainText("Your collection stats didn't load.");
-      await expect(untriedTile(page)).toHaveAccessibleName("Untried: could not be loaded. View untried polishes");
+      await expect(untriedTile(page)).toHaveAccessibleName("Untried: Could not be loaded. View untried polishes");
       await expect(section(page).locator('[data-slot="card"]')).toHaveCount(0);
       const retry = section(page).getByRole("button", { name: "Try again" });
       if (isPhone) await expectTouchable(retry);
@@ -315,21 +323,103 @@ for (const [size, use] of Object.entries({
       await expect(panel(page, "Spend by brand")).toContainText("$21.00 for 2 polishes");
     });
 
-    test("no prices yet: the next step is the user's own polishes", async ({ page }) => {
+    test("a new user sees one card with the next steps, not five empty panels (#1017)", async ({ page }) => {
       await answerStats(page, statsWith([]));
       await openDashboard(page);
-      for (const title of ["Spend by brand", "Spend by month", "Cost per wear"]) {
-        const link = panel(page, title).getByRole("link", { name: "Open your collection" });
-        await expect(link).toHaveAttribute("href", /\/polishes\/?\?status=owned$/);
-        if (isPhone) await expectTouchable(link);
-      }
-      await expect(panel(page, "Spend by brand")).toContainText("None of your polishes has a price yet.");
+      await expect(section(page).locator('[data-slot="card-title"]')).toHaveText(["Worn vs waiting", "See more here"]);
+      await expect(steps(page)).toHaveText([/^Add what you paid/, /^Log a mani/]);
+      const link = section(page).getByRole("link", { name: "Open your collection" });
+      await expect(link).toHaveCount(1);
+      await expect(link).toHaveAttribute("href", /\/polishes\/?\?status=owned$/);
+      if (isPhone) for (const control of await steps(page).getByRole("link").all()) await expectTouchable(control);
       await expectNoSidewaysScroll(page, use.viewport.width);
+    });
+
+    test("the stats ask only for what the edit form takes, and say which month counts (#1017)", async ({ page }) => {
+      // As the audit had it: prices typed in Edit, on polishes added long ago, and no purchase date.
+      await db.query(
+        `UPDATE user_inventory_item SET purchase_date = NULL, created_at = now() - interval '3 years' WHERE user_id = $1`,
+        [userId]
+      );
+      await openDashboard(page);
+      const month = panel(page, "Spend by month");
+      await expect(month).toContainText("Nothing with a price was bought or added in the last 12 months.");
+      await expect(month.getByRole("link")).toHaveCount(0);
+      await expect(section(page)).not.toContainText(/purchase date|when you bought/i);
+
+      await answerStats(
+        page,
+        statsWith([{ ...USD, byMonth: USD.byMonth.map((m) => ({ ...m, estimatedDateCount: m.itemCount })) }])
+      );
+      await page.reload();
+      await expect(month).toContainText("Each polish counts in the month you added it to SwatchWatch, whenever you bought it.");
+      await answerStats(
+        page,
+        statsWith([{ ...USD, byMonth: USD.byMonth.map((m, i) => ({ ...m, estimatedDateCount: i === 1 ? 1 : 0 })) }])
+      );
+      await page.reload();
+      await expect(month).toContainText("1 polish counts in the month you added it to SwatchWatch");
+    });
+
+    test("numbers follow a price edit and a change of currency, with no reload (#1017)", async ({ page }) => {
+      await openDashboard(page);
+      const brand = panel(page, "Spend by brand");
+      await expect(brand).toContainText("$21.00 for 2 polishes");
+      await page.evaluate(() => ((window as { sameVisit?: boolean }).sameVisit = true));
+      await section(page).getByRole("button", { name: "EUR" }).click();
+      await expect(brand).toContainText("€20.00 for 1 polish");
+
+      await page.getByRole("link", { name: "View my collection" }).click();
+      await page.getByRole("link", { name: "Stats Green" }).locator("visible=true").first().click();
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await page.getByLabel("Purchase price").fill("4.50");
+      await page.getByLabel("Currency").fill("USD");
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect(page.getByRole("heading", { name: "Stats Green" })).toBeVisible();
+      await page.getByRole("link", { name: "Dashboard" }).first().click();
+      await expect(brand).toContainText("$25.50 for 3 polishes");
+      await section(page).getByRole("button", { name: "EUR" }).click();
+      await expect(brand).toContainText("€20.00 for 1 polish");
+      expect(await page.evaluate(() => (window as { sameVisit?: boolean }).sameVisit)).toBe(true);
+    });
+
+    test("a pick that was archived in another tab is not logged, and the page catches up (#1017)", async ({ page }) => {
+      await openDashboard(page);
+      await expect(page.getByRole("link", { name: /^Polishes: 8/ })).toBeVisible();
+      const log = page.getByRole("button", { name: /^Log today's mani with/ });
+      const label = (await log.getAttribute("aria-label"))!;
+      const picked = label.split(" ").at(-1)!;
+      const headers = { Authorization: `Bearer dev:${userId}` };
+      const put = await page.request.put(`${API}/polishes/${shades[picked]}`, { headers, data: { status: "archived" } });
+      expect(put.status()).toBe(200);
+
+      await log.click();
+      await expect(page.getByText(new RegExp(`Stats ${picked} is archived now, so it can't be logged as worn\\. Nothing was logged`))).toBeVisible();
+      await expect(log).not.toHaveAccessibleName(label);
+      await expect(page.getByRole("link", { name: /^Polishes: 7/ })).toBeVisible();
+      await expect(untriedTile(page)).toHaveAccessibleName(/of 4 color polishes/);
+      const { total } = await (await page.request.get(`${API}/manicures`, { headers })).json();
+      expect(total).toBe(0);
+    });
+
+    test("each part of the dashboard is asked for once (#1017)", async ({ page }) => {
+      const asked: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith("/api/") && request.method() === "GET") asked.push(url.pathname + url.search);
+      });
+      await openDashboard(page);
+      await expect(untriedTile(page)).toHaveAccessibleName(/5 of 5/);
+      await page.waitForLoadState("networkidle");
+      expect(asked.filter((url) => url === "/api/stats/collection")).toHaveLength(1);
+      expect(asked.filter((url) => url.startsWith("/api/polishes?"))).toHaveLength(1);
+      // The dev server mounts everything twice (React Strict Mode); the export that ships does not.
+      if (!process.env.NEXT_DEV) expect([...new Set(asked)]).toEqual(asked);
     });
 
     test("no manis yet: the link opens the form with a polish that fits", async ({ page }) => {
       await openDashboard(page);
-      const link = panel(page, "Cost per wear").getByRole("link", { name: "Log a mani with Stats Red" });
+      const link = steps(page).getByRole("link", { name: "Log a mani with Stats Red" });
       await expect(link).toHaveAttribute("href", new RegExp(`log=${shades.Red}$`));
       if (isPhone) await expectTouchable(link);
       await link.click();

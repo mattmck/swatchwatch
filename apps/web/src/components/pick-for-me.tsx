@@ -21,6 +21,7 @@ import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state"
 import { FinishBadges } from "@/components/finish-badges";
 import { LogManiButton } from "@/components/log-mani-button";
 import { NavIcon } from "@/components/nav-icon";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { listAllPolishes } from "@/lib/api";
 import { appNavItems, type AppNavId } from "@/lib/app-nav";
@@ -80,6 +81,8 @@ interface PickForMePanelProps {
   /** The user's polishes; only `owned` ones are candidates. */
   polishes: Polish[];
   source: PickSource;
+  /** A pick turned out to be archived or removed meanwhile: the list this was made from is out of date. */
+  onOutdated?: () => void;
 }
 
 /**
@@ -87,7 +90,7 @@ interface PickForMePanelProps {
  * Pick again (never repeats the last 3 picks), Pair it, and one-tap "Log today's mani" that
  * includes any shown pairings. Shows an empty state when the user owns nothing.
  */
-export function PickForMePanel({ polishes: initialPolishes, source }: PickForMePanelProps) {
+export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }: PickForMePanelProps) {
   const { finishTypes, harmonyTypes } = useReferenceData();
   const features = useUserFeatures();
   const [polishes, setPolishes] = useState<Polish[]>(() => initialPolishes.filter(isOwnedPolish));
@@ -137,6 +140,15 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   function pickAgain() {
     setPairings(null);
     setState((current) => draw(polishes, current.history, current.draw + 1, true));
+  }
+
+  /** Take a polish that cannot be worn any more out of the draw, and pick another when it was the pick. */
+  function dropPolish(current: Polish) {
+    const left = polishes.filter((candidate) => candidate.id !== current.id);
+    setPolishes(left);
+    setPairings(null);
+    if (current.id === pickId) setState((shown) => draw(left, shown.history, shown.draw + 1, true));
+    onOutdated?.();
   }
 
   function pairIt() {
@@ -226,6 +238,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
             companions={companions}
             onLogged={() => trackEvent("pick_for_me_logged", { source, pairings: companions.length })}
             onWearStatsChange={(stats) => setPolishes((current) => applyWearStats(current, stats))}
+            onNotLoggable={dropPolish}
           />
         )}
       </div>
@@ -237,7 +250,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
 const IDEA_PAGES: readonly AppNavId[] = ["looks", "match", "gaps"];
 
 /** Dashboard "Pick for me" card; `polishes` is the owned list the dashboard already loaded. */
-export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
+export function PickForMeCard({ polishes, onOutdated }: { polishes: Polish[]; onOutdated?: () => void }) {
   const features = useUserFeatures();
   const ideas = appNavItems(false, features).filter(({ id }) => IDEA_PAGES.includes(id));
   return (
@@ -250,7 +263,7 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
         <CardDescription>Can&apos;t decide? {pickDescription(features)}</CardDescription>
       </CardHeader>
       <CardContent className="px-5">
-        <PickForMePanel polishes={polishes} source="dashboard" />
+        <PickForMePanel polishes={polishes} source="dashboard" onOutdated={onOutdated} />
         {ideas.length > 0 && (
           <nav aria-label="More ideas" className="mt-4 flex flex-wrap gap-x-1 gap-y-2 border-t pt-3">
             {ideas.map((item) => (
@@ -271,6 +284,10 @@ export function PickForMeCard({ polishes }: { polishes: Polish[] }) {
 /** The "Pick for me" dialog; loads the owned list when it opens. */
 export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const features = useUserFeatures();
+  useBackToClose(open, () => {
+    onOpenChange(false);
+    return true;
+  });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">

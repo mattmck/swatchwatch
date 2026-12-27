@@ -249,6 +249,31 @@ export function filterPickable(polishes: Polish[], search: string): Polish[] {
   });
 }
 
+const QUICK_PICKS_PER_GROUP = 4;
+
+/**
+ * Polishes the mani form offers before anything is typed (#1017): the last worn, then the newest in the
+ * collection. One that is picked, or in the first group, is not offered again.
+ */
+export function quickPicks(
+  pickable: readonly Polish[],
+  picked: ReadonlySet<string>
+): { title: string; polishes: Polish[] }[] {
+  const offered = new Set(picked);
+  const newest = (dateOf: (polish: Polish) => string | null | undefined) => {
+    const group = pickable
+      .filter((polish) => dateOf(polish) && !offered.has(polish.id))
+      .sort((a, b) => dateOf(b)!.localeCompare(dateOf(a)!))
+      .slice(0, QUICK_PICKS_PER_GROUP);
+    for (const polish of group) offered.add(polish.id);
+    return group;
+  };
+  return [
+    { title: "Worn last", polishes: newest((polish) => polish.lastWornAt) },
+    { title: "Newest in your collection", polishes: newest((polish) => polish.createdAt) },
+  ].filter((group) => group.polishes.length > 0);
+}
+
 export interface ManiFormValues {
   wornOn: string;
   entries: ManiFormEntry[];

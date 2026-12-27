@@ -28,7 +28,7 @@ const polish = (id: number, rating?: number) => ({
 test("the average rating leaves out polishes with no rating", async ({ page }) => {
   await mockCollection(page, [polish(1, 5), polish(2, 4), polish(3), polish(4)]);
   await page.goto("/dashboard/");
-  await expect(page.getByText("4.5★ average, 2 rated")).toBeVisible();
+  await expect(page.getByText("4.5 star average, 2 rated")).toBeVisible();
 });
 
 test("the collection tile and button open the collection, not the whole catalog", async ({ page }) => {
@@ -73,17 +73,17 @@ test("the page shows as soon as the collection is in, whatever the stats and the
 
   await page.goto("/dashboard/");
   await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Wishlist: loading. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist: Loading. View wishlist" })).toBeVisible();
 
   answerStats();
-  await expect(page.getByRole("link", { name: "Wishlist: 3 polishes. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist: 3, Polishes you want next. View wishlist" })).toBeVisible();
 });
 
 test("a wishlist that cannot be counted leaves the rest of the page up (#878)", async ({ page }) => {
   await mockCollection(page, [1, 2, 3, 4, 5].map((id) => polish(id)));
   await page.route("**/api/polishes?*status=wishlist*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.goto("/dashboard/");
-  await expect(page.getByRole("link", { name: "Wishlist: could not be loaded. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist: Could not be loaded. View wishlist" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
 });
 
@@ -112,4 +112,35 @@ test("the wishlist tile says what the wishlist adds up to, and nothing else", as
   );
   await page.goto("/dashboard/");
   await expect(page.getByText("$547.68 + €20.00", { exact: true })).toBeVisible();
+});
+
+test("a tile's name for a screen reader has everything it shows, and where it leads (#1017)", async ({ page }) => {
+  await mockCollection(page, [polish(1, 5), polish(2, 4), polish(3), polish(4), polish(5)]);
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
+  await page.route("**/api/stats/**", (route) =>
+    route.fulfill({
+      json: {
+        totals: { byStatus: { owned: 5, wishlist: 2, destash: 0, archived: 0 }, total: 7 },
+        untried: { owned: 5, untried: 4, percent: 80 },
+        wornVsWaiting: { worn: 1, waiting: 4 },
+        spend: { currencies: [], months: [], pricedCount: 0, unpricedCount: 5 },
+        mostWorn: [],
+        costPerWear: { currencies: [], pricedUnwornCount: 0 },
+        wishlist: { count: 2, listPrices: { byCurrency: [{ currency: "USD", total: 21.5, count: 2 }], unpricedCount: 0, latestSeenAt: null } },
+      },
+    })
+  );
+  await page.goto("/dashboard/");
+  const tiles = page.getByRole("main").locator("a[aria-label]");
+  await expect(page.getByRole("link", { name: "Wishlist: 2, $21.50. View wishlist" })).toBeVisible();
+  const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const named = await tiles.evaluateAll((links) =>
+    links.map((link) => ({ name: link.getAttribute("aria-label") ?? "", shown: (link as HTMLElement).innerText }))
+  );
+  expect(named.map(({ name }) => name)).toEqual([
+    "Polishes: 5, 4.5 star average, 2 rated. View your collection",
+    "Wishlist: 2, $21.50. View wishlist",
+    "Untried: 80%, 4 of 5 color polishes never tried. View untried polishes",
+  ]);
+  for (const { name, shown } of named) expect(words(name)).toContain(words(shown));
 });

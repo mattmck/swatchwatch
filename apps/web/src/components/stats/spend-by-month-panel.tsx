@@ -1,5 +1,4 @@
 import type { CollectionStatsResponse } from "swatchwatch-shared";
-import { COLLECTION_HREF } from "@/lib/app-nav";
 import {
   barPercent,
   countPolishes,
@@ -13,9 +12,18 @@ import {
 import { cn } from "@/lib/utils";
 import { StatsEmpty, StatsPanel, StatsTable } from "./stats-panel";
 
+/** Without a purchase date the API counts a polish in the month it was added to the collection. */
+function estimatedNote(estimated: number, total: number): string {
+  if (estimated === total) return "Each polish counts in the month you added it to SwatchWatch, whenever you bought it.";
+  return `${countPolishes(estimated)} ${estimated === 1 ? "counts" : "count"} in the month you added ${
+    estimated === 1 ? "it" : "them"
+  } to SwatchWatch, because no purchase date is known.`;
+}
+
 /**
  * Spend per month over the last 12 months in one currency. Each month is one column that holds its
  * bar, the printed amount above it and its name below, so none of them can drift from the others.
+ * Shown once there is a price.
  */
 export function SpendByMonthPanel({
   stats,
@@ -39,15 +47,8 @@ export function SpendByMonthPanel({
       description={label ? `Last 12 months, ${label}` : "Your polish spending over the last year"}
       loading={!stats}
     >
-      {stats && !hasMonthly && (
-        <StatsEmpty
-          message={
-            group
-              ? "None of these purchases is from the last 12 months. The purchase date on a polish decides its month."
-              : "Add what you paid for a polish, and when you bought it, to see your spending month by month."
-          }
-          action={{ label: "Open your collection", href: COLLECTION_HREF }}
-        />
+      {group && !hasMonthly && (
+        <StatsEmpty message="Nothing with a price was bought or added in the last 12 months. Older spending is in Spend by brand." />
       )}
       {group && hasMonthly && (
         <>
@@ -99,8 +100,7 @@ export function SpendByMonthPanel({
           </ol>
           {estimated > 0 && (
             <p className="mt-3 text-xs text-muted-foreground">
-              {estimated} {estimated === 1 ? "purchase has" : "purchases have"} no purchase date and{" "}
-              {estimated === 1 ? "is" : "are"} counted in the month {estimated === 1 ? "it was" : "they were"} added.
+              {estimatedNote(estimated, months.reduce((sum, m) => sum + m.itemCount, 0))}
             </p>
           )}
           <StatsTable

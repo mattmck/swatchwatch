@@ -24,6 +24,7 @@ import {
   newClientRequestId,
   pickablePolishes,
   quickLogRequest,
+  quickPicks,
   startOfWeek,
   toLocalIsoDate,
   validateManiForm,
@@ -260,6 +261,27 @@ describe("form helpers", () => {
     for (const status of ["wishlist", "destash", "archived", null, undefined] as const) {
       assert.equal(canLogPolish({ status }), false, String(status));
     }
+  });
+});
+
+describe("quickPicks", () => {
+  const rows = [
+    ...[1, 2, 3, 4, 5].map((day) => polish(`worn${day}`, { lastWornAt: `2026-12-0${day}T00:00:00.000Z`, createdAt: "2026-01-01" })),
+    ...[1, 2].map((day) => polish(`new${day}`, { createdAt: `2026-12-1${day}` })),
+  ];
+  const ids = (picked: string[]) => quickPicks(rows, new Set(picked)).map(({ title, polishes }) => [title, polishes.map((p) => p.id)]);
+
+  it("offers the last worn, then the newest, each polish once", () => {
+    assert.deepEqual(ids([]), [
+      ["Worn last", ["worn5", "worn4", "worn3", "worn2"]],
+      ["Newest in your collection", ["new2", "new1", "worn1"]],
+    ]);
+  });
+
+  it("leaves out what is picked, and a group with nothing in it", () => {
+    assert.deepEqual(ids(["worn5", "new2"])[0], ["Worn last", ["worn4", "worn3", "worn2", "worn1"]]);
+    assert.deepEqual(quickPicks([polish("1", { createdAt: "2026-12-01" })], new Set()).map((g) => g.title), ["Newest in your collection"]);
+    assert.deepEqual(quickPicks([], new Set()), []);
   });
 });
 
