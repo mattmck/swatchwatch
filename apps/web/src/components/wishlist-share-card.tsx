@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { WishlistShareStatus } from "swatchwatch-shared";
 import { Loader2, Share2 } from "lucide-react";
 import { RetryNotice } from "@/components/retry-notice";
@@ -31,17 +31,19 @@ export function WishlistShareCard() {
   const { tick, retry } = useOnlineRetry();
   const [answer, setAnswer] = useState<{ tick: number; value: Answer } | null>(null);
   const loading = answer?.tick !== tick;
+  /** Goes up with every change made here: a status asked for before it is out of date. */
+  const changes = useRef(0);
 
   useEffect(() => {
     if (off) return;
     let cancelled = false;
+    const asked = changes.current;
+    const settle = (value: Answer) => {
+      if (!cancelled && changes.current === asked) setAnswer({ tick, value });
+    };
     getWishlistShare().then(
-      (status) => {
-        if (!cancelled) setAnswer({ tick, value: { status } });
-      },
-      () => {
-        if (!cancelled) setAnswer({ tick, value: "failed" });
-      }
+      (status) => settle({ status }),
+      () => settle("failed")
     );
     return () => {
       cancelled = true;
@@ -55,6 +57,7 @@ export function WishlistShareCard() {
   if (value === undefined ? !flags.shareableWishlist : value !== "failed" && !status) return null;
 
   const keep = (next: WishlistShareStatus) => {
+    changes.current += 1;
     setAnswer({ tick, value: { status: next } });
     return next;
   };

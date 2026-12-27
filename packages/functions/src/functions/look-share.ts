@@ -370,18 +370,18 @@ export async function getPublicLook(request: HttpRequest, context: InvocationCon
     return tooManyRequests(ipDecision.retryAfterSeconds);
   }
 
-  const rawToken = await readPublicShareToken(request);
-  if (rawToken === null) return notFound();
-  const tokenDecision = publicLookTokenLimiter.take(`token:${hashLookShareToken(rawToken)}`);
-  if (!tokenDecision.allowed) {
-    trackEvent("look_share.rate_limited", { scope: "token" });
-    return tooManyRequests(tokenDecision.retryAfterSeconds);
-  }
-
-  const token = parseShareToken(rawToken);
-  if (!token) return notFound();
-
   try {
+    const rawToken = await readPublicShareToken(request);
+    if (rawToken === null) return notFound();
+    const tokenDecision = publicLookTokenLimiter.take(`token:${hashLookShareToken(rawToken)}`);
+    if (!tokenDecision.allowed) {
+      trackEvent("look_share.rate_limited", { scope: "token" });
+      return tooManyRequests(tokenDecision.retryAfterSeconds);
+    }
+
+    const token = parseShareToken(rawToken);
+    if (!token) return notFound();
+
     const shareResult = await query<PublicShareRow>(
       // A suspended owner's look is not served (#45). Read via to_jsonb so the query stays valid
       // before the suspension migration has run.

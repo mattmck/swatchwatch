@@ -97,7 +97,7 @@ const MAX_RAW_TOKEN_LENGTH = 128;
 export async function readPublicShareToken(request: Pick<HttpRequest, "headers" | "text">): Promise<string | null> {
   if (Number(request.headers.get("content-length") ?? 0) > MAX_PUBLIC_BODY_BYTES) return null;
   const text = await request.text();
-  if (text.length > MAX_PUBLIC_BODY_BYTES) return null;
+  if (Buffer.byteLength(text, "utf8") > MAX_PUBLIC_BODY_BYTES) return null;
   try {
     const token = (JSON.parse(text) as { token?: unknown } | null)?.token;
     return typeof token === "string" && token.length <= MAX_RAW_TOKEN_LENGTH ? token : null;

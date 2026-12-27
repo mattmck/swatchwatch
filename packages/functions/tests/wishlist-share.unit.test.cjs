@@ -260,7 +260,10 @@ function fakeRequest({ method = "GET", url = "http://localhost:7071/api/test", h
     headers: { get: (name) => headerMap.get(name.toLowerCase()) ?? null },
     params,
     query: new URL(url).searchParams,
-    text: async () => (body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body)),
+    text: async () => {
+      if (body instanceof Error) throw body;
+      return body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+    },
   };
 }
 
@@ -692,6 +695,18 @@ describe("public wishlist payload", () => {
     assert.equal(failed.status, 500);
     assert.equal(headerOf(failed, "Cache-Control"), "no-store");
     assert.match(headerOf(failed, "X-Robots-Tag"), /noindex/);
+  });
+
+  it("answers a body that cannot be read, or is too long in bytes, without anything to cache", async () => {
+    const token = (await owner.enable()).jsonBody.token;
+    const send = (body) => invoke("wishlist-public", { method: "POST", headers: { "x-forwarded-for": freshIp() }, body });
+    const unread = await send(new Error("connection reset"));
+    assert.equal(unread.status, 500);
+    assert.equal(headerOf(unread, "Cache-Control"), "no-store");
+    assert.match(headerOf(unread, "X-Robots-Tag"), /noindex/);
+
+    assert.equal((await send({ token, pad: "e".repeat(600) })).status, 200);
+    assert.equal((await send({ token, pad: "é".repeat(600) })).status, 404, "1200 bytes, sent without a content-length");
   });
 
   it("404s unknown and malformed tokens without touching the share table for malformed ones", async () => {

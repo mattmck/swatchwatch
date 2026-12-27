@@ -203,10 +203,12 @@ for (const { name, phone, use } of [
       let failing = true;
       /** Does what was asked, then loses the answer. */
       let loseAnswer = false;
+      /** Holds back the answer to the next status request, as it is now. */
+      let heldBack: Promise<void> | null = null;
       const sent: string[] = [];
       const names: unknown[] = [];
       await mockApp(page, { shareableWishlist: true });
-      await page.route("**/api/wishlist-share**", (route) => {
+      await page.route("**/api/wishlist-share**", async (route) => {
         const request = route.request();
         const method = request.url().endsWith("/rotate") ? "ROTATE" : request.method();
         if (failing) return route.fulfill({ status: 500, json: { error: "relation wishlist_share does not exist" } });
@@ -223,7 +225,8 @@ for (const { name, phone, use } of [
           loseAnswer = false;
           return route.fulfill({ status: 500, json: { error: "x" } });
         }
-        return route.fulfill({
+        const wait = method === "GET" ? heldBack : null;
+        const answer = {
           json: {
             enabled: link !== null,
             token: link,
@@ -234,7 +237,9 @@ for (const { name, phone, use } of [
             createdAt: link && DATE,
             rotatedAt: link && DATE,
           },
-        });
+        };
+        await wait;
+        return route.fulfill(answer);
       });
       await page.addInitScript(() => {
         const shared: ShareData[] = [];
@@ -280,11 +285,31 @@ for (const { name, phone, use } of [
       await expect(card.getByRole("button", { name: "Create share link" })).toBeFocused();
       expect(sent).toEqual(["POST", "ROTATE", "DELETE"]);
 
+      // A status asked for before a change, answered after it, does not bring the old link back.
+      await card.getByRole("button", { name: "Create share link" }).click();
+      await expect(preview).toHaveAttribute("href", new RegExp(`/w/\\?token=${TOKEN}$`));
+      let release: () => void = () => {};
+      heldBack = new Promise<void>((resolve) => (release = resolve));
+      const reads = () => page.waitForRequest((r) => r.url().endsWith("/api/wishlist-share") && r.method() === "GET");
+      const late = page.waitForResponse((r) => r.url().endsWith("/api/wishlist-share") && r.request().method() === "GET");
+      await Promise.all([reads(), page.evaluate(() => window.dispatchEvent(new Event("online")))]);
+      await card.getByRole("button", { name: "Replace link" }).click();
+      await question.getByRole("button", { name: "Replace link" }).click();
+      await expect(preview).toHaveAttribute("href", new RegExp(`/w/\\?token=${NEXT_TOKEN}$`));
+      release();
+      await (await late).finished();
+      heldBack = null;
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      await expect(preview).toHaveAttribute("href", new RegExp(`/w/\\?token=${NEXT_TOKEN}$`));
+      await card.getByRole("button", { name: "Turn off link" }).click();
+      await off.getByRole("button", { name: "Turn off link" }).click();
+      names.length = 0;
+
       // Without a name nothing is said about it: a link that is live after all keeps its own.
       await card.getByLabel("Display name").fill("");
       await card.getByRole("button", { name: "Create share link" }).click();
       await expect(preview).toHaveAttribute("href", new RegExp(`/w/\\?token=${TOKEN}$`));
-      expect(names).toEqual([{ displayName: "Sam" }, {}]);
+      expect(names).toEqual([{}]);
 
       // Replaced, but the answer was lost: the old link is not offered any more.
       loseAnswer = true;
@@ -373,6 +398,33 @@ for (const { name, phone, use } of [
       await expect(dialog).toHaveCount(0);
       await expect(open).toHaveCount(0);
       await expect(page.getByRole("dialog", { name: "Berry Gradient" })).toBeVisible();
+    });
+
+    test("a list of links asked for before a look was removed is asked for again", async ({ page }) => {
+      await mockApp(page, { shareableLooks: true });
+      let lists = 0;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const link = { lookKey: LOOK_KEY, enabled: true, token: TOKEN, path: `/l/?token=${TOKEN}`, displayName: null, createdAt: DATE, revokedAt: null };
+      let shares = [link];
+      await page.route("**/api/look-share", async (route) => {
+        lists += 1;
+        const answer = { json: { shares } };
+        await held;
+        await route.fulfill(answer);
+      });
+      page.on("dialog", (dialog) => void dialog.accept());
+      await Promise.all([page.waitForRequest("**/api/look-share"), page.goto("/polishes/looks/?view=saved")]);
+      await page.getByRole("button", { name: /^Remove Berry Gradient/ }).click();
+      await expect(page.getByText("Removed Berry Gradient")).toBeVisible();
+      // The link went with the look, and so it is not back when the look is.
+      shares = [];
+      const before = lists;
+      release();
+      await expect.poll(() => lists).toBeGreaterThan(before);
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByRole("button", { name: "Open Berry Gradient" })).toBeVisible();
+      await expect(page.getByText("Has a share link")).toHaveCount(0);
     });
 
     test("removing a look asks about its link also while nobody knows whether it has one", async ({ page }) => {

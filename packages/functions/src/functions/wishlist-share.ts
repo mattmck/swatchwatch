@@ -401,18 +401,18 @@ export async function getPublicWishlist(
     return tooManyRequests(ipDecision.retryAfterSeconds);
   }
 
-  const rawToken = await readPublicShareToken(request);
-  if (rawToken === null) return notFound();
-  const tokenDecision = publicWishlistTokenLimiter.take(`token:${hashShareToken(rawToken)}`);
-  if (!tokenDecision.allowed) {
-    trackEvent("wishlist_share.rate_limited", { scope: "token" });
-    return tooManyRequests(tokenDecision.retryAfterSeconds);
-  }
-
-  const token = parseShareToken(rawToken);
-  if (!token) return notFound();
-
   try {
+    const rawToken = await readPublicShareToken(request);
+    if (rawToken === null) return notFound();
+    const tokenDecision = publicWishlistTokenLimiter.take(`token:${hashShareToken(rawToken)}`);
+    if (!tokenDecision.allowed) {
+      trackEvent("wishlist_share.rate_limited", { scope: "token" });
+      return tooManyRequests(tokenDecision.retryAfterSeconds);
+    }
+
+    const token = parseShareToken(rawToken);
+    if (!token) return notFound();
+
     const shareResult = await query<{ userId: number | string; displayName: string | null }>(
       // A suspended owner's page is not served (#45). Read via to_jsonb so the query stays valid
       // before the suspension migration has run.

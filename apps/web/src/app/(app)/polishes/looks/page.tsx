@@ -154,6 +154,8 @@ function LooksPageContent() {
   const canShareLink = !sharingOff && (shareableLooks || shares !== null || sharesFailed);
   /** Goes up to load the share links again. */
   const [sharesAsked, setSharesAsked] = useState(0);
+  /** Goes up with every link changed here: a list asked for before it is out of date. */
+  const shareChanges = useRef(0);
   // "Wear this" writes to the mani log, so it goes when that feature does (#969).
   const { maniLog, trendingLooks } = useUserFeatures();
   // A link to the tab while its feature is off opens the first tab.
@@ -184,6 +186,12 @@ function LooksPageContent() {
   useEffect(() => {
     if (sharingOff) return;
     let cancelled = false;
+    const asked = shareChanges.current;
+    const outOfDate = () => {
+      if (shareChanges.current === asked) return false;
+      setSharesAsked((n) => n + 1);
+      return true;
+    };
     listLookShares()
       .then((list) => {
         if (cancelled) return;
@@ -192,11 +200,12 @@ function LooksPageContent() {
           setShareTarget(null);
           return;
         }
+        if (outOfDate()) return;
         setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
         setSharesFailed(false);
       })
       .catch(() => {
-        if (!cancelled) setSharesFailed(true);
+        if (!cancelled && !outOfDate()) setSharesFailed(true);
       });
     return () => {
       cancelled = true;
@@ -455,7 +464,7 @@ function LooksPageContent() {
       return false;
     }
     // Deleting the saved look deletes its share link on the server.
-    if (shares?.has(look.id)) forgetShare(look.id);
+    forgetShare(look.id);
     toast.success(`Removed ${look.name}`, { action: { label: "Undo", onClick: () => void saveLook(look) } });
     return true;
   }
@@ -474,6 +483,7 @@ function LooksPageContent() {
   }
 
   function shareChanged(status: LookShareStatus) {
+    shareChanges.current += 1;
     setShares((current) => {
       const next = new Map(current ?? []);
       if (status.enabled) next.set(status.lookKey, status);
@@ -483,6 +493,7 @@ function LooksPageContent() {
   }
 
   function forgetShare(lookKey: string) {
+    shareChanges.current += 1;
     setShares((current) => current && new Map([...current].filter(([key]) => key !== lookKey)));
   }
 

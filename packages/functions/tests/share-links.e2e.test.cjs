@@ -142,7 +142,8 @@ before(async () => {
     unavailable = "SHAREABLE_WISHLIST_ENABLED and SHAREABLE_LOOKS_ENABLED are not both on for this host";
   }
   if (unavailable) return;
-  const brand = await db.query(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id`, [`E2E Share ${RUN_ID}`]);
+  // `__TEST__`: the account-deletion suite, which can run beside this one, leaves such brands out of its count.
+  const brand = await db.query(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id`, [`__TEST__SHARE_${RUN_ID}`]);
   brandId = brand.rows[0].brand_id;
 });
 
