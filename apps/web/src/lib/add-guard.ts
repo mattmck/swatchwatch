@@ -2,6 +2,7 @@ import {
   DUPE_LIMITS,
   buildFinishFamilyMap,
   findDupes,
+  isStoppingDupe,
   prepareDupeCandidates,
   prepareDupeShade,
   type DupeShade,
@@ -16,7 +17,9 @@ import type { DupeWarningOutcome } from "./metrics-events";
 
 /**
  * Add guard (#266): before a shade is added to the collection or the wishlist, show the owned
- * near-dupes first so the user can cancel or wishlist instead of double-buying.
+ * dupes first so the user can cancel or wishlist instead of double-buying. Only the grade of
+ * `DUPE_STOP_GRADE` (shared) stops an add; a merely similar color never does (#1041), and is
+ * handed back as `similar` for the page to mention.
  *
  * Everything here is pure (the API call, storage and clock are injected) so the decision logic
  * is unit-tested; the React side is `useAddGuard` + `AddGuardDialog`.
@@ -75,7 +78,7 @@ export type AddGuardSkipReason =
   | "already-in-status"
   /** "Don't warn me for this shade again this session". */
   | "suppressed"
-  /** A batch hint already loaded on the page says there is no owned dupe. */
+  /** A batch hint already loaded on the page says no owned dupe is close enough to ask about. */
   | "hint-none";
 
 export type AddGuardPrecheck = { action: "skip"; reason: AddGuardSkipReason } | { action: "check" };
@@ -84,8 +87,8 @@ export type AddGuardPrecheck = { action: "skip"; reason: AddGuardSkipReason } | 
  * Decide, without any network call, whether a guard check is needed.
  *
  * `hint` is the batch dupe hint for the shade when the page already has one (`useDupeHints`):
- * `best: null` means "no owned dupe" and skips the call; a hint with a dupe still needs the
- * full `GET /dupes` response for the dialog. `undefined` (no hint loaded) always checks.
+ * without a dupe that stops an add the call is skipped; a hint with one still needs the full
+ * `GET /dupes` response for the dialog. `undefined` (no hint loaded) always checks.
  */
 export function addGuardPrecheck(input: {
   status: PolishStatus | null | undefined;
@@ -99,7 +102,7 @@ export function addGuardPrecheck(input: {
     return { action: "skip", reason: "already-in-status" };
   }
   if (input.suppressed.has(input.guardKey)) return { action: "skip", reason: "suppressed" };
-  if (input.hint && input.hint.best === null) return { action: "skip", reason: "hint-none" };
+  if (input.hint && !isStoppingDupe(input.hint.best)) return { action: "skip", reason: "hint-none" };
   return { action: "check" };
 }
 
@@ -138,7 +141,8 @@ export function withTimeout<T>(
 }
 
 export type AddGuardOutcome =
-  | { kind: "proceed"; reason: AddGuardSkipReason | "no-dupes" }
+  /** `similar`: nothing to ask about, but the user owns similar colors, worth a line on the page. */
+  | { kind: "proceed"; reason: AddGuardSkipReason | "no-dupes"; similar?: PolishDupesResponse }
   /** The check failed or timed out: proceed with the add and log telemetry. */
   | { kind: "proceed-unchecked"; reason: "error" | "timeout"; error: unknown }
   | {
@@ -183,6 +187,7 @@ export async function resolveAddGuard(input: {
   if (!response) return { kind: "proceed", reason: "already-owned" };
   const verdict = dupeVerdict(response);
   if (verdict.kind === "none") return { kind: "proceed", reason: "no-dupes" };
+  if (!isStoppingDupe(verdict.best)) return { kind: "proceed", reason: "no-dupes", similar: response };
   return { kind: "warn", response, verdict: verdict.kind };
 }
 

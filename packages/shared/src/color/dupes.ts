@@ -13,8 +13,8 @@ import type {
 } from "../types/dupes";
 import { resolvePolishFinishes } from "../types/polish";
 import { normalizeHexColor, resolveDisplayHexDetailed, type DisplayHexSource } from "./hex-reconciliation";
-import { hexToOklab, oklabDistance, type OKLab } from "./oklab";
-import { confidenceForDistance } from "./thresholds";
+import { dupeDistance } from "./dupe-distance";
+import { hexToOklab, type OKLab } from "./oklab";
 
 /**
  * Dupe finder (issue #265) — pure, dependency-free, shared by the API
@@ -27,25 +27,29 @@ import { confidenceForDistance } from "./thresholds";
  *    only hex is the guess from the color name (`displayHexSource: "name"`, #803): the guess is
  *    often the same generic color for unrelated names, so it can neither warn nor be warned
  *    about, the same rule color search uses (`isEstimatedDisplayHex`).
- * 2. `distance` = OKLAB Euclidean distance between the target and the owned shade.
- *    `colorGrade` = `confidenceForDistance(distance)`: HIGH ≤ 0.05, MEDIUM ≤ 0.10, else LOW —
- *    the same thresholds as photo matching (`POST /api/polishes/match-image`).
+ * 2. `distance` = `dupeDistance` (./dupe-distance.ts, #1041): OKLAB distance as a person sees it,
+ *    with tint counting twice (three times between pale neutrals) and lightness counting less
+ *    between near-blacks. `colorGrade` (`dupeColorGrade`): HIGH ≤ 0.045, MEDIUM ≤ 0.07, else LOW.
  * 3. Finish compatibility (`finishCompatibility`) compares the primary finishes and their
  *    families. Families come from the `finish_type.family` catalog column when the caller
  *    passes it (`buildFinishFamilyMap`, #320), with the static `DUPE_FINISH_FAMILIES` as the
  *    fallback, the same way `CANONICAL_FINISHES` backs the finish catalog:
  *    - `same` (same primary finish) and `compatible` (same family, or any shared finish) keep
- *      the color grade;
+ *      the color grade when both show the same effects (`sameVisibleEffects`); a holographic
+ *      shimmer and a plain one share a finish but are never HIGH;
  *    - `unknown` (either side lacks finish data) keeps the color grade — missing data should
  *      not hide a likely dupe;
  *    - `different` (known finishes in different families, e.g. holo vs creme) drops the grade
  *      one step: HIGH → MEDIUM, MEDIUM → LOW.
  * 4. Product categories (#349, D-C): a color polish is only compared with color polishes and a
  *    topper only with toppers (`areDupeComparableCategories`); top coats, base coats, treatments
- *    and accessories are never dupes. A shade without a category counts as `color`.
- * 5. Only final grades HIGH and MEDIUM are dupes. They are ordered by grade, then finish
+ *    and accessories are never dupes. A shade without a category counts as `color`; a color shade
+ *    with the finish `topper` counts as a topper.
+ * 5. Only final grades HIGH and MEDIUM are returned. They are ordered by grade, then finish
  *    compatibility (same < compatible < unknown < different), then distance, then brand/name,
  *    so a same-finish dupe ranks above an equally graded one with a different finish.
+ * 6. HIGH is a dupe and may stop an add (`DUPE_STOP_GRADE`). MEDIUM is a similar color: apps say
+ *    so on the page ("Similar to 3 you own") and never ask about it.
  *
  * ## Complexity
  *
@@ -54,6 +58,25 @@ import { confidenceForDistance } from "./thresholds";
  * Collections are at most a few thousand shades, so a capped batch (K ≤ 100) is well under
  * a million distance evaluations.
  */
+
+/**
+ * The loosest grade that interrupts an add with "You already own a close dupe" (#1041). Change it
+ * here to change it in every app: `"medium"` would also ask about similar colors.
+ */
+export const DUPE_STOP_GRADE: DupeGrade = "high";
+
+/**
+ * Limits on `dupeDistance`, from pairs of catalog colors judged by eye (#1041): up to the first, two
+ * polishes pass for the same color; up to the second they are similar; past it a person sees
+ * another color. Not the Photo Match thresholds: there a photo's own error is part of the distance.
+ */
+export const DUPE_CLOSE_MAX_DISTANCE = 0.045;
+export const DUPE_SIMILAR_MAX_DISTANCE = 0.07;
+
+export function dupeColorGrade(distance: number): MatchConfidence {
+  if (distance <= DUPE_CLOSE_MAX_DISTANCE) return "high";
+  return distance <= DUPE_SIMILAR_MAX_DISTANCE ? "medium" : "low";
+}
 
 /** Limits for the dupe endpoints. */
 export const DUPE_LIMITS = {
@@ -163,6 +186,11 @@ const FINISH_COMPATIBILITY_RANK: Record<FinishCompatibility, number> = {
 
 const GRADE_RANK: Record<MatchConfidence, number> = { high: 0, medium: 1, low: 2 };
 
+/** Whether this owned shade is close enough to ask before adding another (`DUPE_STOP_GRADE`). */
+export function isStoppingDupe(dupe: Pick<PolishDupe, "grade"> | null | undefined): boolean {
+  return dupe != null && GRADE_RANK[dupe.grade] <= GRADE_RANK[DUPE_STOP_GRADE];
+}
+
 /** A legacy alias spelling resolves to its finish unless the family map knows the spelling itself. */
 function resolveFinishName(lower: string, families: FinishFamilyMap): string {
   if (hasOwn(families, lower)) return lower;
@@ -216,21 +244,62 @@ export function finishCompatibility(
   return "unknown";
 }
 
+/**
+ * Finishes of the shimmer family with a look of their own: one hex says little about a polish that
+ * changes color, and a magnetic one has a pattern no shimmer has.
+ */
+const OWN_EFFECTS: Readonly<Record<string, string>> = {
+  magnetic: "magnetic",
+  duochrome: "color shift",
+  multichrome: "color shift",
+};
+
+/** What a finish list shows on the nail; null when no listed finish is known. */
+function visibleEffects(finishes: readonly string[], families: FinishFamilyMap): Set<string> | null {
+  const known = normalizeFinishList(finishes, families).flatMap((finish) => {
+    const family = lookupFamily(families, finish);
+    return family ? [family === "shimmer" ? (OWN_EFFECTS[finish] ?? family) : family] : [];
+  });
+  if (known.length === 0) return null;
+  const effects = new Set<string>(known.filter((effect) => effect !== "solid"));
+  // Nearly every holo, flake and magnetic polish shimmers too, and shops list it or not.
+  if (effects.size > 1) effects.delete("shimmer");
+  return effects;
+}
+
+/**
+ * Whether two shades show the same effects, by the finish families they list in any order. A creme,
+ * crelly, jelly or sheer base is no effect, and a shimmer counts only on its own. True when either
+ * side has no known family to compare.
+ */
+export function sameVisibleEffects(
+  targetFinishes: readonly string[],
+  candidateFinishes: readonly string[],
+  families: FinishFamilyMap = DUPE_FINISH_FAMILIES
+): boolean {
+  const a = visibleEffects(targetFinishes, families);
+  const b = visibleEffects(candidateFinishes, families);
+  if (!a || !b) return true;
+  return a.size === b.size && [...a].every((effect) => b.has(effect));
+}
+
 /** One grade step down: HIGH → MEDIUM → LOW. */
 function downgrade(grade: MatchConfidence): MatchConfidence {
   return grade === "high" ? "medium" : "low";
 }
 
 /**
- * Grade a pair from its OKLAB distance and finish compatibility. `grade` is null when the
- * pair is not a dupe (final grade LOW).
+ * Grade a pair from its `dupeDistance`, finish compatibility and effects. `grade` is null when the
+ * pair is neither a dupe nor similar (final grade LOW).
  */
 export function gradeDupe(
   distance: number,
-  compatibility: FinishCompatibility
+  compatibility: FinishCompatibility,
+  sameEffects = true
 ): { colorGrade: MatchConfidence; grade: DupeGrade | null } {
-  const colorGrade = confidenceForDistance(distance);
-  const finalGrade = compatibility === "different" ? downgrade(colorGrade) : colorGrade;
+  const colorGrade = dupeColorGrade(distance);
+  const drops = compatibility === "different" || (!sameEffects && colorGrade === "high");
+  const finalGrade = drops ? downgrade(colorGrade) : colorGrade;
   return { colorGrade, grade: finalGrade === "low" ? null : finalGrade };
 }
 
@@ -308,6 +377,12 @@ export function prepareDupeCandidates(shades: readonly DupeShade[]): PreparedDup
   return out;
 }
 
+/** The category to compare in: some shops list a topper as a polish with the finish "topper". */
+function dupeCategory(shade: Pick<PreparedDupeShade, "productCategory" | "finishes">): ProductCategory {
+  const topper = shade.finishes.some((finish) => finish.trim().toLowerCase() === "topper");
+  return shade.productCategory === "color" && topper ? "topper" : shade.productCategory;
+}
+
 export interface FindDupesResult {
   /** All HIGH/MEDIUM dupes, best first (not limited). */
   dupes: PolishDupe[];
@@ -327,16 +402,21 @@ export function findDupes(
   options: DupeFinishOptions = {}
 ): FindDupesResult {
   const families = options.finishFamilies ?? DUPE_FINISH_FAMILIES;
+  const targetCategory = dupeCategory(target);
   const dupes: PolishDupe[] = [];
   let candidateCount = 0;
   if (target.displayHexSource === "name") return { dupes, candidateCount };
   for (const candidate of candidates) {
     if (candidate.shadeId === target.shadeId || candidate.displayHexSource === "name") continue;
-    if (!areDupeComparableCategories(target.productCategory, candidate.productCategory)) continue;
+    if (!areDupeComparableCategories(targetCategory, dupeCategory(candidate))) continue;
     candidateCount += 1;
-    const distance = oklabDistance(target.lab, candidate.lab);
+    const distance = dupeDistance(target.lab, candidate.lab);
     const compatibility = finishCompatibility(target.finishes, candidate.finishes, families);
-    const { colorGrade, grade } = gradeDupe(distance, compatibility);
+    const { colorGrade, grade } = gradeDupe(
+      distance,
+      compatibility,
+      sameVisibleEffects(target.finishes, candidate.finishes, families)
+    );
     if (!grade) continue;
     dupes.push({
       shadeId: candidate.shadeId,

@@ -4,8 +4,7 @@ import type { MatchConfidence } from "./color-match";
 /**
  * Dupe finder (issue #265): "you own N close dupes of this shade".
  *
- * The grading rule (OKLAB distance → HIGH/MEDIUM with the match-image thresholds, then a
- * finish-compatibility adjustment) lives in `color/dupes.ts` and is documented there.
+ * The grading rule (`dupeDistance` → HIGH/MEDIUM, then a finish adjustment) lives in `color/dupes.ts` and is documented there.
  */
 
 /**
@@ -21,10 +20,13 @@ import type { MatchConfidence } from "./color-match";
  */
 export type FinishCompatibility = "same" | "compatible" | "different" | "unknown";
 
-/** Grades that count as a dupe. `low` (> MEDIUM) matches are never returned. */
+/**
+ * `high` is a dupe and may stop an add (`isStoppingDupe`); `medium` is a similar color, only said on
+ * the page. `low` matches are never returned.
+ */
 export type DupeGrade = Exclude<MatchConfidence, "low">;
 
-/** One owned shade that is a likely dupe of the target shade. */
+/** One owned shade that is a dupe of the target shade, or similar to it. */
 export interface PolishDupe {
   /** Shade id of the owned dupe (use it for `/polishes/detail?id=`). */
   shadeId: string;
@@ -36,11 +38,11 @@ export interface PolishDupe {
   displayHex: string;
   /** Which hex column `displayHex` came from (vendor > detected > name). */
   displayHexSource: DisplayHexSource;
-  /** OKLAB Euclidean distance between the two display hexes, rounded to 4 decimals. */
+  /** `dupeDistance` between the two display hexes (OKLAB scale, #1041), rounded to 4 decimals. */
   distance: number;
-  /** Grade from color distance alone (`confidenceForDistance`). */
+  /** Grade from color distance alone (`dupeColorGrade`). */
   colorGrade: MatchConfidence;
-  /** Final grade after the finish rule (`different` finishes drop one step). */
+  /** Final grade after the finish rule (another finish or effect is never `high`). */
   grade: DupeGrade;
   finishCompatibility: FinishCompatibility;
 }

@@ -28,12 +28,14 @@ export interface AddGuardRequest {
   status: PolishStatus | null | undefined;
   intent: AddGuardIntent;
   surface: AddGuardSurface;
-  /** Batch hint already loaded on the page (`useDupeHints`); `best: null` skips the call. */
+  /** Batch hint already loaded on the page (`useDupeHints`); without a close dupe the call is skipped. */
   hint?: PolishDupeHint | null;
   /** One dupe lookup, normally `() => getPolishDupes(id)`. Null = nothing to guard. */
   loadDupes: () => Promise<PolishDupesResponse | null>;
   /** Commit the add with the final intent (the original one, or `wishlist` for "wishlist instead"). */
   proceed: (intent: AddGuardIntent) => void | Promise<void>;
+  /** The user owns similar colors, none of them close enough to ask about: the add goes on. */
+  onSimilar?: (response: PolishDupesResponse) => void;
   /** The user cancelled in the dialog. */
   onCancel?: () => void;
 }
@@ -111,6 +113,7 @@ export function useAddGuard() {
           error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
         });
       }
+      if (outcome.kind === "proceed" && outcome.similar) request.onSimilar?.(outcome.similar);
       await request.proceed(request.intent);
     },
     [setCheckingKey]
