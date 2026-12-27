@@ -64,3 +64,25 @@ export interface GapCellSupply {
 export interface GapSquaresResponse {
   squares: Record<string, GapCellSupply>;
 }
+
+/** Most colors one `GET /api/catalog/nearest-colors` request may name: eight palette colors through every harmony. */
+export const NEAREST_COLORS_MAX = 128;
+
+/** The polish nearest a color, with only what names it. */
+export interface NearestColorMatch {
+  shadeId: string;
+  brand: string;
+  name: string;
+  /** Its display hex, `#RRGGBB`. Always a measured one, never a guess from the name. */
+  hex: string;
+  /** OKLAB distance to the color asked for, equal to `colorDistance(match.hex, hex)`. */
+  distance: number;
+}
+
+/**
+ * `GET /api/catalog/nearest-colors`: per color asked for, the nearest measured color polish the caller
+ * does not own, however far away it is; `null` only when no polish passes the filters.
+ */
+export interface NearestColorsResponse {
+  colors: { hex: string; nearest: NearestColorMatch | null }[];
+}

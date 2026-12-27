@@ -10,17 +10,16 @@ export type NearHexFilterResult =
   | { ok: false; error: string; invalid: string[] };
 
 /**
- * Parse the `nearHex` query parameter of `GET /api/polishes`: one or more 6-digit hexes, with
- * or without `#` (send `%23` or leave it out), comma-separated and/or repeated. Returns the
- * deduplicated targets as uppercase `#RRGGBB`, sorted (the distance is the minimum over all of
- * them, so order does not matter and the cache key stays stable), an empty list when the
- * parameter is absent/blank, or an error naming the bad values (callers answer 400).
+ * Parse a query parameter of 6-digit hexes, with or without `#` (send `%23` or leave it out),
+ * comma-separated and/or repeated. Returns the deduplicated colors as uppercase `#RRGGBB`, sorted
+ * (their order never matters and a cache key stays stable), an empty list when the parameter is
+ * absent/blank, or an error naming the bad values (callers answer 400).
  */
-export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilterResult {
+export function parseHexListParam(searchParams: URLSearchParams, name: string, max: number): NearHexFilterResult {
   const targets = new Set<string>();
   const invalid: string[] = [];
 
-  for (const raw of searchParams.getAll("nearHex")) {
+  for (const raw of searchParams.getAll(name)) {
     for (const part of raw.split(",")) {
       const value = part.trim();
       if (!value) continue;
@@ -37,18 +36,19 @@ export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilter
     return {
       ok: false,
       invalid,
-      error: `Invalid nearHex: ${invalid.join(", ")}. Expected 6-digit hex colors such as E0457B or #E0457B`,
+      error: `Invalid ${name}: ${invalid.join(", ")}. Expected 6-digit hex colors such as E0457B or #E0457B`,
     };
   }
-  if (targets.size > NEAR_HEX_MAX_TARGETS) {
-    return {
-      ok: false,
-      invalid: [],
-      error: `nearHex accepts at most ${NEAR_HEX_MAX_TARGETS} colors (got ${targets.size})`,
-    };
+  if (targets.size > max) {
+    return { ok: false, invalid: [], error: `${name} accepts at most ${max} colors (got ${targets.size})` };
   }
 
   return { ok: true, targets: [...targets].sort() };
+}
+
+/** The `nearHex` parameter of `GET /api/polishes`: the distance is the minimum over all its colors. */
+export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilterResult {
+  return parseHexListParam(searchParams, "nearHex", NEAR_HEX_MAX_TARGETS);
 }
 
 /**

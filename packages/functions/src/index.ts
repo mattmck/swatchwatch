@@ -20,6 +20,7 @@ export * from './functions/config-flags';
 export * from './functions/feature-flags-admin';
 export * from './functions/dupes';
 export * from './functions/gap-squares';
+export * from './functions/nearest-colors';
 export * from './functions/hex-labels';
 export * from './functions/images';
 export * from './functions/image-variants-admin';
