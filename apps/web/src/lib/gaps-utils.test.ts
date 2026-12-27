@@ -3,11 +3,8 @@ import assert from "node:assert/strict";
 import type { CollectionGapCell } from "swatchwatch-shared";
 import {
   cellKey,
-  getCellClasses,
   gapsHref,
   getGapSearchHref,
-  getHealthyCellStyle,
-  getRowCellPresentation,
   getSeverity,
   getVisibleItems,
   parseGapCellParam,
@@ -60,25 +57,6 @@ describe("getSeverity", () => {
   });
 });
 
-describe("getCellClasses", () => {
-  it("returns severity classes and selected ring when selected", () => {
-    assert.match(getCellClasses("missing", true), /border-rose-400\/65/);
-    assert.match(getCellClasses("thin", false), /border-amber-400\/65/);
-    assert.match(getCellClasses("healthy", true), /ring-2 ring-brand-purple\/70/);
-  });
-});
-
-describe("getHealthyCellStyle", () => {
-  it("computes deterministic healthy style and handles maxCount=0 edge case", () => {
-    assert.deepEqual(getHealthyCellStyle(cell({ hueFamily: "neutrals", count: 3 }), 10), {
-      backgroundColor: "hsl(220 8% 53.6%)",
-    });
-    assert.deepEqual(getHealthyCellStyle(cell({ hueFamily: "reds", count: 5 }), 0), {
-      backgroundColor: "hsl(8 76% 56%)",
-    });
-  });
-});
-
 describe("getGapSearchHref", () => {
   it("builds search URL with similar harmony and seed hex without #", () => {
     const href = getGapSearchHref(cell({ hueFamily: "greens", lightnessBand: "dark-medium" }));
@@ -95,38 +73,6 @@ describe("component helper extraction", () => {
     assert.deepEqual(getVisibleItems([1, 2, 3], 0), []);
     assert.equal(shouldShowTruncationSummary(5, 2), true);
     assert.equal(shouldShowTruncationSummary(2, 2), false);
-  });
-
-  it("builds row presentation data with severity class and title", () => {
-    const target = cell({ hueFamily: "reds", lightnessBand: "dark", count: 2 });
-    const cellsByKey = new Map([[cellKey(target), target]]);
-    const presentation = getRowCellPresentation({
-      hueFamily: "reds",
-      lightnessBand: "dark",
-      cellsByKey,
-      maxCellCount: 4,
-      missingKeys: new Set<string>(),
-      thinKeys: new Set<string>([cellKey(target)]),
-      selectedCellKey: cellKey(target),
-    });
-
-    assert.ok(presentation);
-    assert.equal(presentation?.key, "reds:dark");
-    assert.equal(presentation?.severity, "thin");
-    assert.match(presentation?.className ?? "", /ring-2 ring-brand-purple\/70/);
-    assert.match(presentation?.title ?? "", /Reds/);
-    assert.equal(
-      getRowCellPresentation({
-        hueFamily: "reds",
-        lightnessBand: "light",
-        cellsByKey,
-        maxCellCount: 4,
-        missingKeys: new Set<string>(),
-        thinKeys: new Set<string>(),
-        selectedCellKey: null,
-      }),
-      null,
-    );
   });
 });
 

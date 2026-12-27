@@ -238,6 +238,7 @@ export function ColorSearchResults({
                   onDecrement={() => onQuantityChange(polish.id, -1)}
                   onAdd={() => onQuantityChange(polish.id, 1)}
                   addPending={isAddPending?.(polish.id) ?? false}
+                  name={`${polish.brand} ${polish.name}`}
                 />
               </div>
             )}

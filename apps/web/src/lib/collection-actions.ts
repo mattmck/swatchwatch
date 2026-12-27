@@ -2,7 +2,7 @@ import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shar
 
 /**
  * Row-level collection actions for the `/polishes` table (issue #262): status quick actions
- * (♡ wishlist, ✓ own, destash, archive) and "mark tried", plus the optimistic list reducers
+ * (♡ wishlist, add, destash, archive) and "mark tried", plus the optimistic list reducers
  * the table uses to apply them before the API answers and roll them back on failure.
  *
  * Pure functions only (no React, no fetch) so they are unit-tested directly.

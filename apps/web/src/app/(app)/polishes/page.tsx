@@ -613,7 +613,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       const original = polishes.find((p) => p.id === polishId);
       if (!original || actionPendingById[polishId]) return;
 
-      // Add guard (#266): "✓ Own" / "♡ wishlist" on a shade the caller does not own yet shows its
+      // Add guard (#266): "Add" / "♡ wishlist" on a shade the caller does not own yet shows its
       // owned near-dupes first, like the stepper's Add.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status
@@ -816,7 +816,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       {/* Opt-in public wishlist link (#268); hidden unless the server flag is on. */}
-      {statusPreset === "wishlist" && <WishlistShareCard />}
+      {statusPreset === "wishlist" && (
+        <WishlistShareCard emptyWishlist={showEmptyState && emptyStateKind === "wishlist"} />
+      )}
       {/* What the wishlist adds up to (brand list prices, per currency; all wishlist rows, not the page). */}
       {statusPreset === "wishlist" && <WishlistValue refreshKey={total} />}
 
@@ -1034,7 +1036,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 </button>
               </TableHead>
               {isAdmin && (
-                <TableHead className="w-36 text-right">Admin</TableHead>
+                <TableHead className="w-16 text-right text-xs">Admin</TableHead>
               )}
               <TableHead className="w-40 text-right text-xs">Actions</TableHead>
             </TableRow>
@@ -1133,9 +1135,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         <div className="flex items-center justify-end gap-1">
                         <Button
                           type="button"
-                          size="xs"
+                          size="icon-xs"
                           variant="outline"
-                          className="min-w-[102px] justify-center"
+                          className="pointer-coarse:size-11"
+                          aria-label={`Recalculate the color of ${polish.name}`}
+                          title="Recalculate the color"
                           disabled={recalcPending || offline}
                           onClick={() => handleRecalcHex(polish.id)}
                         >
@@ -1144,7 +1148,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           ) : (
                             <Sparkles className="size-3" />
                           )}
-                          {recalcPending ? "Submitting…" : "Recalc"}
                         </Button>
                         <MarkAccessoryButton
                           shadeId={polish.id}

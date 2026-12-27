@@ -9,8 +9,6 @@ import { isOwnedPolish } from "@/lib/inventory-status";
 import {
   analyzeCollectionGaps,
   classifyHexToGapCell,
-  HUE_FAMILY_ORDER,
-  LIGHTNESS_BAND_ORDER,
 } from "@/lib/color-utils";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { EmptyState } from "@/components/empty-state";
@@ -18,17 +16,15 @@ import { ErrorState } from "@/components/error-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
 import { LayoutGrid } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CellMatchesList, type CellBoundPolish, Row } from "./gaps-components";
+import { CellMatchesList, type CellBoundPolish, CellTip, GapGrid } from "./gaps-components";
 import {
   cellKey,
+  cellName,
   gapsHref,
   getGapSearchHref,
   getSeverity,
-  HUE_META,
-  LIGHTNESS_META,
   parseGapCellParam,
   SEVERITY_META,
   sortCellsByGridOrder,
@@ -84,7 +80,7 @@ function PolishCollectionGapsContent() {
           return;
         }
 
-        // Phase 2: the shared catalog feeds "Available To Add" suggestions. It is much
+        // Phase 2: the shared catalog feeds "You could add" suggestions. It is much
         // larger, so it loads in the background after the map is already interactive.
         try {
           const allRows = await listAllPolishes({ categories: ["color"], sortBy: "createdAt", sortOrder: "desc" });
@@ -169,11 +165,6 @@ function PolishCollectionGapsContent() {
     [analysis.underrepresented],
   );
 
-  const maxCellCount = useMemo(
-    () => analysis.cells.reduce((max, cell) => Math.max(max, cell.count), 0),
-    [analysis.cells],
-  );
-
   const recommendedCells = useMemo(() => {
     const prioritized = [
       ...sortCellsByGridOrder(analysis.missing),
@@ -251,196 +242,113 @@ function PolishCollectionGapsContent() {
     );
   }
 
+  const facts = [
+    { label: "Colors you own", value: ownedHexes.length },
+    { label: SEVERITY_META.missing.label, value: analysis.missing.length },
+    { label: SEVERITY_META.thin.label, value: analysis.underrepresented.length },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 sm:space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="heading-page">Collection Gap Map</h1>
-          <p className="text-muted-foreground">
-            See where your owned shades are dense, thin, or missing across hue and lightness.
-          </p>
+          <p className="text-muted-foreground">Which colors you have plenty of, and which are missing.</p>
         </div>
         <Button asChild variant="outline">
           <Link href="/polishes/search">Open Color Search</Link>
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <Card className="relative overflow-hidden border border-brand-purple/20 py-0 sm:py-6">
-          <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple" />
-          <CardContent className="p-3 sm:p-4">
-            <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Owned Shades</p>
-            <p className="mt-1 text-2xl font-black">{ownedHexes.length}</p>
-            <p className="hidden text-xs text-muted-foreground sm:block">Unique display colors in your collection</p>
-          </CardContent>
-        </Card>
-        <Card className="relative overflow-hidden border border-rose-300/40 py-0 sm:py-6">
-          <span className="absolute inset-y-0 left-0 w-1 bg-rose-500/70" />
-          <CardContent className="p-3 sm:p-4">
-            <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Missing Cells</p>
-            <p className="mt-1 text-2xl font-black text-rose-600 dark:text-rose-300">{analysis.missing.length}</p>
-            <p className="hidden text-xs text-muted-foreground sm:block">No owned shades in that bucket</p>
-          </CardContent>
-        </Card>
-        <Card className="relative overflow-hidden border border-amber-300/40 py-0 sm:py-6">
-          <span className="absolute inset-y-0 left-0 w-1 bg-amber-500/70" />
-          <CardContent className="p-3 sm:p-4">
-            <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Thin Cells</p>
-            <p className="mt-1 text-2xl font-black text-amber-600 dark:text-amber-300">{analysis.underrepresented.length}</p>
-            <p className="hidden text-xs text-muted-foreground sm:block">Represented, but below healthy coverage</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card className="relative overflow-hidden border border-brand-purple/20 bg-card/95">
-        <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-pink-soft via-brand-lilac to-brand-purple" />
-        <CardHeader>
-          <CardTitle>Hue × Lightness Heatmap</CardTitle>
-          <CardDescription>
-            Click any cell to inspect it. Missing and thin cells are prioritized for next-buy suggestions.
-          </CardDescription>
-        </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              {(["missing", "thin", "healthy"] as const).map((severity) => (
-                <Badge
-                  key={severity}
-                  variant="outline"
-                  className={SEVERITY_META[severity].badgeClassName}
-                >
-                  {SEVERITY_META[severity].label}
-                </Badge>
-              ))}
-            <span className="ml-auto">
-              {analysis.cells.length} total cells ({HUE_FAMILY_ORDER.length} hue families × {LIGHTNESS_BAND_ORDER.length} lightness bands)
-            </span>
+      <dl className="grid grid-cols-3 gap-x-6 border-y border-border py-4">
+        {facts.map(({ label, value }) => (
+          <div key={label} className="flex flex-col justify-between gap-1">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="text-2xl font-bold leading-none font-stretch-expanded">{value}</dd>
           </div>
+        ))}
+      </dl>
 
-          <div className="overflow-x-auto pb-2">
-            <div className="min-w-[640px] sm:min-w-[920px]">
-              <div className="grid grid-cols-[76px_repeat(8,minmax(64px,1fr))] gap-1.5 sm:grid-cols-[140px_repeat(8,minmax(88px,1fr))] sm:gap-2">
-                <div />
-                {HUE_FAMILY_ORDER.map((hueFamily) => (
-                  <div
-                    key={hueFamily}
-                    className="rounded-md border border-brand-lilac/45 bg-muted/40 px-1 py-2 text-center text-[11px] font-semibold leading-tight sm:px-2"
-                  >
-                    {/* Break after the slash ("Oranges/Corals") rather than mid-word on phones. */}
-                    {HUE_META[hueFamily].label.replace("/", "/\u200B")}
-                  </div>
-                ))}
+      <section aria-labelledby="gap-map" className="space-y-3">
+        <h2 id="gap-map" className="heading-section">
+          Your colors by hue and lightness
+        </h2>
+        <ul className="flex flex-wrap items-end gap-x-5 gap-y-2 text-sm text-muted-foreground">
+          {(["missing", "thin", "healthy"] as const).map((severity) => (
+            <li key={severity} className="flex items-end gap-2">
+              <CellTip cell={{ hueFamily: "purples-violets", lightnessBand: "medium" }} severity={severity} />
+              {SEVERITY_META[severity].label}
+            </li>
+          ))}
+        </ul>
+        <GapGrid
+          cellsByKey={cellsByKey}
+          missingKeys={missingKeys}
+          thinKeys={thinKeys}
+          selectedCellKey={selectedCellKey}
+          onSelect={setSelectedCellKey}
+        />
+      </section>
 
-                {LIGHTNESS_BAND_ORDER.map((lightnessBand) => (
-                  <Row
-                    key={lightnessBand}
-                    lightnessBand={lightnessBand}
-                    cellsByKey={cellsByKey}
-                    maxCellCount={maxCellCount}
-                    missingKeys={missingKeys}
-                    thinKeys={thinKeys}
-                    selectedCellKey={selectedCellKey}
-                    onSelect={setSelectedCellKey}
-                  />
-                ))}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+        {selectedCell && (
+          <Card>
+            <CardHeader>
+              <CardTitle>{cellName(selectedCell)}</CardTitle>
+              <CardDescription>
+                {selectedSeverityMeta.label}. {selectedSeverityMeta.description}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-6 lg:grid-cols-2">
+                <CellMatchesList
+                  title="In your collection"
+                  items={selectedOwnedMatches}
+                  emptyLabel="None yet."
+                  returnTo={returnToHref}
+                />
+                <CellMatchesList
+                  title="You could add"
+                  items={selectedCatalogMatches}
+                  returnTo={returnToHref}
+                  emptyLabel={
+                    catalogLoading
+                      ? "Loading the catalog…"
+                      : catalogError
+                        ? "The catalog could not be loaded."
+                        : "Nothing more in the catalog."
+                  }
+                />
               </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+              <Button asChild variant="outline">
+                <Link href={getGapSearchHref(selectedCell)}>Search this color</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
-        <Card className="border border-brand-lilac/35">
+        <Card>
           <CardHeader>
-            <CardTitle>Selected Cell</CardTitle>
-            <CardDescription>
-              {selectedCell
-                ? `${HUE_META[selectedCell.hueFamily].label} • ${LIGHTNESS_META[selectedCell.lightnessBand].label}`
-                : "Select a heatmap cell"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {selectedCell ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{HUE_META[selectedCell.hueFamily].label}</Badge>
-                  <Badge variant="outline">{LIGHTNESS_META[selectedCell.lightnessBand].label}</Badge>
-                  <Badge
-                    variant="outline"
-                    className={selectedSeverityMeta.badgeClassName}
-                  >
-                    {selectedSeverityMeta.label}
-                  </Badge>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Owned shades in this exact cell:{" "}
-                  <span className="font-semibold text-foreground">{selectedOwnedMatches.length}</span>
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {selectedSeverityMeta.description}
-                </p>
-                <div className="grid gap-3 lg:grid-cols-2">
-                  <CellMatchesList
-                    title="In Your Collection"
-                    items={selectedOwnedMatches}
-                    emptyLabel="No owned shades in this cell yet."
-                    returnTo={returnToHref}
-                  />
-                  <CellMatchesList
-                    title="Available To Add"
-                    items={selectedCatalogMatches}
-                    returnTo={returnToHref}
-                    emptyLabel={
-                      catalogLoading
-                        ? "Loading catalog suggestions…"
-                        : catalogError
-                          ? "Catalog suggestions are unavailable right now."
-                          : "No additional catalog shades currently in this cell."
-                    }
-                  />
-                </div>
-                <Button asChild size="sm" variant="outline">
-                  <Link href={getGapSearchHref(selectedCell)}>
-                    Explore Seed Color in Search
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">Select a cell in the heatmap.</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border border-brand-lilac/35">
-          <CardHeader>
-            <CardTitle>What To Add Next</CardTitle>
-            <CardDescription>Priority cells sorted from emptiest to fullest.</CardDescription>
+            <CardTitle>What to add next</CardTitle>
+            <CardDescription>The emptiest colors first.</CardDescription>
           </CardHeader>
           <CardContent>
             {recommendedCells.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nice coverage. No missing or thin cells right now.
-              </p>
+              <p className="text-sm text-muted-foreground">Nothing is missing or thin right now.</p>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {recommendedCells.map((cell) => {
-                  const key = cellKey(cell);
-                  const severity = getSeverity(cell, missingKeys, thinKeys);
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSelectedCellKey(key)}
-                      className={`rounded-full border px-3 py-2 text-xs transition sm:py-1 ${
-                        severity === "missing"
-                          ? "border-rose-400/65 bg-rose-100/80 text-rose-800 hover:bg-rose-200/80 dark:bg-rose-950/40 dark:text-rose-100"
-                          : "border-amber-400/65 bg-amber-100/80 text-amber-800 hover:bg-amber-200/80 dark:bg-amber-950/40 dark:text-amber-100"
-                      }`}
-                      title={`Count: ${cell.count}`}
-                    >
-                      {LIGHTNESS_META[cell.lightnessBand].label} {HUE_META[cell.hueFamily].label} ({cell.count})
-                    </button>
-                  );
-                })}
+                {recommendedCells.map((cell) => (
+                  <Button
+                    key={cellKey(cell)}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedCellKey(cellKey(cell))}
+                  >
+                    {cellName(cell)}
+                    <span className="font-normal text-muted-foreground">{cell.count}</span>
+                  </Button>
+                ))}
               </div>
             )}
           </CardContent>
