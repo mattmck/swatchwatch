@@ -1,8 +1,8 @@
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { resolvePolishFinishes, type Polish, type PolishStatus } from "swatchwatch-shared";
-import { finishLabel } from "@/lib/finishes";
+import { type Polish, type PolishStatus } from "swatchwatch-shared";
+import { finishLine } from "@/lib/finishes";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
@@ -22,7 +22,7 @@ export function SearchRow({
   badge?: ReactNode;
 }) {
   const theme = useTheme();
-  const finishes = resolvePolishFinishes(polish);
+  const finishes = finishLine(polish);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3), paddingHorizontal: theme.spacing(4), paddingVertical: theme.spacing(3) }}>
       <Pressable
@@ -39,9 +39,9 @@ export function SearchRow({
           <AppText style={{ fontWeight: "600" }} numberOfLines={1}>
             {polish.name}
           </AppText>
-          {finishes.length > 0 && (
+          {finishes && (
             <AppText variant="tiny" muted numberOfLines={1}>
-              {finishes.map(finishLabel).join(" · ")}
+              {finishes}
             </AppText>
           )}
           {badge}

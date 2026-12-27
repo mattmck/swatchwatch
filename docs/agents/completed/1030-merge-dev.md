@@ -1,6 +1,6 @@
 # `dev` merged into `dev-future`
 
-- ✅ Merge of `origin/dev` at `b47bf8c5` into `dev-future` (#1030, PR #1032, 2026-12-27). 22 commits came in: the new look, Rapid Add's undo and resume, adding an owned polish again by name, the catalog color chart, ingestion, deploy and alert fixes. 71 files conflicted.
+- ✅ Merge of `origin/dev` at `f94389b3` into `dev-future` (#1030, PR #1032, 2026-12-27). 23 commits came in: the new look, Rapid Add's undo and resume, adding an owned polish again by name, the catalog color chart, finishes read from the photo, ingestion, deploy and alert fixes. 71 files conflicted, and 5 more when `dev` gained its last commit (#1034).
 
 **The rule for the merge:** `dev`'s look is the look (`docs/agents/design.md`). `dev-future`'s structure and behaviour stay where they add something: the bottom bar, the safe areas, the toast place, the focus after a dialog, page titles, 4.5:1 contrast, one switch per feature. Where neither was plainly right, the beta's pages follow `dev` and the hidden features follow `dev-future`.
 
