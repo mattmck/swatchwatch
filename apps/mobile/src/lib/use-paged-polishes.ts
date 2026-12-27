@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Polish, PolishFilters } from "swatchwatch-shared";
 import { errorMessage, listPolishes } from "@/api/client";
-import { readCache, writeCache } from "./api-cache";
+import { cacheWriter, readCache } from "./api-cache";
 import { polishFiltersKey } from "./collection-filters";
 
 const PAGE_SIZE = 30;
@@ -61,14 +61,15 @@ export function usePagedPolishes(filters: PolishFilters, cacheScope?: string): P
   const generation = useRef(0);
 
   const fetchPage = useCallback(
-    (forKey: string, page: number, requestGeneration: number, pages = 1): Promise<void> =>
+    (forKey: string, page: number, requestGeneration: number, pages = 1): Promise<void> => {
+      const save = cacheWriter();
       // `pages` > 1 is only used from page 1: that many pages at once.
-      listPolishes({ ...(JSON.parse(forKey) as PolishFilters), page, pageSize: PAGE_SIZE * pages }).then(
+      return listPolishes({ ...(JSON.parse(forKey) as PolishFilters), page, pageSize: PAGE_SIZE * pages }).then(
         (res) => {
           if (requestGeneration !== generation.current) return;
           if (page === 1 && cacheScope && !JSON.parse(forKey).search) {
             // Page 1 of each filter set (not free-text searches) is kept for the next launch.
-            void writeCache(cacheScope, `polishes:${forKey}`, { items: res.polishes.slice(0, PAGE_SIZE), total: res.total });
+            void save(cacheScope, `polishes:${forKey}`, { items: res.polishes.slice(0, PAGE_SIZE), total: res.total });
           }
           setLoaded((prev) => {
             if (page === 1) {
@@ -93,7 +94,8 @@ export function usePagedPolishes(filters: PolishFilters, cacheScope?: string): P
             setFailed({ key: forKey, message: errorMessage(err, "Couldn't load your polishes.") });
           }
         },
-      ),
+      );
+    },
     [cacheScope],
   );
 

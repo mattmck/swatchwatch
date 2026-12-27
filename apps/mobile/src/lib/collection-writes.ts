@@ -1,6 +1,7 @@
 /**
  * The one step after every inventory or mani-log write (#991): drop the saved copies that no longer
- * hold, then tell the mounted screens. The API client wraps each write in it, so a screen cannot
+ * hold, then tell the mounted screens. When no answer came, the write may or may not have been carried
+ * out: the screens ask again, but the saved copies stay, since offline they are all there is. The API client wraps each write in it, so a screen cannot
  * forget; a new write function there goes through `collectionWrite` too.
  */
 import type { Polish } from "swatchwatch-shared";
@@ -26,22 +27,21 @@ export function createCollectionWrite(steps: {
   invalidate: (change: CollectionChange) => Promise<void>;
   notify: (change: CollectionChange) => void;
 }) {
-  async function announce(change: CollectionChange): Promise<void> {
-    // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
-    await steps.invalidate(change).catch(() => undefined);
-    steps.notify(change);
-  }
-
   return async function collectionWrite<T>(request: Promise<T>, options: CollectionWriteOptions<T> = {}): Promise<T> {
     const manis = options.manis ?? false;
     let result: T;
     try {
       result = await request;
     } catch (error) {
-      if (outcomeUnknown(error)) await announce({ manis });
+      if (outcomeUnknown(error)) steps.notify({ manis });
       throw error;
     }
-    if (options.wrote?.(result) ?? true) await announce({ manis, polish: options.polish?.(result) });
+    if (options.wrote?.(result) ?? true) {
+      const change = { manis, polish: options.polish?.(result) };
+      // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
+      await steps.invalidate(change).catch(() => undefined);
+      steps.notify(change);
+    }
     return result;
   };
 }

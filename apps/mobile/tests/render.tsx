@@ -4,8 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { allUserFeatures, type UserFeatures } from "swatchwatch-shared";
 import { setDevSignedIn } from "@/auth/auth-token";
-import { cacheStorageKey } from "@/lib/api-cache";
-import { clearUserFeatures } from "@/lib/use-user-features";
+import { cacheStorageKey, clearApiCache } from "@/lib/api-cache";
+import { clearUserFeatures, refreshUserFeatures } from "@/lib/use-user-features";
 
 export { route };
 
@@ -19,6 +19,19 @@ export const offline = () => {
 const waiting = new Set<() => void>();
 /** The request is still on its way; it is let go when the screen is taken down. */
 export const pending = () => new Promise((_, reject) => waiting.add(() => reject(new TypeError("Gone"))));
+
+/** A request that is answered when the test says so. */
+export function later(body: unknown): { answer: () => Promise<unknown>; arrive: () => Promise<void> } {
+  const arrivals: (() => void)[] = [];
+  return {
+    answer: () => new Promise((resolve) => arrivals.push(() => resolve(body))),
+    arrive: async () => {
+      if (arrivals.length === 0) throw new Error("Nothing asked for it");
+      for (const resolve of arrivals) resolve();
+      await settle();
+    },
+  };
+}
 
 const requests: string[] = [];
 let api: Api = {};
@@ -43,6 +56,8 @@ export interface Rendered {
   /** The button (or radio, tab) with this accessible name. */
   button: (name: string | RegExp) => HTMLElement | undefined;
   press: (name: string | RegExp) => Promise<void>;
+  type: (label: string, text: string) => Promise<void>;
+  valueOf: (label: string) => string | undefined;
   requests: string[];
 }
 
@@ -70,6 +85,7 @@ export async function render(screen: ReactElement, options: { api: Api; saved?: 
     [...document.querySelectorAll<HTMLElement>("button,[role=button],[role=radio],[role=tab]")].find((el) =>
       typeof name === "string" ? nameOf(el) === name : name.test(nameOf(el)),
     );
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`);
   return {
     text: () => document.body.textContent ?? "",
     button,
@@ -79,8 +95,34 @@ export async function render(screen: ReactElement, options: { api: Api; saved?: 
       await act(async () => target.click());
       await settle();
     },
+    type: async (label, text) => {
+      const input = field(label);
+      if (!input) throw new Error(`No field ${label}`);
+      // Past React's own setter, so that it sees a change.
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, text);
+      await act(async () => void input.dispatchEvent(new window.Event("input", { bubbles: true })));
+    },
+    valueOf: (label) => field(label)?.value,
     requests,
   };
+}
+
+/** What the auth provider does on sign-out: the data goes first, then the screens. */
+export async function signOut(): Promise<void> {
+  clearUserFeatures();
+  setDevSignedIn(false);
+  await clearApiCache();
+  await unmount();
+}
+
+/** Everything the app keeps on the device now. */
+export const kept = async (): Promise<string[]> => [...(await AsyncStorage.getAllKeys())];
+
+/** An admin changed the switches, and the app asks again. */
+export async function switchFeatures(features: Partial<UserFeatures>): Promise<void> {
+  answerWith({ "GET /config/flags": flags(features) });
+  await act(async () => refreshUserFeatures());
+  await settle();
 }
 
 export async function unmount(): Promise<void> {

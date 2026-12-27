@@ -33,7 +33,20 @@ export function isExpired(savedAt: number, now: number, maxAgeMs: number = MAX_A
   return !Number.isFinite(savedAt) || now - savedAt > maxAgeMs || savedAt > now + 60_000;
 }
 
+export type CacheWrite = <T>(scope: string, key: string, data: T) => Promise<void>;
+
 export function createApiCache(store: KeyValueStore, clock: () => number = Date.now) {
+  /** Bumped by `clear`: what was asked for before it belongs to someone who has signed out. */
+  let generation = 0;
+
+  async function write<T>(scope: string, key: string, data: T): Promise<void> {
+    try {
+      await store.setItem(cacheStorageKey(scope, key), JSON.stringify({ data, savedAt: clock() } satisfies CacheEntry<T>));
+    } catch {
+      // A full or unavailable store only costs the offline copy.
+    }
+  }
+
   return {
     async read<T>(scope: string, key: string): Promise<CacheEntry<T> | null> {
       const storageKey = cacheStorageKey(scope, key);
@@ -51,12 +64,18 @@ export function createApiCache(store: KeyValueStore, clock: () => number = Date.
       }
     },
 
-    async write<T>(scope: string, key: string, data: T): Promise<void> {
-      try {
-        await store.setItem(cacheStorageKey(scope, key), JSON.stringify({ data, savedAt: clock() } satisfies CacheEntry<T>));
-      } catch {
-        // A full or unavailable store only costs the offline copy.
-      }
+    /** Save something known now, such as a choice the user just made. For an answer, use `writer`. */
+    write,
+
+    /**
+     * For saving what a request answers: call it before sending, and save with what it returns. An
+     * answer that comes after a sign-out is then dropped instead of putting the data back on the device.
+     */
+    writer(): CacheWrite {
+      const started = generation;
+      return async (scope, key, data) => {
+        if (started === generation) await write(scope, key, data);
+      };
     },
 
     /**
@@ -76,6 +95,7 @@ export function createApiCache(store: KeyValueStore, clock: () => number = Date.
 
     /** Remove every cached entry (all users), e.g. on sign-out. */
     async clear(): Promise<void> {
+      generation += 1;
       try {
         const keys = (await store.getAllKeys()).filter((k) => k.startsWith(CACHE_PREFIX));
         await Promise.all(keys.map((k) => store.removeItem(k)));
@@ -95,6 +115,7 @@ const apiCache = createApiCache({
 
 export const readCache = apiCache.read;
 export const writeCache = apiCache.write;
+export const cacheWriter = apiCache.writer;
 export const clearApiCache = apiCache.clear;
 
 /** One display hex per owned color polish, for the gap map. */

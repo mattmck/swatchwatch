@@ -74,7 +74,7 @@ import {
   type ScannedBarcode,
 } from "@/lib/rapid-add";
 import { manualAddRoute } from "@/lib/manual-add";
-import { readStickyHintsCache, writeStickyHintsCache } from "@/lib/sticky-hints";
+import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {
   EMPTY_SHELF,
   parseShelfEntries,
@@ -180,10 +180,10 @@ export default function RapidAddScreen() {
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
 
   const updateSticky = useCallback(
-    (next: StickyHints) => {
+    (next: StickyHints, save = writeStickyHintsCache) => {
       stickyRef.current = next;
       setSticky(next);
-      if (scope) void writeStickyHintsCache(scope, next).catch(() => undefined);
+      if (scope) void save(scope, next).catch(() => undefined);
     },
     [scope],
   );
@@ -247,6 +247,7 @@ export default function RapidAddScreen() {
       if (!sessionPromise.current) {
         // Only the current scan's promise may write the refs: "Scan next" can replace it while
         // an older start request is still in flight.
+        const saveHints = stickyHintsWriter();
         const promise: Promise<string> = startCapture({
           metadata: buildStartMetadata({
             barcode: scanned,
@@ -263,7 +264,7 @@ export default function RapidAddScreen() {
                 // Remember the catalog brand the server matched for the remembered text (not a one-off typed hint).
                 if (!hintsRef.current.brand.trim()) {
                   const echoed = withBrandEcho(stickyRef.current, started.brandHint);
-                  if (echoed !== stickyRef.current) updateSticky(echoed);
+                  if (echoed !== stickyRef.current) updateSticky(echoed, saveHints);
                 }
               }
             }

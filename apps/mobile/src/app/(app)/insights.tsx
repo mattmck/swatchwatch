@@ -14,7 +14,7 @@ import { Swatch } from "@/components/swatch";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
 import { FeatureGate } from "@/components/feature-gate";
 import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET, Notice } from "@/components/ui";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, readCache } from "@/lib/api-cache";
 import {
   barPercent,
   currencyKey,
@@ -87,6 +87,7 @@ function InsightsScreen() {
   }, [scope]);
 
   const load = useCallback(async () => {
+    const save = cacheWriter();
     const gen = ++generation.current;
     setWishlistToken((n) => n + 1);
     try {
@@ -94,7 +95,7 @@ function InsightsScreen() {
       if (gen !== generation.current) return;
       setStats(fresh);
       setError(null);
-      if (scope) void writeCache(scope, STATS_CACHE_KEY, fresh);
+      if (scope) void save(scope, STATS_CACHE_KEY, fresh);
     } catch (err) {
       if (gen === generation.current) setError(errorMessage(err, "Couldn't load your collection stats."));
     }

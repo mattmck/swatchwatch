@@ -1,7 +1,7 @@
 import type { ListPriceFields } from "swatchwatch-shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage, listAllPolishes } from "@/api/client";
-import { readCache, writeCache } from "./api-cache";
+import { cacheWriter, readCache } from "./api-cache";
 import { slimWishlistRows, WISHLIST_VALUE_CACHE_KEY, wishlistValueView, type WishlistValueView } from "./wishlist-value";
 
 export interface WishlistValueState {
@@ -25,6 +25,7 @@ export function useWishlistValue(scope: string | undefined, enabled: boolean, re
   useEffect(() => {
     if (!enabled || !scope) return;
     let cancelled = false;
+    const save = cacheWriter();
     void readCache<ListPriceFields[]>(scope, WISHLIST_VALUE_CACHE_KEY).then((entry) => {
       // Never replace a fresh response that arrived first.
       if (entry && !cancelled) setRows((current) => current ?? entry.data);
@@ -35,7 +36,7 @@ export function useWishlistValue(scope: string | undefined, enabled: boolean, re
         const slim = slimWishlistRows(fresh);
         setRows(slim);
         setError(null);
-        void writeCache(scope, WISHLIST_VALUE_CACHE_KEY, slim);
+        void save(scope, WISHLIST_VALUE_CACHE_KEY, slim);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(errorMessage(err, "Couldn't load your wishlist."));

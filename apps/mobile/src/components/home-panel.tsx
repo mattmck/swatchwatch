@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, readCache } from "@/lib/api-cache";
 import { errorMessage, listAllPolishes, listPolishes, undoManicure } from "@/api/client";
 import { GettingStarted } from "./getting-started";
 import { isBrandNewCollection } from "@/lib/onboarding";
@@ -79,12 +79,13 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
 
   useEffect(() => {
     let cancelled = false;
+    const save = cacheWriter();
     Promise.all([listAllPolishes({ status: ["owned"] }), listPolishes({ status: ["wishlist"], pageSize: 1 })])
       .then(([owned, wishlist]) => {
         if (cancelled) return;
         const summary = summarizeCollection(owned, wishlist.total);
         setData({ owned, summary });
-        if (scope) void writeCache(scope, "home-summary", summary);
+        if (scope) void save(scope, "home-summary", summary);
         setError(null);
       })
       .catch((err: unknown) => {

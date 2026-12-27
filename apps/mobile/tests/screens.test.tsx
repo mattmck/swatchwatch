@@ -1,4 +1,4 @@
-import { answerWith, flags, offline, pending, render, route, unmount, type Api } from "./render";
+import { answerWith, flags, kept, later, offline, pending, render, route, signOut, switchFeatures, unmount, type Api } from "./render";
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { createElement, type ComponentType } from "react";
@@ -7,6 +7,7 @@ import GapsRoute from "@/app/(app)/gaps";
 import InsightsRoute from "@/app/(app)/insights";
 import LooksRoute from "@/app/(app)/looks";
 import MatchRoute from "@/app/(app)/match";
+import CollectionScreen from "@/app/(app)/(tabs)/index";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
 import { useUserFeaturesLifecycle } from "@/lib/use-user-features";
 
@@ -237,5 +238,81 @@ describe("Photo Match", () => {
     answerWith({ "POST /polishes/match-image": answer([catalogPolish], 6000) });
     await screen.press("Retry");
     assert.match(screen.text(), /Shade 50/);
+  });
+});
+
+describe("signing out while a request is on its way", () => {
+  const owned = page(OWNED);
+  const cases: { name: string; screen: ComponentType; asks: string; answers: unknown; rest: Api }[] = [
+    { name: "Manis", screen: ManisRoute, asks: "GET /manicures", answers: { manicures: [{ ...mani("1", "2026-10-02", "Red"), notes: "private note" }], total: 1 }, rest: {} },
+    { name: "Gap Map", screen: GapsRoute, asks: "GET /polishes?category=color", answers: owned, rest: { "GET /catalog/gap-squares": { squares: {} } } },
+    { name: "Collection and Home", screen: CollectionScreen, asks: "GET /polishes?status=", answers: owned, rest: {} },
+    { name: "Insights", screen: InsightsRoute, asks: "GET /", answers: { ...owned, totals: { byStatus: {} } }, rest: {} },
+  ];
+  for (const { name, screen, asks, answers, rest } of cases) {
+    it(`${name}: the answer is not put back on the device`, async () => {
+      const slow = later(answers);
+      await render(inApp(screen), { api: { ...rest, ...BASE, [asks]: slow.answer } });
+      await signOut();
+      assert.deepEqual(await kept(), []);
+      await slow.arrive();
+      assert.deepEqual(await kept(), []);
+    });
+  }
+
+  it("while signed in the same answers are kept", async () => {
+    const slow = later({ manicures: [mani("1", "2026-10-02", "Red")], total: 1 });
+    await render(inApp(ManisRoute), { api: { ...BASE, "GET /manicures": slow.answer } });
+    await slow.arrive();
+    assert.ok((await kept()).some((key) => key.endsWith(":manis")));
+  });
+});
+
+describe("the log sheet", () => {
+  const saved = { ...mani("5", "2026-10-02", "Shade 1"), wearStats: [] };
+  const api: Api = { ...BASE, "GET /manicures": { manicures: [], total: 0 }, "GET /polishes/1": OWNED[0], "POST /manicures": saved };
+  const open = (more: Api = {}) => render(inApp(ManisRoute), { api: { ...api, ...more }, params: { log: "1" } });
+  const posts = (requests: string[]) => requests.filter((r) => r.startsWith("POST /manicures")).length;
+
+  it("a photo that could not be saved stays there to try again, and the mani is logged once", async () => {
+    const screen = await open({ "PUT /manicures/5/photo": offline });
+    await screen.press("Choose photo");
+    await screen.press("Log mani");
+    assert.match(screen.text(), /Your mani is logged, but its photo isn't saved/);
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    await screen.press("Try the photo again");
+    assert.match(screen.text(), /its photo isn't saved/, "it failed again");
+
+    answerWith({ "PUT /manicures/5/photo": { manicureId: "5", photoImageId: "9", photoUrl: null } });
+    await screen.press("Try the photo again");
+    assert.doesNotMatch(screen.text(), /its photo isn't saved/);
+    assert.match(screen.text(), /Logged the mani from Fri, Oct 2\./);
+    assert.equal(posts(screen.requests), 1);
+  });
+
+  it("going on without the photo says so", async () => {
+    const screen = await open({ "PUT /manicures/5/photo": offline });
+    await screen.press("Choose photo");
+    await screen.press("Log mani");
+    await screen.press("Go on without the photo");
+    assert.match(screen.text(), /without its photo/);
+    assert.equal(posts(screen.requests), 1);
+  });
+
+  it("keeps the draft when the feature is switched off, saves it, and only then closes the screen", async () => {
+    const screen = await open();
+    await screen.type("Notes", "chipped on day three");
+    await switchFeatures({ maniLog: false });
+    assert.equal(screen.valueOf("Notes"), "chipped on day three");
+    assert.doesNotMatch(screen.text(), /This isn't available yet/);
+    await screen.press("Log mani");
+    assert.equal(posts(screen.requests), 1);
+    assert.match(screen.text(), /This isn't available yet/);
+  });
+
+  it("closes the screen at once when nothing is being filled in", async () => {
+    const screen = await render(inApp(ManisRoute), { api });
+    await switchFeatures({ maniLog: false });
+    assert.match(screen.text(), /This isn't available yet/);
   });
 });

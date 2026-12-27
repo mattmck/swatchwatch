@@ -9,7 +9,7 @@ import { FeatureGate } from "@/components/feature-gate";
 import { PolishRow } from "@/components/polish-row";
 import { SearchRow, useSetPolishStatus } from "@/components/search-row";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
-import { GAPS_CACHE_KEY, readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, GAPS_CACHE_KEY, readCache } from "@/lib/api-cache";
 import {
   BAND_LABELS,
   buildGapMap,
@@ -77,6 +77,7 @@ function GapsScreen() {
   }, [scope]);
 
   const load = useCallback(async () => {
+    const save = cacheWriter();
     const version = ++requestVersion.current;
     const isCurrent = () => version === requestVersion.current;
     const owned = listOwnedColorPolishes().then(
@@ -85,7 +86,7 @@ function GapsScreen() {
         const next = placePolishes(polishes);
         setCollection(next);
         setError(null);
-        if (scope) void writeCache(scope, GAPS_CACHE_KEY, next.hexes);
+        if (scope) void save(scope, GAPS_CACHE_KEY, next.hexes);
       },
       (err: unknown) => {
         if (isCurrent()) setError(errorMessage(err, "Couldn't load your collection."));

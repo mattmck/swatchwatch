@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, View } from "react-native";
 import { canLogAsWorn, type Manicure, type Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
-import { MANIS_CACHE_KEY, readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, MANIS_CACHE_KEY, readCache } from "@/lib/api-cache";
 import { errorMessage, getPolish, listManicures, undoManicure } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
@@ -57,13 +57,14 @@ function ManisScreen() {
 
   const load = useCallback(
     async (page: number, pages = 1): Promise<void> => {
+      const save = cacheWriter();
       const version = page === 1 ? ++requestVersion.current : requestVersion.current;
       try {
         const res = await listManicures({ page, pageSize: MANI_PAGE_SIZE * pages, shadeId: filter || undefined });
         if (version !== requestVersion.current) return;
         dispatch({ type: "loaded", filter, page, pages, items: res.manicures, total: res.total });
         if (page === 1 && scope && !filter) {
-          void writeCache(scope, MANIS_CACHE_KEY, { items: withoutPhotoUrls(res.manicures.slice(0, MANI_PAGE_SIZE)), total: res.total });
+          void save(scope, MANIS_CACHE_KEY, { items: withoutPhotoUrls(res.manicures.slice(0, MANI_PAGE_SIZE)), total: res.total });
         }
       } catch (err) {
         if (version === requestVersion.current) dispatch({ type: "failed", filter, message: errorMessage(err, "Couldn't load your manis.") });

@@ -25,7 +25,7 @@ import { NailPhotoSection } from "@/components/nail-photo-section";
 import { WearHistory } from "@/components/wear-history";
 import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
 import { logWithOneTap } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
@@ -157,6 +157,7 @@ export default function PolishDetailScreen() {
   function saveEdit(patch: PolishUpdateRequest, form: PolishEditForm) {
     if (!polish) return;
     const before = polish;
+    const save = cacheWriter();
     setBusy("edit");
     setEditForm(null);
     setEditErrors(undefined);
@@ -169,7 +170,7 @@ export default function PolishDetailScreen() {
         setNotice("Details saved.");
         // Renaming a private shade resolves it by its new identity, which can be another shade.
         if (updated.id !== before.id) router.replace({ pathname: "/polishes/[id]", params: { id: updated.id } });
-        if (patch.purchaseCurrency && scope) void writeCache(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
+        if (patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
       })
       .catch((err: unknown) => {
         setPolish(before);

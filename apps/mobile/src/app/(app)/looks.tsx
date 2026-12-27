@@ -38,7 +38,7 @@ import { Swatch } from "@/components/swatch";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
 import { confirmAddWithDupes } from "@/lib/add-guard";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, readCache, writeCache } from "@/lib/api-cache";
 import {
   addSavedLook,
   applySwaps,
@@ -134,11 +134,12 @@ function LooksScreen() {
   useEffect(() => {
     if (!scope) return;
     let cancelled = false;
+    const save = cacheWriter();
     void readCache<unknown>(scope, SKIN_TONE_CACHE_KEY).then((entry) => {
       const skinTone = entry ? parseCachedSkinTone(entry.data) : null;
       if (cancelled || !skinTone) return;
       setVibe((current) => (current.skinTone ? current : { ...current, skinTone }));
-      void writeCache(scope, SKIN_TONE_CACHE_KEY, skinTone);
+      void save(scope, SKIN_TONE_CACHE_KEY, skinTone);
     });
     return () => {
       cancelled = true;

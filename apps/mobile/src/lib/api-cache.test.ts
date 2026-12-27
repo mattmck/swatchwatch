@@ -45,6 +45,23 @@ describe("api cache", () => {
     assert.deepEqual([...store.data.keys()], ["swatchwatch.auth.v1"]);
   });
 
+  it("drops an answer to a request that began before a sign-out, and keeps the next user's", async () => {
+    const store = memoryStore();
+    const cache = createApiCache(store);
+    const before = cache.writer();
+    await before("1", "manis", ["first"]);
+    assert.equal(store.data.size, 1);
+
+    const cleared = cache.clear();
+    await before("1", "manis", ["private note"]);
+    await cleared;
+    await before("1", "manis", ["private note"]);
+    assert.equal(store.data.size, 0);
+
+    await cache.writer()("2", "manis", ["theirs"]);
+    assert.deepEqual([...store.data.keys()], [cacheStorageKey("2", "manis")]);
+  });
+
   it("treats a far-future timestamp as expired", () => {
     assert.equal(isExpired(10_000_000, 1_000), true);
     assert.equal(isExpired(1_000, 2_000), false);

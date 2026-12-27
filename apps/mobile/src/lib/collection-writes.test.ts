@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Polish } from "swatchwatch-shared";
+import { createApiCache, isInventoryCacheKey, MANIS_CACHE_KEY } from "./api-cache";
 import type { CollectionChange } from "./collection-events";
 import { createCollectionWrite } from "./collection-writes";
 
@@ -42,12 +43,36 @@ describe("collectionWrite", () => {
     assert.deepEqual(steps, []);
   });
 
-  it("refreshes after a failure that may have been carried out, and still fails", async () => {
+  it("after a failure that may have been carried out the screens ask again, the saved copies stay, and it still fails", async () => {
     for (const status of [undefined, 0, 500, 503]) {
       const { steps, write } = setup();
       await assert.rejects(write(Promise.reject(failure(status))), /no/);
-      assert.deepEqual(steps, ["invalidate", "notify"], String(status));
+      assert.deepEqual(steps, ["notify"], String(status));
     }
+  });
+
+  it("a tap while offline leaves the copies readable on the next offline start", async () => {
+    const stored = new Map<string, string>();
+    const store = {
+      getItem: async (key: string) => stored.get(key) ?? null,
+      setItem: async (key: string, value: string) => void stored.set(key, value),
+      removeItem: async (key: string) => void stored.delete(key),
+      getAllKeys: async () => [...stored.keys()],
+    };
+    const cache = createApiCache(store);
+    await cache.write("1", "polishes:{}", ["a"]);
+    await cache.write("1", "manis", ["b"]);
+    const write = createCollectionWrite({
+      invalidate: ({ manis }) => cache.invalidate((key) => isInventoryCacheKey(key) || (manis && key === MANIS_CACHE_KEY)),
+      notify: () => undefined,
+    });
+    await assert.rejects(write(Promise.reject(failure(0)), { manis: true }));
+    const nextStart = createApiCache(store);
+    assert.deepEqual((await nextStart.read("1", "polishes:{}"))?.data, ["a"]);
+    assert.deepEqual((await nextStart.read("1", "manis"))?.data, ["b"]);
+
+    await write(Promise.resolve({}), { manis: true });
+    assert.equal(stored.size, 0, "a write that worked still drops them");
   });
 
   it("tells the screens also when the saved copies could not be dropped", async () => {

@@ -27,6 +27,7 @@ import {
 } from "@/lib/mani";
 import { localIsoDate } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
+import { useFeatureHold } from "./feature-hold";
 import { PhotoErrorBanner } from "./photo-error";
 import { ColorDot } from "./swatch";
 import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
@@ -50,6 +51,8 @@ export function LogManiSheet(props: {
 }) {
   /** What the system's own way of closing (swipe, Android back) does right now; the body knows. */
   const requestClose = useRef(props.onClose);
+  // Switching the feature off meanwhile must not throw away what was filled in; the save still works.
+  useFeatureHold(props.visible);
   return (
     <Modal visible={props.visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => requestClose.current()}>
       {/* Mounted only while open, so every opening starts from a fresh form. */}
