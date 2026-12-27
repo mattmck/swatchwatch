@@ -91,9 +91,9 @@ function AppShellLayout({
       >
         Skip to main content
       </a>
-      {/* Sidebar */}
-      <aside className="hidden w-56 shrink-0 border-r border-border bg-sidebar md:flex md:flex-col">
-        <div className="relative flex h-14 items-center justify-between border-b border-border/60 px-4">
+      {/* Sidebar: stays in view while the page scrolls; on a very low window it scrolls by itself. */}
+      <aside className="hidden w-56 shrink-0 overflow-y-auto border-r border-border bg-sidebar md:sticky md:top-0 md:flex md:h-svh md:flex-col">
+        <div className="relative flex h-14 shrink-0 items-center justify-between border-b border-border/60 px-4">
           <Link href="/dashboard">
             <SwatchWatchWordmark iconSize={26} />
           </Link>

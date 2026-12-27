@@ -2,12 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LightnessBand, Polish } from "swatchwatch-shared";
+import type { Polish } from "swatchwatch-shared";
+import { analyzeCollectionGaps } from "@/lib/color-utils";
 import {
   CellMatchesList,
-  Row,
+  GapGrid,
   type CellBoundPolish,
 } from "../app/(app)/polishes/gaps/gaps-components";
+import { cellKey } from "../app/(app)/polishes/gaps/gaps-utils";
 
 function polish(overrides: Partial<Polish>): Polish {
   return {
@@ -58,40 +60,22 @@ describe("CellMatchesList", () => {
   });
 });
 
-describe("Row", () => {
-  it("delegates per-cell derivation to injected resolver", () => {
-    let calls = 0;
-    const selected: string[] = [];
-
+describe("GapGrid", () => {
+  it("has one button per hue and lightness, saying the color, the count and how covered it is", () => {
+    const { cells, missing, underrepresented } = analyzeCollectionGaps(["#AA1122", "#112233"]);
     const html = renderToStaticMarkup(
-      createElement(Row, {
-        lightnessBand: "dark" as LightnessBand,
-        cellsByKey: new Map(),
-        maxCellCount: 0,
-        missingKeys: new Set<string>(),
-        thinKeys: new Set<string>(),
-        selectedCellKey: null,
-        onSelect: (key: string) => selected.push(key),
-        resolveCellPresentation: ({ hueFamily, lightnessBand }) => {
-          calls += 1;
-          if (hueFamily !== "reds") return null;
-          return {
-            key: `${hueFamily}:${lightnessBand}`,
-            title: "Reds • Dark: 0",
-            severity: "missing",
-            className: "row-test-class",
-            style: undefined,
-            count: 0,
-            lightnessShort: "D",
-            severityLabel: "Missing",
-          };
-        },
-      }),
+      createElement(GapGrid, {
+        cellsByKey: new Map(cells.map((cell) => [cellKey(cell), cell])),
+        missingKeys: new Set(missing.map(cellKey)),
+        thinKeys: new Set(underrepresented.map(cellKey)),
+        selectedCellKey: "greens:light",
+        onSelect: () => {},
+      })
     );
-
-    assert.equal(calls, 8);
-    assert.match(html, /row-test-class/);
-    assert.match(html, /Missing/);
-    assert.equal(selected.length, 0);
+    const labels = [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((match) => match[1]);
+    assert.equal(labels.length, 40);
+    assert.ok(labels.includes("Light greens: 0 owned, missing"));
+    assert.equal(labels.filter((label) => label.includes(": 1 owned")).length, 2);
+    assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
   });
 });

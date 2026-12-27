@@ -28,9 +28,10 @@ function errorMessage(error: unknown, fallback: string): string {
  * Owner controls for the opt-in public wishlist link (#268): enable, copy, rotate, revoke, and an
  * optional public display name. Renders nothing while loading, when the server-side
  * `SHAREABLE_WISHLIST_ENABLED` flag is off (the status endpoint answers `feature_disabled`), or
- * when the status cannot be loaded.
+ * when the status cannot be loaded. With `emptyWishlist` it shows only a link that already exists:
+ * there is nothing to share yet, but a link must stay possible to turn off.
  */
-export function WishlistShareCard() {
+export function WishlistShareCard({ emptyWishlist = false }: { emptyWishlist?: boolean }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const { shareableWishlist } = useFeatureFlags();
   const [status, setStatus] = useState<WishlistShareStatus | null | undefined>(undefined);
@@ -61,7 +62,7 @@ export function WishlistShareCard() {
     };
   }, [apply, shareableWishlist]);
 
-  if (!shareableWishlist || !status) return null;
+  if (!shareableWishlist || !status || (emptyWishlist && !status.enabled)) return null;
 
   const shareUrl =
     status.path && typeof window !== "undefined"
@@ -126,11 +127,11 @@ export function WishlistShareCard() {
   );
 
   return (
-    <Card className="gap-4 border-brand-purple/20">
+    <Card className="gap-4">
       {confirmDialog}
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Share2 className="size-4 text-brand-purple" aria-hidden />
+        <CardTitle className="flex items-center gap-2">
+          <Share2 className="size-5" aria-hidden />
           Share your wishlist
         </CardTitle>
         <CardDescription>{wishlistSharePrivacyNote(status.wishlistCount, status.hiddenCount)}</CardDescription>
