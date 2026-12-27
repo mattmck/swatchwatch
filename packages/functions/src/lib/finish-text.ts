@@ -20,6 +20,8 @@
  *   "layer it over", "shown over", "try our", "you may also like", ...; `CROSS_SELL_CUES`) to the
  *   end of its sentence is ignored, and a finish word directly followed by "top coat" / "base
  *   coat" is read as the name of another product ("our matte top coat"), not this one's finish.
+ * - General notes: a sentence about the store's polishes as a whole ("These nail polishes contain
+ *   flakes or glitter", "glitters may settle to the bottom") is skipped (`GENERAL_NOTE_REGEX`).
  * - Ambiguous words: `glow`, `cream`, `creamy` and `sheer` are ordinary English, so they only
  *   count when one of `FINISH_CONTEXT_NOUNS` ("finish", "polish", "formula", ...) follows within
  *   two words ("a creamy pink formula"), or, for descriptors, when the descriptor is that word
@@ -122,6 +124,12 @@ const NEGATION_WINDOW_WORDS = 3;
 
 const CROSS_SELL_REGEX = new RegExp(`(?<![\\p{L}\\p{N}])(?:${CROSS_SELL_CUES.join("|")})(?![\\p{L}\\p{N}])`, "iu");
 const SENTENCE_SPLIT = /[.!?\n•|]+/;
+/**
+ * A note about a store's polishes in general, not this one: "These nail polishes contain flakes or
+ * glitter and will dry slightly textured", "some glitters may settle to the bottom of the bottle".
+ */
+const GENERAL_NOTE_REGEX =
+  /(?<![\p{L}\p{N}])(?:(?:these|our|all)(?:\s+nail)?\s+(?:polishes|lacquers)\s+(?:may\s+)?contains?|may\s+settle\s+(?:to|at|on)\s+the\s+bottom)(?![\p{L}\p{N}])/iu;
 const CLAUSE_BREAK = /[,;:()[\]{}–—]/g;
 const FOLLOWING_FREE = /^[\s-]*free(?![\p{L}\p{N}])/iu;
 const FOLLOWING_COAT = /^[\s-]*(?:top|base)[\s-]?coats?(?![\p{L}\p{N}])/iu;
@@ -268,6 +276,7 @@ export function parseFinishesFromText(
   if (typeof text !== "string" || !text.trim()) return [];
   const finishes: string[] = [];
   for (const sentence of maskIgnored(text, options).split(SENTENCE_SPLIT)) {
+    if (GENERAL_NOTE_REGEX.test(sentence)) continue;
     const cue = CROSS_SELL_REGEX.exec(sentence);
     const relevant = cue ? sentence.slice(0, cue.index) : sentence;
     if (!relevant.trim()) continue;

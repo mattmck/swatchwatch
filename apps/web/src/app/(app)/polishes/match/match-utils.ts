@@ -12,20 +12,17 @@ export const CONFIDENCE_META: Record<
 > = {
   high: {
     label: "Close match",
-    badgeClassName:
-      "border border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200",
+    badgeClassName: "border border-foreground/70 bg-card font-semibold text-foreground",
     description: "Reads as the same color",
   },
   medium: {
     label: "Similar",
-    badgeClassName:
-      "border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+    badgeClassName: "border border-border bg-card font-medium text-muted-foreground",
     description: "Same family, different shade",
   },
   low: {
     label: "Loose",
-    badgeClassName:
-      "border border-neutral-300 bg-neutral-50 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300",
+    badgeClassName: "border border-dashed border-border bg-transparent font-normal text-muted-foreground",
     description: "Nearest you own, but noticeably different",
   },
 };

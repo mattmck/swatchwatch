@@ -71,7 +71,7 @@
 :root {
   --radius: 0.625rem;
 
-  /* ── Brand palette (raw values for gradient/glow use) ── */
+  /* ── Brand palette ── */
   --brand-pink: oklch(0.703 0.233 348.1);
   --brand-pink-light: oklch(0.920 0.055 340.3);
   --brand-pink-soft: oklch(0.852 0.107 341.3);
@@ -79,18 +79,6 @@
   --brand-purple-deep: oklch(0.333 0.164 296.4);
   --brand-lilac: oklch(0.785 0.128 299.5);
   --brand-ink: oklch(0.230 0.076 298.2);
-
-  /* ── Gradients ── */
-  --gradient-brand: linear-gradient(135deg, var(--brand-pink) 0%, var(--brand-purple) 100%);
-  --gradient-brand-vertical: linear-gradient(180deg, var(--brand-pink) 0%, var(--brand-purple) 100%);
-  --gradient-brand-soft: linear-gradient(135deg, var(--brand-pink-soft) 0%, var(--brand-lilac) 100%);
-  --gradient-hero: linear-gradient(135deg, var(--brand-pink-light) 0%, var(--brand-lilac) 40%, var(--brand-pink-soft) 100%);
-
-  /* ── Glows ── */
-  /* Kept for the class names; nothing glows any more, so the polishes are what shines. */
-  --glow-pink: none;
-  --glow-purple: none;
-  --glow-brand: none;
 
   /* ── shadcn theme tokens (brand-infused) ── */
   --background: oklch(0.985 0 0);
@@ -158,11 +146,6 @@
   --sidebar-accent-foreground: oklch(0.920 0.055 340.3);
   --sidebar-border: oklch(1 0 0 / 14%);
   --sidebar-ring: oklch(0.852 0.107 341.3);
-
-  --gradient-hero: linear-gradient(135deg, oklch(0.230 0.076 298.2) 0%, oklch(0.333 0.164 296.4) 40%, oklch(0.230 0.076 298.2) 100%);
-  --glow-pink: none;
-  --glow-purple: none;
-  --glow-brand: none;
 }
 
 @layer base {
@@ -214,97 +197,6 @@
 
   .heading-card {
     @apply text-lg font-bold leading-tight font-stretch-semi-expanded;
-  }
-
-  .marketing-kicker {
-    @apply text-xs font-semibold uppercase tracking-[0.2em] text-brand-purple/75;
-  }
-
-  .marketing-surface {
-    @apply rounded-2xl border border-border/70 bg-card/80 shadow-[0_16px_34px_rgba(66,16,126,0.12)] backdrop-blur-sm;
-  }
-
-  .marketing-surface-soft {
-    @apply rounded-2xl border border-brand-purple/20 bg-brand-pink-light/30 shadow-[0_14px_30px_rgba(66,16,126,0.1)] dark:bg-brand-purple/20;
-  }
-
-  .nav-underline {
-    position: relative;
-  }
-
-  .nav-underline::after {
-    content: "";
-    position: absolute;
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: 0.2rem;
-    height: 2px;
-    border-radius: 9999px;
-    background: var(--gradient-brand);
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 180ms ease-out;
-  }
-
-  .nav-underline:hover::after,
-  .nav-underline[data-active="true"]::after {
-    transform: scaleX(1);
-  }
-
-  /* Gradient backgrounds */
-  /* A main action, not a decoration: the brand's deep purple. The gradient is the logo's. */
-  .bg-gradient-brand {
-    background: var(--brand-purple-deep);
-  }
-  .bg-gradient-brand-soft {
-    background: var(--gradient-brand-soft);
-  }
-  .bg-gradient-hero {
-    background: var(--gradient-hero);
-  }
-
-  :is(.dark *).bg-gradient-brand {
-    background: oklch(0.47 0.22 292);
-  }
-
-  /* Text gradients */
-  .text-gradient-brand {
-    background: var(--gradient-brand);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-  }
-  .text-gradient-brand-vertical {
-    background: var(--gradient-brand-vertical);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-  }
-
-  /* Glow effects */
-  .shadow-glow-pink {
-    box-shadow: var(--glow-pink);
-  }
-  .shadow-glow-purple {
-    box-shadow: var(--glow-purple);
-  }
-  .shadow-glow-brand {
-    box-shadow: var(--glow-brand);
-  }
-
-  /* Glass / frosted card */
-  .glass {
-    background: oklch(1 0 0 / 60%);
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    border: 1px solid oklch(1 0 0 / 20%);
-  }
-  :is(.dark *) .glass,
-  :is(.dark) .glass {
-    background: oklch(0.205 0.015 296 / 50%);
-    border-color: oklch(1 0 0 / 8%);
   }
 
   /* ── A polish, painted (components/polish-tip.tsx, the polish page) ──
@@ -423,26 +315,6 @@
     }
   }
 
-  /* Shimmer animation */
-  .shimmer {
-    position: relative;
-    overflow: hidden;
-  }
-  .shimmer::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      105deg,
-      transparent 20%,
-      oklch(1 0 0 / 25%) 40%,
-      oklch(1 0 0 / 50%) 50%,
-      oklch(1 0 0 / 25%) 60%,
-      transparent 80%
-    );
-    transform: translateX(-100%);
-    animation: shimmer-slide 2.5s ease-in-out infinite;
-  }
 }
 
 @keyframes paint-on {
@@ -467,30 +339,6 @@
   }
 }
 
-@keyframes shimmer-slide {
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-20px);
-  }
-}
-
-@keyframes float-slow {
-  0%, 100% {
-    transform: translateY(0) scale(1);
-  }
-  50% {
-    transform: translateY(-12px) scale(1.03);
-  }
-}
-
 @keyframes fade-in-up {
   from {
     opacity: 0;
@@ -503,15 +351,6 @@
 }
 
 @layer utilities {
-  .animate-float {
-    animation: float 6s ease-in-out infinite;
-  }
-  .animate-float-slow {
-    animation: float-slow 8s ease-in-out infinite;
-  }
-  .animate-float-delayed {
-    animation: float 7s ease-in-out 2s infinite;
-  }
   .animate-fade-in-up {
     animation: fade-in-up 0.6s ease-out both;
   }

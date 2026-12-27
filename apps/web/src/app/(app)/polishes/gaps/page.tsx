@@ -270,7 +270,7 @@ function PolishCollectionGapsContent() {
           <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple" />
           <CardContent className="p-3 sm:p-4">
             <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Owned Shades</p>
-            <p className="mt-1 text-2xl font-black text-gradient-brand">{ownedHexes.length}</p>
+            <p className="mt-1 text-2xl font-black">{ownedHexes.length}</p>
             <p className="hidden text-xs text-muted-foreground sm:block">Unique display colors in your collection</p>
           </CardContent>
         </Card>
