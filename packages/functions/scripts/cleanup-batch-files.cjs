@@ -6,7 +6,7 @@
  *
  *   API_BASE_URL=https://<function-app>.azurewebsites.net/api \
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
- *   npm run cleanup:batch-files --workspace=swatchwatch-functions -- [--write] [--after <unix seconds>] [--limit <1-100>]
+ *   npm run cleanup:batch-files --workspace=swatchwatch-functions -- [--write] [--after <unix seconds>] [--limit <1-80>]
  *
  * Safe to repeat. On an error it prints the --after value to resume from.
  */

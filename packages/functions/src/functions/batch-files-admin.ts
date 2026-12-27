@@ -9,8 +9,8 @@ import { listIngestionBatchFilesInUse } from "../lib/ingestion-repo";
 import { trackEvent } from "../lib/telemetry";
 
 const DEFAULT_BATCH_SIZE = 50;
-/** With the 10 s delete limit, a batch of this size always ends inside the 230 s HTTP limit. */
-const MAX_BATCH_SIZE = 100;
+/** Small enough to end inside the 230 s HTTP limit even when most deletes run into their 10 s limit. */
+const MAX_BATCH_SIZE = 80;
 
 export function parseBatchFileCleanupBody(raw: unknown): BatchFileCleanupOptions | string {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

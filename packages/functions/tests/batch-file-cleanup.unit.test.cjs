@@ -98,7 +98,7 @@ describe("batch-files-admin body", () => {
     assert.deepEqual(parseBatchFileCleanupBody({}), { afterCreatedAt: 0, limit: 50, dryRun: true });
   });
   it("rejects anything but whole numbers in range and a boolean dryRun", () => {
-    for (const body of [{ limit: 0 }, { limit: 101 }, { limit: "5" }, { afterCreatedAt: -1 }, { afterCreatedAt: 1.5 }, { dryRun: "false" }]) {
+    for (const body of [{ limit: 0 }, { limit: 81 }, { limit: "5" }, { afterCreatedAt: -1 }, { afterCreatedAt: 1.5 }, { dryRun: "false" }]) {
       assert.equal(typeof parseBatchFileCleanupBody(body), "string", JSON.stringify(body));
     }
   });

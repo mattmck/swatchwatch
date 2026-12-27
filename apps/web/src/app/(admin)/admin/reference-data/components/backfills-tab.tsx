@@ -544,14 +544,14 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Old Azure batch files",
     summary: "Deletes the upload files old AI color batches left on the Azure OpenAI account.",
     description:
-      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted, never one a running job still waits for. The colors themselves are in the database. The cursor is a creation time in Unix seconds.",
+      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted, never one a running job of this site still waits for. The colors themselves are in the database. The cursor is a creation time in Unix seconds.",
     command: "npm run cleanup:batch-files --workspace=swatchwatch-functions -- --write",
     path: "ingestion-admin/batch-files/cleanup",
     cursorKey: "afterCreatedAt",
     nextKey: "nextAfterCreatedAt",
     dryRun: true,
     defaultLimit: 50,
-    maxLimit: 100,
+    maxLimit: 80,
     metrics: [
       { key: "scanned", label: "Files read", hint: "Batch upload files found on the Azure OpenAI account." },
       {

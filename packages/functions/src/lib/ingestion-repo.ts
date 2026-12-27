@@ -2976,11 +2976,6 @@ export interface AwaitingAiBatchJobRecord {
   startedAt: string;
 }
 
-/**
- * Running jobs paused in `awaiting_ai`, least recently polled first (every poll moves
- * `pipeline.updatedAt`), so with more waiting jobs than one poll takes, each still gets its turn.
- * A job without batch metadata is returned too: the poller fails it instead of never seeing it.
- */
 /** Azure input files of the AI batches that running jobs have not applied yet. */
 export async function listIngestionBatchFilesInUse(): Promise<Set<string>> {
   const result = await query<{ metrics: Record<string, unknown> | null }>(
@@ -2994,6 +2989,11 @@ export async function listIngestionBatchFilesInUse(): Promise<Set<string>> {
   );
 }
 
+/**
+ * Running jobs paused in `awaiting_ai`, least recently polled first (every poll moves
+ * `pipeline.updatedAt`), so with more waiting jobs than one poll takes, each still gets its turn.
+ * A job without batch metadata is returned too: the poller fails it instead of never seeing it.
+ */
 export async function listIngestionJobsAwaitingAiBatch(
   limit = 20
 ): Promise<AwaitingAiBatchJobRecord[]> {
