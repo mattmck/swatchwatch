@@ -82,6 +82,9 @@ export function parsePolishBody(body: Record<string, unknown>): PolishCreateRequ
   ) {
     throw invalid(`quantity must be a whole number from 0 to ${POLISH_MAX_QUANTITY}`);
   }
+  const { addBottle } = body;
+  if (addBottle !== undefined && typeof addBottle !== "boolean") throw invalid("addBottle must be true or false");
+  if (addBottle && quantity !== undefined && quantity !== null) throw invalid("addBottle cannot be sent with quantity");
   return body as unknown as PolishCreateRequest;
 }
 

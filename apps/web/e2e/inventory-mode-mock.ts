@@ -275,7 +275,10 @@ export async function mockInventoryApi(
         // A save of the review is known by its name: a repeat writes nothing.
         if (!id || scan?.review?.id !== id) {
           const status = (body?.status as MockRow["status"]) ?? before?.status ?? "owned";
-          const next = write(one, { status, quantity: Number(body?.quantity ?? before?.quantity ?? 0) });
+          const had = before?.quantity ?? 0;
+          const count =
+            id && body?.addBottle ? had + 1 : (body?.quantity ?? (status === "owned" ? Math.max(had, 1) : had));
+          const next = write(one, { status, quantity: Number(count) });
           if (scan && id) scan.review = { id, shade: one, rev: next, before };
         }
         if (losing.saves > 0) {

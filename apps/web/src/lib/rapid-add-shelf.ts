@@ -62,7 +62,6 @@ export interface ShelfHold {
 export interface ShelfAttempt {
   id: string;
   status: "owned" | "wishlist";
-  quantity: number;
 }
 
 export interface ShelfEntry {
@@ -664,9 +663,8 @@ function parseCard(value: unknown): CreateCardModel | undefined {
 function parseAttempt(value: unknown): ShelfAttempt | undefined {
   const raw = value as Record<string, unknown> | null | undefined;
   const id = optionalString(raw?.id, 64);
-  const quantity = finiteNumber(raw?.quantity);
-  if (!raw || !id || quantity === undefined || (raw.status !== "owned" && raw.status !== "wishlist")) return undefined;
-  return { id, status: raw.status, quantity };
+  if (!raw || !id || (raw.status !== "owned" && raw.status !== "wishlist")) return undefined;
+  return { id, status: raw.status };
 }
 
 function parseBrand(value: unknown): CaptureBrandRef | undefined {
@@ -875,6 +873,8 @@ export interface ManualSave {
   hex?: string;
   status?: string;
   quantity?: number;
+  /** The user owned it already: the scan was saved to it, or it got another bottle. */
+  alreadyHeld?: boolean;
 }
 
 const MANUAL_SAVE_KEY = "swatchwatch.rapid-add.manual-save";
@@ -904,7 +904,9 @@ export function takeManualSave(storage: Pick<Storage, "getItem" | "setItem"> | n
 /** The line above the camera for it, as after any other save. */
 export function manualSaveNotice(save: ManualSave): SavedNotice {
   const text =
-    save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
+    save.alreadyHeld
+      ? "Saved to a polish you have"
+      : save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
   return { text, display: save.display, shadeId: save.shadeId };
 }
 

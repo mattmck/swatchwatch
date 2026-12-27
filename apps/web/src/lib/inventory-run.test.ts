@@ -192,7 +192,7 @@ describe("a question on the shelf", () => {
   });
 });
 
-const attempt: ShelfAttempt = { id: "s1", status: "owned", quantity: 3 };
+const attempt: ShelfAttempt = { id: "s1", status: "owned" };
 
 describe("the shelf in a run", () => {
   it("a bottle typed in answers its own scan, not another with the same barcode", () => {

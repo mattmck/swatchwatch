@@ -237,13 +237,7 @@ test.describe("at phone width", () => {
     await mode(page).click();
     await uploadFrontPhoto(page);
     await reviewButton(page).click();
-    let lose = true;
-    await page.route("**/api/polishes/1", async (route) => {
-      if (route.request().method() !== "PUT" || !lose) return route.fallback();
-      lose = false;
-      api.inventory.set("1", { status: "owned", quantity: route.request().postDataJSON().quantity });
-      return route.abort("connectionreset");
-    });
+    api.losing.saves = 1;
     await answer(page, "Yes, add another bottle");
     await expect(alerts(page)).toContainText("no connection");
     await page.reload();

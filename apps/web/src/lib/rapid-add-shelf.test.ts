@@ -478,6 +478,7 @@ describe("a save made on the manual form", () => {
     const taken = takeManualSave(storage);
     assert.deepEqual(taken, save);
     assert.deepEqual(manualSaveNotice(save), { text: "Added to your collection", display: "Zoya — Sooki", shadeId: "9" });
+    assert.equal(manualSaveNotice({ ...save, alreadyHeld: true }).text, "Saved to a polish you have");
     assert.equal(takeManualSave(storage), null);
     assert.equal(takeManualSave(null), null);
     storage.setItem("swatchwatch.rapid-add.manual-save", "{oops");

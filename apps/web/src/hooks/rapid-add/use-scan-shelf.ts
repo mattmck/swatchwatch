@@ -134,9 +134,53 @@ export function useScanShelf(scan: BottleScan) {
   }, [session.verdict, session.quantityRestored, session.captureId, shelfKey, trackShelf, checkShelfDupe, dupeCheckedRef]);
 
   /**
-   * Saves what a quick action says. False when it did not; the shelf's error line says why. An entry
-   * of an inventory run names its save and keeps the name (`ShelfAttempt`, #533).
+   * The save of an entry of an inventory run (#533). It is named, and the name is on the shelf before
+   * it is sent: the server writes a named save once, counts from the polish as it is then, and can
+   * take it back. False with a message when nothing was saved, or not what was asked.
    */
+  async function saveNamed(
+    entry: ShelfEntry & { captureId: string },
+    action: "add" | "wishlist" | "bought_another",
+  ): Promise<boolean> {
+    const { key, captureId, shadeId, attempt: last } = entry;
+    const status = action === "wishlist" ? "wishlist" : "owned";
+    if (!shadeId && status === "wishlist") {
+      setShelfError("This one can't go on the wishlist. Scan it again, or type it in.");
+      return false;
+    }
+    if (last && last.status !== status) {
+      const { result } = await withTimeout(takeBackCaptureSave(captureId, last.id), QUICK_REQUEST_TIMEOUT_MS);
+      if (result === "kept") {
+        dispatchShelf({ type: "acted", key, acted: last.status === "owned" ? "added" : "wishlisted" });
+        setShelfError("Your last answer was saved after all, and the polish has changed since, so it stays as it is.");
+        return false;
+      }
+    }
+    const saveId = last?.status === status ? last.id : crypto.randomUUID();
+    dispatchShelf({ type: "attempt", key, attempt: { id: saveId, status } });
+    const acted = action === "add" ? "added" : action === "wishlist" ? "wishlisted" : "bought_another";
+    if (!shadeId) {
+      // A barcode product without a shade: its scan saves it, once however often it is asked.
+      const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
+      if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
+      dispatchShelf({ type: "acted", key, acted });
+      return true;
+    }
+    const updated = await withTimeout(
+      updatePolish(shadeId, { status, captureId, saveId, ...(action === "bought_another" ? { addBottle: true } : {}) }),
+      QUICK_REQUEST_TIMEOUT_MS,
+    );
+    if (action === "wishlist" && updated.status === "owned") {
+      // The API keeps an owned polish owned, whatever a scan's Wishlist asks (#851).
+      dispatchShelf({ type: "acted", key, acted: "added", quantity: updated.quantity });
+      setShelfError("You own this one now, so it stays in your collection.");
+      return false;
+    }
+    dispatchShelf({ type: "acted", key, acted, quantity: status === "owned" ? updated.quantity : undefined });
+    return true;
+  }
+
+  /** Saves what a quick action says. False when it did not; the shelf's error line says why. */
   async function handleShelfAction(entry: ShelfEntry, action: "add" | "wishlist" | "bought_another"): Promise<boolean> {
     setShelfPendingKey(entry.key);
     if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
@@ -144,26 +188,10 @@ export function useScanShelf(scan: BottleScan) {
     setLateFailure(null);
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
-    const inRun = entry.run !== undefined && captureId !== undefined;
-    const status = action === "wishlist" ? "wishlist" : "owned";
     try {
-      const tried = inRun && entry.attempt?.status === status ? entry.attempt : undefined;
-      if (inRun && entry.attempt && !tried) {
-        const { result } = await withTimeout(takeBackCaptureSave(captureId, entry.attempt.id), QUICK_REQUEST_TIMEOUT_MS);
-        if (result === "kept") {
-          dispatchShelf({ type: "acted", key: entry.key, acted: entry.attempt.status === "owned" ? "added" : "wishlisted" });
-          setShelfError("Your last answer was saved after all, and the polish has changed since, so it stays as it is.");
-          return false;
-        }
-      }
-      /** The name of this save, on the shelf before it is sent. */
-      const nameSave = (quantity: number): string | undefined => {
-        if (!inRun) return undefined;
-        const attempt = { id: tried?.id ?? crypto.randomUUID(), status, quantity } as const;
-        dispatchShelf({ type: "attempt", key: entry.key, attempt });
-        return attempt.id;
-      };
-      if (entry.shadeId) {
+      if (entry.run !== undefined && captureId) {
+        if (!(await saveNamed({ ...entry, captureId }, action))) return false;
+      } else if (entry.shadeId) {
         // The entry can be days old: act on the polish as it is now.
         const current = await withTimeout(getPolish(entry.shadeId), QUICK_REQUEST_TIMEOUT_MS);
         if (action === "wishlist") {
@@ -171,20 +199,15 @@ export function useScanShelf(scan: BottleScan) {
             setShelfError("You own this one now, so it stays in your collection.");
             return false;
           }
-          const saveId = nameSave(0);
-          await withTimeout(
-            updatePolish(entry.shadeId, { status, captureId, ...(saveId ? { saveId } : {}) }),
-            QUICK_REQUEST_TIMEOUT_MS,
-          );
+          await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
           dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
         } else {
-          const target = tried?.quantity ?? shelfTargetRef.current.get(entry.key);
+          const tried = shelfTargetRef.current.get(entry.key);
           const quantity =
-            target === undefined ? shelfQuantity(current, action) : Math.max(target, shelfQuantity(current, "add"));
-          const saveId = nameSave(quantity);
-          if (!inRun) shelfTargetRef.current.set(entry.key, quantity);
+            tried === undefined ? shelfQuantity(current, action) : Math.max(tried, shelfQuantity(current, "add"));
+          shelfTargetRef.current.set(entry.key, quantity);
           const updated = await withTimeout(
-            updatePolish(entry.shadeId, { status, quantity, captureId, ...(saveId ? { saveId } : {}) }),
+            updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
             QUICK_REQUEST_TIMEOUT_MS,
           );
           shelfTargetRef.current.delete(entry.key);
@@ -195,12 +218,11 @@ export function useScanShelf(scan: BottleScan) {
             quantity: updated.quantity ?? quantity,
           });
         }
-      } else if (action !== "wishlist" && captureId) {
-        // A barcode SKU without a shade: only its capture session can add it, once however often it is asked.
-        nameSave(1);
+      } else if (action === "add" && captureId) {
+        // A barcode SKU without a shade: only its capture session can add it.
         const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
         if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
-        dispatchShelf({ type: "acted", key: entry.key, acted: action === "add" ? "added" : "bought_another" });
+        dispatchShelf({ type: "acted", key: entry.key, acted: "added" });
       } else {
         setShelfError("This one can't be saved from here. Scan it again, or type it in.");
         return false;
