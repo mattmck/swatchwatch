@@ -23,6 +23,12 @@ Generate hexes from OKLCH with `clampOklchToSrgb` (`color/gamut.ts`, chroma clam
 - Written sets: `editorial.ts` (four seasons, northern dates; the south sees them half a year later, `currentTrendSets`) and `holidays.ts` (the same dates everywhere). How to add next season's sets is at the top of `editorial.ts`. When the newest seasonal `reviewedOn` is more than four months old (`areSeasonsStale`), the seasons are not shown.
 - Computed sets: `GET /api/looks/trends` (`packages/functions/src/lib/look-arrivals.ts`) compares shades first seen in the last 60 days with the older ones, by Gap Map square and finish: measured colors, shared active color shades only, and only brands whose older shades outnumber their new ones (a listing being imported is no trend). "First seen" is when SwatchWatch saw a shade, not when it launched; the texts say no more than that.
 
+## Photo Match
+
+`POST /api/polishes/match-image` ranks on the server, in Node, over light rows (id, brand, name, hexes) of the chosen scope; the client only re-ranks the returned per-color groups when a color is left out. Measured (#989, local, 6,394 catalog candidates, 40 requests per case): p95 at most 17 ms for the collection and wishlist (500 and 332 polishes) and 44 ms for the whole catalog, so the ranking stays in Node; move it to SQL on `shade.oklab_*` only if the catalog grows by an order of magnitude, keeping the guessed-colors-last rule.
+
+The page names colors in words (`colorName`, `nameColors` in `polishes/match/match-utils.ts`, over the shared `describeHexColor`), never by hex alone, and shows the photo's color and the polish's side by side on every row.
+
 ## Gap Map
 
 **Squares.** The Gap Map (web `/polishes/gaps`, mobile `/gaps`) files a color on one of 40 squares (8 hue families × 5 OKLCH lightness bands, `classifyHexToGapCell` in `packages/shared/src/color/gaps.ts`; limits `COLOR_FAMILY_THRESHOLDS`, `GAP_NEUTRAL_MAX_CHROMA`, `GAP_LIGHTNESS_LIMITS`). `GAP_SQUARE_SQL` (`packages/functions/src/lib/gap-square.ts`) is the same decision in SQL, built from the same constants, and `tests/gap-square.e2e.test.cjs` compares the two. A change to the order of the decisions changes both.
