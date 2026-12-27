@@ -732,12 +732,19 @@ CREATE TABLE manicure (
   notes TEXT
     CONSTRAINT chk_manicure_notes_length CHECK (notes IS NULL OR char_length(notes) <= 2000),
   photo_image_id BIGINT REFERENCES image_asset(image_id) ON DELETE SET NULL, -- owner_type 'user', owner_id = user_id (API-checked)
+  -- One id per mani the client wants to log, sent with every attempt, so a repeated create request
+  -- answers with the first mani (migration 20261227052801523_manicure-client-request-id, #990).
+  client_request_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX idx_manicure_user_worn_on
   ON manicure(user_id, worn_on DESC, manicure_id DESC);
+
+CREATE UNIQUE INDEX uq_manicure_user_client_request
+  ON manicure(user_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 -- Keyed by shade_id: user_inventory_item is unique per (user_id, shade_id).
 CREATE TABLE manicure_polish (

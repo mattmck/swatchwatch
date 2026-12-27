@@ -147,12 +147,41 @@ function handle(via, rawSql, params = []) {
   calls.push({ via, sql, params });
 
   // resolveManicurePolishes
-  if (/^SELECT inventory_item_id::text AS "inventoryItemId", shade_id::text AS "shadeId" FROM user_inventory_item/.test(sql)) {
+  if (/^SELECT ui\.inventory_item_id::text AS "inventoryItemId", ui\.shade_id::text AS "shadeId", ui\.status, s\.product_category AS "productCategory" FROM user_inventory_item ui JOIN shade s ON s\.shade_id = ui\.shade_id WHERE ui\.user_id = \$1/.test(sql)) {
     const [userId, shadeIds, itemIds] = [Number(params[0]), ids(params[1]), ids(params[2])];
     return {
       rows: state.inventory
         .filter((i) => i.userId === userId && (shadeIds.includes(i.shadeId) || itemIds.includes(i.id)))
-        .map((i) => ({ inventoryItemId: String(i.id), shadeId: String(i.shadeId) })),
+        .map((i) => ({
+          inventoryItemId: String(i.id),
+          shadeId: String(i.shadeId),
+          status: i.status ?? "owned",
+          productCategory: i.productCategory ?? "color",
+        })),
+    };
+  }
+  // findManicureByRequestId
+  if (/^SELECT manicure_id::text AS "manicureId" FROM manicure WHERE user_id = \$1 AND client_request_id = \$2::uuid$/.test(sql)) {
+    return {
+      rows: [...state.manicures.entries()]
+        .filter(([, m]) => m.userId === Number(params[0]) && m.clientRequestId === params[1])
+        .map(([id]) => ({ manicureId: String(id) })),
+    };
+  }
+  // readManicureWearStats
+  if (/^SELECT ui\.shade_id::text AS "shadeId", .* FROM user_inventory_item ui WHERE ui\.user_id = \$1 AND ui\.shade_id IN/.test(sql)) {
+    const m = state.manicures.get(Number(params[1]));
+    const shadeIds = m && m.userId === Number(params[0]) ? m.polishes.map((p) => p.shadeId) : [];
+    return {
+      rows: state.inventory
+        .filter((i) => i.userId === Number(params[0]) && shadeIds.includes(i.shadeId))
+        .map((i) => ({
+          shadeId: String(i.shadeId),
+          inventoryItemId: String(i.id),
+          wearCount: i.wearCount,
+          lastWornAt: midnight(i.lastWornOn),
+          triedAt: midnight(i.triedOn),
+        })),
     };
   }
   if (/FROM user_inventory_item WHERE user_id = \$1 AND shade_id = ANY\(\$2::bigint\[\]\) ORDER BY inventory_item_id FOR UPDATE/.test(sql)) {
@@ -170,13 +199,18 @@ function handle(via, rawSql, params = []) {
     const allowed = image && (image.ownerId === userId || (!USERS[image.ownerId] && linked));
     return { rows: allowed ? [{ storageUrl: image.url, ownerId: String(image.ownerId) }] : [] };
   }
-  if (/^INSERT INTO manicure \(user_id, worn_on, notes, photo_image_id\)/.test(sql)) {
+  if (/^INSERT INTO manicure \(user_id, worn_on, notes, photo_image_id, client_request_id\).* ON CONFLICT \(user_id, client_request_id\) WHERE client_request_id IS NOT NULL DO NOTHING/.test(sql)) {
+    const conflict = [...state.manicures.values()].some(
+      (m) => params[4] !== null && m.userId === Number(params[0]) && m.clientRequestId === params[4]
+    );
+    if (conflict) return { rows: [] };
     const id = state.nextManicureId++;
     state.manicures.set(id, {
       userId: Number(params[0]),
       wornOn: params[1],
       notes: params[2],
       photo: params[3] === null ? null : Number(params[3]),
+      clientRequestId: params[4],
       polishes: [],
     });
     return { rows: [{ manicureId: String(id) }] };
@@ -441,6 +475,7 @@ describe("lib/manicure — parseManicureBody", () => {
         { shadeId: 10, role: "color" },
         { inventoryItemId: 102, role: "topper" },
       ],
+      clientRequestId: null,
     });
   });
 
@@ -451,13 +486,25 @@ describe("lib/manicure — parseManicureBody", () => {
     assert.equal(parseManicureBody({ notes: " cute ", polishes: [{ shadeId: 1 }] }, "create", NOW).notes, "cute");
   });
 
-  it("accepts tomorrow (timezone slack) but rejects later dates, impossible dates and bad formats", () => {
-    assert.equal(parseManicureBody({ wornOn: "2026-10-18", polishes: [{ shadeId: 1 }] }, "create", NOW).wornOn, "2026-10-18");
+  it("refuses a date that is in the future everywhere on Earth, impossible dates and bad formats", () => {
+    const at = (time) => parseManicureBody({ wornOn: "2026-10-18", polishes: [{ shadeId: 1 }] }, "create", new Date(`2026-10-17T${time}Z`));
+    assert.equal(at("10:00:00").wornOn, "2026-10-18", "already the 18th at UTC+14");
+    assert.throws(() => at("09:59:59"), /future/, "still the 17th everywhere");
     rejects({ wornOn: "2026-10-19", polishes: [{ shadeId: 1 }] }, "create", /future/);
     rejects({ wornOn: "2026-02-30", polishes: [{ shadeId: 1 }] }, "create", /not a valid date/);
     rejects({ wornOn: "17/10/2026", polishes: [{ shadeId: 1 }] }, "create", /YYYY-MM-DD/);
     rejects({ wornOn: "1899-12-31", polishes: [{ shadeId: 1 }] }, "create", /1900-01-01/);
     rejects({ wornOn: null, polishes: [{ shadeId: 1 }] }, "update", /cannot be null/);
+  });
+
+  it("create takes a UUID as clientRequestId (lower-cased) and refuses anything else; update ignores it", () => {
+    const id = "0F8FAD5B-D9CB-469F-A165-70867728950E";
+    assert.equal(parseManicureBody({ clientRequestId: id, polishes: [{ shadeId: 1 }] }, "create", NOW).clientRequestId, id.toLowerCase());
+    assert.equal(parseManicureBody({ clientRequestId: null, polishes: [{ shadeId: 1 }] }, "create", NOW).clientRequestId, null);
+    for (const bad of ["", "abc", 12, `${id}x`, {}]) {
+      rejects({ clientRequestId: bad, polishes: [{ shadeId: 1 }] }, "create", /clientRequestId must be a UUID/);
+    }
+    assert.equal(parseManicureBody({ clientRequestId: id, notes: "x" }, "update", NOW).clientRequestId, null);
   });
 
   it("rejects missing, empty, oversized and malformed polish lists", () => {
@@ -487,6 +534,7 @@ describe("lib/manicure — parseManicureBody", () => {
       notes: null,
       photoImageId: null,
       polishes: undefined,
+      clientRequestId: null,
     });
     rejects({}, "update", /Nothing to update/);
     rejects([], "update", /JSON object/);
@@ -725,6 +773,105 @@ describe("manicures — wear stats", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // Read paths
 // ═══════════════════════════════════════════════════════════════════════════
+
+describe("manicures — sending a create request twice (#990)", () => {
+  const REQUEST_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const body = (extra = {}) => ({ wornOn: "2026-10-14", clientRequestId: REQUEST_ID, polishes: [{ shadeId: 10 }], ...extra });
+
+  it("a repeat writes nothing and answers 200 with the first mani and its wear stats", async () => {
+    const first = await create(body());
+    assert.equal(first.status, 201);
+    assert.equal(first.jsonBody.alreadyLogged, undefined);
+    calls = [];
+    const repeat = await create(body({ notes: "changed", polishes: [{ shadeId: 11 }] }));
+    assert.equal(repeat.status, 200);
+    assert.equal(repeat.jsonBody.alreadyLogged, true);
+    assert.equal(repeat.jsonBody.id, first.jsonBody.id);
+    assert.equal(repeat.jsonBody.notes, null);
+    assert.deepEqual(repeat.jsonBody.wearStats, first.jsonBody.wearStats);
+    assert.deepEqual(mutations(), []);
+    assert.equal(state.manicures.size, 1);
+    assert.equal(stats().split(" ")[0], "10:1:2026-10-14:2026-10-14");
+  });
+
+  it("a repeat is answered even when the polish was archived in between", async () => {
+    const first = await create(body());
+    state.inventory.find((i) => i.shadeId === 10).status = "archived";
+    const repeat = await create(body());
+    assert.equal(repeat.status, 200);
+    assert.equal(repeat.jsonBody.id, first.jsonBody.id);
+  });
+
+  it("losing the race on the unique index answers with the winner", async () => {
+    // Both requests looked before either had inserted: hide the first mani from the first lookup.
+    await create(body());
+    const realTransaction = dbMock.transaction;
+    dbMock.transaction = (cb) =>
+      realTransaction((client) => {
+        let lookups = 0;
+        return cb({
+          query: async (sql, params) => {
+            const isLookup = /AND client_request_id = \$2::uuid$/.test(sqlOf(sql));
+            return isLookup && lookups++ === 0 ? { rows: [] } : client.query(sql, params);
+          },
+        });
+      });
+    try {
+      const repeat = await create(body());
+      assert.equal(repeat.status, 200);
+      assert.equal(repeat.jsonBody.alreadyLogged, true);
+    } finally {
+      dbMock.transaction = realTransaction;
+    }
+    assert.equal(state.manicures.size, 1);
+  });
+
+  it("the id is the caller's own: another user's request with it logs that user's mani", async () => {
+    await create(body());
+    const other = await create({ ...body(), polishes: [{ shadeId: 20 }] }, ATTACKER);
+    assert.equal(other.status, 201);
+    assert.equal(state.manicures.size, 2);
+  });
+
+  it("requests without an id are never matched", async () => {
+    await create(body({ clientRequestId: undefined }));
+    await create(body({ clientRequestId: undefined }));
+    assert.equal(state.manicures.size, 2);
+  });
+});
+
+describe("manicures — only owned polishes can be logged as worn (#990)", () => {
+  const setPolish = (extra) => Object.assign(state.inventory.find((i) => i.shadeId === 10), extra);
+
+  for (const status of ["wishlist", "destash", "archived"]) {
+    it(`a ${status} polish is refused (400), by shade and by inventory item`, async () => {
+      setPolish({ status });
+      for (const ref of [{ shadeId: 10 }, { inventoryItemId: 101 }]) {
+        const res = await create({ polishes: [ref] });
+        assert.equal(res.status, 400);
+        assert.equal(res.jsonBody.error, "Only polishes you own can be logged as worn.");
+      }
+      assert.equal(state.manicures.size, 0);
+    });
+  }
+
+  it("an accessory is refused (400)", async () => {
+    setPolish({ productCategory: "accessory" });
+    const res = await create({ polishes: [{ shadeId: 10 }] });
+    assert.equal(res.status, 400);
+    assert.match(res.jsonBody.error, /accessory/);
+  });
+
+  it("an edit keeps a polish that is no longer owned, and cannot add one", async () => {
+    const { jsonBody } = await create({ wornOn: "2026-10-14", polishes: [{ shadeId: 10 }] });
+    setPolish({ status: "archived" });
+    state.inventory.find((i) => i.shadeId === 11).status = "wishlist";
+    for (const ref of [{ shadeId: 10, role: "accent" }, { inventoryItemId: 101, role: "accent" }]) {
+      assert.equal((await update(jsonBody.id, { polishes: [ref] })).status, 200);
+    }
+    assert.equal((await update(jsonBody.id, { polishes: [{ shadeId: 10 }, { shadeId: 11 }] })).status, 400);
+  });
+});
 
 describe("manicures — list and get", () => {
   it("lists newest first with date range, shade filter and paging", async () => {

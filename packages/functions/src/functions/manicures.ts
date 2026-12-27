@@ -31,10 +31,12 @@ import { trackEvent } from "../lib/telemetry";
 import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import {
   ManicureRequestError,
+  findManicureByRequestId,
   lockInventoryRows,
   parseManicureBody,
   parseManicureListQuery,
   parsePositiveId,
+  readManicureWearStats,
   recomputeWearStats,
   replaceManicurePolishes,
   resolveManicurePolishes,
@@ -325,42 +327,69 @@ async function finishWrite(
   );
 }
 
+/**
+ * Log a manicure. A `clientRequestId` the caller has used before (a double tap, a retry after a lost
+ * answer) writes nothing and answers 200 with the mani the first request logged (#990); two at once
+ * are settled by the unique index, so exactly one inserts.
+ */
 async function createManicure(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
     const body = parseManicureBody(await readJsonObject(request), "create");
     const polishRefs = body.polishes!;
 
-    const { manicureId, wearStats, shadeIds } = await transaction(async (client) => {
+    const { clientRequestId } = body;
+
+    const { manicureId, wearStats, shadeIds, alreadyLogged } = await transaction(async (client) => {
+      const repeated = async (manicureId: number) => {
+        const wearStats = await readManicureWearStats(client, userId, manicureId);
+        return { manicureId, wearStats, shadeIds: [] as number[], alreadyLogged: true };
+      };
+      // First, so a retry is answered even if a polish was archived in the meantime.
+      const loggedBefore = clientRequestId ? await findManicureByRequestId(client, userId, clientRequestId) : null;
+      if (loggedBefore !== null) return repeated(loggedBefore);
+
       if (body.photoImageId) await assertOwnedPhoto(client, userId, body.photoImageId);
       const resolved = await resolveManicurePolishes(client, userId, polishRefs);
       const shadeIds = Array.from(new Set(resolved.map((p) => p.shadeId)));
       await lockInventoryRows(client, userId, shadeIds);
 
       const inserted = await client.query<{ manicureId: string }>(
-        `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id)
-         VALUES ($1, $2::date, $3, $4)
+        `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id, client_request_id)
+         VALUES ($1, $2::date, $3, $4, $5::uuid)
+         ON CONFLICT (user_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
          RETURNING manicure_id::text AS "manicureId"`,
-        [userId, body.wornOn, body.notes ?? null, body.photoImageId ?? null]
+        [userId, body.wornOn, body.notes ?? null, body.photoImageId ?? null, clientRequestId]
       );
+      if (inserted.rows.length === 0) {
+        // The same request, a moment earlier, won the race and has committed.
+        const winner = clientRequestId ? await findManicureByRequestId(client, userId, clientRequestId) : null;
+        if (winner === null) throw new ManicureRequestError(409, "The mani wasn't logged. Please try again.");
+        return repeated(winner);
+      }
       const manicureId = Number(inserted.rows[0].manicureId);
       await replaceManicurePolishes(client, manicureId, resolved, { deleteExisting: false });
       await syncManicureEvents(client, userId, manicureId);
       const wearStats = await recomputeWearStats(client, userId, shadeIds);
-      return { manicureId, wearStats, shadeIds };
+      return { manicureId, wearStats, shadeIds, alreadyLogged: false };
     });
 
+    // Also after a repeat: the first request may have been cut off between its commit and this.
     await finishWrite(userId, wearStats, shadeIds);
-    trackEvent("manicure.logged", {
-      userId,
-      polishCount: polishRefs.length,
-      hasPhoto: Boolean(body.photoImageId),
-      hasNotes: Boolean(body.notes),
-    });
+    if (alreadyLogged) {
+      trackEvent("manicure.repeat_ignored", { userId });
+    } else {
+      trackEvent("manicure.logged", {
+        userId,
+        polishCount: polishRefs.length,
+        hasPhoto: Boolean(body.photoImageId),
+        hasNotes: Boolean(body.notes),
+      });
+    }
 
     const manicure = await getManicureForUser(manicureId, userId, request.url);
     if (!manicure) return { status: 500, jsonBody: { error: "Created manicure not found" } };
-    const responseBody: ManicureMutationResponse = { ...manicure, wearStats };
-    return { status: 201, jsonBody: responseBody };
+    const responseBody: ManicureMutationResponse = { ...manicure, wearStats, ...(alreadyLogged ? { alreadyLogged } : {}) };
+    return { status: alreadyLogged ? 200 : 201, jsonBody: responseBody };
   } catch (error) {
     if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to log manicure", "manicures.create");
