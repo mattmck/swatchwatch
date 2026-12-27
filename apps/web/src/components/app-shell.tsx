@@ -81,13 +81,12 @@ function AppShellLayout({
       >
         Skip to main content
       </a>
-      {/* Sidebar */}
-      <aside aria-label="Sidebar" className="hidden w-56 shrink-0 border-r border-border bg-sidebar md:flex md:flex-col">
-        <div className="relative flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b border-border/60 px-4 pt-(--safe-top)">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-4 bottom-0 h-px bg-gradient-to-r from-brand-pink-soft via-brand-lilac to-brand-purple"
-          />
+      {/* Sidebar: stays in view while the page scrolls; on a very low window it scrolls by itself. */}
+      <aside
+        aria-label="Sidebar"
+        className="hidden w-56 shrink-0 overflow-y-auto border-r border-border bg-sidebar md:sticky md:top-0 md:flex md:h-svh md:flex-col"
+      >
+        <div className="relative flex h-[calc(3.5rem+var(--safe-top))] shrink-0 items-center justify-between border-b border-border/60 px-4 pt-(--safe-top)">
           <Link href="/dashboard">
             <SwatchWatchWordmark iconSize={26} />
           </Link>
@@ -100,10 +99,10 @@ function AppShellLayout({
               variant="ghost"
               data-active={isActive(item.href) ? "true" : "false"}
               className={cn(
-                "nav-underline justify-start gap-2 rounded-xl border border-transparent px-3.5",
+                "justify-start gap-2 px-3",
                 isActive(item.href)
-                  ? "font-medium border-brand-purple/25 bg-brand-pink-light/65 text-brand-purple-deep shadow-[0_12px_26px_rgba(66,16,126,0.14)] dark:bg-brand-purple/30 dark:text-brand-lilac"
-                  : "hover:border-brand-purple/15 hover:bg-brand-pink-light/30 dark:hover:bg-brand-purple/20",
+                  ? "bg-accent text-accent-foreground hover:bg-accent"
+                  : "font-medium text-muted-foreground hover:text-foreground",
               )}
               asChild
             >

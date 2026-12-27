@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Copy, Heart } from "lucide-react";
+import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
-import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,7 +50,7 @@ export function ShoppingItems({
           return (
             <li key={`${item.role}-${item.label}`} className="space-y-1.5 py-3">
               <div className="flex items-center gap-3">
-                <ColorDot hex={item.hex} size="lg" className="shrink-0" />
+                {item.polish ? <PolishSwatch polish={item.polish} /> : <PolishTip hex={item.hex} />}
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.label}</p>
                   {item.polish ? (

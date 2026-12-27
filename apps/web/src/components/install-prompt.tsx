@@ -17,9 +17,9 @@ export function InstallPrompt() {
   return (
     <aside
       aria-label="Install SwatchWatch"
-      className="flex items-center gap-2 rounded-xl border border-brand-purple/30 bg-brand-pink-light/15 py-2 pl-3 pr-2 text-sm"
+      className="flex items-center gap-2 rounded-xl border bg-card py-2 pl-3 pr-2 text-sm"
     >
-      <Smartphone className="size-5 shrink-0 text-brand-purple" aria-hidden />
+      <Smartphone className="size-5 shrink-0 text-primary" aria-hidden />
       {surface === "native-prompt" ? (
         <>
           <p className="min-w-0 flex-1 font-medium">Keep SwatchWatch on your home screen</p>

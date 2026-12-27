@@ -1,258 +1,83 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { WandSparkles } from "lucide-react";
-import { generateHarmonyPalette, type HarmonyType } from "@/lib/color-harmonies";
+import { useState } from "react";
+import type { HarmonyType } from "swatchwatch-shared";
+import { PolishTip } from "@/components/polish-tip";
+import { BUILT_IN_COLORS, chartTips, colorWord, matchesFor, startingTips } from "@/lib/catalog-chart";
 import { cn } from "@/lib/utils";
 
-type PalettePreset = {
-  id: string;
-  label: string;
-  description: string;
-  anchorHex: string;
-  harmony: HarmonyType;
-};
+/** The built-in polishes, so a pick never changes under the visitor when the API answers. */
+const TIPS = chartTips(BUILT_IN_COLORS);
+const CHOICES = startingTips(TIPS, 10);
 
-const PALETTE_PRESETS: PalettePreset[] = [
-  {
-    id: "berry-pop",
-    label: "Berry Pop",
-    description: "Playful pinks with a bold violet edge.",
-    anchorHex: "#D442B5",
-    harmony: "triadic",
-  },
-  {
-    id: "soft-editorial",
-    label: "Soft Editorial",
-    description: "Pastel-forward tones for clean, modern sets.",
-    anchorHex: "#C6A9FF",
-    harmony: "analogous",
-  },
-  {
-    id: "night-shift",
-    label: "Night Shift",
-    description: "High-contrast shades for dramatic nail art.",
-    anchorHex: "#5F24D4",
-    harmony: "split-complementary",
-  },
-  {
-    id: "gloss-lab",
-    label: "Gloss Lab",
-    description: "Balanced pairs that avoid near-duplicate buys.",
-    anchorHex: "#FF4FB8",
-    harmony: "complementary",
-  },
+const GROUPS: ReadonlyArray<{ harmony: HarmonyType; title: string; perTarget: number }> = [
+  { harmony: "analogous", title: "Its neighbors", perTarget: 2 },
+  { harmony: "complementary", title: "Its opposites", perTarget: 4 },
+  { harmony: "triadic", title: "A set of three", perTarget: 2 },
 ];
 
-const HARMONY_LABELS: Record<HarmonyType, string> = {
-  similar: "Similar",
-  complementary: "Complementary",
-  "split-complementary": "Split Complementary",
-  analogous: "Analogous",
-  triadic: "Triadic",
-  tetradic: "Tetradic",
-  monochromatic: "Monochromatic",
-};
-
-const DOT_POSITIONS: ReadonlyArray<{ top: string; left: string }> = [
-  { top: "13%", left: "50%" },
-  { top: "50%", left: "83%" },
-  { top: "87%", left: "50%" },
-  { top: "50%", left: "17%" },
-];
-
-const CONNECTED_DOT_PAIRS: ReadonlyArray<[number, number]> = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 0],
-  [0, 2],
-];
-
-function toDisplayPalette(sourceHex: string, harmony: HarmonyType): [string, string, string, string] {
-  const generated = generateHarmonyPalette(sourceHex, harmony).map((hex) => hex.toUpperCase());
-  const unique: string[] = [];
-
-  for (const hex of generated) {
-    if (!unique.includes(hex)) unique.push(hex);
-  }
-
-  if (unique.length === 0) {
-    unique.push(sourceHex.toUpperCase());
-  }
-
-  const fillSource = [...unique];
-  while (unique.length < 4) {
-    unique.push(fillSource[unique.length % fillSource.length] ?? sourceHex.toUpperCase());
-  }
-
-  return [unique[0]!, unique[1]!, unique[2]!, unique[3]!];
-}
-
+/**
+ * "Which colors go together", tried on real polishes: pick one, see the ones closest to its harmonies.
+ * The same rules as in the app.
+ */
 export function MarketingColorShowcase() {
-  const [activePresetId, setActivePresetId] = useState(PALETTE_PRESETS[0]!.id);
-  const [activeDotIndex, setActiveDotIndex] = useState(0);
-
-  const activePreset = useMemo(
-    () => PALETTE_PRESETS.find((preset) => preset.id === activePresetId) ?? PALETTE_PRESETS[0]!,
-    [activePresetId],
-  );
-
-  const displayPalette = useMemo(
-    () => toDisplayPalette(activePreset.anchorHex, activePreset.harmony),
-    [activePreset.anchorHex, activePreset.harmony],
-  );
-
-  // The wheel always has four dots, so a harmony with fewer colors repeats some; the set lists each once.
-  const suggestedSet = useMemo(() => [...new Set(displayPalette)], [displayPalette]);
-
-  const activeHex = displayPalette[activeDotIndex] ?? displayPalette[0];
+  const [chosen, setChosen] = useState<number | null>(null);
+  const from = CHOICES[chosen ?? 0]!;
+  const groups = GROUPS.map(({ harmony, title, perTarget }) => {
+    const matches = matchesFor(from, harmony, TIPS, perTarget);
+    return { title, matches, words: [...new Set(matches.map((tip) => colorWord(tip.hex)))].join(", ") };
+  });
 
   return (
-    <div className="mt-10 grid gap-4 sm:mt-14 sm:gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.9fr)]">
-      <div className="marketing-surface relative overflow-hidden p-5 sm:p-6 lg:p-8">
-        <div className="pointer-events-none absolute -top-24 -left-20 size-60 rounded-full bg-brand-pink/30 blur-3xl" />
-        <div className="pointer-events-none absolute -right-24 -bottom-20 size-64 rounded-full bg-brand-purple/25 blur-3xl" />
-
-        <div className="relative grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-          <div>
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand-purple/20 bg-background/70 px-3 py-1 text-xs font-medium text-brand-purple dark:text-brand-lilac">
-              <WandSparkles className="size-3.5" />
-              Try it
-            </div>
-            <div className="relative mx-auto aspect-square w-full max-w-xs">
-              <div className="absolute inset-0 rounded-full border border-brand-purple/25 bg-[conic-gradient(from_0deg,#FF4FB822,#C5A6FF38,#7B2EFF33,#FF4FB822)]" />
-              <div className="absolute inset-[13%] rounded-full border border-white/35 bg-background/65 backdrop-blur-sm dark:border-white/15" />
-
-              <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 h-full w-full">
-                {CONNECTED_DOT_PAIRS.map(([fromIndex, toIndex], pairIndex) => {
-                  const from = DOT_POSITIONS[fromIndex];
-                  const to = DOT_POSITIONS[toIndex];
-                  return (
-                    <line
-                      key={`${fromIndex}-${toIndex}`}
-                      x1={Number.parseFloat(from!.left)}
-                      y1={Number.parseFloat(from!.top)}
-                      x2={Number.parseFloat(to!.left)}
-                      y2={Number.parseFloat(to!.top)}
-                      stroke={pairIndex === 4 ? "oklch(0.546 0.275 290.7 / 0.6)" : "oklch(0.546 0.275 290.7 / 0.35)"}
-                      strokeWidth={pairIndex === 4 ? 1.6 : 1.2}
-                    />
-                  );
-                })}
-              </svg>
-
-              {displayPalette.map((hex, index) => (
-                <button
-                  key={`${hex}-${index}`}
-                  type="button"
-                  onMouseEnter={() => setActiveDotIndex(index)}
-                  onFocus={() => setActiveDotIndex(index)}
-                  onClick={() => setActiveDotIndex(index)}
-                  className={cn(
-                    "absolute size-7 pointer-coarse:size-11 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-glow-brand transition-transform hover:scale-110",
-                    index === activeDotIndex && "scale-110 ring-2 ring-brand-purple/45 ring-offset-2 ring-offset-background",
-                  )}
-                  style={{
-                    top: DOT_POSITIONS[index]!.top,
-                    left: DOT_POSITIONS[index]!.left,
-                    backgroundColor: hex,
-                  }}
-                  aria-label={`Preview color ${hex}`}
-                />
-              ))}
-            </div>
-            <div className="mt-5 rounded-xl border border-brand-purple/15 bg-background/75 p-3">
-              <p className="text-xs font-semibold text-brand-purple dark:text-brand-lilac">
-                This color
-              </p>
-              <div className="mt-2 flex items-center gap-2">
-                <span
-                  className="size-6 rounded-full border border-black/10"
-                  style={{ backgroundColor: activeHex }}
-                />
-                <span className="font-mono text-sm font-medium text-foreground">{activeHex}</span>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              Choose a palette
-            </p>
-            <div className="mt-3 grid gap-2">
-              {PALETTE_PRESETS.map((preset) => {
-                const isActive = preset.id === activePreset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      setActivePresetId(preset.id);
-                      setActiveDotIndex(0);
-                    }}
-                    className={cn(
-                      "rounded-xl border p-3 text-left transition-colors",
-                      isActive
-                        ? "border-brand-purple/40 bg-brand-pink-light/35 shadow-glow-brand dark:bg-brand-purple/20"
-                        : "border-border/80 bg-background/70 hover:border-brand-purple/25 hover:bg-brand-pink-light/15",
-                    )}
-                  >
-                    <p className="text-sm font-semibold text-foreground">{preset.label}</p>
-                    <p className="mt-1 text-xs text-foreground/80">{preset.description}</p>
-                    <p className="mt-2 text-xs font-medium text-brand-purple dark:text-brand-lilac">
-                      {HARMONY_LABELS[preset.harmony]}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 rounded-xl border border-border/70 bg-background/70 p-3">
-              <p className="text-xs font-semibold text-brand-purple dark:text-brand-lilac">
-                Suggested set
-              </p>
-              <div key={activePreset.id} className="mt-3 grid grid-cols-2 gap-2">
-                {suggestedSet.map((hex, index) => (
-                  <div
-                    key={hex}
-                    className="animate-fade-in-up rounded-lg border border-border/70 bg-card px-2.5 py-2"
-                    style={{ animationDelay: `${index * 65}ms` }}
-                  >
-                    <div
-                      className="h-1.5 w-full rounded-full"
-                      style={{ backgroundColor: hex }}
-                    />
-                    <p className="mt-2 truncate font-mono text-xs font-medium text-foreground">{hex}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
+    <section aria-labelledby="goes-together" className="border-t">
+      <div className="mx-auto grid max-w-[100rem] gap-10 px-5 py-14 sm:px-6 sm:py-20 lg:grid-cols-2 lg:gap-20">
+        <div>
+          <h2 id="goes-together" className="heading-page">
+            See which colors go together
+          </h2>
+          <p className="mt-3 max-w-prose text-muted-foreground">
+            SwatchWatch compares colors the way your eyes do. Pick a polish to see which others go with it.
+          </p>
+          <div role="group" aria-label="Pick a polish" className="mt-6 grid max-w-md grid-cols-5 gap-x-2 gap-y-3">
+            {CHOICES.map((tip, index) => (
+              <button
+                key={tip.hex}
+                type="button"
+                aria-pressed={tip === from}
+                aria-label={`${colorWord(tip.hex)}, ${tip.hex}`}
+                onClick={() => setChosen(index)}
+                className={cn(
+                  "cursor-pointer rounded-xl p-1.5 outline-offset-4 outline-ring hover:bg-muted focus-visible:outline-2",
+                  tip === from && "bg-accent ring-2 ring-primary hover:bg-accent",
+                )}
+              >
+                <PolishTip hex={tip.hex} paint={tip.paint} size="fill" />
+              </button>
+            ))}
           </div>
         </div>
-      </div>
 
-      <div className="marketing-surface p-5 sm:p-6">
-        <h3 className="text-xl font-semibold tracking-tight text-foreground">
-          Color tools that help you avoid duplicate buys
-        </h3>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          SwatchWatch compares polishes the way your eyes do, so it can tell a new shade from one
-          that only has a new name.
-        </p>
-        <div className="mt-5 space-y-2.5 text-sm text-foreground">
-          <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            Spot near-identical polishes before you buy.
-          </div>
-          <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            Search your own collection by color.
-          </div>
-          <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
-            See which colors go with any shade you pick.
-          </div>
+        <div className="grid grid-cols-[2fr_5fr] items-start gap-6 sm:grid-cols-[10rem_20rem] sm:gap-10 lg:justify-end">
+          <PolishTip key={from.hex} hex={from.hex} paint={from.paint} size="fill" className="animate-paint" label={`Your pick: ${colorWord(from.hex)}`} />
+          <dl className="space-y-5 sm:space-y-6">
+            {groups.map(({ title, matches, words }) => (
+              <div key={title}>
+                <dt className="font-medium">{title}</dt>
+                <dd className="mt-2 grid grid-cols-4 gap-2 sm:gap-3">
+                  <span className="sr-only">{words}</span>
+                  {matches.map((tip) => (
+                    <PolishTip key={tip.hex} hex={tip.hex} paint={tip.paint} size="fill" />
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {/* Only after a pick: what shows on its own is not news. */}
+          <p role="status" className="sr-only">
+            {chosen !== null && groups.map(({ title, words }) => `${title}: ${words}`).join(". ")}
+          </p>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

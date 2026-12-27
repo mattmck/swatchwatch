@@ -17,10 +17,10 @@ export interface ScanHintsFormProps {
 /** "Know the name? Add hints": brand, shade, finish and collection, sent when a scan starts. */
 export function ScanHintsForm({ hints, finishOptions, locked, onChange }: ScanHintsFormProps) {
   return (
-    <details className="group rounded-xl border border-border/60 p-4">
-      <summary className="cursor-pointer text-sm font-medium">Know the name? Add hints</summary>
+    <details className="group rounded-2xl border bg-card p-4">
+      <summary className="cursor-pointer font-semibold pointer-coarse:-my-2.5 pointer-coarse:py-2.5">Know the name? Add hints</summary>
       <div className="mt-3 space-y-3">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {locked
             ? "Hints were sent when this scan started, so they can't be changed during it."
             : "Brand and shade help when the label is hard to read. With hints alone, Find match works without a photo."}

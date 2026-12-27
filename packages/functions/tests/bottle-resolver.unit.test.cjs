@@ -15,6 +15,7 @@ const {
   scoreBottleCandidates,
   decideBottleResolution,
   buildSuggestedShade,
+  suggestedShadeFromReads,
   hintBrandFromMetadata,
   sumFrameModelCalls,
   visionConfidenceFromFrames,
@@ -336,6 +337,25 @@ describe("lib/bottle-resolver — buildSuggestedShade", () => {
     assert.deepEqual(buildSuggestedShade(baseEvidence(), null), {
       brandId: null, brandName: null, brandSource: null, shadeName: null, hex: null, finish: null, gtin: null,
     });
+  });
+});
+
+describe("lib/bottle-resolver — suggestedShadeFromReads", () => {
+  const brandRead = (text) => ({ text, confidence: 0.4, source: "pipeline" });
+  it("fills the card with what was read when the brand did not resolve", () => {
+    const suggested = suggestedShadeFromReads(baseEvidence({ shadeName: "Mistress", glassHex: "#160B09", brandRead: brandRead("Moth & Moon (logo)") }));
+    assert.deepEqual([suggested.brandId, suggested.brandName, suggested.brandSource, suggested.shadeName, suggested.hex], [null, "Moth & Moon", "read", "Mistress", "#160B09"]);
+  });
+  it("leaves out a brand read that is the name, or a letter or two of a logo", () => {
+    for (const text of ["ANYTHING GOES", "C", "M."]) {
+      const suggested = suggestedShadeFromReads(baseEvidence({ shadeName: "Anything Goes", brandRead: brandRead(text) }));
+      assert.deepEqual([suggested.brandName, suggested.brandSource, suggested.shadeName], [null, null, "Anything Goes"], text);
+    }
+  });
+  it("is null when nothing was read", () => {
+    assert.equal(suggestedShadeFromReads(baseEvidence()), null);
+    assert.equal(suggestedShadeFromReads(baseEvidence({ gtin: "883699" })), null);
+    assert.equal(suggestedShadeFromReads(baseEvidence({ glassHex: "#112233" })).hex, "#112233");
   });
 });
 

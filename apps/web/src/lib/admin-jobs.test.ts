@@ -24,7 +24,7 @@ describe("jobProblemSummary", () => {
         hexDetectionFailures: 3,
         aiBatchApplyTotals: { failedRequests: 40 },
       }),
-      "1 image upload failed, 3 hex detections failed, 40 AI batch requests failed"
+      "1 image upload failed, 3 hex detections failed, 40 pictures in AI batches failed"
     );
   });
 });

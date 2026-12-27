@@ -43,7 +43,7 @@ import { ShadeClassificationEditor } from "@/components/shade-classification-edi
 import { setShadeFinishes } from "@/lib/api";
 import { applyFinishesResponse, finishesChanged } from "@/lib/shade-classification";
 
-/** A pick awaiting save: where the colour came from. */
+/** A pick awaiting save: where the color came from. */
 export interface PickedColor {
   hex: string;
   method: HexLabelSampleMethod;
@@ -185,7 +185,7 @@ export function ShadeLabeler({
         void saveFinishes();
         return;
       }
-      toast.error("No colour picked", { description: "Click the image, use the eyedropper, or type a #RRGGBB hex." });
+      toast.error("No color picked", { description: "Click the image, use the eyedropper, or type a #RRGGBB hex." });
       return;
     }
     if (finishesDirty && !(await saveFinishes())) return;
@@ -210,6 +210,9 @@ export function ShadeLabeler({
     function onKeyDown(event: Event) {
       if (!(event instanceof KeyboardEvent)) return;
       const target = event.target as HTMLElement | null;
+      // Typing in a dialog over the page (a confirmation) is not meant for the labeler.
+      const dialog = target instanceof HTMLElement ? target.closest('[role="dialog"]') : null;
+      if (dialog && !dialog.contains(rootRef.current)) return;
       // Let a focused button handle Enter/Space itself.
       if (event.key === "Enter" && target instanceof HTMLElement && ["BUTTON", "A"].includes(target.tagName)) return;
       const action: HexLabelKeyAction | null = hexLabelKeyAction(event, {
@@ -444,7 +447,7 @@ export function ShadeLabeler({
               maxLength={1000}
               rows={2}
               onChange={(event) => setNote(event.target.value)}
-              className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               placeholder="e.g. sampled the nail swatch, bottle shot is overexposed"
             />
           </label>

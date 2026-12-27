@@ -20,6 +20,9 @@ const SOURCES = [
 ];
 
 async function openAdmin(page: Page, tab: string) {
+  await page.addInitScript(() => {
+    window.confirm = () => false;
+  });
   await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.route("**/api/sources-admin", (route) => route.fulfill({ json: { sources: SOURCES } }));
   await page.route("**/api/brands-admin", (route) => route.fulfill({ json: { brands: [] } }));
@@ -64,7 +67,6 @@ test("Admin Jobs picks by brand and sends the stored source names", async ({ pag
     body = route.request().postDataJSON();
     return route.fulfill({ json: { enqueued: 2, jobs: [] } });
   });
-  page.on("dialog", (dialog) => void dialog.accept());
 
   const brands = page.getByRole("region", { name: "Brand stores" });
   await expect(brands.getByRole("checkbox")).toHaveCount(5);
@@ -72,6 +74,10 @@ test("Admin Jobs picks by brand and sends the stored source names", async ({ pag
   await brands.getByRole("checkbox", { name: "Orly (Shopify)" }).check();
   await brands.getByRole("cell", { name: "Big Cartel", exact: true }).click(); // anywhere on the row
   await page.getByRole("button", { name: "Run Bulk (2 sources)" }).click();
+  // Asked in the page: an embedded browser pane blocks window.confirm without showing it.
+  await expect(page.getByRole("dialog")).toContainText("the full catalog of 2 sources");
+  expect(body.sources).toBeUndefined();
+  await page.getByRole("dialog").getByRole("button", { name: "Start bulk run" }).click();
   await expect.poll(() => body.sources).toEqual(["OrlyShopify", "PotionPolishBigCartel"]);
 
   await expect(page.getByRole("cell", { name: "Holo Taco · Shopify" })).toBeVisible(); // the job list

@@ -32,6 +32,8 @@ The package is automatically linked via npm workspaces — no publishing require
 | `Brand` | Canonical brand entity (`brand_id`, `name_canonical`) |
 | `Shade` | Canonical shade entity (`shade_id`, `brand_id`, `shade_name_canonical`, `finish`, `finishes`, `collection`, hex columns, `detected_hex_*` provenance, `hex_agreement`, etc.) |
 | `CatalogSearchResult` | Single search hit: shade with brand name, `finish`/`finishes`, `colorFamily`, similarity score, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
+| `CatalogColor` | One color of the catalog's chart: `{ hex, finishes }`, nothing that names the polish |
+| `CatalogStatsResponse` | Catalog totals and color sample for the landing page: `{ brands, shades, colors }` |
 | `CatalogSearchResponse` | Search response: `{ results, query, total }` |
 | `CatalogShadeDetail` | Full shade detail with brand info, aliases, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
 
@@ -149,6 +151,7 @@ Collection stats (#271): the `GET /api/stats/collection` payload behind the dash
 | `COLLECTION_STATS_TOP_BRANDS` (8), `COLLECTION_STATS_MONTHS` (12), `COLLECTION_STATS_MOST_WORN` (10), `COLLECTION_STATS_COST_PER_WEAR_LIST` (5) | List sizes used by the API |
 | `SPEND_STATUSES` | `["owned", "destash", "archived"]` — statuses whose purchase price counts as spend (a wishlist price is a target, not money spent) |
 | `CollectionStatsResponse` | `{ generatedAt, totals: { byStatus, total }, untried: { owned, untried, percent \| null }, wornVsWaiting: { worn, waiting }, spend, mostWorn, costPerWear: { currencies, pricedUnwornCount }, wishlist }`. `totals` count every row; `untried` and everything about wear count color polishes and toppers |
+| `OwnedSummaryStats`, `OwnedSummaryRow`, `summarizeOwned(rows)` (`stats/owned-summary.ts`) | What the dashboard shows of the owned polishes: count, brands, rating, finishes, color families, colors. The API runs it over the collection (`CollectionStatsResponse.owned`), the web over one that is fully loaded |
 | `WishlistValueStats` | `{ count, listPrices: ListPriceTotals }` — every wishlist row the polishes list shows and its brand list prices summed per currency (`sumListPrices`, unpriced counted) |
 | `CollectionSpendStats` | `{ currencies: CurrencySpend[], months (YYYY-MM, oldest first), pricedCount, unpricedCount }` |
 | `CurrencySpend` | One currency: `currency`, all-time `total` / `itemCount`, `byBrand` (top N + one "Other"), `byMonth` (zero-filled) |
@@ -186,7 +189,7 @@ Collection stats (#271): the `GET /api/stats/collection` payload behind the dash
 
 ### `constants/design-tokens.ts` (generated)
 
-Generated from `apps/web/src/app/globals.css` by `npm run sync:design-tokens` (don't edit; CI checks it with `--check`). Hex values for clients that can't use the web's `oklch()` CSS variables (the Expo app).
+Generated from `scripts/mobile-theme.css` (the mobile app's pinned colors) by `npm run sync:design-tokens` (don't edit; CI checks it with `--check`). Hex values for clients that can't use the web's `oklch()` CSS variables (the Expo app).
 
 | Export | Description |
 |--------|-------------|
@@ -455,7 +458,7 @@ Shareable wishlist (#268), behind the server flag `SHAREABLE_WISHLIST_ENABLED` (
 |------|-------------|
 | `WishlistShareStatus` | Owner view of their link (`GET/POST/PATCH/DELETE /api/wishlist-share`, `POST /api/wishlist-share/rotate`): `enabled`, `token` (re-derived; null when none or no longer derivable), `path` (`/w/?token=…`), `displayName`, `wishlistCount` (polishes the link shares), `hiddenCount` (own `user_submitted` shades kept private), `createdAt`, `rotatedAt` |
 | `WishlistShareEnableRequest` | `{ displayName?: string \| null }` — optional public name (≤ 60 chars, no email addresses) |
-| `PublicWishlistItem` | Public allowlist entry: `brand`, `name`, `finishes`, `hex` (display hex), `imageUrl` (public catalog image or null) |
+| `PublicWishlistItem` | Public allowlist entry: `brand`, `name`, `finishes`, `hex` (display hex), `estimated` (only guessed from the name), `topper`, `imageUrl` (public catalog image or null) |
 | `PublicShareRequest` | `{ token }`: body of `POST /api/shared-wishlist` and `POST /api/shared-look` |
 | `PublicWishlistResponse` | `POST /api/shared-wishlist`: `{ displayName, items, totalCount }` (`items` is cut at 500, `totalCount` is not) — no ids, email, notes, prices or quantities |
 | `wishlistSharePath(token)` | Web path of the public page, `/w/?token=<token>` (static export → query param) |
@@ -472,7 +475,7 @@ Shareable looks: a public, read-only link for one saved look, behind the server 
 | `LookShareStatus` | Owner view of one look's link (`GET/POST/PATCH/DELETE /api/look-share`): `lookKey`, `enabled`, `token` (re-derived; null when off or no longer derivable), `path` (`/l/?token=…`), `displayName`, `createdAt`, `revokedAt` |
 | `LookShareListResponse` | `GET /api/look-share`: `{ shares }`, the caller's live links |
 | `LookShareCreateRequest` | `{ lookKey, displayName? }`: share a saved look and/or set its public name (≤ 60 chars, no email addresses; omit to keep); also the body of `PATCH`, which only renames a live link |
-| `PublicLookStep` | Public allowlist step: `role`, `brand`/`name` (null for a color chip), `finishes`, `hex`, `imageUrl` (public catalog image or null) |
+| `PublicLookStep` | Public allowlist step: `role`, `brand`/`name` (null for a color chip), `finishes`, `hex`, `estimated`, `topper`, `imageUrl` (public catalog image or null) |
 | `PublicLookVibe` | `{ occasion, mood, finish }` (no "owned only") |
 | `PublicLookResponse` | `POST /api/shared-look`: `{ displayName, templateId, vibe, steps }`. No ids, email, ownership, notes, prices or saved free text |
 | `lookSharePath(token)` | Web path of the public page, `/l/?token=<token>` (static export → query param) |
@@ -578,12 +581,13 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `CaptureAutoAddRequest` / `CaptureAutoAddResponse` / `CaptureAutoAddUndoResponse` | Inventory mode's add without a tap (`added` / `exists` / `undone`) and taking it back (`removed` / `one_less` / `kept` / `nothing`), #533 |
 | `CAPTURE_AUTO_ADD_REFUSED_CODES` / `CaptureAutoAddRefusedCode` | `code` of the 409 that refuses an automatic add: `no_confident_match`, `shade_not_addable` |
 | `CaptureTakeBackResponse` | Taking back one save of the inventory review: `restored` / `kept` / `nothing` |
+| `CaptureUndoResponse` | `POST /api/capture/{captureId}/undo`: `shadeId`, `restored` (status and quantity before the save, or null) and `shadeDeleted` |
 | `CaptureDismissResponse` | `POST /api/capture/{captureId}/dismiss`: `captureId` and the stored `outcome` |
 | `CaptureAnswerRequest` / `CaptureAnswerResponse` | Answer question payloads for adaptive loop: `answer` is optional (required unless `skipSurface?` is sent; `skipSurface` skips a bottle photo of that surface); the response's `nextFrame?` is returned for a `skipSurface` answer |
 | `CaptureOwnershipRelationship` | Caller's relationship to a matched shade: `owned \| wishlisted \| notOwned` |
 | `CaptureOwnership` | `{ relationship, quantity? }` (`quantity` = total owned, only when `owned`) |
 | `CaptureCheckOutcome` | Resolver outcome reported by check: `matched \| needs_question \| unmatched` |
-| `CaptureCheckCandidate` | Match/candidate with `entityType`, `entityId`, `shadeId`, `display`, `confidence`, `ownership`, optional display `hex` (swatch) |
+| `CaptureCheckCandidate` | Match/candidate with `entityType`, `entityId`, `shadeId`, `display`, `confidence`, `ownership`, optional display `hex` and `finishes` (swatch) |
 | `CaptureCheckResponse` | `POST /api/capture/{captureId}/check` payload: outcome, confidence, `match?`, `candidates`, `questionKey?`, unchanged session `status` (read-only, never touches inventory); bottle flow adds `nextFrame?`, `suggestedShade?` (the create card's prefill) and `brandConflict?` |
 | `BOTTLE_SURFACES` / `BottleSurface` | Photographed surfaces: `front`, `bottom`, `glass`, `box` |
 | `BOTTLE_SURFACE_FRAME_TYPE` / `parseBottleSurface(value)` | Capture frame type per surface (`glass` → `color`, the others → `label`) and the exact-lowercase surface parser (`null` otherwise) |

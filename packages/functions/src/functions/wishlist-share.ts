@@ -1,7 +1,9 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
+  isEstimatedDisplayHex,
   resolveDisplayHex,
   SHARE_OFF_CODE,
+  resolveProductCategory,
   wishlistSharePath,
   WISHLIST_SHARE_FEATURE_DISABLED_CODE,
   type PublicWishlistItem,
@@ -39,6 +41,8 @@ import {
  * Public route (anonymous, rate-limited):
  *   POST   /api/shared-wishlist         body `{ token }`: owner display name + wishlist items (explicit
  *                                       allowlist). A POST because the host logs request URLs.
+ *   GET    /api/wishlist/shared        the same, token in `Authorization: Share <token>`: what the beta's site sends.
+ *                                       Can go once that site has been replaced.
  *
  * While the flag is off every route answers 404 `{ code: "feature_disabled" }`, before auth.
  */
@@ -321,6 +325,7 @@ interface PublicItemRow {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  productCategory: string | null;
   imageUrl: string | null;
   /** Rows before the LIMIT. */
   totalCount?: number | string;
@@ -331,7 +336,7 @@ interface PublicItemRow {
  * `user_submitted` shades stay hidden (private by default). The image is the shade's catalog
  * product swatch; it is exposed only as a public v2 proxy id (see `publicCatalogImageUrl`).
  */
-const PUBLIC_ITEMS_SQL = `
+export const PUBLIC_ITEMS_SQL = `
   SELECT
     COALESCE(b.name_canonical, '')        AS brand,
     COALESCE(s.shade_name_canonical, '')  AS name,
@@ -340,6 +345,7 @@ const PUBLIC_ITEMS_SQL = `
     s.vendor_hex                          AS "vendorHex",
     s.detected_hex                        AS "detectedHex",
     s.name_hex                            AS "nameHex",
+    s.product_category                    AS "productCategory",
     swatch_img.storage_url                AS "imageUrl",
     COUNT(*) OVER ()::int                 AS "totalCount"
   FROM user_inventory_item ui
@@ -359,21 +365,26 @@ const PUBLIC_ITEMS_SQL = `
   ORDER BY lower(b.name_canonical), lower(s.shade_name_canonical), s.shade_id
   LIMIT ${PUBLIC_WISHLIST_MAX_ITEMS}`;
 
-/** Map a row to the public allowlist. Nothing outside these five fields can leak. */
+/** Map a row to the public allowlist. Nothing outside these seven fields can leak. */
 export function toPublicWishlistItem(row: PublicItemRow, requestUrl: string): PublicWishlistItem {
   const finishes = Array.isArray(row.finishes)
     ? row.finishes.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
     : [];
   if (finishes.length === 0 && row.finish?.trim()) finishes.push(row.finish.trim());
+  const hexes = {
+    vendorHex: row.vendorHex ?? undefined,
+    detectedHex: row.detectedHex ?? undefined,
+    nameHex: row.nameHex ?? undefined,
+  };
+  const hex = resolveDisplayHex(hexes);
+  const hasHex = hex !== undefined && /^#[0-9A-Fa-f]{6}$/.test(hex);
   return {
     brand: row.brand ?? "",
     name: row.name ?? "",
     finishes,
-    hex: resolveDisplayHex({
-      vendorHex: row.vendorHex ?? undefined,
-      detectedHex: row.detectedHex ?? undefined,
-      nameHex: row.nameHex ?? undefined,
-    }) ?? null,
+    hex: hasHex ? hex : null,
+    estimated: hasHex && isEstimatedDisplayHex(hexes),
+    topper: resolveProductCategory(row.productCategory) === "topper",
     imageUrl: publicCatalogImageUrl(row.imageUrl, requestUrl),
   };
 }
@@ -486,5 +497,12 @@ app.http("wishlist-public", {
   methods: ["POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "shared-wishlist",
+  handler: withCors(requireShareableWishlist(getPublicWishlist)),
+});
+
+app.http("wishlist-public-by-header", {
+  methods: ["GET", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "wishlist/shared",
   handler: withCors(requireShareableWishlist(getPublicWishlist)),
 });

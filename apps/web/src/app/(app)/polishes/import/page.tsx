@@ -488,7 +488,7 @@ function StepIndicator({ step }: { step: Step }) {
           className={cn(
             "flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1 sm:px-3",
             index === current
-              ? "border-brand-purple bg-brand-pink-light/40 font-medium dark:bg-brand-purple/20"
+              ? "border-transparent bg-accent font-medium text-accent-foreground"
               : index < current
                 ? "text-foreground"
                 : "text-muted-foreground"

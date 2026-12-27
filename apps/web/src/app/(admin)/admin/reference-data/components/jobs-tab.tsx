@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isStoreClosedIngestionJob, type IngestionJob } from "swatchwatch-shared";
+import { isStoreClosedIngestionJob, type AdminSourceListItem, type IngestionJob } from "swatchwatch-shared";
 import { JOB_RUNS_PAGE_SIZE, jobRunsPageCount } from "@/lib/admin-jobs";
-import { listAdminJobs } from "@/lib/api";
+import { listAdminJobs, listAdminSources } from "@/lib/api";
 import { bringIntoView } from "@/lib/bring-into-view";
 import { ingestionJobStatusLabel, STORE_CLOSED_BADGE_CLASS, STORE_CLOSED_TITLE } from "@/lib/ingestion-job-status";
+import { sourceLabel, sourceTypeLabel } from "@/lib/source-groups";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,18 +38,35 @@ function formatDateTime(value?: string): string {
 function statusBadgeClass(status: IngestionJob["status"]): string {
   switch (status) {
     case "queued":
-      return "border-sky-500/40 bg-sky-500/10 text-sky-700";
+      return "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300";
     case "running":
-      return "border-amber-500/40 bg-amber-500/10 text-amber-700";
+      return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
     case "succeeded":
-      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700";
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
     case "failed":
-      return "border-destructive/40 bg-destructive/10 text-destructive";
+      return "border-destructive/40 bg-destructive/10 text-red-800 dark:text-red-300";
     case "cancelled":
       return "border-border bg-muted text-muted-foreground";
     default:
       return "border-border bg-muted text-muted-foreground";
   }
+}
+
+/** Both the stored name (`OrlyShopify`) and the one the table shows (`Orly`), so either finds the row. */
+function sourceSearchText(job: IngestionJob, sources: ReadonlyMap<string, AdminSourceListItem>): string {
+  const source = job.dataSourceName ? sources.get(job.dataSourceName) : undefined;
+  return `${job.dataSourceName ?? ""} ${source ? sourceLabel(source) : ""}`;
+}
+
+/** The brand or shop name with its shop system; the stored name when the source is not in the list. */
+function SourceName({ job, source }: { job: IngestionJob; source: AdminSourceListItem | undefined }) {
+  if (!source) return <>{job.dataSourceName ?? `Source ${job.dataSourceId}`}</>;
+  return (
+    <span title={source.name}>
+      {sourceLabel(source)}
+      {source.fetchable && <span className="text-muted-foreground"> · {sourceTypeLabel(source)}</span>}
+    </span>
+  );
 }
 
 export function JobsTab() {
@@ -63,6 +81,20 @@ export function JobsTab() {
   const [jobTypeFilter, setJobTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("all");
   const [page, setPage] = useState(1);
+
+  // Names only: without the admin list the table shows the stored source name.
+  const [sources, setSources] = useState<ReadonlyMap<string, AdminSourceListItem>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    listAdminSources()
+      .then((response) => {
+        if (!cancelled) setSources(new Map(response.sources.map((source) => [source.name, source])));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [selectedErrorJob, setSelectedErrorJob] = useState<IngestionJob | null>(null);
 
@@ -102,7 +134,7 @@ export function JobsTab() {
 
     return jobs.filter((job) => {
       if (normalizedSource.length > 0) {
-        const sourceText = `${job.dataSourceName ?? ""} ${job.dataSourceId}`.toLowerCase();
+        const sourceText = `${sourceSearchText(job, sources)} ${job.dataSourceId}`.toLowerCase();
         if (!sourceText.includes(normalizedSource)) return false;
       }
 
@@ -116,7 +148,7 @@ export function JobsTab() {
           job.status,
           // The label shown in the table ("Store closed"), so searching for it finds the row.
           ingestionJobStatusLabel(job),
-          job.dataSourceName ?? "",
+          sourceSearchText(job, sources),
           String(job.dataSourceId),
           String(job.ingestionJobId),
           job.errorSummary ?? "",
@@ -129,7 +161,7 @@ export function JobsTab() {
 
       return true;
     });
-  }, [jobs, query, sourceFilter, jobTypeFilter]);
+  }, [jobs, query, sourceFilter, jobTypeFilter, sources]);
 
   const pageCount = jobRunsPageCount(total);
 
@@ -144,6 +176,11 @@ export function JobsTab() {
         </Button>
       </div>
 
+      {pageCount > 1 && (
+        <p className="text-sm text-muted-foreground">
+          The status filter covers every run. The three text filters look only at the {jobs.length} runs on this page.
+        </p>
+      )}
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
         <Input
           aria-label="Search jobs on this page"
@@ -218,8 +255,10 @@ export function JobsTab() {
             )}
             {filteredJobs.map((job) => (
               <TableRow key={job.ingestionJobId}>
-                <TableCell>{job.dataSourceName ?? `Source ${job.dataSourceId}`}</TableCell>
-                <TableCell>{job.jobType}</TableCell>
+                <TableCell>
+                  <SourceName job={job} source={job.dataSourceName ? sources.get(job.dataSourceName) : undefined} />
+                </TableCell>
+                <TableCell title={job.jobType}>{job.jobType.replace(/_/g, " ")}</TableCell>
                 <TableCell>
                   <Badge
                     variant="outline"

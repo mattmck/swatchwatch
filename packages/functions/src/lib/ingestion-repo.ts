@@ -1,5 +1,5 @@
 import { query, transaction } from "./db";
-import { CONTINUATION_QUEUED_STAGE } from "./ingestion-continuation";
+import { CONTINUATION_QUEUED_STAGE, isAiBatchPending, readJobAiBatches } from "./ingestion-continuation";
 import { ConnectorProductRecord, type StoredNameColor } from "./connectors/types";
 import { SUPPORTED_SOURCES } from "./connectors/types";
 import { isShopifyProductsSource } from "./connectors/registry";
@@ -20,6 +20,7 @@ import {
   type DetectedHexProvenance,
 } from "./hex-provenance";
 import { submitVisionHexBatch } from "./azure-openai-batch";
+import { findAskedHexQuestions, rememberBatchedHexes, rememberUnreadHexes, type HexQuestion } from "./hex-questions";
 import { uploadSourceImageToBlob, ensureContainer } from "./blob-storage";
 import { describeImageStoreFailure } from "./image-store-error";
 import { toImageProxyUrlFromOrigin } from "./image-proxy";
@@ -228,6 +229,10 @@ export interface HoloTacoMaterializationOptions {
    * (`correctBrandStoreShade`). Unset or null: the correction is only in the job log.
    */
   actorUserId?: number | null;
+  /** The ingestion job this runs in; a picture in one of its batches is not asked again while it is alive. */
+  jobId?: number;
+  /** Called as soon as a hex batch is submitted, before the call returns: the worker saves its id then. */
+  onAiBatchSubmitted?: (batch: HoloTacoAiBatchDetails) => Promise<void>;
 }
 
 interface MakeupColorVariant {
@@ -337,6 +342,8 @@ interface HoloTacoImagePreparationMetrics {
   hexDetectionSkipped: number;
   /** Subset of hexDetectionSkipped: same image as last run and the shade already has a hex. */
   hexDetectionSkippedUnchanged: number;
+  /** The model already answered for this picture without a color, or it is in a batch now. */
+  hexDetectionSkippedAsked: number;
   /** Subset of hexDetectionSkipped: not a color polish (topper, coat, treatment; #349, D-D). */
   hexDetectionSkippedCategory: number;
   /** Subset of hexDetected whose hex was replaced by a measured palette chip (`HEX_DETECTION_SNAP_ENABLED`). */
@@ -1463,6 +1470,7 @@ async function prepareHoloTacoImageData(
     hexDetectionFailures: 0,
     hexDetectionSkipped: 0,
     hexDetectionSkippedUnchanged: 0,
+    hexDetectionSkippedAsked: 0,
     hexDetectionSkippedCategory: 0,
     hexSnapped: 0,
     batchRequestsQueued: 0,
@@ -1866,6 +1874,23 @@ async function prepareHoloTacoImageData(
         : `${sourceLogPrefix} Skipping AI for ${unchangedWithHex.size} record(s) with an unchanged image and an existing detected hex`
     );
   }
+  // Pictures the model already answered without a color, or that are in a batch now (hex-questions.ts).
+  const detectionChecksums = new Map<string, string>();
+  if (detectHexFromImage) {
+    for (const result of uploadResults) {
+      const checksumSha256 = detectionImages.get(result)?.checksumSha256 ?? result.checksumSha256;
+      if (result.holo && checksumSha256 && detectsHex(result.holo)) detectionChecksums.set(result.record.externalId, checksumSha256);
+    }
+  }
+  const askedBefore = await findAskedHexQuestions(
+    dataSourceId,
+    [...detectionChecksums].map(([externalId, checksumSha256]) => ({ externalId, checksumSha256 })),
+    { overwrite: overwriteDetectedHex }
+  );
+  const questionOf = (externalId: string): HexQuestion[] => {
+    const checksumSha256 = detectionChecksums.get(externalId);
+    return checksumSha256 ? [{ externalId, checksumSha256 }] : [];
+  };
   const detectionStartedAt = Date.now();
   const detectionConcurrency = getHexDetectionConcurrency();
   progressLogger?.info(
@@ -1948,6 +1973,14 @@ async function prepareHoloTacoImageData(
         adoptsExistingShades
           ? `${sourceLogPrefix} Skipping AI for ${record.externalId}: shade already has a detected hex`
           : `${sourceLogPrefix} Skipping AI for ${record.externalId}: image unchanged and shade already has a detected hex`
+      );
+    } else if (shouldRunAiDetection && holo && askedBefore.has(record.externalId)) {
+      metrics.hexDetectionSkipped += 1;
+      metrics.hexDetectionSkippedAsked += 1;
+      logItem(
+        askedBefore.get(record.externalId) === "waiting"
+          ? `${sourceLogPrefix} Skipping AI for ${record.externalId}: this image is in a batch that has not come back`
+          : `${sourceLogPrefix} Skipping AI for ${record.externalId}: the model already found no color in this image`
       );
     } else if (shouldRunAiDetection && holo) {
       if (!imageForAi) {
@@ -2058,6 +2091,7 @@ async function prepareHoloTacoImageData(
             logItem(successMessage, successData);
           } else {
             logItem(`${sourceLogPrefix} No hex returned from AI for ${record.externalId}`);
+            if (rawDetection.foundNone) await rememberUnreadHexes(dataSourceId, questionOf(record.externalId));
           }
           // Pacing is per concurrency slot: this slot waits before taking the next record.
           const delayMs = getHexDetectionDelayMs();
@@ -2096,7 +2130,8 @@ async function prepareHoloTacoImageData(
       detectedHex,
       detectedFinishes,
       detectedHexProvenance,
-      detectionApplies: Boolean(shouldRunAiDetection && imageForAi),
+      // No color will come for a picture the model cannot read, so a takeover must not wait for one.
+      detectionApplies: Boolean(shouldRunAiDetection && imageForAi) && askedBefore.get(record.externalId) !== "unread",
       additionalImages,
       imageSetComplete: result.imageSetComplete,
     };
@@ -2167,6 +2202,7 @@ async function prepareHoloTacoImageData(
       hexDetectionFailures: metrics.hexDetectionFailures,
       hexDetectionSkipped: metrics.hexDetectionSkipped,
       hexDetectionSkippedUnchanged: metrics.hexDetectionSkippedUnchanged,
+      hexDetectionSkippedAsked: metrics.hexDetectionSkippedAsked,
       hexDetectionSkippedCategory: metrics.hexDetectionSkippedCategory,
       hexSnapped: metrics.hexSnapped,
       batchRequestsQueued: metrics.batchRequestsQueued,
@@ -2247,6 +2283,8 @@ async function prepareHoloTacoImageData(
                   detectedFinishes: detection.finishes,
                   provenance: provenanceFromDetection(detection),
                 });
+              } else if (rawDetection.foundNone) {
+                await rememberUnreadHexes(dataSourceId, questionOf(queued.customId));
               }
             } catch (detectionError) {
               metrics.hexDetectionFailures += 1;
@@ -2282,6 +2320,13 @@ async function prepareHoloTacoImageData(
         });
       }
     }
+  }
+
+  if (aiBatch) {
+    // Outside the try: an error here must not send the same pictures through the fallback above. Saved
+    // first of all, because a batch nobody knows about is paid for and never applied.
+    await options?.onAiBatchSubmitted?.(aiBatch);
+    if (options?.jobId) await rememberBatchedHexes(dataSourceId, options.jobId, queuedBatchRequests.flatMap(({ customId }) => questionOf(customId)));
   }
 
   return {
@@ -2821,7 +2866,8 @@ export async function cancelIngestionJobsWaitingForMessage(cancelReason: string)
 
 /**
  * The AI name colors stored for these products of a data source, by external id (#532). A builtin
- * guess (the AI call failed) is left out, so the next run asks again. Rows stored before
+ * guess made because the AI call failed is left out, so the next run asks again; one made because the AI
+ * knew no color (`nameHexAiFoundNone`) is kept. Rows stored before
  * `nameHexSource` existed count when `hexSource` says the AI answered.
  */
 export async function loadStoredNameColors(
@@ -2832,13 +2878,20 @@ export async function loadStoredNameColors(
     `SELECT external_id AS "externalId",
             normalized_json ->> 'brand' AS "brand",
             normalized_json ->> 'colorName' AS "colorName",
-            normalized_json ->> 'nameHex' AS "nameHex"
+            normalized_json ->> 'nameHex' AS "nameHex",
+            CASE WHEN normalized_json ->> 'nameHexAiFoundNone' = 'true'
+                 THEN normalized_json ->> 'nameHexSource' ELSE 'ai-lookup' END AS "nameHexSource"
      FROM external_product
      WHERE data_source_id = $1
        AND external_id = ANY($2::text[])
        AND normalized_json ->> 'colorName' IS NOT NULL
-       AND normalized_json ->> 'nameHex' ~ '^#[0-9A-Fa-f]{6}$'
-       AND COALESCE(normalized_json ->> 'nameHexSource', normalized_json ->> 'hexSource') = 'ai-lookup'`,
+       AND (
+         normalized_json ->> 'nameHexAiFoundNone' = 'true'
+         OR (
+           normalized_json ->> 'nameHex' ~ '^#[0-9A-Fa-f]{6}$'
+           AND COALESCE(normalized_json ->> 'nameHexSource', normalized_json ->> 'hexSource') = 'ai-lookup'
+         )
+       )`,
     [dataSourceId, externalIds]
   );
   return new Map(
@@ -2862,6 +2915,9 @@ export async function upsertExternalProducts(
         skipped += 1;
         continue;
       }
+      // One character Postgres cannot store, in one product, would fail the whole job on every run.
+      record.raw = storableJson(record.raw);
+      record.normalized = storableJson(record.normalized);
 
       const result = await client.query<{ inserted: boolean }>(
         `WITH upsert AS (
@@ -2971,6 +3027,19 @@ export interface AwaitingAiBatchJobRecord {
   sourceMetadata?: Record<string, unknown> | null;
   metrics: Record<string, unknown>;
   startedAt: string;
+}
+
+/** Azure input files of the AI batches that running jobs have not applied yet. */
+export async function listIngestionBatchFilesInUse(): Promise<Set<string>> {
+  const result = await query<{ metrics: Record<string, unknown> | null }>(
+    `SELECT metrics_json AS metrics FROM ingestion_job WHERE status = 'running'`
+  );
+  return new Set(
+    result.rows
+      .flatMap((row) => readJobAiBatches(row.metrics ?? {}).entries)
+      .filter(isAiBatchPending)
+      .flatMap((entry) => (typeof entry.inputFileId === "string" ? [entry.inputFileId] : []))
+  );
 }
 
 /**
@@ -3884,6 +3953,30 @@ async function preResolveRecordShades(
   return out;
 }
 
+/** Seed of the per-brand advisory lock, so its keys never meet another lock's. */
+const CATALOG_BRAND_LOCK_SEED = 552_001;
+
+const UNSTORABLE_CHARACTERS = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const CATALOG_BRAND_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended($1, ${CATALOG_BRAND_LOCK_SEED}))`;
+
+/** One key for a brand however a source spells it: stores that list "Cirque" and "Cirque Colors" must meet. */
+async function brandLockKey(client: PoolClient, brandName: string): Promise<string> {
+  const brand = await client.query<{ name: string | null }>(
+    `SELECT name_canonical AS name FROM brand WHERE brand_id = ${INGESTED_BRAND_ID_SQL("$1")}`,
+    [brandName]
+  );
+  const name = brand.rows[0]?.name ?? brandName;
+  return shadeNameKey(name) || name.toLowerCase();
+}
+
+/** `value` without the characters jsonb refuses (NUL, half of a surrogate pair); the same object when it has none. */
+export function storableJson<T>(value: T): T {
+  const json = JSON.stringify(value);
+  // JSON.stringify writes both as an escape, and a whole pair as the character itself.
+  if (json === undefined || !/\\u(?:0000|d[89a-f])/.test(json)) return value;
+  return JSON.parse(json, (_key, entry: unknown) => (typeof entry === "string" ? entry.replace(UNSTORABLE_CHARACTERS, "") : entry)) as T;
+}
+
 async function materializePreparedHoloTacoRecord(
   client: PoolClient,
   dataSourceId: number,
@@ -3940,6 +4033,10 @@ async function materializePreparedHoloTacoRecord(
     return delta;
   }
   const brandKey = brandName.toLowerCase();
+  // One record of a brand at a time, over all jobs: no unique index stops two same-name shades
+  // (product_line_id is NULL), so two sources listing one new polish at once would each create it. A
+  // record's transaction takes this one lock only, so two of them cannot block each other for ever.
+  await client.query(CATALOG_BRAND_LOCK_SQL, [await brandLockKey(client, brandName)]);
   let brandId = brandCache.get(brandKey);
 
   if (!brandId) {

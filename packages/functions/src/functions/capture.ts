@@ -27,6 +27,7 @@ import {
   parseBottleSurface,
   resolveDisplayHex,
   type BottleSurface,
+  type CaptureSessionOutcome,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
@@ -120,6 +121,7 @@ import {
   loadBottleGlobalCandidates,
   loadColorDistances,
   resolveBottle,
+  suggestedShadeFromReads,
   sumFrameModelCalls,
   visionConfidenceFromFrames,
 } from "../lib/bottle-resolver";
@@ -338,6 +340,15 @@ function asksForName(sticker: StickerReadContext): boolean {
 }
 
 /**
+ * A model call that failed while the photo's text was still read: the person sees an unread label, so
+ * without this event an outage looks like bad photos. A read cut short by the time budget reports
+ * `capture.read_timed_out` instead.
+ */
+function reportReadFailure(read: "parse" | "sticker", signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) trackEvent("capture.read_failed", { frameType: "label", read });
+}
+
+/**
  * Closed-set vision read of the sticker, when needed (known brand, or unusable OCR). A brand
  * with more shades than the prompt list holds is read open: a partial list would force wrong
  * picks. The front is read for its brand only, so it is read (open) only when OCR is unusable.
@@ -399,6 +410,7 @@ async function runStickerRead(
       onModelCall: () => {
         audit.modelCalls += 1;
       },
+      onFailure: () => reportReadFailure("sticker", signal),
     }
   );
   audit.closedSet = vision?.closedSet ?? shadeNames.length > 0;
@@ -503,9 +515,14 @@ async function runFrameAiExtraction(
     if (frameType === "label" && ocrResult && ocrResult.rawText.trim().length > 0) {
       try {
         llmResult = await timer.time("parse", () =>
-          parseLabelText(ocrResult.rawText, hints, { deployment: labelDeployment, signal })
+          parseLabelText(ocrResult.rawText, hints, {
+            deployment: labelDeployment,
+            signal,
+            onFailure: () => reportReadFailure("parse", signal),
+          })
         );
       } catch (error) {
+        reportReadFailure("parse", signal);
         console.warn(
           `[capture] LLM label parsing failed: ${error instanceof Error ? error.message : String(error)}`
         );
@@ -1791,6 +1808,8 @@ async function startCapture(
     delete metadata.bottle;
     // So is the resolver verdict, which the failure report reads (#537).
     delete metadata.resolver;
+    // And what a save can take back (`lib/capture-undo.ts`).
+    delete metadata.saveUndo;
     // And the label deployment, which only `body.labelDeployment` (checked above) can set.
     delete metadata.labelReader;
     if (labelReader.deployment) metadata.labelReader = { deployment: labelReader.deployment };
@@ -2635,18 +2654,21 @@ function sameEntity(a: CaptureMatchCandidate, b: CaptureMatchCandidate): boolean
   return a.entityType === b.entityType && a.entityId === b.entityId;
 }
 
-/** Display hex (vendor > detected > name) per shade id, for the verdict swatch. */
-async function loadDisplayHexes(shadeIds: Array<number | null>): Promise<Map<string, string>> {
+/** What a swatch of each shade shows: its display hex (vendor > detected > name), and the finishes it is painted with. */
+async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<string, { hex?: string; finishes: string[] }>> {
   const ids = Array.from(new Set(shadeIds.filter((id): id is number => id !== null)));
-  const hexes = new Map<string, string>();
-  if (ids.length === 0) return hexes;
+  const looks = new Map<string, { hex?: string; finishes: string[] }>();
+  if (ids.length === 0) return looks;
   const result = await query<{
     shadeId: string;
     vendorHex: string | null;
     detectedHex: string | null;
     nameHex: string | null;
+    finishes: string[] | null;
   }>(
-    `SELECT shade_id::text AS "shadeId", vendor_hex AS "vendorHex", detected_hex AS "detectedHex", name_hex AS "nameHex"
+    `SELECT shade_id::text AS "shadeId", vendor_hex AS "vendorHex", detected_hex AS "detectedHex", name_hex AS "nameHex",
+            CASE WHEN cardinality(finishes) > 0 THEN finishes
+                 WHEN NULLIF(btrim(finish), '') IS NOT NULL THEN ARRAY[finish]::text[] END AS finishes
      FROM shade
      WHERE shade_id = ANY($1::bigint[])`,
     [ids]
@@ -2657,9 +2679,19 @@ async function loadDisplayHexes(shadeIds: Array<number | null>): Promise<Map<str
       detectedHex: row.detectedHex ?? undefined,
       nameHex: row.nameHex ?? undefined,
     });
-    if (hex) hexes.set(row.shadeId, hex);
+    looks.set(row.shadeId, { ...(hex ? { hex } : {}), finishes: row.finishes ?? [] });
   }
-  return hexes;
+  return looks;
+}
+
+/** The finish catalog's names and aliases; undefined (the built-in words) when it cannot be loaded. */
+async function loadFinishWordList(): Promise<string[] | undefined> {
+  try {
+    const catalog = await loadFinishCatalog();
+    return [...catalog.validNames, ...catalog.aliases.keys()];
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -2710,18 +2742,30 @@ async function computeCaptureCheckWithResolution(
       skuId: c.entityType === "sku" ? String(c.entityId) : null,
     }))
   );
-  const hexes = await loadDisplayHexes(candidates.map((c) => c.shadeId));
-  const checkCandidates: CaptureCheckCandidate[] = candidates.map((c, i) => ({
-    entityType: c.entityType,
-    entityId: String(c.entityId),
-    shadeId: c.shadeId === null ? null : String(c.shadeId),
-    display: c.display,
-    confidence: c.confidence,
-    ownership: ownerships[i],
-    ...(c.shadeId !== null && hexes.has(String(c.shadeId)) ? { hex: hexes.get(String(c.shadeId)) } : {}),
-    ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
-    ...(typeof c.colorDistance === "number" ? { colorDistance: c.colorDistance } : {}),
-  }));
+  const looks = await loadSwatchLooks(candidates.map((c) => c.shadeId));
+  const checkCandidates: CaptureCheckCandidate[] = candidates.map((c, i) => {
+    const look = c.shadeId === null ? undefined : looks.get(String(c.shadeId));
+    return {
+      entityType: c.entityType,
+      entityId: String(c.entityId),
+      shadeId: c.shadeId === null ? null : String(c.shadeId),
+      display: c.display,
+      confidence: c.confidence,
+      ownership: ownerships[i],
+      ...(look?.hex ? { hex: look.hex } : {}),
+      ...(look?.finishes.length ? { finishes: look.finishes } : {}),
+      ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
+      // Measured against a color the model did not pick, it would say something about the wrong thing.
+      ...(typeof c.colorDistance === "number" && !resolution?.evidence.glassHexGuessed ? { colorDistance: c.colorDistance } : {}),
+    };
+  });
+  // Without a brand the resolver suggests nothing, but what was read still fills the new-shade card.
+  // Only the answer changes: the photo plan and the verdict never see it.
+  const suggestedShade =
+    resolution?.bottle?.suggestedShade ??
+    (resolution?.bottle && outcome !== "matched"
+      ? suggestedShadeFromReads(resolution.evidence, await loadFinishWordList())
+      : null);
   const matched = match;
   const matchIndex = matched ? candidates.findIndex((c) => sameEntity(c, matched)) : -1;
 
@@ -2739,7 +2783,7 @@ async function computeCaptureCheckWithResolution(
     ...(isFeatureEnabled("bottleCapture") && resolution
       ? { readSoFar: summarizeCaptureRead(resolution.evidence, resolution.bottle?.brand ?? null) }
       : {}),
-    ...(resolution?.bottle?.suggestedShade ? { suggestedShade: resolution.bottle.suggestedShade } : {}),
+    ...(suggestedShade ? { suggestedShade } : {}),
     ...(resolution?.bottle?.brandConflict ? { brandConflict: resolution.bottle.brandConflict } : {}),
   };
   return { response, resolution };
@@ -2851,6 +2895,25 @@ async function dismissCapture(
   }
 }
 
+/** How the caller's session ended, if it has, and the sides it holds a photo of: what a page that was reloaded needs. */
+async function getSessionPhotos(
+  sessionId: number,
+  userId: number
+): Promise<{ outcome: CaptureSessionOutcome | null; surfaces: BottleSurface[] }> {
+  const { rows } = await query<{ outcome: CaptureSessionOutcome | null; surfaces: unknown[] | null }>(
+    `SELECT cs.outcome,
+            (SELECT array_agg(DISTINCT cf.quality_json->>'surface')
+             FROM capture_frame cf
+             WHERE cf.capture_session_id = cs.capture_session_id) AS surfaces
+     FROM capture_session cs
+     WHERE cs.capture_session_id = $1
+       AND cs.user_id = $2`,
+    [sessionId, userId]
+  );
+  const taken = (rows[0]?.surfaces ?? []).map((surface) => parseBottleSurface(surface));
+  return { outcome: rows[0]?.outcome ?? null, surfaces: BOTTLE_SURFACES.filter((surface) => taken.includes(surface)) };
+}
+
 async function getCaptureStatus(
   request: HttpRequest,
   context: InvocationContext,
@@ -2872,7 +2935,7 @@ async function getCaptureStatus(
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
 
-    const question = await getOpenQuestion(session.id);
+    const [question, photos] = await Promise.all([getOpenQuestion(session.id), getSessionPhotos(session.id, userId)]);
 
     const response: CaptureStatusResponse = {
       captureId: session.captureId,
@@ -2882,9 +2945,14 @@ async function getCaptureStatus(
       acceptedEntityId: session.acceptedEntityId || undefined,
       metadata: session.metadata || undefined,
       question: toCaptureQuestion(question),
+      ...(photos.outcome ? { outcome: photos.outcome } : {}),
       // A session that is over asks for no more photos, whatever was planned last.
       ...(isFeatureEnabled("bottleCapture")
-        ? { nextFrame: isTerminalCaptureStatus(session.status) ? null : readLastNextFrame(session.metadata) }
+        ? {
+            nextFrame: isTerminalCaptureStatus(session.status) ? null : readLastNextFrame(session.metadata),
+            photographed: photos.surfaces,
+            skipped: readBottleFlowState(session.metadata).skipped,
+          }
         : {}),
     };
 

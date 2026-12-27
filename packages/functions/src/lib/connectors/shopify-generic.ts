@@ -20,7 +20,7 @@ import {
 import { detectHexFromColorName, stripHtmlToText } from "./color-name-detection.js";
 import { shopifyProductText } from "../product-text.js";
 import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
-import { classifyIngestedProduct, classifyProductCategory, namesNoShade } from "../product-category.js";
+import { classifyIngestedProduct, classifyProductCategory, MAX_PRODUCT_TITLE_LENGTH, namesNoShade } from "../product-category.js";
 import type { ProductCategory } from "swatchwatch-shared";
 import type { SourceKind, SourceSettings } from "../source-settings.js";
 import { parseRetailerTitle, type RetailerTitle } from "./retailer-title.js";
@@ -407,6 +407,17 @@ const BUNDLE_TAGS = new Set([
   "gift-set",
 ]);
 
+/** Tags that say nothing about the product. Moon Shine Mani: its single shades that a bundle offers. */
+const IGNORED_STORE_TAGS: Readonly<Record<string, readonly string[]>> = {
+  MoonShineManiShopify: ["bundles"],
+};
+
+/** The product's tags without the ones that mislead on this store. */
+function storeTags(source: string, tags: unknown): string[] {
+  const ignored = Object.hasOwn(IGNORED_STORE_TAGS, source) ? IGNORED_STORE_TAGS[source] : [];
+  return normalizeTags(tags).filter((tag) => !ignored.includes(tag.trim().toLowerCase()));
+}
+
 /**
  * True when the product's tags mark it as a set/bundle. Tags are lowercased,
  * trimmed, and `_`/whitespace runs are folded to `-`, so `Collection Set` and
@@ -559,7 +570,7 @@ export class ShopifyGenericConnector implements ProductConnector {
     let filtered = gated;
     if (textFilter) {
       filtered = filtered.filter(({ product, retailer }) => {
-        const tags = retailer ? retailer.tags : normalizeTags(product.tags);
+        const tags = retailer ? retailer.tags : storeTags(this.source, product.tags);
         const values = [
           asNonEmptyString(product.title),
           asNonEmptyString(product.vendor),
@@ -1087,12 +1098,13 @@ export function gateShopifyProduct(
   settings?: SourceSettings
 ): ShopifyGateResult {
   const reject = { accept: false, category: "accessory" as ProductCategory };
-  if (!asNonEmptyString(product.id) || !asNonEmptyString(product.title)) {
+  const title = asNonEmptyString(product.title);
+  if (!asNonEmptyString(product.id) || !title || title.length > MAX_PRODUCT_TITLE_LENGTH) {
     return reject;
   }
 
   const retailerMode = usesRetailerListingTitles(source, settings);
-  const tags = retailerMode ? stripRetailerTagPipes(normalizeTags(product.tags)) : normalizeTags(product.tags);
+  const tags = retailerMode ? stripRetailerTagPipes(normalizeTags(product.tags)) : storeTags(source, product.tags);
   const productType = asNonEmptyString(product.product_type);
 
   // Skip accessories, non-nail products and bundles; keep coats/toppers with their category (#347).
@@ -1180,7 +1192,7 @@ export async function enrichShopifyRecord(
   const storeProductLine = retailer ? null : shopifyStoreProductLine(source, product);
   // A mini of a polish the store also sells in the regular size (lib/other-size.ts).
   const otherSize = retailer ? null : storeOtherSize(source, rawTitle)?.size ?? null;
-  const tags = retailer ? retailer.tags : normalizeTags(product.tags);
+  const tags = retailer ? retailer.tags : storeTags(source, product.tags);
   const productType = asNonEmptyString(product.product_type);
 
   const handle = asNonEmptyString(product.handle);
@@ -1199,6 +1211,7 @@ export async function enrichShopifyRecord(
   const vendorHex = extractHexFromProduct(product);
   let nameHex: string | null = null;
   let nameHexSource: "ai-lookup" | "builtin-lookup" | null = null;
+  let nameHexAiFoundNone = false;
   let hexSource: string | null = null;
 
   if (vendorHex) {
@@ -1210,7 +1223,8 @@ export async function enrichShopifyRecord(
   const colorName = name;
   if (storedNameColor?.colorName === colorName && storedNameColor.brand === vendor) {
     nameHex = storedNameColor.nameHex;
-    nameHexSource = "ai-lookup";
+    nameHexSource = storedNameColor.nameHexSource;
+    nameHexAiFoundNone = nameHexSource !== "ai-lookup";
   } else {
     // Brand-aware lookup: "Mooncat Wildberry" is a specific product, not the
     // generic word, so hand the model the vendor, collection, description and tags.
@@ -1225,6 +1239,7 @@ export async function enrichShopifyRecord(
         finishes,
       },
     });
+    nameHexAiFoundNone = aiResult.aiFoundNone === true;
     if (aiResult.hex) {
       nameHex = aiResult.hex;
       nameHexSource = aiResult.provider === "azure-openai" ? "ai-lookup" : "builtin-lookup";
@@ -1281,6 +1296,8 @@ export async function enrichShopifyRecord(
       nameHex: nameHex || null,
       // Who answered for nameHex: only an AI answer is reused by later runs, a builtin guess is not.
       nameHexSource,
+      // The AI knows no color for this name: later runs do not ask while the brand and name stay.
+      ...(nameHexAiFoundNone ? { nameHexAiFoundNone } : {}),
       hexSource,
       createdAt: asNonEmptyString(product.created_at),
       updatedAt: asNonEmptyString(product.updated_at),

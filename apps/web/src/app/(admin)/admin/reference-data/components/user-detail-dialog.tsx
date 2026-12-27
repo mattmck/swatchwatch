@@ -5,6 +5,7 @@ import type { AdminAuditEvent, AdminUserDetailResponse, AdminUserUpdateRequest }
 import { toast } from "sonner";
 import { getAdminUser, updateAdminUser } from "@/lib/api";
 import { configuredEntraTenantId, entraUserAdminUrl, passwordResetInstructions } from "@/lib/entra-admin-links";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -153,6 +154,7 @@ export function UserDetailDialog({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const entraTenantId = configuredEntraTenantId();
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   async function copyResetInstructions() {
     try {
@@ -188,7 +190,13 @@ export function UserDetailDialog({
     if (!detail || !form || !pendingRequest) return;
     if (pendingRequest.suspended === true) {
       const label = detail.user.email ?? detail.user.handle ?? `#${detail.user.userId}`;
-      if (!window.confirm(`Suspend ${label}? They will be blocked from the app until reactivated.`)) return;
+      const confirmed = await confirm({
+        title: `Suspend ${label}?`,
+        description: "They are blocked from the app until you reactivate them. Their collection and photos stay.",
+        confirmLabel: "Suspend",
+        destructive: true,
+      });
+      if (!confirmed) return;
     }
     try {
       setSaving(true);
@@ -209,6 +217,7 @@ export function UserDetailDialog({
   return (
     <Dialog open={userId !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        {confirmDialog}
         <DialogHeader>
           <DialogTitle>User #{userId}</DialogTitle>
           <DialogDescription>
@@ -294,8 +303,8 @@ export function UserDetailDialog({
                   onChange={(event) => setForm({ ...form, note: event.target.value })}
                 />
               </label>
-              {saveError && <p className="text-destructive">{saveError}</p>}
-              {saveMessage && <p className="text-muted-foreground">{saveMessage}</p>}
+              {saveError && <p role="alert" className="text-destructive">{saveError}</p>}
+              {saveMessage && <p role="status" className="text-muted-foreground">{saveMessage}</p>}
             </section>
 
             <section className="space-y-2">

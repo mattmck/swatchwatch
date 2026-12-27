@@ -82,7 +82,9 @@ export function WishlistShare({ empty }: { empty: boolean }) {
   if (hidden) return null;
   const failure = <RetryNotice message="We couldn't check whether your wishlist is shared." onRetry={retry} busy={loading} />;
   if (value === "failed" && !open) return failure;
-  if (empty && !open && !status?.enabled) return null;
+  // Both: the counts are from when the status was asked for, the prop knows when the last polish left since.
+  const nothingToShare = empty || (status !== null && status.wishlistCount + status.hiddenCount === 0);
+  if (nothingToShare && !open && !status?.enabled) return null;
 
   /** Sends a change and shows its answer, unless a later one has been sent since. */
   const change = async (request: Promise<WishlistShareStatus>) => {

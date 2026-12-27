@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -15,7 +16,8 @@ import type {
 } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
-import { ChevronDown } from "lucide-react";
+import { changedPolishFields } from "@/lib/polish-form-changes";
+import { ChevronDown, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
 import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
@@ -52,7 +54,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ColorDot } from "@/components/color-dot";
 import { FinishBadges } from "@/components/finish-badges";
 import { ErrorState } from "@/components/error-state";
 import { loadErrorMessage } from "@/lib/offline";
@@ -96,10 +97,16 @@ const PRESET_SWATCHES = [
 
 const RATING_STARS = [1, 2, 3, 4, 5] as const;
 
-/** `/polishes/new`: add a polish by hand, or edit one (`?id=`). "Add another" starts a fresh form. */
+/**
+ * `/polishes/new`: add a polish by hand, or edit one (`?id=`). "Add another" starts a fresh form. Add and
+ * edit share an address path, so the router keeps this mounted from one to the other: that starts over too.
+ */
 export default function PolishFormPage() {
+  const editId = useSearchParams().get("id");
   const [round, setRound] = useState(0);
-  return <PolishForm key={round} another={round > 0} onAddAnother={() => setRound((value) => value + 1)} />;
+  return (
+    <PolishForm key={`${editId ?? "new"}:${round}`} another={round > 0} onAddAnother={() => setRound((value) => value + 1)} />
+  );
 }
 
 function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother: () => void }) {
@@ -142,6 +149,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const pickedRef = useRef<HTMLDivElement>(null);
   /** False until the user changes the number: then the API's own rule for the status decides. */
   const [quantityTyped, setQuantityTyped] = useState(isEditing);
+  // The last add ended without an answer from the API: it may have been saved all the same.
+  const unansweredRef = useRef(false);
   const [loadingExisting, setLoadingExisting] = useState(isEditing);
   // Edit mode: the polish could not be loaded. The form is not shown then: saving it would write its
   // empty fields over the stored ones.
@@ -152,6 +161,10 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   // Edit mode: the color shown when loaded. Sent back only when it was changed, so saving another
   // field never turns a guessed color into the brand's own.
   const [originalHex, setOriginalHex] = useState("");
+  // Edit mode: the form as loaded, so that a save sends only what was changed in it.
+  const loadedFormRef = useRef<typeof form | null>(null);
+  // Edit mode: the fields of saves that got no answer. They may be stored, so they are sent again.
+  const unansweredFieldsRef = useRef(new Set<string>());
   // The optional fields: folded away on a new polish, open when editing.
   const [moreOpen, setMoreOpen] = useState(isEditing);
   // Add guard (#266): saving as owned/wishlist shows owned near-dupes first.
@@ -250,7 +263,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           legacyFinish: data.finish ?? "",
           primary: existingFinishes[0],
         });
-        setForm({
+        const loadedForm = {
           brand: data.brand ?? "",
           name: data.name ?? "",
           color: data.color ?? "",
@@ -258,14 +271,17 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           finishes: Array.from(new Set(existingFinishes)),
           collection: data.collection ?? "",
           quantity: String(data.quantity ?? 1),
-          status: data.status ?? "owned",
+          status: data.status ?? ("owned" as PolishStatus),
           purchasePrice: data.purchasePrice != null ? String(data.purchasePrice) : "",
           purchaseCurrency: data.purchaseCurrency ?? "",
           size: data.size ?? "",
           rating: data.rating ?? 0,
           notes: data.notes ?? "",
           tags: data.tags?.join(", ") ?? "",
-        });
+        };
+        // Not in the collection yet: this save adds it, with every field.
+        loadedFormRef.current = data.status ? loadedForm : null;
+        setForm(loadedForm);
       })
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(loadErrorMessage(err, "The polish could not be loaded."));
@@ -305,7 +321,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
       // Editing sends an emptied name too, so it is cleared.
       collection: isEditing ? form.collection.trim() : form.collection.trim() || undefined,
     };
-    const payload: PolishUpdateRequest = {
+    const fullPayload: PolishUpdateRequest = {
       // A chosen catalog polish is named by its id; nothing about the shade itself is sent.
       ...(picked ? { shadeId: picked.id } : catalogPolish ? {} : shadeFields),
       // The count of a polish the user has is never sent from here, where it can be old: another bottle is
@@ -324,6 +340,14 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         ? { barcode: scanPrefill.barcode, barcodeFormat: scanPrefill.barcodeFormat }
         : {}),
     };
+    const loadedForm = loadedFormRef.current;
+    const payload =
+      isEditing && loadedForm
+        ? {
+            ...Object.fromEntries(Object.entries(fullPayload).filter(([key]) => unansweredFieldsRef.current.has(key))),
+            ...changedPolishFields(loadedForm, form, fullPayload),
+          }
+        : fullPayload;
     // `status`, not `form.status`: an owned polish saved with 0 bottles is archived, not an add.
     const intent: AddGuardIntent | null =
       status === "owned" ? "own" : status === "wishlist" ? "wishlist" : null;
@@ -371,7 +395,13 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         );
       } else {
         const { brand, name } = picked ?? shadeText();
-        const created = await createPolish({ ...payload, brand, name, color: payload.color ?? "" });
+        const created = await createPolish({
+          ...payload,
+          brand,
+          name,
+          color: payload.color ?? "",
+          ...(unansweredRef.current ? { retry: true } : {}),
+        });
         if (listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
           leaveManualSave(safeSessionStorage(), {
@@ -390,6 +420,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         }
       }
     } catch (err: unknown) {
+      unansweredRef.current = !(err instanceof ApiError) || err.status >= 500;
+      if (unansweredRef.current) Object.keys(payload).forEach((key) => unansweredFieldsRef.current.add(key));
       const refused = err instanceof ApiError ? serverFieldError(err) : null;
       if (refused) showFieldErrors(refused);
       else setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
@@ -445,10 +477,6 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
       )}
 
       <Card className="relative overflow-hidden">
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-        />
         <CardHeader>
           <CardTitle>Polish details</CardTitle>
           {!catalogPolish && !picked && (
@@ -483,7 +511,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
               />
             ) : catalogPolish ? (
               <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2">
-                <ColorDot hex={originalHex} size="md" className="shrink-0" />
+                <PolishTip hex={originalHex} finishes={form.finishes} />
                 <div className="min-w-0 text-sm">
                   <p className="break-words font-medium">{`${form.brand} ${form.name}`}</p>
                   <p className="text-muted-foreground">
@@ -707,11 +735,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 <span id="rating-label" className="text-sm font-medium">
                   Rating
                 </span>
-                <div className="relative flex flex-wrap items-center gap-x-3 overflow-hidden rounded-xl border border-brand-lilac/40 bg-card px-3 py-2 shadow-sm">
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 opacity-30 [background:linear-gradient(120deg,rgba(248,211,226,0.6),rgba(156,123,255,0.35))]"
-                  />
+                <div className="relative flex flex-wrap items-center gap-x-3 overflow-hidden rounded-lg">
                   <div role="group" aria-labelledby="rating-label" className="relative flex">
                     {RATING_STARS.map((star) => {
                       const isActive = star <= form.rating;
@@ -722,13 +746,13 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                           onClick={() => update("rating", form.rating === star ? 0 : star)}
                           className={`relative z-10 rounded-full p-2.5 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isActive
-                              ? "scale-105 drop-shadow-[0_6px_20px_rgba(158,91,255,0.35)]"
+                              ? ""
                               : "opacity-70 hover:opacity-100"
                           }`}
                           aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
                           aria-pressed={isActive}
                         >
-                          <GradientStar active={isActive} gradientId={`rating-star-${star}`} />
+                          <Star className={cn("size-6", isActive && "fill-current")} aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -793,7 +817,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                   placeholder="Formula notes, number of coats, etc."
                   value={form.notes}
                   onChange={(e) => update("notes", e.target.value)}
-                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
+                  className="flex w-full rounded-lg border border-input bg-card px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
                 />
               )}
             </FormField>
@@ -822,7 +846,6 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 type="submit"
                 disabled={submitting || (alreadyOwned && !finishesScan)}
                 aria-describedby={alreadyOwned ? "picked-note" : undefined}
-                className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90 disabled:opacity-60"
               >
                 {submitting
                   ? "Saving…"
@@ -880,7 +903,6 @@ function PickedPolish({
   onChange: () => void;
 }) {
   const owned = polish.status === "owned";
-  const hex = resolveDisplayHex(polish);
   return (
     <div
       ref={ref}
@@ -889,10 +911,10 @@ function PickedPolish({
       aria-labelledby="picked-label picked-name"
       aria-describedby="picked-note"
       data-testid="picked-polish"
-      className="space-y-3 rounded-lg border border-brand-lilac/60 bg-muted/40 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="space-y-3 rounded-lg bg-muted/50 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-3">
-        {hex && <ColorDot hex={hex} size="lg" className="shrink-0" />}
+        <PolishSwatch polish={polish} size="lg" />
         <div className="min-w-0 space-y-1 text-sm">
           <p id="picked-label" className="text-xs font-medium text-muted-foreground">
             From the catalog
@@ -927,26 +949,5 @@ function PickedPolish({
         </Button>
       </div>
     </div>
-  );
-}
-
-function GradientStar({ active, gradientId }: { active: boolean; gradientId: string }) {
-  return (
-    <svg viewBox="0 0 24 24" role="presentation" className="size-6 drop-shadow-sm" aria-hidden>
-      <defs>
-        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="oklch(0.852 0.107 341.3)" />
-          <stop offset="100%" stopColor="oklch(0.546 0.275 290.7)" />
-        </linearGradient>
-      </defs>
-      <polygon
-        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-        fill={active ? `url(#${gradientId})` : "transparent"}
-        stroke={active ? "oklch(0.546 0.275 290.7)" : "oklch(0.785 0.128 299.5)"}
-        strokeWidth={active ? 1.2 : 1}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

@@ -16,6 +16,14 @@ import type { FinishCatalog } from "./finishes";
 const DEFAULT_BATCH_API_VERSION = "2025-03-01-preview";
 const DEFAULT_BATCH_COMPLETION_WINDOW = "24h";
 const REQUEST_TIMEOUT_MS = 30000;
+const DELETE_TIMEOUT_MS = 10000;
+/**
+ * Azure keeps at most 500 files without an expiry and refuses every batch after that. 14 days is the
+ * shortest expiry it accepts and far longer than a batch normally takes (24 h window).
+ */
+const BATCH_FILE_EXPIRY = { anchor: "created_at", seconds: 1_209_600 } as const;
+/** The most files one list request returns. */
+const MAX_LISTED_FILES = 10_000;
 
 export interface VisionHexBatchRequest {
   customId: string;
@@ -140,9 +148,9 @@ function parseErrorBody(bodyText: string): string {
   return bodyText.length > 500 ? `${bodyText.slice(0, 500)}…` : bodyText;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     return await fetch(url, {
@@ -216,6 +224,8 @@ export async function submitVisionHexBatch(
   const uploadUrl = `${cfg.endpoint}/openai/files?api-version=${cfg.apiVersion}`;
   const form = new FormData();
   form.append("purpose", "batch");
+  form.append("expires_after.anchor", BATCH_FILE_EXPIRY.anchor);
+  form.append("expires_after.seconds", String(BATCH_FILE_EXPIRY.seconds));
   form.append(
     "file",
     new Blob([jsonl], { type: "application/jsonl" }),
@@ -250,6 +260,7 @@ export async function submitVisionHexBatch(
       completion_window:
         process.env.AZURE_OPENAI_BATCH_COMPLETION_WINDOW?.trim() ||
         DEFAULT_BATCH_COMPLETION_WINDOW,
+      output_expires_after: BATCH_FILE_EXPIRY,
       metadata: {
         purpose: "swatchwatch_hex_detection",
         request_count: String(requests.length),
@@ -342,6 +353,60 @@ export async function downloadBatchFileContent(fileId: string): Promise<string> 
   }
 
   return response.text();
+}
+
+export interface AzureBatchFile {
+  id: string;
+  filename: string;
+  purpose: string;
+  /** Unix seconds. */
+  createdAt: number;
+  expiresAt: number | null;
+  bytes: number | null;
+}
+
+/** The account's batch input files, oldest first. An entry without an id or creation time is left out. */
+export async function listBatchInputFiles(): Promise<AzureBatchFile[]> {
+  const cfg = getBatchConfig();
+  const params = new URLSearchParams({
+    purpose: "batch",
+    order: "asc",
+    limit: String(MAX_LISTED_FILES),
+    "api-version": cfg.apiVersion,
+  });
+  const response = await fetchWithTimeout(`${cfg.endpoint}/openai/files?${params}`, {
+    method: "GET",
+    headers: buildAuthHeaders(cfg),
+  });
+  const body = await parseBatchApiResponse<{ data?: Record<string, unknown>[] }>(response, "file list");
+  return (Array.isArray(body.data) ? body.data : []).flatMap((row) =>
+    typeof row.id === "string" && typeof row.created_at === "number"
+      ? [
+          {
+            id: row.id,
+            filename: typeof row.filename === "string" ? row.filename : "",
+            purpose: typeof row.purpose === "string" ? row.purpose : "",
+            createdAt: row.created_at,
+            expiresAt: typeof row.expires_at === "number" ? row.expires_at : null,
+            bytes: typeof row.bytes === "number" ? row.bytes : null,
+          },
+        ]
+      : []
+  );
+}
+
+/** Deletes a file from the account; one that is already gone is not an error. */
+export async function deleteBatchFile(fileId: string): Promise<void> {
+  const cfg = getBatchConfig();
+  const response = await fetchWithTimeout(
+    `${cfg.endpoint}/openai/files/${encodeURIComponent(fileId)}?api-version=${cfg.apiVersion}`,
+    { method: "DELETE", headers: buildAuthHeaders(cfg) },
+    DELETE_TIMEOUT_MS
+  );
+  if (response.ok || response.status === 404) return;
+  throw new Error(
+    `Azure OpenAI batch file delete failed (${response.status}): ${parseErrorBody(await response.text())}`
+  );
 }
 
 function parseJsonLine(line: string): Record<string, unknown> | null {

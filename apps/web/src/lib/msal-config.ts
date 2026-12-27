@@ -1,4 +1,5 @@
 import { LogLevel, type Configuration } from "@azure/msal-browser";
+import { signInNetworkClient } from "./auth-network";
 
 /**
  * Build MSAL configuration from environment variables.
@@ -49,6 +50,7 @@ export function buildMsalConfig(): Configuration | null {
       cacheLocation: "localStorage",
     },
     system: {
+      networkClient: signInNetworkClient,
       loggerOptions: {
         loggerCallback: (level: LogLevel, message: string) => {
           if (level === LogLevel.Error || level === LogLevel.Warning) {

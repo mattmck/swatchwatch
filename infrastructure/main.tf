@@ -711,6 +711,11 @@ resource "azurerm_application_insights" "main" {
 # #644): the exception and ingestion alerts read logs, so they go quiet with it.
 
 locals {
+  # Both Function Apps: the timers move to the Flex app at the cutover (#885).
+  function_app_roles_kql = join(", ", [
+    for name in concat([azurerm_linux_function_app.main.name], azurerm_function_app_flex_consumption.main[*].name) : "\"${name}\""
+  ])
+
   availability_tests = {
     web = {
       description = "Web home page"
@@ -781,8 +786,9 @@ resource "azurerm_consumption_budget_resource_group" "monthly" {
   }
 }
 
-# Server errors only: requests/failed also counts 4xx (401s from expired tokens,
-# 404s), which would page on normal traffic. Each 5xx result code is its own series.
+# Server errors only, and all of them: requests/count, not requests/failed. The Functions host marks a
+# request failed only when the function throws, so a 500 the API answered itself counts as a success
+# (dev, 2026-12: 18 of 18). Each 5xx result code is its own series.
 resource "azurerm_monitor_metric_alert" "api_5xx" {
   count               = local.alerts_enabled ? 1 : 0
   name                = "${local.resource_prefix}-alert-api-5xx-${local.unique_suffix}"
@@ -795,7 +801,7 @@ resource "azurerm_monitor_metric_alert" "api_5xx" {
 
   criteria {
     metric_namespace = "microsoft.insights/components"
-    metric_name      = "requests/failed"
+    metric_name      = "requests/count"
     aggregation      = "Count"
     operator         = "GreaterThan"
     threshold        = var.alert_api_5xx_threshold
@@ -880,6 +886,128 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "ingestion_failed" {
       | where _ResourceId =~ "${lower(azurerm_application_insights.main.id)}"
       | where Name == "ingestion.job_failed"
       | project TimeGenerated, JobId = tostring(Properties.jobId), Error = tostring(Properties.error)
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  auto_mitigation_enabled = true
+
+  action {
+    action_groups = [azurerm_monitor_action_group.main[0].id]
+  }
+}
+
+# Sign-in broken for everyone. Refusals count only when no request got in, and not for an expired or
+# malformed token, which an old tab or a scanner sends; a sign-in error the browser reports counts by itself, because people who are already
+# signed in keep getting in. Cancelled, uninvited and disabled sign-ins are no fault (`kind`, auth-errors.ts).
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "sign_in_failing" {
+  count                = local.alerts_enabled ? 1 : 0
+  name                 = "${local.resource_prefix}-alert-sign-in-${local.unique_suffix}"
+  display_name         = "${local.resource_prefix} sign-in failing"
+  description          = "Nobody gets in: the API refused ${var.alert_sign_in_failure_threshold}+ tokens in 15 minutes and accepted none, or ${var.alert_sign_in_failure_threshold}+ sign-ins came back from Microsoft with an error. After a deploy, check the client id and tenant settings first. An error Microsoft shows on its own page, without sending the person back, is not seen here."
+  resource_group_name  = azurerm_resource_group.main.name
+  location             = azurerm_log_analytics_workspace.main.location
+  scopes               = [azurerm_log_analytics_workspace.main.id]
+  severity             = 1
+  evaluation_frequency = "PT15M"
+  window_duration      = "PT15M"
+
+  criteria {
+    query                   = <<-KQL
+      AppEvents
+      | where _ResourceId =~ "${lower(azurerm_application_insights.main.id)}"
+      | where Name in ("auth.success", "auth.failure", "auth.sign_in_failed")
+      | summarize
+          Accepted = sumif(ItemCount, Name == "auth.success"),
+          Refused = sumif(ItemCount, Name == "auth.failure" and tostring(Properties.reason) in ("token_rejected", "b2c_not_configured") and tostring(Properties.code) !in ("ERR_JWT_EXPIRED", "ERR_JWT_INVALID", "ERR_JWS_INVALID")),
+          BrowserFailed = sumif(ItemCount, Name == "auth.sign_in_failed" and tostring(Properties.kind) == "failed")
+      | where (Refused >= ${var.alert_sign_in_failure_threshold} and Accepted == 0) or BrowserFailed >= ${var.alert_sign_in_failure_threshold}
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  auto_mitigation_enabled = true
+
+  action {
+    action_groups = [azurerm_monitor_action_group.main[0].id]
+  }
+}
+
+# Rapid Add's paid reads failing (capture.ts): the text, label, sticker or color read got no answer, or
+# the photo's time budget ran out. One photo can report more than one.
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "photo_reading_failing" {
+  count                = local.alerts_enabled ? 1 : 0
+  name                 = "${local.resource_prefix}-alert-photo-reading-${local.unique_suffix}"
+  display_name         = "${local.resource_prefix} photo reading failing"
+  description          = "${var.alert_photo_read_failure_threshold}+ Rapid Add photo reads failed or ran out of time in 15 minutes. People only see unread labels. Check Azure OpenAI for throttling (429) and the deployment names."
+  resource_group_name  = azurerm_resource_group.main.name
+  location             = azurerm_log_analytics_workspace.main.location
+  scopes               = [azurerm_log_analytics_workspace.main.id]
+  severity             = 1
+  evaluation_frequency = "PT15M"
+  window_duration      = "PT15M"
+
+  criteria {
+    query                   = <<-KQL
+      AppEvents
+      | where _ResourceId =~ "${lower(azurerm_application_insights.main.id)}"
+      | where Name in ("capture.read_failed", "capture.read_timed_out")
+      | summarize Failed = sum(ItemCount)
+      | where Failed >= ${var.alert_photo_read_failure_threshold}
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  auto_mitigation_enabled = true
+
+  action {
+    action_groups = [azurerm_monitor_action_group.main[0].id]
+  }
+}
+
+# The scheduled jobs throw when they fail (functions/*-sweep.ts, catalog-refresh.ts), which marks the run
+# as failed. One failure a night never reaches the exception alert. The every-minute AI batch poller is
+# left out: it retries, and a job it gives up on raises ingestion_failed.
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "timer_failed" {
+  count                = local.alerts_enabled ? 1 : 0
+  name                 = "${local.resource_prefix}-alert-timer-${local.unique_suffix}"
+  display_name         = "${local.resource_prefix} scheduled job failed"
+  description          = "A scheduled job failed: photo cleanup, nightly catalog refresh, stranded-job sweep or import cleanup. See the exception with the same operation id; the next run tries again."
+  resource_group_name  = azurerm_resource_group.main.name
+  location             = azurerm_log_analytics_workspace.main.location
+  scopes               = [azurerm_log_analytics_workspace.main.id]
+  severity             = 2
+  evaluation_frequency = "PT15M"
+  window_duration      = "PT30M" # a run is logged under its start time, so a long one arrives late
+
+  criteria {
+    query                   = <<-KQL
+      AppRequests
+      | where AppRoleName in~ (${local.function_app_roles_kql})
+      | where Name in ("capture-frame-sweep", "orphan-media-sweep", "catalog-refresh", "ingestion-stranded-sweep", "polish-import-session-cleanup")
+      | where Success == false
+      | project TimeGenerated, Name
     KQL
     time_aggregation_method = "Count"
     operator                = "GreaterThan"

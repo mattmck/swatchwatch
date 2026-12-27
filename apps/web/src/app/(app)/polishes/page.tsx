@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { isUntriedInventory, resolveDisplayHex } from "swatchwatch-shared";
-import { deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
+import { ApiError, deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch } from "@/components/polish-tip";
 import { LogManiButton } from "@/components/log-mani-button";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { WishlistShare } from "@/components/wishlist-share";
@@ -80,7 +81,7 @@ import { buildFinishOptions, knownFinishNames } from "@/lib/finish-options";
 import { FinishBadges } from "@/components/finish-badges";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
 import { ColorFamilyChips } from "@/components/color-family-chips";
-import { ProductCategoryChips, ProductCategoryPill, TopperSwatch, showsTopperSwatch } from "@/components/product-category";
+import { ProductCategoryChips, ProductCategoryPill, showsTopperSwatch } from "@/components/product-category";
 import { MarkAccessoryButton } from "@/components/admin-catalog-panel";
 import { parseProductCategoryParam } from "@/lib/product-category-filter";
 import { parseColorFamilyParam, serializeColorFamilies } from "@/lib/color-family-filter";
@@ -148,7 +149,7 @@ function PolishesPageInner() {
 function PolishesPageFallback() {
   return (
     <div className="flex min-h-[420px] items-center justify-center">
-      <BrandSpinner className="h-9 w-9" />
+      <BrandSpinner />
     </div>
   );
 }
@@ -616,6 +617,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           }
         })
         .catch((err: unknown) => {
+          // Deleted on another device since: read the list again, so it shows as it is now.
+          if (err instanceof ApiError && err.status === 404) refreshDueRef.current = true;
           settleWrite(original.status, original.status);
           setPolishes((prev) => rollbackOptimistic(prev, polishId, optimistic, original));
           const reason = err instanceof Error && err.message ? `: ${err.message}` : "";
@@ -631,7 +634,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       const original = polishes.find((p) => p.id === polishId);
       if (!original || actionPendingById[polishId]) return;
 
-      // Add guard (#266): Add or ♡ wishlist on a shade the caller does not own yet shows its
+      // Add guard (#266): "Add" / "♡ wishlist" on a shade the caller does not own yet shows its
       // owned near-dupes first, like the stepper's Add.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status
@@ -705,6 +708,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     requestAnimationFrame(() => searchInputRef.current?.focus());
   };
 
+  // In My Collection and Wishlist every polish has the status the heading names.
+  const oneStatus = statuses.length === 1;
   const isWide = useMediaQuery("(min-width: 1024px)");
   const showEmptyState = hasLoaded && !error && pageItems.length === 0;
   const emptyStateKind = polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
@@ -858,15 +863,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
       {/* Table (replaced by the empty state above: a full-width table cell clips it on phones) */}
       <div
-        className={`relative overflow-hidden rounded-lg border transition-opacity ${
+        className={`relative overflow-hidden rounded-2xl border bg-card transition-opacity ${
           loading ? "opacity-60" : ""
         } ${showEmptyState || error ? "hidden" : ""}`}
         aria-busy={loading}
       >
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-        />
         {/* Narrow screens: one card per polish with its actions inline (below lg). Only one of the two
             layouts is rendered: both would double the work of every filter, page and quick action. */}
         {!isWide && (
@@ -907,33 +908,18 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   <li key={polish.id} className="space-y-2 py-3 pl-4 pr-3" data-testid="polish-card">
                     {/* Tapping anywhere up here opens the polish: the name's link covers it. */}
                     <div className="relative flex items-start gap-3">
-                      {polish.swatchImageUrl ? (
-                        <SwatchThumbnail
-                          src={polish.swatchImageUrl}
-                          displaySize={48}
-                          alt=""
-                          fallbackHex={isTopper ? null : displayHex}
-                          className="size-12 shrink-0 rounded-md border object-cover"
-                        />
-                      ) : isTopper ? (
-                        <TopperSwatch size="lg" className="size-12 rounded-md" />
-                      ) : (
-                        <div
-                          className={cn("size-12 shrink-0 rounded-md border", !displayHex && "bg-muted/40")}
-                          style={displayHex ? { backgroundColor: displayHex } : undefined}
-                        />
-                      )}
+                      <PolishSwatch polish={polish} size="lg" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs text-muted-foreground">{polish.brand}</p>
+                        <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
                         <Link
                           href={`/polishes/detail?id=${polish.id}&returnTo=${encodeURIComponent(returnToHref)}`}
-                          className="break-words font-medium text-primary outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                          className="break-words text-base font-semibold underline decoration-foreground/30 underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
                         >
                           {polish.name}
                         </Link>
                         <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
                         <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <StatusChip status={polish.status} />
+                          {!oneStatus && <StatusChip status={polish.status} />}
                           {features.maniLog && polish.isUntried && <UntriedBadge />}
                           <FinishBadges polish={polish} finishTypes={finishTypes} max={2} />
                         </div>
@@ -961,17 +947,15 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           </div>
                         )}
                       </div>
-                      {/* Without a picture the color already fills its place. */}
-                      {polish.swatchImageUrl &&
-                        (isTopper ? (
-                          <TopperSwatch size="md" />
-                        ) : (
-                          <ColorDot
-                            hex={displayHex}
-                            size="md"
-                            className="shrink-0 ring-2 ring-white/80 shadow-[0_0_0_1px_rgba(66,16,126,0.18)]"
-                          />
-                        ))}
+                      {polish.swatchImageUrl && (
+                        <SwatchThumbnail
+                          src={polish.swatchImageUrl}
+                          displaySize={56}
+                          alt=""
+                          hideWhenMissing
+                          className="size-14 shrink-0 rounded-lg object-cover"
+                        />
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {displayHex && !isTopper && (
@@ -1019,7 +1003,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         <div>
         <Table>
           <TableHeader className="sticky top-0 z-10">
-            <TableRow className="glass border-b border-border/60">
+            <TableRow className="border-b bg-card hover:bg-card">
               <TableHead className="w-28" aria-sort={getAriaSort("status")}>
                 <button
                   type="button"
@@ -1031,7 +1015,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("status")}
                 </button>
               </TableHead>
-              <TableHead className="w-12 text-xs">Image</TableHead>
+              <TableHead className="w-14 text-xs">Color</TableHead>
+              <TableHead className="w-14 text-xs">Picture</TableHead>
               <TableHead aria-sort={getAriaSort("brand")}>
                 <button
                   type="button"
@@ -1054,7 +1039,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("name")}
                 </button>
               </TableHead>
-              <TableHead className="w-14 text-xs">Color</TableHead>
               <TableHead className="w-12 text-xs">Similar</TableHead>
               <TableHead aria-sort={getAriaSort("finish")}>
                 <button
@@ -1079,7 +1063,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 </button>
               </TableHead>
               {isAdmin && (
-                <TableHead className="w-36 text-right">Admin</TableHead>
+                <TableHead className="w-16 text-right text-xs">Admin</TableHead>
               )}
               <TableHead className="w-40 text-right text-xs">Actions</TableHead>
             </TableRow>
@@ -1094,7 +1078,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 return (
                   <TableRow
                     key={polish.id}
-                    className="transition-colors hover:bg-brand-pink-light/20"
+                    className="hover:bg-muted/60"
                   >
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
@@ -1102,7 +1086,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         {features.maniLog && polish.isUntried && <UntriedBadge />}
                       </div>
                     </TableCell>
-                    <TableCell>
+                          <TableCell>
+                      <PolishSwatch polish={polish} />
+                    </TableCell>
+              <TableCell>
                       {polish.swatchImageUrl ? (
                         <Link href={detailHref(polish.id, returnToHref)} tabIndex={-1} aria-hidden="true" className="inline-block">
                           {/* The name beside it is the same link, so this one is for the mouse only. */}
@@ -1110,22 +1097,22 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                             src={polish.swatchImageUrl}
                             displaySize={40}
                             alt=""
-                            fallbackHex={showsTopperSwatch(polish.productCategory) ? null : resolveDisplayHex(polish)}
+                            hideWhenMissing
                             className="h-10 w-10 rounded-md border object-cover transition-opacity hover:opacity-85"
                           />
                         </Link>
                       ) : (
-                        <div className="h-10 w-10 rounded-md border bg-muted/40" />
+                        <span className="sr-only">No picture</span>
                       )}
                     </TableCell>
-                    <TableCell className="font-medium">{polish.brand}</TableCell>
+                    <TableCell className="text-muted-foreground">{polish.brand}</TableCell>
                     <TableCell className="whitespace-normal">
                       {/* Name block (name + buy link), then the pills: right-aligned beside it where there is room (#350), below it otherwise, so a name is not broken word by word. */}
-                      <div className="flex min-w-44 flex-col gap-1 2xl:flex-row 2xl:items-start 2xl:gap-2">
+                      <div className={cn("flex flex-col gap-1 2xl:flex-row 2xl:items-start 2xl:gap-2", isAdmin ? "min-w-24" : "min-w-44")}>
                         <div className="min-w-0 flex-1">
                           <Link
                             href={detailHref(polish.id, returnToHref)}
-                            className="break-words text-primary hover:underline"
+                            className="break-words font-semibold underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
                           >
                             {polish.name}
                           </Link>
@@ -1153,17 +1140,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell>
-                      {showsTopperSwatch(polish.productCategory) ? (
-                        <TopperSwatch size="md" />
-                      ) : (
-                        <ColorDot
-                          hex={resolveDisplayHex(polish)}
-                          size="md"
-                          className="ring-2 ring-white/80 shadow-[0_0_0_1px_rgba(66,16,126,0.18),0_8px_20px_rgba(66,16,126,0.16)]"
-                        />
-                      )}
-                    </TableCell>
                     <TableCell className="text-center">
                       {resolveDisplayHex(polish) && !showsTopperSwatch(polish.productCategory) && (
                         <Link
@@ -1186,9 +1162,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         <div className="flex items-center justify-end gap-1">
                         <Button
                           type="button"
-                          size="xs"
+                          size="icon-xs"
                           variant="outline"
-                          className="min-w-[102px] justify-center"
+                          className="pointer-coarse:size-11"
+                          aria-label={`Recalculate the color of ${polish.name}`}
+                          title="Recalculate the color"
                           disabled={recalcPending || offline}
                           onClick={() => handleRecalcHex(polish.id)}
                         >
@@ -1197,7 +1175,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           ) : (
                             <Sparkles className="size-3" />
                           )}
-                          {recalcPending ? "Submitting…" : "Recalc"}
                         </Button>
                         <MarkAccessoryButton
                           shadeId={polish.id}

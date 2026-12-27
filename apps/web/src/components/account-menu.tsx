@@ -112,7 +112,7 @@ export function AccountMenu({
         >
           <span
             aria-hidden="true"
-            className="inline-flex size-8 items-center justify-center rounded-full bg-gradient-brand text-xs font-semibold text-white"
+            className="inline-flex size-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
           >
             {initials}
           </span>

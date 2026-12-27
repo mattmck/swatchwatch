@@ -18,9 +18,9 @@ export function UserCard({
   onSignOut?: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-brand-purple/20 bg-card/80 p-3 shadow-[0_10px_24px_rgba(66,16,126,0.1)]">
+    <div className="rounded-2xl border bg-card p-3">
       <div className="flex items-center gap-2.5">
-        <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-brand text-xs font-semibold text-white shadow-glow-brand">
+        <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
           {accountInitials(name)}
         </span>
         <div className="min-w-0">

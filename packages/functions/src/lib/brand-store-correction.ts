@@ -492,6 +492,8 @@ export async function correctBrandStoreShade(
       targetShadeId: plan.targetShadeId,
       adminUserId: args.actorUserId,
       sourceKind: "catalog",
+      // Ownership is the status, never the quantity: a wishlist row must not add a bottle.
+      inventoryQuantity: "same_status",
       note: `${AUDIT_NOTE}${args.sourceName ? ` (${args.sourceName})` : ""}`,
     });
   } catch (error) {

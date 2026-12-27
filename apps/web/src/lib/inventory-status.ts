@@ -1,5 +1,4 @@
 import type { ArchiveReason, Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { countsForWear, isUntriedInventory } from "swatchwatch-shared";
 
 /** Display labels for inventory statuses (issue #261). */
 export const POLISH_STATUS_LABELS: Record<PolishStatus, string> = {
@@ -90,51 +89,4 @@ export function formatPurchasePrice(
     }
   }
   return `${price.toFixed(2)}${currency ? ` ${currency}` : ""}`;
-}
-
-/** What the `collection.summary` telemetry event reports (issue #262). */
-export interface CollectionSummary {
-  /** Owned polishes (`status === "owned"`), base coats and the like included. */
-  owned: number;
-  /** Owned color polishes and toppers never tried (`isUntriedInventory`). */
-  untried: number;
-  /** Their share of the owned color polishes and toppers, a whole percent; null when there are none. */
-  untriedPercent: number | null;
-  /** Wishlist polishes (`status === "wishlist"`), from the API list `total`. */
-  wishlist: number;
-}
-
-/**
- * The summary of the owned rows the dashboard already loads and the wishlist's size. The numbers on
- * screen come from the collection stats instead; both go by `isUntriedInventory`. Rows that are not
- * owned are ignored, so a stale or mixed list cannot skew the percentage.
- */
-export function summarizeCollection(
-  ownedRows: ReadonlyArray<Pick<Polish, "status" | "triedAt" | "productCategory">>,
-  wishlistTotal: number
-): CollectionSummary {
-  let owned = 0;
-  let wearable = 0;
-  let untried = 0;
-  for (const row of ownedRows) {
-    if (row.status !== "owned") continue;
-    owned += 1;
-    if (countsForWear(row.productCategory)) wearable += 1;
-    if (isUntriedInventory(row)) untried += 1;
-  }
-  return {
-    owned,
-    untried,
-    untriedPercent: wearable > 0 ? Math.round((untried / wearable) * 100) : null,
-    wishlist: Math.max(0, Math.floor(Number.isFinite(wishlistTotal) ? wishlistTotal : 0)),
-  };
-}
-
-/** The average of the ratings given, and how many there are. Unrated polishes do not count as 0. */
-export function averageRating(
-  rows: ReadonlyArray<Pick<Polish, "rating">>
-): { average: number; count: number } | null {
-  const ratings = rows.map((row) => row.rating).filter((rating): rating is number => Boolean(rating));
-  if (ratings.length === 0) return null;
-  return { average: ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length, count: ratings.length };
 }

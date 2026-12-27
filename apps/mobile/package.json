@@ -9,7 +9,7 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/**/*.test.ts tests/*.test.tsx",
+    "test": "tsx --test \"src/**/*.test.ts\" \"tests/*.test.tsx\"",
     "eas-build-pre-install": "! env | grep '^EXPO_PUBLIC_.*REPLACE_WITH_'",
     "eas-build-post-install": "npm run build:shared --prefix ../.."
   },

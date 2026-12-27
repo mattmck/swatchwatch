@@ -5,6 +5,7 @@ import { isChinaGlazePolish } from "./china-glaze.js";
 import { isCirqueColorsPolish } from "./cirque-colors.js";
 import { isCndPolish } from "./cnd.js";
 import { isCotePolish } from "./cote.js";
+import { isGlamPolishPolish } from "./glam-polish.js";
 import { isHarlowAndCoPolish } from "./harlow-and-co.js";
 import { isHypnoticPolishPolish } from "./hypnotic-polish.js";
 import { isLemmingLacquerPolish } from "./lemming-lacquer.js";
@@ -24,6 +25,7 @@ import { isPotionPolishPolish } from "./potion-polish.js";
 import { isStellaChromaPolish } from "./stella-chroma.js";
 import { isSweetAndSourPolish } from "./sweet-and-sour.js";
 import { isSwampGlossPolish } from "./swamp-gloss.js";
+import { UNTYPED_SHOP_FILTERS } from "./untyped-shops.js";
 import { isWetNWildPolish } from "./wet-n-wild.js";
 import type { SourceSettings } from "../../source-settings.js";
 import type { StoreFilterProduct, StoreProductFilter } from "./types.js";
@@ -72,6 +74,10 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   SwampGlossShopify: isSwampGlossPolish,
   // Polishes tagged for a kit, untyped collaborations and FX lines; the rest defers.
   OrlyShopify: isOrlyPolish,
+  // No product types at all; every polish says so in its description.
+  GlamPolishShopify: isGlamPolishPolish,
+  // Eight stores with untyped polishes (Loud Babbs, Lights Lacquer, Moon Shine Mani, …).
+  ...UNTYPED_SHOP_FILTERS,
 };
 
 /** The store filter's verdict for `product`, or null when `source` has none. */

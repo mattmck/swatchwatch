@@ -31,10 +31,10 @@ export function BatchBrandField({ hints, finishOptions, onConfirm, onDone }: Bat
   if (header) {
     const extras = [hints.finish, hints.collection].filter(Boolean).join(" · ");
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-purple/30 bg-brand-pink-light/15 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent px-3 py-2 text-accent-foreground">
         <p className="min-w-0 text-sm font-medium">
           <span className="truncate">{header}</span>
-          {extras && <span className="ml-2 text-xs font-normal text-muted-foreground">{extras}</span>}
+          {extras && <span className="ml-2 font-normal">{extras}</span>}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onDone}>
           Done
@@ -59,8 +59,8 @@ export function BatchBrandField({ hints, finishOptions, onConfirm, onDone }: Bat
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-2 rounded-xl border border-border/60 p-4">
-      <p className="text-sm font-medium" aria-hidden>
+    <form onSubmit={handleSubmit} className="space-y-2 rounded-2xl border bg-card p-4">
+      <p className="font-semibold" aria-hidden>
         Going through one brand?
       </p>
       <div className="flex gap-2">
@@ -76,7 +76,7 @@ export function BatchBrandField({ hints, finishOptions, onConfirm, onDone }: Bat
         </Button>
       </div>
       <details>
-        <summary className="cursor-pointer py-1 text-xs text-muted-foreground pointer-coarse:py-3">More hints</summary>
+        <summary className="cursor-pointer py-1 text-sm text-muted-foreground pointer-coarse:py-3">More hints</summary>
         <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
           <Select value={finish} onValueChange={setFinish}>
             <SelectTrigger aria-label="Finish for this batch">

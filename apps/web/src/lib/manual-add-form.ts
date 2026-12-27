@@ -160,8 +160,14 @@ export function savedMessage(
       : options.typedByHand
         ? "The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed."
         : "Its name, color and finish come from the catalog.";
+  if (saved.anotherBottle) {
+    return {
+      title: "You had this polish already",
+      text: `${where} You now have ${polish.quantity === 1 ? "1 bottle" : `${polish.quantity} bottles`} of it. What you had written on it was kept. ${source}`,
+    };
+  }
   if (saved.alreadyHeld) {
-    // A typed quantity is for a new polish: the API keeps the count of one that is owned (#1017).
+    // A typed quantity is for a new polish: the API keeps the count of one picked by its id (#1017).
     const bottles =
       polish.status === "owned" && polish.quantity
         ? ` You have ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"} of it.`

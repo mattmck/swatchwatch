@@ -70,7 +70,7 @@ function pickRows(verdict: CaptureVerdict, busy: RapidAddBusy | null): { disable
 }
 
 function highlighted(buttons: CardButton[]): string[] {
-  return buttons.filter((button) => button.variant === "brand").map((button) => button.label);
+  return buttons.filter((button) => button.variant === "default").map((button) => button.label);
 }
 
 const notOwned: CheckedVerdict = {
@@ -89,7 +89,7 @@ describe("VerdictCard buttons", () => {
   it("highlights Add to collection for a matched shade the user does not own", () => {
     const buttons = footerButtons(notOwned);
     assert.deepEqual(buttons, [
-      { label: "Add to collection", variant: "brand" },
+      { label: "Add to collection", variant: "default" },
       { label: "Scan next", variant: "outline" },
       { label: "Add to wishlist", variant: "outline" },
       { label: "View polish", variant: "outline" },
@@ -101,14 +101,14 @@ describe("VerdictCard buttons", () => {
     const add = html.indexOf("Add to collection");
     const scanNext = html.indexOf("Scan next");
     assert.ok(add > 0 && scanNext > add, "Add to collection comes first");
-    assert.ok(html.indexOf('data-variant="brand"') < add, "the first highlighted button is Add");
-    assert.equal(html.split('data-variant="brand"').length - 1, 1, "one highlighted button");
+    assert.ok(html.indexOf('data-variant="default"') < add, "the first highlighted button is Add");
+    assert.equal(html.split('data-variant="default"').length - 1, 1, "one highlighted button");
   });
 
   it("keeps Add first and highlighted while the add is running", () => {
     const buttons = footerButtons(notOwned, "finalizing");
     assert.deepEqual(buttons.slice(0, 2), [
-      { label: "Adding…", variant: "brand" },
+      { label: "Adding…", variant: "default" },
       { label: "Scan next", variant: "outline" },
     ]);
   });
@@ -116,21 +116,21 @@ describe("VerdictCard buttons", () => {
   it("highlights Add for a barcode match without a shade too", () => {
     const buttons = footerButtons(checked({ shadeId: undefined }));
     assert.deepEqual(buttons, [
-      { label: "Add to collection", variant: "brand" },
+      { label: "Add to collection", variant: "default" },
       { label: "Scan next", variant: "outline" },
     ]);
   });
 
-  it("keeps Scan next highlighted when the shade is owned or on the wishlist", () => {
+  it("puts the add first on every card; on an owned one Scan next stays the highlighted step", () => {
     const owned = footerButtons(checked({ relationship: "owned", quantity: 1 }));
     assert.deepEqual(owned.slice(0, 2), [
-      { label: "Scan next", variant: "brand" },
       { label: "Add another bottle", variant: "outline" },
+      { label: "Scan next", variant: "default" },
     ]);
     const wishlisted = footerButtons(checked({ relationship: "wishlisted" }));
     assert.deepEqual(wishlisted.slice(0, 2), [
-      { label: "Scan next", variant: "brand" },
-      { label: "I bought it", variant: "outline" },
+      { label: "I bought it", variant: "default" },
+      { label: "Scan next", variant: "outline" },
     ]);
   });
 
@@ -153,22 +153,19 @@ describe("VerdictCard buttons", () => {
       ["Scan next"],
     );
     assert.deepEqual(highlighted(footerButtons(checked({ relationship: "wishlisted", wishlistedNow: true }))), [
-      "Scan next",
+      "I bought it",
     ]);
   });
 
   it("highlights the way on when the bottle was not found, was asked about or has an unknown barcode", () => {
     assert.deepEqual(footerButtons({ kind: "add", evidence: {} }), [
-      { label: "Add manually", variant: "brand" },
+      { label: "Add manually", variant: "default" },
       { label: "Scan next", variant: "outline" },
     ]);
     assert.deepEqual(highlighted(footerButtons({ kind: "unknown_barcode", gtin: "0012345678905" })), ["Scan next"]);
     const pick = footerButtons({ kind: "pick", candidates: [], brandConflict: null, check: {} as CaptureCheckResponse });
     // The pick list asks for a tap on a shade, so the button that drops the scan is not highlighted (#674).
-    assert.deepEqual(pick, [
-      { label: "Scan next", variant: "outline" },
-      { label: "None of these", variant: "outline" },
-    ]);
+    assert.deepEqual(pick, [{ label: "Scan next", variant: "outline" }]);
   });
 
   it("takes one answer to a pick list: rows and None of these are off while it is checked", () => {
@@ -186,8 +183,9 @@ describe("VerdictCard buttons", () => {
       brandConflict: null,
       check: {} as CaptureCheckResponse,
     };
-    assert.deepEqual(pickRows(pick, null), [{ disabled: false }, { disabled: false }]);
-    assert.deepEqual(pickRows(pick, "checking"), [{ disabled: true }, { disabled: true }]);
+    // The two shades, and "None of these, add it as new" as the last row.
+    assert.deepEqual(pickRows(pick, null), [{ disabled: false }, { disabled: false }, { disabled: false }]);
+    assert.deepEqual(pickRows(pick, "checking"), [{ disabled: true }, { disabled: true }, { disabled: true }]);
 
     const waiting = renderToStaticMarkup(createElement(VerdictCard, cardProps(pick, "checking")));
     assert.ok(waiting.includes("Checking…"), "says the answer is being checked");
@@ -207,7 +205,7 @@ describe("VerdictCard buttons", () => {
       dupeKind: "dupe-owned",
     });
     assert.deepEqual(buttons, [
-      { label: "Add anyway", variant: "brand" },
+      { label: "Add anyway", variant: "default" },
       { label: "Cancel", variant: "outline" },
       { label: "Wishlist instead", variant: "outline" },
       { label: "View polish", variant: "outline" },

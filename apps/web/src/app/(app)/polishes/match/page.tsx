@@ -560,7 +560,7 @@ function PolishImageMatchContent() {
         fromStatus: original.status,
       });
 
-      // Add guard (#266): Add or ♡ wishlist on a shade the user does not own yet shows its
+      // Add guard (#266): "Add" / "♡ wishlist" on a shade the user does not own yet shows its
       // owned near-dupes first, exactly as on /polishes.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status
@@ -687,8 +687,7 @@ function PolishImageMatchContent() {
 
       {image && shownImage && (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-          <Card className="relative h-fit overflow-hidden border border-brand-purple/20 bg-card/95">
-            <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-pink-soft via-brand-lilac to-brand-purple" />
+          <Card className="relative h-fit overflow-hidden">
             <CardHeader className="flex flex-row items-start justify-between gap-2 px-4 sm:px-6">
               <div>
                 <CardTitle>Your photo</CardTitle>
@@ -750,8 +749,7 @@ function PolishImageMatchContent() {
             </CardContent>
           </Card>
 
-          <Card className="relative overflow-hidden border border-brand-purple/20 bg-card/95">
-            <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-pink-soft via-brand-lilac to-brand-purple" />
+          <Card className="relative overflow-hidden">
             <CardHeader className="space-y-3 px-4 sm:px-6">
               <div
                 ref={resultsRef}

@@ -463,6 +463,16 @@ describe("ingestion-stranded-sweep timer", () => {
     }
   };
 
+  it("ends as failed when it cannot run, or a job could not be recovered", async () => {
+    const seen = [];
+    const deps = (recover) => ({ isEnabled: () => true, recover, trackEvent: (name) => seen.push(name), trackException: () => {} });
+    await assert.rejects(runStrandedSweep({}, context, deps(async () => { throw new Error("db down"); })), /ingestion-stranded-sweep failed: db down/);
+    const report = { jobs: [], errors: [{ jobId: 7, error: "locked" }], scanned: 1, handedToPoller: 0, requeued: 0, failed: 0, movedOn: 0, strandedAfterMinutes: 360 };
+    await assert.rejects(runStrandedSweep({}, context, deps(async () => report)), /could not recover job 7/);
+    assert.deepEqual(seen, ["ingestion.stranded_sweep_failed", "ingestion.stranded_sweep"]);
+    await runStrandedSweep({}, context, deps(async () => ({ ...report, errors: [] })));
+  });
+
   it("runs hourly by default and only while its flag is exactly true", async () => {
     assert.equal(timers["ingestion-stranded-sweep"].schedule, "0 45 * * * *");
     assert.equal(timers["ingestion-stranded-sweep"].runOnStartup, false);

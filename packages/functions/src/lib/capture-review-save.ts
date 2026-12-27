@@ -44,7 +44,7 @@ export class ReviewSaveRefusedError extends Error {
   }
 }
 
-async function readReviewSaves(client: PoolClient, captureId: string, userId: number): Promise<StoredReviewSaves> {
+async function readReviewSaves(client: Pick<PoolClient, "query">, captureId: string, userId: number): Promise<StoredReviewSaves> {
   const { rows } = await client.query<{ reviewSave: StoredReviewSaves | null }>(
     `SELECT review_save AS "reviewSave" FROM capture_session WHERE capture_uuid = $1::uuid AND user_id = $2`,
     [captureId, userId]
@@ -53,7 +53,7 @@ async function readReviewSaves(client: PoolClient, captureId: string, userId: nu
 }
 
 async function storeReviewSaves(
-  client: PoolClient,
+  client: Pick<PoolClient, "query">,
   captureId: string,
   userId: number,
   last: ReviewSave | null,
@@ -112,19 +112,31 @@ export async function recordReviewSave(
   await storeReviewSaves(client, captureId, userId, save, last ? [...closed, last.id] : closed);
 }
 
+/** Row `ui` carries nothing of the user's own that deleting it would lose. Every undo that deletes a row asks this. */
+export const ROW_BARE_SQL = `ui.rating IS NULL AND ui.notes IS NULL AND ui.purchase_price IS NULL AND ui.purchase_date IS NULL
+        AND ui.size_display IS NULL AND COALESCE(cardinality(ui.tags), 0) = 0
+        AND NOT EXISTS (SELECT 1 FROM inventory_nail_photo p WHERE p.inventory_item_id = ui.inventory_item_id)`;
+
 /**
  * Whether a row is still as one save left it, and carries nothing of the user's own that deleting it
  * would lose. $1 inventory_item_id, $2 user_id, $3 the `updated_at` that save set. Run it on a row
  * locked by an earlier statement (`LOCK_ROW_SQL`): only then does it see a photo attached meanwhile.
  */
 export const ROW_UNTOUCHED_SQL = `SELECT (ui.updated_at = $3::timestamptz
-        AND ui.rating IS NULL AND ui.notes IS NULL AND ui.purchase_price IS NULL AND ui.purchase_date IS NULL
-        AND ui.size_display IS NULL AND COALESCE(cardinality(ui.tags), 0) = 0
-        AND NOT EXISTS (SELECT 1 FROM inventory_nail_photo p WHERE p.inventory_item_id = ui.inventory_item_id)) AS bare,
+        AND ${ROW_BARE_SQL}) AS bare,
        (ui.updated_at = $3::timestamptz) AS unchanged
 FROM user_inventory_item ui
 WHERE ui.inventory_item_id = $1::bigint
   AND ui.user_id = $2`;
+
+/** The scan's save was undone another way (`undoCaptureSave`): its name writes nothing any more. */
+export async function closeReviewSave(
+  client: Pick<PoolClient, "query">,
+  input: { userId: number; captureId: string }
+): Promise<void> {
+  const { last, closed } = await readReviewSaves(client, input.captureId, input.userId);
+  if (last) await storeReviewSaves(client, input.captureId, input.userId, null, [...closed, last.id]);
+}
 
 /** $1 inventory_item_id, $2 user_id. A nail photo being saved locks the row too. */
 export const LOCK_ROW_SQL = `SELECT shade_id::text AS "shadeId", status, quantity
@@ -147,7 +159,8 @@ WHERE ui.user_id = $1
  * `kept`. `shadeId`: the polish whose row changed, for the caches.
  *
  * The scan's ending goes back to `dismissed`: nothing of it was saved, and a later answer can still
- * be recorded (`added` is stronger).
+ * be recorded (`added` is stronger). The record `undoCaptureSave` reads goes too: there is one save, and
+ * it is taken back once.
  */
 export async function takeBackReviewSave(
   client: PoolClient,
@@ -187,6 +200,10 @@ export async function takeBackReviewSave(
     [last.inventoryItemId, userId, ...(before ? [before.status, before.quantity] : [])]
   );
   await close();
+  await client.query(
+    `UPDATE capture_session SET metadata = metadata - 'saveUndo' WHERE capture_uuid = $1::uuid AND user_id = $2`,
+    [captureId, userId]
+  );
   await client.query(
     `UPDATE capture_session
      SET outcome = 'dismissed', ended_at = now(), accepted_entity_type = NULL, accepted_entity_id = NULL

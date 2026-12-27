@@ -17,6 +17,8 @@ const { SUPPORTED_SOURCES } = require("../dist/lib/connectors/generated-types");
 const REPO_ROOT = resolve(__dirname, "../../..");
 /** Names were added to every source later (source-display-names.unit.test.cjs), not by its own migration. */
 const withoutDisplayName = (key, value) => (key === "displayName" ? undefined : value);
+/** These got their vendorAliases later too (split-brands.unit.test.cjs). */
+const ALIASED_LATER = ["GlamPolishShopify", "MavalaShopify"];
 const SEED_SQL = readFileSync(resolve(REPO_ROOT, "docs/seed_data_sources.sql"), "utf8");
 const MIGRATIONS_DIR = resolve(__dirname, "../migrations");
 
@@ -418,7 +420,9 @@ describe("clause-free brand stores (brand sources plan, Task 10)", () => {
       const fromMigration = metadataOf(sql, name);
       assert.equal(fromMigration.insertedByMigration, id, name);
       delete fromMigration.insertedByMigration;
-      assert.deepEqual(fromMigration, metadataOf(SEED_SQL, name), name);
+      const seeded = metadataOf(SEED_SQL, name);
+      if (ALIASED_LATER.includes(name)) delete seeded.vendorAliases;
+      assert.deepEqual(fromMigration, seeded, name);
     }
     assert.match(up, /EXCLUDED\.metadata - 'insertedByMigration'/);
     assert.ok(up.includes(`"enabledByMigration": "${id}"`));
@@ -496,7 +500,9 @@ describe("clause-bound brand stores pending approval (brand sources plan, Task 1
       const fromMigration = metadataOf(sql, name);
       assert.equal(fromMigration.insertedByMigration, id, name);
       delete fromMigration.insertedByMigration;
-      assert.deepEqual(fromMigration, metadataOf(SEED_SQL, name), name);
+      const seeded = metadataOf(SEED_SQL, name);
+      if (ALIASED_LATER.includes(name)) delete seeded.vendorAliases;
+      assert.deepEqual(fromMigration, seeded, name);
       assert.ok(down.includes(`'${name}'`), `${name} not reverted`);
     }
     assert.match(up, /ON CONFLICT \(name\) DO NOTHING/, "the pending rows are insert-only");

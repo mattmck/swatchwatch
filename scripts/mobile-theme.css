@@ -1,0 +1,50 @@
+/*
+ * The mobile app's theme, pinned to the colors it had before the web's new look (2026-12-26). The web
+ * reads its own from apps/web/src/app/globals.css. `npm run sync:design-tokens` turns this file into
+ * packages/shared/src/constants/design-tokens.ts. When the mobile app takes the new look, point
+ * scripts/sync-design-tokens.mjs back at globals.css and delete this file (docs/agents/design.md).
+ */
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.546 0.275 290.7);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.97 0.005 340);
+  --secondary-foreground: oklch(0.230 0.076 298.2);
+  --muted: oklch(0.97 0.005 340);
+  --muted-foreground: oklch(0.556 0.02 298);
+  --accent: oklch(0.920 0.055 340.3);
+  --accent-foreground: oklch(0.333 0.164 296.4);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0.01 300);
+  --input: oklch(0.922 0.01 300);
+  --ring: oklch(0.703 0.233 348.1);
+  --brand-pink: oklch(0.703 0.233 348.1);
+  --brand-pink-light: oklch(0.920 0.055 340.3);
+  --brand-pink-soft: oklch(0.852 0.107 341.3);
+  --brand-purple: oklch(0.546 0.275 290.7);
+  --brand-purple-deep: oklch(0.333 0.164 296.4);
+  --brand-lilac: oklch(0.785 0.128 299.5);
+  --brand-ink: oklch(0.230 0.076 298.2);
+}
+
+.dark {
+  --background: oklch(0.145 0.01 296);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0.015 296);
+  --card-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.785 0.128 299.5);
+  --primary-foreground: oklch(0.230 0.076 298.2);
+  --secondary: oklch(0.269 0.02 296);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0.02 296);
+  --muted-foreground: oklch(0.708 0.02 298);
+  --accent: oklch(0.333 0.164 296.4 / 30%);
+  --accent-foreground: oklch(0.920 0.055 340.3);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.852 0.107 341.3);
+}

@@ -74,6 +74,8 @@ export function parsePolishBody(body: Record<string, unknown>): PolishCreateRequ
   for (const field of ["vendorHex", "detectedHex", "nameHex"]) checkHex(body, field);
   for (const field of ["purchaseDate", "expirationDate"]) checkDate(body, field);
 
+  if (body.retry !== undefined && typeof body.retry !== "boolean") throw invalid("retry must be true or false");
+
   const { quantity } = body;
   if (
     quantity !== undefined &&

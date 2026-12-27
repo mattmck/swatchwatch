@@ -19,17 +19,16 @@ import { detailHref } from "./detail-href";
  * `@/hooks/use-dupe-hints`.
  */
 
+/** Without a color of its own, which would stand beside the polish's: the closer grade is the stronger one. */
 export const DUPE_GRADE_META: Record<DupeGrade, { label: string; badgeClassName: string; description: string }> = {
   high: {
     label: "Close dupe",
-    badgeClassName:
-      "border border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200",
+    badgeClassName: "border border-foreground/70 bg-card font-semibold text-foreground",
     description: "Reads as the same color",
   },
   medium: {
     label: "Near dupe",
-    badgeClassName:
-      "border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+    badgeClassName: "border border-border bg-card font-medium text-muted-foreground",
     description: "Same color family, slightly different shade or finish",
   },
 };

@@ -5,7 +5,9 @@ import {
   LOOK_OCCASIONS,
   LOOK_STEP_ROLES,
   MAX_LOOK_STEPS,
+  isEstimatedDisplayHex,
   resolveDisplayHex,
+  resolveProductCategory,
   type LookFinish,
   type LookMood,
   type LookOccasion,
@@ -95,6 +97,7 @@ export interface PublicShadeRow {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  productCategory: string | null;
   imageUrl: string | null;
 }
 
@@ -151,7 +154,7 @@ function shadeFinishes(row: PublicShadeRow): string[] {
 /**
  * Build the public payload. Only the fields named here can leave the server: a step whose shade
  * is in `publicShades` (public catalog shades, filtered in SQL) gets the catalog's brand, name,
- * finishes, display hex and public v2 image; any other step (template color, the owner's private
+ * finishes, display hex (and whether it is a guess), whether it is a topper, and public v2 image; any other step (template color, the owner's private
  * submission, a missing or retired shade) is a plain color chip with the saved hex.
  * Returns null when the stored look is unusable (bad vibe or no valid steps).
  */
@@ -167,19 +170,23 @@ export function toPublicLook(
   const steps: PublicLookStep[] = stored.map((step) => {
     const shade = step.shadeId ? publicShades.get(step.shadeId) : undefined;
     if (!shade) {
-      return { role: step.role, brand: null, name: null, finishes: [], hex: step.hex, imageUrl: null };
+      return { role: step.role, brand: null, name: null, finishes: [], hex: step.hex, estimated: false, topper: false, imageUrl: null };
     }
-    const hex = resolveDisplayHex({
+    const hexes = {
       vendorHex: shade.vendorHex ?? undefined,
       detectedHex: shade.detectedHex ?? undefined,
       nameHex: shade.nameHex ?? undefined,
-    });
+    };
+    const displayHex = resolveDisplayHex(hexes);
+    const hex = displayHex && HEX_RE.test(displayHex) ? displayHex.toUpperCase() : null;
     return {
       role: step.role,
       brand: shade.brand ?? "",
       name: shade.name ?? "",
       finishes: shadeFinishes(shade),
-      hex: hex && HEX_RE.test(hex) ? hex.toUpperCase() : step.hex,
+      hex: hex ?? step.hex,
+      estimated: hex !== null && isEstimatedDisplayHex(hexes),
+      topper: resolveProductCategory(shade.productCategory) === "topper",
       imageUrl: publicCatalogImageUrl(shade.imageUrl, requestUrl),
     };
   });

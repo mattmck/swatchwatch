@@ -78,6 +78,23 @@ describe("GET /api/catalog/search", () => {
   });
 });
 
+describe("GET /api/catalog/stats", () => {
+  it("answers anyone with totals and different colors, and names nothing", async () => {
+    const res = await fetch(`${BASE}/catalog/stats`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.deepEqual(Object.keys(data).sort(), ["brands", "colors", "shades"]);
+    assert.ok(data.brands > 0 && data.shades > 0);
+    assert.ok(data.colors.length > 0 && data.colors.length <= 150);
+    for (const color of data.colors) {
+      assert.deepEqual(Object.keys(color).sort(), ["finishes", "hex"]);
+      assert.match(color.hex, /^#[0-9A-F]{6}$/);
+      assert.ok(Array.isArray(color.finishes));
+    }
+    assert.equal(new Set(data.colors.map((color) => color.hex)).size, data.colors.length);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Polishes CRUD — pagination and quantity controls
 // ---------------------------------------------------------------------------
@@ -201,6 +218,24 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.deepEqual([cleared.notes, cleared.size, cleared.tags, cleared.quantity], [null, null, null, 2]);
   });
 
+  it("PUT /api/polishes/:id never brings a deleted polish back with a note, only with a status or bottles", async () => {
+    const own = { brand: TEST_BRAND, name: `Deleted ${Date.now()}` };
+    const { body: created } = await postJson("/polishes", { ...own, quantity: 2 });
+    createdIds.push(created.id);
+    const inCollection = async () => (await (await fetch(`${BASE}/polishes/${created.id}`, { headers: AUTH_HEADERS })).json()).status ?? null;
+    const gone = await fetch(`${BASE}/polishes/${created.id}`, { method: "DELETE", headers: AUTH_HEADERS });
+    assert.equal(gone.status, 200);
+    for (const edit of [{ notes: "Typed on another device" }, { rating: 4 }, { ...own, notes: "x" }, {}]) {
+      const { status, body } = await putJson(`/polishes/${created.id}`, edit);
+      assert.equal(status, 404, JSON.stringify(edit));
+      assert.match(body.error, /no longer in your collection/);
+    }
+    assert.equal(await inCollection(), null);
+    const added = await putJson(`/polishes/${created.id}`, { status: "owned", quantity: 1 });
+    assert.equal(added.status, 200);
+    assert.equal(await inCollection(), "owned");
+  });
+
   it("PUT /api/polishes/:id saves and clears the collection name of the user's own polish", async () => {
     const own = { brand: TEST_BRAND, name: `Collection ${Date.now()}` };
     const created = await postJson("/polishes", { ...own, collection: "Spring 2026" });
@@ -211,6 +246,19 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.equal(untouched.body.collection, "Fall 2026", "left out, it stays");
     const cleared = await putJson(`/polishes/${created.body.id}`, { ...own, collection: "" });
     assert.equal(cleared.body.collection, "");
+  });
+
+  it("POST /api/polishes for a polish already owned adds a bottle and keeps its notes", async () => {
+    const name = `Twice ${Date.now()}`;
+    const first = await postJson("/polishes", { brand: TEST_BRAND, name, quantity: 2, notes: "Three coats" });
+    createdIds.push(first.body.id);
+    const second = await postJson("/polishes", { brand: TEST_BRAND, name, quantity: 1, notes: "Typed again", status: "owned" });
+    assert.equal(second.body.id, first.body.id);
+    assert.equal(second.body.quantity, 3);
+    assert.equal(second.body.notes, "Three coats");
+    const wished = await postJson("/polishes", { brand: TEST_BRAND, name, quantity: 1, status: "wishlist" });
+    assert.equal(wished.body.status, "owned");
+    assert.equal(wished.body.quantity, 3);
   });
 
   it("GET /api/polishes?tone= answers 400 for a tone that does not exist", async () => {

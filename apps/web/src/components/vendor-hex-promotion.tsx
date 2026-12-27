@@ -122,7 +122,7 @@ export function VendorHexPromotion({
               <DialogTitle>Promote to vendor hex?</DialogTitle>
               <DialogDescription>
                 {item.brand} {item.name}: the vendor hex changes from <Hex hex={item.vendorHex} /> to <Hex hex={promotable.hex} />.
-                Every user sees it as this shade&apos;s colour, and future ingests will not overwrite it. You can undo
+                Every user sees it as this shade&apos;s color, and future ingests will not overwrite it. You can undo
                 this later; the change is recorded in the admin audit log.
               </DialogDescription>
             </DialogHeader>

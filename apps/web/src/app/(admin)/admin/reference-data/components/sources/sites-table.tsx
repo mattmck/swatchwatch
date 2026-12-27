@@ -43,10 +43,10 @@ export function relativeTime(iso: string | null | undefined): string {
 
 const CHIP_TONE = {
   neutral: "bg-muted text-muted-foreground",
-  amber: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-  green: "bg-green-600/15 text-green-700 dark:text-green-400",
-  red: "bg-red-600/15 text-red-700 dark:text-red-400",
-  blue: "bg-blue-600/15 text-blue-700 dark:text-blue-400",
+  amber: "bg-amber-500/15 text-amber-800 dark:text-amber-400",
+  green: "bg-green-600/15 text-green-800 dark:text-green-400",
+  red: "bg-red-600/15 text-red-800 dark:text-red-400",
+  blue: "bg-blue-600/15 text-blue-800 dark:text-blue-400",
 } as const;
 
 export function Chip({ tone, children, className }: { tone: keyof typeof CHIP_TONE; children: React.ReactNode; className?: string }) {
@@ -221,7 +221,7 @@ function SourceSection({
               </TableCell>
               {columns === OTHER_COLUMNS && <TableCell><Chip tone="blue">{SOURCE_GROUP_LABELS[sourceGroup(s)]}</Chip></TableCell>}
               <TableCell>{sourceTypeLabel(s)}</TableCell>
-              <TableCell>{s.fetchable ? (s.enabled ? "✓" : "–") : <span className="text-muted-foreground">n/a</span>}</TableCell>
+              <TableCell>{s.fetchable ? (s.enabled ? "On" : <span className="text-muted-foreground">Off</span>) : <span className="text-muted-foreground">n/a</span>}</TableCell>
               <TableCell>
                 <div className="flex flex-wrap items-center gap-1">
                   <PermissionChip permission={s.permission} />

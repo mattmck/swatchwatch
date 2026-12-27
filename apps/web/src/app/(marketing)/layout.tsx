@@ -12,16 +12,12 @@ export default function MarketingLayout({
     <div className="flex min-h-screen flex-col">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(1rem+var(--safe-top))] focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg focus:ring-2 focus:ring-ring"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(1rem+var(--safe-top))] focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:ring-2 focus:ring-ring"
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-50 border-b border-border/60 bg-background/80 pt-(--safe-top) backdrop-blur">
-        <div className="relative mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:h-16 sm:px-6">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-2 bottom-0 h-px bg-gradient-to-r from-brand-pink-soft/0 via-brand-lilac to-brand-purple/0"
-          />
+      <header className="sticky top-0 z-50 border-b bg-background pt-(--safe-top)">
+        <div className="mx-auto flex h-14 max-w-[100rem] items-center justify-between px-5 sm:h-16 sm:px-6">
           <Link href="/" className="shrink-0">
             <SwatchWatchWordmark
               iconSize={24}
@@ -41,7 +37,7 @@ export default function MarketingLayout({
         {children}
       </main>
 
-      <footer className="border-t border-border/70 bg-muted/35 pt-8 pb-[calc(2rem+var(--safe-bottom))] text-center text-sm text-muted-foreground">
+      <footer className="border-t pt-8 pb-[calc(2rem+var(--safe-bottom))] text-center text-sm text-muted-foreground">
         <div className="flex flex-col items-center gap-2">
           <SwatchWatchWordmark iconSize={20} className="justify-center" />
           <p>Keep track of the nail polish you own</p>

@@ -57,7 +57,7 @@ function formatTriedDate(triedAt: string): string {
  * Row actions for the `/polishes` table (issue #262).
  *
  * - Owned rows: the bottle stepper plus the "more" menu.
- * - Other rows: ♡ wishlist toggle (catalog, wishlist and archived rows), Add, and the menu.
+ * - Other rows: ♡ wishlist toggle (catalog, wishlist and archived rows), Add (to the collection), and the menu.
  * - The menu (keyboard-navigable Radix dropdown) moves the row to any status and records the
  *   tried date: today, a picked date (dialog), or back to untried.
  */
@@ -105,7 +105,7 @@ export function CollectionQuickActions({
           disabled={pending}
         />
       ) : (
-        <div className="inline-flex w-[88px] items-center justify-end gap-1 pointer-coarse:w-auto pointer-coarse:gap-2">
+        <div className="inline-flex w-[88px] items-center justify-end gap-1 pointer-coarse:w-auto pointer-coarse:gap-2 sm:max-lg:w-auto">
           {showWishlistToggle ? (
             <Button
               type="button"
@@ -131,13 +131,15 @@ export function CollectionQuickActions({
             variant="outline"
             size="xs"
             className="pointer-coarse:h-11 pointer-coarse:px-3"
-            aria-label={`Add ${label} to your collection`}
-            title="Add to your collection"
+            aria-label={`Add to collection: ${label}`}
+            title="Add to collection"
             disabled={pending}
             onClick={() => onAction({ kind: "set-status", status: "owned" }, "quick-action")}
           >
             <Plus className="size-3" aria-hidden="true" />
-            Add
+            {/* The whole words where a card has the room; beside the heart "Add" is clear enough. */}
+            <span className="sm:max-lg:hidden">Add</span>
+            <span className="hidden sm:max-lg:inline">Add to collection</span>
           </Button>
         </div>
       )}

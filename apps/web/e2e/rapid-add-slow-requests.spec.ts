@@ -96,7 +96,7 @@ test("the create never answers: Try again sends it again and shows the polish th
 
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("E2E Smoke — First try").first()).toBeVisible();
-  await expect(page.locator('[style*="rgb(17, 34, 51)"]').first()).toBeVisible();
+  await expect(page.locator('[style*="#112233"]').first()).toBeVisible();
   await expect(alert(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("create-recovered.png"), fullPage: true });
   expect(api.count("create")).toBe(2);

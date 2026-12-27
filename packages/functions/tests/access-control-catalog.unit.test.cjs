@@ -260,6 +260,9 @@ async function fakeQuery(via, sql, params = []) {
   }
   if (/^\s*UPDATE\s+shade\b/i.test(text)) return { rows: [], rowCount: 1 };
 
+  if (/SELECT 1 FROM user_inventory_item/i.test(text)) {
+    return { rows: state.inventory.has(`${params[0]}:${params[1]}`) ? [{}] : [] };
+  }
   if (/INSERT\s+INTO\s+user_inventory_item/i.test(text)) {
     state.inventory.add(`${params[0]}:${params[1]}`);
     return { rows: [{ inventoryItemId: "9000" }], rowCount: 1 };
@@ -681,6 +684,8 @@ describe("edits to the caller's own submitted shade", () => {
   beforeEach(resetState);
 
   it("an owner's color correction replaces the stored value (shared shades are never written)", async () => {
+    state.inventory.add(`${USER_A}:${A_PRIVATE_SHADE}`);
+    state.inventory.add(`${USER_B}:${CATALOG_SHADE}`);
     const own = await put(USER_A, A_PRIVATE_SHADE, { vendorHex: "#222222", detectedHex: "#333333" });
     assert.ok(own.status < 400, `owner update failed: ${own.status}`);
     assert.equal(state.shades.get(A_PRIVATE_SHADE).vendorHex, "#222222");
@@ -714,6 +719,7 @@ describe("edits to the caller's own submitted shade", () => {
   });
 
   it("a finish-only edit with unchanged brand + name updates the same shade instead of creating one", async () => {
+    state.inventory.add(`${USER_A}:${A_PRIVATE_SHADE}`);
     const before = state.shades.size;
     const res = await put(USER_A, A_PRIVATE_SHADE, { brand: "Acme", name: "A Secret", finishes: ["glitter"] });
     assert.ok(res.status < 400, `update failed: ${res.status}`);
@@ -743,6 +749,7 @@ describe("in-place rename of the caller's own private shade", () => {
   });
 
   it("a rename can carry finish and color corrections in the same request", async () => {
+    state.inventory.add(`${USER_A}:${A_PRIVATE_SHADE}`);
     const res = await put(USER_A, A_PRIVATE_SHADE, { brand: "Acme", name: "A Secret 2", finishes: ["glitter"], vendorHex: "#445566" });
     assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
     const shade = state.shades.get(A_PRIVATE_SHADE);
@@ -774,6 +781,7 @@ describe("in-place rename of the caller's own private shade", () => {
   });
 
   it("another user's private shade with the same identity is not a collision (and is never touched)", async () => {
+    state.inventory.add(`${USER_A}:${A_PRIVATE_SHADE}`);
     const res = await put(USER_A, A_PRIVATE_SHADE, { brand: "Acme", name: "B Secret" });
     assert.equal(res.status, 200, JSON.stringify(res.jsonBody));
     assert.equal(state.shades.get(A_PRIVATE_SHADE).name, "B Secret");
@@ -783,7 +791,7 @@ describe("in-place rename of the caller's own private shade", () => {
 
   it("another user can never rename someone else's private shade: PUT by id is 404, with or without brand + name", async () => {
     const res = await put(USER_A, B_PRIVATE_SHADE, { brand: "Acme", name: "Hijacked" });
-    assert.equal(res.status, 200, "resolves by identity into A's own new shade, as before");
+    assert.equal(res.status, 404, "nothing of A's to edit");
     assert.equal(state.shades.get(B_PRIVATE_SHADE).name, "B Secret", "B's shade keeps its name");
     assert.equal(state.shades.get(B_PRIVATE_SHADE).createdBy, USER_B);
     assert.ok(!calls().some((c) => /SET\s+brand_id\s*=/i.test(c.sql)), "no rename statement ran");

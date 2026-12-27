@@ -144,7 +144,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAcco
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
-import { getFreshAccessToken } from "./auth-token";
+import { getFreshAccessToken, isAuthOffline } from "./auth-token";
 import type { AccessTokenOptions } from "./token-renewal";
 import { accountProfileStore } from "./account-profile-store";
 import {
@@ -184,6 +184,9 @@ export async function getAuthHeaders(
   if (token) {
     return { Authorization: `Bearer ${token}` };
   }
+  // The token could not be renewed because the sign-in host is unreachable. Sent without one, the
+  // call would come back as a refused sign-in; this is a lost connection, so fail as `fetch` does.
+  if (isAuthOffline()) throw new TypeError("Failed to fetch");
 
   return {};
 }
@@ -1873,7 +1876,8 @@ export async function revokeWishlistShare(): Promise<WishlistShareStatus> {
 }
 
 /**
- * Anonymous read of a shared wishlist. Never sends auth headers. Throws `ApiError` (404 for an
+ * Anonymous read of a shared wishlist. The link's token goes in the request body, never the address, which the
+ * server's request log keeps. Never sends the reader's own sign-in. Throws `ApiError` (404 for an
  * unknown, rotated or revoked token or a disabled feature; 429 when rate-limited).
  */
 export async function getPublicWishlist(token: string): Promise<PublicWishlistResponse> {
@@ -1913,7 +1917,8 @@ export async function revokeLookShare(lookKey: string): Promise<LookShareStatus>
 }
 
 /**
- * Anonymous read of a shared look. Never sends auth headers. Throws `ApiError` (404 for an
+ * Anonymous read of a shared look. The token goes in the body, as for a wishlist. Never sends the
+ * reader's own sign-in. Throws `ApiError` (404 for an
  * unknown token, a deleted look or a disabled feature; 410 for a link turned off; 429 when
  * rate-limited).
  */

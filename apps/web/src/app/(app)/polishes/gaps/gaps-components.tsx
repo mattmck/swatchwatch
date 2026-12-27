@@ -6,6 +6,7 @@ import {
   gapCellToSeedHex,
   HUE_FAMILY_ORDER,
   LIGHTNESS_BAND_ORDER,
+  resolvePolishFinishes,
   type CollectionGapCell,
   type GapCellSupply,
   type HueFamily,
@@ -13,6 +14,7 @@ import {
 } from "swatchwatch-shared";
 import { Undo2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { PolishTip } from "@/components/polish-tip";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { detailHref } from "@/lib/detail-href";
@@ -163,7 +165,7 @@ export function PolishRow({
         href={detailHref(polish.id, returnTo)}
         className="flex min-h-11 min-w-0 flex-1 basis-full items-center gap-3 rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring @sm:basis-auto"
       >
-        <ColorDot hex={hex} size="lg" className="shrink-0" />
+        <PolishTip hex={hex} finishes={resolvePolishFinishes(polish)} estimated={estimated} />
         <span className="min-w-0">
           <span className="block text-sm font-medium leading-snug">{polish.name}</span>
           <span className="block text-xs text-muted-foreground">{polish.brand}</span>

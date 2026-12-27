@@ -31,7 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ColorDot } from "@/components/color-dot";
+import { PolishTip } from "@/components/polish-tip";
 import {
   Dialog,
   DialogContent,
@@ -81,11 +81,11 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
       className={cn(
         "flex min-h-[240px] flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed px-4 py-6 sm:px-6 sm:py-10 text-center transition-colors",
         dragging
-          ? "border-brand-purple bg-brand-pink-light/40 dark:bg-brand-purple/20"
-          : "border-brand-purple/25 bg-muted/30",
+          ? "border-primary bg-accent"
+          : "border-input bg-card",
       )}
     >
-      <div className="inline-flex size-14 items-center justify-center rounded-full bg-gradient-brand-soft shadow-glow-brand">
+      <div className="inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
         <FileSpreadsheet className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
       </div>
       <div>
@@ -101,7 +101,6 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
         type="button"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
-        className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90"
       >
         <Upload aria-hidden="true" />
         Choose file
@@ -231,7 +230,7 @@ export function HeaderRowSelect({
 function CandidateLabel({ candidate }: { candidate: PolishImportCandidate }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <ColorDot hex={candidate.hex ?? undefined} size="sm" className="shrink-0" />
+      <PolishTip hex={candidate.hex} size="sm" />
       <span className="truncate">
         {candidate.brand} — {candidate.name}
       </span>

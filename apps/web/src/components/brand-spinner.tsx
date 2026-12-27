@@ -1,4 +1,3 @@
-import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { cn } from "@/lib/utils";
 
 type BrandSpinnerProps = {
@@ -6,6 +5,7 @@ type BrandSpinnerProps = {
   className?: string;
 };
 
+/** Three nail tips being painted, one after the other. */
 export function BrandSpinner({ label = "Loading…", className }: BrandSpinnerProps) {
   return (
     <div
@@ -13,13 +13,13 @@ export function BrandSpinner({ label = "Loading…", className }: BrandSpinnerPr
       role="status"
       aria-live="polite"
     >
-      <div className="relative grid size-16 place-items-center rounded-full bg-gradient-brand-soft/70 shadow-glow-brand">
-        <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-brand-pink border-r-brand-purple" />
-        <div className="absolute inset-2 rounded-full border border-brand-purple/15 bg-background/80" />
-        <div className="relative z-10 animate-pulse">
-          <SwatchWatchIcon name="monogram" size={24} />
-        </div>
-      </div>
+      <span aria-hidden="true" className="flex gap-1.5">
+        {["bg-brand-pink", "bg-brand-lilac", "bg-brand-purple"].map((color, index) => (
+          <span key={color} className="polish-tip block aspect-[5/7] w-7 overflow-hidden border-0! bg-muted">
+            <span className={cn("block size-full animate-coat", color)} style={{ animationDelay: `${index * 180}ms` }} />
+          </span>
+        ))}
+      </span>
       <p className="text-sm font-medium text-muted-foreground">{label}</p>
     </div>
   );

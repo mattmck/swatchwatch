@@ -5,6 +5,10 @@
 import {
   BOTTLE_SURFACE_FRAME_TYPE,
   DEFAULT_SURFACE_PROMPTS,
+  HIGH_CONFIDENCE_MAX_DISTANCE,
+  MEDIUM_CONFIDENCE_MAX_DISTANCE,
+  parseBottleSurface,
+  resolvePolishFinishes,
   type BottleCameraView,
   type BottleSurface,
   type CaptureBrandConflict,
@@ -14,7 +18,6 @@ import {
   type CreateCardEdits,
   type CreateCardModel,
   type Polish,
-  type PolishCreateResponse,
   type StickyHints,
 } from "swatchwatch-shared";
 import {
@@ -26,6 +29,7 @@ import {
   type NearDupeVerdict,
   type OwnedVerdict,
 } from "./capture-verdict";
+import type { CaptureFrameEntry } from "./rapid-add-flow";
 import { shelfQuantity } from "./rapid-add-shelf";
 
 /** What the scan learned about an unmatched bottle, carried to the manual add form. */
@@ -56,6 +60,20 @@ export function viewForSurface(surface: BottleSurface, base: BottleCameraView | 
   };
 }
 
+/** The sides of a bottle as the page names them: on the chips and on the photos. */
+export const SURFACE_LABEL: Record<BottleSurface, string> = {
+  front: "Front",
+  bottom: "Bottom",
+  glass: "Glass",
+  box: "Box",
+};
+
+/** What a photo is called: the side it shows, else what it was taken for (a barcode, a label). */
+export function photoLabel(frame: Pick<CaptureFrameEntry, "frameType" | "quality">): string {
+  const surface = parseBottleSurface(frame.quality.surface);
+  return surface ? SURFACE_LABEL[surface] : frame.frameType.charAt(0).toUpperCase() + frame.frameType.slice(1);
+}
+
 export type SurfaceChipStatus = "captured" | "skipped" | "open";
 
 export function surfaceChipStatus(
@@ -72,10 +90,9 @@ export interface PickRowView {
   shadeId: string;
   display: string;
   hex?: string;
-  /** "87% match". */
-  confidenceLabel: string;
-  /** "Δ color 0.04" when the glass photo gave a hex to compare. */
-  colorDeltaLabel: string | null;
+  finishes?: string[];
+  /** Said when its color agrees with the photo of the glass; null otherwise, and without both colors. */
+  colorLabel: string | null;
   ownershipLabel: string | null;
   /** Brand name, only while the typed and read brands disagree. */
   brandName: string | null;
@@ -88,14 +105,24 @@ function conflictBrandName(candidate: CaptureCheckCandidate, conflict: CaptureBr
   return null;
 }
 
+/**
+ * Only when it agrees, in the matcher's own bands. The right shade is often further off (light,
+ * glitter: 0.11 to 0.38 on the evaluation set), so "different" would talk the user out of it.
+ */
+function colorInWords(distance: number): string | null {
+  if (distance <= HIGH_CONFIDENCE_MAX_DISTANCE) return "Same color as your photo";
+  if (distance <= MEDIUM_CONFIDENCE_MAX_DISTANCE) return "Similar color to your photo";
+  return null;
+}
+
 export function pickRowView(candidate: CaptureCheckCandidate, conflict: CaptureBrandConflict | null): PickRowView {
   const { relationship, quantity } = candidate.ownership;
   return {
     shadeId: candidate.shadeId ?? "",
     display: candidate.display,
     ...(candidate.hex ? { hex: candidate.hex } : {}),
-    confidenceLabel: `${Math.round(candidate.confidence * 100)}% match`,
-    colorDeltaLabel: typeof candidate.colorDistance === "number" ? `Δ color ${candidate.colorDistance.toFixed(2)}` : null,
+    ...(candidate.finishes ? { finishes: candidate.finishes } : {}),
+    colorLabel: typeof candidate.colorDistance === "number" ? colorInWords(candidate.colorDistance) : null,
     ownershipLabel:
       relationship === "owned"
         ? typeof quantity === "number" && quantity > 1
@@ -152,6 +179,7 @@ export function verdictAfterBottleAdd(
       previousQuantity,
       quantity: previousQuantity + 1,
       ...(verdict.hex ? { hex: verdict.hex } : {}),
+      ...(verdict.finishes ? { finishes: verdict.finishes } : {}),
     };
   }
   const added: AddedVerdict = {
@@ -161,53 +189,47 @@ export function verdictAfterBottleAdd(
   };
   if (inventoryItemId) added.inventoryItemId = inventoryItemId;
   if (verdict.shadeId) added.shadeId = verdict.shadeId;
+  if (verdict.hex) added.hex = verdict.hex;
+  if (verdict.finishes) added.finishes = verdict.finishes;
   return added;
 }
 
 /**
- * The verdict after the create card's save, from what the server did: "added", a wishlisted `checked`
- * card, or one more bottle of a polish the user had (#1017). A repeat of a save whose answer was lost
- * also finds "their" polish; that one has the single bottle it was saved with. `asked`: what the user
- * tapped. A Wishlist that found the polish owned left it alone, so there is no bottle to take back.
+ * The verdict after the create card's save, from what the server did: "added" with the count there is now
+ * (more than one when the user had the polish, #1017), or a wishlisted `checked` card. The saved line says
+ * it and takes it back (`undoCaptureSave`). `asked`: what the user tapped. A Wishlist that found the polish
+ * owned left it alone.
  */
 export function verdictAfterCreate(
-  created: Pick<Polish, "id" | "inventoryItemId" | "quantity"> & Partial<Pick<PolishCreateResponse, "saved">>,
+  created: Pick<Polish, "id" | "inventoryItemId"> & Partial<Pick<Polish, "quantity" | "finish" | "finishes">>,
   card: CreateCardModel,
   edits: CreateCardEdits,
   status: "owned" | "wishlist",
   asked: "owned" | "wishlist" = status,
-): CheckedVerdict | AddedVerdict | OwnedVerdict {
+): CheckedVerdict | AddedVerdict {
   const display = `${edits.brand.trim()} — ${edits.shadeName.trim()}`;
   const shadeId = String(created.id);
+  // The finish that was saved, not the one picked: an existing shade keeps its own (#224).
+  const finishes = resolvePolishFinishes(created);
+  const look = { ...(edits.hex ? { hex: edits.hex } : {}), ...(finishes.length > 0 ? { finishes } : {}) };
   if (status === "wishlist") {
     return {
       kind: "checked",
       relationship: "wishlisted",
       display,
       shadeId,
-      ...(edits.hex ? { hex: edits.hex } : {}),
+      ...look,
       gtin: card.gtin ?? "",
       wishlistedNow: true,
-    };
-  }
-  const quantity = created.quantity ?? 1;
-  if (asked === "owned" && created.saved?.alreadyHeld && quantity > 1 && created.inventoryItemId) {
-    return {
-      kind: "owned",
-      display,
-      shadeId,
-      inventoryItemId: String(created.inventoryItemId),
-      previousQuantity: quantity - 1,
-      quantity,
-      addedAsNew: true,
-      ...(edits.hex ? { hex: edits.hex } : {}),
     };
   }
   return {
     kind: "added",
     display,
     shadeId,
+    ...look,
     ...(created.inventoryItemId ? { inventoryItemId: String(created.inventoryItemId) } : {}),
+    ...(typeof created.quantity === "number" ? { quantity: created.quantity } : {}),
     priorOwnership: asked === "owned" ? "none" : "unknown",
   };
 }
@@ -232,6 +254,31 @@ export interface SavedNotice {
   text: string;
   display: string;
   shadeId?: string;
+  hex?: string;
+  finishes?: string[];
+  /** The scan that made the save: while it is here, "Undo" can take the save back. */
+  captureId?: string;
+  undoing?: boolean;
+  /** Why the undo did not work. */
+  failure?: string;
+}
+
+/** The line once a save has been taken back. */
+export function undoneNotice(saved: SavedNotice, restored: { status: string; quantity: number } | null): SavedNotice {
+  const text =
+    restored?.status === "wishlist"
+      ? "Undone, back on your wishlist"
+      : restored?.status === "owned"
+        ? `Undone, you still have ${restored.quantity}`
+        : restored
+          ? "Undone, as it was before"
+          : "Undone, not saved";
+  return {
+    text,
+    display: saved.display,
+    ...(saved.hex ? { hex: saved.hex } : {}),
+    ...(saved.finishes ? { finishes: saved.finishes } : {}),
+  };
 }
 
 /**
@@ -241,10 +288,18 @@ export interface SavedNotice {
 export function savedNotice(verdict: CaptureVerdict): SavedNotice | null {
   const saved =
     verdict.kind === "added"
-      ? "Added to your collection"
+      ? (verdict.quantity ?? 1) > 1
+        ? `Another bottle added, you now have ${verdict.quantity}`
+        : "Added to your collection"
       : verdict.kind === "checked" && verdict.relationship === "wishlisted" && verdict.wishlistedNow
         ? "Saved to your wishlist"
         : null;
   if (!saved || (verdict.kind !== "added" && verdict.kind !== "checked")) return null;
-  return { text: saved, display: verdict.display, ...(verdict.shadeId ? { shadeId: verdict.shadeId } : {}) };
+  return {
+    text: saved,
+    display: verdict.display,
+    ...(verdict.shadeId ? { shadeId: verdict.shadeId } : {}),
+    ...(verdict.hex ? { hex: verdict.hex } : {}),
+    ...(verdict.finishes ? { finishes: verdict.finishes } : {}),
+  };
 }

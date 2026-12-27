@@ -100,6 +100,12 @@ async function fakeQuery(sql, params = []) {
     };
   }
 
+  // Upload and delete: the lock comes first, alone, so the photo is read after any wait.
+  if (/^\s*SELECT 1 FROM user_inventory_item WHERE inventory_item_id = \$1 AND user_id = \$2 FOR UPDATE/.test(text)) {
+    const item = db.items.get(Number(params[0]));
+    return { rows: item && item.userId === Number(params[1]) ? [{}] : [] };
+  }
+
   // DELETE /api/polishes/{id}: row lock, nail-photo detach, item delete.
   if (/^\s*SELECT\s+inventory_item_id\s+FROM\s+user_inventory_item/i.test(text)) {
     const [shadeId, userId] = params.map(Number);
@@ -438,6 +444,14 @@ describe("functions/nail-photos — PUT", () => {
     assert.equal(asset.storageUrl, upload.url);
     assert.equal(db.photos.get(ITEM_ID).sizeBytes, upload.bytes.length);
     assert.deepEqual(storage.deletes, []);
+  });
+
+  it("locks the item in a statement of its own, before it reads which photo is there", async () => {
+    await call("PUT", { body: { image: await taggedJpegDataUrl() } });
+    const lock = db.statements.findIndex(({ sql }) => /FOR UPDATE/.test(sql));
+    const read = db.statements.findLastIndex(({ sql }) => /LEFT JOIN inventory_nail_photo/.test(sql));
+    assert.ok(lock !== -1 && lock < read);
+    assert.doesNotMatch(db.statements[lock].sql, /inventory_nail_photo/);
   });
 
   it("replaces an existing photo (200): new blob linked, old asset and blob deleted", async () => {

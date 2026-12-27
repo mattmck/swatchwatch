@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { Check, ImageOff, Loader2, Lock, Plus, Trash2, X } from "lucide-react";
 import type {
   Manicure,
@@ -24,7 +25,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ColorDot } from "@/components/color-dot";
 import { ConfirmDialog, type ConfirmQuestion } from "@/components/confirm-dialog";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
@@ -601,7 +601,7 @@ function ManiLogFormBody({
                         aria-label={`Add ${polish.brand} ${polish.name}`}
                         className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
                       >
-                        <ColorDot hex={entryFromPolish(polish).hex} size="sm" className="shrink-0" />
+                        <PolishSwatch polish={polish} size="xs" decorative />
                         <span className="min-w-0 truncate">{polish.name}</span>
                       </button>
                     </li>
@@ -623,8 +623,7 @@ function ManiLogFormBody({
             {results.length > 0 && (
               <ul className="max-h-56 overflow-y-auto border-t" aria-label="Matching polishes">
                 {results.map((polish) => {
-                  const entry = entryFromPolish(polish);
-                  const picked = isPicked(entry);
+                  const picked = isPicked(entryFromPolish(polish));
                   return (
                     <li key={polish.id}>
                       <button
@@ -633,7 +632,7 @@ function ManiLogFormBody({
                         disabled={picked}
                         className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:bg-muted pointer-coarse:min-h-11"
                       >
-                        <ColorDot hex={entry.hex} size="sm" className="shrink-0" />
+                        <PolishSwatch polish={polish} size="xs" decorative />
                         <span className="min-w-0 flex-1 break-words">
                           <span className="font-medium">{polish.brand}</span> {polish.name}
                         </span>
@@ -663,7 +662,7 @@ function ManiLogFormBody({
                 key={`${entry.shadeId}-${entry.role}-${index}`}
                 className="flex flex-wrap items-center justify-end gap-x-2 rounded-lg border px-2.5 py-1.5"
               >
-                <ColorDot hex={entry.hex} size="sm" className="shrink-0" />
+                <EntryTip entry={entry} polish={collection.find((polish) => polish.id === entry.shadeId)} />
                 <span className="min-w-40 flex-1 break-words text-sm">
                   <span className="font-medium">{entry.brand}</span> {entry.name}
                 </span>
@@ -798,6 +797,11 @@ function ManiLogFormBody({
       </DialogFooter>
     </form>
   );
+}
+
+/** A picked polish, with its finish while it is still in the collection; the log keeps only its color. */
+function EntryTip({ entry, polish }: { entry: ManiFormEntry; polish?: Polish }) {
+  return polish ? <PolishSwatch polish={polish} size="xs" decorative /> : <PolishTip hex={entry.hex} size="xs" />;
 }
 
 function PhotoUnavailable() {

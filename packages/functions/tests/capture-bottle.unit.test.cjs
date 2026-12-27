@@ -1497,6 +1497,22 @@ describe("functions/capture — the same photo sent again (#713)", () => {
     assert.equal("ocrFailed" in inserts().at(-1).params[3].ai, false);
   });
 
+  it("a failed label parse is reported: the person only sees an unread label", async () => {
+    // As the real parser does: it logs the failure, reports it and answers null.
+    parseLabelImpl = async (_text, _hints, { onFailure }) => {
+      onFailure();
+      return null;
+    };
+    const res = await frame(LABEL);
+    assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
+    assert.deepEqual(events.filter((e) => e.name === "capture.read_failed").map((e) => e.properties), [{ frameType: "label", read: "parse" }]);
+    // No configuration and a label with nothing on it are no failure.
+    events.length = 0;
+    parseLabelImpl = async () => null;
+    await frame({ ...LABEL, quality: { surface: "box" } });
+    assert.deepEqual(events.filter((e) => e.name === "capture.read_failed"), []);
+  });
+
   it("another user gets 404 for the session, repeat or not", async () => {
     await frame(LABEL);
     keepStored();

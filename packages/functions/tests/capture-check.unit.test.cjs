@@ -1714,6 +1714,16 @@ describe("functions/capture — brand-first resolver", () => {
     assert.equal(poolQueries().length, 0);
   });
 
+  it("gives no colorDistance when no model picked the glass color", async () => {
+    const guessed = glassFrame();
+    guessed.quality = { ...guessed.quality, ai: { ...guessed.quality.ai, glass: { reason: "model_error" } } };
+    useBottleSession([labelFrame({ shadeName: "Big Appl" }), guessed]);
+    state.bottleCandidates = [poolRow(SHADE_ID, "Big Apple Red", { nameScore: 0.8, colorDistance: 0.02 })];
+    const res = await check();
+    assert.equal(res.jsonBody.candidates[0].entityId, String(SHADE_ID));
+    assert.equal(res.jsonBody.candidates[0].colorDistance, undefined);
+  });
+
   it("flag off: no suggestedShade, brandConflict, brandId or colorDistance, and no pool query", async () => {
     delete process.env.BOTTLE_CAPTURE_ENABLED;
     useBottleSession([labelFrame({ shadeName: "Moonlit" }), glassFrame()]);

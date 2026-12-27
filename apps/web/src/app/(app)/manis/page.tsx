@@ -1,10 +1,12 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
 import type { Manicure, ManicureCreateRequest, ManicureMutationResponse, ManicureWearStat, Polish } from "swatchwatch-shared";
+import { isEstimatedDisplayHex } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { ApiError, createManicure, listAllPolishes, listManicures } from "@/lib/api";
 import { backSteps } from "@/lib/back-step";
@@ -37,7 +39,6 @@ import {
   type CalendarDay,
 } from "@/lib/mani-log";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ColorDot } from "@/components/color-dot";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -404,7 +405,7 @@ function ManisPageContent() {
             recently you wore them.
           </p>
         </div>
-        <Button onClick={() => logOn()} className="bg-gradient-brand text-white">
+        <Button onClick={() => logOn()}>
           <CalendarHeart className="size-4" />
           Log a mani
         </Button>
@@ -689,10 +690,6 @@ function ManicureCard({
   const isRecent = manicure.wornOn >= addDays(todayIso, -1);
   return (
     <Card className="relative overflow-hidden">
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-      />
       <CardContent className="flex gap-3 px-4 sm:gap-4 sm:px-6">
         {manicure.photoUrl && (
           <ManiPhoto src={manicure.photoUrl} wornOn={manicure.wornOn} onExpired={onPhotoExpired} />
@@ -727,7 +724,7 @@ function ManicureCard({
                   className="max-w-full gap-1.5 whitespace-normal py-1 text-left hover:underline pointer-coarse:min-h-11"
                 >
                   <Link href={detailHref(polish.shadeId, returnTo)}>
-                    <ColorDot hex={manicurePolishHex(polish)} size="sm" className="shrink-0" />
+                    <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} size="xs" />
                     <span className="min-w-0 break-words">
                       {polish.brand} {polish.name}
                       <span className="text-muted-foreground"> · {MANICURE_ROLE_LABELS[polish.role]}</span>

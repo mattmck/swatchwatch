@@ -6,6 +6,7 @@ export * from "./import/csv";
 export * from "./import/polish-import";
 export * from "./types/collection-export";
 export * from "./types/stats";
+export * from "./stats/owned-summary";
 export * from "./constants/finishes";
 export * from "./constants/outbound-links";
 export * from "./constants/image-variants";

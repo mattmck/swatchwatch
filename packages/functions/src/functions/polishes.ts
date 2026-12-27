@@ -60,6 +60,7 @@ import {
 } from "../lib/cache";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { deleteNailPhotoBlobs, detachNailPhotosForShade } from "../lib/nail-photos";
+import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
 import { normalizeGtin, rememberUserShadeBarcode, type NormalizedGtin } from "../lib/barcodes";
@@ -82,7 +83,7 @@ import {
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
-import { catalogBrandName, findCatalogShadeByName } from "../lib/manual-add";
+import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName, lockPolishCreates } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { GAP_SQUARE_SQL, parseGapSquareFilter } from "../lib/gap-square";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter, parseWithinFilter } from "../lib/near-hex";
@@ -193,6 +194,9 @@ export const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status
 /** Everything the caller could add: any shade that is not `owned`, catalog-only shades included. */
 export const NOT_OWNED_SQL = `ui.status IS DISTINCT FROM 'owned'`;
 
+/** The polish was deleted elsewhere since the caller loaded it. */
+class NotInCollectionError extends Error {}
+
 /** Thrown inside the rename transaction (rolling it back) when the new identity is taken. */
 class ShadeIdentityTakenError extends Error {
   constructor(readonly existingShadeId: number) {
@@ -214,6 +218,7 @@ async function renameOwnShade(
   brandName: string,
   shadeName: string
 ): Promise<void> {
+  await lockPolishCreates(client, userId);
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
     [brandName]
@@ -488,6 +493,7 @@ export async function findOrCreateShade(
   finishUpdate?: ShadeFinishUpdate,
   options: { matchCatalogName?: boolean } = {}
 ): Promise<number> {
+  await lockPolishCreates(client, userId);
   // Find or create brand
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
@@ -624,11 +630,13 @@ async function applyArchiveEventPlan(
  * Rapid Add offers Wishlist only for a polish that is not owned, so by now an Add got there first.
  * Without a scan it is the user moving the polish on purpose.
  *
- * With `keepHeldCount` (every create) a row whose bottles the user has, owned or destash, keeps its count
+ * With `keepHeldCount` a create on a row whose bottles the user has, owned or destash, keeps its count
  * whatever `quantity` says: the client sent the count of a polish it took for new, and only `addBottle`
- * adds to one there is (#1017). An edit still replaces it. A wishlist or archived row holds no bottles, so
- * there the number is that of the new ones,
- * and `addBottle` (on a create, or on an update with a save's name) gives exactly one.
+ * adds to one there is (#1017). An owned polish named again is the exception: `asAnotherBottle` has added
+ * the bottles typed to the count already, so the create sends that sum and no option. Either way a create
+ * never lowers a count. An edit still replaces it. A wishlist or archived row holds no bottles, so there
+ * the number is that of the new ones, and `addBottle` (on a create, or on an update with a save's name)
+ * gives exactly one.
  *
  * Archiving (or undoing an archive) also records the reason as an `inventory_event`
  * (`used_up` / `decluttered`, see `planArchiveEvent`); the previous status is read under a
@@ -1377,6 +1385,8 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let inventoryFields: InventoryFieldsUpdate;
     try {
       body = parsePolishBody(rawBody);
+      // An add sent again may be saved already: one bottle at least, never one more.
+      if (body.retry && body.addBottle) body = { ...body, addBottle: false, quantity: 1 };
       inventoryFields = parseInventoryFields(body);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
@@ -1433,7 +1443,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
     let endedScan: EndedCaptureSession | null = null;
-    const { shadeId, alreadySaved, alreadyHeld } = await transaction(async (client) => {
+    const { shadeId, alreadySaved, alreadyHeld, anotherBottle } = await transaction(async (client) => {
       let session: LockedCaptureSession | null = null;
       if (captureId) {
         // First, before any other row (`lockCaptureSession`): a create that finds the scan
@@ -1443,11 +1453,19 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
         const savedShadeId = await findSavedShade(client, session, userId);
-        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true };
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true, anotherBottle: false };
       }
 
+      if (shadeIdFromBody === null) await lockPolishCreates(client, userId);
       const resolvedShadeId =
         shadeIdFromBody ??
+        (await findHeldShadeByName(
+          client,
+          userId,
+          body.brand!,
+          body.name!,
+          finishUpdate?.values ?? [normalizeFinish(body.finish)].filter((finish) => finish !== null)
+        )) ??
         (await findOrCreateShade(
           client,
           userId,
@@ -1472,9 +1490,15 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields, {
-        addBottle: body.addBottle,
-        keepHeldCount: true,
+      const before = session ? await readSavedRow(client, userId, resolvedShadeId) : null;
+      const add = adoptingExistingShade
+        ? { body, fields: inventoryFields }
+        : await asAnotherBottle(client, userId, resolvedShadeId, body, inventoryFields);
+      // An owned polish named again: `add` carries the new count already, made under the row's lock.
+      const anotherBottle = add.body !== body;
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, add.body, add.fields, {
+        addBottle: body.addBottle && !anotherBottle,
+        keepHeldCount: !anotherBottle,
       });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
@@ -1490,6 +1514,10 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       // A barcode in the body wins over the one the session scanned; one INSERT either way.
       const learnedGtin = scannedBarcode ?? sessionGtin;
+      if (session) {
+        const barcode = learnedGtin ? await readLearnedBarcode(client, userId, learnedGtin.gtin) : null;
+        await recordSaveUndo(client, { session, userId, shadeId: resolvedShadeId, before, barcode });
+      }
       if (learnedGtin) {
         await rememberUserShadeBarcode(client, {
           userId,
@@ -1500,7 +1528,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       capturedGtin = learnedGtin;
 
-      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false };
+      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false, anotherBottle };
     });
 
     reportScanEnded(endedScan);
@@ -1524,6 +1552,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     const saved: PolishSaved = {
       as: (await isPrivateShade(shadeId)) ? "private" : "catalog",
       alreadyHeld,
+      ...(anotherBottle ? { anotherBottle } : {}),
     };
 
     await Promise.all([
@@ -1633,9 +1662,8 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       // First, before any other row (`lockCaptureSession`), so saves of one scan run one after the
       // other. Not the caller's session: 404, as create does. A repeat needs no special answer: the
       // save sets the row and does not count up.
-      if (captureId && !(await lockCaptureSession(client, { userId, captureId }))) {
-        throw new CaptureSessionNotFoundError();
-      }
+      const session = captureId ? await lockCaptureSession(client, { userId, captureId }) : null;
+      if (captureId && !session) throw new CaptureSessionNotFoundError();
       let targetShadeId = shadeId;
 
       if (renameOwnShadeTo) {
@@ -1669,6 +1697,18 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       const review =
         captureId && saveId ? await prepareReviewSave(client, { userId, captureId, saveId, shadeId: targetShadeId }) : null;
       if (review?.repeat) return targetShadeId;
+
+      // Only a status or a quantity puts a polish in the collection. A note, rating or tag is about one
+      // that is there already: saving one must not bring back a polish deleted on another device.
+      if (inventoryFields.status === undefined && body.quantity == null) {
+        const held = await client.query(
+          `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
+          [userId, targetShadeId]
+        );
+        if (held.rows.length === 0) throw new NotInCollectionError();
+      }
+
+      const before = session ? await readSavedRow(client, userId, targetShadeId) : null;
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields, {
         // Only for a named save: sending any other update again would count again.
         addBottle: review !== null && body.addBottle,
@@ -1687,6 +1727,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
           outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
         });
         endedScan = recorded?.ended ?? null;
+        if (session && endsScan) await recordSaveUndo(client, { session, userId, shadeId: targetShadeId, before });
         if (endsScan && saved.status === "owned") {
           await client.query(RECORD_ADDED_SHADE_SQL, [captureId, userId, targetShadeId]);
         }
@@ -1700,6 +1741,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       return targetShadeId;
       });
     } catch (error) {
+      if (error instanceof NotInCollectionError) {
+        return { status: 404, jsonBody: { error: "This polish is no longer in your collection" } };
+      }
       if (error instanceof ShadeIdentityTakenError) {
         const taken: ShadeIdentityTakenResponse = {
           error: "Another shade already has that name",

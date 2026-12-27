@@ -177,7 +177,7 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.equal((await itemOf(owner, shade)).quantity, 4, "an edit does not know it");
     });
 
-    await t.test("creating a polish the user has never changes how many bottles there are (#1017)", async () => {
+    await t.test("creating a polish the user has never lowers how many bottles there are (#1017, #966)", async () => {
       const shadeName = name("Three Bottles");
       const shade = await catalogShade(shadeName);
       const edit = (body) => api(`/polishes/${shade}`, { method: "PUT", user: owner, body });
@@ -187,13 +187,18 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       const byName = { brand: listed.brand, name: shadeName, color: "red" };
       const byId = { shadeId: String(shade) };
       assert.equal((await edit({ status: "owned", quantity: 3 })).json.quantity, 3);
-      for (const body of [byName, byId]) {
-        for (const quantity of [1, 0, 9]) {
-          const res = await create({ ...body, status: "owned", quantity, notes: `n${quantity}` });
-          expectStatus(res, 201, "create");
-          const saved = res.json;
-          assert.deepEqual([saved.id, saved.quantity, saved.notes, saved.saved.alreadyHeld], [String(shade), 3, `n${quantity}`, true]);
-        }
+      for (const quantity of [1, 0, 9]) {
+        const res = await create({ ...byId, status: "owned", quantity, notes: `n${quantity}` });
+        expectStatus(res, 201, "create");
+        const saved = res.json;
+        assert.deepEqual([saved.id, saved.quantity, saved.notes, saved.saved], [String(shade), 3, `n${quantity}`, { as: "catalog", alreadyHeld: true }]);
+      }
+      // Named again, an owned polish is another bottle in the hand (#966): the number typed is added, what is
+      // written on it stays, and the same add sent again after a lost answer adds nothing.
+      for (const [body, count] of [[{ quantity: 1 }, 4], [{ quantity: 0 }, 4], [{}, 5], [{ quantity: 1, retry: true }, 5], [{ addBottle: true }, 6], [{ addBottle: true, retry: true }, 6]]) {
+        const { json } = await create({ ...byName, status: "owned", notes: "typed again", ...body });
+        assert.deepEqual([json.id, json.quantity, json.notes], [String(shade), count, "n9"], JSON.stringify(body));
+        assert.deepEqual(json.saved, { as: "catalog", alreadyHeld: true, anotherBottle: true });
       }
       assert.equal((await edit({ quantity: 1 })).json.quantity, 1, "an edit says how many there are");
 

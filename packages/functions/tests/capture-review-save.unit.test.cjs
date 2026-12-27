@@ -28,6 +28,7 @@ const client = {
     if (/^SELECT review_save/.test(text)) return answer({ reviewSave: session.reviewSave });
     if (/SET review_save = \$3/.test(text)) return (session.reviewSave = JSON.parse(params[2])), answer();
     if (/SET outcome = 'dismissed'/.test(text)) return (session.outcome = "dismissed"), answer();
+    if (/SET metadata = metadata - 'saveUndo'/.test(text)) return delete session.metadata.saveUndo, answer();
     const byId = (id) => rows.find((row) => row.id === id);
     if (/^SELECT status, quantity .* shade_id = \$2 FOR UPDATE/.test(text)) return answer(rows.find((r) => r.shadeId === params[1]));
     if (/^SELECT updated_at::text/.test(text)) return answer({ savedAt: byId(params[0]).updatedAt });
@@ -70,7 +71,7 @@ const OWNED = { status: "owned", quantity: 1 };
 
 beforeEach(() => {
   rows = [];
-  session = { status: "processing", outcome: "added", reviewSave: null };
+  session = { status: "processing", outcome: "added", reviewSave: null, metadata: { saveUndo: { shadeId: String(SHADE) } } };
   clock = 0;
 });
 
@@ -81,6 +82,7 @@ describe("taking a save of the review back", () => {
     assert.equal(await takeBack("a"), "restored");
     assert.deepEqual(list(), []);
     assert.equal(session.outcome, "dismissed");
+    assert.deepEqual(session.metadata, {}, "the scan's other undo has nothing left to take back");
 
     write("60", { status: "wishlist", quantity: 0 });
     await save("b", OWNED);

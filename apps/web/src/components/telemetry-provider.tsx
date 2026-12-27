@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { useIsAuthenticated, useMsal } from "@azure/msal-react";
+import { useSignInKnown } from "@/hooks/use-sign-in-known";
 import { buildMsalConfig } from "@/lib/msal-config";
 import { installPromptStore } from "@/lib/install-prompt-store";
 import { registerServiceWorker } from "@/lib/service-worker";
@@ -38,9 +39,11 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
 /** Only rendered when B2C is configured, so MSAL hooks have a provider. */
 function MsalTelemetryUser() {
-  const isAuthenticated = useIsAuthenticated();
+  // A public page is shown before MSAL has started; asking for the account then would throw.
+  const known = useSignInKnown();
+  const isAuthenticated = useIsAuthenticated() && known;
   const { instance, accounts } = useMsal();
-  const account = instance.getActiveAccount() ?? accounts[0];
+  const account = known ? (instance.getActiveAccount() ?? accounts[0]) : undefined;
   const accountKey = isAuthenticated ? (account?.homeAccountId ?? null) : null;
   return <TelemetryUser accountKey={accountKey} />;
 }

@@ -74,7 +74,9 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     stickyRef,
     setCameraFlash,
     scanNextRef,
+    frameLimit,
     setFrameLimit,
+    runRef,
     scrollToVerdict,
   } = scan;
   const { runBottleCheck, checkBarcode } = check;
@@ -383,6 +385,23 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       sendFrame(frame, session.barcode);
     }
   }
+
+  // The photo that hit the hourly limit goes by itself once there is room. After "Start over" or a new
+  // bottle there is no failed photo left, and nothing is sent. An inventory run waits for a tap instead
+  // (`carryOn`): it would go on taking photos of whatever the camera sees by then.
+  const retryFailedRef = useRef(handleRetryFailedFrames);
+  useEffect(() => {
+    retryFailedRef.current = handleRetryFailedFrames;
+  });
+  useEffect(() => {
+    if (!frameLimit) return;
+    const timer = setTimeout(() => {
+      if (runRef.current) return;
+      setFrameLimit(null);
+      if (framesRef.current.some((f) => f.status === "failed" && !f.retake)) retryFailedRef.current();
+    }, Math.max(0, frameLimit.until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [frameLimit, setFrameLimit, runRef, framesRef]);
 
   return {
     handleCapture,

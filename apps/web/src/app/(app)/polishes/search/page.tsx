@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef, Suspense, type Dispatch, type SetStateAction } from "react";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishUpdateRequest } from "swatchwatch-shared";
@@ -33,7 +34,6 @@ import {
 import { ColorWheel, type WheelMode, type SnapDot, type HarmonyDot } from "@/components/color-wheel";
 import { ColorSearchResults } from "@/components/color-search-results";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
 import { ColorIdeaLinks } from "@/components/color-idea-links";
 import { BrandSpinner } from "@/components/brand-spinner";
 import {
@@ -997,7 +997,7 @@ function ColorSearchPageContent() {
 
   // The closest measured polish: named under the wheel on phones, where the list is below the screen.
   const closest = sortedPolishes[0];
-  const collectionLoading = ownedLoading && resultsScope === "collection";
+  const collectionLoading = ownedLoading && (resultsScope === "collection" || availabilityFilter === "owned");
 
   const filterCount = [toneFilter, brandFilter, finishFilter, availabilityFilter].filter((v) => v !== "all").length;
   const layoutCols = "xl:grid-cols-[minmax(360px,_460px)_minmax(0,_1fr)]";
@@ -1027,10 +1027,6 @@ function ColorSearchPageContent() {
       <div className={`grid gap-4 sm:gap-6 ${layoutCols}`}>
         <div className="min-w-0 space-y-4 sm:space-y-6 xl:col-start-1">
           <Card className="relative gap-3 overflow-hidden py-4 sm:py-6">
-            <span
-              aria-hidden
-              className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-            />
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -1057,9 +1053,9 @@ function ColorSearchPageContent() {
             ) : (
               <CardContent className="space-y-4 px-4 sm:px-6">
                 <div className="mx-auto flex w-fit items-center gap-2 sm:gap-4" onMouseLeave={handleMouseLeaveWheel}>
-                  <div className="rounded-[2rem] bg-gradient-brand p-[2px] shadow-glow-brand">
-                    <div className="glass rounded-[calc(2rem-2px)] p-1.5 sm:p-3">
-                      <div className="rounded-full border border-white/60 bg-background/65 p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
+                  <div>
+                    <div>
+                      <div className="p-1 sm:p-2">
                         <ColorWheel
                           lightness={lightness}
                           onHover={handleHover}
@@ -1112,9 +1108,10 @@ function ColorSearchPageContent() {
                     className="w-full justify-start xl:hidden"
                     onClick={() => resultsRef.current?.scrollIntoView()}
                   >
-                    <ColorDot hex={closest.colorHex} size="sm" className="shrink-0" />
+                    <PolishSwatch polish={closest} size="sm" decorative />
                     <span className="min-w-0 truncate">
                       {isSimilarMode ? "Closest" : "Best match"}: {closest.name}
+                      <SwatchWords polish={closest} />
                     </span>
                     <span className="sr-only">. Go to the list</span>
                     <ArrowDown className="ml-auto" aria-hidden="true" />
@@ -1165,10 +1162,6 @@ function ColorSearchPageContent() {
           </Card>
 
           <Card className="relative gap-3 overflow-hidden py-4 sm:py-6">
-            <span
-              aria-hidden
-              className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-lilac via-brand-pink-soft to-brand-purple"
-            />
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -1305,7 +1298,7 @@ function ColorSearchPageContent() {
                           type="button"
                           className={`relative flex-1 transition-all duration-150 ${
                             focusedTargetHex === hex
-                              ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background shadow-glow-brand outline outline-1 outline-white/85"
+                              ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background"
                               : "hover:opacity-90 hover:scale-[1.01]"
                           }`}
                           style={{ backgroundColor: hex }}
@@ -1319,7 +1312,7 @@ function ColorSearchPageContent() {
                           }}
                         >
                           {focusedTargetHex === hex && (
-                            <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple shadow-glow-purple" />
+                            <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple" />
                           )}
                           <span className="absolute inset-0 flex items-center justify-center">
                             <Icon className="h-4 w-4" style={{ color: iconColorForHex(hex) }} />
@@ -1378,10 +1371,10 @@ function ColorSearchPageContent() {
                       return (
                         <div
                           key={candidate.id}
-                          className={`glass cursor-pointer rounded-lg border bg-background/70 p-2 shadow-[0_12px_26px_rgba(66,16,126,0.12)] transition-all ${
+                          className={`cursor-pointer rounded-lg border bg-card p-2 transition-colors ${
                             activeRecommendedPalette?.id === candidate.id
-                              ? "border-brand-purple/65 ring-2 ring-brand-purple/35 shadow-glow-brand"
-                              : "border-brand-lilac/45 hover:shadow-glow-brand"
+                              ? "border-primary ring-2 ring-primary/35"
+                              : "hover:border-foreground/50"
                           }`}
                           onClick={() => handleApplyRecommendedPalette(candidate)}
                         >
@@ -1415,7 +1408,7 @@ function ColorSearchPageContent() {
                                   type="button"
                                   className={`relative flex-1 transition-all duration-150 ${
                                     focusedTargetHex === hex
-                                      ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background shadow-glow-brand outline outline-1 outline-white/85"
+                                      ? "z-10 scale-[1.06] ring-2 ring-brand-purple/75 ring-offset-1 ring-offset-background"
                                       : "hover:opacity-90 hover:scale-[1.01]"
                                   }`}
                                   style={{ backgroundColor: hex }}
@@ -1429,7 +1422,7 @@ function ColorSearchPageContent() {
                                   }}
                                 >
                                   {focusedTargetHex === hex && (
-                                    <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple shadow-glow-purple" />
+                                    <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-brand-purple" />
                                   )}
                                   <span className="absolute inset-0 flex items-center justify-center">
                                     <Icon className="h-4 w-4" style={{ color: iconColorForHex(hex) }} />
@@ -1450,10 +1443,6 @@ function ColorSearchPageContent() {
         </div>
 
         <Card ref={resultsRef} className="relative min-w-0 scroll-mt-2 gap-4 overflow-hidden py-4 sm:py-6 xl:col-start-2">
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
-          />
           <CardHeader>
             <CardTitle>{isSimilarMode ? "Closest polishes" : "Polishes for this harmony"}</CardTitle>
             {!isSimilarMode && (

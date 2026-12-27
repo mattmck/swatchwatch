@@ -2,10 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { Repeat } from "lucide-react";
+import { PolishSwatch } from "@/components/polish-tip";
 import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
-import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -158,7 +157,7 @@ export function LookDrawer({
                       <ul>
                         {[...undo, ...mine].map((alt) => (
                           <li key={alt.id} className="flex items-center gap-2 py-1">
-                            <ColorDot hex={resolveDisplayHex(alt)} size="sm" className="shrink-0" />
+                            <PolishSwatch polish={alt} size="sm" />
                             <span className="min-w-0 flex-1 text-sm">
                               <span className="block truncate">{alt.name}</span>
                               <span className="block truncate text-xs text-muted-foreground">
@@ -183,7 +182,7 @@ export function LookDrawer({
                         ))}
                         {shop.map((row) => (
                           <li key={row.id} className="flex items-center gap-2 py-1">
-                            <ColorDot hex={resolveDisplayHex(row)} size="sm" className="shrink-0" />
+                            <PolishSwatch polish={row} size="sm" />
                             <div className="min-w-0 flex-1">
                               <PolishLink polish={row} returnTo={returnTo} />
                             </div>
