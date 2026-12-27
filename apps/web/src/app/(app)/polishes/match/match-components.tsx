@@ -521,7 +521,7 @@ export function ExtractedPalette({ colors, selection, names, onToggle }: Extract
               </span>
             )}
             <span className="block w-full bg-card px-1.5 py-1 text-[11px] leading-tight">
-              <span className="block truncate font-medium text-foreground">{name}</span>
+              <span className="block truncate font-medium text-foreground">{name}</span>{" "}
               <span className="block truncate tabular-nums text-muted-foreground">{state === "hidden" ? kind : share}</span>
             </span>
           </button>
