@@ -221,7 +221,8 @@ test.describe("the admin Features tab", () => {
     await expect(link).toHaveCount(1);
 
     // The admin's own navigation follows at once. Pressed near the corner of its 44 px square,
-    // well outside the switch that is drawn.
+    // well outside the switch that is drawn. All of it has to be on screen for that.
+    await toggle.evaluate((element) => element.scrollIntoView({ block: "center" }));
     const target = (await toggle.locator("..").boundingBox())!;
     await page.touchscreen.tap(target.x + 2, target.y + 2);
     await expect(looks.getByText("Off for everyone.")).toBeVisible();

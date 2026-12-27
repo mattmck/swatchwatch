@@ -31,6 +31,7 @@ export const FEATURE_FLAGS = {
    * forces the feature on for everyone, off leaves it to the table.
    */
   forceLooks: { env: "FEATURE_LOOKS_ENABLED", public: false },
+  forceTrendingLooks: { env: "FEATURE_TRENDING_LOOKS_ENABLED", public: false },
   forcePhotoMatch: { env: "FEATURE_PHOTO_MATCH_ENABLED", public: false },
   forceGapMap: { env: "FEATURE_GAP_MAP_ENABLED", public: false },
   forceManiLog: { env: "FEATURE_MANI_LOG_ENABLED", public: false },
@@ -43,6 +44,7 @@ export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
 /** The override flag of each user-facing feature. */
 export const FEATURE_OVERRIDE_FLAGS: Record<UserFeatureName, FeatureFlagName> = {
   looks: "forceLooks",
+  trendingLooks: "forceTrendingLooks",
   photoMatch: "forcePhotoMatch",
   gapMap: "forceGapMap",
   maniLog: "forceManiLog",

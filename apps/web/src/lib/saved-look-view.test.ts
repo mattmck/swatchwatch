@@ -42,6 +42,15 @@ describe("openSavedLook", () => {
     assert.equal(retired.steps[0].targetHex, "#8B1E3F");
   });
 
+  it("keeps the description, time and labels of a look from a computed trend set", () => {
+    const steps = saved.steps.map((step, i) => ({ ...step, label: ["Base", "Tip", "Accent nail"][i] }));
+    const computed = openSavedLook({ ...saved, templateId: "arriving-now-0123abcd-french", name: "Arriving now: French tips", steps }, polishes);
+    assert.equal(computed.description, "Dark red nails with pink tips and one light pink accent nail.");
+    assert.equal(computed.difficulty, "medium");
+    assert.equal(computed.minutes, 30);
+    assert.deepEqual(computed.steps.map((s) => s.targetHex), saved.steps.map((s) => s.hex), "the colors that were saved");
+  });
+
   it("asks only for polishes it does not have", () => {
     assert.deepEqual(unknownShadeIds(saved, polishes), ["3"]);
   });

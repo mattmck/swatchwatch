@@ -105,6 +105,8 @@ import type {
   ManicureUpdateRequest,
   PublicWishlistResponse,
   LookShareCreateRequest,
+  LookTrendsResponse,
+  TrendSet,
   LookShareListResponse,
   LookShareStatus,
   PublicLookResponse,
@@ -296,6 +298,7 @@ export async function listPolishes(
   if (filters?.nearHex?.length) {
     params.set("nearHex", filters.nearHex.map((hex) => hex.replace(/^#/, "").toUpperCase()).join(","));
   }
+  if (filters?.within) params.set("within", String(filters.within));
   if (filters?.sortBy) params.set("sortBy", filters.sortBy);
   if (filters?.sortOrder) params.set("sortOrder", filters.sortOrder);
   if (filters?.page) params.set("page", String(filters.page));
@@ -518,6 +521,12 @@ export async function saveLookToServer(
     body: JSON.stringify({ id: look.id, templateId: look.templateId, name: look.name, vibe: look.vibe, steps: look.steps }),
   });
   return handleResponse<SavedLook>(response);
+}
+
+/** Trend sets computed from the catalog's new arrivals, for the caller (`GET /api/looks/trends`, #999). */
+export async function getComputedTrendSets(options?: { admin?: boolean }): Promise<TrendSet[]> {
+  const response = await fetch(`${API_BASE_URL}/looks/trends`, { headers: await getAuthHeaders(options) });
+  return (await handleResponse<LookTrendsResponse>(response)).sets;
 }
 
 /** Delete a saved look by its look key (`DELETE /api/looks?key=`). A 404 (already gone) resolves. */

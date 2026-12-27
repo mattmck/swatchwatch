@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Polish } from "swatchwatch-shared";
 import type { Look, LookStep } from "./looks";
 import { applyLookSwaps, formatLookSwaps, parseLookSwaps, wearEntries, withLookSwap } from "./looks-swaps";
-import { buildLooksPageQuery, DEFAULT_LOOKS_STATE, lookShareUrl, parseLooksPlace } from "./looks-url";
+import { buildLooksPageQuery, DEFAULT_LOOKS_STATE, lookShareUrl, parseLooksPlace, trendShareUrl } from "./looks-url";
 
 const polish = (id: string, status?: Polish["status"]) =>
   ({ id, brand: "Brand", name: `Shade ${id}`, vendorHex: "#C2185B", status }) as Polish;
@@ -72,10 +72,19 @@ describe("looks swaps", () => {
 
 describe("the page's own URL", () => {
   it("round-trips swaps and the open saved look", () => {
-    const place = { swaps: swapTo2, saved: true, openLook: "berry-gradient:1,-,2" };
+    const place = { swaps: swapTo2, view: "saved", trendId: null, openLook: "berry-gradient:1,-,2" } as const;
     const query = buildLooksPageQuery({ ...DEFAULT_LOOKS_STATE, seed: 7 }, place);
     assert.deepEqual(parseLooksPlace(new URLSearchParams(query)), place);
     assert.equal(new URLSearchParams(query).get("seed"), "7");
+  });
+
+  it("round-trips the open trend set, and shares it without the swaps", () => {
+    const place = { swaps: swapTo2, view: "trending", trendId: "first-frost", openLook: null } as const;
+    assert.deepEqual(parseLooksPlace(new URLSearchParams(buildLooksPageQuery(DEFAULT_LOOKS_STATE, place))), place);
+    assert.equal(parseLooksPlace(new URLSearchParams({ view: "trending", set: "<b>" })).trendId, null);
+    assert.equal(parseLooksPlace(new URLSearchParams({ view: "other" })).view, "vibe");
+    const link = trendShareUrl("https://app.example", "/polishes/looks/", "first-frost");
+    assert.equal(link, "https://app.example/polishes/looks/?view=trending&set=first-frost");
   });
 
   it("ignores a look key that is not one, or outside the Saved tab", () => {
