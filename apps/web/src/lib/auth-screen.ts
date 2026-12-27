@@ -30,32 +30,17 @@ export function guardScreen({
   return hasAccount ? "sign-in-again" : "sign-in";
 }
 
-/** The pages of the app. A test compares this list with `src/app`, so a new page cannot be forgotten. */
-const APP_PATHS: ReadonlySet<string> = new Set([
-  "/dashboard",
-  "/account",
-  "/manis",
-  "/rapid-add",
-  "/polishes",
-  "/polishes/detail",
-  "/polishes/gaps",
-  "/polishes/import",
-  "/polishes/looks",
-  "/polishes/match",
-  "/polishes/new",
-  "/polishes/search",
-  "/admin",
-  "/admin/jobs",
-  "/admin/reference-data",
-]);
+/** Folders of `src/app` whose pages anyone may read: landing, privacy and terms, a shared wishlist, a shared look. */
+const PUBLIC_FOLDERS: ReadonlySet<string> = new Set(["(marketing)", "w", "l"]);
 
 /**
- * True for a page that needs no account, so it is shown without waiting for sign-in to start:
- * landing, privacy, terms, a shared wishlist, a shared look, and an address that does not exist,
- * for which the server sends the landing page.
+ * True for a page that needs no account, so it is shown without waiting for sign-in to start.
+ * It goes by the page itself (`useSelectedLayoutSegment()` in the root layout), not by the address:
+ * the host sends the landing page for an address that does not exist, and an app page for more
+ * than one spelling of its address.
  */
-export function isPublicPath(pathname: string | null): boolean {
-  return Boolean(pathname) && !APP_PATHS.has(pathname!.toLowerCase().replace(/(.)\/$/, "$1"));
+export function isPublicPage(folder: string | null): boolean {
+  return folder !== null && PUBLIC_FOLDERS.has(folder);
 }
 
 /** An address the sign-in page sends people back to: `#code=…&state=…` or `#error=…&state=…`. */

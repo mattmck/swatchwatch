@@ -2,10 +2,11 @@ import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
+import { LayoutRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
 /** What the static export's HTML holds in a build with sign-in configured (tenant and app are made up). */
-let render: (pathname: string, children: ReactNode) => string;
+let render: (folder: string, children: ReactNode, pathname?: string) => string;
 let headerButton: ReactNode;
 let largeButton: ReactNode;
 
@@ -28,35 +29,47 @@ before(async () => {
   const { MarketingSignInLink } = await import("./marketing-sign-in-link");
   headerButton = createElement(MarketingAuthButton);
   largeButton = createElement(MarketingSignInLink);
-  render = (pathname, children) =>
-    renderToString(createElement(PathnameContext.Provider, { value: pathname }, createElement(AuthProvider, null, children)));
+  render = (folder, children, pathname = "/") => {
+    // What Next gives a component of the root layout: the page it is showing, whatever the address says.
+    const parentTree = ["", { children: [folder, { children: ["__PAGE__", {}] }] }];
+    const page = createElement(LayoutRouterContext.Provider, { value: { parentTree } as never }, createElement(AuthProvider, null, children));
+    return renderToString(createElement(PathnameContext.Provider, { value: pathname }, page));
+  };
 });
 
 describe("a page's HTML before the sign-in library has started", () => {
-  for (const path of ["/", "/privacy/", "/terms/", "/w/", "/l/", "/an-address-that-does-not-exist"]) {
-    it(`${path} carries its content`, () => {
-      const html = render(path, createElement("h1", null, "The headline"));
+  for (const folder of ["(marketing)", "w", "l"]) {
+    it(`a page in ${folder} carries its content`, () => {
+      const html = render(folder, createElement("h1", null, "The headline"));
       assert.match(html, /The headline/);
       assert.doesNotMatch(html, /Loading SwatchWatch/);
     });
   }
 
-  for (const path of ["/dashboard/", "/account/", "/polishes/", "/rapid-add/", "/admin/"]) {
-    it(`${path} carries nothing of the page`, () => {
-      const html = render(path, createElement("h1", null, "Private"));
+  for (const folder of ["(app)", "(admin)", "rapid-add"]) {
+    it(`a page in ${folder} carries nothing of the page`, () => {
+      const html = render(folder, createElement("h1", null, "Private"));
       assert.doesNotMatch(html, /Private/);
       assert.match(html, /Loading SwatchWatch/);
     });
   }
 
+  it("goes by the page that was sent, not by the address", () => {
+    // The host sends the landing page for an address that does not exist, and the dashboard for these spellings.
+    assert.match(render("(marketing)", "The landing page", "/nope"), /The landing page/);
+    for (const address of ["/dashboard/index.html", "/dashboard//", "/%64ashboard/"]) {
+      assert.doesNotMatch(render("(app)", "Private", address), /Private/, address);
+    }
+  });
+
   it("does not offer Sign In or Open App before it is known which one is right", () => {
-    const html = render("/", headerButton);
+    const html = render("(marketing)", headerButton);
     assert.doesNotMatch(html, /Sign In|Open App/);
     assert.match(html, /data-testid="auth-button-placeholder"/);
   });
 
   it("keeps the landing page's large button working, without words, until then", () => {
-    const html = render("/", largeButton);
+    const html = render("(marketing)", largeButton);
     assert.doesNotMatch(html, /Sign In|>Open App/);
     assert.match(html, /<a[^>]*href="\/dashboard\/?"/);
     assert.match(html, /aria-label="Open SwatchWatch"/);
