@@ -446,7 +446,9 @@ CREATE TABLE sku (
 -- Catalog GTINs (#21, #325; migration 20261019030000000_barcode-provenance-and-user-barcodes).
 -- gtin is the canonical key from lib/barcodes.ts normalizeGtin (UPC-A/UPC-E/GTIN-14 → 13-digit
 -- EAN form, EAN-8 as is). One GTIN → one SKU → one shade: the first shade to claim a GTIN keeps
--- it; a later claim from another shade is logged as a conflict and skipped.
+-- it; a later claim from another shade is logged as a conflict and skipped. An admin correction
+-- keeps the row (migration 20261227140504028_barcode-corrections), so a feed run cannot undo it.
+-- Every reader that answers a scan filters on retired_at IS NULL.
 CREATE TABLE barcode (
   barcode_id BIGSERIAL PRIMARY KEY,
   sku_id BIGINT NOT NULL REFERENCES sku(sku_id) ON DELETE CASCADE,
@@ -454,9 +456,12 @@ CREATE TABLE barcode (
   barcode_type TEXT,                           -- EAN_13|UPC_A|UPC_E|EAN_8|GTIN_14
   is_primary BOOLEAN NOT NULL DEFAULT TRUE,
   source TEXT NOT NULL DEFAULT 'unknown'        -- who wrote the row
-    CONSTRAINT barcode_source_check CHECK (source IN ('ingestion', 'backfill', 'admin', 'unknown')),
+    CONSTRAINT barcode_source_check CHECK (source IN ('ingestion', 'backfill', 'admin', 'learned', 'unknown')),
   external_product_id BIGINT,                  -- connector product it came from (FK added after external_product below)
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at TIMESTAMPTZ,                      -- last admin decision: moved, retired or promoted (#1023)
+  decided_by_user_id BIGINT,                   -- no FK: the record outlives the account
+  retired_at TIMESTAMPTZ                       -- out of service: answers no scan, still blocks a feed
 );
 
 CREATE INDEX idx_barcode_sku ON barcode(sku_id);
@@ -635,7 +640,9 @@ CREATE TABLE admin_audit_event (
       'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
       'brand.create', 'brand.profile_update',
       -- #969 (migration 20261226232106956): target_user_id NULL, the feature's name in changes
-      'feature_flag.update'
+      'feature_flag.update',
+      -- #1023 (migration 20261227140504028): target_user_id NULL, the code and shades in changes
+      'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss'
     ))
 );
 
@@ -1021,6 +1028,17 @@ CREATE TABLE user_shade_barcode (
 );
 
 CREATE INDEX idx_user_shade_barcode_shade ON user_shade_barcode(shade_id);
+CREATE INDEX idx_user_shade_barcode_gtin ON user_shade_barcode(gtin);
+
+-- Learned codes an admin chose not to share (#1023). Offered again when the shade or the number of
+-- users who learned the code changes.
+CREATE TABLE barcode_candidate_dismissal (
+  gtin TEXT PRIMARY KEY,
+  shade_id BIGINT NOT NULL REFERENCES shade(shade_id) ON DELETE CASCADE,
+  user_count INTEGER NOT NULL,
+  dismissed_by_user_id BIGINT NOT NULL,
+  dismissed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Ledger for the per-user cap on capture frames (#568, CAPTURE_FRAMES_PER_HOUR): one row per
 -- accepted frame attempt of a non-admin user, reserved before the paid vision call. Counted

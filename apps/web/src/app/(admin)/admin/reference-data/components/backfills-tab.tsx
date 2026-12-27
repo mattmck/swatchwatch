@@ -147,8 +147,8 @@ const BACKFILLS: BackfillDefinition[] = [
     lists: [
       {
         key: "conflicts",
-        label: "Conflicts (GTIN already on another shade)",
-        format: (c) => `${c.gtin}: product ${c.externalProductId} → shade ${c.shadeId}, kept on shade ${c.existingShadeId}`,
+        label: "Conflicts (GTIN on another shade, or retired)",
+        format: (c) => `${c.gtin}: product ${c.externalProductId} → shade ${c.shadeId}, ${c.retired ? "retired by an admin" : `kept on shade ${c.existingShadeId}`}`,
       },
       {
         key: "ambiguousProducts",

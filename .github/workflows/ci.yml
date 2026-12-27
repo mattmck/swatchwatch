@@ -268,6 +268,8 @@ jobs:
           # Only for this throwaway host: tests/share-links.e2e.test.cjs needs both (#1004).
           SHAREABLE_WISHLIST_ENABLED: 'true'
           SHAREABLE_LOOKS_ENABLED: 'true'
+          # Likewise, for tests/barcodes-admin.e2e.test.cjs (#1023).
+          BARCODE_PROMOTION_MIN_USERS: '3'
           AI_REPLAY_MODE: replay
           AZURE_OPENAI_ENDPOINT: https://ai-replay.invalid
           AZURE_OPENAI_KEY: replay
