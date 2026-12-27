@@ -177,6 +177,15 @@ for (const [size, use] of Object.entries({
       await expect(dialog).toBeVisible();
     });
 
+    test("an open menu lies above it", async ({ page }) => {
+      await page.setViewportSize({ width: use.viewport.width, height: 700 });
+      await logMani(page);
+      await page.getByRole("button", { name: /^More actions for / }).first().click();
+      const items = page.getByRole("menu").locator('[role^="menuitem"]');
+      await expect(items.first()).toBeVisible();
+      for (const item of await items.all()) await expect.poll(() => isOnTop(item), await item.innerText()).toBe(true);
+    });
+
     test("is read out once", async ({ page }) => {
       await logMani(page);
       const regions = await page

@@ -118,7 +118,11 @@ async function pick(page: Page, polish: Polish) {
   await form(page).getByRole("list", { name: "Matching polishes" }).getByRole("button", { name: nameOf(polish) }).click();
 }
 
-const submit = (page: Page, name = "Log mani") => form(page).getByRole("button", { name, exact: true }).click();
+async function submit(page: Page, name = "Log mani") {
+  // A toast is over the end of the form while it shows, and a mouse left where it appeared keeps it there.
+  await page.mouse.move(0, 0);
+  await form(page).getByRole("button", { name, exact: true }).click();
+}
 
 async function expectTouchable(control: Locator) {
   const label = (await control.getAttribute("aria-label")) ?? (await control.innerText());

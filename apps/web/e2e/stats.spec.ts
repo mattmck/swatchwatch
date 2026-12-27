@@ -390,6 +390,7 @@ for (const [size, use] of Object.entries({
       test.skip(!isPhone, "the same on every screen; one run is enough");
       await openDashboard(page);
       await expect(page.getByRole("link", { name: /^Polishes: 8/ })).toBeVisible();
+      await page.getByRole("button", { name: "Pick a polish" }).click();
       const log = page.getByRole("button", { name: /^Log today's mani with/ });
       const label = (await log.getAttribute("aria-label"))!;
       const picked = label.split(" ").at(-1)!;

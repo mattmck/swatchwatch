@@ -18,7 +18,7 @@
 
 ## Migrations: one thing to do before `dev-future` goes into `dev`
 
-The merged chain runs up, down 12 and up again on an empty database, and on a copy of the large catalog. On a database that has `dev`'s migrations, `npm run migrate` (what `deploy.yml` runs) stops before it changes anything:
+The merged chain runs up, down 12 and up again on an empty database. It also ran up on a copy of the shared local catalog (7,574 shades), after which 0 shades say `cream`. That copy first needed `20261224053903000_shade-name-key` marked as run by hand, because the shared local database had run it under an older name (`20261126120000000_shade-name-key`); no other database is known to have that. On a database that has `dev`'s migrations, `npm run migrate` (what `deploy.yml` runs) stops before it changes anything:
 
 ```
 Error: Not run migration 20261226232106956_feature-flags is preceding already run migration 20261227002300000_split-brand-vendor-aliases
@@ -40,3 +40,11 @@ All pages of `dev-future` use the new tokens, type and painted tips, are readabl
 - **Dashboard lists** (most worn, cost per wear) and the "Near dupe owned" label use the round dot, on `dev` too.
 - **Admin, Review Queue:** square swatches; the row actions "Recalc" and "Accessory" that only admins see are 24 px high on a phone, on `dev` too.
 - **Landing page:** "In the works: Not in the beta yet" names the Gap Map, which is built here. Change it when the lines are joined and it is switched on.
+
+## Verified
+
+- Unit tests of all packages, type check, lint, and the builds; the API suites (248, one skipped as before: it needs a private image URL) against a local host with CI's placeholder AI settings and `AI_REPLAY_MODE=replay`.
+- The whole browser suite on the static export. It found two mistakes in the app: both lines had added a layout for `/admin`, and the tab lost "· SwatchWatch"; and with the taller filters of the new look a toast lay over the last items of an open "More actions" menu on a computer (an open menu now lies above toasts, `globals.css`). The other specs that changed had asserted the old words, the old share address, the browser's own question box, or a pick that is now loaded on demand.
+- By hand at 375 × 812 and 1280 × 800, in light and dark: every page and every admin tab (no sideways scroll; text at 4.5:1, except one shortcut key hint in Hex Labeling at 4.42 in dark), and as a plain user: the wishlist link made, opened as a stranger and turned off, Photo Match with a photo, an owned polish added by name (2, 3, 4 bottles), a look saved and opened.
+
+**Not verified:** a real iPhone, the native app beyond its unit tests, type check and export, the real sign-in, and any real AI call.

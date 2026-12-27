@@ -222,6 +222,10 @@ html:has([data-toasts-on-top]) [data-sonner-toaster] {
     bottom: auto;
   }
 }
+/* A menu or a list that was opened lies above a toast, which would cover its last choices. */
+html:has(:is([data-slot="dropdown-menu-content"], [data-slot="select-content"])) [data-sonner-toaster] {
+  z-index: 40;
+}
 /* "Reduce motion": no floating, sliding or pulsing. Not zero, so animation-end events still fire. */
 @media (prefers-reduced-motion: reduce) {
   *,
