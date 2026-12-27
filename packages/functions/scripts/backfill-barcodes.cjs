@@ -70,7 +70,9 @@ async function main() {
     }
     for (const conflict of batch.conflicts) {
       console.warn(
-        `  conflict: GTIN ${conflict.gtin} of product ${conflict.externalProductId} (shade ${conflict.shadeId}) already belongs to shade ${conflict.existingShadeId}; kept there`
+        `  conflict: GTIN ${conflict.gtin} of product ${conflict.externalProductId} (shade ${conflict.shadeId}) ${
+          conflict.retired ? "was retired by an admin; not linked" : `already belongs to shade ${conflict.existingShadeId}; kept there`
+        }`
       );
     }
     for (const bad of batch.invalidCheckDigit ?? []) {

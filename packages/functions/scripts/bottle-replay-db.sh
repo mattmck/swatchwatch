@@ -63,7 +63,7 @@ rows() {
     shade) echo "WHERE status <> 'user_submitted'" ;;
     shade_alias | shade_source_product) echo "WHERE shade_id IN $PUBLIC_SHADE" ;;
     sku) echo "WHERE shade_id IS NULL OR shade_id IN $PUBLIC_SHADE" ;;
-    barcode) echo "WHERE sku_id IN (SELECT sku_id FROM sku WHERE shade_id IS NULL OR shade_id IN $PUBLIC_SHADE)" ;;
+    barcode) echo "WHERE sku_id IN (SELECT sku_id FROM sku WHERE shade_id IS NULL OR shade_id IN $PUBLIC_SHADE) AND to_jsonb(barcode)->>'retired_at' IS NULL" ;; # a source without the column has none
   esac
 }
 

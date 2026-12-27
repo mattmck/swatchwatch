@@ -24,6 +24,10 @@ describe("getTabFromQuery", () => {
     assert.equal(getTabFromQuery("sources"), "sources");
   });
 
+  it("recognizes the barcodes tab", () => {
+    assert.equal(getTabFromQuery("barcodes"), "barcodes");
+  });
+
   it("recognizes the backfills tab", () => {
     assert.equal(getTabFromQuery("backfills"), "backfills");
   });

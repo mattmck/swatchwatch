@@ -9,7 +9,8 @@
  * - A product linked to exactly one shade gets its barcodes; a product linked to several
  *   shades (MakeupAPI-style: one product, many color variants) is reported as ambiguous and
  *   skipped, since its GTIN cannot be attributed to one shade.
- * - First shade wins: a GTIN another shade already owns stays there and is reported.
+ * - First shade wins: a GTIN another shade already owns stays there and is reported. So does one an
+ *   admin moved to another shade or retired (#1023).
  * - A dry run (the default) runs the exact same statements in one transaction and rolls it
  *   back, so its report is what a write would do.
  * Keyset-paginated over `external_product_id`; idempotent.
@@ -30,6 +31,8 @@ export interface BarcodeBackfillConflict {
   shadeId: number;
   gtin: string;
   existingShadeId: number;
+  /** An admin took the GTIN out of service; it was not linked. */
+  retired?: true;
 }
 
 export interface BarcodeBackfillReport {
@@ -152,7 +155,7 @@ export async function runBarcodeBackfillBatch(
       const [shadeId] = shadeIds;
       const before = await client.query<{ hasBarcode: boolean }>(
         `SELECT EXISTS (
-           SELECT 1 FROM barcode b JOIN sku s ON s.sku_id = b.sku_id WHERE s.shade_id = $1
+           SELECT 1 FROM barcode b JOIN sku s ON s.sku_id = b.sku_id WHERE s.shade_id = $1 AND b.retired_at IS NULL
          ) AS "hasBarcode"`,
         [shadeId]
       );

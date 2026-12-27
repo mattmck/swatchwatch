@@ -77,4 +77,5 @@ export * from "./color/gaps";
 export * from "./onboarding";
 export * from "./money/price-totals";
 export * from "./types/sources-admin";
+export * from "./types/barcodes-admin";
 export * from "./admin/sources-admin";

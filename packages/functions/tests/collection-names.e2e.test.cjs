@@ -11,6 +11,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
 const { runCollectionNameBatch } = require("../dist/lib/collection-names");
+const { retireBarcode } = require("../dist/lib/barcodes-admin");
 const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -96,6 +97,10 @@ test("splits a collection-named shade into its polishes and leaves used ones alo
     const skuId = await insertId(client, `INSERT INTO sku (brand_id, shade_id) VALUES ($1, $2) RETURNING sku_id AS id`, [brandId, icons]);
     const gtin = String(Date.now()).padStart(13, "9").slice(-13);
     await client.query(`INSERT INTO barcode (sku_id, gtin, source, external_product_id) VALUES ($1, $2, 'ingestion', $3)`, [skuId, gtin, queens]);
+    // A code of the same product that an admin retired stays where it was (#1023).
+    const retired = gtin.replace(/^./, "8");
+    await client.query(`INSERT INTO barcode (sku_id, gtin, source, external_product_id) VALUES ($1, $2, 'ingestion', $3)`, [skuId, retired, queens]);
+    await retireBarcode(client, { gtin: retired, expectedShadeId: icons, expectedRetired: false }, adminUserId);
     // Another product of the same name: its own shade, never both codes on one (#911).
     const queensShine = await listing(icons, "Queens Rule", "ISLS066", " - Icons Spring 2026");
     const queensStore = await shade("Queens Rule", { authority: "brand_store" });
@@ -142,8 +147,9 @@ test("splits a collection-named shade into its polishes and leaves used ones alo
     assert.deepEqual([await linked(energyShade), await linked(queensShade), await linked(icons)], [[energy], [queens], []]);
     const aliases = (await client.query(`SELECT alias FROM shade_alias WHERE shade_id = $1`, [queensShade])).rows.map((r) => r.alias);
     assert.ok(aliases.includes("NLS066"));
-    const owner = await one(client, `SELECT s.shade_id::int AS id FROM barcode b JOIN sku s USING (sku_id) WHERE b.gtin = $1`, [gtin]);
-    assert.equal(owner.id, queensShade, "a barcode follows its product");
+    const owner = async (code) => (await one(client, `SELECT s.shade_id::int AS id FROM barcode b JOIN sku s USING (sku_id) WHERE b.gtin = $1`, [code])).id;
+    assert.equal(await owner(gtin), queensShade, "a barcode follows its product");
+    assert.equal(await owner(retired), icons, "a retired one does not");
     assert.equal(await statusOf(icons), "excluded");
     for (const untouched of [held, edited, store, fine, queensStore]) assert.equal(await statusOf(untouched), "active");
     assert.deepEqual(run.changedShadeIds, [icons, energyShade, queensShade, shineShade]);

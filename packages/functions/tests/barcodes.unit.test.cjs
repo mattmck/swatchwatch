@@ -241,7 +241,7 @@ function fakeCatalog({ skus = [], barcodes = [], shades = [] } = {}) {
       if (/FROM barcode b JOIN sku s/i.test(text)) {
         const row = db.barcodes.find((b) => b.gtin === params[0]);
         const sku = row && db.skus.find((s) => s.skuId === row.skuId);
-        return { rows: sku ? [{ shadeId: sku.shadeId }] : [], rowCount: sku ? 1 : 0 };
+        return { rows: sku ? [{ shadeId: sku.shadeId, retired: Boolean(row.retired) }] : [], rowCount: sku ? 1 : 0 };
       }
       throw new Error(`unexpected SQL: ${text}`);
     },
@@ -319,6 +319,24 @@ describe("upsertShadeBarcodes", () => {
       invalidCheckDigit: [],
     });
     assert.equal(db.barcodes.length, 2, "the first shade keeps the GTIN");
+  });
+
+  it("leaves a code an admin retired out of service, also for the shade it was on (#1023)", async () => {
+    const { db, client } = fakeCatalog({
+      shades: [{ shadeId: 7, brandId: 3 }, { shadeId: 8, brandId: 3 }],
+      skus: [{ skuId: 11, shadeId: 7 }, { skuId: 21, shadeId: 8 }],
+      barcodes: [{ barcodeId: 1, skuId: 11, gtin: EAN_13, retired: true }],
+    });
+    for (const shadeId of [7, 8]) {
+      const result = await upsertShadeBarcodes(client, {
+        shadeId,
+        gtins: [{ gtin: EAN_13, barcodeType: "EAN_13" }],
+        source: "ingestion",
+      });
+      assert.equal(result.inserted + result.alreadyLinked, 0);
+      assert.deepEqual(result.conflicts, [{ gtin: EAN_13, existingShadeId: 7, retired: true }]);
+    }
+    assert.deepEqual(db.barcodes, [{ barcodeId: 1, skuId: 11, gtin: EAN_13, retired: true }]);
   });
 
   it("stores a code with a bad check digit and reports it for the job log", async () => {

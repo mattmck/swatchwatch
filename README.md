@@ -36,7 +36,7 @@ Web / Mobile → Azure Functions REST API → Azure PostgreSQL Flexible Server
                   ├── /api/polishes       → CRUD operations (user inventory)
                   ├── /api/auth/*         → Entra External ID / Azure AD B2C token validation
                   ├── /api/ingestion/jobs → Connector pull jobs → external_product + ingestion_job
-                  └── /api/voice          → Azure Speech → Azure OpenAI → parsed polish details
+                  └── /api/voice          → not built (answers 501)
 ```
 
 Admin authorization note:
@@ -163,11 +163,11 @@ The web app is the most developed part of the project. Key pages:
 |-------|------|-------------|
 | `/` | `apps/web/src/app/(marketing)/page.tsx` | Marketing landing page |
 | `/dashboard` | `apps/web/src/app/(app)/dashboard/page.tsx` | Dashboard — stats cards, recent additions, finish breakdown |
-| `/admin` | `apps/web/src/app/(admin)/admin/page.tsx` | Unified admin console — tabs: Configuration (finish/harmony CRUD), Job Runs (reference-admin jobs), Admin Jobs (ingestion jobs), User Management (search/filter/sort users, detail dialog to edit the handle and suspend/reactivate, audit history, duplicate-account merge), Review Queue (user-submitted shades), Hex Labeling (eyedropper ground-truth hexes for the hex-detection eval), Backfills (runs the `backfill:*` / `dedupe:gallery-images` jobs below in batches from the browser, dry run / apply, stop and resume) |
+| `/admin` | `apps/web/src/app/(admin)/admin/page.tsx` | Unified admin console — tabs: Configuration (finish/harmony CRUD), Job Runs (reference-admin jobs), Admin Jobs (ingestion jobs), Barcodes (coverage by brand, correct a wrong code, share codes several people learned), User Management (search/filter/sort users, detail dialog to edit the handle and suspend/reactivate, audit history, duplicate-account merge), Review Queue (user-submitted shades), Hex Labeling (eyedropper ground-truth hexes for the hex-detection eval), Backfills (runs the `backfill:*` / `dedupe:gallery-images` jobs below in batches from the browser, dry run / apply, stop and resume) |
 | `/admin/reference-data` | `apps/web/src/app/(admin)/admin/reference-data/page.tsx` | Legacy redirect → `/admin?tab=configuration` |
 | `/admin/jobs` | `apps/web/src/app/(app)/admin/jobs/page.tsx` | Legacy redirect → `/admin?tab=admin-jobs` |
 | `/polishes` | `apps/web/src/app/(app)/polishes/page.tsx` | Collection table — search/filter/sort with All/My Collection scope toggle and URL-persisted list state |
-| `/polishes/new` | `apps/web/src/app/(app)/polishes/new/page.tsx` | Add polish form — color picker, star rating, voice input placeholder |
+| `/polishes/new` | `apps/web/src/app/(app)/polishes/new/page.tsx` | Add polish form — color picker, star rating |
 | `/polishes/detail` | `apps/web/src/app/(app)/polishes/detail/page.tsx` | Polish detail shell (query-param based) |
 | `/polishes/gaps` | `apps/web/src/app/(app)/polishes/gaps/page.tsx` | Collection gap map — 8×5 hue/lightness heatmap with missing/thin coverage, next-buy suggestions, and deep-link handoff to color search |
 | `/polishes/match` | `apps/web/src/app/(app)/polishes/match/page.tsx` | Photo match (#105) — upload, drop, or snap a photo (or pick one area of it); extracts its dominant colors and ranks shades from your collection, wishlist or the whole catalog by OKLAB distance, with finish/color-family filters, per-color matches, confidence badges and wishlist/own actions (image is never stored) |

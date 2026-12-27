@@ -84,6 +84,11 @@ const ACTION_LABELS: Record<AdminAuditEvent["action"], string> = {
   "brand.profile_update": "Updated a brand profile",
   // Neither have feature switches (#969).
   "feature_flag.update": "Changed a feature switch",
+  // Nor barcode corrections (#1023).
+  "barcode.move": "Pointed a barcode at another polish",
+  "barcode.retire": "Retired a barcode",
+  "barcode.promote": "Shared a barcode that users learned",
+  "barcode.dismiss": "Dismissed a barcode that users learned",
 };
 
 function formatValue(value: unknown): string {
