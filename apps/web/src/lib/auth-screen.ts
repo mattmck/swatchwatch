@@ -30,12 +30,32 @@ export function guardScreen({
   return hasAccount ? "sign-in-again" : "sign-in";
 }
 
-/** Pages anyone may read: the landing page, privacy, terms, a shared wishlist and a shared look. */
-const PUBLIC_PATHS: ReadonlySet<string> = new Set(["/", "/privacy", "/terms", "/w", "/l"]);
+/** The pages of the app. A test compares this list with `src/app`, so a new page cannot be forgotten. */
+const APP_PATHS: ReadonlySet<string> = new Set([
+  "/dashboard",
+  "/account",
+  "/manis",
+  "/rapid-add",
+  "/polishes",
+  "/polishes/detail",
+  "/polishes/gaps",
+  "/polishes/import",
+  "/polishes/looks",
+  "/polishes/match",
+  "/polishes/new",
+  "/polishes/search",
+  "/admin",
+  "/admin/jobs",
+  "/admin/reference-data",
+]);
 
-/** True for a page that needs no account, so it is shown without waiting for sign-in to start. */
+/**
+ * True for a page that needs no account, so it is shown without waiting for sign-in to start:
+ * landing, privacy, terms, a shared wishlist, a shared look, and an address that does not exist,
+ * for which the server sends the landing page.
+ */
 export function isPublicPath(pathname: string | null): boolean {
-  return pathname !== null && PUBLIC_PATHS.has(pathname.replace(/(.)\/$/, "$1"));
+  return Boolean(pathname) && !APP_PATHS.has(pathname!.toLowerCase().replace(/(.)\/$/, "$1"));
 }
 
 /** An address the sign-in page sends people back to: `#code=…&state=…` or `#error=…&state=…`. */
@@ -55,6 +75,7 @@ export const FINISHING_SIGN_IN_ATTRIBUTE = "data-finishing-sign-in";
  */
 export const FINISHING_SIGN_IN_SCRIPT = `if(${SIGN_IN_RESPONSE}.test(location.hash))document.documentElement.setAttribute("${FINISHING_SIGN_IN_ATTRIBUTE}","")`;
 
+/** Looks like the words of `<AuthLoading>`, and stands where they will: that screen comes next. */
 export const FINISHING_SIGN_IN_STYLE =
   `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body{visibility:hidden}` +
-  `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body::before{content:"Signing you in…";visibility:visible;position:fixed;inset:0;display:grid;place-items:center}`;
+  `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body::before{content:"Signing you in…";visibility:visible;position:fixed;inset:0;display:grid;place-items:center;padding-top:55px;font-size:.875rem;font-weight:500;color:var(--muted-foreground)}`;

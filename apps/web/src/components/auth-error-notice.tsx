@@ -41,14 +41,14 @@ export function AuthErrorNotice({
           id="auth-error-title"
           ref={headingRef}
           tabIndex={-1}
-          className="text-2xl font-bold text-balance outline-none"
+          className="heading-page text-balance outline-none"
         >
           {copy.title}
         </h1>
-        <p className="text-muted-foreground">{copy.body}</p>
-        {copy.hint && <p className="text-muted-foreground">{copy.hint}</p>}
+        <p className="text-balance text-muted-foreground">{copy.body}</p>
+        {copy.hint && <p className="text-balance text-muted-foreground">{copy.hint}</p>}
         {copy.contactEmail && copy.contactLead ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-balance text-muted-foreground">
             {copy.contactLead}{" "}
             <a
               href={`mailto:${copy.contactEmail}`}
@@ -60,11 +60,11 @@ export function AuthErrorNotice({
           </p>
         ) : (
           copy.contactFallback && (
-            <p className="text-sm text-muted-foreground">{copy.contactFallback}</p>
+            <p className="text-sm text-balance text-muted-foreground">{copy.contactFallback}</p>
           )
         )}
         <div className="flex flex-col items-stretch justify-center gap-2 pt-2 sm:flex-row sm:items-center">
-          <Button variant="brand" size="lg" onClick={onPrimary} aria-busy={opening}>
+          <Button size="lg" onClick={onPrimary} aria-busy={opening}>
             {opening ? "Opening sign-in…" : copy.primaryLabel}
           </Button>
           {copy.secondaryLabel && (

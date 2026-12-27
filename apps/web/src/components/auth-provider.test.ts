@@ -33,7 +33,7 @@ before(async () => {
 });
 
 describe("a page's HTML before the sign-in library has started", () => {
-  for (const path of ["/", "/privacy/", "/terms/", "/w/", "/l/"]) {
+  for (const path of ["/", "/privacy/", "/terms/", "/w/", "/l/", "/an-address-that-does-not-exist"]) {
     it(`${path} carries its content`, () => {
       const html = render(path, createElement("h1", null, "The headline"));
       assert.match(html, /The headline/);
@@ -41,7 +41,7 @@ describe("a page's HTML before the sign-in library has started", () => {
     });
   }
 
-  for (const path of ["/dashboard/", "/account/", "/polishes/", "/rapid-add/", "/admin/", "/wishlist-of-someone/"]) {
+  for (const path of ["/dashboard/", "/account/", "/polishes/", "/rapid-add/", "/admin/"]) {
     it(`${path} carries nothing of the page`, () => {
       const html = render(path, createElement("h1", null, "Private"));
       assert.doesNotMatch(html, /Private/);

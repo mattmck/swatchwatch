@@ -83,7 +83,7 @@ export function NameForm({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
         />
-        <Button type="submit" variant="brand" disabled={saving}>
+        <Button type="submit" disabled={saving}>
           {saving ? "Saving…" : submitLabel}
         </Button>
       </div>

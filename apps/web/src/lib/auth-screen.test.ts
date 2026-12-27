@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { globSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { guardScreen, isSignInStartFailure, isPublicPath, isSignInResponse, FINISHING_SIGN_IN_ATTRIBUTE, FINISHING_SIGN_IN_SCRIPT } from "./auth-screen";
 
 const screen = (starting: boolean, hasAccount: boolean, hasApiToken: boolean) =>
@@ -42,7 +44,21 @@ describe("isSignInStartFailure", () => {
 describe("isPublicPath", () => {
   it("names the pages that need no account, with or without the last slash", () => {
     for (const path of ["/", "/privacy", "/privacy/", "/terms/", "/w/", "/l"]) assert.equal(isPublicPath(path), true, path);
-    for (const path of ["/dashboard/", "/w/x", "/looks/", "/polishes/", "", null]) assert.equal(isPublicPath(path), false, String(path));
+    for (const path of ["/dashboard/", "/dashboard", "/polishes/detail/", "/Dashboard/", "", null]) assert.equal(isPublicPath(path), false, String(path));
+  });
+
+  it("counts an address that does not exist as public: the landing page is served for it", () => {
+    for (const path of ["/nope", "/w/x", "/dashboards/", "/polishes/123"]) assert.equal(isPublicPath(path), true, path);
+  });
+
+  it("knows every page of the app, so a new one is never taken for a public page", () => {
+    const pages = globSync("**/page.tsx", { cwd: fileURLToPath(new URL("../app", import.meta.url)) });
+    assert.ok(pages.length > 15, `${pages.length} pages found`);
+    for (const page of pages) {
+      const route = "/" + page.split("/").slice(0, -1).filter((part) => !part.startsWith("(")).join("/");
+      const isPublic = page.startsWith("(marketing)/") || route === "/w" || route === "/l";
+      assert.equal(isPublicPath(route), isPublic, route);
+    }
   });
 });
 

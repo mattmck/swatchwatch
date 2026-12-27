@@ -37,7 +37,7 @@ function UnconfiguredNotice() {
   return (
     <div className="flex min-h-screen items-center justify-center">
       <div className="space-y-4 text-center">
-        <h1 className="text-2xl font-bold">Authentication Not Configured</h1>
+        <h1 className="heading-page">Authentication Not Configured</h1>
         <p className="text-muted-foreground">
           This route requires authentication, but B2C is not configured.
         </p>

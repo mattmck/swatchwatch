@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { BrandSpinner } from "@/components/brand-spinner";
 import { Button } from "@/components/ui/button";
 
 /** After this long, offer a reload instead of spinning for ever. */
@@ -21,12 +21,14 @@ export function AuthLoading({ label = "Loading SwatchWatch…", canReload = true
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
-      <Loader2 aria-hidden="true" className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none" />
-      <p role="status" className="max-w-sm text-muted-foreground">
-        {stalled
-          ? "Still loading. The first start can take up to half a minute. If nothing changes after that, reload."
-          : label}
-      </p>
+      <BrandSpinner
+        className="min-h-0 max-w-sm px-0"
+        label={
+          stalled
+            ? "Still loading. The first start can take up to half a minute. If nothing changes after that, reload."
+            : label
+        }
+      />
       {stalled && (
         <Button variant="outline" onClick={() => window.location.reload()}>
           Reload
