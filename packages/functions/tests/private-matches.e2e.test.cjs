@@ -356,7 +356,7 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       expectStatus(await api(`/polishes/${mine}`, { user: owner }), 404, "the retired polish");
       // The same name typed again is the catalog's polish now.
       const again = await api("/polishes", { method: "POST", user: owner, body: { brand: TEST_BRAND, name: name("Later Red"), color: "Red", finishes: ["creme"], quantity: 2 } });
-      assert.deepEqual([again.json.id, again.json.saved], [String(listed), { as: "catalog", alreadyHeld: true }]);
+      assert.deepEqual([again.json.id, again.json.saved], [String(listed), { as: "catalog", alreadyHeld: true, anotherBottle: true }]);
     });
 
     await t.test("no offer, and a refusal in plain words, when the catalog's polish is on the list too", async () => {

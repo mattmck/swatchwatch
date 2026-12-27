@@ -91,7 +91,8 @@ ON CONFLICT (user_id, gtin) DO NOTHING`;
 
 /**
  * $1 shade_id, $2 user_id. The caller's private shade goes only while nothing else points at it:
- * nobody's inventory, no mani or history, no picture, listing or label, and no admin has reviewed it.
+ * nobody's inventory, no mani, saved look or history, no picture, listing or label, and no admin has
+ * reviewed it.
  */
 export const DELETE_UNUSED_CREATED_SHADE_SQL = `DELETE FROM shade s
 WHERE s.shade_id = $1
@@ -113,7 +114,12 @@ WHERE s.shade_id = $1
   ]
     .map((table) => `AND NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.shade_id = s.shade_id)`)
     .join("\n  ")}
-  AND NOT EXISTS (SELECT 1 FROM shade m WHERE m.merged_into_shade_id = s.shade_id)`;
+  AND NOT EXISTS (SELECT 1 FROM shade m WHERE m.merged_into_shade_id = s.shade_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM user_look l
+    WHERE l.user_id = $2
+      AND s.shade_id::text = ANY(string_to_array(split_part(l.look_key, ':', 2), ','))
+  )`;
 
 function sameRow(a: SavedRow, b: SavedRow): boolean {
   return (
