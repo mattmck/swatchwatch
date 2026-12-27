@@ -13,6 +13,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { buttonColors, chipColors, type ButtonVariant, type ChipTone } from "@/theme/colors";
 import { useTheme } from "@/theme/theme";
 
 /** Smallest height and width of a touch target, in points. */
@@ -46,8 +47,6 @@ export function AppText({
   return <Text {...rest} style={[base, style]} />;
 }
 
-type ButtonVariant = "primary" | "brand" | "outline" | "ghost" | "destructive";
-
 export function Button({
   title,
   onPress,
@@ -73,15 +72,7 @@ export function Button({
   testID?: string;
 }) {
   const theme = useTheme();
-  const { colors } = theme;
-  const palette: Record<ButtonVariant, { bg: string; fg: string; border: string }> = {
-    primary: { bg: colors.primary, fg: colors.primaryForeground, border: colors.primary },
-    brand: { bg: colors.brand.pink, fg: "#ffffff", border: colors.brand.pink },
-    outline: { bg: "transparent", fg: colors.foreground, border: colors.border },
-    ghost: { bg: "transparent", fg: colors.primary, border: "transparent" },
-    destructive: { bg: colors.destructive, fg: "#ffffff", border: colors.destructive },
-  };
-  const tone = palette[variant];
+  const tone = buttonColors(theme.scheme, theme.colors)[variant];
   const inactive = disabled || loading;
   return (
     <Pressable
@@ -141,7 +132,7 @@ export function Chip({
   label,
   selected,
   onPress,
-  tone,
+  tone = "default",
   icon,
   role = "button",
   accessibilityLabel,
@@ -150,7 +141,7 @@ export function Chip({
   label: string;
   selected?: boolean;
   onPress?: () => void;
-  tone?: "default" | "brand" | "success" | "warning";
+  tone?: ChipTone;
   icon?: ReactNode;
   /** `radio` inside a `radiogroup`, `tab` inside a `tablist`. */
   role?: "button" | "radio" | "tab";
@@ -159,14 +150,13 @@ export function Chip({
 }) {
   const theme = useTheme();
   const { colors } = theme;
-  const toneColor =
-    tone === "success" ? colors.success : tone === "warning" ? colors.warning : tone === "brand" ? colors.brand.pink : colors.primary;
+  const palette = selected ? { bg: colors.primary, fg: colors.primaryForeground, border: colors.primary } : chipColors(theme.scheme, colors)[tone];
   const content = (
     <Text
       style={{
         fontSize: theme.font.tiny,
         fontWeight: "600",
-        color: selected ? colors.primaryForeground : tone && tone !== "default" ? toneColor : colors.secondaryForeground,
+        color: palette.fg,
       }}
     >
       {label}
@@ -176,9 +166,9 @@ export function Chip({
     paddingHorizontal: 10,
     paddingVertical: onPress ? 7 : 3,
     borderRadius: theme.radius.pill,
-    backgroundColor: selected ? colors.primary : colors.secondary,
+    backgroundColor: palette.bg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: selected ? colors.primary : tone && tone !== "default" ? toneColor : colors.border,
+    borderColor: palette.border,
     alignSelf: onPress ? "center" : "flex-start",
     ...(icon ? { flexDirection: "row", alignItems: "center", gap: 6 } : null),
   };
@@ -287,7 +277,7 @@ export function ErrorBanner({
         gap: theme.spacing(2),
         padding: theme.spacing(3),
         borderRadius: theme.radius.lg,
-        backgroundColor: theme.scheme === "dark" ? "#7f1d1d55" : "#fef2f2",
+        backgroundColor: theme.colors.destructiveSurface,
       }}
     >
       <AppText variant="small" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 160, color: theme.colors.destructive }}>
