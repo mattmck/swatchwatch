@@ -77,6 +77,7 @@ import {
   type ScannedBarcode,
 } from "@/lib/rapid-add";
 import { manualAddRoute } from "@/lib/manual-add";
+import { savedOf } from "@/lib/saved-message";
 import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {
   EMPTY_SHELF,
@@ -517,7 +518,10 @@ export default function RapidAddScreen() {
       const saved = created.status === "wishlist" ? "wishlist" : "owned";
       if (!current()) return;
       const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
-      setVerdict({ kind: "added", candidate: createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex), status: saved, quantity });
+      const candidate = createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex);
+      // The catalog had it by that name and the user owns it: ♡ does not take it out of the collection.
+      if (status === "wishlist" && saved === "owned") setVerdict({ kind: "owned", candidate, quantity: quantity ?? 1, keptFromWishlist: true });
+      else setVerdict({ kind: "added", candidate, status: saved, quantity, anotherBottle: savedOf(created).anotherBottle });
       markActed(saved === "owned" ? "added" : "wishlisted", quantity);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {
@@ -641,7 +645,7 @@ export default function RapidAddScreen() {
           return;
         }
         // "You own this … Nothing was added" is what happened when the bottle was there already.
-        if (done.alreadyOwned) setVerdict({ kind: "owned", candidate, quantity: done.quantity ?? 1 });
+        if (done.alreadyOwned) setVerdict({ kind: "owned", candidate, quantity: done.quantity ?? 1, keptFromWishlist: status === "wishlist" });
         else setVerdict({ kind: "added", candidate, status, quantity: done.quantity });
         markActed(done.acted, done.acted === "wishlisted" ? undefined : done.quantity);
       } else if (status === "owned" && captureIdRef.current) {
@@ -676,7 +680,7 @@ export default function RapidAddScreen() {
     try {
       const { quantity } = await writeNow(candidate.shadeId, "bought_another", captureIdRef.current ?? undefined);
       if (current()) {
-        setVerdict({ kind: "added", candidate, status: "owned", quantity });
+        setVerdict({ kind: "added", candidate, status: "owned", quantity, anotherBottle: true });
         markActed("bought_another", quantity);
       }
     } catch (err) {

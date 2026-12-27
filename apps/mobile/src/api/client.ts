@@ -42,6 +42,7 @@ import {
   type NailPhotoUploadRequest,
   type Polish,
   type PolishCreateRequest,
+  type PolishCreateResponse,
   type PolishDupesResponse,
   type PolishFilters,
   type PolishImageMatchRequest,
@@ -241,10 +242,11 @@ export function getPolish(id: string | number): Promise<Polish> {
 
 /**
  * `POST /api/polishes`: the manual add form. Creates (or matches by brand + name) the shade and
- * the caller's inventory row; a `barcode` is remembered for the caller only (#21).
+ * the caller's inventory row; a `barcode` is remembered for the caller only (#21). `saved` says what
+ * was done: read it with `savedOf` before saying anything about bottles.
  */
-export function createPolish(data: PolishCreateRequest): Promise<Polish> {
-  return collectionWrite(apiRequest<Polish>("/polishes", { method: "POST", body: data }), { polish: (p) => p });
+export function createPolish(data: PolishCreateRequest): Promise<PolishCreateResponse> {
+  return collectionWrite(apiRequest<PolishCreateResponse>("/polishes", { method: "POST", body: data }), { polish: (p) => p });
 }
 
 /** Server feature flags (`GET /api/config/flags`, anonymous: no auth header). */
