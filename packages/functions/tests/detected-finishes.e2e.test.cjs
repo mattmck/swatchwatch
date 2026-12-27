@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { DETECTED_FINISHES_SQL, finishFilterSql } = require("../dist/lib/detected-finishes");
+const { DETECTED_FINISHES_SQL, FINISH_SORT_SQL, finishFilterSql } = require("../dist/lib/detected-finishes");
 
 function skipOrFail(t, reason) {
   if (process.env.E2E_REQUIRE_HOST === "true") assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
@@ -67,13 +67,15 @@ test("a photo's finishes stand in only for a shade with none of its own", async 
     }
     const result = await client.query(
       `SELECT s.shade_name_canonical AS name, ${DETECTED_FINISHES_SQL} AS shown,
-              COALESCE(${finishFilterSql("$2", "$3")}, false) AS found
+              COALESCE(${finishFilterSql("$2", "$3")}, false) AS found, ${FINISH_SORT_SQL} AS "sortsAs"
        FROM shade s WHERE s.brand_id = $1`,
       [brand.rows[0].id, ["shimmer"], ["shimmer"]]
     );
     const byName = new Map(result.rows.map((row) => [row.name, row]));
-    for (const [name, , , , , shown, found] of rows) {
-      assert.deepEqual({ shown: byName.get(name).shown, found: byName.get(name).found }, { shown, found }, name);
+    for (const [name, finish, finishes, , , shown, found] of rows) {
+      const sortsAs = (shown ?? finishes)[0] ?? finish ?? "";
+      const row = byName.get(name);
+      assert.deepEqual({ shown: row.shown, found: row.found, sortsAs: row.sortsAs }, { shown, found, sortsAs }, name);
     }
   } finally {
     await client.query("ROLLBACK").catch(() => {});

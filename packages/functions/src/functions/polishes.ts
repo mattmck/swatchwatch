@@ -77,7 +77,7 @@ import {
   resolveRequestedFinishes,
   type ShadeFinishUpdate,
 } from "../lib/finishes";
-import { DETECTED_FINISHES_SQL, finishFilterSql } from "../lib/detected-finishes";
+import { DETECTED_FINISHES_SQL, FINISH_SORT_SQL, finishFilterSql } from "../lib/detected-finishes";
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
@@ -705,7 +705,7 @@ const SORT_COLUMNS: Record<string, string> = {
     "CASE ui.status WHEN 'owned' THEN 0 WHEN 'wishlist' THEN 1 WHEN 'destash' THEN 2 WHEN 'archived' THEN 3 ELSE 4 END",
   name: "s.shade_name_canonical",
   brand: "b.name_canonical",
-  finish: `COALESCE(s.finishes[1], NULLIF(s.finish, ''), (${DETECTED_FINISHES_SQL})[1], '')`,
+  finish: FINISH_SORT_SQL,
   collection: "COALESCE(s.collection, '')",
   createdAt: "COALESCE(ui.created_at, s.created_at)",
   rating: "ui.rating",

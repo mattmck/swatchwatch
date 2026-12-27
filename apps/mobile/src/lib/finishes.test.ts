@@ -7,8 +7,8 @@ describe("finishLine", () => {
     assert.equal(finishLine({ finishes: ["shimmer", "glitter"], detectedFinishes: null }), "Shimmer · Glitter");
   });
 
-  it("says when they are guessed from the photo", () => {
-    assert.equal(finishLine({ finishes: [], detectedFinishes: ["shimmer", "glitter"] }), "Shimmer · Glitter (guessed)");
+  it("says first when they are guessed from the photo, so a cut-off line still does", () => {
+    assert.equal(finishLine({ finishes: [], detectedFinishes: ["shimmer", "glitter"] }), "Guessed: Shimmer · Glitter");
   });
 
   it("is null without any", () => {

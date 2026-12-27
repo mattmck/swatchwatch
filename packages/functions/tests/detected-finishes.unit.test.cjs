@@ -29,7 +29,7 @@ preload(path.resolve(__dirname, "../dist/lib/db.js"), {
 });
 
 require("../dist/functions/polishes");
-const { DETECTED_FINISHES_SQL, finishFilterSql } = require("../dist/lib/detected-finishes");
+const { DETECTED_FINISHES_SQL, FINISH_SORT_SQL, finishFilterSql } = require("../dist/lib/detected-finishes");
 const { buildMatchCandidateWhere } = require("../dist/lib/match-image-query");
 
 afterEach(() => {
@@ -79,6 +79,6 @@ describe("finishes read from a photo", () => {
 
   it("sort by the finish that is shown", async () => {
     const { text } = await list("sortBy=finish");
-    assert.match(text, /ORDER BY COALESCE\(s\.finishes\[1\], NULLIF\(s\.finish, ''\), \(CASE[\s\S]+?END\)\[1\], ''\)/);
+    assert.ok(text.includes(`ORDER BY ${FINISH_SORT_SQL}`));
   });
 });
