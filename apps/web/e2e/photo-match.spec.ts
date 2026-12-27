@@ -469,7 +469,7 @@ for (const device of [
       // The next tap is not refused as "changed somewhere else".
       await add.click();
       await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
-      expect(mock.updates).toEqual(["11 owned", "11 deleted", "11 owned"]);
+      await expect.poll(() => mock.updates).toEqual(["11 owned", "11 deleted", "11 owned"]);
     });
 
     test("a polish added in Color Search is owned on the way back, before it can be tapped", async ({ page }) => {
@@ -692,7 +692,8 @@ test("Undo while the polish's page is still loading is not undone by that answer
   await page.goto("/polishes/match/?scope=catalog");
   await choose(page);
   await page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" }).click();
-  await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+  // Saved, so that the request held below is not the add's own.
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   // The page's own read gets the polish as it was before Undo, after Undo is done.
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
