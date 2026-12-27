@@ -12,6 +12,8 @@ import {
   fieldForColumn,
   formatConfidence,
   importColumns,
+  importCountChange,
+  importCountText,
   importDataRowCount,
   importMappingError,
   importableCount,
@@ -19,9 +21,11 @@ import {
   parseStatusChoiceValue,
   pickSearchResult,
   rowsForTab,
+  rowsLoweringCount,
   rowsNeedingStatus,
   selectedCandidate,
   setActionForState,
+  setCandidateHeld,
   setColumnField,
   setRowDecision,
   setStatusChoice,
@@ -239,5 +243,64 @@ describe("polish-import — quantity-0 rows need a status (D5b)", () => {
     assert.deepEqual(parseStatusChoiceValue("archived:used_up"), { choice: "archived", reason: "used_up" });
     assert.deepEqual(parseStatusChoiceValue("wishlist"), { choice: "wishlist" });
     assert.equal(parseStatusChoiceValue("owned"), null);
+  });
+});
+
+describe("counts the sheet replaces (#1041)", () => {
+  const held = (shadeId: string, status: "owned" | "destash" | "wishlist" | "archived", quantity: number) =>
+    ({ ...candidate(shadeId), inCollection: true, held: { status, quantity } });
+  const matched = (rowNumber: number, quantity: number | undefined, chosen: PolishImportCandidate, over: Partial<PolishImportRow> = {}) =>
+    row(rowNumber, {
+      values: { brand: "OPI", name: "Big Apple Red", finishes: [], quantity },
+      matchState: "matched",
+      action: "match",
+      shadeId: chosen.shadeId,
+      candidates: [chosen],
+      ...over,
+    });
+
+  it("says what an import does to the bottles there are", () => {
+    assert.deepEqual(importCountChange(matched(2, 1, held("1", "owned", 2))), { from: 2, to: 1 });
+    assert.deepEqual(importCountChange(matched(2, 4, held("1", "destash", 1))), { from: 1, to: 4 });
+    assert.equal(importCountText({ from: 2, to: 1 }), "You have 2 bottles. This sets it to 1.");
+    assert.equal(importCountText({ from: 2, to: 1 }, true), "2 bottles before, now 1");
+  });
+
+  it("is silent when no count is replaced", () => {
+    assert.equal(importCountChange(matched(2, 2, held("1", "owned", 2))), null, "the same number");
+    assert.equal(importCountChange(matched(2, undefined, held("1", "owned", 2))), null, "the sheet names none");
+    assert.equal(importCountChange(matched(2, 1, held("1", "archived", 3))), null, "an archived row holds no bottles");
+    assert.equal(importCountChange(matched(2, 1, { ...candidate("1"), held: null })), null, "new to the user");
+    assert.equal(importCountChange(matched(2, 1, held("1", "owned", 2), { action: "skip" })), null);
+    assert.equal(importCountChange(matched(2, 1, held("1", "owned", 2), { outcome: "skipped" })), null);
+    assert.equal(importCountChange(matched(2, 0, held("1", "owned", 2))), null, "undecided: the import skips it");
+    assert.deepEqual(importCountChange(matched(2, 0, held("1", "owned", 2), { statusChoice: "archived" })), { from: 2, to: 0 });
+  });
+
+  it("does not guess the count of a polish found by search, and says it once it was read", () => {
+    const [picked] = pickSearchResult([matched(2, 1, held("1", "owned", 2))], 2, {
+      shadeId: "9", brand: "OPI", name: "Other", finishes: [], similarity: 0.5,
+    });
+    assert.deepEqual(importCountChange(picked), { from: null, to: 1 });
+    assert.match(importCountText({ from: null, to: 1 }), /^If you have this polish already/);
+    const [read] = setCandidateHeld([picked], "9", { status: "owned", quantity: 3 });
+    assert.deepEqual(importCountChange(read), { from: 3, to: 1 });
+    const [none] = setCandidateHeld([picked], "9", { status: undefined, quantity: undefined });
+    assert.equal(importCountChange(none), null);
+  });
+
+  it("lists only what goes down, and a polish named twice once: its second row is skipped", () => {
+    const rows = [
+      matched(2, 1, held("1", "owned", 2)),
+      matched(3, 0, held("1", "owned", 2), { statusChoice: "archived" }),
+      matched(4, 5, held("2", "owned", 2)),
+      matched(5, 1, held("3", "destash", 4)),
+    ];
+    assert.deepEqual(rowsLoweringCount(rows).map(({ row: r, from, to }) => [r.rowNumber, from, to]), [[2, 2, 1], [5, 4, 1]]);
+  });
+
+  it("a new private polish takes the user's own one of that name when there is one", () => {
+    const mine = { ...candidate("7"), userSubmitted: true, exactMatch: true, inCollection: true, held: { status: "owned" as const, quantity: 3 } };
+    assert.deepEqual(importCountChange(matched(2, 1, mine, { action: "create", shadeId: null })), { from: 3, to: 1 });
   });
 });

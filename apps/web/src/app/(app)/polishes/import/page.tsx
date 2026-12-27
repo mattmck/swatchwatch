@@ -15,7 +15,7 @@ import type {
 import { ChevronLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ARCHIVE_REASON_LABELS } from "swatchwatch-shared";
-import { commitPolishImport, createPolishImport, getPolishImport } from "@/lib/api";
+import { commitPolishImport, createPolishImport, getPolish, getPolishImport } from "@/lib/api";
 import { trackImportCompleted } from "@/lib/metrics-events";
 import {
   IMPORT_TABS,
@@ -31,7 +31,9 @@ import {
   importableCount,
   looksLikeText,
   pickSearchResult,
+  setCandidateHeld,
   rowsForTab,
+  rowsLoweringCount,
   rowsNeedingStatus,
   setActionForState,
   setColumnField,
@@ -216,6 +218,7 @@ function PolishImportWizard() {
   const statusRows = useMemo(() => rowsNeedingStatus(rows).length, [rows]);
   const statusUndecided = useMemo(() => undecidedStatusCount(rows), [rows]);
   const importable = useMemo(() => importableCount(rows), [rows]);
+  const lowering = useMemo(() => rowsLoweringCount(rows), [rows]);
 
   const onDecision = useCallback((rowNumber: number, action: PolishImportRow["action"], shadeId?: string) => {
     setRows((current) => setRowDecision(current, rowNumber, action, shadeId));
@@ -226,6 +229,10 @@ function PolishImportWizard() {
   const onPick = useCallback((row: PolishImportRow, result: CatalogSearchResult) => {
     setRows((current) => pickSearchResult(current, row.rowNumber, result));
     setSearchRow(null);
+    // The search does not say what the user has of it. Unread, the row says that a count may be replaced.
+    void getPolish(result.shadeId)
+      .then((polish) => setRows((current) => setCandidateHeld(current, result.shadeId, polish)))
+      .catch(() => {});
   }, []);
 
   return (
@@ -373,6 +380,8 @@ function PolishImportWizard() {
               </div>
             )}
 
+            {step === "review" && lowering.length > 0 && <LoweredCounts rows={lowering} />}
+
             {step === "review" && (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 {tab === "ambiguous" && counts.ambiguous > 0 && (
@@ -502,6 +511,36 @@ function StepIndicator({ step }: { step: Step }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Named in the note above the table; every one of them says it on its own row too. */
+const LOWERED_SHOWN = 5;
+
+/** Said before anything is written: the import replaces a count, also with a smaller one (#1041). */
+function LoweredCounts({ rows }: { rows: ReturnType<typeof rowsLoweringCount> }) {
+  const more = rows.length - LOWERED_SHOWN;
+  return (
+    <div
+      className="space-y-1 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30"
+      role="note"
+      data-testid="lowered-counts"
+    >
+      <p className="font-medium">
+        {rows.length === 1 ? "1 polish will have fewer bottles than now." : `${rows.length} polishes will have fewer bottles than now.`}
+      </p>
+      <ul className="list-disc pl-5">
+        {rows.slice(0, LOWERED_SHOWN).map(({ row, from, to }) => (
+          <li key={row.rowNumber} className="break-words">
+            {row.values.brand} {row.values.name}: {from} now, {to} after
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p>And {more} more, marked in the table.</p>}
+      <p className="text-muted-foreground">
+        The number in your sheet replaces the one you have here. To keep yours, choose “Skip this row”.
+      </p>
+    </div>
   );
 }
 

@@ -38,6 +38,11 @@ export interface PolishImportCandidate {
   confidence: number;
   /** The caller already has an inventory row for this shade (commit will update it). */
   inCollection: boolean;
+  /**
+   * That row's list and count, so the review can say what the sheet's quantity replaces ("3 bottles → 1").
+   * Null when there is none; absent when it is not known (a polish found by search in the review).
+   */
+  held?: { status: PolishStatus; quantity: number } | null;
   /** The caller's own private submission (not yet in the shared catalog). */
   userSubmitted: boolean;
   /** Brand and shade name equal the row's (ignoring case/punctuation, or via an alias). */

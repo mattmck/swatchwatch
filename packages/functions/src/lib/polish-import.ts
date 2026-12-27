@@ -290,6 +290,7 @@ export interface CatalogHit {
   /** 0–1 trigram similarity of the row's shade name to the shade name or one of its aliases. */
   nameSimilarity: number;
   inCollection: boolean;
+  held: PolishImportCandidate["held"];
   userSubmitted: boolean;
 }
 
@@ -336,6 +337,7 @@ export function rankCandidates(
       hex: hit.hex,
       confidence,
       inCollection: hit.inCollection,
+      held: hit.held,
       userSubmitted: hit.userSubmitted,
       exactMatch: isExactHit(values, hit),
     });

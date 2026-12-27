@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ACCOUNT_DELETE_IDENTITY_NOTE } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollectionExportButtons, EXPORT_CONTENTS_NOTE } from "@/components/collection-export-menu";
 import { DeleteAccountDialog } from "@/components/delete-account-dialog";
 import { NameForm } from "@/components/name-form";
 import { useAuth, useDevAuth } from "@/hooks/use-auth";
@@ -19,7 +20,8 @@ import { safeLocalStorage } from "@/lib/sticky-hints-store";
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 
 /**
- * `/account` (#539, #701): the signed-in user's name (editable) and email, and "Delete account".
+ * `/account` (#539, #701): the signed-in user's name (editable) and email, the export of their
+ * polishes, and "Delete account".
  */
 export default function AccountPage() {
   return IS_DEV_BYPASS ? <DevAccountPage /> : <B2CAccountPage />;
@@ -77,6 +79,16 @@ function AccountView({
             <dt className="text-muted-foreground">Email</dt>
             <dd className="min-w-0 break-words font-medium">{email || "Not provided"}</dd>
           </dl>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Export your polishes</CardTitle>
+          <CardDescription>{EXPORT_CONTENTS_NOTE}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CollectionExportButtons />
         </CardContent>
       </Card>
 

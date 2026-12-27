@@ -16,6 +16,7 @@ import {
   type ArchiveReason,
   type CatalogSearchResult,
   type CsvDelimiter,
+  type Polish,
   type PolishImportAction,
   type PolishImportCandidate,
   type PolishImportColumnMapping,
@@ -284,6 +285,79 @@ export function parseStatusChoiceValue(value: string): { choice: PolishImportSta
     return { choice: "archived", reason: value.slice("archived:".length) as ArchiveReason };
   }
   return null;
+}
+
+// ── Counts the sheet replaces (#1041) ───────────────────────────────────────
+
+/** What importing a row does to the bottles the user has of that polish; `from` is null when not known. */
+export interface ImportCountChange {
+  from: number | null;
+  to: number;
+}
+
+/**
+ * The count a row replaces: the import sets the number the sheet names, it does not add to it. Null for
+ * a row that is not imported or names no quantity, for a polish without bottles in the collection or on
+ * the destash list, and when the number stays what it is.
+ */
+export function importCountChange(row: PolishImportRow): ImportCountChange | null {
+  const to = row.values.quantity;
+  if (to === undefined || row.outcome === "skipped" || row.outcome === "failed") return null;
+  if (importRowNeedsStatus(row.values) && !row.statusChoice) return null;
+  const candidate =
+    row.action === "create"
+      ? // "New private shade" takes the user's own private polish of that name when there is one.
+        row.candidates.find((c) => c.userSubmitted && c.exactMatch && c.held)
+      : selectedCandidate(row);
+  if (!candidate) return null;
+  if (candidate.held === undefined) return { from: null, to };
+  const { held } = candidate;
+  if (!held || (held.status !== "owned" && held.status !== "destash") || held.quantity === to) return null;
+  return { from: held.quantity, to };
+}
+
+const bottleCount = (count: number) => (count === 1 ? "1 bottle" : `${count} bottles`);
+
+/** A row's change in words, before the import or (`done`) after it. */
+export function importCountText(change: ImportCountChange, done = false): string {
+  if (change.from === null) return `If you have this polish already, its count becomes ${change.to}.`;
+  return done
+    ? `${bottleCount(change.from)} before, now ${change.to}`
+    : `You have ${bottleCount(change.from)}. This sets it to ${change.to}.`;
+}
+
+/** Rows that take bottles away. A second row of the same polish is skipped, so only the first one counts. */
+export function rowsLoweringCount(rows: readonly PolishImportRow[]): { row: PolishImportRow; from: number; to: number }[] {
+  const seen = new Set<string>();
+  const out: { row: PolishImportRow; from: number; to: number }[] = [];
+  for (const row of rows) {
+    if (row.action === "match" && row.shadeId && !(importRowNeedsStatus(row.values) && !row.statusChoice)) {
+      if (seen.has(row.shadeId)) continue;
+      seen.add(row.shadeId);
+    }
+    const change = importCountChange(row);
+    if (change && change.from !== null && change.to < change.from) out.push({ row, from: change.from, to: change.to });
+  }
+  return out;
+}
+
+/** What the user has of a polish found by search, once it was read. */
+export function setCandidateHeld(
+  rows: readonly PolishImportRow[],
+  shadeId: string,
+  polish: Pick<Polish, "status" | "quantity">
+): PolishImportRow[] {
+  const held = polish.status ? { status: polish.status, quantity: polish.quantity ?? 0 } : null;
+  return rows.map((row) =>
+    row.candidates.some((candidate) => candidate.shadeId === shadeId && candidate.held === undefined)
+      ? {
+          ...row,
+          candidates: row.candidates.map((candidate) =>
+            candidate.shadeId === shadeId && candidate.held === undefined ? { ...candidate, held, inCollection: held !== null } : candidate
+          ),
+        }
+      : row
+  );
 }
 
 /** Decisions that differ from what the server stored (sent with commit). */

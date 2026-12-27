@@ -23,6 +23,8 @@ import {
   decisionValue,
   fieldForColumn,
   formatConfidence,
+  importCountChange,
+  importCountText,
   parseDecisionValue,
   parseStatusChoiceValue,
   statusChoiceValue,
@@ -313,6 +315,7 @@ export function ReviewTable({
                 {row.values.name || <span className="italic text-muted-foreground">no name</span>}
               </div>
               <div className="text-xs text-muted-foreground">{rowDetails(row)}</div>
+              <CountChange row={row} done={readOnly} />
               {[...row.errors, ...row.warnings].map((message) => (
                 <div key={message} className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
@@ -386,6 +389,22 @@ export function ReviewTable({
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+/** What the sheet's quantity replaces; one that takes bottles away is marked. */
+function CountChange({ row, done }: { row: PolishImportRow; done: boolean }) {
+  const change = importCountChange(row);
+  if (!change) return null;
+  const lowers = change.from !== null && change.to < change.from;
+  return (
+    <div
+      className={cn("mt-1 flex items-start gap-1 text-xs", lowers ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground")}
+      data-testid="count-change"
+    >
+      {lowers && <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />}
+      {importCountText(change, done)}
+    </div>
   );
 }
 

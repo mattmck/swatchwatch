@@ -29,6 +29,7 @@ import {
   type PolishImportRow,
   type PolishImportSession,
   type PolishImportSessionStatus,
+  type PolishStatus,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
@@ -187,6 +188,8 @@ interface ShadeHitRow {
   nameHex: string | null;
   userSubmitted: boolean;
   inCollection: boolean;
+  heldStatus: PolishStatus | null;
+  heldQuantity: number | null;
   nameSimilarity: number;
 }
 
@@ -202,7 +205,9 @@ const SHADE_HIT_COLUMNS = `
   s.detected_hex AS "detectedHex",
   s.name_hex AS "nameHex",
   (s.status = 'user_submitted') AS "userSubmitted",
-  (ui.inventory_item_id IS NOT NULL) AS "inCollection"`;
+  (ui.inventory_item_id IS NOT NULL) AS "inCollection",
+  ui.status AS "heldStatus",
+  ui.quantity AS "heldQuantity"`;
 
 /**
  * The best shades for each sheet row: of one brand (`brandBound`), else of any brand by name alone.
@@ -253,6 +258,7 @@ function toHit(row: ShadeHitRow, brandSimilarity: number): CatalogHit {
     brandSimilarity,
     nameSimilarity: Number(row.nameSimilarity) || 0,
     inCollection: Boolean(row.inCollection),
+    held: row.heldStatus ? { status: row.heldStatus, quantity: Number(row.heldQuantity) || 0 } : null,
     userSubmitted: Boolean(row.userSubmitted),
   };
 }
@@ -404,6 +410,7 @@ async function applyReviewDecisions(
           hex: hit.hex,
           confidence: scoreCandidate(row.values, hit),
           inCollection: hit.inCollection,
+          held: hit.held,
           userSubmitted: hit.userSubmitted,
           exactMatch: isExactHit(row.values, hit),
         },
@@ -592,7 +599,19 @@ async function commitRows(
   };
 
   const out: PolishImportRow[] = [];
-  for (const row of rows) {
+  for (const reviewed of rows) {
+    // What the user has at this moment, not when the file was matched: the result says what was replaced.
+    const current = reviewed.action === "match" && reviewed.shadeId ? visible.get(reviewed.shadeId) : undefined;
+    const row: PolishImportRow = current
+      ? {
+          ...reviewed,
+          candidates: reviewed.candidates.map((candidate) =>
+            candidate.shadeId === current.shadeId
+              ? { ...candidate, inCollection: current.inCollection, held: current.held }
+              : candidate
+          ),
+        }
+      : reviewed;
     if (row.matchState === "invalid") {
       out.push(finish(row, "skipped", row.errors.join("; ") || "Invalid row"));
       continue;
