@@ -1,14 +1,13 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import type { ColorMatchGroup, MatchScope, Polish, PolishImageMatchResponse, PolishMatch, PolishStatus } from "swatchwatch-shared";
-import { errorMessage, matchPolishesToImage, updatePolish } from "@/api/client";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { resolveDisplayHex, type ColorMatchGroup, type MatchScope, type Polish, type PolishImageMatchResponse, type PolishMatch, type PolishStatus } from "swatchwatch-shared";
+import { errorMessage, matchPolishesToImage } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { PhotoErrorBanner } from "@/components/photo-error";
-import { ColorDot, Swatch } from "@/components/swatch";
+import { ColorDot } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
-import { confirmAddWithDupes } from "@/lib/add-guard";
 import {
   activeColorGroups,
   activePaletteColors,
@@ -29,7 +28,11 @@ import {
   type PaletteSelection,
 } from "@/lib/photo-match";
 import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
-import { isOwnedPolish, POLISH_STATUS_LABELS, statusChangePatch } from "@/lib/status";
+import { isOwnedPolish, POLISH_STATUS_LABELS } from "@/lib/status";
+import { hexRouteParam } from "@/lib/goes-with";
+import { useRowChanges } from "@/lib/row-changes";
+import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
 
 /** Same request shape as the web page (#373): up to 8 colors, 8 matches per color. */
@@ -40,7 +43,8 @@ const MATCH_REQUEST = { maxColors: 8, perColorLimit: 8, limit: 20 } as const;
  * `POST /api/polishes/match-image` (server-side palette extraction; the image is never stored),
  * then show the matches grouped by photo color. Palette chips choose which colors take part
  * (client-side, no re-upload); not-owned matches get Add / ♡ Wishlist behind the add guard. An Add
- * that fails is said on its own row: only a failed match offers to match again.
+ * that fails is said on its own row: only a failed match offers to match again. A match changed on
+ * another screen shows what it is now on the way back (#1013).
  */
 export default function MatchScreenRoute() {
   return (
@@ -61,24 +65,37 @@ function MatchScreen() {
   const [photoError, setPhotoError] = useState<unknown>(null);
   /** The Add / ♡ that failed. */
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
-  const [pending, setPending] = useState<Record<string, boolean>>({});
   const generation = useRef(0);
+  /** The matches on screen are from before a change that did not say what it changed. */
+  const [outdated, setOutdated] = useState(false);
 
-  async function runMatch(dataUrl: string, nextScope: MatchScope) {
+  const { replace, load } = useRowChanges(
+    useCallback((_id: string, next: Polish) => setResult((r) => r && { ...r, colorMatches: replaceMatchedPolish(r.colorMatches ?? [], next) }), []),
+  );
+
+  const runMatch = useCallback(async (dataUrl: string, nextScope: MatchScope, options: { again?: boolean } = {}) => {
     const gen = ++generation.current;
-    setLoading(true);
     setError(null);
     setRowError(null);
-    setResult(null);
+    // Matching the same photo again keeps the matches on screen until the answer is in.
+    if (!options.again) {
+      setLoading(true);
+      setResult(null);
+    }
     try {
-      const res = await matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope });
-      if (gen === generation.current) setResult(res);
+      await load(matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope }), (res) => {
+        if (gen !== generation.current) return false;
+        setResult(res);
+        setOutdated(false);
+      });
     } catch (err) {
-      if (gen === generation.current) setError(errorMessage(err, "Couldn't match that photo."));
+      if (gen !== generation.current) return;
+      setOutdated(options.again ?? false);
+      setError(errorMessage(err, "Couldn't match that photo."));
     } finally {
       if (gen === generation.current) setLoading(false);
     }
-  }
+  }, [load]);
 
   async function choose(from: PhotoSource) {
     setError(null);
@@ -108,24 +125,21 @@ function MatchScreen() {
     setSelection(DEFAULT_PALETTE_SELECTION);
     setError(null);
     setRowError(null);
+    setOutdated(false);
     setLoading(false);
   }
 
-  async function setStatus(polish: Polish, status: PolishStatus) {
-    const choice = await confirmAddWithDupes(polish.id, status === "owned" ? "owned" : "wishlist");
-    if (choice === "cancel") return;
-    const target: PolishStatus = choice === "wishlist" ? "wishlist" : status;
-    setPending((p) => ({ ...p, [polish.id]: true }));
-    setRowError(null);
-    try {
-      const updated = await updatePolish(polish.id, statusChangePatch(polish, target));
-      setResult((r) => (r ? { ...r, colorMatches: replaceMatchedPolish(r.colorMatches ?? [], updated) } : r));
-    } catch (err) {
-      setRowError({ id: polish.id, message: errorMessage(err, "Couldn't update that polish.") });
-    } finally {
-      setPending((p) => ({ ...p, [polish.id]: false }));
-    }
-  }
+  const { pending, setStatus } = useSetPolishStatus(
+    replace,
+    useCallback((message: string, polish: Polish) => setRowError({ id: polish.id, message }), []),
+  );
+  const hasResult = result !== null;
+  useRowsOnCollectionChange({
+    replace,
+    reload: useCallback(() => {
+      if (preview) void runMatch(preview, scope, { again: hasResult });
+    }, [preview, scope, runMatch, hasResult]),
+  });
 
   const palette = useMemo(() => result?.extractedColors ?? [], [result]);
   const active = useMemo(() => activePaletteColors(palette, selection), [palette, selection]);
@@ -165,7 +179,13 @@ function MatchScreen() {
         </View>
       )}
       {photoError ? <PhotoErrorBanner error={photoError} fallback="Couldn't use that photo." onDismiss={() => setPhotoError(null)} /> : null}
-      {error && <ErrorBanner message={error} onRetry={preview ? () => void runMatch(preview, scope) : undefined} testID="match-error" />}
+      {error && (
+        <ErrorBanner
+          message={outdated ? `${error} Your collection changed, so some of these matches may be out of date.` : error}
+          onRetry={preview ? () => void runMatch(preview, scope, { again: outdated }) : undefined}
+          testID="match-error"
+        />
+      )}
 
       {preview && (
         <Image source={{ uri: preview }} accessibilityLabel="Your photo" cachePolicy="none" style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: theme.radius.xl }} contentFit="cover" />
@@ -254,7 +274,10 @@ function MatchScreen() {
                 fraction={fractionByHex.get(normalizePaletteHex(group.hex)) ?? 0}
                 pending={pending}
                 rowError={rowError}
-                onSetStatus={(polish, status) => void setStatus(polish, status)}
+                onSetStatus={(polish, status) => {
+                  setRowError(null);
+                  void setStatus(polish, status);
+                }}
               />
             ))
           )}
@@ -285,6 +308,14 @@ function ColorGroup({
         <AppText style={{ fontWeight: "600", flex: 1 }}>
           {photoColorName(group.hex)} · {formatFraction(fraction)} of the photo
         </AppText>
+        <Button
+          title="Search"
+          variant="ghost"
+          compact
+          accessibilityLabel={`Search ${photoColorName(group.hex).toLowerCase()} polishes`}
+          // `at` makes a second tap a new link: Search may show something else by now.
+          onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(group.hex), at: String(Date.now()) } })}
+        />
       </View>
       {group.matches.length === 0 ? (
         <AppText variant="small" muted>
@@ -292,7 +323,7 @@ function ColorGroup({
         </AppText>
       ) : (
         group.matches.map((match) => (
-          <MatchRow key={match.polish.id} match={match} busy={Boolean(pending[match.polish.id])} error={rowError?.id === match.polish.id ? rowError.message : null} onSetStatus={onSetStatus} />
+          <MatchRow key={match.polish.id} match={match} photoHex={group.hex} busy={Boolean(pending[match.polish.id])} error={rowError?.id === match.polish.id ? rowError.message : null} onSetStatus={onSetStatus} />
         ))
       )}
     </Card>
@@ -301,11 +332,14 @@ function ColorGroup({
 
 function MatchRow({
   match,
+  photoHex,
   busy,
   error,
   onSetStatus,
 }: {
   match: PolishMatch;
+  /** The photo's color, drawn against the polish's own (left and right half): the match is judged by eye. */
+  photoHex: string;
   busy: boolean;
   /** Its last Add / ♡ failed; the buttons below try again. */
   error: string | null;
@@ -322,12 +356,15 @@ function MatchRow({
         onPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
         style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3) }}
       >
-        <Swatch polish={polish} size={48} />
+        <View style={{ flexDirection: "row", borderRadius: theme.radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border, overflow: "hidden" }}>
+          <View style={{ width: 28, height: 48, backgroundColor: photoHex }} />
+          <View style={{ width: 28, height: 48, backgroundColor: resolveDisplayHex(polish) ?? theme.colors.muted }} />
+        </View>
         <View style={{ flex: 1 }}>
           <AppText variant="tiny" muted numberOfLines={1}>
             {polish.brand}
           </AppText>
-          <AppText style={{ fontWeight: "600" }} numberOfLines={1}>
+          <AppText style={{ fontWeight: "600" }} numberOfLines={2}>
             {polish.name}
           </AppText>
           <AppText variant="tiny" muted>

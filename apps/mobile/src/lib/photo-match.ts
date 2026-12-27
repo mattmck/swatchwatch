@@ -20,6 +20,7 @@ import {
   type PolishImageMatchResponse,
   type PolishMatch,
 } from "swatchwatch-shared";
+import { keepShownExtras } from "./status-change";
 
 /** Uppercase `#RRGGBB` (input with or without `#`), or null when not a 6-digit hex. */
 export function normalizePaletteHex(value: string | null | undefined): string | null {
@@ -160,6 +161,6 @@ export function replaceMatchedPolish<T extends { matches: PolishMatch[] }>(
 ): T[] {
   return groups.map((group) => ({
     ...group,
-    matches: group.matches.map((m) => (m.polish.id === polish.id ? { ...m, polish } : m)),
+    matches: group.matches.map((m) => (m.polish.id === polish.id ? { ...m, polish: keepShownExtras(polish, m.polish) } : m)),
   }));
 }

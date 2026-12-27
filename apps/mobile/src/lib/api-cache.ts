@@ -78,6 +78,12 @@ export function createApiCache(store: KeyValueStore, clock: () => number = Date.
       };
     },
 
+    /** Call it when something starts; what it returns says whether the same person is still signed in. */
+    session(): () => boolean {
+      const started = generation;
+      return () => started === generation;
+    },
+
     /**
      * Remove the entries whose key (after the scope) matches `shouldDrop`, whoever they belong to:
      * only the signed-in user has any, so a write does not need to know who that is.
@@ -117,6 +123,7 @@ export const readCache = apiCache.read;
 export const writeCache = apiCache.write;
 export const cacheWriter = apiCache.writer;
 export const clearApiCache = apiCache.clear;
+export const currentSession = apiCache.session;
 
 /** One display hex per owned color polish, for the gap map. */
 export const GAPS_CACHE_KEY = "gaps-colors";
