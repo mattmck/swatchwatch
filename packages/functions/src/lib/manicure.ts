@@ -14,10 +14,14 @@ import type { PoolClient } from "pg";
 import {
   DEFAULT_MANICURE_POLISH_ROLE,
   MANICURE_POLISH_ROLES,
+  MAX_MANICURE_LOOK_NAME_LENGTH,
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
   canLogAsWorn,
   isManicurePolishRole,
+  isSavedLookKey,
+  normalizeLookName,
+  type ManicureLook,
   type ManicurePolishRole,
   type ManicureWearStat,
   type PolishStatus,
@@ -119,12 +123,23 @@ export interface ParsedManicureBody {
   polishes: ManicurePolishRef[] | undefined;
   /** Create only: the client's id for this mani, lower-cased; null when not sent. */
   clientRequestId: string | null;
+  /** Create only: the look being worn; null when not sent. */
+  look: ManicureLook | null;
 }
 
 function parseClientRequestId(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || !UUID_RE.test(value)) throw badRequest("clientRequestId must be a UUID");
   return value.toLowerCase();
+}
+
+function parseLook(value: unknown): ManicureLook | null {
+  if (value === undefined || value === null) return null;
+  const { key, name } = value as { key?: unknown; name?: unknown };
+  if (!isSavedLookKey(key)) throw badRequest("look.key is invalid");
+  const line = normalizeLookName(name, MAX_MANICURE_LOOK_NAME_LENGTH);
+  if (!line) throw badRequest(`look.name must be 1–${MAX_MANICURE_LOOK_NAME_LENGTH} characters`);
+  return { key, name: line };
 }
 
 function parseNotes(value: unknown): string | null | undefined {
@@ -205,6 +220,7 @@ export function parseManicureBody(
     photoImageId,
     polishes,
     clientRequestId: mode === "create" ? parseClientRequestId(source.clientRequestId) : null,
+    look: mode === "create" ? parseLook(source.look) : null,
   };
   if (
     mode === "update" &&

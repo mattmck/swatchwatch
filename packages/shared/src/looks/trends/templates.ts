@@ -1,5 +1,6 @@
 import { hexToOklab, oklabDistance, oklabToHex } from "../../color/oklab";
 import { describeHexColor } from "../color-words";
+import { TREND_MAX_DISTANCE } from "../counts-as";
 import { LOOK_TEMPLATES, type LookDifficulty, type LookTemplate, type LookTemplateStep } from "../recommend";
 import { EDITORIAL_TREND_SETS } from "./editorial";
 import { HOLIDAY_TREND_SETS } from "./holidays";
@@ -11,7 +12,6 @@ interface StyleShape {
   accents: readonly [string, string];
   difficulty: LookDifficulty;
   minutes: number;
-  describe: (base: string, first: string, second: string) => string;
 }
 
 const STYLES: Record<TrendLookStyle, StyleShape> = {
@@ -20,33 +20,23 @@ const STYLES: Record<TrendLookStyle, StyleShape> = {
     accents: ["Tip", "Accent nail"],
     difficulty: "medium",
     minutes: 30,
-    describe: (base, first, second) => `${base} nails with ${first} tips and one ${second} accent nail`,
   },
   gradient: {
     name: "Gradient",
     accents: ["Gradient", "Accent nail"],
     difficulty: "medium",
     minutes: 35,
-    describe: (base, first, second) => `${base} melting into ${first}, with one ${second} accent nail`,
   },
   mix: {
     name: "Mixed nails",
     accents: ["Accent nail", "Second accent"],
     difficulty: "easy",
     minutes: 20,
-    describe: (base, first, second) => `${base} on most nails, with ${first} and ${second} in between`,
   },
 };
 
 export const TREND_LOOK_STYLES = Object.keys(STYLES) as TrendLookStyle[];
 const TOPPERS = ["topper", "flake", "glitter"];
-
-/**
- * A polish counts as one of a set's colors within this OKLAB distance, a little over a `high` match
- * (`HIGH_CONFIDENCE_MAX_DISTANCE`). The tab says which of these colors you own, so a pink may not stand
- * in for champagne, nor lilac for silver; both are within the 0.075 of Color Search's "you have this".
- */
-export const TREND_MAX_DISTANCE = 0.055;
 
 /** The color of a stop as `#RRGGBB` (uppercase). */
 export function trendStopHex(stop: Pick<TrendStop, "lab">): string {
@@ -55,8 +45,7 @@ export function trendStopHex(stop: Pick<TrendStop, "lab">): string {
 
 /**
  * A set's looks as recommender templates (`recommendLooks({ templates })`): the same rules as any
- * other look, with the set's colors as the targets and its finishes preferred. The names and
- * descriptions come from the palette, so they are true for every set.
+ * other look, with the set's colors as the targets, under the set's names, and its finishes preferred.
  */
 export function trendLookTemplates(set: TrendSet): LookTemplate[] {
   return set.looks.map((look) => {
@@ -66,14 +55,14 @@ export function trendLookTemplates(set: TrendSet): LookTemplate[] {
       role,
       label,
       hex: trendStopHex(at(index)),
+      colorName: at(index).name,
       finishes: role === "topper" ? TOPPERS : set.finishes,
     });
     const [first, second] = look.accents;
-    const text = shape.describe(at(look.base).name, at(first).name, at(second).name);
     return {
       id: [set.id, ...(set.palette ? [set.palette] : []), look.style].join("-"),
       name: `${set.title}: ${shape.name}`,
-      description: `${text[0].toUpperCase()}${text.slice(1)}${look.topper === undefined ? "" : ", under a sparkly topper"}.`,
+      setTitle: set.title,
       occasions: [set.vibe.occasion],
       moods: [set.vibe.mood],
       finishes: [],
@@ -103,8 +92,8 @@ const COMPUTED_ID = /^(arriving-now|your-brands)-[0-9a-f]{8}-(french|gradient|mi
 /**
  * The template behind a look that was kept (saved or shared), from its id and its own steps: built in,
  * from a written trend set, or of a computed set, whose palette is gone by then. That one is told from
- * the look itself: the style gives the name, the labels and the time, and the kept colors the
- * description. Undefined for a retired template.
+ * the look itself: the style gives the name, the labels and the time, and the kept colors their
+ * own names. Undefined for a retired template.
  */
 export function templateOfLook(id: string, steps: readonly { role: string; hex: string }[]): LookTemplate | undefined {
   const known = LOOK_TEMPLATES.find((t) => t.id === id) ?? written.get(id);

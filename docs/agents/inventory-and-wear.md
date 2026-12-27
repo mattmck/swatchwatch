@@ -28,7 +28,11 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 
 **Never act on an old copy of a mani (#1017):** the log and the one-tap Undo read the mani before they delete it, and the edit form before it saves (`apps/web/src/lib/fresh-mani.ts`). One that holds something else by now is left alone and the page says so and loads it again; one that is gone counts as gone, never as a second delete. A form that knows about the change may then save over it. What the form itself sent earlier is no change from elsewhere. When the API refuses a polish that was archived meanwhile, the page names it. This is a look before the write, not a lock: a change in the moment between the two is still overwritten.
 
-**Undo of a delete (#1017):** the bin deletes at once, with Undo, only a mani that can come back as it was: no photo (it is deleted with the mani) and every polish still loggable. Undo sends the same content as a new mani with a `clientRequestId` of its own. Any other mani is asked about first.
+**Undo of a delete (#1017):** the bin deletes at once, with Undo, only a mani that can come back as it was: no photo (it is deleted with the mani) and every polish still loggable. Undo sends the same content, its look included, as a new mani with a `clientRequestId` of its own. Any other mani is asked about first.
+
+## The look of a mani
+
+**The look a mani was logged from (#1015):** "Wear this" on `/polishes/looks` sends `look: { key, name }` with `POST /api/manicures`, kept in `manicure.look_key` / `look_name` (both or neither; the key is `savedLookKey`: template or trend set id, then shade ids). The mani log and the form show "Look: French Modern". The name is the one the look had that day, the user's own name for it when it has one (the log is private): renaming or removing the saved look later does not change the log, and there is no foreign key, because a look can be worn without being saved. A mani with none of the look's polishes, logged or edited so, does not keep it (`hasPolishOfLook` in shared, also what hides the form's "Look:" line). When another shade replaces one of its polishes (an accepted catalog match, any merge), the key on the mani and on the saved look change together (`packages/functions/src/lib/look-shades.ts`); a new path that moves `manicure_polish` rows to another shade must call it too. `GET /api/looks` counts the caller's manis per key (`SavedLook.worn`), so a saved look says "Worn twice, last on Dec 24, 2026"; nothing is stored for that.
 
 ## Collection stats
 

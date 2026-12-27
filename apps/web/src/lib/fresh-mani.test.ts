@@ -107,6 +107,8 @@ describe("restoreRequest", () => {
         { shadeId: "2", role: "base" },
       ],
     });
+    const look = { key: "french-modern:1,2", name: "Court date" };
+    assert.deepEqual(restoreRequest(mani({ look }), () => true)?.look, look, "it is still that look");
     assert.equal(restoreRequest(mani({ photoImageId: "9" }), () => true), null, "the photo is deleted for good");
     assert.equal(restoreRequest(mani(), (id) => id !== "2"), null, "an archived polish cannot be logged again");
   });

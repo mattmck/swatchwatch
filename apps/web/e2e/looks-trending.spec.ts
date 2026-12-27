@@ -62,6 +62,8 @@ class MockApi {
   arrivals: unknown[] | "fail" = [ARRIVALS];
   trendingLooks = true;
   catalogQueries: URLSearchParams[] = [];
+  /** Held back until it resolves. */
+  catalogGate: Promise<void> = Promise.resolve();
   wishlisted: string[] = [];
   saved: Record<string, unknown>[] = [];
   trendRequests = 0;
@@ -88,11 +90,12 @@ async function mockApi(page: Page): Promise<MockApi> {
     api.saved = [look, ...api.saved];
     return route.fulfill({ status: 201, json: look });
   });
-  await page.route("**/api/polishes?*", (route) => {
+  await page.route("**/api/polishes?*", async (route) => {
     const query = new URL(route.request().url()).searchParams;
     const answer = (polishes: unknown[]) => route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 250 } });
     if (query.get("status") === "owned") return answer(api.collection);
     api.catalogQueries.push(query);
+    await api.catalogGate;
     if (query.get("category") !== "color") return answer([]);
     // By color, as the API does: nearest first, and nothing further than asked for.
     const targets = query.get("nearHex")!.split(",").map((hex) => `#${hex}`);
@@ -178,7 +181,8 @@ for (const { name, phone, use } of SIZES) {
       // Each color by itself, in any family, and no further away than the set allows.
       const byColor = api.catalogQueries.filter((query) => query.get("category") === "color");
       for (const query of byColor) {
-        expect(query.get("nearHex")).toMatch(/^[0-9A-F]{6}$/);
+        // One color; a black also stands for its darker steps.
+        expect(query.get("nearHex")).toMatch(/^[0-9A-F]{6}(,000000(,[0-9A-F]{6})*)?$/);
         expect(query.get("within")).toBe("0.055");
         expect(query.has("family")).toBe(false);
       }
@@ -196,6 +200,95 @@ for (const { name, phone, use } of SIZES) {
       await expect(page).toHaveURL(/\/polishes\/detail/);
       await page.goBack();
       await expect(french).toContainText("House Red");
+    });
+
+    test("an ordinary black is the set's black, colors to find have the set's names, and the main button is what is possible", async ({ page }) => {
+      const api = await mockApi(page);
+      const topper = polish(6, "Scattered Holo", "#C0C0C0", { finishes: ["topper"], productCategory: "topper" });
+      api.collection = [polish(4, "Black Out", "#0A0A0A"), topper];
+      api.catalog = [];
+      await page.goto("/polishes/looks/?view=trending&set=new-year");
+      const newYear = section(page, "New Year's Eve");
+      const french = newYear.getByRole("article", { name: "New Year's Eve: French tips" });
+      const step = (label: string) => french.getByRole("listitem").filter({ hasText: label }).first();
+      await expect(step("Tip")).toContainText("Black Out");
+      await expect(step("Tip")).toContainText("Owned");
+      await expect(newYear).toContainText("You own 2 of the 6 polishes in these looks.");
+      await expect(newYear.getByRole("link", { name: /black shade/ })).toHaveCount(0);
+      await expect(step("Base").getByRole("link", { name: "Find a champagne shade" })).toBeVisible();
+      await expect(step("Accent nail").getByRole("link", { name: "Find a rose gold shade" })).toBeVisible();
+      await expect(french).toContainText("Champagne nails with midnight black tips and one rose gold accent nail, under a topper.");
+
+      // Without its base there is nothing to wear yet; with it there is a start, but the rest comes first.
+      await expect(french).toContainText("You own 2 of 4. Still to add: base and accent nail.");
+      const mainButton = (card: typeof french) => card.locator("[data-slot=button][data-variant=default]");
+      await expect(mainButton(french)).toHaveText("What to add (2)");
+      await expect(french.getByRole("button", { name: "Wear this" })).toHaveCount(0);
+      const gradient = newYear.getByRole("article", { name: "New Year's Eve: Gradient" });
+      await expect(mainButton(gradient)).toHaveText("What to add (2)");
+      await expect(gradient.getByRole("button", { name: "Wear this" })).toBeVisible();
+      if (phone) expect(await smallTargets(page)).toEqual([]);
+
+      await mainButton(french).click();
+      await expect(page.getByRole("dialog").getByRole("link", { name: "Find a champagne shade" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await gradient.getByRole("button", { name: "Details" }).click();
+      const steps = page.getByRole("dialog").getByRole("region", { name: "How to apply it" }).getByRole("listitem");
+      await expect(steps).toHaveText([
+        /^Base coat\./,
+        /^Base\. Two thin coats of Black Out — Essie on every nail but the ring finger/,
+        /^Accent nail\. Two thin coats of any silver shade on the ring finger of each hand\./,
+        /^Gradient\. .*a stripe of any sapphire blue shade side by side on a makeup sponge/,
+        /^Top coat\./,
+      ]);
+    });
+
+    test("a set asks the catalog once, however often it is opened, and gives up what is no longer wanted", async ({ page }) => {
+      const api = await mockApi(page);
+      const asked = () => api.catalogQueries.map(String);
+      await page.goto("/polishes/looks/?view=trending&set=by-the-fire");
+      const fire = section(page, "By the fire");
+      await expect(fire.getByRole("article", { name: "By the fire: French tips" })).toContainText("Hot Cocoa");
+      const open = (title: string) => page.getByRole("button", { name: `Show looks for ${title}` }).click();
+      await open("Evergreen walk");
+      await expect(section(page, "Evergreen walk").getByText(/None of your polishes|You own/)).toBeVisible();
+      const once = asked();
+      expect(new Set(once).size).toBe(once.length);
+
+      await open("By the fire");
+      await expect(fire.getByRole("article").first()).toBeVisible();
+      await show(page).getByRole("button", { name: "Saved" }).click();
+      await show(page).getByRole("button", { name: "Trending now" }).click();
+      await expect(cards(page).first()).toBeVisible();
+      await open("By the fire");
+      await expect(fire.getByRole("article", { name: "By the fire: French tips" })).toContainText("Hot Cocoa");
+      const vibe = async () => {
+        await show(page).getByRole("button", { name: "For your vibe" }).click();
+        await expect(cards(page).first()).toBeVisible();
+        await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+        await show(page).getByRole("button", { name: "Trending now" }).click();
+        await expect(cards(page).first()).toBeVisible();
+        await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+      };
+      await vibe();
+      const all = asked();
+      expect(new Set(all).size).toBe(all.length);
+      await vibe();
+      expect(asked()).toEqual(all);
+
+      // Answers that are still under way when their set closes are not waited for.
+      const cancelled: string[] = [];
+      page.on("requestfailed", (request) => cancelled.push(request.url()));
+      let release = () => {};
+      api.catalogGate = new Promise((resolve) => (release = resolve));
+      const before = api.catalogQueries.length;
+      await open("First frost");
+      await expect.poll(() => api.catalogQueries.length).toBeGreaterThan(before);
+      const underWay = api.catalogQueries.length - before;
+      await open("By the fire");
+      await expect(fire.getByRole("article", { name: "By the fire: French tips" })).toContainText("Hot Cocoa");
+      await expect.poll(() => cancelled.length).toBe(underWay);
+      release();
     });
 
     test("a look can be swapped, saved and opened again under its own name", async ({ page }) => {

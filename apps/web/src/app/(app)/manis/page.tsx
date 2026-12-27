@@ -685,6 +685,11 @@ function ManicureCard({
               </li>
             ))}
           </ul>
+          {manicure.look && (
+            <p className="text-sm">
+              Look: <span className="font-medium">{manicure.look.name}</span>
+            </p>
+          )}
           {manicure.notes && <p className="whitespace-pre-line text-sm text-muted-foreground">{manicure.notes}</p>}
         </div>
       </CardContent>

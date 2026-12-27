@@ -1,5 +1,5 @@
 /**
- * Saved looks (`GET/POST/DELETE /api/looks`) unit tests. No database: the handler module loads from
+ * Saved looks (`GET/POST/PATCH/DELETE /api/looks`) unit tests. No database: the handler module loads from
  * dist/ with `@azure/functions`, `jose` and `../lib/db` swapped via require interception (same
  * approach as wishlist-share.unit.test.cjs). The fake DB honours `user_id = $n` predicates, so a
  * statement that dropped the user scope would visibly read or delete another user's looks.
@@ -55,7 +55,8 @@ function boundUserId(sql, params) {
 }
 
 function out(row) {
-  return { id: row.key, templateId: row.templateId, name: row.name, vibe: row.vibe, steps: row.steps, savedAt: new Date(row.savedAt) };
+  const { count = null, lastOn = null } = row.worn ?? {};
+  return { id: row.key, templateId: row.templateId, name: row.name, vibe: row.vibe, steps: row.steps, savedAt: new Date(row.savedAt), wornCount: count, lastWornOn: lastOn };
 }
 
 function newestFirst(a, b) {
@@ -79,12 +80,18 @@ async function fakeQuery(sql, params = []) {
     const [uid, key, templateId, name, vibe, steps] = params;
     let row = rows.find((r) => r.userId === Number(uid) && r.key === key);
     if (row) {
-      Object.assign(row, { templateId, name, vibe: JSON.parse(vibe), steps: JSON.parse(steps), savedAt: nowIso() });
+      if (/name\s*=\s*EXCLUDED/.test(text)) row.name = name;
+      Object.assign(row, { templateId, vibe: JSON.parse(vibe), steps: JSON.parse(steps), savedAt: nowIso() });
     } else {
       row = { id: nextId++, userId: Number(uid), key, templateId, name, vibe: JSON.parse(vibe), steps: JSON.parse(steps), savedAt: nowIso() };
       rows.push(row);
     }
-    return { rows: [out(row)], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  }
+  if (/^\s*UPDATE/i.test(text)) {
+    const own = scoped().filter((r) => r.key === params[1]);
+    for (const row of own) row.name = params[2];
+    return { rows: [], rowCount: own.length };
   }
   if (/^\s*DELETE/i.test(text)) {
     const before = rows.length;
@@ -100,7 +107,8 @@ async function fakeQuery(sql, params = []) {
     };
   }
   // SELECT
-  const list = scoped().sort(newestFirst).map(out);
+  const one = /look_key = \$2/.test(text) ? (r) => r.key === params[1] : () => true;
+  const list = scoped().filter(one).sort(newestFirst).map(out);
   return { rows: list, rowCount: list.length };
 }
 
@@ -213,13 +221,13 @@ beforeEach(resetDb);
 // ---------------------------------------------------------------------------
 
 describe("looks route", () => {
-  it("registers GET, POST, DELETE and OPTIONS on /api/looks", () => {
-    assert.deepEqual([...registeredRoutes.looks.methods].sort(), ["DELETE", "GET", "OPTIONS", "POST"]);
+  it("registers GET, POST, PATCH, DELETE and OPTIONS on /api/looks", () => {
+    assert.deepEqual([...registeredRoutes.looks.methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST"]);
     assert.equal(registeredRoutes.looks.route, "looks");
   });
 
   it("requires authentication for every method", async () => {
-    for (const method of ["GET", "POST", "DELETE"]) {
+    for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
       const res = await call(method, { body: look(), query: "?key=x" });
       assert.equal(res.status, 401, method);
     }
@@ -236,12 +244,12 @@ describe("POST /api/looks", () => {
     assert.equal(rows[0].userId, OWNER);
   });
 
-  it("upserts the same look key instead of duplicating it", async () => {
-    await call("POST", { userId: OWNER, body: look() });
-    const again = await call("POST", { userId: OWNER, body: { ...look(), name: "Renamed" } });
+  it("upserts the same look key instead of duplicating it, and keeps the name its owner gave it", async () => {
+    await call("POST", { userId: OWNER, body: { ...look(), name: "Interview nails" } });
+    const again = await call("POST", { userId: OWNER, body: look() });
     assert.equal(again.status, 201);
+    assert.equal(again.jsonBody.name, "Interview nails");
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].name, "Renamed");
   });
 
   it("rejects malformed bodies with 400", async () => {
@@ -366,9 +374,42 @@ describe("GET /api/looks", () => {
     assert.equal(res.status, 200);
     assert.deepEqual(res.jsonBody.looks.map((l) => l.id), ["office-neutral:2,-", "office-neutral:1,-"]);
     assert.equal(typeof res.jsonBody.looks[0].savedAt, "string");
+    assert.equal(res.jsonBody.looks[0].worn, null);
+    rows[0].worn = { count: 2, lastOn: "2026-12-24" };
+    assert.deepEqual((await call("GET", { userId: OWNER })).jsonBody.looks[1].worn, { count: 2, lastOn: "2026-12-24" });
+    // Every table of the list is the caller's.
+    const list = sqlCalls.findLast((c) => /FROM user_look/.test(c.sql)).sql;
+    assert.match(list, /FROM manicure m\s+WHERE m\.user_id = \$1/);
 
     const other = await call("GET", { userId: OTHER });
     assert.deepEqual(other.jsonBody.looks.map((l) => l.id), ["milk-bath:7,-"]);
+  });
+});
+
+describe("PATCH /api/looks", () => {
+  const rename = (userId, name, id = "office-neutral:12,-") => call("PATCH", { userId, body: { id, name } });
+
+  it("names the caller's look in place: same key, same day, one tidy line", async () => {
+    await call("POST", { userId: OWNER, body: look() });
+    const { savedAt } = rows[0];
+    const res = await rename(OWNER, "  Interview\n nails ");
+    assert.equal(res.status, 200);
+    assert.deepEqual([res.jsonBody.id, res.jsonBody.name, res.jsonBody.savedAt], ["office-neutral:12,-", "Interview nails", savedAt]);
+    assert.equal(rows.length, 1);
+  });
+
+  it("refuses an empty or long name, a missing id and a body that is no object", async () => {
+    await call("POST", { userId: OWNER, body: look() });
+    for (const name of ["", "  ", "x".repeat(61), 5, undefined]) assert.equal((await rename(OWNER, name)).status, 400, String(name));
+    assert.equal((await rename(OWNER, "x".repeat(60))).status, 200);
+    assert.equal((await call("PATCH", { userId: OWNER, body: { name: "x" } })).status, 400);
+    for (const body of ["null", "[]", "not json"]) assert.equal((await call("PATCH", { userId: OWNER, body })).status, 400, body);
+  });
+
+  it("cannot name another user's look (404, name kept)", async () => {
+    await call("POST", { userId: OWNER, body: look() });
+    assert.equal((await rename(OTHER, "Mine now")).status, 404);
+    assert.equal(rows[0].name, "Office Neutral");
   });
 });
 

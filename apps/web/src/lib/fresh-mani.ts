@@ -77,7 +77,7 @@ export async function readForUpdate(
  */
 export function restoreRequest(mani: Manicure, loggable: (shadeId: string) => boolean): ManicureCreateRequest | null {
   if (mani.photoImageId || !mani.polishes.every((polish) => loggable(polish.shadeId))) return null;
-  return asRequest(mani);
+  return { ...asRequest(mani), ...(mani.look ? { look: mani.look } : {}) };
 }
 
 /** After the API refused to log these polishes: the first that cannot be worn as it is now, null when that is not why. */
