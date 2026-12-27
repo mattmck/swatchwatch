@@ -12,7 +12,8 @@ export default function AppLayout() {
   const theme = useTheme();
   const { user } = useAuth();
   const featuresRestored = useUserFeaturesLifecycle(user ? String(user.userId) : null);
-  if (!featuresRestored) return <CenteredState loading message="Opening your collection…" />;
+  // Without a user (a sign-out that failed at its last step) there is nothing to wait for.
+  if (user && !featuresRestored) return <CenteredState loading message="Opening your collection…" />;
   return (
     <Stack
       screenOptions={{

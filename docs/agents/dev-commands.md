@@ -24,7 +24,7 @@ npm run sync:design-tokens  # Regenerate packages/shared/src/constants/design-to
 npm run generate:pwa-icons  # Regenerate PWA/apple-touch PNG icons in apps/web/public from the brand SVG (sharp; commit the PNGs)
 npm run generate:types   # Regenerate the SupportedConnectorSource type from docs/seed_data_sources.sql
 npm run lint --workspace=apps/mobile                 # Mobile ESLint (eslint-config-expo); typecheck: npm run typecheck --workspace=apps/mobile
-npm run test --workspace=apps/mobile                 # Mobile unit tests (node:test via tsx: Rapid Add state, status rules)
+npm run test --workspace=apps/mobile                 # Mobile tests (node:test via tsx: the logic, and screens rendered on happy-dom)
 npm run test --workspace=swatchwatch-functions      # Functions unit tests (no DB; includes access-control isolation tests)
 npm run test --workspace=swatchwatch-shared         # Shared unit tests (color harmonies, Pair it; node:test via tsx)
 npm run test:e2e --workspace=swatchwatch-functions  # E2E API + cross-user access-control + account-deletion + mani log and photos + Rapid Add capture tests against a running local host, plus two database-only checks (shade name key SQL/TypeScript parity, the #552 repair jobs in a rolled-back transaction; DATABASE_URL, else PG*, else local.settings.json) (each skips if unreachable; E2E_REQUIRE_HOST=true fails instead); CI's "API E2E" job runs them on every PR

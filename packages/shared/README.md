@@ -243,6 +243,16 @@ Retail barcode validation for Rapid Add scanners (same rules as the web's `lib/b
 
 `apps/web/src/lib/looks.ts` is a re-export shim; the vibe vocabulary and saved-look shape stay in `types/looks.ts`.
 
+### `user-features.ts` (what a features answer means, #991)
+
+Each app keeps the answer in its own store. The web still has its own copies of these (`user-features-store.ts`, `lib/onboarding.ts`).
+
+| Export | Meaning |
+|---|---|
+| `UserFeaturesState`, `USER_FEATURES_UNKNOWN` | `{ features, answered, known, failed }`: the features and how sure they are; everything off until something is known |
+| `featureGateView(state, name)` | What a feature's own screen shows: `open`, `closed` (only once that is known), `loading` or `failed` |
+| `collectionReadyText({ stats, gapMap })` | The finished getting-started card's sentence, naming only features that are on |
+
 ### `onboarding.ts` (getting-started checklist rules, #372 / #109)
 
 | Export | Meaning |
