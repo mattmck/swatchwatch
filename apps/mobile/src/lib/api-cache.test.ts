@@ -52,26 +52,17 @@ describe("api cache", () => {
 });
 
 describe("inventory invalidation", () => {
-  it("drops one user's inventory-derived entries and nothing else", async () => {
+  it("drops the inventory-derived entries and nothing else", async () => {
     const store = memoryStore();
     const cache = createApiCache(store);
-    for (const key of ["polishes:{}", "home-summary", "collection-stats", "gaps-hexes", "manis", "shelf"]) {
-      await cache.write("1", key, 1);
+    for (const key of ["polishes:{}", "home-summary", "collection-stats", "gaps-hexes", "manis", "shelf", "user-features"]) {
+      await cache.write("12", key, 1);
     }
-    await cache.write("2", "home-summary", 1);
-    await cache.invalidate("1", isInventoryCacheKey);
+    store.data.set("other:home-summary", "keep");
+    await cache.invalidate(isInventoryCacheKey);
     assert.deepEqual(
       [...store.data.keys()].sort(),
-      [cacheStorageKey("1", "manis"), cacheStorageKey("1", "shelf"), cacheStorageKey("2", "home-summary")].sort(),
+      [cacheStorageKey("12", "manis"), cacheStorageKey("12", "shelf"), cacheStorageKey("12", "user-features"), "other:home-summary"].sort(),
     );
-  });
-
-  it("does not match another user whose id shares a prefix", async () => {
-    const store = memoryStore();
-    const cache = createApiCache(store);
-    await cache.write("1", "home-summary", 1);
-    await cache.write("12", "home-summary", 1);
-    await cache.invalidate("1", isInventoryCacheKey);
-    assert.deepEqual([...store.data.keys()], [cacheStorageKey("12", "home-summary")]);
   });
 });

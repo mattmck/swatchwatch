@@ -6,6 +6,7 @@ import { errorMessage, listPolishes, searchCatalog } from "@/api/client";
 import { ColorSearchPanel } from "@/components/color-search-panel";
 import { SearchRow, useSetPolishStatus } from "@/components/search-row";
 import { AppText, Button, CenteredState, Chip, ErrorBanner } from "@/components/ui";
+import { onCollectionChanged } from "@/lib/collection-events";
 import { normalizeHexParam } from "@/lib/color-search";
 import { manualAddRoute } from "@/lib/manual-add";
 import { useEntryPoints } from "@/lib/use-user-features";
@@ -112,6 +113,8 @@ function TextSearch() {
     setResults((rows) => rows.map((r) => (r.id === id ? next : r)));
   }, []);
   const { pending, setStatus } = useSetPolishStatus(replace, setError);
+  // A polish added or changed on another screen (its detail, Rapid Add) says so here too.
+  useEffect(() => onCollectionChanged(({ polish }) => polish && replace(polish.id, polish)), [replace]);
 
   return (
     <View style={{ flex: 1 }}>

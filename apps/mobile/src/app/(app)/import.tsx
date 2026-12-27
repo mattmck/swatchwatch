@@ -14,11 +14,8 @@ import {
   type PolishImportStatusChoice,
 } from "swatchwatch-shared";
 import { commitPolishImport, createPolishImport, errorMessage } from "@/api/client";
-import { useAuth } from "@/auth/auth-provider";
 import { Swatch } from "@/components/swatch";
 import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
-import { invalidateInventoryCaches } from "@/lib/api-cache";
-import { notifyCollectionChanged } from "@/lib/collection-events";
 import {
   IMPORT_TABS,
   IMPORT_TAB_LABELS,
@@ -52,8 +49,6 @@ type Step = "pick" | "reading" | "mapping" | "matching" | "review" | "committing
 export default function ImportScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { user } = useAuth();
-  const scope = user ? String(user.userId) : null;
 
   const [step, setStep] = useState<Step>("pick");
   const [error, setError] = useState<string | null>(null);
@@ -120,8 +115,6 @@ export default function ImportScreen() {
     setError(null);
     try {
       const response = await commitPolishImport(session.id, changedDecisions(session.rows, rows));
-      if (scope) await invalidateInventoryCaches(scope);
-      notifyCollectionChanged();
       setSession(response.session);
       setRows(response.session.rows);
       setStep("summary");
@@ -129,7 +122,7 @@ export default function ImportScreen() {
       setError(errorMessage(err, "Commit failed."));
       setStep("review");
     }
-  }, [session, rows, scope]);
+  }, [session, rows]);
 
   if (step === "pick" || step === "reading") {
     return (

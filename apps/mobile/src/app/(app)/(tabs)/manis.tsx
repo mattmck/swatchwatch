@@ -1,21 +1,22 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, RefreshControl, View } from "react-native";
-import type { Manicure, ManicureListResponse, Polish } from "swatchwatch-shared";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, RefreshControl, View } from "react-native";
+import type { Manicure, Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { MANIS_CACHE_KEY, readCache, writeCache } from "@/lib/api-cache";
 import { deleteManicure, errorMessage, getPolish, listManicures } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
 import { PrivateImage } from "@/components/private-image";
 import { ColorDot } from "@/components/swatch";
 import { EmptyState } from "@/components/empty-state";
-import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
-import { entryFromManicurePolish, formatWornOn, ROLE_LABELS } from "@/lib/mani";
+import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
+import { entryFromManicurePolish, formatWornOn, maniLoggedText, ROLE_LABELS } from "@/lib/mani";
+import { emptyManiList, isManiListLoading, MANI_PAGE_SIZE, maniListFor, maniListReducer, reloadPages } from "@/lib/mani-list";
+import { confirmDestructive } from "@/lib/pick-photo";
+import { useRefreshOnCollectionChange } from "@/lib/use-collection-changes";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
-
-const PAGE_SIZE = 20;
 
 /** Manis tab (web: `/manis`): the mani log, newest first, with a "Log a mani" sheet. */
 export default function ManisScreenRoute() {
@@ -33,83 +34,64 @@ function ManisScreen() {
   const scope = user ? String(user.userId) : null;
   const { log, shade } = useLocalSearchParams<{ log?: string; shade?: string }>();
   /** `/manis?shade=<id>` (from a polish's wear history) limits the list to manis with that polish. */
-  const shadeFilter = shade || undefined;
-  /** Serializes saved-copy updates after deletes. */
-  const cacheUpdates = useRef<Promise<void>>(Promise.resolve());
-  const [items, setItems] = useState<Manicure[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const filter = shade || "";
+  const [state, dispatch] = useReducer(maniListReducer, filter, emptyManiList);
+  const list = maniListFor(state, filter);
+  const loading = isManiListLoading(list);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** A delete that failed; the list itself keeps its own error. */
+  const [actionError, setActionError] = useState<string | null>(null);
+  /** The polish of a "Log a mani with this" link that could not be loaded. */
+  const [linkError, setLinkError] = useState<{ id: string; message: string } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preselected, setPreselected] = useState<Polish | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const apply = useCallback((res: ManicureListResponse, nextPage: number) => {
-    setTotal(res.total);
-    setPage(nextPage);
-    setItems((prev) => {
-      if (nextPage === 1) return res.manicures;
-      const seen = new Set(prev.map((m) => m.id));
-      return [...prev, ...res.manicures.filter((m) => !seen.has(m.id))];
-    });
-    setError(null);
-    if (nextPage === 1 && scope && !shadeFilter) void writeCache(scope, "manis", { items: withoutPhotoUrls(res.manicures), total: res.total });
-  }, [scope, shadeFilter]);
-
   /**
-   * Request version: every page-1 load (including the first one) starts a new one, and only the
-   * latest version may change the list, the error or the loading state, so a slow older
-   * response can't overwrite a newer result. "Load more" belongs to the version it started in.
+   * Request version: every load from page 1 starts a new one, and only the latest version may change
+   * the list, so a slow older response can't overwrite a newer result. "Load more" belongs to the
+   * version it started in.
    */
   const requestVersion = useRef(0);
 
   const load = useCallback(
-    (nextPage: number): Promise<void> => {
-      const version = nextPage === 1 ? ++requestVersion.current : requestVersion.current;
-      const isCurrent = () => version === requestVersion.current;
-      return listManicures({ page: nextPage, pageSize: PAGE_SIZE, shadeId: shadeFilter })
-        .then((res) => {
-          if (isCurrent()) apply(res, nextPage);
-        })
-        .catch((err: unknown) => {
-          if (isCurrent()) setError(errorMessage(err, "Couldn't load your manis."));
-        })
-        .finally(() => {
-          if (isCurrent()) setLoading(false);
-        });
+    async (page: number, pages = 1): Promise<void> => {
+      const version = page === 1 ? ++requestVersion.current : requestVersion.current;
+      try {
+        const res = await listManicures({ page, pageSize: MANI_PAGE_SIZE * pages, shadeId: filter || undefined });
+        if (version !== requestVersion.current) return;
+        dispatch({ type: "loaded", filter, page, pages, items: res.manicures, total: res.total });
+        if (page === 1 && scope && !filter) {
+          void writeCache(scope, MANIS_CACHE_KEY, { items: withoutPhotoUrls(res.manicures.slice(0, MANI_PAGE_SIZE)), total: res.total });
+        }
+      } catch (err) {
+        if (version === requestVersion.current) dispatch({ type: "failed", filter, message: errorMessage(err, "Couldn't load your manis.") });
+      }
     },
-    [apply, shadeFilter],
+    [filter, scope],
   );
 
   useEffect(() => {
     let cancelled = false;
-    let freshArrived = false;
-    // Saved page 1 first (stale-while-revalidate), unless the fresh one already landed.
-    if (scope && !shadeFilter) {
-      void readCache<{ items: Manicure[]; total: number }>(scope, "manis").then((entry) => {
-        if (!entry || cancelled || freshArrived) return;
-        setItems(entry.data.items);
-        setTotal(entry.data.total);
-        setPage(1);
-        setLoading(false);
+    // Saved page 1 first (stale-while-revalidate); the reducer drops it once the server answered.
+    if (scope && !filter) {
+      void readCache<{ items: Manicure[]; total: number }>(scope, MANIS_CACHE_KEY).then((entry) => {
+        if (entry && !cancelled) dispatch({ type: "restored", filter, items: entry.data.items, total: entry.data.total });
       });
     }
-    const version = ++requestVersion.current;
-    const isCurrent = () => !cancelled && version === requestVersion.current;
-    listManicures({ page: 1, pageSize: PAGE_SIZE, shadeId: shadeFilter })
-      .then((res) => {
-        freshArrived = true;
-        if (isCurrent()) apply(res, 1);
-      })
-      .catch((err: unknown) => isCurrent() && setError(errorMessage(err, "Couldn't load your manis.")))
-      .finally(() => isCurrent() && setLoading(false));
+    void load(1);
     return () => {
       cancelled = true;
     };
-  }, [apply, scope, shadeFilter]);
+  }, [filter, load, scope]);
+
+  const loadedPages = reloadPages(list);
+  // A mani logged or deleted anywhere (here too) shows up without a pull-to-refresh.
+  useRefreshOnCollectionChange(
+    useCallback(() => void load(1, loadedPages), [load, loadedPages]),
+    { manisOnly: true },
+  );
 
   // `/manis?log=<shadeId>` (from a polish) opens the sheet with that polish selected.
   useEffect(() => {
@@ -118,53 +100,40 @@ function ManisScreen() {
     getPolish(log)
       .then((polish) => {
         if (cancelled) return;
+        setLinkError(null);
         setPreselected(polish);
         setSheetOpen(true);
-        router.setParams({ log: undefined });
       })
-      .catch(() => router.setParams({ log: undefined }));
+      .catch((err: unknown) => {
+        if (!cancelled) setLinkError({ id: log, message: errorMessage(err, "Try again.") });
+      })
+      .finally(() => {
+        if (!cancelled) router.setParams({ log: undefined });
+      });
     return () => {
       cancelled = true;
     };
   }, [log]);
 
-  function confirmDelete(mani: Manicure) {
-    Alert.alert("Delete this mani?", `${formatWornOn(mani.wornOn)}. Wear counts are recalculated.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          deleteManicure(mani.id)
-            .then(() => {
-              setItems((prev) => prev.filter((m) => m.id !== mani.id));
-              setTotal((t) => Math.max(0, t - 1));
-              // Drop it from the saved copy right away (the reload below may fail offline),
-              // then reload page 1 to reset paging offsets.
-              // Updates are chained so overlapping deletes each start from the latest copy.
-              cacheUpdates.current = cacheUpdates.current
-                .then(async () => {
-                  if (!scope) return;
-                  const entry = await readCache<{ items: Manicure[]; total: number }>(scope, "manis");
-                  if (!entry) return;
-                  await writeCache(scope, "manis", {
-                    items: entry.data.items.filter((m) => m.id !== mani.id),
-                    total: Math.max(0, entry.data.total - 1),
-                  });
-                })
-                .then(() => load(1));
-            })
-            .catch((err: unknown) => setError(errorMessage(err, "Couldn't delete that mani.")));
-        },
-      },
-    ]);
+  async function remove(mani: Manicure) {
+    if (!(await confirmDestructive("Delete this mani?", `${formatWornOn(mani.wornOn)}. Wear counts are recalculated.`, "Delete"))) return;
+    setNotice(null);
+    setActionError(null);
+    try {
+      await deleteManicure(mani.id);
+      // The write already asked for the list again; offline that fails, and the row still has to go.
+      dispatch({ type: "removed", id: mani.id });
+      setNotice("Deleted.");
+    } catch (err) {
+      setActionError(errorMessage(err, "Couldn't delete that mani."));
+    }
   }
 
-  const hasMore = items.length < total;
+  const hasMore = list.items.length < list.total;
   return (
     <View style={{ flex: 1 }}>
       <FlatList
-        data={items}
+        data={list.items}
         keyExtractor={(item) => item.id}
         contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(3) }}
         refreshControl={
@@ -178,9 +147,9 @@ function ManisScreen() {
           />
         }
         onEndReached={() => {
-          if (loading || loadingMore || !hasMore) return;
+          if (loading || loadingMore || !hasMore || list.page === 0) return;
           setLoadingMore(true);
-          void load(page + 1).finally(() => setLoadingMore(false));
+          void load(list.page + 1).finally(() => setLoadingMore(false));
         }}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
@@ -190,42 +159,56 @@ function ManisScreen() {
               variant="brand"
               onPress={() => {
                 setPreselected(null);
+                setNotice(null);
                 setSheetOpen(true);
               }}
               testID="log-mani-open"
             />
-            {shadeFilter && (
-              <Chip label="Only manis with this polish ✕" onPress={() => router.setParams({ shade: undefined })} />
+            {filter !== "" && (
+              <Chip
+                label="Only manis with this polish ✕"
+                accessibilityLabel="Only manis with this polish. Show all manis"
+                onPress={() => router.setParams({ shade: undefined })}
+              />
             )}
-            {notice && (
-              <AppText variant="small" style={{ color: theme.colors.success }}>
-                {notice}
-              </AppText>
+            {notice && <Notice message={notice} testID="manis-notice" />}
+            {linkError && (
+              <ErrorBanner
+                message={`Couldn't open that polish to log a mani with it. ${linkError.message}`}
+                onRetry={() => router.setParams({ log: linkError.id })}
+                onDismiss={() => setLinkError(null)}
+                testID="manis-link-error"
+              />
             )}
-            {error && <ErrorBanner message={error} onRetry={() => void load(1)} />}
+            {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />}
+            {list.error && (
+              <ErrorBanner
+                message={list.saved ? `${list.error} Showing your last saved manis.` : list.error}
+                onRetry={() => void load(1)}
+                testID="manis-error"
+              />
+            )}
           </View>
         }
-        renderItem={({ item }) => <ManiCard mani={item} onDelete={() => confirmDelete(item)} />}
+        renderItem={({ item }) => <ManiCard mani={item} onDelete={() => void remove(item)} />}
         ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.primary} /> : undefined}
         ListEmptyComponent={
           loading ? (
             <CenteredState loading />
-          ) : error ? undefined : (
-            shadeFilter ? (
-              <EmptyState
-                testID="manis-empty-filtered"
-                title="No manis with this polish yet"
-                message="Log a mani with it and it shows up here."
-                actions={[{ title: "Show all manis", onPress: () => router.setParams({ shade: undefined }) }]}
-              />
-            ) : (
-              <EmptyState
-                testID="manis-empty"
-                title="Log your first mani"
-                message={`Tap Log a mani above and each polish's wear count${show.manisCostPerWear ? ", last worn date and cost per wear" : " and last worn date"} fill in.`}
-                actions={[{ title: "Pick from your collection", onPress: () => router.navigate("/") }]}
-              />
-            )
+          ) : list.error ? undefined : filter !== "" ? (
+            <EmptyState
+              testID="manis-empty-filtered"
+              title="No manis with this polish yet"
+              message="Log a mani with it and it shows up here."
+              actions={[{ title: "Show all manis", onPress: () => router.setParams({ shade: undefined }) }]}
+            />
+          ) : (
+            <EmptyState
+              testID="manis-empty"
+              title="Log your first mani"
+              message={`Tap Log a mani above and each polish's wear count${show.manisCostPerWear ? ", last worn date and cost per wear" : " and last worn date"} fill in.`}
+              actions={[{ title: "Pick from your collection", onPress: () => router.navigate("/") }]}
+            />
           )
         }
       />
@@ -233,11 +216,9 @@ function ManisScreen() {
         visible={sheetOpen}
         initialPolish={preselected}
         onClose={() => setSheetOpen(false)}
-        onLogged={(mani, photoError) => {
+        onLogged={(mani, { withoutPhoto }) => {
           setSheetOpen(false);
-          setNotice(`Logged ${formatWornOn(mani.wornOn).toLowerCase()}'s mani.`);
-          if (photoError) setError(`The mani was saved, but its photo wasn't: ${photoError}`);
-          void load(1);
+          setNotice(maniLoggedText(mani.wornOn, { withoutPhoto }));
         }}
       />
     </View>
@@ -250,10 +231,10 @@ function ManiCard({ mani, onDelete }: { mani: Manicure; onDelete: () => void }) 
     <Card testID="mani-card">
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <AppText variant="heading">{formatWornOn(mani.wornOn)}</AppText>
-        <Button title="Delete" variant="ghost" compact onPress={onDelete} accessibilityLabel={`Delete mani from ${mani.wornOn}`} />
+        <Button title="Delete" variant="ghost" compact onPress={onDelete} accessibilityLabel={`Delete the mani from ${formatWornOn(mani.wornOn)}`} />
       </View>
       {mani.photoUrl ? (
-        <PrivateImage url={mani.photoUrl} compact style={{ width: 96, height: 96 }} accessibilityLabel={`Your mani photo from ${mani.wornOn}`} />
+        <PrivateImage url={mani.photoUrl} compact style={{ width: 96, height: 96 }} accessibilityLabel={`Your mani photo from ${formatWornOn(mani.wornOn)}`} />
       ) : null}
       {mani.polishes.map((polish) => (
         <View key={`${polish.shadeId}:${polish.role}`} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>

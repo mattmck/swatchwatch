@@ -25,9 +25,8 @@ import { NailPhotoSection } from "@/components/nail-photo-section";
 import { WearHistory } from "@/components/wear-history";
 import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
-import { invalidateInventoryCaches, readCache, writeCache } from "@/lib/api-cache";
+import { readCache, writeCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
-import { notifyCollectionChanged } from "@/lib/collection-events";
 import { finishLabel } from "@/lib/finishes";
 import { formatWornOn } from "@/lib/mani";
 import {
@@ -162,14 +161,12 @@ export default function PolishDetailScreen() {
     setActionError(null);
     setNotice(null);
     updatePolish(before.id, patch)
-      .then(async (updated) => {
+      .then((updated) => {
         setPolish(updated);
         setNotice("Details saved.");
         // Renaming a private shade resolves it by its new identity, which can be another shade.
         if (updated.id !== before.id) router.replace({ pathname: "/polishes/[id]", params: { id: updated.id } });
         if (patch.purchaseCurrency && scope) void writeCache(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
-        if (scope) await invalidateInventoryCaches(scope);
-        notifyCollectionChanged();
       })
       .catch((err: unknown) => {
         setPolish(before);

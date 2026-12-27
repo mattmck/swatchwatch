@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, SectionList, StyleSheet, View } from "react-native";
 import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, type ColorFamily, type Polish } from "swatchwatch-shared";
 import { errorMessage, listColorPolishes, listOwnedColorPolishes } from "@/api/client";
+import { onCollectionChanged } from "@/lib/collection-events";
 import {
   catalogColorQuery,
   COLLECTION_FALLBACK_MIN,
@@ -132,6 +133,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     });
   }, []);
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
+  useEffect(() => onCollectionChanged(({ polish }) => polish && replace(polish.id, polish)), [replace]);
 
   const sections = useMemo<Section[]>(() => {
     const ownedMatches = owned ? rankByColor(owned, pickedHex) : [];

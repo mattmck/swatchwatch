@@ -46,7 +46,6 @@ import { ShelfList } from "@/components/shelf-list";
 import { VerdictCard, type VerdictBusy } from "@/components/verdict-card";
 import { fetchOwnedDupes } from "@/lib/add-guard";
 import { readCache, writeCache } from "@/lib/api-cache";
-import { notifyCollectionChanged } from "@/lib/collection-events";
 import { useFeatureFlags } from "@/lib/feature-flags";
 import { guideOutlineRect, nativeGuideRegion } from "@/lib/guide-outline";
 import { prepareJpeg } from "@/lib/image-prep";
@@ -508,8 +507,6 @@ export default function RapidAddScreen() {
       const created = await createPolish(createPolishRequestFromCard(card, edits, status));
       // A repeat of a try that failed on the way back gets the polish that try saved.
       const saved = created.status === "wishlist" ? "wishlist" : "owned";
-      // The polish exists now, so the Collection refreshes even if the shopper tapped Scan next meanwhile.
-      notifyCollectionChanged();
       if (!current()) return;
       const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
       setVerdict({ kind: "added", candidate: createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex), status: saved, quantity });

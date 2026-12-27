@@ -31,6 +31,13 @@ interface HomeData {
   summary: CollectionSummary;
 }
 
+/** The rows changed one by one, with the counts that follow from them; the reload after a write confirms both. */
+function withOwned(data: HomeData | null, change: (polish: Polish) => Polish): HomeData | null {
+  if (!data) return data;
+  const owned = data.owned.map(change);
+  return { owned, summary: summarizeCollection(owned, data.summary.wishlist) };
+}
+
 /**
  * Top of the Collection tab: owned / wishlist / untried counts, "Pick for me" (the web's
  * weighting) and a one-tap "Log today's mani" for the pick, each with the features it belongs to
@@ -127,15 +134,10 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       // Reflect the new wear stats so the next pick respects the cooldown.
       const stats = new Map(entry.wearStats.map((s) => [s.shadeId, s]));
       setData((prev) =>
-        prev
-          ? {
-              owned: prev.owned.map((p) => {
-                const s = stats.get(p.id);
-                return s ? { ...p, wearCount: s.wearCount, lastWornAt: s.lastWornAt, triedAt: s.triedAt, isUntried: !s.triedAt } : p;
-              }),
-              summary: prev.summary,
-            }
-          : prev,
+        withOwned(prev, (p) => {
+          const s = stats.get(p.id);
+          return s ? { ...p, wearCount: s.wearCount, lastWornAt: s.lastWornAt, triedAt: s.triedAt, isUntried: !s.triedAt } : p;
+        }),
       );
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't log the mani."));
@@ -150,7 +152,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       await deleteManicure(logged.id);
       // Put the pre-log row back so the cooldown and tried state match the server again.
       const before = new Map(logged.before.map((p) => [p.id, p]));
-      setData((prev) => (prev ? { ...prev, owned: prev.owned.map((p) => before.get(p.id) ?? p) } : prev));
+      setData((prev) => withOwned(prev, (p) => before.get(p.id) ?? p));
       setLogged(null);
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't undo the log."));

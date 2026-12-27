@@ -51,7 +51,7 @@ import {
   withSwap,
   type SwapOverrides,
 } from "@/lib/looks";
-import type { ManiEntry } from "@/lib/mani";
+import { maniLoggedText, type ManiEntry } from "@/lib/mani";
 import { statusChangePatch } from "@/lib/status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
@@ -457,9 +457,9 @@ function LooksScreen() {
         visible={wear !== null}
         initialEntries={wear ?? undefined}
         onClose={() => setWear(null)}
-        onLogged={(_mani, photoError) => {
+        onLogged={(mani, { withoutPhoto }) => {
           setWear(null);
-          setNotice(photoError ? `Logged the mani. ${photoError}` : "Logged the mani.");
+          setNotice(maniLoggedText(mani.wornOn, { withoutPhoto }));
         }}
       />
     </>

@@ -59,11 +59,15 @@ export function createApiCache(store: KeyValueStore, clock: () => number = Date.
       }
     },
 
-    /** Remove one user's entries whose key (after the scope) matches `shouldDrop`. */
-    async invalidate(scope: string, shouldDrop: (key: string) => boolean): Promise<void> {
+    /**
+     * Remove the entries whose key (after the scope) matches `shouldDrop`, whoever they belong to:
+     * only the signed-in user has any, so a write does not need to know who that is.
+     */
+    async invalidate(shouldDrop: (key: string) => boolean): Promise<void> {
       try {
-        const prefix = cacheStorageKey(scope, "");
-        const keys = (await store.getAllKeys()).filter((k) => k.startsWith(prefix) && shouldDrop(k.slice(prefix.length)));
+        const keys = (await store.getAllKeys()).filter(
+          (k) => k.startsWith(CACHE_PREFIX) && shouldDrop(k.slice(k.indexOf(":", CACHE_PREFIX.length) + 1)),
+        );
         await Promise.all(keys.map((k) => store.removeItem(k)));
       } catch {
         // A stale copy is replaced by the next fresh response anyway.
@@ -98,5 +102,9 @@ export function isInventoryCacheKey(key: string): boolean {
   return key.startsWith("polishes:") || key === "home-summary" || key === "collection-stats" || key === "wishlist-value" || key === "gaps-hexes";
 }
 
-/** Drop the inventory-derived caches after a bulk write such as a CSV import. */
-export const invalidateInventoryCaches = (scope: string): Promise<void> => apiCache.invalidate(scope, isInventoryCacheKey);
+/** The saved first page of the mani log. */
+export const MANIS_CACHE_KEY = "manis";
+
+/** Drop the copies a write made wrong. Called by `collectionWrite`, not by screens. */
+export const invalidateInventoryCaches = ({ manis }: { manis: boolean }): Promise<void> =>
+  apiCache.invalidate((key) => isInventoryCacheKey(key) || (manis && key === MANIS_CACHE_KEY));

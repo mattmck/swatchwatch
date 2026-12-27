@@ -5,6 +5,8 @@ import { readCache, writeCache } from "./api-cache";
 import { polishFiltersKey } from "./collection-filters";
 
 const PAGE_SIZE = 30;
+/** The API's largest page; a quiet reload asks for the loaded pages in one request, up to this. */
+const MAX_RELOAD_PAGES = 8;
 
 export interface PagedPolishes {
   items: Polish[];
@@ -16,7 +18,10 @@ export interface PagedPolishes {
   hasMore: boolean;
   /** The rows on screen are a saved copy; the fresh response hasn't arrived (or failed). */
   fromCache: boolean;
+  /** Pulled by the user: back to page 1, with the spinner. */
   refresh: () => void;
+  /** After a write elsewhere: the rows on screen again, no spinner, the scroll position kept. */
+  reload: () => void;
   loadMore: () => void;
   /** Replace one row in place (after a quick action) without refetching. */
   replace: (polish: Polish) => void;
@@ -56,17 +61,18 @@ export function usePagedPolishes(filters: PolishFilters, cacheScope?: string): P
   const generation = useRef(0);
 
   const fetchPage = useCallback(
-    (forKey: string, page: number, requestGeneration: number): Promise<void> =>
-      listPolishes({ ...(JSON.parse(forKey) as PolishFilters), page, pageSize: PAGE_SIZE }).then(
+    (forKey: string, page: number, requestGeneration: number, pages = 1): Promise<void> =>
+      // `pages` > 1 is only used from page 1: that many pages at once.
+      listPolishes({ ...(JSON.parse(forKey) as PolishFilters), page, pageSize: PAGE_SIZE * pages }).then(
         (res) => {
           if (requestGeneration !== generation.current) return;
           if (page === 1 && cacheScope && !JSON.parse(forKey).search) {
             // Page 1 of each filter set (not free-text searches) is kept for the next launch.
-            void writeCache(cacheScope, `polishes:${forKey}`, { items: res.polishes, total: res.total });
+            void writeCache(cacheScope, `polishes:${forKey}`, { items: res.polishes.slice(0, PAGE_SIZE), total: res.total });
           }
           setLoaded((prev) => {
             if (page === 1) {
-              return { key: forKey, items: res.polishes, total: res.total, page };
+              return { key: forKey, items: res.polishes, total: res.total, page: pages };
             }
             // Append page N only onto pages 1..N-1 of the same filter set. A page asked for from
             // rows that page 1 has since replaced (A → B → A while A's old rows were on screen)
@@ -120,6 +126,14 @@ export function usePagedPolishes(filters: PolishFilters, cacheScope?: string): P
     void fetchPage(key, 1, generation.current).finally(() => setRefreshing(false));
   }, [fetchPage, key]);
 
+  const loadedPages = current?.page ?? 1;
+  const reload = useCallback(() => {
+    generation.current += 1;
+    setLoadingMoreRequest(null);
+    // The new generation dropped a pull still on its way; this one answers it.
+    void fetchPage(key, 1, generation.current, Math.min(loadedPages, MAX_RELOAD_PAGES));
+  }, [fetchPage, key, loadedPages]);
+
   const loadMore = useCallback(() => {
     if (!current || loadingMore || refreshing || !hasMore) return;
     const requestGeneration = generation.current;
@@ -138,5 +152,5 @@ export function usePagedPolishes(filters: PolishFilters, cacheScope?: string): P
     setLoaded((prev) => (prev ? { ...prev, items: prev.items.map((p) => (p.id === polish.id ? polish : p)) } : prev));
   }, []);
 
-  return { items, total, loading, refreshing, loadingMore, error, hasMore, fromCache: Boolean(current?.cached), refresh, loadMore, replace };
+  return { items, total, loading, refreshing, loadingMore, error, hasMore, fromCache: Boolean(current?.cached), refresh, reload, loadMore, replace };
 }

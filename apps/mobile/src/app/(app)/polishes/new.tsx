@@ -8,7 +8,6 @@ import { FeatureGate } from "@/components/feature-gate";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "@/components/polish-form-fields";
 import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
 import { confirmAlreadyOwned, confirmDupes } from "@/lib/add-guard";
-import { notifyCollectionChanged } from "@/lib/collection-events";
 import { manualFormAlwaysOpen } from "@/lib/entry-points";
 import {
   MAX_QUANTITY,
@@ -127,7 +126,6 @@ function NewPolishScreen() {
         if (choice === "wishlist") request = asWishlistRequest(request);
       }
       const created = await createPolish(request);
-      notifyCollectionChanged();
       if (created?.id) router.replace({ pathname: "/polishes/[id]", params: { id: created.id } });
       else router.back();
     } catch (err) {
