@@ -108,7 +108,7 @@ import {
 } from "../lib/collection-export";
 import { PoolClient } from "pg";
 import { sourceKindRankSql } from "../lib/source-settings";
-import { parseIdText, parsePagingNumber, parsePolishBody, searchText } from "../lib/polish-request";
+import { parseIdText, parsePagingNumber, parsePolishBody, POLISH_MAX_QUANTITY, searchText } from "../lib/polish-request";
 import { RequestBodyError, readBytesCapped, readJsonObject } from "../lib/request-body";
 
 const FINISH_NORMALIZATION_MAP: Record<string, string> = {
@@ -632,7 +632,8 @@ export async function upsertInventoryItem(
   userId: number,
   shadeId: number,
   body: PolishUpdateRequest,
-  fields: InventoryFieldsUpdate
+  fields: InventoryFieldsUpdate,
+  options: { addBottle?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   const quantity = body.quantity ?? null;
   const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
@@ -658,6 +659,8 @@ export async function upsertInventoryItem(
        -- Moving a wishlist or archived row (0 bottles) into the collection without a number is one bottle.
        quantity          = CASE
                              WHEN $16::boolean AND user_inventory_item.status = 'owned' THEN user_inventory_item.quantity
+                             -- One more than is stored now, whatever the client last saw.
+                             WHEN $17::boolean THEN LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY})
                              WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
                              WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
                                THEN GREATEST(user_inventory_item.quantity, 1)
@@ -695,6 +698,7 @@ export async function upsertInventoryItem(
       [...providedInventoryFields(fields), ...(["notes", "size", "tags"] as const).filter((field) => body[field] === null)],
       insertStatus,
       Boolean(body.captureId) && fields.status === "wishlist",
+      options.addBottle === true,
     ]
   );
   const row = result.rows[0];
@@ -1193,6 +1197,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     // inventory row) never matches a status condition.
     if (normalizedScope === "collection") {
       conditions.push(`ui.status = 'owned'`);
+    } else if (normalizedScope === "catalog") {
+      conditions.push(`s.status = 'active' AND s.product_category <> 'accessory'`);
     }
 
     // Legacy `availability` alias for the status filter.
@@ -1423,7 +1429,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
         const savedShadeId = await findSavedShade(client, session, userId);
-        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: false };
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true };
       }
 
       const resolvedShadeId =
@@ -1452,7 +1458,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields, { addBottle: body.addBottle });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
       let sessionGtin: NormalizedGtin | null = null;

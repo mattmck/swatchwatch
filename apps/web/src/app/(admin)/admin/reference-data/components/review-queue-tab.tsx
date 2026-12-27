@@ -8,8 +8,9 @@ import type {
   ShadeReviewListResponse,
   ShadeReviewMergeCandidate,
   ShadeReviewQueueState,
+  ShadeReviewUnseenDifferencesResponse,
 } from "swatchwatch-shared";
-import { HOLDER_DECLINED_CODE } from "swatchwatch-shared";
+import { UNSEEN_DIFFERENCES_CODE } from "swatchwatch-shared";
 import {
   ApiError,
   approveShadeReview,
@@ -133,40 +134,40 @@ export function mergeConfirmationMessage(
 
 type MergeTarget = Pick<ShadeReviewMergeCandidate, "shadeId" | "brand" | "name">;
 
-/** What to ask before merging `item` into `target`: what speaks against it, when the queue knows. */
+/** What to ask before merging `item` into `target`: what speaks against it, as far as the queue knows. */
 export function planMerge(
   item: ShadeReviewItem,
   target: MergeTarget,
-  known: readonly PrivateMatchDifference[] = item.exactMatch?.shadeId === target.shadeId ? item.exactMatch.differences : []
-): { question: string; doubted: boolean; overrideDeclined: boolean } {
-  const doubt = describeDifferences(known);
+  differences: readonly PrivateMatchDifference[] = item.exactMatch?.shadeId === target.shadeId ? item.exactMatch.differences : []
+): { question: string; differences: readonly PrivateMatchDifference[] } {
+  const doubt = describeDifferences(differences);
   const question = mergeConfirmationMessage(item, target);
-  return {
-    question: doubt ? `${doubt}\n\n${question}` : question,
-    doubted: doubt !== null,
-    overrideDeclined: known.includes("holder_declined"),
-  };
+  return { question: doubt ? `${doubt}\n\n${question}` : question, differences };
 }
 
 /**
- * Merges, and asks when the API says a holder declined and the queue on screen did not know it yet.
- * The override is only ever sent after the admin has read that.
+ * Merges, naming what the admin has read speaks against it. The API looks again; when it finds
+ * something the queue on screen did not show, that is asked about before the merge is sent once more.
  */
 export async function mergeAskingAgain(
   item: ShadeReviewItem,
   target: MergeTarget,
-  overrideDeclined: boolean,
+  seen: readonly PrivateMatchDifference[],
   merge: typeof mergeShadeReview,
   confirm: (question: string) => boolean
 ): Promise<{ message: string }> {
-  const send = (override: boolean) =>
-    merge(item.shadeId, { targetShadeId: target.shadeId, ...(override ? { overrideDeclined: true } : {}) });
-  try {
-    return await send(overrideDeclined);
-  } catch (error) {
-    const declined = error instanceof ApiError && (error.body as { code?: string } | null)?.code === HOLDER_DECLINED_CODE;
-    if (!declined || overrideDeclined || !confirm(planMerge(item, target, ["holder_declined"]).question)) throw error;
-    return send(true);
+  for (;;) {
+    try {
+      return await merge(item.shadeId, {
+        targetShadeId: target.shadeId,
+        ...(seen.length > 0 ? { acknowledgedDifferences: [...seen] } : {}),
+      });
+    } catch (error) {
+      const body = error instanceof ApiError ? (error.body as Partial<ShadeReviewUnseenDifferencesResponse> | null) : null;
+      if (body?.code !== UNSEEN_DIFFERENCES_CODE || !body.differences?.length) throw error;
+      if (!confirm(planMerge(item, target, body.differences).question)) throw error;
+      seen = body.differences;
+    }
   }
 }
 
@@ -470,7 +471,7 @@ export function ReviewQueueTab() {
     const plan = planMerge(selected, selectedCandidate);
     await runReviewAction({
       confirm: () => window.confirm(plan.question),
-      action: () => mergeAskingAgain(selected, selectedCandidate, plan.overrideDeclined, mergeShadeReview, (text) => window.confirm(text)),
+      action: () => mergeAskingAgain(selected, selectedCandidate, plan.differences, mergeShadeReview, (text) => window.confirm(text)),
       setPending: setActionPending,
       setError: setActionError,
       setNotice,
@@ -486,8 +487,8 @@ export function ReviewQueueTab() {
     if (item.shadeId !== selected?.shadeId) selectItem(item);
     const plan = planMerge(item, match);
     await runReviewAction({
-      confirm: plan.doubted ? () => window.confirm(plan.question) : undefined,
-      action: () => mergeAskingAgain(item, match, plan.overrideDeclined, mergeShadeReview, (text) => window.confirm(text)),
+      confirm: plan.differences.length > 0 ? () => window.confirm(plan.question) : undefined,
+      action: () => mergeAskingAgain(item, match, plan.differences, mergeShadeReview, (text) => window.confirm(text)),
       setPending: setActionPending,
       setError: setActionError,
       setNotice,

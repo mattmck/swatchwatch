@@ -8,7 +8,7 @@ import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { detailHref, returnToLabel } from "@/lib/detail-href";
-import { savedMessage } from "@/lib/manual-add-form";
+import { savedMessage, savedOf } from "@/lib/manual-add-form";
 
 interface SavedPolishProps {
   polish: PolishCreateResponse;
@@ -22,7 +22,7 @@ interface SavedPolishProps {
 export function SavedPolish({ polish, typedByHand, listHref, onAddAnother }: SavedPolishProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const hex = resolveDisplayHex(polish);
-  const { title, text } = savedMessage(polish, polish.saved, { typedByHand });
+  const { title, text } = savedMessage(polish, savedOf(polish), { typedByHand });
 
   // The form that had the focus is gone; the heading also reads the news to a screen reader.
   useEffect(() => {

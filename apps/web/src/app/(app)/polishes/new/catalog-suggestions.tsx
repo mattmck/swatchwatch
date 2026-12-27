@@ -229,7 +229,7 @@ export function CatalogSuggestionList({ list, finishTypes }: { list: SuggestionL
           </ul>
           {more > 0 && (
             <p className="px-3 pb-2 text-xs text-muted-foreground">
-              {more.toLocaleString("en-US")} more {more === 1 ? "matches" : "match"}. Type more of the name to find yours.
+              {more.toLocaleString("en-US")} more {more === 1 ? "match" : "matches"}. Type more of the name to find yours.
             </p>
           )}
         </div>

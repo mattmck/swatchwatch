@@ -63,8 +63,10 @@ import { leaveManualSave } from "@/lib/rapid-add-shelf";
 import {
   firstInvalidField,
   isFoldedField,
+  isQuantity,
   parsePrice,
   parseTags,
+  savedOf,
   serverFieldError,
   validateManualAdd,
   type ManualAddErrors,
@@ -285,7 +287,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     e?.preventDefault();
     if (alreadyOwned && !finishesScan) return;
     setSubmitError(null);
-    const errors = validateManualAdd(form, { catalogPolish: catalogPolish || picked !== null });
+    const errors = validateManualAdd(form, { catalogPolish: catalogPolish || picked !== null, minQuantity });
     showFieldErrors(errors);
     if (firstInvalidField(errors)) return;
     const price = parsePrice(form.purchasePrice);
@@ -310,7 +312,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const payload: PolishUpdateRequest = {
       // A chosen catalog polish is named by its id; nothing about the shade itself is sent.
       ...(picked ? { shadeId: picked.id } : catalogPolish ? {} : shadeFields),
-      quantity: options.anotherBottle ? quantity + 1 : quantityTyped ? quantity : undefined,
+      // Another bottle is added to the count the API has now, unless the user typed their own here.
+      quantity: quantityTyped ? quantity + (options.anotherBottle ? 1 : 0) : undefined,
+      addBottle: options.anotherBottle && !quantityTyped ? true : undefined,
       status,
       purchasePrice: price ?? emptyValue,
       purchaseCurrency: currency || emptyValue,
@@ -381,7 +385,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             hex: resolveDisplayHex(created),
             status: created.status ?? undefined,
             quantity: created.quantity,
-            alreadyHeld: created.saved.alreadyHeld && alreadyOwned,
+            alreadyHeld: savedOf(created).alreadyHeld && alreadyOwned,
           });
           router.replace(listHref);
         } else {
@@ -682,8 +686,11 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                       setQuantityTyped(true);
                       update("quantity", e.target.value);
                     }}
-                    // An emptied box shows what would be saved once the user moves on.
-                    onBlur={() => setForm((prev) => ({ ...prev, quantity: String(quantity) }))}
+                    // An emptied box shows what would be saved once the user moves on; a number that
+                    // cannot be saved stays, for its error to be about.
+                    onBlur={() => {
+                      if (isQuantity(form.quantity, minQuantity)) setForm((prev) => ({ ...prev, quantity: String(quantity) }));
+                    }}
                   />
                 )}
               </FormField>

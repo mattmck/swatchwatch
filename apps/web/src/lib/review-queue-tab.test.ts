@@ -235,43 +235,66 @@ describe("shownCandidates", () => {
 
 describe("merging into the exact match (#1008)", () => {
   const target = buildCandidate();
-  const matched = (differences: NonNullable<ShadeReviewItem["exactMatch"]>["differences"]) =>
-    buildItem({ exactMatch: { shadeId: "100", brand: "OPI", name: "Big Apple Red", differences } });
-  const NO = "a holder said “No thanks” to the catalog’s polish";
+  type Differences = NonNullable<ShadeReviewItem["exactMatch"]>["differences"];
+  const matched = (differences: Differences) => buildItem({ exactMatch: { shadeId: "100", brand: "OPI", name: "Big Apple Red", differences } });
 
   it("both buttons ask the same question, with what speaks against the merge", () => {
     const item = matched(["color_differs", "holder_declined"]);
     const plan = planMerge(item, target);
     assert.deepEqual(planMerge(item, item.exactMatch!), plan);
     assert.match(plan.question, /^Look first: the colors are clearly different, a holder said “No thanks”/);
-    assert.deepEqual([plan.doubted, plan.overrideDeclined], [true, true]);
-    const clear = planMerge(matched([]), target);
-    assert.deepEqual([clear.doubted, clear.overrideDeclined], [false, false]);
+    assert.deepEqual(plan.differences, ["color_differs", "holder_declined"]);
+    assert.deepEqual(planMerge(matched([]), target), { question: mergeConfirmationMessage(item, target), differences: [] });
     // What speaks against the exact match says nothing about another candidate.
-    assert.equal(planMerge(item, { ...target, shadeId: "101" }).doubted, false);
+    assert.deepEqual(planMerge(item, { ...target, shadeId: "101" }).differences, []);
   });
 
-  it("sends the override only after the admin has read about the No", async () => {
+  /** An API that finds `now` when it looks again, and a merge that is answered with `answers`. */
+  function merging(now: Differences, answers: boolean[]) {
     const sent: unknown[] = [];
     const questions: string[] = [];
-    const refuse = async (_id: string | number, data: { overrideDeclined?: boolean }) => {
-      sent.push(data);
-      if (!data.overrideDeclined) throw new ApiError(409, "Someone said No thanks", { code: "holder_declined" });
-      return { message: "Merged" } as never;
+    const run = (seen: Differences) =>
+      mergeAskingAgain(
+        buildItem(),
+        target,
+        seen,
+        async (_id, data) => {
+          sent.push(data);
+          if (now.every((difference) => data.acknowledgedDifferences?.includes(difference))) return { message: "Merged" } as never;
+          throw new ApiError(409, "Something speaks against this merge", { code: "unseen_differences", differences: now });
+        },
+        (question) => {
+          questions.push(question);
+          return answers.shift() ?? false;
+        }
+      );
+    return { sent, questions, run };
+  }
+
+  it("a pair nothing speaks against is merged without a question", async () => {
+    const { sent, questions, run } = merging([], []);
+    assert.equal((await run([])).message, "Merged");
+    assert.deepEqual([sent, questions], [[{ targetShadeId: "100" }], []]);
+  });
+
+  it("what the queue on screen did not show is asked about before anything is merged", async () => {
+    const changed = merging(["finish", "color_differs"], [true]);
+    assert.equal((await changed.run(["finish"])).message, "Merged");
+    assert.match(changed.questions.join(), /^Look first: the finishes differ, the colors are clearly different\./);
+    assert.deepEqual(changed.sent, [
+      { targetShadeId: "100", acknowledgedDifferences: ["finish"] },
+      { targetShadeId: "100", acknowledgedDifferences: ["finish", "color_differs"] },
+    ]);
+
+    const refused = merging(["holder_declined"], [false]);
+    await assert.rejects(refused.run([]), /speaks against/);
+    assert.equal(refused.sent.length, 1);
+  });
+
+  it("any other refusal is passed on", async () => {
+    const photos = async () => {
+      throw new ApiError(409, "nail photos on both", { code: "nail_photos_on_both" });
     };
-    const run = (answer: boolean, known = false) =>
-      mergeAskingAgain(buildItem(), target, known, refuse, (question) => {
-        questions.push(question);
-        return answer;
-      });
-    await assert.rejects(run(false), /No thanks/);
-    assert.deepEqual(sent, [{ targetShadeId: "100" }]);
-    assert.ok(questions[0].includes(NO));
-    assert.equal((await run(true)).message, "Merged");
-    assert.deepEqual(sent.at(-1), { targetShadeId: "100", overrideDeclined: true });
-    // Asked already, by the button.
-    questions.length = 0;
-    await run(true, true);
-    assert.deepEqual(questions, []);
+    await assert.rejects(mergeAskingAgain(buildItem(), target, [], photos, () => assert.fail("asked")), /nail photos/);
   });
 });

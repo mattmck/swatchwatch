@@ -217,7 +217,7 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
 
     test("a suggestion is chosen by keyboard and saved as the catalog's polish", async ({ page }) => {
       const { searches, saves } = await mockAddForm(page, {
-        search: () => [catalogRow({ id: "11", name: "Big Apple Green" }), catalogRow(), catalogRow({ id: "13", name: "My own", ownSubmitted: true })],
+        search: () => [catalogRow({ id: "11", name: "Big Apple Green" }), catalogRow()],
         save: () => ({ status: 201, json: { ...catalogRow({ status: "owned" }), saved: { as: "catalog", alreadyHeld: false } } }),
       });
       await page.getByLabel(/^Brand/).fill("opi");
@@ -463,10 +463,10 @@ test("a scan finished on a polish the user owns saves its barcode, with or witho
   const owned = catalogRow({ status: "owned", quantity: 3 });
   const { saves } = await mockAddForm(page, {
     search: () => [owned],
-    save: (body) => ({ status: 201, json: { ...owned, quantity: body.quantity ?? 3, saved: { as: "catalog", alreadyHeld: true } } }),
+    save: (body) => ({ status: 201, json: { ...owned, quantity: body.addBottle ? 4 : 3, saved: { as: "catalog", alreadyHeld: true } } }),
   });
   const scan = "/polishes/new/?barcode=0036000291452&barcodeFormat=upc_a&capture=0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a&name=Big+Apple+Red&returnTo=%2Frapid-add";
-  for (const [button, quantity] of [["Save the barcode to it", undefined], ["Add another bottle", 4]] as const) {
+  for (const [button, addBottle] of [["Save the barcode to it", undefined], ["Add another bottle", true]] as const) {
     await page.goto(scan);
     await page.getByRole("option", { name: /Big Apple Red.*Owned/ }).click();
     await expect(page.getByTestId("picked-polish")).toContainText("You already have this polish. Save the barcode to it");
@@ -474,8 +474,28 @@ test("a scan finished on a polish the user owns saves its barcode, with or witho
     await expect(page).toHaveURL(/\/rapid-add/);
     const body = saves.at(-1)!;
     expect(body).toMatchObject({ shadeId: "12", barcode: "0036000291452", captureId: "0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a" });
-    expect(body.quantity).toBe(quantity);
+    // The API adds to the count it has: the one on this page can be old.
+    expect(body.addBottle).toBe(addBottle);
+    expect(body).not.toHaveProperty("quantity");
     await expect(page.getByText("Saved to a polish you have")).toBeVisible();
   }
   expect(saves).toHaveLength(2);
+});
+
+test("a count that cannot be saved stays in the box with its error (#1008)", async ({ page }) => {
+  const bodies = await openEdit(page, heldPolish);
+  const quantity = page.getByLabel("Quantity");
+  for (const wrong of ["-1", "1.5"]) {
+    await quantity.fill(wrong);
+    await quantity.press("Tab");
+    await expect(quantity).toHaveValue(wrong);
+    await page.getByRole("button", { name: "Save Changes" }).click();
+    await expect(quantity).toBeFocused();
+    await expect(quantity).toHaveAccessibleDescription(/whole number from 0/);
+  }
+  expect(bodies, "nothing was saved, so nothing was archived").toHaveLength(0);
+  await quantity.fill("2");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ quantity: 2, status: "owned" });
 });

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CatalogMatchOffer, Polish } from "swatchwatch-shared";
-import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { describeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,14 @@ export function CatalogMatchBanner({ polish, listHref }: { polish: Polish; listH
   const [answering, setAnswering] = useState<"accept" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const onPage = useRef(false);
+
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -56,7 +64,8 @@ export function CatalogMatchBanner({ polish, listHref }: { polish: Polish; listH
       if (cache) removePolishDetail(cache, polish.id);
       toast.success("Your polish is the catalog’s now", { description: `${offer.brand} ${offer.name}` });
       // The old page is gone when nobody else has the private polish, so Back must not lead there.
-      router.replace(detailHref(offer.shadeId, listHref));
+      // Not when the user has gone elsewhere meanwhile.
+      if (onPage.current) router.replace(detailHref(offer.shadeId, listHref));
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 404
@@ -87,11 +96,17 @@ export function CatalogMatchBanner({ polish, listHref }: { polish: Polish; listH
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="flex min-w-0 items-center gap-2">
           {myHex && <ColorDot hex={myHex} size="md" className="shrink-0" />}
-          <span className="min-w-0 break-words">Yours: {`${polish.brand} ${polish.name}`}</span>
+          <span className="min-w-0 break-words">
+            Yours: {`${polish.brand} ${polish.name}`}
+            {myHex && `, ${describeHexColor(myHex)}`}
+          </span>
         </span>
         <span className="flex min-w-0 items-center gap-2">
           {offer.displayHex && <ColorDot hex={offer.displayHex} size="md" className="shrink-0" />}
-          <span className="min-w-0 break-words">Catalog: {`${offer.brand} ${offer.name}`}</span>
+          <span className="min-w-0 break-words">
+            Catalog: {`${offer.brand} ${offer.name}`}
+            {offer.displayHex && `, ${describeHexColor(offer.displayHex)}`}
+          </span>
         </span>
       </div>
       <div className="space-y-2 text-sm text-muted-foreground">

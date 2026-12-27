@@ -1,6 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   colorDistance,
+  PRIVATE_MATCH_DIFFERENCES,
   resolveDisplayHexDetailed,
   resolveProductCategory,
   type ShadeReviewActionResponse,
@@ -516,8 +517,9 @@ async function merge(request: HttpRequest, context: InvocationContext, adminUser
     if (body?.keepNameAsAlias !== undefined && typeof body.keepNameAsAlias !== "boolean") {
       return { status: 400, jsonBody: { error: "keepNameAsAlias must be a boolean" } };
     }
-    if (body?.overrideDeclined !== undefined && typeof body.overrideDeclined !== "boolean") {
-      return { status: 400, jsonBody: { error: "overrideDeclined must be a boolean" } };
+    const acknowledged = body?.acknowledgedDifferences ?? [];
+    if (!Array.isArray(acknowledged) || !acknowledged.every((value) => PRIVATE_MATCH_DIFFERENCES.includes(value))) {
+      return { status: 400, jsonBody: { error: `acknowledgedDifferences must be a list of: ${PRIVATE_MATCH_DIFFERENCES.join(", ")}` } };
     }
     const note = parseReviewNote(body?.note);
     const creatorId = await createdByUserId(shadeId);
@@ -529,7 +531,7 @@ async function merge(request: HttpRequest, context: InvocationContext, adminUser
         adminUserId,
         note,
         keepNameAsAlias: body?.keepNameAsAlias as boolean | undefined,
-        overrideDeclined: body?.overrideDeclined === true,
+        acknowledged,
       })
     );
 

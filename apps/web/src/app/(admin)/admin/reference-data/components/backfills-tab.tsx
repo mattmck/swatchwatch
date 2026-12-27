@@ -447,6 +447,8 @@ const BACKFILLS: BackfillDefinition[] = [
           `${k.shadeId} ${k.brand} "${k.name}" (${Array.isArray(k.reasons) ? k.reasons.join(", ") : ""}): ${Array.isArray(k.candidateShadeIds) ? k.candidateShadeIds.join(", ") : ""} ${pairColors(k)}`,
       },
     ],
+    // Every pair with its colors is in the downloaded report, to read before an Apply.
+    uncappedLists: ["merges", "skipped"],
     applyConfirm:
       "Merge these private polishes into the catalog's? Users' rows move to the catalog shade. This cannot be undone; each merge is recorded in the admin audit log.",
   },

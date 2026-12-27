@@ -281,7 +281,7 @@ export async function deleteAccount(): Promise<DeleteAccountResponse> {
  */
 export async function listPolishes(
   filters?: PolishFilters,
-  options?: { signal?: AbortSignal }
+  options?: { signal?: AbortSignal } & AccessTokenOptions
 ): Promise<PolishListResponse> {
   const params = new URLSearchParams();
 
@@ -312,7 +312,7 @@ export async function listPolishes(
   const qs = params.toString();
   const url = `${API_BASE_URL}/polishes${qs ? `?${qs}` : ""}`;
   if (options?.signal) {
-    const response = await fetch(url, { headers: await getAuthHeaders(), signal: options.signal });
+    const response = await fetch(url, { headers: await getAuthHeaders({ interactive: options.interactive }), signal: options.signal });
     return handleResponse<PolishListResponse>(response);
   }
   const cacheKey = url;
@@ -423,23 +423,20 @@ const SUGGESTION_LIMIT = 6;
 /**
  * Catalog polishes for what is typed into Brand and Name, in the API's own order: every word must
  * match (`GET /polishes?search=`), else the closest spellings of the name (`GET /catalog/search`).
- * The caller's own private polishes are left out: they are not the catalog's.
+ * `scope: "catalog"` leaves out the caller's private polishes and accessories in the query itself, so
+ * neither the first page nor the total counts them. Nobody asked for this request, so it never sends
+ * anyone to the sign-in, away from what they are typing (`interactive: false`).
  */
 export async function suggestCatalogPolishes(
   typed: { brand: string; name: string },
   signal: AbortSignal
 ): Promise<CatalogSuggestions> {
   const found = await listPolishes(
-    { search: `${typed.brand} ${typed.name}`.trim(), sortBy: "name", sortOrder: "asc", pageSize: SUGGESTION_LIMIT * 2 },
-    { signal }
+    { search: `${typed.brand} ${typed.name}`.trim(), scope: "catalog", sortBy: "name", sortOrder: "asc", pageSize: SUGGESTION_LIMIT },
+    { signal, interactive: false }
   );
-  const listed = found.polishes.filter((polish) => !polish.ownSubmitted && polish.productCategory !== "accessory");
-  if (listed.length > 0) {
-    return {
-      suggestions: listed.slice(0, SUGGESTION_LIMIT).map((polish) => ({ ...polish, polish })),
-      total: Math.max(listed.length, found.total - (found.polishes.length - listed.length)),
-      similar: false,
-    };
+  if (found.polishes.length > 0) {
+    return { suggestions: found.polishes.map((polish) => ({ ...polish, polish })), total: found.total, similar: false };
   }
   const params = new URLSearchParams({ q: typed.name, limit: String(SUGGESTION_LIMIT) });
   const response = await fetch(`${API_BASE_URL}/catalog/search?${params}`, { signal });
@@ -1524,10 +1521,10 @@ export async function deleteNailPhoto(inventoryItemId: string | number): Promise
   }
 }
 
-/** The catalog's polish to offer for a private one (`GET /api/polishes/{id}/catalog-match`). */
+/** The catalog's polish to offer for a private one (`GET /api/polishes/{id}/catalog-match`). Asked by the page, so never a sign-in. */
 export async function getCatalogMatch(id: string | number, signal?: AbortSignal): Promise<CatalogMatchResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes/${encodeURIComponent(String(id))}/catalog-match`, {
-    headers: await getAuthHeaders(),
+    headers: await getAuthHeaders({ interactive: false }),
     signal,
   });
   return handleResponse<CatalogMatchResponse>(response);

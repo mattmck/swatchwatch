@@ -1,11 +1,12 @@
 import type { CatalogMatchOffer, Polish, PrivateMatchDifference } from "swatchwatch-shared";
+import { describeHexColor } from "swatchwatch-shared";
 
 type Described = Pick<CatalogMatchOffer, "brand" | "name" | "finishes" | "collection" | "displayHex">;
 
 /**
  * What the user will see change when their private polish becomes the catalog's, one sentence each;
- * finishes are passed as their display names. Two colors are shown side by side instead; one that
- * would be lost is said.
+ * finishes are passed as their display names. Two colors are shown side by
+ * side and named there; a sentence says when two that differ have one name, and when one would be lost.
  */
 export function catalogMatchChanges(
   mine: Pick<Polish, "brand" | "name" | "collection"> & { finishes: readonly string[]; displayHex: string | null },
@@ -23,6 +24,10 @@ export function catalogMatchChanges(
   compare("The finish", mine.finishes.join(", "), catalog.finishes.join(", "));
   compare("The collection", mine.collection ?? "", catalog.collection ?? "");
   if (mine.displayHex && !catalog.displayHex) changes.push("Your color goes: the catalog has none for it yet.");
+  if (mine.displayHex && catalog.displayHex && mine.displayHex.toLowerCase() !== catalog.displayHex.toLowerCase()) {
+    const word = describeHexColor(catalog.displayHex);
+    if (word === describeHexColor(mine.displayHex)) changes.push(`The color becomes a slightly different ${word}.`);
+  }
   return changes;
 }
 

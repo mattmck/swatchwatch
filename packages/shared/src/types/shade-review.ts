@@ -53,7 +53,8 @@ export interface ShadeReviewMergeCandidate extends ShadeReviewHexes {
  * color and the two are more than 0.10 OKLAB apart. `holder_declined`: someone who holds the private
  * shade answered "No thanks" to this catalog polish.
  */
-export type PrivateMatchDifference = "finish" | "collection" | "vendor_code" | "color_differs" | "holder_declined";
+export const PRIVATE_MATCH_DIFFERENCES = ["finish", "collection", "vendor_code", "color_differs", "holder_declined"] as const;
+export type PrivateMatchDifference = (typeof PRIVATE_MATCH_DIFFERENCES)[number];
 
 /** The one active catalog shade with a submission's brand and name (`shade.name_key`). */
 export interface ShadeReviewExactMatch {
@@ -64,8 +65,15 @@ export interface ShadeReviewExactMatch {
   differences: PrivateMatchDifference[];
 }
 
-/** `code` of the 409 of a merge that a holder said "No thanks" to; send `overrideDeclined` to merge anyway. */
-export const HOLDER_DECLINED_CODE = "holder_declined";
+/** `code` of the 409 of a queue merge that something speaks against which the request does not name. */
+export const UNSEEN_DIFFERENCES_CODE = "unseen_differences";
+
+/** That 409: nothing was merged. `differences` is everything that speaks against the merge now. */
+export interface ShadeReviewUnseenDifferencesResponse {
+  error: string;
+  code: typeof UNSEEN_DIFFERENCES_CODE;
+  differences: PrivateMatchDifference[];
+}
 
 /** One `user_submitted` shade awaiting (or after) admin review. */
 export interface ShadeReviewItem extends ShadeReviewHexes {
@@ -134,8 +142,12 @@ export interface ShadeReviewMergeRequest {
   targetShadeId: string | number;
   /** Add the submitted name as an alias of the target when it differs (default true; false for an exact match). */
   keepNameAsAlias?: boolean;
-  /** Merge although a holder answered "No thanks" to the target (409 `holder_declined` otherwise). */
-  overrideDeclined?: boolean;
+  /**
+   * What the admin has read speaks against this merge and merges anyway. The API looks again: any
+   * difference it finds that is not named here is a 409 (`UNSEEN_DIFFERENCES_CODE`), so a queue that
+   * was loaded before the polish changed cannot merge unasked.
+   */
+  acknowledgedDifferences?: PrivateMatchDifference[];
   note?: string;
 }
 

@@ -1,4 +1,4 @@
-import type { Polish, PolishSaved, PolishStatus } from "swatchwatch-shared";
+import type { Polish, PolishCreateResponse, PolishSaved, PolishStatus } from "swatchwatch-shared";
 import { normalizeHexColor } from "swatchwatch-shared";
 
 /**
@@ -71,8 +71,17 @@ export function parsePrice(price: string): number | null {
   return Math.round(value * 100) / 100;
 }
 
+/** A count that can be saved as typed; an empty box counts as the smallest one. */
+export function isQuantity(quantity: string, min: number): boolean {
+  const value = quantity.trim() === "" ? min : Number(quantity);
+  return Number.isInteger(value) && value >= min && value <= MAX_QUANTITY;
+}
+
 /** What is wrong, by field; empty when the form can be sent. */
-export function validateManualAdd(form: ManualAddFields, options: { catalogPolish: boolean }): ManualAddErrors {
+export function validateManualAdd(
+  form: ManualAddFields,
+  options: { catalogPolish: boolean; minQuantity: number }
+): ManualAddErrors {
   const errors: ManualAddErrors = {};
   if (!form.brand.trim()) errors.brand = "Enter the brand, such as OPI.";
   if (!form.name.trim()) errors.name = "Enter the name on the bottle.";
@@ -84,7 +93,9 @@ export function validateManualAdd(form: ManualAddFields, options: { catalogPolis
     if (form[field].length > MAX_TEXT) errors[field] = `This is too long: ${MAX_TEXT} characters at most.`;
   }
   if (form.notes.length > MAX_NOTES) errors.notes = `The notes are too long: ${MAX_NOTES.toLocaleString("en-US")} characters at most.`;
-  if (Number(form.quantity) > MAX_QUANTITY) errors.quantity = `Enter a number up to ${MAX_QUANTITY.toLocaleString("en-US")}.`;
+  if (!isQuantity(form.quantity, options.minQuantity)) {
+    errors.quantity = `Enter a whole number from ${options.minQuantity} to ${MAX_QUANTITY.toLocaleString("en-US")}.`;
+  }
 
   const price = parsePrice(form.purchasePrice);
   if (price !== null && !(price >= 0 && price <= MAX_PRICE)) errors.purchasePrice = "Enter the price as a number, such as 12.50.";
@@ -121,6 +132,11 @@ export function serverFieldError(error: { status?: number; message?: string; bod
   const field = word === "vendorHex" ? "colorHex" : MANUAL_ADD_FIELDS.find((name) => name === word);
   if (!field) return null;
   return { [field]: `The ${LABELS[field]}${error.message.slice(word.length).replace(/\.?$/, ".")}` };
+}
+
+/** `saved` of a create's answer. An API from before it had none still says whose the polish is. */
+export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "saved">>): PolishSaved {
+  return created.saved ?? { as: created.ownSubmitted ? "private" : "catalog", alreadyHeld: false };
 }
 
 const WHERE: Record<PolishStatus, string> = {

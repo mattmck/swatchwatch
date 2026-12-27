@@ -12,7 +12,7 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 
 **Private polish the catalog has now (#1008):** `user_inventory_item.catalog_offer_declined_at` and `catalog_offer_declined_shade_id` remember the owner's "No thanks" to the catalog's polish and which one it was; they are no inventory status and no response carries them. Rules: `docs/agents/catalog-finishes-and-categories.md`.
 
-**Adding by hand:** `/polishes/new` sends `quantity` only when the user changed it, so adding a polish that is already on the list does not reset its bottle count. Without a `quantity` the API gives a new row its default, and a row that moves into `owned` or `destash` from another status at least one bottle (a wishlist or archived row has none).
+**Adding by hand:** `/polishes/new` sends `quantity` only when the user changed it, so adding a polish that is already on the list does not reset its bottle count. Without a `quantity` the API gives a new row its default, and a row that moves into `owned` or `destash` from another status at least one bottle (a wishlist or archived row has none). `addBottle: true` on a create adds one to the count stored at that moment, for a client whose own count may be old; not together with `quantity`.
 
 ## Wear stats
 

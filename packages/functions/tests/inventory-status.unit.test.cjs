@@ -463,10 +463,11 @@ describe("functions/polishes — create/update inventory fields", () => {
     const call = upsertCall(tx);
     assert.equal(param(call, 3), null, "no quantity was sent");
     const quantity = /quantity\s+= CASE([\s\S]*?)\bEND,/.exec(call.text)[1].replace(/\s+/g, " ");
-    // In this order: a scan's wishlist on an owned row, a number that was sent, the move, everything else.
+    assert.equal(param(call, 17), false, "an edit never adds a bottle by flag");
+    // In this order: a scan's wishlist on an owned row, one more bottle, a number that was sent, the move, everything else.
     assert.match(
       quantity,
-      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
+      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
     );
   });
 

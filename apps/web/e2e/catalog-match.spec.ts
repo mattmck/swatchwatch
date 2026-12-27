@@ -36,6 +36,8 @@ for (const [device, viewport] of [["375 px", { width: 375, height: 812 }], ["des
       const answers = await openOwnPolish(page, () => ({ status: 200, json: { answer: "accept", shadeId: "12" } }));
       const banner = page.getByTestId("catalog-match");
       await expect(banner).toContainText("notes, tags, price, photo and manis stay as they are");
+      await expect(banner).toContainText("Yours: OPI big apple red, pink");
+      await expect(banner).toContainText("Catalog: OPI Big Apple Red, red");
       await expect(banner.getByRole("listitem")).toHaveText([
         "The name changes from big apple red to Big Apple Red.",
         "The finish changes from Matte to Creme.",
@@ -84,4 +86,20 @@ test("a catalog polish asks nothing", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Big Apple Red" })).toBeVisible();
   await expect(page.getByTestId("catalog-match")).toHaveCount(0);
   expect(asked).toBe(false);
+});
+
+test("an accept that finishes after the user has left does not take them back", async ({ page }) => {
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => (finish = resolve));
+  await openOwnPolish(page, () => ({ status: 200, json: { answer: "accept", shadeId: "12" } }));
+  await page.route("**/api/polishes/90/catalog-match", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.fulfill({ json: { answer: "accept", shadeId: "12" } });
+  });
+  await page.getByRole("button", { name: "Use the catalog’s polish" }).click();
+  await page.getByRole("link", { name: "Dashboard" }).first().click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  finish();
+  await expect(page.getByText("Your polish is the catalog’s now")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard/);
 });

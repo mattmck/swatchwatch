@@ -19,11 +19,11 @@
 import type { PoolClient } from "pg";
 import {
   colorDistance,
-  HOLDER_DECLINED_CODE,
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
   resolveDisplayHexDetailed,
   savedLookKey,
   shadeNameKey,
+  UNSEEN_DIFFERENCES_CODE,
   type CatalogMatchAnswerRequest,
   type CatalogMatchOffer,
   type PrivateMatchDifference,
@@ -129,12 +129,21 @@ function displayHexOf(shade: ShadeFacts): string | null {
   return hex ?? null;
 }
 
-/** The colors of a pair and their OKLAB distance; the distance is null when a side has no color. */
-export function comparePairColors(mine: ShadeFacts, listed: ShadeFacts) {
-  const hex = displayHexOf(mine);
-  const targetHex = displayHexOf(listed);
+/** OKLAB distance between the colors of a pair, null when a side has none. */
+function pairDistance(mine: ShadeFacts, listed: ShadeFacts): number | null {
+  const [hex, targetHex] = [displayHexOf(mine), displayHexOf(listed)];
   const distance = hex && targetHex ? colorDistance(hex, targetHex) : Number.NaN;
-  return { hex, targetHex, hexDistance: Number.isFinite(distance) ? Math.round(distance * 1000) / 1000 : null };
+  return Number.isFinite(distance) ? distance : null;
+}
+
+/** The colors of a pair for the report, their distance rounded; the rule compares the exact one. */
+export function comparePairColors(mine: ShadeFacts, listed: ShadeFacts) {
+  const distance = pairDistance(mine, listed);
+  return {
+    hex: displayHexOf(mine),
+    targetHex: displayHexOf(listed),
+    hexDistance: distance === null ? null : Math.round(distance * 10_000) / 10_000,
+  };
 }
 
 /** The matching rule applied to a row of `loadPrivateShades`. Pure. */
@@ -166,8 +175,8 @@ export function matchPrivateShade(row: PrivateShadeRow): PrivateShadeMatch {
   }
 
   // The line past which the repo calls two colors noticeably different (as the name-duplicates job).
-  const { hexDistance } = comparePairColors(row, target);
-  if (hexDistance !== null && hexDistance > MEDIUM_CONFIDENCE_MAX_DISTANCE) differences.push("color_differs");
+  const distance = pairDistance(row, target);
+  if (distance !== null && distance > MEDIUM_CONFIDENCE_MAX_DISTANCE) differences.push("color_differs");
 
   if (target.holderDeclined) differences.push("holder_declined");
   return { outcome: "exact", target, differences };
@@ -321,7 +330,8 @@ async function auditMerge(
     targetName: string | null;
     reason: "private_shade" | "review_queue";
     note: string | null;
-    declinedOverridden?: boolean;
+    /** What spoke against it and was merged anyway. */
+    differences?: readonly PrivateMatchDifference[];
   }
 ): Promise<void> {
   const { outcome } = merge;
@@ -338,7 +348,7 @@ async function auditMerge(
         reason: merge.reason,
         inventoryRowsMoved: outcome.movedInventoryRows,
         inventoryRowsCombined: outcome.combinedInventoryRows,
-        ...(merge.declinedOverridden ? { declinedOverridden: true } : {}),
+        ...(merge.differences?.length ? { differences: merge.differences } : {}),
       }),
       merge.note,
     ]
@@ -346,9 +356,11 @@ async function auditMerge(
 }
 
 /**
- * An admin's merge from the review queue, in the caller's transaction. Refused (409
- * `holder_declined`) while someone who holds the private shade has said "No thanks" to the target,
- * unless the admin says to merge anyway. A merge into the exact match follows the batch job's rules
+ * An admin's merge from the review queue, in the caller's transaction. What speaks against it is
+ * looked at again, on the locked shades: the queue on the admin's screen can be older than the
+ * polish. Anything the request does not name as seen is refused (409 `unseen_differences`, with all of
+ * it), and nothing moves. For a target that is not the exact match only a holder's "No thanks" is
+ * looked for: that merge is always the admin's own comparison. A merge into the exact match follows the batch job's rules
  * (`EXACT_PAIR_MERGE`); one into any other shade adds the counts and keeps the submitted name as an
  * alias, which is then another spelling.
  */
@@ -360,7 +372,7 @@ export async function mergeReviewedShade(
     adminUserId: number;
     note: string | null;
     keepNameAsAlias?: boolean;
-    overrideDeclined: boolean;
+    acknowledged: readonly PrivateMatchDifference[];
   }
 ): Promise<MergeShadeOutcome> {
   const { shadeId, targetShadeId, adminUserId, note } = options;
@@ -369,14 +381,16 @@ export async function mergeReviewedShade(
     `SELECT 1 FROM user_inventory_item WHERE shade_id = $1 AND catalog_offer_declined_shade_id = $2 LIMIT 1`,
     [shadeId, targetShadeId]
   );
-  if (declined.rows.length > 0 && !options.overrideDeclined) {
-    throw new ShadeReviewError(409, "Someone who has this polish said “No thanks” to the catalog’s polish.", {
-      code: HOLDER_DECLINED_CODE,
-    });
-  }
   const [row] = await loadPrivateShades(client, [shadeId]);
   const match = row ? matchPrivateShade(row) : null;
   const exact = match?.outcome === "exact" && Number(match.target.shadeId) === targetShadeId;
+  const differences: PrivateMatchDifference[] = exact ? match.differences : declined.rows.length > 0 ? ["holder_declined"] : [];
+  if (differences.some((difference) => !options.acknowledged.includes(difference))) {
+    throw new ShadeReviewError(409, "Something speaks against this merge that you have not seen yet. Nothing was merged.", {
+      code: UNSEEN_DIFFERENCES_CODE,
+      differences,
+    });
+  }
   const outcome = await mergeShadeInto(client, {
     sourceShadeId: shadeId,
     targetShadeId,
@@ -392,7 +406,7 @@ export async function mergeReviewedShade(
     targetName: locked.get(targetShadeId)?.name ?? null,
     reason: "review_queue",
     note,
-    declinedOverridden: declined.rows.length > 0,
+    differences,
   });
   return outcome;
 }
@@ -449,9 +463,20 @@ export async function runPrivateMatchBatch(
   const apply = async (client: PoolClient) => {
     // Locked before they are judged: an edit or review saved in between would be merged away unseen.
     // Both sides of every pair at once, so the locks are taken in ascending id as everywhere else.
-    const locked = await lockShades(client, [...new Set([...shadeIds, ...page.rows.flatMap((row) => row.candidateShadeIds.map(Number))])]);
+    const lockedIds = new Set([...shadeIds, ...page.rows.flatMap((row) => row.candidateShadeIds.map(Number))]);
+    const locked = await lockShades(client, [...lockedIds]);
     const pending = shadeIds.filter((id) => locked.get(id)?.reviewStatus === null);
-    for (const row of await loadPrivateShades(client, pending)) {
+    let rows = await loadPrivateShades(client, pending);
+    // A catalog shade that turned up since the page was read is locked too, and everything read again:
+    // only pairs of locked shades are judged.
+    for (;;) {
+      const fresh = rows.flatMap((row) => row.candidates.map((candidate) => Number(candidate.shadeId))).filter((id) => !lockedIds.has(id));
+      if (fresh.length === 0) break;
+      await lockShades(client, [...new Set(fresh)]);
+      for (const id of fresh) lockedIds.add(id);
+      rows = await loadPrivateShades(client, pending);
+    }
+    for (const row of rows) {
       const shadeId = Number(row.shadeId);
       const match = matchPrivateShade(row);
       const colors = match.outcome === "exact" ? comparePairColors(row, match.target) : { hex: null, targetHex: null, hexDistance: null };
@@ -537,6 +562,8 @@ export class CatalogMatchError extends Error {
 }
 
 const NOT_YOURS = () => new CatalogMatchError(404, "Polish not found", "not_found");
+const MATCH_CHANGED = () =>
+  new CatalogMatchError(409, "The catalog has changed since. Open this polish again to see what it offers now.", "match_changed");
 
 export function parseCatalogMatchAnswer(body: Record<string, unknown>): {
   answer: CatalogMatchAnswerRequest["answer"];
@@ -595,6 +622,14 @@ export async function declineCatalogOffer(
   client: Queryable,
   { userId, shadeId, catalogShadeId }: { userId: number; shadeId: number; catalogShadeId: number }
 ): Promise<void> {
+  const own = await client.query(
+    `SELECT 1
+     FROM user_inventory_item ui
+     JOIN shade s ON s.shade_id = ui.shade_id
+     WHERE ui.user_id = $1 AND ui.shade_id = $2 AND s.status = 'user_submitted'`,
+    [userId, shadeId]
+  );
+  if (own.rows.length === 0) throw NOT_YOURS();
   const declined = await client.query(
     `UPDATE user_inventory_item ui
      SET catalog_offer_declined_at = now(), catalog_offer_declined_shade_id = $3
@@ -608,7 +643,7 @@ export async function declineCatalogOffer(
      RETURNING ui.inventory_item_id`,
     [userId, shadeId, catalogShadeId]
   );
-  if (declined.rows.length === 0) throw NOT_YOURS();
+  if (declined.rows.length === 0) throw MATCH_CHANGED();
 }
 
 /**
@@ -696,7 +731,7 @@ export async function moveToCatalogShade(
   const [row] = await loadPrivateShades(client, [shadeId]);
   const match = row ? matchPrivateShade(row) : null;
   if (match?.outcome !== "exact" || Number(match.target.shadeId) !== catalogShadeId) {
-    throw new CatalogMatchError(409, "The catalog has changed since. Open this polish again to see what it offers now.", "match_changed");
+    throw MATCH_CHANGED();
   }
   if (await holds(catalogShadeId)) {
     throw new CatalogMatchError(

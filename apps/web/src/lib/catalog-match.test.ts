@@ -10,6 +10,10 @@ it("names what changes, and only that", () => {
     "The finish changes from Matte to Creme, Shimmer.",
     "The collection becomes NYC.",
   ]);
+  // Different hexes with one name for both: nothing else would say so to a screen reader.
+  assert.deepEqual(catalogMatchChanges({ ...mine, displayHex: "#F7A8C1" }, { ...mine, collection: null, displayHex: "#F46A8D" }), [
+    "The color becomes a slightly different light pink.",
+  ]);
   assert.deepEqual(catalogMatchChanges(mine, { ...mine, finishes: [], collection: null }), ["The finish Matte goes: the catalog has none."]);
   assert.deepEqual(catalogMatchChanges(mine, { ...mine, collection: null }), []);
   assert.deepEqual(catalogMatchChanges(mine, { ...mine, displayHex: null }), ["Your color goes: the catalog has none for it yet."]);

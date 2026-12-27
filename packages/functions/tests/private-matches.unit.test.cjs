@@ -64,6 +64,10 @@ describe("matchPrivateShade: exactly one catalog shade with the brand and the na
   it("colors contradict past 0.10 OKLAB, and only when both sides have one (Stella Chroma Classic Red)", () => {
     assert.deepEqual(differences({ vendorHex: "#C75B7F" }, { vendorHex: "#C8102E" }), ["color_differs"]);
     assert.deepEqual(differences({ vendorHex: "#C4113C" }, { vendorHex: "#C8102E" }), []);
+    // 0.1002: over the line, though the report rounds it.
+    const near = [privateShade({ vendorHex: "#000000" }), candidate({ vendorHex: "#000012" })];
+    assert.equal(comparePairColors(...near).hexDistance, 0.1002);
+    assert.deepEqual(differences({ vendorHex: "#000000" }, { vendorHex: "#000012" }), ["color_differs"]);
     assert.deepEqual(differences({ vendorHex: "#0000FF" }, {}), []);
     assert.deepEqual(differences({}, { detectedHex: "#0000FF" }), []);
     // The color shown is the one compared: vendor, then detected, then the name's.
@@ -200,6 +204,26 @@ describe("runPrivateMatchBatch", () => {
     assert.equal(locks.length, 1);
     assert.deepEqual([...locks[0].params[0]].sort((a, b) => a - b), [10, 11, 501, 502, 503, 504, 505]);
     assert.match(locks[0].sql, /ORDER BY shade_id\s+FOR UPDATE/);
+  });
+
+  it("a catalog shade that turns up after the page was read is locked and judged again", async () => {
+    const db = fakeDb([privateShade({ shadeId: "501" })]);
+    const query = db.query;
+    let loads = 0;
+    const late = async (sql, params) => {
+      const answer = await query(sql, params);
+      // Between the page and the first look a second shade of the name appears; by the look after its lock its
+      // color is what the first look could not know.
+      if (!/AS candidates/.test(sql)) return answer;
+      loads += 1;
+      return { rows: answer.rows.map((r) => ({ ...r, vendorHex: "#C8102E", candidates: [candidate({ shadeId: "12", vendorHex: loads === 1 ? "#C8102E" : "#0000FF" })] })) };
+    };
+    const transaction = (callback) => callback({ query: late });
+    const report = await runPrivateMatchBatch({ query, transaction }, { afterShadeId: 0, limit: 50, dryRun: false, adminUserId: 9 }, { merge });
+    const locks = db.statements.filter((s) => /FOR UPDATE/.test(s.sql)).map((s) => s.params[0]);
+    assert.deepEqual(locks, [[501, 10], [12]]);
+    assert.equal(loads, 2);
+    assert.deepEqual([report.merged, report.skipped[0].reasons], [0, ["color_differs"]]);
   });
 
   it("reports both colors and their distance for merged and skipped pairs", async () => {

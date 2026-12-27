@@ -4,6 +4,7 @@ import {
   firstInvalidField,
   parsePrice,
   savedMessage,
+  savedOf,
   serverFieldError,
   validateManualAdd,
   type ManualAddFields,
@@ -13,7 +14,8 @@ const filled: ManualAddFields = {
   brand: "OPI", name: "Big Apple Red", color: "Red", colorHex: "", collection: "", quantity: "1", size: "",
   purchasePrice: "", purchaseCurrency: "", notes: "", tags: "",
 };
-const check = (over: Partial<ManualAddFields>, catalogPolish = false) => validateManualAdd({ ...filled, ...over }, { catalogPolish });
+const check = (over: Partial<ManualAddFields>, catalogPolish = false, minQuantity = 1) =>
+  validateManualAdd({ ...filled, ...over }, { catalogPolish, minQuantity });
 
 describe("validateManualAdd", () => {
   it("asks for brand, name and color only", () => {
@@ -28,6 +30,13 @@ describe("validateManualAdd", () => {
     assert.deepEqual(Object.keys(check({ brand: "", name: "", color: "", colorHex: "x", purchasePrice: "abc" }, true)), ["purchasePrice"]);
   });
 
+  it("counts bottles in whole numbers, none only on an edit, and takes an empty box for the smallest", () => {
+    for (const quantity of ["", "0", "3"]) assert.deepEqual(check({ quantity }, false, 0), {}, quantity);
+    for (const quantity of ["-1", "0.5"]) assert.match(check({ quantity }, false, 0).quantity ?? "", /from 0 to 9,999/, quantity);
+    assert.deepEqual(check({ quantity: "" }), {});
+    assert.match(check({ quantity: "0" }).quantity ?? "", /from 1 to 9,999/);
+  });
+
   it("finds what the API would refuse", () => {
     const long = "x".repeat(201);
     const cases: [Partial<ManualAddFields>, keyof ManualAddFields][] = [
@@ -37,7 +46,7 @@ describe("validateManualAdd", () => {
       [{ collection: long }, "collection"],
       [{ size: long }, "size"],
       [{ colorHex: "reddish" }, "colorHex"],
-      [{ quantity: "10000" }, "quantity"],
+      ...["10000", "0", "-1", "1.5"].map((quantity): [Partial<ManualAddFields>, keyof ManualAddFields] => [{ quantity }, "quantity"]),
       [{ purchasePrice: "-3" }, "purchasePrice"],
       [{ purchasePrice: "12 dollars" }, "purchasePrice"],
       [{ purchasePrice: "100000000" }, "purchasePrice"],
@@ -79,6 +88,13 @@ describe("serverFieldError", () => {
   it("a taken name is the name's error", () => {
     assert.deepEqual(Object.keys(serverFieldError({ status: 409, message: "x", body: { code: "shade_identity_taken" } }) ?? {}), ["name"]);
   });
+});
+
+it("an answer from before `saved` still says whose the polish is", () => {
+  const polish = { id: "9", brand: "OPI", name: "Red" } as Parameters<typeof savedOf>[0];
+  assert.deepEqual(savedOf(polish), { as: "catalog", alreadyHeld: false });
+  assert.deepEqual(savedOf({ ...polish, ownSubmitted: true }), { as: "private", alreadyHeld: false });
+  assert.deepEqual(savedOf({ ...polish, saved: { as: "catalog", alreadyHeld: true } }), { as: "catalog", alreadyHeld: true });
 });
 
 describe("savedMessage", () => {

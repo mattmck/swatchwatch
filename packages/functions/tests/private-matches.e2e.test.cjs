@@ -164,6 +164,33 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       }
     });
 
+    await t.test("one more bottle is added to the count of that moment", async () => {
+      const shade = await catalogShade(name("Bottles"));
+      const add = (body) => api("/polishes", { method: "POST", user: owner, body: { shadeId: String(shade), status: "owned", ...body } });
+      assert.equal((await add({ addBottle: true })).json.quantity, 1, "a new row has its one bottle");
+      const together = await Promise.all([1, 2, 3].map(() => add({ addBottle: true })));
+      assert.ok(together.every((res) => res.status === 201 && res.json.saved.alreadyHeld));
+      assert.equal((await itemOf(owner, shade)).quantity, 4, "three at once are three more");
+      expectStatus(await add({ addBottle: true, quantity: 2 }), 400, "both");
+      expectStatus(await add({ addBottle: "yes" }), 400, "not a yes or no");
+      assert.equal((await add({ quantity: 2 })).json.quantity, 2, "a number is the number");
+      await api(`/polishes/${shade}`, { method: "PUT", user: owner, body: { addBottle: true } });
+      assert.equal((await itemOf(owner, shade)).quantity, 2, "an edit does not know it");
+    });
+
+    await t.test("?scope=catalog is the shared catalog only, and so is its total", async () => {
+      const word = `Scoped${RUN_ID.replace(/\W/g, "")}`;
+      await catalogShade(`${word} Listed`);
+      for (let i = 0; i < 3; i += 1) await addPrivate(owner, `${word} Aaa ${i}`);
+      const tool = await catalogShade(`${word} Aaa File`);
+      await db.query(`UPDATE shade SET product_category = 'accessory' WHERE shade_id = $1`, [tool]);
+      await hold(owner, tool);
+      const list = async (extra) => (await api(`/polishes?search=${word}&sortBy=name&sortOrder=asc&pageSize=2${extra}`, { user: owner })).json;
+      assert.equal((await list("")).total, 5);
+      const scoped = await list("&scope=catalog");
+      assert.deepEqual([scoped.total, scoped.polishes.map((p) => p.name)], [1, [`${word} Listed`]]);
+    });
+
     const mine = await addPrivate(owner, name("Later Red"), { finishes: ["creme"], notes: "three coats", rating: 4, quantity: 2 });
     const item = await itemOf(owner, mine);
     let listed;
@@ -281,8 +308,11 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.deepEqual((await match(own, owner)).json, { offer: null });
       assert.ok(await itemOf(owner, own), "still theirs");
 
-      // The catalog's polish of that name is another one now: a new question.
+      // The catalog's polish of that name is another one now: a new question. An answer about the old one is
+      // out of date, which is not the same as the polish being gone.
       await db.query(`UPDATE shade SET status = 'excluded' WHERE shade_id = $1`, [catalog]);
+      const late = await answer(own, owner, { answer: "decline", catalogShadeId: String(catalog) });
+      assert.deepEqual([late.status, late.json.code], [409, "match_changed"]);
       const other2 = await db.query(
         `INSERT INTO shade (brand_id, shade_name_canonical, finish, status) SELECT brand_id, $2, 'creme', 'active' FROM brand WHERE name_canonical = $1
          RETURNING shade_id::text AS id`,
@@ -325,18 +355,32 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       await answer(own, owner, { answer: "decline", catalogShadeId: String(catalog) });
       const merge = (id, body) => api(`/shades-admin/review/${id}/merge`, { method: "POST", user: admin, body });
       const refused = await merge(own, { targetShadeId: catalog });
-      assert.deepEqual([refused.status, refused.json.code], [409, "holder_declined"]);
+      assert.deepEqual([refused.status, refused.json.code, refused.json.differences], [409, "unseen_differences", ["holder_declined"]]);
       assert.ok(await itemOf(owner, own), "nothing moved");
-      expectStatus(await merge(own, { targetShadeId: catalog, overrideDeclined: "yes" }), 400, "a mistyped override");
-      const done = await merge(own, { targetShadeId: catalog, overrideDeclined: true });
-      expectStatus(done, 200, "override");
+      for (const acknowledgedDifferences of ["holder_declined", ["declined"], [1]]) {
+        expectStatus(await merge(own, { targetShadeId: catalog, acknowledgedDifferences }), 400, "a mistyped acknowledgement");
+      }
+      expectStatus(await merge(own, { targetShadeId: catalog, acknowledgedDifferences: ["finish"] }), 409, "another difference was seen");
+      const done = await merge(own, { targetShadeId: catalog, acknowledgedDifferences: ["holder_declined"] });
+      expectStatus(done, 200, "seen");
       assert.equal(done.json.copiedAliasRows, 0, "an exact match adds no alias");
       const audit = await row(`SELECT action, changes FROM admin_audit_event WHERE actor_user_id = $1 ORDER BY created_at DESC LIMIT 1`, [admin]);
       assert.equal(audit.action, "shade.catalog_merge");
       assert.deepEqual(
-        [audit.changes.reason, audit.changes.sourceShadeId, audit.changes.targetShadeId, audit.changes.declinedOverridden],
-        ["review_queue", own, catalog, true]
+        [audit.changes.reason, audit.changes.sourceShadeId, audit.changes.targetShadeId, audit.changes.differences],
+        ["review_queue", own, catalog, ["holder_declined"]]
       );
+
+      // The queue was read before the owner corrected the color: the merge looks again.
+      const recolored = await addPrivate(owner, name("Recolored"), { vendorHex: "#112233" });
+      const listedColor = await catalogShade(name("Recolored"));
+      const shown = (await api(`/shades-admin/review?q=${encodeURIComponent(name("Recolored"))}&candidates=0`, { user: admin })).json.items[0];
+      assert.deepEqual(shown.exactMatch.differences, [], "nothing to ask when the queue was read");
+      expectStatus(await api(`/polishes/${recolored}`, { method: "PUT", user: owner, body: { vendorHex: "#F5F0EB" } }), 200, "recolor");
+      const stale = await merge(recolored, { targetShadeId: listedColor });
+      assert.deepEqual([stale.status, stale.json.differences], [409, ["color_differs"]]);
+      assert.ok(await itemOf(owner, recolored), "nothing moved");
+      expectStatus(await merge(recolored, { targetShadeId: listedColor, acknowledgedDifferences: ["color_differs"] }), 200, "seen");
 
       // The exact match combines rows as the batch job does; any other target as before.
       const exact = await addPrivate(owner, name("Counted"), { quantity: 2 });
