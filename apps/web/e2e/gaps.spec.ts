@@ -170,6 +170,26 @@ test("wishing for and owning a polish from the list changes the map", async ({ p
   await expect(page.getByRole("definition").first()).toContainText("4");
 });
 
+test("a save that lands after another square was chosen leaves that square's numbers alone", async ({ page }) => {
+  await mockApi(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/api\/polishes\/11$/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  await page.getByRole("button", { name: "Mark OPI Sky High as owned" }).click();
+  await square(page, /^Reds, dark:/).click();
+  await expect(page.getByRole("heading", { name: "You could add (0)" })).toBeVisible();
+  await square(page, /^Reds, dark:/).focus();
+  release();
+  await expect(square(page, "Blues/Teals, light: 1 polish, just a few")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "In your collection (2)" })).toBeVisible();
+  await expect(square(page, /^Reds, dark:/)).toBeFocused();
+});
+
 test("an empty collection leads to Rapid Add and import", async ({ page }) => {
   const mock = await mockApi(page, []);
   await page.goto("/polishes/gaps/");

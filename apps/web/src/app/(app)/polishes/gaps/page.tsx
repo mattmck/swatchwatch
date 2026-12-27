@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   gapCellKey,
   gapCellToSeedHex,
@@ -145,12 +145,15 @@ function GapMapView({
   polishes: Polish[];
   setPolishes: React.Dispatch<React.SetStateAction<Polish[] | null>>;
 }) {
-  const router = useRouter();
   const selectedKey = parseGapCellParam(useSearchParams().get("cell"));
   const map = useMemo(() => buildGapMap(polishes), [polishes]);
   const mapRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const selectedKeyRef = useRef(selectedKey);
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey;
+  }, [selectedKey]);
 
   // How much the catalog has per square, for "What to add next".
   const [supply, setSupply] = useState<Record<string, GapCellSupply> | null>(null);
@@ -199,14 +202,13 @@ function GapMapView({
   const shown = matches && matches.key === selectedKey ? matches : null;
   const matchesFailed = !shown && failedKey === selectedKey;
 
-  const select = useCallback(
-    (key: string) => {
-      router.replace(gapsHref(key), { scroll: false });
-      // On a phone the details are below the map: a tap has to show what it did.
-      bringIntoView(detailRef.current);
-    },
-    [router]
-  );
+  const select = useCallback((key: string) => {
+    // Not `router.replace`: that fetches the page's data again before the square shows as chosen.
+    // Next keeps `useSearchParams` and Back in step with the History API.
+    window.history.replaceState(null, "", gapsHref(key));
+    // On a phone the details are below the map: a tap has to show what it did.
+    bringIntoView(detailRef.current);
+  }, []);
 
   // Add guard (#266), as everywhere a polish is added: owned near-dupes are shown first.
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking } = useAddGuard();
@@ -220,10 +222,13 @@ function GapMapView({
         return;
       }
       setPolishes((prev) => [row, ...(prev ?? []).filter((p) => p.id !== row.id)]);
-      setMatches(
-        (prev) => prev && { ...prev, rows: prev.rows.filter((p) => p.id !== row.id), total: Math.max(0, prev.total - 1) }
-      );
       const key = buildGapMap([row]).placed[0]?.squareKey;
+      // Another square may have been chosen, and loaded, while this was being saved.
+      setMatches((prev) =>
+        prev && prev.key === key
+          ? { ...prev, rows: prev.rows.filter((p) => p.id !== row.id), total: Math.max(0, prev.total - 1) }
+          : prev
+      );
       setSupply((prev) => {
         if (!prev || !key || !prev[key]) return prev;
         const { available, measured } = prev[key];
@@ -235,8 +240,8 @@ function GapMapView({
           },
         };
       });
-      // The row and its buttons are gone from the list.
-      detailHeadingRef.current?.focus({ preventScroll: true });
+      // The row and its buttons are gone from the list, and the focus with them.
+      if (selectedKeyRef.current === key) detailHeadingRef.current?.focus({ preventScroll: true });
     },
     [setPolishes]
   );
