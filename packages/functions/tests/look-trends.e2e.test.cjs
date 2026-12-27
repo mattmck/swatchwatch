@@ -2,15 +2,14 @@
  * GET /api/looks/trends (#999) against a live local host and its Postgres: a brand of its own with
  * older and new polishes, one person who owns the brand and one who does not.
  *
- * Skips when the host or Postgres (PG* / DATABASE_URL, missing values filled from
- * local.settings.json) cannot be reached, unless E2E_REQUIRE_HOST=true (CI's "API E2E" job).
+ * Skips when the host or Postgres (named in PGDATABASE or
+ * DATABASE_URL) cannot be reached, unless E2E_REQUIRE_HOST=true (CI's "API E2E" job).
  *
  * Run: node --test tests/look-trends.e2e.test.cjs (also part of npm run test:e2e).
  */
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -22,25 +21,6 @@ let unavailable = null;
 let brandId = null;
 const brands = [];
 const people = [];
-
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
-}
 
 async function trends(userId) {
   const response = await fetch(`${BASE}/looks/trends`, {

@@ -2,8 +2,8 @@
  * User-facing features (#969) against a live local host: `GET /api/config/flags` and the admin
  * routes. Changes the shared `feature_flag` rows and puts back what it found.
  *
- * The merge case needs the host's Postgres (PG* / DATABASE_URL, missing values filled from
- * local.settings.json) to create its own people.
+ * The merge case needs the host's Postgres (named in PGDATABASE or
+ * DATABASE_URL) to create its own people.
  *
  * Skips when the host cannot be reached or a feature is forced on by an app setting, unless
  * E2E_REQUIRE_HOST=true (CI's "API E2E" job).
@@ -12,9 +12,8 @@
  */
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { USER_FEATURE_NAMES } = require("swatchwatch-shared");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const USER = "dev:1";
@@ -119,26 +118,8 @@ test("a change that makes no sense is refused", async (t) => {
 });
 
 async function withDatabase(run) {
-  let saved = {};
-  try {
-    saved = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    // CI has only the environment.
-  }
-  const pick = (key) => process.env[key] || saved[key] || undefined;
   const { Client } = require("pg");
-  const db = new Client(
-    process.env.DATABASE_URL
-      ? { connectionString: process.env.DATABASE_URL }
-      : {
-          host: pick("PGHOST"),
-          port: Number(pick("PGPORT") ?? 5432),
-          database: pick("PGDATABASE"),
-          user: pick("PGUSER"),
-          password: pick("PGPASSWORD"),
-          connectionTimeoutMillis: 5000,
-        }
-  );
+  const db = new Client(pgConfig());
   await db.connect();
   try {
     return await run(db);

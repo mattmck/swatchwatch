@@ -2,42 +2,22 @@
  * The collection-named shade repair (lib/collection-names.ts, #552) against a real Postgres: a dry
  * run and a real one on throwaway rows, inside one transaction that is rolled back at the end.
  *
- * Needs a migrated Postgres (DATABASE_URL, else PG*, else local.settings.json). Skips when it
+ * Needs a migrated Postgres (named in PGDATABASE or DATABASE_URL). Skips when it
  * cannot be reached, unless E2E_REQUIRE_HOST=true (CI's "API E2E" job).
  *
  * Run: node --test tests/collection-names.e2e.test.cjs (also part of npm run test:e2e).
  */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 
 const { runCollectionNameBatch } = require("../dist/lib/collection-names");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 
 function skipOrFail(t, reason) {
   if (REQUIRE_HOST) assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
   t.skip(reason);
-}
-
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
 }
 
 /** The jobs' `db`: every statement on the test's one client, a job transaction as a savepoint. */

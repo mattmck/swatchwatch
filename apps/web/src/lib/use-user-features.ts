@@ -2,12 +2,12 @@
 
 import { useSyncExternalStore } from "react";
 import type { UserFeatures } from "swatchwatch-shared";
-import { getUserFeatures } from "@/lib/api";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
+import { askSignedInFlags } from "@/lib/use-feature-flags";
 import { createUserFeaturesStore, FEATURES_UNKNOWN, type UserFeaturesState } from "@/lib/user-features-store";
 
 const store = createUserFeaturesStore({
-  load: getUserFeatures,
+  load: askSignedInFlags,
   storage: safeLocalStorage,
   page: () => (typeof document === "undefined" ? null : document),
 });

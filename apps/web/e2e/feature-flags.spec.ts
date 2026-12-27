@@ -27,8 +27,22 @@ async function setAll(enabled: boolean) {
   for (const name of USER_FEATURE_NAMES) await put(name, { enabled, audience: "everyone" });
 }
 
-const nav = (page: Page) => page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
-const navNames = async (page: Page) => (await nav(page).getByRole("link").allInnerTexts()).map((text) => text.trim());
+/** The links of the navigation that are on screen; on a phone with those of "More" once that is open. */
+const navLinks = (page: Page) => page.locator('nav[aria-label="Main"] a, nav[aria-label="More"] a').filter({ visible: true });
+const navLink = (page: Page, name: string) => navLinks(page).filter({ hasText: new RegExp(`^${name}$`) });
+
+/** On a phone, opens "More" when there is one; the sidebar has every link already. */
+async function openMore(page: Page) {
+  const more = page.locator('nav[aria-label="Main"]').getByRole("button", { name: /^More/ });
+  if (await more.isVisible()) await more.click();
+}
+
+async function navNames(page: Page) {
+  await openMore(page);
+  const names = (await navLinks(page).allInnerTexts()).map((text) => text.trim());
+  await page.keyboard.press("Escape");
+  return names;
+}
 
 test.beforeAll(async () => {
   admin = await request.newContext({ extraHTTPHeaders: { Authorization: "Bearer dev:2" } });
@@ -52,7 +66,9 @@ for (const [size, use] of Object.entries({
     test("turning a feature off closes its open page and takes its link away, with no reload", async ({ page }) => {
       await setAll(true);
       await page.goto("/polishes/gaps/");
-      const link = nav(page).getByRole("link", { name: "Gap Map", exact: true });
+      const link = navLink(page, "Gap Map");
+      await expect(navLink(page, "Looks")).toHaveCount(1);
+      await openMore(page);
       await expect(link).toHaveCount(1);
       await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0);
 
@@ -61,7 +77,7 @@ for (const [size, use] of Object.entries({
         expect(link).toHaveCount(0, LIVE_WITHIN),
         expect(page.getByText(NOT_AVAILABLE)).toBeVisible(LIVE_WITHIN),
       ]);
-      await expect(nav(page).getByRole("link", { name: "Looks", exact: true })).toHaveCount(1);
+      await expect(navLink(page, "Looks")).toHaveCount(1);
 
       await put("gapMap", { enabled: true });
       await Promise.all([
@@ -74,12 +90,13 @@ for (const [size, use] of Object.entries({
       await setAll(true);
       await page.goto("/dashboard/");
       await expect(page.getByRole("heading", { name: "Collection stats" })).toBeVisible();
-      await expect(nav(page).getByRole("link", { name: "Looks", exact: true })).toHaveCount(1);
+      await expect(navLink(page, "Looks")).toHaveCount(1);
       expect(await navNames(page)).toEqual(
         expect.arrayContaining(["Dashboard", "Polishes", "Rapid Add", "Color Search", ...FEATURE_PAGES.map(({ link }) => link)])
       );
       for (const { link, path } of FEATURE_PAGES) {
-        await nav(page).getByRole("link", { name: link, exact: true }).click();
+        if (!(await navLink(page, link).isVisible())) await openMore(page);
+        await navLink(page, link).click();
         await expect(page).toHaveURL(new RegExp(`${path}?$`));
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0);
@@ -113,43 +130,6 @@ for (const [size, use] of Object.entries({
   });
 }
 
-test("at 375 px with every feature on, no name in the navigation touches another", async ({ page }) => {
-  await setAll(true);
-  await page.goto("/dashboard/");
-  await expect(nav(page).getByRole("link")).toHaveCount(10);
-  const links = await nav(page).getByRole("link").evaluateAll((elements) =>
-    elements.map((link) => {
-      const text = document.createRange();
-      text.selectNodeContents(link.lastChild!);
-      const scroller = link.parentElement!.closest(".overflow-x-auto");
-      const span = ({ left, right }: DOMRect) => ({ left, right });
-      return {
-        name: link.textContent!.trim(),
-        box: span(link.getBoundingClientRect()),
-        text: span(text.getBoundingClientRect()),
-        scroller: scroller && span(scroller.getBoundingClientRect()),
-      };
-    })
-  );
-  for (const { name, box, text } of links) {
-    expect(box.right - box.left, name).toBeGreaterThanOrEqual(44);
-    expect(text.left, name).toBeGreaterThanOrEqual(box.left);
-    expect(text.right, name).toBeLessThanOrEqual(box.right);
-  }
-  // The scrolling links, in a row; the pinned one stands beside the row, which is cut off there.
-  const row = links.filter((link) => link.scroller).sort((a, b) => a.text.left - b.text.left);
-  expect(row).toHaveLength(9);
-  for (const [index, link] of row.slice(1).entries()) {
-    expect(link.text.left - row[index].text.right, `${row[index].name} | ${link.name}`).toBeGreaterThanOrEqual(4);
-  }
-  expect(row[0].scroller!.right).toBeLessThanOrEqual(links.find((link) => !link.scroller)!.box.left);
-
-  const last = nav(page).getByRole("link", { name: "Admin", exact: true });
-  await last.scrollIntoViewIfNeeded();
-  // The row clips at a fraction of a pixel.
-  await expect(last).toBeInViewport({ ratio: 0.98 });
-});
-
 test.describe("what the page shows before it knows", () => {
   const flags = (features: Record<string, boolean>, over = {}) => ({
     json: { flags: { shareableWishlist: false, shareableLooks: false, bottleCapture: false }, features, ...over },
@@ -165,7 +145,7 @@ test.describe("what the page shows before it knows", () => {
     await page.goto("/polishes/looks/");
     await expect(page.locator("main").getByRole("status")).toBeVisible();
     await expect(page.getByText(NOT_AVAILABLE)).toHaveCount(0);
-    await expect(nav(page).getByRole("link", { name: "Looks", exact: true })).toHaveCount(0);
+    await expect(navLink(page, "Looks")).toHaveCount(0);
     answer();
     await expect(page.getByText(NOT_AVAILABLE)).toBeVisible();
   });
@@ -183,11 +163,15 @@ test.describe("what the page shows before it knows", () => {
   test("the next visit draws the last answer while the server has not answered", async ({ page }) => {
     await page.route("**/api/config/flags", (route) => route.fulfill(flags(allUserFeatures(true))));
     await page.goto("/polishes/looks/");
-    await expect(nav(page).getByRole("link", { name: "Gap Map", exact: true })).toHaveCount(1);
+    await expect(navLink(page, "Looks")).toHaveCount(1);
+    await openMore(page);
+    await expect(navLink(page, "Gap Map")).toHaveCount(1);
     await page.route("**/api/config/flags", () => {});
     await page.reload();
-    await expect(nav(page).getByRole("link", { name: "Gap Map", exact: true })).toHaveCount(1);
+    await expect(navLink(page, "Looks")).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await openMore(page);
+    await expect(navLink(page, "Gap Map")).toHaveCount(1);
   });
 
   test("editing a polish and finishing a scan do not need the add-by-hand feature", async ({ page }) => {
@@ -217,7 +201,7 @@ test.describe("the admin Features tab", () => {
     const looks = page.getByTestId("feature-looks");
     const toggle = looks.getByRole("switch", { name: "Looks" });
     await expect(toggle).toBeChecked();
-    const link = nav(page).getByRole("link", { name: "Looks", exact: true });
+    const link = navLink(page, "Looks");
     await expect(link).toHaveCount(1);
 
     // The admin's own navigation follows at once. Pressed near the corner of its 44 px square,

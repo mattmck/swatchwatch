@@ -18,8 +18,8 @@ import { trackManiLogged } from "@/lib/metrics-events";
 import { quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
 
-/** Toasts that offer Undo stay long enough to be read and reached, with a finger-sized button. */
-const UNDO_TOAST = { duration: 8000, classNames: { actionButton: "pointer-coarse:min-h-11 pointer-coarse:!px-4" } };
+/** Toasts that offer Undo stay long enough to be read and reached. */
+const UNDO_TOAST = { duration: 8000 };
 
 interface LogManiButtonProps {
   polish: Pick<Polish, "id" | "brand" | "name" | "status" | "finish" | "finishes" | "productCategory">;

@@ -10,7 +10,7 @@ npm run setup            # Install workspace dependencies first
 npm run dev:infra        # Start local Postgres + Azurite
 npm run dev:functions    # TypeScript watch + func host on http://localhost:7071
 npm run test --workspace=swatchwatch-functions  # Run Functions unit tests
-npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the running local host
+PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the running local host and its database
 
 # Or for debugging (VS Code):
 # Press F5 → "Attach to Node Functions" (builds, watches, starts with --inspect on port 9229)
@@ -107,8 +107,15 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   often it is sent, only the shade the check matched, nothing over a row that is there, an undo that leaves
   what the user changed (also a photo attached while it waits), a lost save taken back exactly, another
   user's scan, and the feature off. It turns `inventoryMode` on in the shared `feature_flag` table and puts it back.
-- **Database-only checks in `npm run test:e2e`** (no host; they read `DATABASE_URL`, else `PG*`, else
-  `local.settings.json`, and skip without a database unless `E2E_REQUIRE_HOST=true`):
+- **Name the database (#1014):** the end-to-end suites write to Postgres themselves, beside the host they
+  test. They connect only to a database named in the environment, `PGDATABASE` (or `DATABASE_URL`), and
+  refuse to run without one: `local.settings.json` usually names the shared `swatchwatch`, which a run
+  against another host must not touch. Name the one the host uses:
+  `PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions`. The server, user and
+  password still come from that file when they are not in the environment. A new suite takes its
+  connection from `pgConfig()` in `tests/helpers/catalog-barcode.cjs`, never from settings of its own.
+- **Database-only checks in `npm run test:e2e`** (no host; they skip when the database cannot be
+  reached, unless `E2E_REQUIRE_HOST=true`):
   `tests/shade-name-key.e2e.test.cjs` runs `SHADE_NAME_KEY_EXAMPLES`, `SHADE_NAME_KEY_PAIRS` and a Unicode
   sweep through `shadeNameKey()` and SQL `shade_name_key()` (read-only), then seeds a throwaway brand in
   a rolled-back transaction and runs the identity lookups against it (private-shade rule, row order,
@@ -256,7 +263,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `POST` | `/api/capture/{captureId}/dismiss` | `dismissCapture` | `capture.ts` | ✅ Working (#606; no body; records that the user moved on without saving; returns `{ captureId, outcome }`, where an `added` / `wishlisted` recorded first is kept; 404 for an unknown or another user's session) |
 | `POST` | `/api/capture/{captureId}/auto-add` | `autoAdd` | `capture-auto-add.ts` | ✅ Working (#533, inventory mode; body `{ shadeId }`; needs the feature `inventoryMode` for the caller, else 403; 409 `no_confident_match` unless the session's last `/check` matched exactly that shade with confidence, 409 `shade_not_addable` for an excluded, merged or accessory shade; inserts the polish as owned only when the caller has no row for it: `{ captureId, result: "added" }`, else `"exists"` with that row's `status` and `quantity` and nothing written, or `"undone"` after an undo; one bottle per session however often it is sent; 404 for another user's session) |
 | `DELETE` | `/api/capture/{captureId}/auto-add` | `autoAdd` | `capture-auto-add.ts` | ✅ Working (takes that add back, also with the feature off: `removed`, `one_less` when a bottle was counted on top since, `kept` when the polish on the list is not as that add left it, `nothing` when this scan added nothing, which also refuses an add still on its way) |
-| `POST` | `/api/capture/{captureId}/take-back` | `takeBack` | `capture-auto-add.ts` | ✅ Working (#533; body `{ saveId }`: puts the polish back as it was before that save of the review pass, `restored`, unless it changed since, `kept`; `nothing` when it had not landed, and it is refused if it still arrives) |
+| `POST` | `/api/capture/{captureId}/take-back` | `takeBack` | `capture-auto-add.ts` | ✅ Working (#533; body `{ saveId }`: puts the polish back as it was before that save of the review pass, `restored`, unless it is not as that save left it, `kept`; `nothing` when it had not landed, and it is refused if it still arrives) |
 | `GET` | `/api/capture/{captureId}/status` | `getCaptureStatus` | `capture.ts` | ✅ Working (with the flag on, `nextFrame` = the last ask stored in `metadata.bottle.lastNextFrame`, `null` once the session is `matched`/`unmatched`/`cancelled`) |
 | `POST` | `/api/capture/{captureId}/answer` | `answerCaptureQuestion` | `capture.ts` | ✅ Working (with the flag on, `{ skipSurface }` instead of `answer` skips a photo of any surface and returns `nextFrame` (409 on a `matched`/`unmatched`/`cancelled` session); flag off, `skipSurface` is rejected; a repeated or overlapping answer gets the scan's current result and adds nothing, #648; a `candidate_select` answer that is not one of the question's shades or `skip` is a 400 and leaves the question open, #712) |
 | `GET` | `/api/ingestion/jobs` | `ingestionJobsHandler` | `ingestion.ts` | ✅ Working |
@@ -1557,7 +1564,7 @@ cd packages/functions && npm run build && rm -rf /tmp/e2e-recording
 export REPLAY_PGDATABASE=swatchwatch_replay_e2e
 scripts/bottle-replay-db.sh seed
 scripts/bottle-replay-host.sh record /tmp/e2e-recording     # in one terminal, port 7171
-E2E_API_BASE=http://localhost:7171/api \
+PGDATABASE="$REPLAY_PGDATABASE" E2E_API_BASE=http://localhost:7171/api \
   node --test --test-name-pattern="recorded AI responses" tests/capture-replay.e2e.test.cjs
 rm -rf eval/ai-replay && cp -R /tmp/e2e-recording/ai eval/ai-replay && git add -A eval/ai-replay
 
@@ -1567,7 +1574,7 @@ AZURE_OPENAI_ENDPOINT=https://ai-replay.invalid AZURE_OPENAI_KEY=replay \
 AZURE_OPENAI_DEPLOYMENT=hex-detector AZURE_OPENAI_DEPLOYMENT_HEX=hex-detector AZURE_OPENAI_VISION_DETAIL=low \
 AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://ai-replay.invalid AZURE_DOCUMENT_INTELLIGENCE_KEY=replay \
   func start                              # environment variables win over local.settings.json
-npm run test:e2e --workspace=swatchwatch-functions
+PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions   # the host's database
 ```
 
 With the endpoints pointing at `ai-replay.invalid` (a reserved name that never resolves) any call that is not answered from a fixture fails, which proves a replay run makes no network calls. CI's "API E2E" job starts the host the same way (see Testing).

@@ -289,8 +289,9 @@ export interface CaptureAutoAddUndoResponse {
 /**
  * Response of `POST /api/capture/{captureId}/take-back` (body `{ saveId }`), for a save of the review
  * pass whose answer was lost and that the user then answered differently:
- * - `restored`: it had landed, and the polish is as it was before it;
- * - `kept`: it had landed and the polish was changed since, so it is left alone;
+ * - `restored`: it had landed, and nothing of it is left: the polish is as it was before it, or off the list;
+ * - `kept`: it had landed and the polish is not as it left it (changed since, or its row was folded into
+ *   another by a merge), or what was there before is not known, so it is left alone;
  * - `nothing`: it had not landed; if it still arrives it is refused.
  */
 export interface CaptureTakeBackResponse {

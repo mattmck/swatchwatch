@@ -50,6 +50,8 @@ export function AccountMenu({
   className?: string;
 }) {
   const pathname = usePathname() ?? "/";
+  const initials = accountInitials(name);
+  const onAccountPage = pathname.startsWith("/account");
   const items = availableItems(
     allAccountMenuItems({ canSendFeedback: FEEDBACK_EMAIL !== null, canSignOut: onSignOut !== undefined })
   );
@@ -98,15 +100,21 @@ export function AccountMenu({
         <Button
           type="button"
           variant="ghost"
-          className={cn("size-11 shrink-0 rounded-full p-0", className)}
-          aria-label="Account menu"
+          className={cn(
+            "size-11 shrink-0 rounded-full p-0",
+            onAccountPage && "ring-2 ring-inset ring-ring",
+            className
+          )}
+          aria-current={onAccountPage ? "page" : undefined}
+          // The initials are what is on the button, so they are in its name too (voice control).
+          aria-label={`Account menu, ${initials}`}
           title="Account menu"
         >
           <span
             aria-hidden="true"
             className="inline-flex size-8 items-center justify-center rounded-full bg-gradient-brand text-xs font-semibold text-white"
           >
-            {accountInitials(name)}
+            {initials}
           </span>
         </Button>
       </DropdownMenuTrigger>

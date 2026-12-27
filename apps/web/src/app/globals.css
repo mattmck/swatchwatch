@@ -67,6 +67,13 @@
 
 :root {
   --radius: 0.625rem;
+  /* What the notch and the home bar take of the screen: 0 on most devices. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  /* What covers the bottom of a page: the home bar, and on phones the navigation bar above it. */
+  --bottom-covered: var(--safe-bottom);
 
   /* ── Brand palette (raw values for gradient/glow use) ── */
   --brand-pink: oklch(0.703 0.233 348.1);
@@ -167,15 +174,64 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* A phone held sideways: nothing under the notch. What is `fixed` does this itself. */
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
   }
   /* The phone header stays at the top of the screen (56 px): keep what is scrolled to below it. */
   @media (width < 48rem) {
     html:has(header.max-md\:sticky) {
-      scroll-padding-top: 4rem;
+      scroll-padding-top: calc(4rem + var(--safe-top));
     }
   }
   .dark {
     color-scheme: dark;
+  }
+}
+
+/* Muted text on a muted surface needs to be a little darker than on the page to be 4.5:1. */
+:root:not(.dark) .bg-muted {
+  --muted-foreground: oklch(0.54 0.02 298);
+}
+
+/* Phones. These rules are not in a layer, or `:root` above and sonner's own style sheet would win. */
+@media (width < 48rem) {
+  /* The bar at the bottom (`phone-nav.tsx`): what is scrolled to or stuck there stays above it. */
+  html:has([data-phone-bar]) {
+    --bottom-covered: calc(3.5rem + 1px + var(--safe-bottom));
+    scroll-padding-bottom: calc(var(--bottom-covered) + 0.5rem);
+  }
+  /* A toast fades in and out where it is: sliding from and to the edge, it would cross the bar. */
+  html [data-sonner-toaster] [data-sonner-toast][data-mounted="false"],
+  html [data-sonner-toaster] [data-sonner-toast][data-front="true"][data-removed="true"][data-swipe-out="false"] {
+    --y: translateY(0);
+  }
+}
+
+/*
+ * Toasts go to the top, below the header, where the bottom of the screen is in use (`ui/sonner.tsx`):
+ * on Rapid Add at every width, for a phone held sideways has the shutter at the right. More of them
+ * stack downwards there, away from the header, and they fade in and out in their place.
+ */
+html:has([data-toasts-on-top]) [data-sonner-toaster] {
+  /* Set while an inventory run's bar is in that place (`use-toasts-clear-of.ts`). */
+  top: var(--toasts-top, calc(4rem + var(--safe-top)));
+  bottom: auto;
+
+  [data-sonner-toast] {
+    --lift: 1;
+    --lift-amount: var(--gap);
+    top: 0;
+    bottom: auto;
+  }
+  [data-sonner-toast][data-mounted="false"],
+  [data-sonner-toast][data-front="true"][data-removed="true"][data-swipe-out="false"] {
+    --y: translateY(0);
+  }
+  /* What joins one toast to the next while they are spread out. */
+  [data-sonner-toast][data-expanded="true"]::after {
+    top: 100%;
+    bottom: auto;
   }
 }
 
@@ -242,8 +298,9 @@
   }
 
   /* Gradient backgrounds */
+  /* Has white text on it, so its pink is deeper than the brand's own: 4.6:1 instead of 3:1. */
   .bg-gradient-brand {
-    background: var(--gradient-brand);
+    background: linear-gradient(135deg, oklch(0.59 0.233 348.1) 0%, var(--brand-purple) 100%);
   }
   .bg-gradient-brand-soft {
     background: var(--gradient-brand-soft);

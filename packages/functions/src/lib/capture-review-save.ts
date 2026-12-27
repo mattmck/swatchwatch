@@ -13,15 +13,29 @@ import { CaptureSessionNotFoundError, lockCaptureSession } from "./capture-sessi
  */
 interface ReviewSave {
   id: string;
+  shadeId: number;
   inventoryItemId: string;
   /** The row's `updated_at` as this save set it (Postgres's own text, microseconds included). */
   savedAt: string;
-  /** Null: the save put the polish on the list. */
-  before: { status: PolishStatus; quantity: number } | null;
+  /**
+   * The row before it; null: this save put the polish on the list. `unknown`: there was no row to
+   * read, and another request added one before this save wrote, so there is nothing safe to restore.
+   */
+  before: { status: PolishStatus; quantity: number } | null | "unknown";
 }
 
-/** What `capture_session.review_save` holds. `refused`: a save given up before it arrived. */
-type StoredReviewSave = ReviewSave | { refused: string };
+/**
+ * What `capture_session.review_save` holds. `closed`: names that may not write any more, newest last:
+ * saves given up before they arrived, and saves a later one followed. A request that was stalled can
+ * arrive after either, and would write over what came next.
+ */
+interface StoredReviewSaves {
+  last: ReviewSave | null;
+  closed: string[];
+}
+
+/** More answers than one bottle ever gets. */
+const MAX_CLOSED = 20;
 
 export class ReviewSaveRefusedError extends Error {
   constructor() {
@@ -30,25 +44,38 @@ export class ReviewSaveRefusedError extends Error {
   }
 }
 
-const SELECT_REVIEW_SAVE_SQL = `SELECT review_save AS "reviewSave" FROM capture_session
-WHERE capture_uuid = $1::uuid AND user_id = $2`;
+async function readReviewSaves(client: PoolClient, captureId: string, userId: number): Promise<StoredReviewSaves> {
+  const { rows } = await client.query<{ reviewSave: StoredReviewSaves | null }>(
+    `SELECT review_save AS "reviewSave" FROM capture_session WHERE capture_uuid = $1::uuid AND user_id = $2`,
+    [captureId, userId]
+  );
+  return rows[0]?.reviewSave ?? { last: null, closed: [] };
+}
 
-const STORE_REVIEW_SAVE_SQL = `UPDATE capture_session SET review_save = $3::jsonb
-WHERE capture_uuid = $1::uuid AND user_id = $2`;
-
-async function readReviewSave(client: PoolClient, captureId: string, userId: number): Promise<StoredReviewSave | null> {
-  const { rows } = await client.query<{ reviewSave: StoredReviewSave | null }>(SELECT_REVIEW_SAVE_SQL, [captureId, userId]);
-  return rows[0]?.reviewSave ?? null;
+async function storeReviewSaves(
+  client: PoolClient,
+  captureId: string,
+  userId: number,
+  last: ReviewSave | null,
+  closed: readonly string[]
+): Promise<void> {
+  const stored: StoredReviewSaves = { last, closed: [...new Set(closed)].slice(-MAX_CLOSED) };
+  await client.query(
+    `UPDATE capture_session SET review_save = $3::jsonb WHERE capture_uuid = $1::uuid AND user_id = $2`,
+    [captureId, userId, JSON.stringify(stored)]
+  );
 }
 
 /** Before the row is written. `repeat`: this very save landed before, so there is nothing to write. */
 export async function prepareReviewSave(
   client: PoolClient,
   input: { userId: number; captureId: string; saveId: string; shadeId: number }
-): Promise<{ repeat: true } | { repeat: false; before: ReviewSave["before"] }> {
-  const stored = await readReviewSave(client, input.captureId, input.userId);
-  if (stored && "refused" in stored && stored.refused === input.saveId) throw new ReviewSaveRefusedError();
-  if (stored && "id" in stored && stored.id === input.saveId) return { repeat: true };
+): Promise<{ repeat: true } | { repeat: false; before: { status: PolishStatus; quantity: number } | null }> {
+  const { last, closed } = await readReviewSaves(client, input.captureId, input.userId);
+  if (closed.includes(input.saveId)) throw new ReviewSaveRefusedError();
+  if (last?.id === input.saveId) return { repeat: true };
+  // Locks the row when there is one. When there is none, another request can still add it before this
+  // save writes: `recordReviewSave` learns that from `inserted`.
   const { rows } = await client.query<{ status: PolishStatus; quantity: number }>(
     `SELECT status, quantity FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
     [input.userId, input.shadeId]
@@ -56,18 +83,33 @@ export async function prepareReviewSave(
   return { repeat: false, before: rows[0] ?? null };
 }
 
-/** After the row is written, in the same transaction. */
+/** After the row is written, in the same transaction. `inserted`: the write made the row. */
 export async function recordReviewSave(
   client: PoolClient,
-  input: { userId: number; captureId: string; saveId: string; inventoryItemId: string; before: ReviewSave["before"] }
+  input: {
+    userId: number;
+    captureId: string;
+    saveId: string;
+    shadeId: number;
+    inventoryItemId: string;
+    before: { status: PolishStatus; quantity: number } | null;
+    inserted: boolean;
+  }
 ): Promise<void> {
-  const { userId, captureId, saveId, inventoryItemId, before } = input;
+  const { userId, captureId, saveId, shadeId, inventoryItemId, before, inserted } = input;
   const { rows } = await client.query<{ savedAt: string }>(
     `SELECT updated_at::text AS "savedAt" FROM user_inventory_item WHERE inventory_item_id = $1::bigint AND user_id = $2`,
     [inventoryItemId, userId]
   );
-  const save: ReviewSave = { id: saveId, inventoryItemId, savedAt: rows[0].savedAt, before };
-  await client.query(STORE_REVIEW_SAVE_SQL, [captureId, userId, JSON.stringify(save)]);
+  const { last, closed } = await readReviewSaves(client, captureId, userId);
+  const save: ReviewSave = {
+    id: saveId,
+    shadeId,
+    inventoryItemId,
+    savedAt: rows[0].savedAt,
+    before: before === null && !inserted ? "unknown" : before,
+  };
+  await storeReviewSaves(client, captureId, userId, save, last ? [...closed, last.id] : closed);
 }
 
 /**
@@ -91,10 +133,18 @@ WHERE inventory_item_id = $1::bigint
   AND user_id = $2
 FOR UPDATE`;
 
+/** $1 user_id, $2 shade_id. The polish is on the list in another row; a shade an admin merged counts as its target. */
+export const SHADE_ON_LIST_SQL = `SELECT 1
+FROM shade s
+JOIN user_inventory_item ui ON ui.shade_id = COALESCE(s.merged_into_shade_id, s.shade_id)
+WHERE ui.user_id = $1
+  AND s.shade_id = $2`;
+
 /**
  * Run in a transaction. A row this save inserted is deleted only while it is bare; one that was there
- * before gets its status and count back only while nothing else has changed it. `shadeId`: the polish
- * whose row changed, for the caches.
+ * before gets its status and count back only while nothing else has changed it. When the row is gone,
+ * the polish can still be on the list (folded into another row by a merge, or added again): that is
+ * `kept`. `shadeId`: the polish whose row changed, for the caches.
  *
  * The scan's ending goes back to `dismissed`: nothing of it was saved, and a later answer can still
  * be recorded (`added` is stronger).
@@ -105,39 +155,43 @@ export async function takeBackReviewSave(
 ): Promise<{ response: CaptureTakeBackResponse; shadeId: number | null }> {
   const { userId, captureId, saveId } = input;
   if (!(await lockCaptureSession(client, { userId, captureId }))) throw new CaptureSessionNotFoundError();
-  const stored = await readReviewSave(client, captureId, userId);
-  const refuse = () => client.query(STORE_REVIEW_SAVE_SQL, [captureId, userId, JSON.stringify({ refused: saveId })]);
-  if (!stored || !("id" in stored) || stored.id !== saveId) {
-    // It may still be on its way: from now on it is refused.
-    await refuse();
-    return { response: { captureId, result: "nothing" }, shadeId: null };
+  const { last, closed } = await readReviewSaves(client, captureId, userId);
+  const answer = (result: CaptureTakeBackResponse["result"], shadeId: number | null = null) => ({
+    response: { captureId, result },
+    shadeId,
+  });
+  if (last?.id !== saveId) {
+    // It may still be on its way: from now on it is refused, also after the next save.
+    await storeReviewSaves(client, captureId, userId, last, [...closed, saveId]);
+    return answer("nothing");
   }
-  const locked = await client.query<{ shadeId: string }>(LOCK_ROW_SQL, [stored.inventoryItemId, userId]);
+  const close = () => storeReviewSaves(client, captureId, userId, null, [...closed, saveId]);
+  const locked = await client.query<{ shadeId: string }>(LOCK_ROW_SQL, [last.inventoryItemId, userId]);
   if (!locked.rows[0]) {
-    // Taken off the list since: there is nothing of this save left.
-    await refuse();
-    return { response: { captureId, result: "restored" }, shadeId: null };
+    if ((await client.query(SHADE_ON_LIST_SQL, [userId, last.shadeId])).rows.length > 0) return answer("kept");
+    await close();
+    return answer("restored");
   }
+  const { before } = last;
   const { rows } = await client.query<{ bare: boolean; unchanged: boolean }>(ROW_UNTOUCHED_SQL, [
-    stored.inventoryItemId,
+    last.inventoryItemId,
     userId,
-    stored.savedAt,
+    last.savedAt,
   ]);
-  const { before } = stored;
-  if (!(before ? rows[0].unchanged : rows[0].bare)) return { response: { captureId, result: "kept" }, shadeId: null };
+  if (before === "unknown" || !(before ? rows[0].unchanged : rows[0].bare)) return answer("kept");
   await client.query(
     before
       ? `UPDATE user_inventory_item SET status = $3, quantity = $4, updated_at = now()
          WHERE inventory_item_id = $1::bigint AND user_id = $2`
       : `DELETE FROM user_inventory_item WHERE inventory_item_id = $1::bigint AND user_id = $2`,
-    [stored.inventoryItemId, userId, ...(before ? [before.status, before.quantity] : [])]
+    [last.inventoryItemId, userId, ...(before ? [before.status, before.quantity] : [])]
   );
-  await refuse();
+  await close();
   await client.query(
     `UPDATE capture_session
      SET outcome = 'dismissed', ended_at = now(), accepted_entity_type = NULL, accepted_entity_id = NULL
      WHERE capture_uuid = $1::uuid AND user_id = $2 AND status <> 'matched' AND outcome IN ('added', 'wishlisted')`,
     [captureId, userId]
   );
-  return { response: { captureId, result: "restored" }, shadeId: Number(locked.rows[0].shadeId) };
+  return answer("restored", Number(locked.rows[0].shadeId));
 }

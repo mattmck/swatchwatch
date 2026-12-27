@@ -1,9 +1,10 @@
 "use client";
 
 import { AlertCircle, CircleCheck, Hourglass, ListChecks, Undo2, Volume2, VolumeX } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { useToastsClearOf } from "@/hooks/rapid-add/use-toasts-clear-of";
 import type { InventoryRun } from "@/hooks/rapid-add/use-inventory-run";
 import { clockTime, type RunNotice } from "@/lib/inventory-run";
 import { SHELF_MAX_ENTRIES } from "@/lib/rapid-add-shelf";
@@ -11,7 +12,7 @@ import { canSpeak } from "@/lib/speak";
 import { cn } from "@/lib/utils";
 
 /** Turns inventory mode on (#533). It is off until someone does, and is remembered for them on this device. */
-export function InventoryModeSwitch({ inventory }: { inventory: InventoryRun }) {
+export function InventoryModeSwitch({ inventory, onSwitched }: { inventory: InventoryRun; onSwitched: () => void }) {
   return (
     // The whole row is the label, so a thumb does not have to find the switch itself.
     <label
@@ -27,7 +28,10 @@ export function InventoryModeSwitch({ inventory }: { inventory: InventoryRun }) 
       <Switch
         id="inventory-mode"
         checked={inventory.on}
-        onCheckedChange={inventory.switchMode}
+        onCheckedChange={(on) => {
+          inventory.switchMode(on);
+          onSwitched();
+        }}
         aria-label="Inventory mode"
         aria-describedby="inventory-mode-hint"
         // The page makes every button 44 px tall by touch; here the row is the target.
@@ -79,10 +83,13 @@ export function InventoryRunBar({ inventory, onReview, onUndo }: {
   onUndo: (key: string) => void;
 }) {
   const { on, summary, waiting, limit, room, notice } = inventory;
-  if (!on && waiting.length === 0) return null;
+  const shown = on || waiting.length > 0;
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useToastsClearOf(barRef, shown);
+  if (!shown) return null;
   const started = Object.values(summary).some((count) => count > 0);
   return (
-    <div className="space-y-2">
+    <div ref={barRef} className="space-y-2">
       <div className="flex min-h-11 items-center justify-between gap-2">
         <p className="min-w-0 flex-1 text-sm font-medium tabular-nums">{summary.added} added</p>
         {on && canSpeak() && (

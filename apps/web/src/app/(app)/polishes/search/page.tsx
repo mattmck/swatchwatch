@@ -32,6 +32,7 @@ import { ColorWheel, type WheelMode, type SnapDot, type HarmonyDot } from "@/com
 import { ColorSearchResults } from "@/components/color-search-results";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
+import { ColorIdeaLinks } from "@/components/color-idea-links";
 import { BrandSpinner } from "@/components/brand-spinner";
 import {
   Card,
@@ -1129,6 +1130,7 @@ function ColorSearchPageContent() {
                     Add to palette
                   </Button>
                 </div>
+                <ColorIdeaLinks hex={selectedHex} />
               </CardContent>
             )}
           </Card>

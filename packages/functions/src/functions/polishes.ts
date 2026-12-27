@@ -1676,7 +1676,8 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         }
         if (review && saveId) {
           const { before } = review;
-          await recordReviewSave(client, { userId, captureId, saveId, before, inventoryItemId: saved.inventoryItemId });
+          const { inventoryItemId, inserted } = saved;
+          await recordReviewSave(client, { userId, captureId, saveId, shadeId: targetShadeId, before, inventoryItemId, inserted });
         }
       }
 

@@ -3,7 +3,8 @@
  * another. What we are sure about is added without a tap, the rest waits for the review pass. The
  * API is mocked in the browser and keeps a collection (`inventory-mode-mock.ts`).
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 import {
   installFakeCamera,
   mockInventoryApi,
@@ -471,6 +472,9 @@ test.describe("at phone width", () => {
     await page.goto("/rapid-add/");
     await mode(page).focus();
     await page.keyboard.press("Space");
+    await expect(mode(page)).toBeChecked();
+    // It moves above the camera, and takes the focus along.
+    await expect(mode(page)).toBeFocused();
     await uploadFrontPhoto(page);
     await expect(notice(page, /on your wishlist/)).toBeVisible();
     await uploadFrontPhoto(page);
@@ -500,6 +504,9 @@ test.describe("at phone width", () => {
     const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }, { pick: ["31", "32"] }] });
     await page.goto("/rapid-add/");
     await expect(mode(page)).not.toBeChecked();
+    // The switch leaves the shutter where it was, above it.
+    const [shutter, below] = [await page.getByRole("button", { name: "Upload photo" }).boundingBox(), await mode(page).boundingBox()];
+    expect(below!.y).toBeGreaterThan(shutter!.y + shutter!.height);
     await uploadFrontPhoto(page);
     await expect(card(page, "You don't own this yet")).toBeVisible();
     await answer(page, "Scan next");
@@ -539,6 +546,82 @@ test.describe("at phone width", () => {
     await expect(card(page, "That's this run")).toBeVisible();
   });
 });
+
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 667, height: 375 },
+  { width: 1280, height: 800 },
+]) {
+  test(`a toast and what the last bottle came to do not cover each other, ${viewport.width} x ${viewport.height}`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }] });
+    // A toast from another page: logging a mani, with an Undo of its own.
+    const json = (body: unknown) => ({ headers: { "Access-Control-Allow-Origin": "*" }, json: body });
+    await page.route("**/api/config/flags", (route) =>
+      route.fulfill(
+        json({
+          flags: { bottleCapture: true, shareableWishlist: false, shareableLooks: false },
+          features: { ...allUserFeatures(false), maniLog: true, inventoryMode: true },
+        }),
+      ),
+    );
+    const polish = { id: "8", shadeId: "8", brand: "OPI", name: "Big Apple Red", vendorHex: "#C4113C", finishes: ["creme"] };
+    const owned = { ...polish, productCategory: "color", status: "owned", quantity: 1, createdAt: "2026-12-01T00:00:00Z" };
+    await page.route("**/api/polishes?*", (route) =>
+      route.fulfill(json({ polishes: [owned], total: 1, page: 1, pageSize: 25 })),
+    );
+    await page.route(/\/api\/manicures(\?.*)?$/, (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill(json({ id: "1", wornOn: "2026-12-27", polishes: [], wearStats: [] }))
+        : route.fallback(),
+    );
+    await page.goto("/polishes/?status=owned");
+    await page.evaluate(() =>
+      localStorage.setItem("swatchwatch.rapid-add.inventory-mode:1", JSON.stringify({ on: true, run: "r1", aloud: false })),
+    );
+    await page.getByRole("button", { name: /^Log today's mani/ }).first().click();
+    const toast = page.locator("[data-sonner-toast]").first();
+    await expect(toast).toBeVisible();
+    // Held open, as by a finger on it.
+    await page.locator("[data-sonner-toaster]").dispatchEvent("mouseover");
+    await page
+      .locator('nav[aria-label="Main"]')
+      .getByRole("link", { name: "Rapid Add", exact: true })
+      .filter({ visible: true })
+      .click();
+    await uploadFrontPhoto(page);
+    const line = notice(page, `Added E2E ${nameOf("1")}`).first();
+    await expect(line).toBeVisible();
+    await expect(toast).toBeVisible();
+
+    const onTop = (element: Locator) =>
+      element.evaluate((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+    const undo = page.getByRole("button", { name: "Undo", exact: true }).and(page.locator("main button")).first();
+    // Where the run has scrolled to, and with the page at its top again.
+    for (const at of ["run", "top"]) {
+      if (at === "top") await page.evaluate(() => window.scrollTo(0, 0));
+      // A run sits with the camera's card at the top of the screen.
+      else await page.getByText("1 added", { exact: true }).evaluate((node) => window.scrollBy(0, node.getBoundingClientRect().top - 30));
+      await expect(async () => {
+        const [a, b, c] = [await toast.boundingBox(), await line.boundingBox(), await undo.boundingBox()];
+        for (const box of [b, c]) {
+          const apart = a!.y >= box!.y + box!.height || a!.y + a!.height <= box!.y || a!.x >= box!.x + box!.width;
+          expect(apart, `${at}: ${JSON.stringify([a, box])}`).toBe(true);
+        }
+        expect(a!.y + a!.height, `${at}: the toast is on screen`).toBeLessThanOrEqual(viewport.height);
+      }).toPass({ timeout: 5_000 });
+      expect(await onTop(toast.getByRole("button", { name: "Undo" }))).toBe(true);
+      await page.screenshot({ path: info.outputPath(`${at}.png`) });
+    }
+    await undo.scrollIntoViewIfNeeded();
+    expect(await onTop(undo)).toBe(true);
+    await undo.click();
+    await expect.poll(() => api.inventory.size).toBe(0);
+  });
+}
 
 test.describe("the bottle still in the hand", () => {
   test.use({ viewport: { width: 375, height: 667 }, permissions: ["camera"] });

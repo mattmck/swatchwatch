@@ -57,6 +57,7 @@ import { currentCacheContext, readPolishDetail, removePolishDetail, writePolishD
 import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
 import { trackCollectionOfflineShown } from "@/lib/metrics-events";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { SavedCopyBanner } from "@/components/saved-copy-banner";
 
 /** Pictures shown before "Show all"; some catalog shades have thirty. */
@@ -104,6 +105,8 @@ export default function PolishDetailClient({
   const [error, setError] = useState<string | null>(null);
   // The API has no such polish (or not for this user): trying again cannot help.
   const [notFound, setNotFound] = useState(false);
+  // From a similar color to the next page `polish` is the old one until the new one is here.
+  usePageTitle(polish && polish.id === id && !error ? `${polish.brand} ${polish.name}` : null);
   // Offline: the API is unreachable and an owned polish's saved copy is shown read-only.
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const offline = savedAt !== null;
