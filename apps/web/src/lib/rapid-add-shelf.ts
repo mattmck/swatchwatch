@@ -382,7 +382,7 @@ export function shelfCounts(entries: readonly Pick<ShelfEntry, "verdict">[]): Sh
 }
 
 export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
-  owned: "Own it",
+  owned: "Owned",
   wishlist: "Wishlist",
   near_dupe: "Near-dupe",
   new: "New",

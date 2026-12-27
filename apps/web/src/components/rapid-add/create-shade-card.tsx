@@ -163,9 +163,9 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
         </div>
       </div>
 
-      <div className={cn("flex flex-wrap gap-2", SIDEWAYS_STICKY_FOOTER_CLASS)}>
+      <div className={cn("flex flex-wrap gap-2 max-md:[&>*]:grow", SIDEWAYS_STICKY_FOOTER_CLASS)}>
         <Button type="button" disabled={!submittable || creating} onClick={() => onCreate(edits, "owned")}>
-          {creating ? "Adding…" : "Add"}
+          {creating ? "Adding…" : "Add to collection"}
         </Button>
         <Button
           type="button"

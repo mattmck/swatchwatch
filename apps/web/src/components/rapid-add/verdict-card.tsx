@@ -386,7 +386,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
             <ul className="space-y-2" aria-label="Possible shades">
               {verdict.candidates.map((candidate) => {
                 const row = pickRowView(candidate, conflict);
-                const details = [row.brandName, row.confidenceLabel, row.colorDeltaLabel].filter(Boolean).join(" · ");
+                const details = [row.brandName, row.colorLabel].filter(Boolean).join(" · ");
                 return (
                   <li key={`${candidate.entityType}-${candidate.entityId}`}>
                     <button
@@ -401,7 +401,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                       <PolishTip hex={row.hex} finishes={row.finishes} />
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 font-medium">{row.display}</span>
-                        <span className="block truncate text-sm text-muted-foreground">{details}</span>
+                        {details && <span className="block truncate text-sm text-muted-foreground">{details}</span>}
                       </span>
                       {row.ownershipLabel && (
                         <Badge variant="outline" className="shrink-0">

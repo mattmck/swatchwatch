@@ -17,7 +17,6 @@ import {
   type ShelfEntry,
   type ShelfQuickAction,
 } from "@/lib/rapid-add-shelf";
-import { cn } from "@/lib/utils";
 
 export interface ShelfListProps {
   entries: readonly ShelfEntry[];
@@ -80,7 +79,7 @@ export function ShelfList(props: ShelfListProps) {
       <p className="text-sm text-muted-foreground tabular-nums">
         <span className="sr-only">On this shelf: </span>
         {[
-          [counts.owned, "own"],
+          [counts.owned, "owned"],
           [counts.wishlist, "wishlist"],
           [counts.new, "new"],
           [counts.nearDupe, "near-dupe"],

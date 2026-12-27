@@ -4,14 +4,7 @@ import { useEffect, useState } from "react";
 import { BOTTLE_SURFACES, type BottleCameraView, type BottleSurface } from "swatchwatch-shared";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
-import { surfaceChipStatus } from "@/lib/bottle-rapid-add";
-
-const SURFACE_LABEL: Record<BottleSurface, string> = {
-  front: "Front",
-  bottom: "Bottom",
-  glass: "Glass",
-  box: "Box",
-};
+import { SURFACE_LABEL, surfaceChipStatus } from "@/lib/bottle-rapid-add";
 
 export interface BottlePromptPanelProps {
   /** What to photograph now; `null` once the server asked for nothing more, or while it reads the last photos. */

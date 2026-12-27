@@ -2747,7 +2747,8 @@ async function computeCaptureCheckWithResolution(
       ...(look?.hex ? { hex: look.hex } : {}),
       ...(look?.finishes.length ? { finishes: look.finishes } : {}),
       ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
-      ...(typeof c.colorDistance === "number" ? { colorDistance: c.colorDistance } : {}),
+      // Measured against a color the model did not pick, it would say something about the wrong thing.
+      ...(typeof c.colorDistance === "number" && !resolution?.evidence.glassHexGuessed ? { colorDistance: c.colorDistance } : {}),
     };
   });
   // Without a brand the resolver suggests nothing, but what was read still fills the new-shade card.

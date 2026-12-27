@@ -5,6 +5,9 @@
 import {
   BOTTLE_SURFACE_FRAME_TYPE,
   DEFAULT_SURFACE_PROMPTS,
+  HIGH_CONFIDENCE_MAX_DISTANCE,
+  MEDIUM_CONFIDENCE_MAX_DISTANCE,
+  parseBottleSurface,
   resolvePolishFinishes,
   type BottleCameraView,
   type BottleSurface,
@@ -26,6 +29,7 @@ import {
   type NearDupeVerdict,
   type OwnedVerdict,
 } from "./capture-verdict";
+import type { CaptureFrameEntry } from "./rapid-add-flow";
 import { shelfQuantity } from "./rapid-add-shelf";
 
 /** What the scan learned about an unmatched bottle, carried to the manual add form. */
@@ -56,6 +60,20 @@ export function viewForSurface(surface: BottleSurface, base: BottleCameraView | 
   };
 }
 
+/** The sides of a bottle as the page names them: on the chips and on the photos. */
+export const SURFACE_LABEL: Record<BottleSurface, string> = {
+  front: "Front",
+  bottom: "Bottom",
+  glass: "Glass",
+  box: "Box",
+};
+
+/** What a photo is called: the side it shows, else what it was taken for (a barcode, a label). */
+export function photoLabel(frame: Pick<CaptureFrameEntry, "frameType" | "quality">): string {
+  const surface = parseBottleSurface(frame.quality.surface);
+  return surface ? SURFACE_LABEL[surface] : frame.frameType.charAt(0).toUpperCase() + frame.frameType.slice(1);
+}
+
 export type SurfaceChipStatus = "captured" | "skipped" | "open";
 
 export function surfaceChipStatus(
@@ -73,10 +91,8 @@ export interface PickRowView {
   display: string;
   hex?: string;
   finishes?: string[];
-  /** "87% match". */
-  confidenceLabel: string;
-  /** "Δ color 0.04" when the glass photo gave a hex to compare. */
-  colorDeltaLabel: string | null;
+  /** Said when its color agrees with the photo of the glass; null otherwise, and without both colors. */
+  colorLabel: string | null;
   ownershipLabel: string | null;
   /** Brand name, only while the typed and read brands disagree. */
   brandName: string | null;
@@ -89,6 +105,16 @@ function conflictBrandName(candidate: CaptureCheckCandidate, conflict: CaptureBr
   return null;
 }
 
+/**
+ * Only when it agrees, in the matcher's own bands. The right shade is often further off (light,
+ * glitter: 0.11 to 0.38 on the evaluation set), so "different" would talk the user out of it.
+ */
+function colorInWords(distance: number): string | null {
+  if (distance <= HIGH_CONFIDENCE_MAX_DISTANCE) return "Same color as your photo";
+  if (distance <= MEDIUM_CONFIDENCE_MAX_DISTANCE) return "Similar color to your photo";
+  return null;
+}
+
 export function pickRowView(candidate: CaptureCheckCandidate, conflict: CaptureBrandConflict | null): PickRowView {
   const { relationship, quantity } = candidate.ownership;
   return {
@@ -96,8 +122,7 @@ export function pickRowView(candidate: CaptureCheckCandidate, conflict: CaptureB
     display: candidate.display,
     ...(candidate.hex ? { hex: candidate.hex } : {}),
     ...(candidate.finishes ? { finishes: candidate.finishes } : {}),
-    confidenceLabel: `${Math.round(candidate.confidence * 100)}% match`,
-    colorDeltaLabel: typeof candidate.colorDistance === "number" ? `Δ color ${candidate.colorDistance.toFixed(2)}` : null,
+    colorLabel: typeof candidate.colorDistance === "number" ? colorInWords(candidate.colorDistance) : null,
     ownershipLabel:
       relationship === "owned"
         ? typeof quantity === "number" && quantity > 1
