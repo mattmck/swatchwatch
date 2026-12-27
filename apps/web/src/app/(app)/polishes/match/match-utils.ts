@@ -1,10 +1,4 @@
-import {
-  classifyHexColorFamily,
-  COLOR_FAMILY_LABELS,
-  hexToOklch,
-  type HexColorFamily,
-  type MatchConfidence,
-} from "swatchwatch-shared";
+import { classifyHexColorFamily, describeHexColor, type MatchConfidence } from "swatchwatch-shared";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 
 /**
@@ -49,27 +43,11 @@ export function formatFraction(fraction: number): string {
   return pct < 1 ? "<1%" : `${pct}%`;
 }
 
-/** OKLCH lightness below which a family is called dark, and above which it is called light. */
-const DEFAULT_TONES: readonly [number, number] = [0.42, 0.8];
-const FAMILY_TONES: Partial<Record<HexColorFamily, readonly [number, number]>> = {
-  yellow: [0.65, 0.93],
-  nude: [0, 0.88],
-  brown: [0.36, 0.6],
-  grey: [0.5, 0.82],
-  black: [0, 1],
-  white: [0, 1.01],
-};
-
-/** A color in words: its family, with "Dark" or "Light" when that says more ("Dark red"). */
+/** A color in words, as Looks says it (`describeHexColor`), with a capital: "Dark red", "Pale pink". */
 export function colorName(hex: string | null | undefined): string {
-  const family = classifyHexColorFamily(hex);
-  if (!hex || !family) return "Unknown color";
-  const label = COLOR_FAMILY_LABELS[family];
-  const [dark, light] = FAMILY_TONES[family] ?? DEFAULT_TONES;
-  const { L } = hexToOklch(hex);
-  if (L < dark) return `Dark ${label.toLowerCase()}`;
-  if (L > light) return `Light ${label.toLowerCase()}`;
-  return label;
+  if (!hex || !classifyHexColorFamily(hex)) return "Unknown color";
+  const words = describeHexColor(hex);
+  return words[0].toUpperCase() + words.slice(1);
 }
 
 /** A different name for each color of a photo, by uppercase hex: "Red", "Dark red", "Red 2". */

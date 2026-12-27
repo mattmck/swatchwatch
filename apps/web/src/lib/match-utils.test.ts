@@ -27,7 +27,7 @@ describe("match-utils", () => {
       "#C8102E": "Red",
       "#670102": "Dark red",
       "#1B2A4E": "Dark blue",
-      "#A9D3F5": "Light blue",
+      "#A9D3F5": "Pale blue",
       "#F5C518": "Yellow",
       "#E3BC9A": "Nude",
       "#7B4A2D": "Brown",

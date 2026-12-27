@@ -111,7 +111,7 @@ describe("public look content", () => {
     assert.equal(publicLookVibeLine({ ...LOOK.vibe, finish: null }).split(" · ").length, 2);
   });
 
-  it("feeds the drawer's application order and finish notes, with chips as 'any shade close to'", () => {
+  it("feeds the drawer's application order and finish notes, with chips named by their color", () => {
     const steps = publicLookDetailSteps(LOOK);
     assert.equal(steps[0].polish?.name, "Matte Black");
     assert.equal(steps[1].polish, null);
@@ -119,7 +119,7 @@ describe("public look content", () => {
     const order = applicationOrder({ steps });
     assert.equal(order[0].kind, "base-coat");
     assert.match(order.find((s) => s.kind === "base")!.text, /Matte Black — Holo Taco/);
-    assert.match(order.find((s) => s.kind === "accent")!.text, /any shade close to #ABCDEF/);
+    assert.match(order.find((s) => s.kind === "accent")!.text, /any pale blue shade/);
     assert.match(order.at(-1)!.text, /matte top coat/);
     assert.deepEqual(finishNotes({ steps }).map((n) => n.finish), ["matte"]);
   });

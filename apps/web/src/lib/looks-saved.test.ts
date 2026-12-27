@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import type { Polish } from "swatchwatch-shared";
 import type { Look } from "./looks";
 import { DEFAULT_VIBE } from "./looks";
-import { MAX_SAVED_LOOKS, addSavedLook, looksToUpload, mergeSavedLooks, parseSavedLooks, removeSavedLook, toSavedLook } from "./looks-saved";
+import {
+  MAX_SAVED_LOOKS,
+  addSavedLook,
+  looksToUpload,
+  mergeSavedLooks,
+  parseSavedLooks,
+  removeSavedLook,
+  saveFailure,
+  suggestedReplacement,
+  toSavedLook,
+} from "./looks-saved";
 
 const polish = { id: "12", brand: "Brand", name: "Nude", vendorHex: "#E8D5C4", status: "owned" } as Polish;
 
@@ -34,30 +44,23 @@ describe("toSavedLook", () => {
 });
 
 describe("saved look list", () => {
-  it("adds newest first, dedupes by id and caps the list", () => {
+  it("adds newest first and dedupes by id", () => {
     const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
-    let list = addSavedLook([], saved);
-    list = addSavedLook(list, saved);
-    assert.equal(list.length, 1);
-    const many = Array.from({ length: MAX_SAVED_LOOKS + 5 }, (_, i) => ({ ...saved, id: `x${i}` }));
-    const capped = many.reduce(addSavedLook, [] as ReturnType<typeof addSavedLook>);
-    assert.equal(capped.length, MAX_SAVED_LOOKS);
-    assert.equal(capped[0].id, `x${MAX_SAVED_LOOKS + 4}`);
-    assert.deepEqual(removeSavedLook(list, saved.id), []);
+    const list = addSavedLook(addSavedLook([{ ...saved, id: "x" }], saved), saved);
+    assert.deepEqual(list.map((l) => l.id), [saved.id, "x"]);
+    assert.deepEqual(removeSavedLook(list, saved.id).map((l) => l.id), ["x"]);
   });
 
-  it("keeps every look of a list an account merge brought over the limit (#724)", () => {
+  it("never drops a look by itself, however many there are (#724, #992)", () => {
     const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
     const server = Array.from({ length: MAX_SAVED_LOOKS + 15 }, (_, i) => ({
       ...saved,
-      name: `Look ${i}`,
+      id: `x${i}`,
       savedAt: new Date(1000 * (100 - i)).toISOString(),
-    })).map((l, i) => ({ ...l, id: `x${i}` }));
-    assert.equal(mergeSavedLooks(server, []).length, server.length);
-    const added = addSavedLook(server, { ...saved, id: "new" });
-    assert.equal(added.length, server.length, "one in, one out");
-    assert.equal(added[0].id, "new");
-    assert.equal(addSavedLook(server, server[3]).length, server.length, "saving again drops nothing");
+    }));
+    const waiting = { ...saved, id: "waiting", savedAt: new Date(200_000).toISOString() };
+    assert.equal(addSavedLook(server, waiting).length, server.length + 1);
+    assert.deepEqual(mergeSavedLooks(server, [waiting]).map((l) => l.id), ["waiting", ...server.map((l) => l.id)]);
     const stored = Array.from({ length: MAX_SAVED_LOOKS + 15 }, () => saved);
     assert.equal(parseSavedLooks(JSON.stringify(stored)).length, stored.length, "the copy on this device too");
   });
@@ -83,5 +86,30 @@ describe("server sync helpers", () => {
 
   it("merges server and local looks newest first without duplicates", () => {
     assert.deepEqual(mergeSavedLooks([a], [b, a]).map((l) => l.id), [b.id, a.id]);
+  });
+});
+
+describe("a save the API does not take", () => {
+  const options = [
+    { id: "a", name: "Oldest", savedAt: "2026-01-01T00:00:00.000Z", shared: true },
+    { id: "b", name: "Next", savedAt: "2026-02-01T00:00:00.000Z", shared: false },
+  ];
+
+  it("asks for room when the account is full, or the chosen look has a share link", () => {
+    for (const code of ["saved_looks_full", "saved_look_shared"]) {
+      assert.deepEqual(saveFailure({ status: 409, body: { code, looks: options } }), { kind: "full", options });
+    }
+  });
+
+  it("keeps a look on this device only when the server could take it later", () => {
+    for (const error of [new TypeError("Failed to fetch"), { status: 500 }, { status: 401 }, { status: 429 }, undefined]) {
+      assert.deepEqual(saveFailure(error), { kind: "later" });
+    }
+    for (const status of [400, 409, 413]) assert.deepEqual(saveFailure({ status }), { kind: "rejected" });
+  });
+
+  it("suggests the oldest look without a share link, and none when all are shared", () => {
+    assert.equal(suggestedReplacement(options), "b");
+    assert.equal(suggestedReplacement([options[0]]), null);
   });
 });

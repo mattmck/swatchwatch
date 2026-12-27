@@ -143,7 +143,7 @@ export interface SwapOverrides {
 
 export const NO_SWAPS: SwapOverrides = { key: "", looks: {} };
 
-/** Swap `polish` (one of the step's owned alternatives) into the step at `stepIndex` (a look can have two accents). */
+/** Swap `polish` (one of the step's alternatives) into the step at `stepIndex` (a look can have two accents). */
 export function withSwap(overrides: SwapOverrides, key: string, look: Look, stepIndex: number, polish: Polish): SwapOverrides {
   return {
     key,

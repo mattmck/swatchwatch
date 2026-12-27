@@ -5,13 +5,21 @@
  * A saved look is an opaque display snapshot (template, vibe, steps with labels/hexes and optional
  * shade id/brand/name) validated by `validateSavedLookInput` from swatchwatch-shared and returned to
  * its owner as-is. It is never joined to `shade`, so saving a look that names someone else's
- * private shade id reveals nothing. Every statement is scoped to the authenticated user. Saving a
- * new look at `MAX_SAVED_LOOKS` drops the oldest one; an admin merge can leave an account with more,
- * and those are listed and kept: a save never drops more than the one look it adds.
+ * private shade id reveals nothing. Every statement is scoped to the authenticated user.
+ *
+ * At `MAX_SAVED_LOOKS` a new look is saved only in place of one the caller names (`?replace=<key>`,
+ * and `&endShare=1` when that look has a live share link). Without that the answer is a 409 that
+ * lists what could be replaced, and nothing changes. An admin merge can leave an account with more
+ * looks; those are listed and kept, one in and one out.
  */
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
-import type { SavedLook, SavedLookListResponse } from "swatchwatch-shared";
-import { MAX_SAVED_LOOKS, validateSavedLookInput } from "swatchwatch-shared";
+import type { SavedLook, SavedLookListResponse, SavedLooksFullResponse } from "swatchwatch-shared";
+import {
+  MAX_SAVED_LOOKS,
+  SAVED_LOOK_SHARED_CODE,
+  SAVED_LOOKS_FULL_CODE,
+  validateSavedLookInput,
+} from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
 import { withCors } from "../lib/http";
@@ -63,6 +71,26 @@ async function listLooks(userId: number): Promise<HttpResponseInit> {
   return { status: 200, jsonBody: body };
 }
 
+interface ReplaceOptionRow {
+  id: string;
+  name: string;
+  savedAt: Date | string;
+  shared: boolean;
+}
+
+/** Answer for a save that has no room: what the caller could replace, oldest first. */
+function fullResponse(code: SavedLooksFullResponse["code"], options: ReplaceOptionRow[]): HttpResponseInit {
+  const body: SavedLooksFullResponse = {
+    error:
+      code === SAVED_LOOK_SHARED_CODE
+        ? "That look has a share link, which would stop working. Turn the link off first, or choose another look."
+        : `You have ${options.length} saved looks, and an account keeps ${MAX_SAVED_LOOKS}. Remove one to save this look.`,
+    code,
+    looks: options.map((row) => ({ ...row, savedAt: new Date(row.savedAt).toISOString() })),
+  };
+  return { status: 409, jsonBody: body };
+}
+
 async function saveLook(request: HttpRequest, userId: number): Promise<HttpResponseInit> {
   const text = await request.text();
   if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) {
@@ -78,13 +106,35 @@ async function saveLook(request: HttpRequest, userId: number): Promise<HttpRespo
   if (!validation.ok) return { status: 400, jsonBody: { error: validation.error } };
   const look = validation.look;
 
-  const saved = await transaction(async (client) => {
+  const replaceKey = request.query.get("replace")?.trim() || null;
+  const endShare = request.query.get("endShare") === "1";
+
+  const outcome = await transaction(async (client): Promise<{ saved: UserLookRow } | { refused: HttpResponseInit }> => {
     // One save at a time per account, so two at once cannot both count the same looks.
     await client.query(`SELECT 1 FROM app_user WHERE user_id = $1 FOR NO KEY UPDATE`, [userId]);
-    const before = await client.query<{ count: number }>(
-      `SELECT COUNT(*)::int AS count FROM user_look WHERE user_id = $1`,
+    const existing = await client.query<ReplaceOptionRow>(
+      `SELECT ul.look_key AS id,
+              ul.name,
+              ul.saved_at AS "savedAt",
+              EXISTS (
+                SELECT 1 FROM look_share ls
+                WHERE ls.user_look_id = ul.user_look_id
+                  AND ls.user_id = $1
+                  AND ls.revoked_at IS NULL
+              ) AS shared
+       FROM user_look ul
+       WHERE ul.user_id = $1
+       ORDER BY ul.saved_at ASC, ul.user_look_id ASC`,
       [userId]
     );
+    const options = existing.rows;
+    // Saving a look again takes no room, and a stale "replace" is ignored once there is some.
+    if (options.length >= MAX_SAVED_LOOKS && !options.some((o) => o.id === look.id)) {
+      const replaced = replaceKey ? options.find((o) => o.id === replaceKey) : undefined;
+      if (!replaced) return { refused: fullResponse(SAVED_LOOKS_FULL_CODE, options) };
+      if (replaced.shared && !endShare) return { refused: fullResponse(SAVED_LOOK_SHARED_CODE, options) };
+      await client.query(`DELETE FROM user_look WHERE user_id = $1 AND look_key = $2`, [userId, replaced.id]);
+    }
     const inserted = await client.query<UserLookRow>(
       `INSERT INTO user_look (user_id, look_key, template_id, name, vibe, steps)
        VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
@@ -97,23 +147,12 @@ async function saveLook(request: HttpRequest, userId: number): Promise<HttpRespo
        RETURNING ${LOOK_COLUMNS}`,
       [userId, look.id, look.templateId, look.name, JSON.stringify(look.vibe), JSON.stringify(look.steps)]
     );
-    // One in, one out at the limit. Looks a merge brought over the limit stay.
-    await client.query(
-      `DELETE FROM user_look
-       WHERE user_id = $1
-         AND user_look_id NOT IN (
-           SELECT user_look_id FROM user_look
-           WHERE user_id = $1
-           ORDER BY saved_at DESC, user_look_id DESC
-           LIMIT $2
-         )`,
-      [userId, Math.max(MAX_SAVED_LOOKS, before.rows[0].count)]
-    );
-    return inserted.rows[0];
+    return { saved: inserted.rows[0] };
   });
+  if ("refused" in outcome) return outcome.refused;
 
   trackEvent("looks.saved", { userId, template: look.templateId, steps: look.steps.length });
-  return { status: 201, jsonBody: toSavedLook(saved) };
+  return { status: 201, jsonBody: toSavedLook(outcome.saved) };
 }
 
 async function deleteLook(request: HttpRequest, userId: number): Promise<HttpResponseInit> {

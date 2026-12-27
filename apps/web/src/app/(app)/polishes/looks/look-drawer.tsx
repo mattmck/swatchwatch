@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { Repeat } from "lucide-react";
 import type { Polish } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
@@ -15,33 +16,59 @@ import {
 } from "@/components/ui/dialog";
 import type { Look, Vibe } from "@/lib/looks";
 import { shopCandidatesForStep } from "@/lib/looks";
-import { applicationOrder, finishNotes } from "@/lib/looks-detail";
-import { ColorLabLink, LookSwatchStrip } from "./look-card";
+import { applicationOrder, finishNotes, type ApplicationStep, type FinishNote } from "@/lib/looks-detail";
+import { EstimatedColorNote, LookColorSearchLink, LookSwatchStrip, PolishLink } from "./look-card";
+import { TryAgainButton } from "./notice";
 
 interface LookDrawerProps {
   look: Look | null;
   vibe: Vibe;
   /** Catalog rows loaded so far, the pool for "to buy" substitutions. */
   catalogPool: readonly Polish[];
-  /** True while catalog rows for this look's colors are still loading. */
-  catalogLoading: boolean;
+  /** Where the catalog rows for this look's colors stand. */
+  catalogStatus: "loading" | "ready" | "failed";
+  onRetryCatalog: () => void;
+  /** `returnTo` for polish detail links (this page with its vibe, seed and swaps). */
+  returnTo: string;
   onOpenChange: (open: boolean) => void;
   /** Swap the polish of the step at `stepIndex` (a look can have two accents). */
   onSwap: (stepIndex: number, polish: Polish) => void;
   /** `/polishes/search` seeded with the look's palette (#386). */
-  colorLabHref: string | null;
-  onColorLab: () => void;
+  colorSearchHref: string | null;
+  onColorSearch: () => void;
 }
 
-function Candidate({ polish, action }: { polish: Polish; action?: React.ReactNode }) {
+/** "How to apply it" and the finish notes, for a recommended look and a saved one. */
+export function LookInstructions({ order, notes }: { order: readonly ApplicationStep[]; notes: readonly FinishNote[] }) {
   return (
-    <li className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-      <ColorDot hex={resolveDisplayHex(polish)} size="sm" />
-      <span className="min-w-0 flex-1 truncate">
-        {polish.name} <span className="text-muted-foreground">· {polish.brand}</span>
-      </span>
-      {action}
-    </li>
+    <>
+      <section aria-labelledby="look-order">
+        <h3 id="look-order" className="mb-2 text-sm font-semibold">
+          How to apply it
+        </h3>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+          {order.map((step, index) => (
+            <li key={`${step.kind}-${index}`}>
+              <span className="font-medium">{step.title}.</span> {step.text}
+            </li>
+          ))}
+        </ol>
+      </section>
+      {notes.length > 0 && (
+        <section aria-labelledby="look-finishes">
+          <h3 id="look-finishes" className="mb-2 text-sm font-semibold">
+            Finish notes
+          </h3>
+          <ul className="space-y-1.5 text-sm">
+            {notes.map((note) => (
+              <li key={note.finish}>
+                <span className="font-medium capitalize">{note.finish}:</span> {note.note}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -49,9 +76,26 @@ function Candidate({ polish, action }: { polish: Polish; action?: React.ReactNod
  * A look in detail: application order, finish notes and, per step, substitutions (the next owned
  * polishes to swap in, and catalog shades to buy). Opens from a look card's Details button.
  */
-export function LookDrawer({ look, vibe, catalogPool, catalogLoading, onOpenChange, onSwap, colorLabHref, onColorLab }: LookDrawerProps) {
-  const order = look ? applicationOrder(look) : [];
-  const notes = look ? finishNotes(look) : [];
+export function LookDrawer({
+  look,
+  vibe,
+  catalogPool,
+  catalogStatus,
+  onRetryCatalog,
+  returnTo,
+  onOpenChange,
+  onSwap,
+  colorSearchHref,
+  onColorSearch,
+}: LookDrawerProps) {
+  // A swap takes the tapped button away: focus moves to that step's heading, which names the new polish.
+  const swappedStep = useRef<number | null>(null);
+  const headings = useRef<(HTMLParagraphElement | null)[]>([]);
+  useEffect(() => {
+    if (swappedStep.current === null) return;
+    headings.current[swappedStep.current]?.focus();
+    swappedStep.current = null;
+  }, [look]);
   return (
     <Dialog open={look !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -63,79 +107,89 @@ export function LookDrawer({ look, vibe, catalogPool, catalogLoading, onOpenChan
           <div className="space-y-6">
             <div className="space-y-1">
               <LookSwatchStrip steps={look.steps} className="h-10" />
-              {colorLabHref && (
+              {colorSearchHref && (
                 <div className="flex justify-end">
-                  <ColorLabLink href={colorLabHref} onClick={onColorLab} lookName={look.name} />
+                  <LookColorSearchLink href={colorSearchHref} onClick={onColorSearch} />
                 </div>
               )}
             </div>
 
-            <section aria-labelledby="look-order">
-              <h3 id="look-order" className="mb-2 text-sm font-semibold">
-                How to apply it
-              </h3>
-              <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-                {order.map((step, index) => (
-                  <li key={`${step.kind}-${index}`}>
-                    <span className="font-medium">{step.title}.</span> {step.text}
-                  </li>
-                ))}
-              </ol>
-            </section>
-
-            {notes.length > 0 && (
-              <section aria-labelledby="look-finishes">
-                <h3 id="look-finishes" className="mb-2 text-sm font-semibold">
-                  Finish notes
-                </h3>
-                <ul className="space-y-1.5 text-sm">
-                  {notes.map((note) => (
-                    <li key={note.finish}>
-                      <span className="font-medium capitalize">{note.finish}:</span> {note.note}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            <LookInstructions order={applicationOrder(look)} notes={finishNotes(look)} />
 
             <section aria-labelledby="look-subs" className="space-y-3">
               <h3 id="look-subs" className="text-sm font-semibold">
-                Substitutions
+                Other polishes that work
               </h3>
+              {catalogStatus === "failed" && (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span>Couldn&apos;t load polishes to buy. The ones you own are below.</span>
+                  <TryAgainButton onClick={onRetryCatalog} />
+                </div>
+              )}
               {look.steps.map((step, index) => {
                 const shop = shopCandidatesForStep(look, index, catalogPool, vibe);
+                const mine = step.alternatives.filter((alt) => alt.status === "owned");
+                // The recommended polish of a swapped step, when it is one to buy.
+                const undo = step.alternatives.filter((alt) => alt.status !== "owned");
                 return (
                   <div key={`${step.role}-${index}`}>
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</p>
-                    {step.alternatives.length === 0 && shop.length === 0 ? (
-                      <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                        {catalogLoading ? "Looking for substitutes…" : "No close substitutes found."}
+                    <p
+                      ref={(node) => {
+                        headings.current[index] = node;
+                      }}
+                      tabIndex={-1}
+                      className="rounded-sm text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                    >
+                      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</span>
+                      {step.polish && <span> · now {step.polish.name}</span>}
+                    </p>
+                    {mine.length + undo.length + shop.length === 0 ? (
+                      <p className="py-1.5 text-sm text-muted-foreground">
+                        {catalogStatus === "loading"
+                          ? "Looking for more…"
+                          : catalogStatus === "failed" || vibe.ownedOnly
+                            ? "You own nothing else this close."
+                            : "Nothing else comes this close."}
                       </p>
                     ) : (
                       <ul>
-                        {step.alternatives.map((alt) => (
-                          <Candidate
-                            key={`own-${alt.id}`}
-                            polish={alt}
-                            action={
-                              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs pointer-coarse:h-9" onClick={() => onSwap(index, alt)}>
-                                <Repeat className="size-3.5" aria-hidden />
-                                Use (owned)
-                              </Button>
-                            }
-                          />
+                        {[...undo, ...mine].map((alt) => (
+                          <li key={alt.id} className="flex items-center gap-2 py-1">
+                            <ColorDot hex={resolveDisplayHex(alt)} size="sm" className="shrink-0" />
+                            <span className="min-w-0 flex-1 text-sm">
+                              <span className="block truncate">{alt.name}</span>
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {alt.brand} · {alt.status === "owned" ? "you own it" : "to buy"}
+                              </span>
+                              <EstimatedColorNote polish={alt} />
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Use ${alt.name} for ${step.label}`}
+                              onClick={() => {
+                                swappedStep.current = index;
+                                onSwap(index, alt);
+                              }}
+                            >
+                              <Repeat className="size-3.5" aria-hidden />
+                              Use
+                            </Button>
+                          </li>
                         ))}
                         {shop.map((row) => (
-                          <Candidate
-                            key={`shop-${row.id}`}
-                            polish={row}
-                            action={
-                              <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                                To buy
-                                <BuyFromBrandLink url={row.buyUrl} brand={row.brand} name={row.name} />
-                              </span>
-                            }
-                          />
+                          <li key={row.id} className="flex items-center gap-2 py-1">
+                            <ColorDot hex={resolveDisplayHex(row)} size="sm" className="shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <PolishLink polish={row} returnTo={returnTo} />
+                            </div>
+                            {row.buyUrl ? (
+                              <BuyFromBrandLink url={row.buyUrl} brand={row.brand} name={row.name} variant="button" />
+                            ) : (
+                              <span className="text-xs text-muted-foreground">To buy</span>
+                            )}
+                          </li>
                         ))}
                       </ul>
                     )}
