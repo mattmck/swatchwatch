@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { API_BASE_URL, getAuthHeaders } from "./api";
 
 /**
@@ -77,6 +77,18 @@ export function isPrivateImageUrl(
   }
 }
 
+/**
+ * `url` with the image route's resize parameters: a square crop of `size` px, as WebP. Asked for by
+ * small tiles, so a page of 20 photos does not fetch 20 full-size ones.
+ */
+export function squareImageUrl(url: string, size: number): string {
+  const params = `w=${size}&h=${size}&fit=cover&fm=webp`;
+  return `${url}${url.includes("?") ? "&" : "?"}${params}`;
+}
+
+/** After this a load that has not settled counts as failed, so a tile never spins for ever. */
+export const PRIVATE_IMAGE_TIMEOUT_MS = 30_000;
+
 /** Map an HTTP status from the image route to the load outcome. */
 export function classifyPrivateImageResponse(status: number): PrivateImageOutcome {
   if (status >= 200 && status < 300) {
@@ -112,6 +124,8 @@ export interface PrivateImageLoadOptions {
    * bypass, where admin calls use `NEXT_PUBLIC_AUTH_DEV_ADMIN_USER_ID`; a real session has one token.
    */
   admin?: boolean;
+  /** Give up after this long; default `PRIVATE_IMAGE_TIMEOUT_MS`. */
+  timeoutMs?: number;
 }
 
 export interface PrivateImageLoad {
@@ -134,36 +148,47 @@ export function loadPrivateImage(
   options: PrivateImageLoadOptions = {}
 ): PrivateImageLoad {
   const controller = new AbortController();
-  let disposed = false;
+  /** Set once an outcome was reported or the load was abandoned; nothing is reported after that. */
+  let closed = false;
   let objectUrl: string | null = null;
+
+  const settle = (state: PrivateImageState) => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    onSettled(state);
+  };
+  const timer = setTimeout(() => {
+    settle({ status: "error", objectUrl: null });
+    controller.abort();
+  }, options.timeoutMs ?? PRIVATE_IMAGE_TIMEOUT_MS);
 
   const done = (async () => {
     try {
       const headers = await deps.getHeaders({ admin: options.admin === true });
-      if (disposed) return;
+      if (closed) return;
       const response = await deps.fetch(url, { headers, signal: controller.signal });
-      if (disposed) return;
+      if (closed) return;
 
       const outcome = classifyPrivateImageResponse(response.status);
       if (outcome !== "ready") {
-        onSettled({ status: outcome, objectUrl: null });
+        settle({ status: outcome, objectUrl: null });
         return;
       }
 
       const blob = await response.blob();
-      if (disposed) return;
+      if (closed) return;
       objectUrl = deps.createObjectURL(blob);
-      onSettled({ status: "ready", objectUrl });
+      settle({ status: "ready", objectUrl });
     } catch {
-      if (!disposed) {
-        onSettled({ status: "error", objectUrl: null });
-      }
+      settle({ status: "error", objectUrl: null });
     }
   })();
 
   return {
     dispose: () => {
-      disposed = true;
+      closed = true;
+      clearTimeout(timer);
       controller.abort();
       if (objectUrl) {
         deps.revokeObjectURL(objectUrl);
@@ -179,17 +204,20 @@ export function loadPrivateImage(
  *
  * Non-private or empty URLs return `idle` with no object URL, and callers
  * should render the plain URL. Private URLs return `loading`, then `ready`
- * with an object URL, `denied` on 401/403, or `error` otherwise. The object
+ * with an object URL, `denied` on 401/403, or `error` otherwise (a load that takes too
+ * long included); `retry` asks again. The object
  * URL is revoked when `url` changes or the component unmounts, and responses
  * for a previous `url` are ignored.
  */
 export function usePrivateImage(
   url: string | null | undefined,
-  options: PrivateImageLoadOptions = {}
-): PrivateImageState {
+  options: Pick<PrivateImageLoadOptions, "admin"> = {}
+): PrivateImageState & { retry: () => void } {
   const privateUrl = url && isPrivateImageUrl(url) ? url : null;
   const admin = options.admin === true;
   const [settled, setSettled] = useState<{ url: string; state: PrivateImageState } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
   useEffect(() => {
     if (!privateUrl) return;
@@ -205,9 +233,9 @@ export function usePrivateImage(
       // shows `loading` instead of a dead blob reference.
       setSettled((current) => (current?.url === privateUrl ? null : current));
     };
-  }, [privateUrl, admin]);
+  }, [privateUrl, admin, attempt]);
 
-  if (!privateUrl) return IDLE_STATE;
-  if (!settled || settled.url !== privateUrl) return LOADING_STATE;
-  return settled.state;
+  if (!privateUrl) return { ...IDLE_STATE, retry };
+  if (!settled || settled.url !== privateUrl) return { ...LOADING_STATE, retry };
+  return { ...settled.state, retry };
 }

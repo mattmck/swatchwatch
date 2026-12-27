@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildWearHistory, wearHistoryTitle, type Manicure, type ManicurePolish } from "./manicure";
+import { buildWearHistory, canLogAsWorn, wearHistoryTitle, type Manicure, type ManicurePolish } from "./manicure";
 
 function polish(shadeId: string, position: number, role: ManicurePolish["role"] = "color"): ManicurePolish {
   return { shadeId, inventoryItemId: null, role, position, brand: "B", name: `N${shadeId}` };
@@ -28,6 +28,17 @@ describe("buildWearHistory", () => {
   it("limits and handles empty input", () => {
     assert.equal(buildWearHistory(rows, 7, 2).length, 2);
     assert.deepEqual(buildWearHistory([], 7), []);
+  });
+});
+
+describe("canLogAsWorn", () => {
+  it("allows only an owned polish that is not an accessory", () => {
+    assert.equal(canLogAsWorn({ status: "owned" }), true);
+    assert.equal(canLogAsWorn({ status: "owned", productCategory: "base_coat" }), true);
+    assert.equal(canLogAsWorn({ status: "owned", productCategory: "accessory" }), false);
+    for (const status of ["wishlist", "destash", "archived", null, undefined] as const) {
+      assert.equal(canLogAsWorn({ status }), false, String(status));
+    }
   });
 });
 

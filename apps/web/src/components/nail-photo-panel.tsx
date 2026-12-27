@@ -139,7 +139,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
     <div className="flex size-full flex-col items-center justify-center gap-2 rounded-xl bg-muted p-2 text-center text-xs text-muted-foreground">
       <ImageOff className="size-5" aria-hidden="true" />
       <span>Couldn&apos;t load your photo.</span>
-      <Button type="button" variant="ghost" size="xs" onClick={retryImage}>
+      <Button type="button" variant="ghost" size="xs" className="pointer-coarse:min-h-11" onClick={retryImage}>
         <RefreshCw aria-hidden="true" />
         Retry
       </Button>
@@ -154,7 +154,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
       <div className="flex size-full flex-col items-center justify-center gap-2 rounded-xl bg-muted p-2 text-center text-xs text-muted-foreground">
         <ImageOff className="size-5" aria-hidden="true" />
         <span>{loadError}</span>
-        <Button type="button" variant="ghost" size="xs" onClick={reload}>
+        <Button type="button" variant="ghost" size="xs" className="pointer-coarse:min-h-11" onClick={reload}>
           <RefreshCw aria-hidden="true" />
           Retry
         </Button>
