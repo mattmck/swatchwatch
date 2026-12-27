@@ -115,12 +115,13 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: [{ frameId: String(state.nextFrameId++) }], rowCount: 1 };
   }
 
-  // Catalog barcode lookup: bc.gtin = ANY($1).
-  if (/FROM barcode bc/i.test(norm)) {
+  // Catalog barcode lookup: bc.gtin = ANY($1). A retired code (#1023) is no hit.
+  if (/FROM barcode bc JOIN sku/i.test(norm)) {
     assert.ok(Array.isArray(params[0]), "catalog lookup takes an array of keys");
+    assert.match(norm, /bc\.retired_at IS NULL/);
     for (const key of params[0]) {
       const row = state.barcodes.get(key);
-      if (row) return { rows: [row], rowCount: 1 };
+      if (row && !row.retired) return { rows: [row], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
   }
@@ -142,6 +143,8 @@ async function fakeQuery(via, sql, params = []) {
   if (/FROM external_product ep/i.test(norm)) {
     assert.match(norm, /regexp_replace\(ep\.gtin/);
     assert.match(norm, /sh\.status = 'active'/);
+    assert.match(norm, /NOT EXISTS \( SELECT 1 FROM barcode bc WHERE bc\.gtin = ANY\(\$2::text\[\]\) AND bc\.retired_at IS NOT NULL \)/);
+    if (params[1].some((key) => state.barcodes.get(key)?.retired)) return { rows: [], rowCount: 0 };
     const rows = state.externalProducts
       .filter((p) => params[0].includes(p.gtin.replace(/[\s-]/g, "")) && p.status === "active")
       .map((p) => ({ shadeId: String(p.shadeId), brand: p.brand, shadeName: p.shadeName }));
@@ -331,6 +334,25 @@ describe("capture resolver — barcode lookup", () => {
     const fallback = sqlCalls.find((c) => /FROM external_product ep/i.test(c.sql));
     assert.ok(fallback.params[0].includes(UPC_A), "12-digit spelling is searched");
     assert.ok(fallback.params[0].includes(CANONICAL), "13-digit spelling is searched");
+  });
+
+  it("a retired code matches nobody by the catalog or by the product that carried it, only its own learner (#1023)", async () => {
+    state.barcodes.set(CANONICAL, { skuId: String(SKU_ID), shadeId: String(SHADE_ID), brand: "OPI", productName: "X", shadeName: "X", retired: true });
+    state.externalProducts.push({ gtin: UPC_A, shadeId: SHADE_ID, status: "active", brand: "OPI", shadeName: "X" });
+    let res = await invoke("capture-check");
+    assert.notEqual(res.jsonBody.outcome, "matched");
+
+    state.userBarcodes.push({ userId: OWNER, gtin: CANONICAL, shadeId: OTHER_SHADE_ID });
+    res = await invoke("capture-check");
+    assert.equal(res.jsonBody.outcome, "matched");
+    assert.equal(res.jsonBody.match.entityId, String(OTHER_SHADE_ID));
+  });
+
+  it("a shared code wins over the caller's own learned one", async () => {
+    state.barcodes.set(CANONICAL, { skuId: String(SKU_ID), shadeId: String(SHADE_ID), brand: "OPI", productName: "X", shadeName: "X" });
+    state.userBarcodes.push({ userId: OWNER, gtin: CANONICAL, shadeId: OTHER_SHADE_ID });
+    const res = await invoke("capture-check");
+    assert.equal(res.jsonBody.match.entityId, String(SKU_ID));
   });
 
   it("does not auto-match when the GTIN's products map to more than one shade", async () => {

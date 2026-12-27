@@ -8,7 +8,7 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 | [`color.md`](color.md) | Color families, color-distance sort, estimated hexes, shared color utilities. |
 | [`hexes-and-images.md`](hexes-and-images.md) | Shade hexes and provenance, snap step, hex labels / promotion, catalog thumbnails and galleries. |
 | [`inventory-and-wear.md`](inventory-and-wear.md) | Inventory status rules, wear stats, collection stats, wishlist value. |
-| [`capture-barcodes-bottle.md`](capture-barcodes-bottle.md) | Barcodes and the guided bottle recognition flow. |
+| [`capture-barcodes-bottle.md`](capture-barcodes-bottle.md) | Barcodes (lookup, admin corrections, sharing learned codes) and the guided bottle recognition flow. |
 | [`ingestion-sources.md`](ingestion-sources.md) | Data sources, connectors, retailer / feed write rules, listing freshness, buy links, MakeupAPI, brand-store correction. |
 | [`private-media-and-sharing.md`](private-media-and-sharing.md) | Private user media, capture frames, shareable wishlist and looks. |
 | [`mobile-app.md`](mobile-app.md) | The Expo app in `apps/mobile`. |
@@ -39,9 +39,14 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 - `docs/looks-experience-plan.md` — Looks plan (2026-02) with a status section on what shipped client-side and what is not built yet
 - `docs/plan-catalog-hygiene.md` — #347/#348/#349 catalog hygiene plan behind D23 (product categories, non-polish cleanup)
 - `docs/superpowers/specs/2026-10-24-multi-color-shades-design.md` — plan (not built) for thermal / magnetic / multichrome shades with 2–4 color stops rendered as a gradient, kept additive to the single display hex
+- `docs/designs/multi-color-shades.md` — design for a decision (#1026, not built): answers the October plan's four open questions, checks it against the code, and proposes a first slice: thermals get one hand-picked second color, shown and searchable
+- `docs/designs/bins-and-storage.md` — design for a decision (#1026, not built): "start from the pile" (Looks from exactly the chosen bottles), then a place per polish; what happens on archive, merge, export and sharing; how well Looks works from 3 to 15 bottles
+- `docs/designs/launch-radar.md` — design for a decision (#1026, not built): "New from your brands"; what the catalog knows about dates and how far to trust it, the rule for "new", and which brands it may cover
+- `docs/designs/brand-source-research.md` — #1026, #535: per brand, what the app has, the permission on record, what the brand's own pages say (URLs, read 2026-12-27), a recommended route, and three draft emails for the owner to send
 - `docs/roadmap-2026-10-to-12.md` — Oct–Dec 2026 roadmap: research, the four M2 sprints with status lines, §4 success metrics, §5 deferrals, §6 decisions
 - `docs/mvp-launch-plan.md` — current plan (2026-12-23): invited-beta MVP launch — owner answers, collector research, feature audit of dev and prod, what to cut, one-PR tasks with acceptance criteria and owner-only items; supersedes the ship plan below
 - `docs/dev-future-plan.md` — plan for the `dev-future` branch line (#963): every feature hidden from the beta brought to the beta's standard; inventory, tasks by wave, file ownership, feature-flag options, trend-aware Looks, owner decisions, migrations ledger, pass records
+- `docs/voice-rapid-add-design.md` — #1023: hands-free Rapid Add ("read the bottle aloud"), not built: on-device speech against Azure Speech, what is said at each step of inventory mode, privacy, failures, testing, size and a recommendation; the owner chooses the engine
 - `docs/bottle-color-rule-2026-12.md` — D13 (#621): why a question-band name still needs the glass color within 0.05 OKLAB, the color rules compared on nine eval runs, and the short exact name rule shipped instead
 - `docs/bottle-brand-reads-2026-12.md` — D11/D12 remainder (#636): why catalog bottles still end as a question, which are brand causes, the brand rules compared on ten eval runs and against the whole catalog, and the weak-brand rule shipped
 - `docs/flex-consumption-plan-2026-12.md` — #885: moving the API to Flex Consumption, dev first: why, cost, database connections, steps, checks, way back

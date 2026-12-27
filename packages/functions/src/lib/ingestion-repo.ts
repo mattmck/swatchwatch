@@ -4751,9 +4751,13 @@ export async function materializeHoloTacoRecords(
         );
       }
       for (const conflict of delta.barcodeConflicts) {
-        // First shade wins: the GTIN stays where it is; an admin can move it if it is wrong.
+        // First shade wins, and so does an admin's correction (/admin?tab=barcodes, #1023).
         options?.progressLogger?.warn(
-          `${sourceLogPrefix} Barcode ${conflict.gtin} of ${record.externalId} already belongs to shade ${conflict.existingShadeId}; kept there`,
+          `${sourceLogPrefix} Barcode ${conflict.gtin} of ${record.externalId} ${
+            conflict.retired
+              ? "was retired by an admin; not linked"
+              : `already belongs to shade ${conflict.existingShadeId}; kept there`
+          }`,
           {
             externalId: record.externalId,
             gtin: conflict.gtin,

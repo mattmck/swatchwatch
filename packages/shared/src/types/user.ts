@@ -102,7 +102,8 @@ export interface AdminUserIdentity {
  * promotion; the MakeupAPI dedupe; the brand-store shade correction) have no target user; the shade id is in `changes`. The
  * `data_source.*` and `brand.*` actions (admin Sources tab) also have no target user; the
  * source or brand id is in `changes`. Neither has `feature_flag.update` (#969): the feature's name
- * is in `changes`.
+ * is in `changes`. The `barcode.*` actions (#1023) have none either: the code and the shades are in
+ * `changes`, never who learned the code.
  */
 export const ADMIN_AUDIT_ACTIONS = [
   "user.update",
@@ -121,6 +122,10 @@ export const ADMIN_AUDIT_ACTIONS = [
   "brand.create",
   "brand.profile_update",
   "feature_flag.update",
+  "barcode.move",
+  "barcode.retire",
+  "barcode.promote",
+  "barcode.dismiss",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];

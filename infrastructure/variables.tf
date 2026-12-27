@@ -540,6 +540,17 @@ variable "capture_frames_per_hour" {
   }
 }
 
+variable "barcode_promotion_min_users" {
+  description = "How many users must have learned the same barcode for the same polish before an admin may share it, 2-1000; 0 switches the feature off (BARCODE_PROMOTION_MIN_USERS)"
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.barcode_promotion_min_users == 0 || (var.barcode_promotion_min_users >= 2 && var.barcode_promotion_min_users <= 1000 && floor(var.barcode_promotion_min_users) == var.barcode_promotion_min_users)
+    error_message = "barcode_promotion_min_users must be 0 (off) or a whole number between 2 and 1000."
+  }
+}
+
 variable "ingestion_stranded_sweep_schedule" {
   description = "NCRONTAB schedule (UTC) of the ingestion-stranded-sweep timer (INGESTION_STRANDED_SWEEP_SCHEDULE)"
   type        = string
