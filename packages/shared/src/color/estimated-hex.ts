@@ -1,5 +1,4 @@
 import type { MatchConfidence } from "../types/color-match";
-import type { Polish } from "../types/polish";
 import { confidenceForDistance } from "./thresholds";
 
 /**
