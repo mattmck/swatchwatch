@@ -31,6 +31,7 @@ for (const [script, args, option] of [
   ["backfill-brand-store-rejected.cjs", ["--write", "--sources=OrlyShopify"], "--sources=OrlyShopify"],
   ["backfill-brand-store-rejected.cjs", ["--sources", "--write"], "--sources"],
   ["dedupe-gallery-images.cjs", ["--write", "--shade=12"], "--shade=12"],
+  ["backfill-private-matches.cjs", ["--write", "--after=12"], "--after=12"],
 ]) {
   test(`${script} ${args.join(" ")} stops before the first request`, async (t) => {
     const { code, stderr, requests } = await run(t, script, args);

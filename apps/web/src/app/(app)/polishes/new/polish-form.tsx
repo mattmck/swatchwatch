@@ -1,15 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { FinishName, PolishCreateRequest, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import type {
+  FinishName,
+  FinishType,
+  Polish,
+  PolishCreateRequest,
+  PolishCreateResponse,
+  PolishStatus,
+  PolishUpdateRequest,
+} from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
-import { createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
+import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
 import {
   dupesForNewShade,
   newShadeGuardKey,
@@ -44,33 +53,56 @@ import {
 } from "@/components/ui/card";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ColorDot } from "@/components/color-dot";
+import { FinishBadges } from "@/components/finish-badges";
 import { ErrorState } from "@/components/error-state";
 import { loadErrorMessage } from "@/lib/offline";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
 import { RAPID_ADD_HREF } from "@/lib/app-nav";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
 import { leaveManualSave } from "@/lib/rapid-add-shelf";
+import {
+  firstInvalidField,
+  isFoldedField,
+  isQuantity,
+  parsePrice,
+  parseTags,
+  savedOf,
+  serverFieldError,
+  validateManualAdd,
+  type ManualAddErrors,
+  type ManualAddField,
+} from "@/lib/manual-add-form";
+import { CatalogSuggestionList, useCatalogSuggestions } from "./catalog-suggestions";
+import { FieldError, FormField, fieldErrorId } from "./form-field";
+import { SavedPolish } from "./saved-polish";
 
+/** Named for a screen reader, and as the tooltip: a color code says nothing to most people. */
 const PRESET_SWATCHES = [
-  "#F8D3E2",
-  "#F7A8C1",
-  "#F46A8D",
-  "#E14F65",
-  "#FFAF6D",
-  "#F7D878",
-  "#F1F1A3",
-  "#B7E4A8",
-  "#6BD4B0",
-  "#4EC9E2",
-  "#6A8FF6",
-  "#9C7BFF",
-  "#C899FF",
-  "#F6B8FF",
+  { hex: "#F8D3E2", name: "Pale pink" },
+  { hex: "#F7A8C1", name: "Light pink" },
+  { hex: "#F46A8D", name: "Hot pink" },
+  { hex: "#E14F65", name: "Coral red" },
+  { hex: "#FFAF6D", name: "Orange" },
+  { hex: "#F7D878", name: "Yellow" },
+  { hex: "#F1F1A3", name: "Pale yellow" },
+  { hex: "#B7E4A8", name: "Light green" },
+  { hex: "#6BD4B0", name: "Mint" },
+  { hex: "#4EC9E2", name: "Turquoise" },
+  { hex: "#6A8FF6", name: "Blue" },
+  { hex: "#9C7BFF", name: "Purple" },
+  { hex: "#C899FF", name: "Lavender" },
+  { hex: "#F6B8FF", name: "Orchid pink" },
 ];
 
 const RATING_STARS = [1, 2, 3, 4, 5] as const;
 
-export default function PolishForm() {
+/** `/polishes/new`: add a polish by hand, or edit one (`?id=`). "Add another" starts a fresh form. */
+export default function PolishFormPage() {
+  const [round, setRound] = useState(0);
+  return <PolishForm key={round} another={round > 0} onAddAnother={() => setRound((value) => value + 1)} />;
+}
+
+function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother: () => void }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");
@@ -78,7 +110,9 @@ export default function PolishForm() {
   const listHref = safeReturnTo(returnTo);
   const isEditing = Boolean(editId);
   // Rapid Add's unknown-barcode path: the scanned code (remembered on save) and any names it read.
-  const [scanPrefill] = useState(() => (editId ? {} : scanPrefillFromParams(new URLSearchParams(searchParams.toString()))));
+  const [scanPrefill] = useState(() =>
+    editId || another ? {} : scanPrefillFromParams(new URLSearchParams(searchParams.toString()))
+  );
   const [form, setForm] = useState({
     brand: scanPrefill.brand ?? "",
     name: scanPrefill.name ?? "",
@@ -101,6 +135,13 @@ export default function PolishForm() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ManualAddErrors>({});
+  /** The catalog polish chosen from the suggestions: the save adds that one. */
+  const [picked, setPicked] = useState<Polish | null>(null);
+  const [saved, setSaved] = useState<PolishCreateResponse | null>(null);
+  const pickedRef = useRef<HTMLDivElement>(null);
+  /** False until the user changes the number: then the API's own rule for the status decides. */
+  const [quantityTyped, setQuantityTyped] = useState(isEditing);
   const [loadingExisting, setLoadingExisting] = useState(isEditing);
   // Edit mode: the polish could not be loaded. The form is not shown then: saving it would write its
   // empty fields over the stored ones.
@@ -127,6 +168,10 @@ export default function PolishForm() {
   // Finishes already saved on the polish being edited. They stay visible/selectable even when
   // they are not (or no longer) in the reference finish list, so editing never silently drops them.
   const [savedFinishes, setSavedFinishes] = useState<string[]>([]);
+  /** Adding it again would only write over the user's own row. */
+  const alreadyOwned = picked?.status === "owned";
+  /** A scan sent here is finished by the save, also on a polish the user has: it learns the barcode. */
+  const finishesScan = Boolean(scanPrefill.barcode || scanPrefill.captureId);
   const minQuantity = isEditing ? 0 : 1;
   const quantity = form.quantity === "" ? minQuantity : Math.max(minQuantity, Math.floor(Number(form.quantity)) || 0);
   const { finishTypes } = useReferenceData();
@@ -153,6 +198,38 @@ export default function PolishForm() {
 
   function update(field: string, value: string | number) {
     setForm((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => (prev[field as ManualAddField] ? { ...prev, [field]: undefined } : prev));
+  }
+
+  const { comboboxProps, list: suggestionList } = useCatalogSuggestions({
+    brand: form.brand,
+    name: form.name,
+    enabled: !isEditing && !picked,
+    onPick: (polish) => {
+      flushSync(() => {
+        setPicked(polish);
+        setFieldErrors({});
+        setSubmitError(null);
+      });
+      // The fields it was typed into are gone; the block that replaced them says what was chosen.
+      pickedRef.current?.focus();
+    },
+  });
+
+  /** Back to the typed brand and name, which were kept. */
+  function unpick() {
+    flushSync(() => setPicked(null));
+    document.getElementById("name")?.focus();
+  }
+
+  /** Shows each message at its field and moves to the first one. */
+  function showFieldErrors(errors: ManualAddErrors) {
+    const first = firstInvalidField(errors);
+    flushSync(() => {
+      setFieldErrors(errors);
+      if (first && isFoldedField(first)) setMoreOpen(true);
+    });
+    if (first) document.getElementById(first === "colorHex" ? "colorCode" : first)?.focus();
   }
 
   useEffect(() => {
@@ -201,35 +278,27 @@ export default function PolishForm() {
     };
   }, [editId, loadAttempt]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit(e?: React.FormEvent, options: { anotherBottle?: boolean } = {}) {
+    e?.preventDefault();
+    if (alreadyOwned && !finishesScan) return;
     setSubmitError(null);
-    const trimmedPrice = form.purchasePrice.trim();
-    const parsedPrice = trimmedPrice ? Number(trimmedPrice) : null;
-    if (parsedPrice !== null && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
-      setSubmitError("The purchase price must be a number, such as 12.50");
-      return;
-    }
+    // An owned pick has no Quantity box, so nothing typed into it earlier counts.
+    const errors = validateManualAdd(alreadyOwned ? { ...form, quantity: "" } : form, { catalogPolish: catalogPolish || picked !== null, minQuantity });
+    showFieldErrors(errors);
+    if (firstInvalidField(errors)) return;
+    const price = parsePrice(form.purchasePrice);
     const currency = form.purchaseCurrency.trim().toUpperCase();
-    if (currency && !/^[A-Z]{3}$/.test(currency)) {
-      setSubmitError("Currency must be a 3-letter code such as USD");
-      return;
-    }
     const hex = form.colorHex.trim() ? normalizeHexColor(form.colorHex) : null;
-    if (form.colorHex.trim() && !hex) {
-      setSubmitError("The color code must look like #C2185B. Pick a color, or clear the box.");
-      return;
-    }
     setSubmitting(true);
     // Editing sends null for emptied fields (price, currency, rating, notes, size, tags) so the API clears them; creating omits them.
     const emptyValue = isEditing ? null : undefined;
-    const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
+    const tags = parseTags(form.tags);
     // An owned polish saved with 0 bottles is archived, like − on the last bottle (D5c).
     const status = formStatusForSave(form.status, quantity);
     const shadeFields: PolishCreateRequest = {
-      brand: form.brand,
-      name: form.name,
-      color: form.color,
+      brand: form.brand.trim(),
+      name: form.name.trim(),
+      color: form.color.trim(),
       vendorHex: hex && form.colorHex !== originalHex ? hex : undefined,
       finish: legacyFinishForSubmit(),
       finishes: form.finishes,
@@ -237,10 +306,14 @@ export default function PolishForm() {
       collection: isEditing ? form.collection.trim() : form.collection.trim() || undefined,
     };
     const payload: PolishUpdateRequest = {
-      ...(catalogPolish ? {} : shadeFields),
-      quantity,
+      // A chosen catalog polish is named by its id; nothing about the shade itself is sent.
+      ...(picked ? { shadeId: picked.id } : catalogPolish ? {} : shadeFields),
+      // The count of a polish the user has is never sent from here, where it can be old: another bottle is
+      // added to what the API has. A count is only replaced by editing the polish.
+      quantity: quantityTyped && !alreadyOwned ? quantity : undefined,
+      addBottle: options.anotherBottle ? true : undefined,
       status,
-      purchasePrice: parsedPrice === null ? emptyValue : Math.round(parsedPrice * 100) / 100,
+      purchasePrice: price ?? emptyValue,
       purchaseCurrency: currency || emptyValue,
       size: form.size || emptyValue,
       rating: form.rating || emptyValue,
@@ -254,17 +327,19 @@ export default function PolishForm() {
     // `status`, not `form.status`: an owned polish saved with 0 bottles is archived, not an add.
     const intent: AddGuardIntent | null =
       status === "owned" ? "own" : status === "wishlist" ? "wishlist" : null;
+    const existingId = picked?.id ?? editId;
+    const shadeName = picked ?? form;
     // Only guard a transition *into* owned/wishlist; re-saving an owned polish is not an add.
     if (intent && (!isEditing || originalStatus !== status)) {
       const finishes = [...form.finishes];
       await guardAdd({
-        guardKey: editId ? shadeGuardKey(editId) : newShadeGuardKey(form.brand, form.name),
-        shadeLabel: `${form.brand} ${form.name}`.trim(),
-        status: isEditing ? originalStatus : null,
+        guardKey: existingId ? shadeGuardKey(existingId) : newShadeGuardKey(form.brand, form.name),
+        shadeLabel: `${shadeName.brand} ${shadeName.name}`.trim(),
+        status: isEditing ? originalStatus : picked?.status,
         intent,
         surface: isEditing ? "polish-form-edit" : "polish-form-create",
-        loadDupes: editId
-          ? () => getPolishDupes(editId)
+        loadDupes: existingId
+          ? () => getPolishDupes(existingId)
           : async () =>
               // A brand-new shade has no id yet: compare the entered hex against the owned
               // shades with the shared dupe rule (no new endpoint needed).
@@ -282,6 +357,8 @@ export default function PolishForm() {
     await savePolish(payload);
   }
 
+  const shadeText = () => ({ brand: form.brand.trim(), name: form.name.trim() });
+
   async function savePolish(payload: PolishUpdateRequest) {
     setSubmitting(true);
     try {
@@ -293,8 +370,9 @@ export default function PolishForm() {
           `${detailHref(updated.id, listHref)}${archived}`
         );
       } else {
-        const created = await createPolish({ ...payload, brand: form.brand, name: form.name, color: form.color });
-        if (created?.id && listHref === RAPID_ADD_HREF) {
+        const { brand, name } = picked ?? shadeText();
+        const created = await createPolish({ ...payload, brand, name, color: payload.color ?? "" });
+        if (listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
           leaveManualSave(safeSessionStorage(), {
             captureId: scanPrefill.captureId,
@@ -304,21 +382,24 @@ export default function PolishForm() {
             hex: resolveDisplayHex(created),
             status: created.status ?? undefined,
             quantity: created.quantity,
+            alreadyHeld: savedOf(created).alreadyHeld && alreadyOwned,
           });
           router.replace(listHref);
-        } else if (created?.id) {
-          router.push(
-            detailHref(created.id, listHref)
-          );
         } else {
-          router.push(listHref);
+          setSaved(created);
         }
       }
     } catch (err: unknown) {
-      setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
+      const refused = err instanceof ApiError ? serverFieldError(err) : null;
+      if (refused) showFieldErrors(refused);
+      else setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (saved) {
+    return <SavedPolish polish={saved} typedByHand={!picked} listHref={listHref} onAddAnother={onAddAnother} />;
   }
 
   if (loadingExisting) {
@@ -370,13 +451,17 @@ export default function PolishForm() {
         />
         <CardHeader>
           <CardTitle>Polish details</CardTitle>
-          {!catalogPolish && <CardDescription>Brand, name and color are enough. The rest is optional.</CardDescription>}
+          {!catalogPolish && !picked && (
+            <CardDescription>
+              Type the brand and name, and choose your polish if the catalog has it. If not, brand, name and color are enough.
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent>
           <form
             onSubmit={handleSubmit}
-            // A rejected field inside the folded section could not be shown: unfold it.
-            onInvalidCapture={() => setMoreOpen(true)}
+            // The form checks itself: the browser shows one bubble at a time and says less.
+            noValidate
             autoComplete="off"
             className="space-y-4"
           >
@@ -386,7 +471,17 @@ export default function PolishForm() {
                 is saved with this polish, so your next scan of the bottle finds it.
               </p>
             )}
-            {catalogPolish ? (
+            {picked ? (
+              <PickedPolish
+                ref={pickedRef}
+                polish={picked}
+                finishTypes={finishTypes}
+                openHref={detailHref(picked.id, listHref)}
+                scan={!finishesScan ? null : scanPrefill.barcode ? "barcode" : "photos"}
+                onAddBottle={submitting ? undefined : () => void handleSubmit(undefined, { anotherBottle: true })}
+                onChange={unpick}
+              />
+            ) : catalogPolish ? (
               <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2">
                 <ColorDot hex={originalHex} size="md" className="shrink-0" />
                 <div className="min-w-0 text-sm">
@@ -400,33 +495,49 @@ export default function PolishForm() {
             ) : (
               <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label htmlFor="brand" className="text-sm font-medium">
-                  Brand <span className="text-destructive">*</span>
-                </label>
-                <Input id="brand" autoCapitalize="words" placeholder="e.g. OPI" value={form.brand} onChange={(e) => update("brand", e.target.value)} required />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="name" className="text-sm font-medium">
-                  Name <span className="text-destructive">*</span>
-                </label>
-                <Input id="name" autoCapitalize="words" placeholder="e.g. Big Apple Red" value={form.name} onChange={(e) => update("name", e.target.value)} required />
-              </div>
+              <FormField id="brand" label="Brand" required error={fieldErrors.brand}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    {...(isEditing ? {} : comboboxProps)}
+                    aria-required="true"
+                    autoFocus={another}
+                    autoCapitalize="words"
+                    placeholder="e.g. OPI"
+                    value={form.brand}
+                    onChange={(e) => update("brand", e.target.value)}
+                  />
+                )}
+              </FormField>
+              <FormField id="name" label="Name" required error={fieldErrors.name}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    {...(isEditing ? {} : comboboxProps)}
+                    aria-required="true"
+                    autoCapitalize="words"
+                    placeholder="e.g. Big Apple Red"
+                    value={form.name}
+                    onChange={(e) => update("name", e.target.value)}
+                  />
+                )}
+              </FormField>
             </div>
 
+            {!isEditing && <CatalogSuggestionList list={suggestionList} finishTypes={finishTypes} />}
+
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label htmlFor="color" className="text-sm font-medium">
-                  Color <span className="text-destructive">*</span>
-                </label>
-                <Input
-                  id="color"
-                  placeholder="e.g. Red, Teal, Lavender"
-                  value={form.color}
-                  onChange={(e) => update("color", e.target.value)}
-                  required
-                />
-              </div>
+              <FormField id="color" label="Color" required error={fieldErrors.color}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    aria-required="true"
+                    placeholder="e.g. Red, Teal, Lavender"
+                    value={form.color}
+                    onChange={(e) => update("color", e.target.value)}
+                  />
+                )}
+              </FormField>
               <div className="space-y-2">
                 <label htmlFor="colorHex" className="text-sm font-medium">
                   Swatch
@@ -440,7 +551,10 @@ export default function PolishForm() {
                     className="h-9 w-12 shrink-0 cursor-pointer rounded-md border border-input p-0.5 pointer-coarse:h-11"
                   />
                   <Input
+                    id="colorCode"
                     aria-label="Color code"
+                    aria-invalid={fieldErrors.colorHex ? true : undefined}
+                    aria-describedby={fieldErrors.colorHex ? fieldErrorId("colorCode") : undefined}
                     placeholder="No color picked"
                     spellCheck={false}
                     value={form.colorHex}
@@ -453,24 +567,26 @@ export default function PolishForm() {
                     </Button>
                   )}
                 </div>
+                <FieldError id="colorCode" error={fieldErrors.colorHex} />
                 <div>
                   <p className="text-xs text-muted-foreground">
                     Pick the closest color. Color search and the duplicate check use it.
                   </p>
-                  <div className="mt-2 grid grid-cols-[repeat(auto-fill,2.25rem)] gap-2 pointer-coarse:grid-cols-[repeat(auto-fill,2.75rem)]">
-                    {PRESET_SWATCHES.map((hex) => {
+                  <div className="mt-2 grid grid-cols-[repeat(auto-fill,2.75rem)] gap-2">
+                    {PRESET_SWATCHES.map(({ hex, name }) => {
                       const isSelected = form.colorHex.toLowerCase() === hex.toLowerCase();
                       return (
                         <button
                           key={hex}
                           type="button"
                           onClick={() => update("colorHex", hex)}
-                          className={`relative flex h-9 w-full max-w-11 items-center justify-center rounded-xl border transition-colors pointer-coarse:h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`relative flex size-11 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isSelected
                               ? "border-brand-purple ring-2 ring-brand-purple ring-offset-2 ring-offset-background"
                               : "border-transparent hover:border-brand-lilac/60"
                           }`}
-                          aria-label={`Use color ${hex}`}
+                          aria-label={name}
+                          title={name}
                           aria-pressed={isSelected}
                           style={{ backgroundColor: hex }}
                         >
@@ -520,7 +636,7 @@ export default function PolishForm() {
                 <span>
                   More details
                   <span className="block text-xs font-normal text-muted-foreground">
-                    Quantity, status, rating, price, notes and tags
+                    {alreadyOwned ? "Status" : "Quantity, status"}, rating, price, notes and tags
                   </span>
                 </span>
                 <ChevronDown
@@ -529,56 +645,64 @@ export default function PolishForm() {
                 />
               </summary>
               <div className="space-y-4 pb-4 pt-2">
-            {!catalogPolish && (
+            {!catalogPolish && !picked && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label htmlFor="collection" className="text-sm font-medium">
-                  Collection
-                </label>
-                <Input
-                  id="collection"
-                  placeholder="e.g. Spring 2026"
-                  value={form.collection}
-                  onChange={(e) => update("collection", e.target.value)}
-                />
-              </div>
+              <FormField id="collection" label="Collection" error={fieldErrors.collection}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    placeholder="e.g. Spring 2026"
+                    value={form.collection}
+                    onChange={(e) => update("collection", e.target.value)}
+                  />
+                )}
+              </FormField>
             </div>
             )}
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <div className="space-y-2">
-                <label htmlFor="quantity" className="text-sm font-medium">
-                  Quantity
-                </label>
-                <Input
-                  id="quantity"
-                  type="number"
-                  inputMode="numeric"
-                  step={1}
-                  min={minQuantity}
-                  value={form.quantity}
-                  aria-describedby={isEditing && quantity === 0 ? "quantity-archive-hint" : undefined}
-                  onChange={(e) => update("quantity", e.target.value)}
-                  // An emptied box shows what would be saved once the user moves on.
-                  onBlur={() => update("quantity", String(quantity))}
-                />
-                {isEditing && quantity === 0 && form.status === "owned" && (
-                  <p id="quantity-archive-hint" className="text-xs text-muted-foreground">
-                    Saving with 0 bottles archives this polish.
-                  </p>
+              {!alreadyOwned && (
+              <FormField
+                id="quantity"
+                label="Quantity"
+                error={fieldErrors.quantity}
+                hint={
+                  isEditing && quantity === 0 && form.status === "owned"
+                    ? "Saving with 0 bottles archives this polish."
+                    : undefined
+                }
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="number"
+                    inputMode="numeric"
+                    step={1}
+                    min={minQuantity}
+                    value={form.quantity}
+                    onChange={(e) => {
+                      setQuantityTyped(true);
+                      update("quantity", e.target.value);
+                    }}
+                    // An emptied box shows what would be saved once the user moves on; a number that
+                    // cannot be saved stays, for its error to be about.
+                    onBlur={() => {
+                      if (isQuantity(form.quantity, minQuantity)) setForm((prev) => ({ ...prev, quantity: String(quantity) }));
+                    }}
+                  />
                 )}
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="size" className="text-sm font-medium">
-                  Size
-                </label>
-                <Input
-                  id="size"
-                  placeholder="e.g. 15ml"
-                  value={form.size}
-                  onChange={(e) => update("size", e.target.value)}
-                />
-              </div>
+              </FormField>
+              )}
+              <FormField id="size" label="Size" error={fieldErrors.size}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    placeholder="e.g. 15ml"
+                    value={form.size}
+                    onChange={(e) => update("size", e.target.value)}
+                  />
+                )}
+              </FormField>
               <div className="col-span-2 space-y-2 sm:col-span-1">
                 <span id="rating-label" className="text-sm font-medium">
                   Rating
@@ -588,7 +712,7 @@ export default function PolishForm() {
                     aria-hidden
                     className="pointer-events-none absolute inset-0 opacity-30 [background:linear-gradient(120deg,rgba(248,211,226,0.6),rgba(156,123,255,0.35))]"
                   />
-                  <div role="group" aria-labelledby="rating-label" className="relative flex gap-1 pointer-coarse:gap-0">
+                  <div role="group" aria-labelledby="rating-label" className="relative flex">
                     {RATING_STARS.map((star) => {
                       const isActive = star <= form.rating;
                       return (
@@ -596,7 +720,7 @@ export default function PolishForm() {
                           key={star}
                           type="button"
                           onClick={() => update("rating", form.rating === star ? 0 : star)}
-                          className={`relative z-10 rounded-full p-1 transition-transform pointer-coarse:p-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`relative z-10 rounded-full p-2.5 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isActive
                               ? "scale-105 drop-shadow-[0_6px_20px_rgba(158,91,255,0.35)]"
                               : "opacity-70 hover:opacity-100"
@@ -637,60 +761,53 @@ export default function PolishForm() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <label htmlFor="purchasePrice" className="text-sm font-medium">
-                  Purchase price
-                </label>
-                <Input
-                  id="purchasePrice"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  placeholder="e.g. 12.50"
-                  value={form.purchasePrice}
-                  onChange={(e) => update("purchasePrice", e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="purchaseCurrency" className="text-sm font-medium">
-                  Currency
-                </label>
-                <Input
-                  id="purchaseCurrency"
-                  placeholder="e.g. USD"
-                  maxLength={3}
-                  value={form.purchaseCurrency}
-                  onChange={(e) => update("purchaseCurrency", e.target.value.toUpperCase())}
-                />
-              </div>
+              <FormField id="purchasePrice" label="Purchase price" error={fieldErrors.purchasePrice}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    inputMode="decimal"
+                    placeholder="e.g. 12.50"
+                    value={form.purchasePrice}
+                    onChange={(e) => update("purchasePrice", e.target.value)}
+                  />
+                )}
+              </FormField>
+              <FormField id="purchaseCurrency" label="Currency" error={fieldErrors.purchaseCurrency}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    placeholder="e.g. USD"
+                    maxLength={3}
+                    value={form.purchaseCurrency}
+                    onChange={(e) => update("purchaseCurrency", e.target.value.toUpperCase())}
+                  />
+                )}
+              </FormField>
             </div>
 
-            <div className="space-y-2">
-              <label htmlFor="notes" className="text-sm font-medium">
-                Notes
-              </label>
-              <textarea
-                id="notes"
-                rows={3}
-                placeholder="Formula notes, number of coats, etc."
-                value={form.notes}
-                onChange={(e) => update("notes", e.target.value)}
-                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
-              />
-            </div>
+            <FormField id="notes" label="Notes" error={fieldErrors.notes}>
+              {(control) => (
+                <textarea
+                  {...control}
+                  rows={3}
+                  placeholder="Formula notes, number of coats, etc."
+                  value={form.notes}
+                  onChange={(e) => update("notes", e.target.value)}
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm"
+                />
+              )}
+            </FormField>
 
-            <div className="space-y-2">
-              <label htmlFor="tags" className="text-sm font-medium">
-                Tags
-              </label>
-              <Input
-                id="tags"
-                placeholder="Comma-separated: favorite, indie, spring"
-                value={form.tags}
-                onChange={(e) => update("tags", e.target.value)}
-              />
-            </div>
+            <FormField id="tags" label="Tags" error={fieldErrors.tags}>
+              {(control) => (
+                <Input
+                  {...control}
+                  placeholder="Comma-separated: favorite, indie, spring"
+                  value={form.tags}
+                  onChange={(e) => update("tags", e.target.value)}
+                />
+              )}
+            </FormField>
 
               </div>
             </details>
@@ -703,14 +820,25 @@ export default function PolishForm() {
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || (alreadyOwned && !finishesScan)}
+                aria-describedby={alreadyOwned ? "picked-note" : undefined}
                 className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90 disabled:opacity-60"
               >
-                {submitting ? "Saving…" : isEditing ? "Save Changes" : "Save Polish"}
+                {submitting
+                  ? "Saving…"
+                  : isEditing
+                    ? "Save Changes"
+                    : alreadyOwned && finishesScan
+                      ? scanPrefill.barcode
+                        ? "Save the barcode to it"
+                        : "This is my bottle"
+                      : "Save Polish"}
               </Button>
               <Button
                 type="button"
                 variant="outline"
+                // Leaving now would hide whether the save went through.
+                disabled={submitting}
                 onClick={() => {
                   if (isEditing && editId) {
                     router.push(
@@ -728,6 +856,76 @@ export default function PolishForm() {
         </CardContent>
       </Card>
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={listHref} />
+    </div>
+  );
+}
+
+/** The catalog polish the save will add, in place of the fields it was typed into. */
+function PickedPolish({
+  ref,
+  polish,
+  finishTypes,
+  openHref,
+  scan,
+  onAddBottle,
+  onChange,
+}: {
+  ref: React.Ref<HTMLDivElement>;
+  polish: Polish;
+  finishTypes: readonly FinishType[];
+  openHref: string;
+  /** What Rapid Add sent along, which saving to an owned polish keeps; null without a scan. */
+  scan: "barcode" | "photos" | null;
+  onAddBottle: (() => void) | undefined;
+  onChange: () => void;
+}) {
+  const owned = polish.status === "owned";
+  const hex = resolveDisplayHex(polish);
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="group"
+      aria-labelledby="picked-label picked-name"
+      aria-describedby="picked-note"
+      data-testid="picked-polish"
+      className="space-y-3 rounded-lg border border-brand-lilac/60 bg-muted/40 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="flex items-start gap-3">
+        {hex && <ColorDot hex={hex} size="lg" className="shrink-0" />}
+        <div className="min-w-0 space-y-1 text-sm">
+          <p id="picked-label" className="text-xs font-medium text-muted-foreground">
+            From the catalog
+          </p>
+          <p id="picked-name" className="break-words text-base font-medium">{`${polish.brand} ${polish.name}`}</p>
+          {polish.collection && <p className="break-words text-muted-foreground">{polish.collection}</p>}
+          <FinishBadges polish={polish} finishTypes={finishTypes} />
+        </div>
+      </div>
+      <p id="picked-note" className="text-sm text-muted-foreground">
+        {owned
+          ? scan === "barcode"
+            ? "You already have this polish. Save the barcode to it, so your next scan finds it, or add another bottle."
+            : scan
+              ? "You already have this polish. Say it is this bottle to finish the scan, or add another bottle."
+              : "You already have this polish. Open it to change the number of bottles or your notes."
+          : "Saving adds this catalog polish. Its name, color and finish are the catalog’s; everything below is yours."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {owned && scan && (
+          <Button type="button" variant="outline" size="sm" disabled={!onAddBottle} onClick={onAddBottle}>
+            Add another bottle
+          </Button>
+        )}
+        {owned && !scan && (
+          <Button asChild size="sm">
+            <Link href={openHref}>Open it</Link>
+          </Button>
+        )}
+        <Button type="button" variant="outline" size="sm" onClick={onChange}>
+          Not this one
+        </Button>
+      </div>
     </div>
   );
 }

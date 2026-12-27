@@ -252,6 +252,11 @@ export interface PolishCreateRequest {
   barcodeFormat?: string;
   quantity?: number;
   /**
+   * Create only: one bottle more than the list has at that moment (a new row gets its default), for
+   * a client whose own count may be old. Not together with `quantity` (400). Ignored by PUT.
+   */
+  addBottle?: boolean;
+  /**
    * Inventory status. When omitted, a NEW inventory row is `owned` unless `quantity` is
    * exactly 0 (then `wishlist`, so clients that predate the status model keep working); an
    * existing row keeps its stored status. Nothing moves to the wishlist automatically:
@@ -291,6 +296,19 @@ export interface PolishCreateRequest {
 
 export type PolishUpdateRequest = Partial<PolishCreateRequest>;
 
+/** What `POST /api/polishes` did, so a client never has to guess it from the polish. */
+export interface PolishSaved {
+  /** `catalog`: the shared catalog's polish. `private`: a polish only its holder can see. */
+  as: "catalog" | "private";
+  /** The polish was on the caller's list already: that row was changed, none was added. */
+  alreadyHeld: boolean;
+}
+
+/** `201` body of `POST /api/polishes`: the polish, and what was saved. */
+export interface PolishCreateResponse extends Polish {
+  saved: PolishSaved;
+}
+
 /**
  * `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private `user_submitted`
  * shade (`Polish.ownSubmitted`) to a brand + name another shade the caller can see already has.
@@ -318,8 +336,8 @@ export interface PolishFilters {
   color?: string;
   tags?: string[];
   search?: string;
-  /** `collection` = only rows with `status === "owned"`. */
-  scope?: "all" | "collection";
+  /** `collection` = only rows with `status === "owned"`; `catalog` = only the shared catalog, no private shades and no accessories. */
+  scope?: "all" | "collection" | "catalog";
   /**
    * Legacy alias: `owned` ≡ `status=owned`, `wishlist` ≡ `status=wishlist` (prefer `status`), and
    * `not-owned`: everything the caller could add, catalog-only shades included, which `status` cannot say.
