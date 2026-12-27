@@ -5,6 +5,7 @@ import { isChinaGlazePolish } from "./china-glaze.js";
 import { isCirqueColorsPolish } from "./cirque-colors.js";
 import { isCndPolish } from "./cnd.js";
 import { isCotePolish } from "./cote.js";
+import { isGlamPolishPolish } from "./glam-polish.js";
 import { isHarlowAndCoPolish } from "./harlow-and-co.js";
 import { isHypnoticPolishPolish } from "./hypnotic-polish.js";
 import { isLemmingLacquerPolish } from "./lemming-lacquer.js";
@@ -72,6 +73,8 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   SwampGlossShopify: isSwampGlossPolish,
   // Polishes tagged for a kit, untyped collaborations and FX lines; the rest defers.
   OrlyShopify: isOrlyPolish,
+  // No product types at all; every polish says so in its description.
+  GlamPolishShopify: isGlamPolishPolish,
 };
 
 /** The store filter's verdict for `product`, or null when `source` has none. */
