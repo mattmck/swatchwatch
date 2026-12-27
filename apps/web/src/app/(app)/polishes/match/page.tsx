@@ -279,7 +279,8 @@ function PolishImageMatchContent() {
       let response = shareResponsePolishes(raw);
       for (const changed of changedRef.current.values()) {
         const row = findPolishInResponse(response, changed.id);
-        if (row) response = replacePolishInResponse(response, changed.id, keepRowExtras(changed, row));
+        // Unless the answer is the newer of the two: changed again in another tab.
+        if (row && changed.updatedAt >= row.updatedAt) response = replacePolishInResponse(response, changed.id, keepRowExtras(changed, row));
       }
       rememberPhotoMatchResponse(prepared, key, response);
       setResult({ key, response });
@@ -515,10 +516,15 @@ function PolishImageMatchContent() {
     (original: Polish, action: CollectionAction, source: QuickActionSource) => {
       if (!collectionActionRequest(original, action)) return;
       const optimistic = optimisticPolish(original, action);
+      // What Undo puts back: the polish as it was just before the write, not as this row showed it.
+      let before = original;
       sendUpdate(
         original,
         optimistic,
-        (current) => collectionActionRequest(current, action),
+        (current) => {
+          before = current;
+          return collectionActionRequest(current, action);
+        },
         (updated) => {
           if (action.kind === "set-tried") {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
@@ -528,7 +534,7 @@ function PolishImageMatchContent() {
           if (action.kind === "set-status" && action.status === "wishlist") {
             toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
           } else if (action.kind === "set-status" && action.status === "owned") {
-            showAddedToast(original, updated);
+            showAddedToast(before, updated);
           } else if (isOwnedPolish(original) && updated.status === "archived") {
             showArchivedToast({ polish: updated, onUpdated: onToastUpdate });
           }

@@ -715,3 +715,17 @@ test("Undo while the polish's page is still loading is not undone by that answer
   await expect(page.getByRole("heading", { level: 1, name: "Catalog Pink" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Add to collection/ }).first()).toBeVisible();
 });
+
+test("Undo puts back the bottles there were just before the add, not the ones shown (#1016)", async ({ page }) => {
+  const mock = await mockApi(page);
+  const { polish } = mock.byScope.catalog[0];
+  Object.assign(polish, { status: "destash", quantity: 1 });
+  await page.goto("/polishes/match/?scope=catalog");
+  await choose(page);
+  const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+  await expect(add).toBeEnabled();
+  polish.quantity = 3;
+  await add.click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => [polish.status, polish.quantity]).toEqual(["destash", 3]);
+});

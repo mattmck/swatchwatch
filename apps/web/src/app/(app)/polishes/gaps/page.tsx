@@ -299,7 +299,13 @@ function GapMapView({
       setSaving((prev) => new Set(prev).add(polish.id));
       try {
         const expected = optimisticPolish(polish, action);
-        const saved = { ...polish, ...(await changeFreshPolish(polish, (now) => collectionActionRequest(now, action))) };
+        // What Undo puts back: the polish as it was just before the write, not as this row showed it.
+        let before = polish;
+        const written = await changeFreshPolish(polish, (now) => {
+          before = now;
+          return collectionActionRequest(now, action);
+        });
+        const saved = { ...polish, ...written };
         applyRow(saved);
         if (action.kind === "set-tried") {
           trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
@@ -307,7 +313,7 @@ function GapMapView({
           return;
         }
         trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
-        if (saved.status === "owned") showAddedToast(polish, saved);
+        if (saved.status === "owned") showAddedToast(before, saved);
         else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
         else if (action.kind === "remove-from-wishlist") toast.success("Removed from wishlist", { description: label });
       } catch (err: unknown) {

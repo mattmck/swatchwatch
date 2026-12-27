@@ -312,6 +312,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     let cancelled = false;
+    // With a signal the request is this effect's own: a shared one may be from before the change that asked for it.
+    const controller = new AbortController();
 
     async function fetchPolishesPage() {
       // Saved copy of the first owned page (stale-while-revalidate): shown at once on a cold
@@ -335,11 +337,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
         const baseFilters = toApiFilters(listState);
 
-        const response = await listPolishes({
-          ...baseFilters,
-          page,
-          pageSize,
-        });
+        const response = await listPolishes(
+          {
+            ...baseFilters,
+            page,
+            pageSize,
+          },
+          { signal: controller.signal }
+        );
 
         if (!cancelled) {
           setPolishes(response.polishes);
@@ -376,6 +381,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [listState, page, pageSize, retryTick, refreshTick]);
 
