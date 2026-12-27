@@ -228,3 +228,20 @@ test("at the hourly photo limit the photo is kept and goes by itself when there 
   await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible({ timeout: 10_000 });
   expect(api.count("frame")).toBe(1);
 });
+
+test("a result that comes while the user is typing is said, and typing goes on", async ({ page }) => {
+  await mockRapidAddApi(page);
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/check", async (route) => {
+    await waiting;
+    return route.fallback();
+  });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  const brand = page.getByLabel("Brand for this batch");
+  await brand.focus();
+  answer();
+  await expect(page.getByRole("status").filter({ hasText: "New to you" })).toHaveCount(1);
+  await expect(brand).toBeFocused();
+});

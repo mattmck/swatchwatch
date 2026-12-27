@@ -39,6 +39,8 @@ export interface ShelfEntry {
   shadeId?: string;
   display?: string;
   hex?: string;
+  /** Finish names, for the painted tip. */
+  finishes?: string[];
   verdict: ShelfVerdict;
   /** Bottles owned when known (owned entries, and after Add / "I bought another"). */
   quantity?: number;
@@ -106,6 +108,7 @@ export function shelfEntryFromVerdict(
       if (verdict.gtin) entry.gtin = verdict.gtin;
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
       if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       if (typeof verdict.quantity === "number") entry.quantity = verdict.quantity;
       if (verdict.wishlistedNow) entry.acted = "wishlisted";
       return entry;
@@ -122,6 +125,7 @@ export function shelfEntryFromVerdict(
       };
       if (verdict.gtin) entry.gtin = verdict.gtin;
       if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       const dupe = shelfDupeFromHint({
         shadeId: verdict.shadeId,
         best: verdict.dupes.dupes[0] ?? null,
@@ -149,6 +153,7 @@ export function shelfEntryFromVerdict(
       if (!context.quantityRestored) entry.acted = "bought_another";
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
       if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       return entry;
     }
     case "added": {
@@ -156,6 +161,8 @@ export function shelfEntryFromVerdict(
       if (!key) return null;
       const entry: ShelfEntry = { ...base, key, verdict: "new", display: verdict.display, acted: "added", quantity: verdict.quantity ?? 1 };
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
+      if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       return entry;
     }
     case "add": {
@@ -266,7 +273,7 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
           verdict: entry.verdict === "not_found" ? incoming.verdict : entry.verdict,
           captureId: incoming.captureId ?? entry.captureId,
         };
-        for (const field of ["shadeId", "display", "hex", "quantity", "brand", "shadeName"] as const) {
+        for (const field of ["shadeId", "display", "hex", "finishes", "quantity", "brand", "shadeName"] as const) {
           if (incoming[field] !== undefined) (next as unknown as Record<string, unknown>)[field] = incoming[field];
         }
         if (incoming.acted) next.acted = incoming.acted;
@@ -453,6 +460,9 @@ function parseEntry(value: unknown): ShelfEntry | null {
   }
   // Only a plain hex; anything else (e.g. a data URI) is never stored or read back.
   if (typeof raw.hex === "string" && /^#?[0-9a-f]{3,8}$/i.test(raw.hex)) entry.hex = raw.hex;
+  if (Array.isArray(raw.finishes)) {
+    entry.finishes = raw.finishes.filter((f): f is string => typeof f === "string" && /^[\w -]{1,40}$/.test(f)).slice(0, 10);
+  }
   const quantity = finiteNumber(raw.quantity);
   if (quantity !== undefined) entry.quantity = quantity;
   if (ACTED.has(raw.acted as ShelfActed)) entry.acted = raw.acted as ShelfActed;
@@ -624,7 +634,7 @@ export function takeManualSave(storage: Pick<Storage, "getItem" | "setItem"> | n
 export function manualSaveNotice(save: ManualSave): SavedNotice {
   const text =
     save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
-  return { text, display: save.display, shadeId: save.shadeId };
+  return { text, display: save.display, shadeId: save.shadeId, ...(save.hex ? { hex: save.hex } : {}) };
 }
 
 // ── Telemetry ───────────────────────────────────────────────────────────────────────────────

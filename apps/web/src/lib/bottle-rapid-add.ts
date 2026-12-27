@@ -5,6 +5,7 @@
 import {
   BOTTLE_SURFACE_FRAME_TYPE,
   DEFAULT_SURFACE_PROMPTS,
+  resolvePolishFinishes,
   type BottleCameraView,
   type BottleSurface,
   type CaptureBrandConflict,
@@ -71,6 +72,7 @@ export interface PickRowView {
   shadeId: string;
   display: string;
   hex?: string;
+  finishes?: string[];
   /** "87% match". */
   confidenceLabel: string;
   /** "Δ color 0.04" when the glass photo gave a hex to compare. */
@@ -93,6 +95,7 @@ export function pickRowView(candidate: CaptureCheckCandidate, conflict: CaptureB
     shadeId: candidate.shadeId ?? "",
     display: candidate.display,
     ...(candidate.hex ? { hex: candidate.hex } : {}),
+    ...(candidate.finishes ? { finishes: candidate.finishes } : {}),
     confidenceLabel: `${Math.round(candidate.confidence * 100)}% match`,
     colorDeltaLabel: typeof candidate.colorDistance === "number" ? `Δ color ${candidate.colorDistance.toFixed(2)}` : null,
     ownershipLabel:
@@ -151,6 +154,7 @@ export function verdictAfterBottleAdd(
       previousQuantity,
       quantity: previousQuantity + 1,
       ...(verdict.hex ? { hex: verdict.hex } : {}),
+      ...(verdict.finishes ? { finishes: verdict.finishes } : {}),
     };
   }
   const added: AddedVerdict = {
@@ -160,25 +164,30 @@ export function verdictAfterBottleAdd(
   };
   if (inventoryItemId) added.inventoryItemId = inventoryItemId;
   if (verdict.shadeId) added.shadeId = verdict.shadeId;
+  if (verdict.hex) added.hex = verdict.hex;
+  if (verdict.finishes) added.finishes = verdict.finishes;
   return added;
 }
 
 /** The verdict after the create card made a new polish: "added", or a wishlisted `checked` card. */
 export function verdictAfterCreate(
-  created: Pick<Polish, "id" | "inventoryItemId"> & Partial<Pick<Polish, "quantity">>,
+  created: Pick<Polish, "id" | "inventoryItemId"> & Partial<Pick<Polish, "quantity" | "finish" | "finishes">>,
   card: CreateCardModel,
   edits: CreateCardEdits,
   status: "owned" | "wishlist",
 ): CheckedVerdict | AddedVerdict {
   const display = `${edits.brand.trim()} — ${edits.shadeName.trim()}`;
   const shadeId = String(created.id);
+  // The finish that was saved, not the one picked: an existing shade keeps its own (#224).
+  const finishes = resolvePolishFinishes(created);
+  const look = { ...(edits.hex ? { hex: edits.hex } : {}), ...(finishes.length > 0 ? { finishes } : {}) };
   if (status === "wishlist") {
     return {
       kind: "checked",
       relationship: "wishlisted",
       display,
       shadeId,
-      ...(edits.hex ? { hex: edits.hex } : {}),
+      ...look,
       gtin: card.gtin ?? "",
       wishlistedNow: true,
     };
@@ -187,6 +196,7 @@ export function verdictAfterCreate(
     kind: "added",
     display,
     shadeId,
+    ...look,
     ...(created.inventoryItemId ? { inventoryItemId: String(created.inventoryItemId) } : {}),
     ...(typeof created.quantity === "number" ? { quantity: created.quantity } : {}),
     priorOwnership: "none",
@@ -213,6 +223,8 @@ export interface SavedNotice {
   text: string;
   display: string;
   shadeId?: string;
+  hex?: string;
+  finishes?: string[];
   /** The scan that made the save: while it is here, "Undo" can take the save back. */
   captureId?: string;
   undoing?: boolean;
@@ -230,7 +242,12 @@ export function undoneNotice(saved: SavedNotice, restored: { status: string; qua
         : restored
           ? "Undone, as it was before"
           : "Undone, not saved";
-  return { text, display: saved.display };
+  return {
+    text,
+    display: saved.display,
+    ...(saved.hex ? { hex: saved.hex } : {}),
+    ...(saved.finishes ? { finishes: saved.finishes } : {}),
+  };
 }
 
 /**
@@ -247,5 +264,11 @@ export function savedNotice(verdict: CaptureVerdict): SavedNotice | null {
         ? "Saved to your wishlist"
         : null;
   if (!saved || (verdict.kind !== "added" && verdict.kind !== "checked")) return null;
-  return { text: saved, display: verdict.display, ...(verdict.shadeId ? { shadeId: verdict.shadeId } : {}) };
+  return {
+    text: saved,
+    display: verdict.display,
+    ...(verdict.shadeId ? { shadeId: verdict.shadeId } : {}),
+    ...(verdict.hex ? { hex: verdict.hex } : {}),
+    ...(verdict.finishes ? { finishes: verdict.finishes } : {}),
+  };
 }

@@ -53,21 +53,21 @@ export function BottlePromptPanel({
     return () => clearTimeout(timer);
   }, [surface]);
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 md:p-3" aria-live="polite">
+    <div aria-live="polite">
       {busyText ? (
         <p className="font-medium">{busyText}</p>
       ) : view ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 font-medium leading-snug">
+            <p className="heading-card min-w-0">
               {view.prompt}
-              {view.optional && <span className="ml-1 text-sm text-muted-foreground">(optional)</span>}
+              {view.optional && <span className="ml-1 text-sm font-normal text-muted-foreground">(optional)</span>}
             </p>
             <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={onSkip} disabled={disabled || settled !== surface}>
               Can&apos;t see it
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Step {view.step} of {view.total}
             {view.hint && ` · ${view.hint}`}
           </p>
@@ -87,7 +87,7 @@ export function BottlePromptPanel({
               key={surface}
               pressed={view?.surface === surface}
               onPressedChange={() => onSelectSurface(surface)}
-              className="h-7 px-2.5 py-1 text-xs"
+              className="px-3 text-sm shadow-none"
             >
               {SURFACE_LABEL[surface]}
               {status === "captured" && <span aria-label="photographed">✓</span>}

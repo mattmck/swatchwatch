@@ -2646,18 +2646,21 @@ function sameEntity(a: CaptureMatchCandidate, b: CaptureMatchCandidate): boolean
   return a.entityType === b.entityType && a.entityId === b.entityId;
 }
 
-/** Display hex (vendor > detected > name) per shade id, for the verdict swatch. */
-async function loadDisplayHexes(shadeIds: Array<number | null>): Promise<Map<string, string>> {
+/** What a swatch of each shade shows: its display hex (vendor > detected > name), and the finishes it is painted with. */
+async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<string, { hex?: string; finishes: string[] }>> {
   const ids = Array.from(new Set(shadeIds.filter((id): id is number => id !== null)));
-  const hexes = new Map<string, string>();
-  if (ids.length === 0) return hexes;
+  const looks = new Map<string, { hex?: string; finishes: string[] }>();
+  if (ids.length === 0) return looks;
   const result = await query<{
     shadeId: string;
     vendorHex: string | null;
     detectedHex: string | null;
     nameHex: string | null;
+    finishes: string[] | null;
   }>(
-    `SELECT shade_id::text AS "shadeId", vendor_hex AS "vendorHex", detected_hex AS "detectedHex", name_hex AS "nameHex"
+    `SELECT shade_id::text AS "shadeId", vendor_hex AS "vendorHex", detected_hex AS "detectedHex", name_hex AS "nameHex",
+            CASE WHEN cardinality(finishes) > 0 THEN finishes
+                 WHEN NULLIF(btrim(finish), '') IS NOT NULL THEN ARRAY[finish]::text[] END AS finishes
      FROM shade
      WHERE shade_id = ANY($1::bigint[])`,
     [ids]
@@ -2668,15 +2671,11 @@ async function loadDisplayHexes(shadeIds: Array<number | null>): Promise<Map<str
       detectedHex: row.detectedHex ?? undefined,
       nameHex: row.nameHex ?? undefined,
     });
-    if (hex) hexes.set(row.shadeId, hex);
+    looks.set(row.shadeId, { ...(hex ? { hex } : {}), finishes: row.finishes ?? [] });
   }
-  return hexes;
+  return looks;
 }
 
-/**
- * The read-only check verdict for a session (shared by POST /check and the decoded-barcode
- * frame response) plus the resolution it ran (null when the session was already accepted).
- */
 /** The finish catalog's names and aliases; undefined (the built-in words) when it cannot be loaded. */
 async function loadFinishWordList(): Promise<string[] | undefined> {
   try {
@@ -2687,6 +2686,10 @@ async function loadFinishWordList(): Promise<string[] | undefined> {
   }
 }
 
+/**
+ * The read-only check verdict for a session (shared by POST /check and the decoded-barcode
+ * frame response) plus the resolution it ran (null when the session was already accepted).
+ */
 async function computeCaptureCheckWithResolution(
   session: CaptureSessionRow,
   userId: number
@@ -2731,18 +2734,22 @@ async function computeCaptureCheckWithResolution(
       skuId: c.entityType === "sku" ? String(c.entityId) : null,
     }))
   );
-  const hexes = await loadDisplayHexes(candidates.map((c) => c.shadeId));
-  const checkCandidates: CaptureCheckCandidate[] = candidates.map((c, i) => ({
-    entityType: c.entityType,
-    entityId: String(c.entityId),
-    shadeId: c.shadeId === null ? null : String(c.shadeId),
-    display: c.display,
-    confidence: c.confidence,
-    ownership: ownerships[i],
-    ...(c.shadeId !== null && hexes.has(String(c.shadeId)) ? { hex: hexes.get(String(c.shadeId)) } : {}),
-    ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
-    ...(typeof c.colorDistance === "number" ? { colorDistance: c.colorDistance } : {}),
-  }));
+  const looks = await loadSwatchLooks(candidates.map((c) => c.shadeId));
+  const checkCandidates: CaptureCheckCandidate[] = candidates.map((c, i) => {
+    const look = c.shadeId === null ? undefined : looks.get(String(c.shadeId));
+    return {
+      entityType: c.entityType,
+      entityId: String(c.entityId),
+      shadeId: c.shadeId === null ? null : String(c.shadeId),
+      display: c.display,
+      confidence: c.confidence,
+      ownership: ownerships[i],
+      ...(look?.hex ? { hex: look.hex } : {}),
+      ...(look?.finishes.length ? { finishes: look.finishes } : {}),
+      ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
+      ...(typeof c.colorDistance === "number" ? { colorDistance: c.colorDistance } : {}),
+    };
+  });
   // Without a brand the resolver suggests nothing, but what was read still fills the new-shade card.
   // Only the answer changes: the photo plan and the verdict never see it.
   const suggestedShade =

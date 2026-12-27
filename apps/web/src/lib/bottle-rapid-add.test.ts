@@ -214,10 +214,13 @@ describe("verdictAfterCreate", () => {
   };
 
   it("shows the added verdict for an owned create", () => {
-    assert.deepEqual(verdictAfterCreate({ id: "12", inventoryItemId: "40" }, card, edits, "owned"), {
+    assert.deepEqual(verdictAfterCreate({ id: "12", inventoryItemId: "40", finishes: ["creme"] }, card, edits, "owned"), {
       kind: "added",
       display: "Loud Lacquer — Pixie Dust",
       shadeId: "12",
+      hex: "#aabbcc",
+      // What was saved: an existing shade keeps its finish, whatever the card said.
+      finishes: ["creme"],
       inventoryItemId: "40",
       priorOwnership: "none",
     });
@@ -246,6 +249,21 @@ describe("echoMatchesBatch", () => {
   it("rejects an echo for a brand the batch no longer has", () => {
     assert.equal(echoMatchesBatch(hints, { raw: "OPI", brandId: "1", name: "OPI" }), false);
     assert.equal(echoMatchesBatch(EMPTY_STICKY_HINTS, { raw: "OPI", brandId: "1", name: "OPI" }), false);
+  });
+});
+
+describe("the finish of a polish", () => {
+  const match = candidate({ hex: "#1F3FA8", finishes: ["holographic"] });
+  it("goes from the check to the card, the saved line, the shelf and the undo line", () => {
+    const verdict = verdictFromPickedCandidate({ captureId: "c1" } as CaptureCheckResponse, match) as CheckedVerdict;
+    assert.deepEqual(verdict.finishes, ["holographic"]);
+    assert.deepEqual(pickRowView(match, null).finishes, ["holographic"]);
+    const added = verdictAfterBottleAdd(verdict, "70");
+    const saved = savedNotice(added)!;
+    const entry = shelfEntryFromVerdict(added, { captureId: "c1", now: 1 });
+    for (const look of [saved, entry, undoneNotice(saved, null)]) {
+      assert.deepEqual([look?.hex, look?.finishes], ["#1F3FA8", ["holographic"]]);
+    }
   });
 });
 

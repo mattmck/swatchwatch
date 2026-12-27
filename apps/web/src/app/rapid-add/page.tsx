@@ -37,6 +37,7 @@ import {
   ScannedBarcodeLine,
 } from "@/components/rapid-add/scan-messages";
 import { ScanHintsForm } from "@/components/rapid-add/scan-hints-form";
+import { FieldNote } from "@/components/rapid-add/field-note";
 import { FindMatchBar } from "@/components/rapid-add/find-match-bar";
 
 /**
@@ -44,7 +45,7 @@ import { FindMatchBar } from "@/components/rapid-add/find-match-bar";
  * No margin or padding under the card: its buttons stick to the bottom of the sheet (#856).
  */
 const VERDICT_SHEET_CLASS =
-  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:max-h-[70dvh] max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pb-0 max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
+  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:max-h-[70dvh] max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-card max-md:shadow-float";
 
 /**
  * Rapid Add. The page only lays things out: the scan lives in `useBottleScan`, and the other hooks
@@ -222,6 +223,10 @@ export default function RapidAddPage() {
         </Button>
       </div>
 
+      {/* Always there, so a result is said also when focus stays in a field the user is typing in. */}
+      <p role="status" className="sr-only">
+        {resultHeadline}
+      </p>
       {session.verdict && (
         <div ref={verdictRef} className={cn("scroll-mt-4", verdictAsSheet && VERDICT_SHEET_CLASS)}>
           <VerdictCard
@@ -244,7 +249,7 @@ export default function RapidAddPage() {
           />
           {/* A failed Add / Wishlist / create shows right under the card whose buttons retry it. */}
           {errorAlert && (
-            <div ref={verdictErrorRef} className="mt-3 scroll-mb-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div ref={verdictErrorRef} className={cn("scroll-mb-3", verdictAsSheet ? "mt-3 max-md:px-4 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" : "mt-3")}>
               {errorAlert}
             </div>
           )}
@@ -324,7 +329,7 @@ export default function RapidAddPage() {
             </p>
           )}
           {qualityHint && phase === "collecting" && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">{qualityHint}</p>
+            <FieldNote>{qualityHint}</FieldNote>
           )}
         </CardContent>
       </Card>
@@ -343,6 +348,7 @@ export default function RapidAddPage() {
       {phase !== "verdict" && (
         <FindMatchBar
           matching={matching}
+          primary={!bottleSequence || (!activeView && !readingPhotos)}
           disabled={!finalizeEnabled || !captureMode.ready || resuming}
           hint={findMatchHint}
           onFindMatch={() => (bottleSequence ? void runBottleCheck() : void handleFinalize())}

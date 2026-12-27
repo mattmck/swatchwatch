@@ -101,6 +101,7 @@ export interface OwnedVerdict {
   previousQuantity: number;
   quantity: number;
   hex?: string;
+  finishes?: string[];
 }
 
 /** Matched and new to the collection (or ownership unknown); finalize added it. */
@@ -108,6 +109,8 @@ export interface AddedVerdict {
   kind: "added";
   display: string;
   inventoryItemId?: string;
+  hex?: string;
+  finishes?: string[];
   /** Shade id for the detail page link; unknown for some barcode (SKU) matches. */
   shadeId?: string;
   /** Bottles the user has now, when the save said so: more than one when the polish was owned already. */
@@ -136,6 +139,7 @@ export interface CheckedVerdict {
   /** Bottles owned, when `relationship === "owned"`. */
   quantity?: number;
   hex?: string;
+  finishes?: string[];
   gtin: string;
   /** Set right after Rapid Add put it on the wishlist. */
   wishlistedNow?: boolean;
@@ -161,6 +165,7 @@ export interface NearDupeVerdict {
   /** The shade the dupes were graded for (always a catalog shade). */
   shadeId: string;
   hex?: string;
+  finishes?: string[];
   gtin: string;
   /** The full `GET /api/polishes/{id}/dupes` response (dupes best first). */
   dupes: PolishDupesResponse;
@@ -386,6 +391,7 @@ export function verdictFromCheck(
       verdict.quantity = match.ownership.quantity;
     }
     if (match.hex) verdict.hex = match.hex;
+    if (match.finishes) verdict.finishes = match.finishes;
     return verdict;
   }
   if (!barcode) return null;
@@ -494,6 +500,7 @@ export function withNearDupes(
     dupeKind: graded.kind,
   };
   if (verdict.hex) near.hex = verdict.hex;
+  if (verdict.finishes) near.finishes = verdict.finishes;
   return near;
 }
 
@@ -507,6 +514,7 @@ export function checkedFromNearDupe(verdict: NearDupeVerdict): CheckedVerdict {
     gtin: verdict.gtin,
   };
   if (verdict.hex) checked.hex = verdict.hex;
+  if (verdict.finishes) checked.finishes = verdict.finishes;
   return checked;
 }
 
