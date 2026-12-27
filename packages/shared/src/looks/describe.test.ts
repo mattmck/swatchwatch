@@ -19,7 +19,7 @@ describe("describeLook", () => {
     );
     assert.equal(
       describeLook([step("Base", "#9B111E"), step("Gradient", "#C4113C"), step("Accent nail", "#4A0000")]),
-      "Red melting into lighter red, with one dark red accent nail."
+      "Dark red melting into red, with one deeper red accent nail."
     );
     assert.doesNotMatch(describeLook([step("Base", "#F5F0EB"), step("Accent nail", "#F4C2C2"), step("Tip", "#D4A0A0"), step("Topper", "#C0C0C0")]), /sage|green|flakes/);
   });

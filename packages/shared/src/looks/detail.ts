@@ -3,6 +3,7 @@ import { formatListAmount, listPriceOf, sumListPrices, type ListPriceSubtotal } 
 import { resolvePolishFinishes } from "../types/polish";
 import type { LookStepRole } from "../types/looks";
 import { wantedShade } from "./color-words";
+import { stepsByPlacement } from "./describe";
 import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, type Look, type LookStep, type Vibe } from "./recommend";
 
 /**
@@ -142,18 +143,50 @@ function nameOf(step: DetailStep): string {
   return polishLabel(step) ?? `any ${wantedShade(step)}`;
 }
 
-/** Order to apply a look: base coat, base color, accent/tip, topper, top coat. */
+/** Which finger takes a look's accent nails, in order. */
+const ACCENT_FINGERS = ["ring", "middle", "index"];
+
+/**
+ * How to apply a look, in the order to do it: base coat, base color, accent nails, then what goes over the
+ * dry base (a blend, tips), topper, top coat. Each step names its polish and the nails it goes on. Where a
+ * step goes comes from its label (`stepPlacement`), so a saved look and a shared one read the same.
+ */
 export function applicationOrder(look: { steps: readonly DetailStep[] }): ApplicationStep[] {
-  const out: ApplicationStep[] = [{ kind: "base-coat", title: "Base coat", text: "One thin coat of clear base coat; let it dry." }];
-  const byRole = (role: LookStepRole) => look.steps.filter((s) => s.role === role);
-  for (const step of byRole("base")) {
-    out.push({ kind: "base", title: step.label, text: `Two thin coats of ${nameOf(step)}; let each dry before the next.` });
+  const { base, nail, tips, fade, cloud, topper } = stepsByPlacement(look.steps);
+  const out: ApplicationStep[] = [{ kind: "base-coat", title: "Base coat", text: "One thin coat of clear base coat on every nail; let it dry." }];
+  const fingers = nail.map((_, index) => ACCENT_FINGERS[Math.min(index, ACCENT_FINGERS.length - 1)]);
+  const others = fingers.length === 0 ? "every nail" : `every nail but the ${fingers.join(" and ")} finger${fingers.length === 1 ? "" : "s"}`;
+  for (const step of base) {
+    out.push({ kind: "base", title: step.label, text: `Two thin coats of ${nameOf(step)} on ${others}; let each dry before the next.` });
   }
-  for (const step of byRole("accent")) {
-    out.push({ kind: "accent", title: step.label, text: `${nameOf(step)} on the accent nail or tip, after the base is fully dry.` });
+  for (const [index, step] of nail.entries()) {
+    out.push({ kind: "accent", title: step.label, text: `Two thin coats of ${nameOf(step)} on the ${fingers[index]} finger of each hand.` });
   }
-  for (const step of byRole("topper")) {
-    out.push({ kind: "topper", title: step.label, text: `Dab or sponge ${nameOf(step)} over the dry color, where you want the sparkle.` });
+  // The rest goes over the base color, so not on the accent nails.
+  const over = fingers.length === 0 ? "every nail" : "the nails in the base color";
+  for (const step of fade) {
+    out.push({
+      kind: "accent",
+      title: step.label,
+      text: `Once the base is fully dry, paint a stripe of the base color and a stripe of ${nameOf(step)} side by side on a makeup sponge, and dab it on ${over} until the two blend. Two or three light layers.`,
+    });
+  }
+  for (const step of cloud) {
+    out.push({ kind: "accent", title: step.label, text: `With a clean bit of the sponge, dab a little ${nameOf(step)} over the blend, here and there.` });
+  }
+  for (const step of tips) {
+    out.push({
+      kind: "accent",
+      title: step.label,
+      text: `Once the base is fully dry, paint ${nameOf(step)} across the tips of ${over}. A guide sticker or a small brush keeps the edge even.`,
+    });
+  }
+  for (const step of topper) {
+    out.push({
+      kind: "topper",
+      title: step.label,
+      text: `Once every color is dry, dab one thin layer of ${nameOf(step)} over all the nails, or only where you want it to show.`,
+    });
   }
   const matte = look.steps.some((s) => finishesOf(s).includes("matte"));
   out.push({
