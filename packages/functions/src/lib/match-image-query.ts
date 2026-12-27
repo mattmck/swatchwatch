@@ -1,4 +1,5 @@
 import type { ColorFamily, MatchScope } from "swatchwatch-shared";
+import { finishFilterSql } from "./detected-finishes";
 
 /**
  * Candidate filter for `POST /api/polishes/match-image` (#105): which shades the photo is
@@ -50,15 +51,11 @@ export function buildMatchCandidateWhere(filters: MatchCandidateFilters, visible
   if (scopeSql) conditions.push(scopeSql);
 
   if (filters.canonicalFinishes.length > 0 || filters.legacyFinishes.length > 0) {
-    // Same rule as the polishes list: the multi-finish array is authoritative when populated;
-    // the legacy single finish only counts for shades that have no array yet.
     const canonicalParam = next();
     params.push(filters.canonicalFinishes);
     const legacyParam = next();
     params.push(filters.legacyFinishes);
-    conditions.push(
-      `(COALESCE(s.finishes, ARRAY[]::text[]) && ${canonicalParam}::text[] OR (cardinality(COALESCE(s.finishes, ARRAY[]::text[])) = 0 AND LOWER(s.finish) = ANY(${legacyParam}::text[])))`
-    );
+    conditions.push(finishFilterSql(canonicalParam, legacyParam));
   }
 
   if (filters.families.length > 0) {
