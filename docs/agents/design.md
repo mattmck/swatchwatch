@@ -12,7 +12,7 @@ Covers how the web app looks: the idea, the tokens and the shared pieces. Read i
 - **The polish page** opens in the polish's own color (`.polish-flood`). Its words are black or white by `inkOn()`, at least 4.5:1 on every color (tested); the finish shines in a strip of its own, above the words on a phone and beside them on wide screens, so nothing lightens the color under them.
 - **Finish labels are grey.** The tip shows the finish; colored labels competed with the polishes.
 
-**Tokens** (`globals.css`): `primary` is the brand's deep purple in light and lilac in dark; `accent` is the pale pink of what is selected; `input` is the outline of a field and keeps 3:1 on a card; text keeps 4.5:1 on every surface. `shadow-float` is for what floats (menus, dialogs, toasts), cards are flat.
+**Tokens** (`globals.css`): `primary` is the brand's deep purple in light and lilac in dark, and the one color for actions (`Button` `default` and `brand` are the same); `accent` is the pale pink of what is selected; `input` is the outline of a field and keeps 3:1 on a card; text keeps 4.5:1 on every surface. `shadow-float` is for what floats (menus, dialogs, toasts), cards are flat. Fields, selects and text areas are `border-input bg-card`. Toasts (`ui/sonner.tsx`) are a card whose icon says how it went; Sonner's `richColors` stays off, it ignores our themes.
 
 **Mobile keeps its old colors for now.** `scripts/mobile-theme.css` pins them and `npm run sync:design-tokens` reads that file. For the mobile app to take this look: point `scripts/sync-design-tokens.mjs` back at `globals.css` and delete the pin, draw the tip in React Native (SVG or Skia: the CSS paints do not carry over), add Mona Sans, and check every screen.
 

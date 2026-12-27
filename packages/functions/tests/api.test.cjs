@@ -201,6 +201,24 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.deepEqual([cleared.notes, cleared.size, cleared.tags, cleared.quantity], [null, null, null, 2]);
   });
 
+  it("PUT /api/polishes/:id never brings a deleted polish back with a note, only with a status or bottles", async () => {
+    const own = { brand: TEST_BRAND, name: `Deleted ${Date.now()}` };
+    const { body: created } = await postJson("/polishes", { ...own, quantity: 2 });
+    createdIds.push(created.id);
+    const inCollection = async () => (await (await fetch(`${BASE}/polishes/${created.id}`, { headers: AUTH_HEADERS })).json()).status ?? null;
+    const gone = await fetch(`${BASE}/polishes/${created.id}`, { method: "DELETE", headers: AUTH_HEADERS });
+    assert.equal(gone.status, 200);
+    for (const edit of [{ notes: "Typed on another device" }, { rating: 4 }, { ...own, notes: "x" }, {}]) {
+      const { status, body } = await putJson(`/polishes/${created.id}`, edit);
+      assert.equal(status, 404, JSON.stringify(edit));
+      assert.match(body.error, /no longer in your collection/);
+    }
+    assert.equal(await inCollection(), null);
+    const added = await putJson(`/polishes/${created.id}`, { status: "owned", quantity: 1 });
+    assert.equal(added.status, 200);
+    assert.equal(await inCollection(), "owned");
+  });
+
   it("PUT /api/polishes/:id saves and clears the collection name of the user's own polish", async () => {
     const own = { brand: TEST_BRAND, name: `Collection ${Date.now()}` };
     const created = await postJson("/polishes", { ...own, collection: "Spring 2026" });

@@ -190,7 +190,7 @@ function ManisPageContent() {
             recently you wore them.
           </p>
         </div>
-        <Button onClick={() => setForm({ mode: "create" })} className="bg-gradient-brand text-white">
+        <Button onClick={() => setForm({ mode: "create" })}>
           <CalendarHeart className="size-4" />
           Log a mani
         </Button>

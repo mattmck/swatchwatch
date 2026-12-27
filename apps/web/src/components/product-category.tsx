@@ -30,7 +30,7 @@ export function ProductCategoryPill({ category, className }: { category: unknown
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border border-border bg-muted px-1.5 py-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground",
+        "inline-flex items-center rounded-full border border-border bg-muted px-1.5 py-0 text-xs font-medium text-muted-foreground",
         className
       )}
       title={`Product category: ${PRODUCT_CATEGORY_LABELS[resolved]}`}

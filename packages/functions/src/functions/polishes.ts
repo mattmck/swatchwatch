@@ -186,6 +186,9 @@ async function applyShadeFinishUpdate(
  */
 const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
 
+/** The polish was deleted elsewhere since the caller loaded it. */
+class NotInCollectionError extends Error {}
+
 /** Thrown inside the rename transaction (rolling it back) when the new identity is taken. */
 class ShadeIdentityTakenError extends Error {
   constructor(readonly existingShadeId: number) {
@@ -1604,6 +1607,16 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         await applyShadeCollectionUpdate(client, targetShadeId, body.collection, targetShade!.ownSubmitted);
       }
 
+      // Only a status or a quantity puts a polish in the collection. A note, rating or tag is about one
+      // that is there already: saving one must not bring back a polish deleted on another device.
+      if (inventoryFields.status === undefined && body.quantity == null) {
+        const held = await client.query(
+          `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
+          [userId, targetShadeId]
+        );
+        if (held.rows.length === 0) throw new NotInCollectionError();
+      }
+
       const before = session ? await readSavedRow(client, userId, targetShadeId) : null;
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
       if (!saved?.inventoryItemId) {
@@ -1629,6 +1642,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       return targetShadeId;
       });
     } catch (error) {
+      if (error instanceof NotInCollectionError) {
+        return { status: 404, jsonBody: { error: "This polish is no longer in your collection" } };
+      }
       if (error instanceof ShadeIdentityTakenError) {
         const taken: ShadeIdentityTakenResponse = {
           error: "Another shade already has that name",

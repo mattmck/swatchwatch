@@ -83,7 +83,7 @@ export default function RootLayout({
         <AuthProvider>
           <TelemetryProvider>
             {children}
-            <Toaster richColors closeButton />
+            <Toaster closeButton />
           </TelemetryProvider>
         </AuthProvider>
       </body>
