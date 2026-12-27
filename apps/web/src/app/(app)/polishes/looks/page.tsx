@@ -51,7 +51,7 @@ import {
   type LooksSurface,
   type LooksTrigger,
 } from "@/lib/metrics-events";
-import { useFeatureFlags } from "@/lib/use-feature-flags";
+import { useFeatureFlagsState } from "@/lib/use-feature-flags";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { LookCard } from "./look-card";
 import { LookDrawer } from "./look-drawer";
@@ -126,12 +126,15 @@ function LooksPageContent() {
   const { owned, status: ownedStatus, retry: retryOwned } = useOwnedPolishes();
   const ownedById = useMemo(() => (owned ? new Map(owned.map((p) => [p.id, p])) : null), [owned]);
   const saved = useSavedLooks();
-  // Live share links by saved-look key; null while loading or when SHAREABLE_LOOKS_ENABLED is off
-  // (then no Share link control is shown).
+  // Live share links by saved-look key; null until they are loaded or when SHAREABLE_LOOKS_ENABLED is off.
   const [shares, setShares] = useState<ReadonlyMap<string, LookShareStatus> | null>(null);
   const [shareTarget, setShareTarget] = useState<LookShareTarget | null>(null);
   const [fullAccount, setFullAccount] = useState<FullAccount | null>(null);
-  const { shareableLooks } = useFeatureFlags();
+  const [sharesFailed, setSharesFailed] = useState(false);
+  const { flags: { shareableLooks }, loaded: flagsLoaded } = useFeatureFlagsState();
+  const sharingOff = flagsLoaded && !shareableLooks;
+  // Offered while the links load and when they can't be: the dialog says so, with a way to try again.
+  const canShareLink = !sharingOff && (shareableLooks || shares !== null || sharesFailed);
   /** Goes up to load the share links again. */
   const [sharesAsked, setSharesAsked] = useState(0);
   // "Wear this" writes to the mani log, so it goes when that feature does (#969).
@@ -156,19 +159,21 @@ function LooksPageContent() {
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!shareableLooks) return;
+    if (sharingOff) return;
     let cancelled = false;
     listLookShares()
       .then((list) => {
-        if (!cancelled && list) setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
+        if (cancelled) return;
+        if (list) setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
+        setSharesFailed(false);
       })
       .catch(() => {
-        // Sharing stays hidden when the status can't be loaded; a list from before stays.
+        if (!cancelled) setSharesFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [shareableLooks, sharesAsked]);
+  }, [sharingOff, sharesAsked]);
 
   // Remember the skin tone per user: apply the saved choice when the URL doesn't carry one.
   useEffect(() => {
@@ -588,7 +593,7 @@ function LooksPageContent() {
                         onShop={() => setShoppingId(look.templateId)}
                         onDetails={() => setDrawerId(look.templateId)}
                         onCopy={() => void copyLook(look)}
-                        onShareLink={shares ? () => shareLook(toSavedLook(look, vibe, new Date())) : undefined}
+                        onShareLink={canShareLink ? () => shareLook(toSavedLook(look, vibe, new Date())) : undefined}
                         shared={Boolean(shares?.has(entry.id))}
                         colorSearchHref={lookColorLabHref(look.steps, looksReturnTo)}
                         onColorSearch={() => colorSearchOpened(look, "card", index)}
@@ -630,7 +635,7 @@ function LooksPageContent() {
         }}
         onWear={maniLog && ownedById && openLook ? () => wearSaved(openLook, saved.looks.indexOf(openLook)) : undefined}
         onCopyList={(look) => void copyShoppingList(look)}
-        onShareLink={shares && openLook ? () => shareLook(openLook) : undefined}
+        onShareLink={canShareLink && openLook ? () => shareLook(openLook) : undefined}
         shared={Boolean(openLook && shares?.has(openLook.id))}
         colorSearchHref={openLook ? lookColorLabHref(openLook.steps, looksReturnTo) : null}
         onColorSearch={() => {
@@ -656,6 +661,11 @@ function LooksPageContent() {
         key={shareTarget?.lookKey ?? "none"}
         target={shareTarget}
         status={shareTarget ? shares?.get(shareTarget.lookKey) ?? null : null}
+        links={sharesFailed ? "failed" : shares ? "ready" : "loading"}
+        onReload={() => {
+          setSharesFailed(false);
+          setSharesAsked((n) => n + 1);
+        }}
         onOpenChange={(open) => {
           if (!open) setShareTarget(null);
         }}
