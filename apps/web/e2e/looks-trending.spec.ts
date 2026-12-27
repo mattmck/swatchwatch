@@ -310,6 +310,32 @@ for (const { name, phone, use } of SIZES) {
       await expect(north).not.toContainText("First frost");
     });
 
+    test("opening the tab, its hemisphere and Try again look at the clock at once", async ({ page }) => {
+      const api = await mockApi(page);
+      api.arrivals = "fail";
+      const at = (iso: string) => page.clock.setFixedTime(new Date(iso));
+      // Well within the minute after which an open page looks by itself.
+      const soon = { timeout: 5_000 };
+      await page.goto("/polishes/looks/");
+      await expect(cards(page)).toHaveCount(3);
+      await at("2027-01-03T15:00:00Z");
+      await show(page).getByRole("button", { name: "Trending now" }).click();
+      await expect(section(page, "First frost")).toBeVisible(soon);
+      await expect(section(page, "New Year's Eve")).toHaveCount(0, soon);
+
+      await at("2027-01-21T15:00:00Z");
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(section(page, "First frost")).toHaveCount(0, soon);
+      await expect(section(page, "Winter berries")).toBeVisible(soon);
+
+      // Late July in the north is when Late sunset is on: late January in the south.
+      await page.getByRole("button", { name: "Southern" }).click();
+      await expect(section(page, "Late sunset")).toBeVisible(soon);
+      await at("2027-03-02T15:00:00Z");
+      await page.getByRole("button", { name: "Northern" }).click();
+      await expect(section(page, "First blossom")).toBeVisible(soon);
+    });
+
     test("a link to a set that is not here today says so above the one it shows", async ({ page }) => {
       await mockApi(page);
       await page.goto("/polishes/looks/?view=trending&set=beach-day");

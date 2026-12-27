@@ -13,7 +13,7 @@ import { safeLocalStorage } from "@/lib/sticky-hints-store";
  * then the ones the API computes from new arrivals. `active` false asks for nothing.
  */
 export function useTrendSets(active: boolean) {
-  const today = useToday();
+  const { today, check: checkDay } = useToday();
   const [hemisphere, setHemisphere] = useState<Hemisphere>(() =>
     readHemisphere(safeLocalStorage(), Intl.DateTimeFormat().resolvedOptions().timeZone)
   );
@@ -33,14 +33,25 @@ export function useTrendSets(active: boolean) {
     };
   }, [active, loaded, tick]);
 
+  // The tab may be opened just after midnight, before the day was next looked at.
+  useEffect(() => {
+    if (active) checkDay();
+  }, [active, checkDay]);
+
   const computed = answer?.sets;
   const sets = useMemo(() => [...writtenTrendSets(today, hemisphere), ...(computed ?? [])], [today, hemisphere, computed]);
   const status: "loading" | "ready" | "error" = loaded ? "ready" : answer?.tick === tick ? "error" : "loading";
 
   function chooseHemisphere(next: Hemisphere) {
+    checkDay();
     writeHemisphere(safeLocalStorage(), next);
     setHemisphere(next);
   }
 
-  return { sets, status, retry, hemisphere, chooseHemisphere, seasonsStale: areSeasonsStale(today) };
+  function tryAgain() {
+    checkDay();
+    retry();
+  }
+
+  return { sets, status, retry: tryAgain, hemisphere, chooseHemisphere, seasonsStale: areSeasonsStale(today) };
 }

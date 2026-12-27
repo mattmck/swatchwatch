@@ -27,7 +27,7 @@ const HEMISPHERES: { side: Hemisphere; title: string }[] = [
  * request (`packages/shared/src/looks/trends/editorial.ts`), the computed ones with the catalog.
  */
 export function TrendsTab() {
-  const today = useToday();
+  const { today } = useToday();
   const [attempt, setAttempt] = useState(0);
   const [computed, setComputed] = useState<{ attempt: number; sets: TrendSet[] | null } | null>(null);
 
