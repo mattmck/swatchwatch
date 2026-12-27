@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { fillLooks, lookFillQueries, recommendLooks, DEFAULT_VIBE, type Polish } from "swatchwatch-shared";
-import { addSavedLook, applySwaps, fillState, maniEntriesFromLook, NO_SWAPS, shoppingItemPriceLine, withSwap, maniEntriesFromSavedLook, nextSeed, parseCachedSkinTone, toSavedLook, withoutFailedFills } from "./looks";
+import { addSavedLook, applySwaps, fillState, maniEntriesFromLook, NO_SWAPS, shoppingItemPriceLine, withSwap, maniEntriesFromSavedLook, nextSeed, parseCachedSkinTone, stepsOwnedNow, toSavedLook, withoutFailedFills } from "./looks";
 
 let id = 1;
 function polish(hex: string, extra: Partial<Polish> = {}): Polish {
   const n = String(id++);
   return { id: n, shadeId: n, userId: "1", brand: "B", name: `S${n}`, status: "owned", vendorHex: hex, finishes: ["creme"], createdAt: "", updatedAt: "", ...extra } as Polish;
 }
+
+const byId = (polishes: Polish[]) => new Map(polishes.map((p) => [p.id, p]));
 
 describe("saved looks", () => {
   const owned = [polish("#D8BFAA"), polish("#A8846A")];
@@ -64,8 +66,8 @@ describe("swaps", () => {
   it("swaps an owned alternative in and keeps the old polish as an alternative", () => {
     assert.ok(step, "fixture has a step with alternatives");
     const alt = step.alternatives[0];
-    const next = withSwap(NO_SWAPS, "k1", look, stepIndex, alt);
-    const [swapped] = applySwaps([look], next, "k1");
+    const next = withSwap(NO_SWAPS, "k1", look.templateId, stepIndex, alt);
+    const [swapped] = applySwaps([look], next, "k1", byId(owned));
     const after = swapped.steps[stepIndex];
     assert.equal(after?.polish?.id, alt.id);
     assert.ok(after?.alternatives.some((a) => a.id === step.polish?.id));
@@ -73,12 +75,60 @@ describe("swaps", () => {
 
   it("drops swaps made for another recommendation (Shuffle, vibe change)", () => {
     assert.ok(step);
-    const next = withSwap(NO_SWAPS, "k1", look, stepIndex, step.alternatives[0]);
-    assert.equal(applySwaps([look], next, "k2")[0], look);
+    const next = withSwap(NO_SWAPS, "k1", look.templateId, stepIndex, step.alternatives[0]);
+    assert.equal(applySwaps([look], next, "k2", byId(owned))[0], look);
     // A swap under a new key starts from scratch instead of merging the stale ones.
     const other = looks[1];
-    const again = withSwap(next, "k2", other, 0, other.steps[0].alternatives[0] ?? other.steps[0].polish!);
-    assert.deepEqual(Object.keys(again.looks), [other.templateId]);
+    const again = withSwap(next, "k2", other.templateId, 0, other.steps[0].alternatives[0] ?? other.steps[0].polish!);
+    assert.deepEqual(again.swaps.map((s) => s.templateId), [other.templateId]);
+  });
+});
+
+describe("a swap made before the catalog rows arrived", () => {
+  it("is still there after them, and can be taken back", () => {
+    const mine = ["#D8BFAA", "#D9B8A0", "#F4C2C2", "#E8D5C4"].map((hex) => polish(hex));
+    const input = { polishes: mine, vibe: DEFAULT_VIBE, seed: 3, includeToppers: true };
+    const first = recommendLooks(input);
+    const look = first.looks.find((l) => l.steps.some((s) => s.source === "owned" && s.alternatives.length > 0) && l.missingSteps > 0)!;
+    const index = look.steps.findIndex((s) => s.source === "owned" && s.alternatives.length > 0);
+    const chosen = look.steps[index].alternatives[0];
+    const swaps = withSwap(NO_SWAPS, "k", look.templateId, index, chosen);
+    const catalog = look.steps.map((s) => polish(s.targetHex, { status: undefined }));
+    const now = (overrides = swaps) => applySwaps(fillLooks(first, { ...input, catalog }).looks, overrides, "k", byId(mine)).find((l) => l.templateId === look.templateId)!;
+    assert.equal(now().steps[index].polish?.id, chosen.id);
+    const recommended = now(NO_SWAPS).steps[index].polish!;
+    assert.equal(now().steps[index].alternatives[0].id, recommended.id);
+    assert.equal(now(withSwap(swaps, "k", look.templateId, index, recommended)).steps[index].polish?.id, recommended.id);
+  });
+});
+
+describe("a swap to a polish that is no longer owned", () => {
+  const mine = ["#D8BFAA", "#D9B8A0", "#F4C2C2", "#E8D5C4"].map((hex) => polish(hex));
+  const look = recommendLooks({ polishes: mine, vibe: DEFAULT_VIBE, seed: 3 }).looks.find((l) => l.steps.some((s) => s.alternatives.length > 0))!;
+  const index = look.steps.findIndex((s) => s.alternatives.length > 0);
+  const chosen = look.steps[index].alternatives[0];
+  const swaps = withSwap(NO_SWAPS, "k", look.templateId, index, chosen);
+  const having = (owned: Polish[]) => applySwaps([look], swaps, "k", byId(owned))[0];
+
+  it("changes nothing: the look is the recommended one again", () => {
+    assert.equal(having(mine).steps[index].polish?.id, chosen.id);
+    assert.equal(having(mine.filter((p) => p.id !== chosen.id)), look);
+  });
+});
+
+describe("a look by what is owned now", () => {
+  const step = (id: string, source: "owned" | "catalog") => ({ role: "accent" as const, label: "Tip", hex: "#111111", source, shadeId: id, brand: "B", name: id });
+
+  it("follows the collection, and what was moved since even more", () => {
+    const steps = [step("1", "owned"), step("2", "catalog"), step("3", "catalog")];
+    const sources = (ids: string[] | null, moved = {}) => stepsOwnedNow(steps, ids && new Set(ids), moved).map((s) => s.source);
+    assert.deepEqual(sources(["2"]), ["catalog", "owned", "catalog"]);
+    assert.deepEqual(sources(null), ["owned", "catalog", "catalog"], "not known yet: the look's own word");
+    assert.deepEqual(sources(["1"], { 1: "archived", 3: "owned" }), ["catalog", "catalog", "owned"]);
+  });
+
+  it("wears the same polish in the same role once: the API takes a pair only once", () => {
+    assert.equal(maniEntriesFromSavedLook({ steps: [step("1", "owned"), step("1", "owned")] }).length, 1);
   });
 });
 
@@ -104,10 +154,10 @@ describe("the second pass, with catalog rows", () => {
     assert.ok(look, "setup: a step to buy with an owned guess to swap in");
     const index = look.steps.findIndex((s) => s.source === "catalog" && s.alternatives.length > 0);
     const toBuy = look.steps[index].polish!;
-    const once = withSwap(NO_SWAPS, "k", look, index, look.steps[index].alternatives[0]);
-    const [swapped] = applySwaps([look], once, "k");
+    const once = withSwap(NO_SWAPS, "k", look.templateId, index, look.steps[index].alternatives[0]);
+    const [swapped] = applySwaps([look], once, "k", byId(polishes));
     assert.equal(swapped.steps[index].alternatives[0].id, toBuy.id);
-    const [back] = applySwaps([look], withSwap(once, "k", swapped, index, toBuy), "k");
+    const [back] = applySwaps([look], withSwap(once, "k", look.templateId, index, toBuy), "k", byId(polishes));
     assert.equal(back.steps[index].polish?.id, toBuy.id);
     assert.equal(back.steps[index].source, "catalog");
   });

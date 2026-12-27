@@ -36,8 +36,7 @@ import {
 import { POLISH_STATUS_LABELS } from "@/lib/status";
 import { insightsEmptyText } from "@/lib/entry-points";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
-import { useWishlistValue } from "@/lib/use-wishlist-value";
-import type { WishlistValueView } from "@/lib/wishlist-value";
+import { wishlistStatsView } from "@/lib/wishlist-value";
 import { useTheme } from "@/theme/theme";
 
 /** api-cache key for the last stats response (per user, wiped on sign-out). */
@@ -71,8 +70,6 @@ function InsightsScreen() {
   const [pulled, setPulled] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const generation = useRef(0);
-  const [wishlistToken, setWishlistToken] = useState(0);
-  const wishlist = useWishlistValue(scope ?? undefined, true, wishlistToken);
   const exporter = useCollectionExport();
 
   useEffect(() => {
@@ -90,7 +87,6 @@ function InsightsScreen() {
   const load = useCallback(async () => {
     const save = cacheWriter();
     const gen = ++generation.current;
-    setWishlistToken((n) => n + 1);
     try {
       const fresh = await getCollectionStats();
       if (gen !== generation.current) return;
@@ -194,7 +190,7 @@ function InsightsScreen() {
           </>
         )}
         {/* Independent of purchase stats: a wishlist-only user sees it too. */}
-        <WishlistPanel value={wishlist.value} error={wishlist.error} onRetry={wishlist.retry} />
+        {(!stats && error) || (stats && !stats.wishlist) ? null : <WishlistPanel stats={stats} />}
       </ScrollView>
     </>
   );
@@ -513,15 +509,15 @@ function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null }) {
  * What the wishlist adds up to: the brands' list prices, one total per currency (never summed or
  * converted), with polishes that have no known price counted. Not what you paid.
  */
-function WishlistPanel({ value, error, onRetry }: { value: WishlistValueView | null; error: string | null; onRetry: () => void }) {
+function WishlistPanel({ stats }: { stats: CollectionStatsResponse | null }) {
+  const value = stats && wishlistStatsView(stats.wishlist);
   return (
     <Panel
       title="Wishlist"
       description="Brand list prices, not what you paid"
-      loading={!value && !error}
+      loading={!value}
       testID="panel-wishlist"
     >
-      {error ? <ErrorBanner message={value ? `${error} Showing your last saved total.` : error} onRetry={onRetry} /> : null}
       {value && !value.summary ? (
         <PanelEmpty message="Your wishlist is empty. Tap ♡ on a shade in the catalog to save it." />
       ) : value ? (

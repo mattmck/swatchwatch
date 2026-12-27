@@ -26,10 +26,11 @@ import {
   type Polish,
   type PolishStatus,
   type SavedLook,
+  type SavedLookStep,
   type LookFillQuery,
   type Vibe,
 } from "swatchwatch-shared";
-import { deleteSavedLook, errorMessage, listAllPolishes, listPolishes, listSavedLooks, saveLook, updatePolish } from "@/api/client";
+import { deleteSavedLook, errorMessage, listAllPolishes, listPolishes, listSavedLooks, listSharedLookKeys, saveLook } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
@@ -42,6 +43,7 @@ import { cacheWriter, readCache, writeCache } from "@/lib/api-cache";
 import {
   addSavedLook,
   applySwaps,
+  deleteLookQuestion,
   fillState,
   maniEntriesFromLook,
   maniEntriesFromSavedLook,
@@ -49,15 +51,19 @@ import {
   NO_SWAPS,
   parseCachedSkinTone,
   SKIN_TONE_CACHE_KEY,
+  statusNow,
+  stepsOwnedNow,
   toSavedLook,
   withoutFailedFills,
   withSwap,
   type CatalogFills,
+  type MovedStatuses,
   type SwapOverrides,
 } from "@/lib/looks";
 import { maniLoggedText, type ManiEntry } from "@/lib/mani";
 import { confirmDestructive } from "@/lib/pick-photo";
-import { statusChangePatch } from "@/lib/status";
+import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { changeStatus } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -72,6 +78,8 @@ import { useTheme } from "@/theme/theme";
  * comes of a tap is said on that look's card, or in the sheet while one is open. A request that
  * failed says so with Retry; it is never shown as an empty collection or an empty catalog.
  */
+
+const SHARED_KEYS_TIMEOUT_MS = 3000;
 
 type LookSheet = { kind: "swap" | "details" | "shop"; templateId: string; stepIndex?: number };
 
@@ -102,8 +110,8 @@ function LooksScreen() {
   const [feedback, setFeedback] = useState<(LookFeedback & { lookId: string }) | null>(null);
   /** Looks being saved or deleted. */
   const [working, setWorking] = useState<ReadonlySet<string>>(() => new Set());
-  /** Status a catalog polish was moved to from this screen (Add / ♡), by shade id. */
-  const [moved, setMoved] = useState<Record<string, PolishStatus>>({});
+  /** Polishes whose status changed after their row was fetched, here or on another screen, by shade id. */
+  const [moved, setMoved] = useState<MovedStatuses>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [wear, setWear] = useState<{ lookId: string; entries: ManiEntry[] } | null>(null);
   const [overrides, setOverrides] = useState<SwapOverrides>(NO_SWAPS);
@@ -175,9 +183,11 @@ function LooksScreen() {
     return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers });
   }, [owned, ownedResult, gaps.rows, vibe, seed, toppers]);
 
-  // Swaps belong to one recommendation: Shuffle, a vibe change or new catalog rows start over.
-  const resultKey = `${JSON.stringify(vibe)}|${seed}|${toppers}|${catalogReady}|${owned?.length ?? -1}`;
-  const looks = useMemo(() => (result ? applySwaps(result.looks, overrides, resultKey) : []), [result, overrides, resultKey]);
+  // Swaps belong to one recommendation: Shuffle or a vibe change starts over, arriving catalog rows do not.
+  const resultKey = `${JSON.stringify(vibe)}|${seed}|${toppers}`;
+  /** What is owned now: the list, without what was used up or sold since it was fetched. */
+  const ownedNow = useMemo(() => new Map(owned?.filter((p) => statusNow(p, moved) === "owned").map((p) => [p.id, p])), [owned, moved]);
+  const looks = useMemo(() => (result ? applySwaps(result.looks, overrides, resultKey, ownedNow) : []), [result, overrides, resultKey, ownedNow]);
 
   // Swap / Details sheets: catalog rows near the open look's colors (owned steps too) for "to buy"
   // substitutes. They feed only the sheets (`sheetPool`), never `recommendLooks`, so opening one
@@ -202,19 +212,31 @@ function LooksScreen() {
   const say = (lookId: string, tone: LookFeedback["tone"], text: string) => setFeedback({ lookId, tone, text });
   const dismissFeedback = () => setFeedback(null);
 
+  const noteStatus = useCallback((id: string, polish: Polish) => setMoved((m) => ({ ...m, [id]: polish.status ?? null })), []);
+  useRowsOnCollectionChange({
+    replace: noteStatus,
+    reload: useCallback(() => {
+      // Something changed, nobody knows what: ask for the catalog rows again.
+      setFills({});
+      setMoved({});
+    }, []),
+  });
+  // The looks are built from what is owned; a change made on this screen must not deal new ones.
+  useRefreshOnCollectionChange(loadOwned, { behindOnly: true });
+
   async function setStatus(lookId: string, polish: Polish, status: PolishStatus) {
-    const choice = await confirmAddWithDupes(polish.id, status === "owned" ? "owned" : "wishlist");
-    if (choice === "cancel") return;
-    const target: PolishStatus = choice === "wishlist" ? "wishlist" : status;
     setBusy((b) => new Set(b).add(polish.id));
     setFeedback(null);
+    // The row may be older than what this screen knows about the polish.
+    const shown = { ...polish, status: statusNow(polish, moved) };
     try {
-      const updated = await updatePolish(polish.id, statusChangePatch(polish, target));
-      const now = updated.status ?? target;
-      setMoved((m) => ({ ...m, [polish.id]: now }));
-      say(lookId, "success", `${polish.name} is ${now === "wishlist" ? "on your wishlist" : "in your collection"}.`);
+      const change = await changeStatus(shown, status, confirmAddWithDupes);
+      if (change.kind === "cancelled") return;
+      noteStatus(polish.id, change.polish);
+      if (change.kind === "outdated") say(lookId, "error", change.message);
+      else say(lookId, "success", `${polish.name} is ${change.polish.status === "wishlist" ? "on your wishlist" : "in your collection"}.`);
     } catch (err) {
-      say(lookId, "error", `${polish.name} wasn't ${target === "wishlist" ? "wishlisted" : "added"}. ${errorMessage(err, "Try again.")}`);
+      say(lookId, "error", `${polish.name} wasn't ${status === "wishlist" ? "wishlisted" : "added"}. ${errorMessage(err, "Try again.")}`);
     } finally {
       setBusy((b) => {
         const next = new Set(b);
@@ -260,7 +282,7 @@ function LooksScreen() {
   }
 
   function swap(look: Look, stepIndex: number, polish: Polish) {
-    setOverrides((current) => withSwap(current, resultKey, look, stepIndex, polish));
+    setOverrides((current) => withSwap(current, resultKey, look.templateId, stepIndex, polish));
   }
 
   /** Copy text to the clipboard and say so (or that it failed). */
@@ -274,8 +296,11 @@ function LooksScreen() {
   }
 
   async function remove(look: SavedLook) {
-    if (!(await confirmDestructive("Delete this saved look?", `${look.name} is removed here and on the web.`, "Delete"))) return;
     await work(look.id, async () => {
+      // Asked now: a link can be made or turned off on the web at any time. It must not hold up the question.
+      const slow = new Promise<null>((resolve) => setTimeout(() => resolve(null), SHARED_KEYS_TIMEOUT_MS));
+      const sharedKeys = await Promise.race([listSharedLookKeys().catch(() => null), slow]);
+      if (!(await confirmDestructive("Delete this saved look?", deleteLookQuestion(look, sharedKeys), "Delete"))) return;
       try {
         await deleteSavedLook(look.id);
         setSaved((list) => list && list.filter((l) => l.id !== look.id));
@@ -285,14 +310,9 @@ function LooksScreen() {
     });
   }
 
-  /** Owned steps, plus catalog steps the user just added to the collection from this screen. */
-  function wearEntries(look: Look): ManiEntry[] {
-    const base = maniEntriesFromLook(look);
-    const added = maniEntriesFromLook({
-      steps: look.steps.map((s) => (s.source === "catalog" && s.polish && moved[s.polish.id] === "owned" ? { ...s, source: "owned" as const } : s)),
-    });
-    return added.length > base.length ? added : base;
-  }
+  const ownedIds = useMemo(() => owned && new Set(owned.map((p) => p.id)), [owned]);
+  /** The steps as they are owned now, which can be more or fewer than when the look was built or saved. */
+  const stepsNow = <S extends LookStep | SavedLookStep>(steps: readonly S[]) => stepsOwnedNow(steps, ownedIds, moved);
 
   const colorPolishes = owned?.filter((p) => resolveProductCategory(p) === "color").length;
   const feedbackFor = (lookId: string) =>
@@ -360,13 +380,14 @@ function LooksScreen() {
             )}
             {looks.map((look) => {
               const entry = toSavedLook(look, vibe, new Date(0));
+              const wearing = maniEntriesFromLook({ steps: stepsNow(look.steps) });
               return (
                 <LookCard
                   key={look.templateId}
                   name={look.name}
                   description={look.description}
                   meta={`${look.difficulty} · ${look.minutes} min · ${look.ownedSteps} owned${look.missingSteps ? `, ${look.missingSteps} to add` : ""}`}
-                  steps={look.steps}
+                  steps={stepsNow(look.steps)}
                   moved={moved}
                   busy={busy}
                   onStatus={(polish, status) => void setStatus(look.templateId, polish, status)}
@@ -410,8 +431,8 @@ function LooksScreen() {
                           title="Wear this"
                           variant="brand"
                           compact
-                          disabled={wearEntries(look).length === 0}
-                          onPress={() => setWear({ lookId: look.templateId, entries: wearEntries(look) })}
+                          disabled={wearing.length === 0}
+                          onPress={() => setWear({ lookId: look.templateId, entries: wearing })}
                           style={{ flex: 1 }}
                         />
                       )}
@@ -437,40 +458,44 @@ function LooksScreen() {
             ) : saved.length === 0 ? (
               <CenteredState title="No saved looks" message="Save a look you like and it will be here, on the web too." />
             ) : null}
-            {saved?.map((look) => (
-              <LookCard
-                key={look.id}
-                name={look.name}
-                description={`${LOOK_OCCASION_LABELS[look.vibe.occasion]} · ${LOOK_MOOD_LABELS[look.vibe.mood]}${look.vibe.finish ? ` · ${LOOK_FINISH_LABELS[look.vibe.finish]}` : ""}`}
-                steps={look.steps}
-                moved={moved}
-                busy={busy}
-                feedback={feedbackFor(look.id)}
-                actions={
-                  <>
-                    <Button
-                      title="Delete"
-                      accessibilityLabel={`Delete ${look.name}`}
-                      variant="outline"
-                      compact
-                      loading={working.has(look.id)}
-                      onPress={() => void remove(look)}
-                      style={{ flex: 1 }}
-                    />
-                    {show.looksWear && (
+            {saved?.map((look) => {
+              const steps = stepsNow(look.steps);
+              const wearing = maniEntriesFromSavedLook({ steps });
+              return (
+                <LookCard
+                  key={look.id}
+                  name={look.name}
+                  description={`${LOOK_OCCASION_LABELS[look.vibe.occasion]} · ${LOOK_MOOD_LABELS[look.vibe.mood]}${look.vibe.finish ? ` · ${LOOK_FINISH_LABELS[look.vibe.finish]}` : ""}`}
+                  steps={steps}
+                  moved={moved}
+                  busy={busy}
+                  feedback={feedbackFor(look.id)}
+                  actions={
+                    <>
                       <Button
-                        title="Wear this"
-                        variant="brand"
+                        title="Delete"
+                        accessibilityLabel={`Delete ${look.name}`}
+                        variant="outline"
                         compact
-                        disabled={maniEntriesFromSavedLook(look).length === 0}
-                        onPress={() => setWear({ lookId: look.id, entries: maniEntriesFromSavedLook(look) })}
+                        loading={working.has(look.id)}
+                        onPress={() => void remove(look)}
                         style={{ flex: 1 }}
                       />
-                    )}
-                  </>
-                }
-              />
-            ))}
+                      {show.looksWear && (
+                        <Button
+                          title="Wear this"
+                          variant="brand"
+                          compact
+                          disabled={wearing.length === 0}
+                          onPress={() => setWear({ lookId: look.id, entries: wearing })}
+                          style={{ flex: 1 }}
+                        />
+                      )}
+                    </>
+                  }
+                />
+              );
+            })}
           </>
         )}
       </ScrollView>
@@ -649,7 +674,7 @@ function LookCard({
   description: string;
   meta?: string;
   steps: StepView[];
-  moved: Record<string, PolishStatus>;
+  moved: MovedStatuses;
   busy: ReadonlySet<string>;
   onStatus?: (polish: Polish, status: PolishStatus) => void;
   /** Open the Swap sheet for a step (fresh looks only). */
@@ -682,7 +707,7 @@ function LookCard({
       <View style={{ gap: theme.spacing(2.5) }}>
         {steps.map((step, i) => {
           const polish = step.polish;
-          const status = polish ? (moved[polish.id] ?? polish.status) : undefined;
+          const status = polish ? statusNow(polish, moved) : undefined;
           const brand = polish?.brand ?? step.brand;
           const shade = polish?.name ?? step.name;
           return (
@@ -725,7 +750,7 @@ function LookCard({
               ) : step.source === "owned" ? (
                 <Chip label="Owned ✓" tone="success" />
               ) : step.source === "catalog" ? (
-                <Chip label="Add" tone="warning" />
+                <Chip label="To add" tone="warning" />
               ) : (
                 <Chip label="To find" tone="warning" />
               )}

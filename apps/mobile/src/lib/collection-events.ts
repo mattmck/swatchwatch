@@ -55,5 +55,9 @@ export function createRefreshGate() {
       if (focused) refresh();
       else stale = true;
     },
+    /** For a screen that takes care of its own writes: only a change made behind it counts. */
+    changedBehind(): void {
+      if (!focused) stale = true;
+    },
   };
 }
