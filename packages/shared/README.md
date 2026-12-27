@@ -331,7 +331,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `AdminUserIdentity` | Linked external identity (`externalId`, `email`, `createdAt`, `lastSeenAt`) |
 | `AdminUserDetailResponse` | `GET`/`PATCH /api/users-admin/{id}`: `user`, `identities`, `suspendedReason`, `suspendedByUserId`, newest 20 `auditEvents` |
 | `AdminUserUpdateRequest` | `PATCH /api/users-admin/{id}` body: `handle`, `suspended`, `suspendedReason`, `note` (role is not editable: assigned in Entra) |
-| `AdminAuditEvent` / `AdminAuditAction` | `admin_audit_event` row: actor, target, `user.update \| user.suspend \| user.unsuspend \| user.merge \| shade.vendor_hex_promote \| shade.vendor_hex_demote \| shade.catalog_merge \| shade.catalog_delete \| data_source.permission \| data_source.enable \| data_source.disable \| data_source.images \| brand.create \| brand.profile_update \| feature_flag.update` (the `shade.*`, `data_source.*`, `brand.*` and `feature_flag.*` actions have no target user; the shade, source or brand id, or the feature's name, is in `changes`), `changes`, `note`, `createdAt` |
+| `AdminAuditEvent` / `AdminAuditAction` | `admin_audit_event` row: actor, target, `user.update \| user.suspend \| user.unsuspend \| user.merge \| shade.vendor_hex_promote \| shade.vendor_hex_demote \| shade.catalog_merge \| shade.catalog_delete \| data_source.permission \| data_source.enable \| data_source.disable \| data_source.images \| brand.create \| brand.profile_update \| feature_flag.update \| barcode.move \| barcode.retire \| barcode.promote \| barcode.dismiss` (the `shade.*`, `data_source.*`, `brand.*` and `feature_flag.*` actions have no target user; the shade, source or brand id, or the feature's name, is in `changes`), `changes`, `note`, `createdAt` |
 | `AdminUserMergeRequest` | Admin payload for duplicate-account repair (`sourceUserId`, `targetUserId`) |
 | `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` and `mergedLookRows` + merge status/message) |
 
@@ -356,6 +356,18 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `accountDeleteErrorMessage(error)` | What to show when `DELETE /api/account` fails: the API's message for a 4xx, `ACCOUNT_NOT_DELETED_MESSAGE` only for its own `delete_failed`, else `ACCOUNT_DELETE_UNCONFIRMED_MESSAGE` |
 | `parseContactEmail(raw)` | One plain email address or null, for the build-time contact address (`NEXT_PUBLIC_CONTACT_EMAIL`, `EXPO_PUBLIC_CONTACT_EMAIL`) |
 | `FEEDBACK_SUBJECT` | Subject of the "Send feedback" email |
+
+### `types/barcodes-admin.ts` (admin Barcodes tab, #1023)
+
+| Type | Description |
+|------|-------------|
+| `BarcodeCoverageResponse` / `BarcodeCoverageBrand` | `GET /api/barcodes-admin/coverage`: polishes with and without a shared code, shared and learned codes per brand, totals |
+| `BarcodeLookupResponse` / `BarcodeLookupItem` | One code: `shared` (`SharedBarcode`: polish, source, last admin decision, `retired`) and `learned` (`LearnedBarcodeCount`: how many users per polish; `shade: null` = private polishes) |
+| `BarcodeMoveRequest` / `BarcodeRetireRequest` | A correction with what the admin saw (`BarcodeExpectation`: `expectedShadeId`, `expectedRetired`) |
+| `BarcodeCandidatesResponse` / `BarcodeConflictsResponse` | Learned codes that agree, and codes that stand for two polishes; `minUsers: null` = switched off |
+| `BarcodeCandidateRequest` | Promote or dismiss, with the polish and the count the admin saw |
+| `BarcodeAdminErrorCode` | `barcode_not_shared`, `barcode_changed`, `shade_not_active`, `promotion_off`, `candidate_changed` |
+| `BARCODE_INPUT_MAX_LENGTH` | Longest code read (40) |
 
 ### `types/sources-admin.ts` (admin Sources tab)
 
@@ -463,6 +475,8 @@ Shareable looks: a public, read-only link for one saved look, behind the server 
 | `LOOK_SHARE_REVOKED_CODE` | `"share_revoked"`: `code` of the public 410 for a link its owner turned off |
 
 ### `types/voice.ts`
+
+Nothing uses these yet: voice is not built (`docs/voice-rapid-add-design.md`).
 
 | Type | Description |
 |------|-------------|
