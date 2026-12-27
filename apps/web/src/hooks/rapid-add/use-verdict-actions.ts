@@ -107,7 +107,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   const advanceRef = useRef<CaptureVerdict | null>(null);
   /** Bottle count a card's Add or undo is setting: a retry sets the same one, never one more or less. */
   const cardTargetRef = useRef(new WeakMap<CaptureVerdict, number>());
-  /** The card whose save the green line can undo. */
+  /** The card whose save the saved line can undo. */
   const undoableRef = useRef<CaptureVerdict | null>(null);
   const undoingRef = useRef<string | null>(null);
   /** The pick list the user has already answered (a candidate, or "None of these"). */
@@ -541,7 +541,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   }
 
   /**
-   * Take back the save the green line tells of. Safe to repeat: the server undoes it once and gives
+   * Take back the save the saved line tells of. Safe to repeat: the server undoes it once and gives
    * a repeat the same answer, so a lost answer is just "Try again".
    */
   async function handleUndoSave() {

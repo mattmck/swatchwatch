@@ -20,8 +20,8 @@ export function CaptureQuestionPanel({ question, busy, onAnswer, onSkip, onActio
   const [text, setText] = useState("");
 
   return (
-    <section className="space-y-3 rounded-xl border border-brand-purple/30 bg-brand-pink-light/10 p-4">
-      <p className="text-sm font-medium">{view.prompt}</p>
+    <section className="space-y-3 rounded-2xl border bg-card p-4">
+      <p className="heading-card">{view.prompt}</p>
 
       {view.choices.length > 0 && (
         <div className="flex flex-wrap gap-2">

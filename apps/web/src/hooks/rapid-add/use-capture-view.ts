@@ -106,12 +106,11 @@ export function useCaptureView(scan: BottleScan) {
     cameraFlash ??
     (!captureMode.ready && !flagsFailed ? { tone: "info", text: "Getting ready…" } : null) ??
     sequenceStatus ??
+    // A result in the sheet is on screen already; only the form further up the page needs pointing at.
     (session.verdict
-      ? {
-          tone: "success",
-          text: verdictHeadline(session.verdict),
-          action: verdictAsSheet ? undefined : { label: "See result", onClick: scrollToVerdict },
-        }
+      ? verdictAsSheet
+        ? null
+        : { tone: "success", text: verdictHeadline(session.verdict), action: { label: "See result", onClick: scrollToVerdict } }
       : badge
         ? { tone: "success", text: badge.checking ? `Scanned ${badge.gtin} — checking…` : `Scanned ${badge.gtin}` }
         : null);

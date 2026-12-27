@@ -37,7 +37,7 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
               <ImageIcon className="size-6 text-muted-foreground" aria-hidden />
             </div>
           )}
-          <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium uppercase text-white">
+          <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium capitalize text-white">
             {frame.frameType}
           </span>
           <span className="absolute right-1 top-1 rounded-full bg-background/90 p-0.5">
@@ -45,7 +45,7 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
               <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Uploading" />
             )}
             {frame.status === "uploaded" && (
-              <CheckCircle2 className="size-4 text-emerald-600" aria-label="Uploaded" />
+              <CheckCircle2 className="size-4 text-primary" aria-label="Uploaded" />
             )}
             {frame.status === "failed" && <AlertCircle className="size-4 text-destructive" aria-label="Upload failed" />}
           </span>

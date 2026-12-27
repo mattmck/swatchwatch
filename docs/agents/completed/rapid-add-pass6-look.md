@@ -1,0 +1,1 @@
+- ✅ Rapid Add wears the app's new look (2026-12-26): polishes are painted tips with their finish on the result cards, the pick list, the shelf, the saved line and live on the new-shade card; no tinted cards; a quieter camera. `POST /api/capture/{captureId}/check` gives each candidate's `finishes`.

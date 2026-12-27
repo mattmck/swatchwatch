@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { AlertCircle, CircleCheck, History, Loader2 } from "lucide-react";
+import { PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import type { SavedNotice } from "@/lib/bottle-rapid-add";
 import { detailHref } from "@/lib/detail-href";
+import { cn } from "@/lib/utils";
 import type { scanBadge } from "@/lib/rapid-add-flow";
 
 /** What went wrong with the scan, with "Try again" when trying again can help. */
@@ -23,34 +25,49 @@ export function ScanError({ message, onRetry }: { message: string; onRetry?: () 
   );
 }
 
+function SavedPolish({ notice }: { notice: SavedNotice }) {
+  const content = (
+    <>
+      <PolishTip hex={notice.hex} finishes={notice.finishes} />
+      <span className="min-w-0">
+        <span className="block text-muted-foreground">{notice.text}:</span>{" "}
+        <span className={cn("line-clamp-2 font-semibold", notice.shadeId && "underline decoration-foreground/30 underline-offset-4")}>
+          {notice.display}
+        </span>
+      </span>
+    </>
+  );
+  const className = "flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md";
+  return notice.shadeId ? (
+    <Link href={detailHref(notice.shadeId)} className={cn(className, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
+      {content}
+    </Link>
+  ) : (
+    <div className={className}>{content}</div>
+  );
+}
+
 /** What the last save did. The live region is always there, so what appears in it is announced. */
 export function SavedNoticeLine({ notice, onUndo }: { notice: SavedNotice | null; onUndo?: () => void }) {
   return (
     <div role="status" className="space-y-1 empty:hidden">
       {notice && (
-        <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
-          <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
-          <span className="line-clamp-2 min-w-0 flex-1">
-            {notice.text}: <span className="font-medium">{notice.display}</span>
-          </span>
-          {notice.shadeId && (
-            <Link href={detailHref(notice.shadeId)} className="shrink-0 px-1 py-2 font-medium underline underline-offset-2">
-              View
-            </Link>
-          )}
+        <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+          {/* The polish itself is the way to its page, as in the lists. */}
+          <SavedPolish notice={notice} />
           {notice.captureId && onUndo && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="-mr-2 shrink-0 px-2 text-inherit underline underline-offset-2"
+              className="-mr-2 shrink-0 px-2 underline underline-offset-4 hover:bg-foreground/5"
               onClick={onUndo}
               disabled={notice.undoing}
             >
               {notice.undoing ? "Undoing…" : notice.failure ? "Try again" : "Undo"}
             </Button>
           )}
-        </p>
+        </div>
       )}
       {notice?.failure && <p className="px-3 text-sm text-destructive">{notice.failure}</p>}
     </div>
@@ -64,7 +81,7 @@ export function ResumeNote({ text, onStartOver }: { text: string; onStartOver?: 
       <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1">{text}</span>
       {onStartOver && (
-        <Button type="button" variant="ghost" size="sm" className="-mr-2 shrink-0 px-2 underline underline-offset-2" onClick={onStartOver}>
+        <Button type="button" variant="ghost" size="sm" className="-mr-2 shrink-0 px-2 underline underline-offset-4 hover:bg-foreground/5" onClick={onStartOver}>
           Start over
         </Button>
       )}
@@ -103,11 +120,11 @@ export function ScannedBarcodeLine({ badge }: { badge: NonNullable<ReturnType<ty
   return (
     <p
       role="status"
-      className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100"
+      className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm"
     >
-      <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+      <CircleCheck className="size-4 shrink-0 text-primary" aria-hidden />
       <span>
-        Scanned <span className="font-mono font-semibold">{badge.gtin}</span>
+        Scanned <span className="font-semibold tabular-nums">{badge.gtin}</span>
       </span>
       {badge.checking && (
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">

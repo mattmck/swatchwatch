@@ -285,6 +285,8 @@ export interface CaptureCheckCandidate {
   ownership: CaptureOwnership;
   /** Display hex of the shade (vendor > detected > name) for a swatch; absent when unknown. */
   hex?: string;
+  /** The shade's finishes, so its swatch can be painted with them; absent when none is recorded. */
+  finishes?: string[];
   /** Catalog brand of the shade. */
   brandId?: string;
   /** OKLAB distance between the glass photo's hex and this candidate's display hex, when a glass hex exists. */

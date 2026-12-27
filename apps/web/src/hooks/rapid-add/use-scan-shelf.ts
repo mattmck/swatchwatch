@@ -129,7 +129,7 @@ export function useScanShelf(scan: BottleScan) {
     if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
     setShelfError(null);
     setLateFailure(null);
-    // The green line's Undo is for the save before this one.
+    // The saved line's Undo is for the save before this one.
     setNotice((current) => (current?.captureId && current.captureId === entry.captureId ? { ...current, captureId: undefined } : current));
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
