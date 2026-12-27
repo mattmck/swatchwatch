@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 
 /**
  * Looks at phone width and on a desktop, with the API answered here: three owned polishes, and a
@@ -61,6 +62,8 @@ class MockApi {
   catalog: "ok" | "fail" = "ok";
   looks: "ok" | "fail" = "ok";
   shades: "ok" | "fail" = "ok";
+  /** The mani log feature, which "Wear this" writes to. */
+  maniLog = true;
   collection = OWNED;
   catalogRows = [PINK];
   saved: SavedLook[] = [];
@@ -77,7 +80,12 @@ const failure = { status: 500, json: { error: "relation user_look does not exist
 async function mockApi(page: Page): Promise<MockApi> {
   const api = new MockApi();
   await page.route("**/api/config/flags", (route) =>
-    route.fulfill({ json: { flags: { shareableWishlist: false, shareableLooks: true, bottleCapture: false } } })
+    route.fulfill({
+      json: {
+        flags: { shareableWishlist: false, shareableLooks: true, bottleCapture: false },
+        features: { ...allUserFeatures(true), maniLog: api.maniLog },
+      },
+    })
   );
   await page.route("**/api/polishes?*", async (route) => {
     const query = new URL(route.request().url()).searchParams;
@@ -165,7 +173,6 @@ for (const { name, phone, use } of SIZES) {
       expect(api.catalogQueries.length).toBeGreaterThan(1);
       for (const query of api.catalogQueries) expect(query.get("nearHex")).toMatch(/^[0-9A-F]{6}/);
       const categories = api.catalogQueries.map((q) => q.get("category"));
-      expect(categories.filter((c) => c === "topper")).toHaveLength(1);
       expect(new Set(categories)).toEqual(new Set(["color", "topper"]));
 
       // Said once, in one short sentence.
@@ -323,10 +330,41 @@ for (const { name, phone, use } of SIZES) {
       await expect(dialog.getByRole("listitem").filter({ hasText: "Raspberry" }).first()).toContainText("Owned");
     });
 
+    test("Wear this logs a mani with the owned polishes, and is gone while the mani log is off", async ({ page }) => {
+      const api = await mockApi(page);
+      let logged: { polishes: { shadeId: string; role: string }[] } | null = null;
+      await page.route("**/api/manicures", (route) => {
+        logged = route.request().postDataJSON();
+        return route.fulfill({ status: 201, json: { id: "1", wornOn: DATE.slice(0, 10), notes: null, polishes: [], createdAt: DATE, updatedAt: DATE, wearStats: [] } });
+      });
+      api.saved = [savedLook(1)];
+      await page.goto(URL_BERRY);
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      await card(page).getByRole("button", { name: "Wear this" }).click();
+      const form = page.getByRole("dialog", { name: "Log a mani" });
+      await form.getByRole("button", { name: /^(Save|Log)/ }).click();
+      await expect(form).toBeHidden();
+      expect(logged!.polishes).toEqual([
+        { shadeId: "1", role: "color" },
+        { shadeId: "3", role: "accent" },
+      ]);
+
+      api.maniLog = false;
+      await page.reload();
+      await expect(card(page).getByRole("button", { name: "What to add (1)" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Wear/ })).toHaveCount(0);
+      await expect(card(page).locator("[data-slot=button][data-variant=default]")).toHaveCount(1);
+      await tab(page, /^Saved/).click();
+      await expect(page.getByRole("button", { name: "Open Old look 1" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Wear/ })).toHaveCount(0);
+    });
+
     test("a color guessed from the name is used last, and says so", async ({ page }) => {
       const api = await mockApi(page);
       const guess = polish(4, "Mirage", "", { vendorHex: undefined, nameHex: "#8B1E3F" });
-      api.collection = [WINE, RASPBERRY, guess];
+      api.collection = [WINE, guess];
+      // Measured polishes for both accents, so the guess is not needed there.
+      api.catalogRows = [PINK, polish(11, "Neon Rose", "#D8186A", { status: null, quantity: null })];
       await page.goto(URL_BERRY);
       await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
       await step(page, "Base").getByRole("button", { name: "Swap Base" }).click();

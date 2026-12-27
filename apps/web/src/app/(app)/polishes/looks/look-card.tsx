@@ -355,9 +355,8 @@ export function LookCard({
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" className="ml-auto" aria-label={`More for ${look.name}`}>
+              <Button type="button" variant="ghost" size="icon-sm" className="ml-auto" aria-label={`More for ${look.name}`}>
                 <MoreHorizontal className="size-4" aria-hidden />
-                More
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

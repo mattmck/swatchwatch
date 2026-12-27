@@ -50,9 +50,10 @@ import {
   type LooksSurface,
   type LooksTrigger,
 } from "@/lib/metrics-events";
+import { useFeatureFlags } from "@/lib/use-feature-flags";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { LookCard } from "./look-card";
 import { LookDrawer } from "./look-drawer";
-import { useFeatureFlags } from "@/lib/use-feature-flags";
 import { LookShareDialog, type LookShareTarget } from "./look-share-dialog";
 import { Notice, TryAgainButton } from "./notice";
 import { ReplaceLookDialog, type ReplaceRequest } from "./replace-look-dialog";
@@ -130,8 +131,8 @@ function LooksPageContent() {
   const [shareTarget, setShareTarget] = useState<LookShareTarget | null>(null);
   const [fullAccount, setFullAccount] = useState<FullAccount | null>(null);
   const { shareableLooks } = useFeatureFlags();
-  // TODO(#973): use the `maniLog` flag from `@/lib/use-user-features` once that PR is on dev-future.
-  const maniLog = true;
+  // "Wear this" writes to the mani log, so it goes when that feature does (#969).
+  const { maniLog } = useUserFeatures();
   const [shoppingId, setShoppingId] = useState<string | null>(null);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   // Keys the remembered skin tone per user; null (lookup failed) falls back to one shared key.

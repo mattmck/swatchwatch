@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { createLookShare, revokeLookShare } from "@/lib/api";
+import { ApiError, createLookShare, revokeLookShare } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { buildLookShareUrl, LOOK_SHARE_PRIVACY_NOTE } from "@/lib/look-share";
 
@@ -37,8 +37,9 @@ interface LookShareDialogProps {
 
 type Busy = "create" | "rename" | "revoke" | null;
 
+/** What the API says about a refused request (e.g. a name it does not take); anything else gets the plain fallback. */
 function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  return error instanceof ApiError && error.status < 500 && error.message ? error.message : fallback;
 }
 
 /**

@@ -121,11 +121,6 @@ export function writeLookList(key: string, list: readonly SavedLook[]): boolean 
   }
 }
 
-/** What to show before the server answers: the cached server list plus pending saves. */
-export function readSavedLooksForDisplay(pendingKey: string): SavedLook[] {
-  return mergeSavedLooks(readLookList(SAVED_LOOKS_CACHE_KEY), readLookList(pendingKey));
-}
-
 // ── Saves the API does not take as they are ──────────────────
 
 /**
