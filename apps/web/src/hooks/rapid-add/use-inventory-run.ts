@@ -21,7 +21,7 @@ import {
   type RunNotice,
 } from "@/lib/inventory-run";
 import { failureReason, QUICK_REQUEST_TIMEOUT_MS, withTimeout } from "@/lib/rapid-add-flow";
-import { waitingTwin, type ShelfEntry } from "@/lib/rapid-add-shelf";
+import { shelfStorageKey, waitingTwin, type ShelfEntry } from "@/lib/rapid-add-shelf";
 import { speak } from "@/lib/speak";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { trackEvent } from "@/lib/telemetry";
@@ -53,13 +53,14 @@ async function autoAddTwice(captureId: string, shadeId: string): Promise<Capture
  * bottle starts at once either way.
  *
  * It exists only with the feature on, for the guided sequence (whose check adds nothing by itself),
- * and once it is known whose shelf this is.
+ * and once it is known whose shelf this is: on the shared shelf the bottles that wait would be out of
+ * sight as soon as the user is known again.
  */
 export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf: ScanShelf, actions: VerdictActions) {
   const { captureMode, bottleSequence, sessionRef, framesRef, runRef, frameLimit, setFrameLimit, setCameraFlash } = scan;
   const { shelf, shelfRef, shelfKey, dispatchShelf, setShelfError } = scanShelf;
   const features = useUserFeatures();
-  const available = features.inventoryMode && captureMode.ready && bottleSequence && shelfKey !== null;
+  const available = features.inventoryMode && captureMode.ready && bottleSequence && shelfKey !== null && shelfKey !== shelfStorageKey(null);
 
   const storageKey = shelfKey && inventoryModeKeyOfShelf(shelfKey);
   const stored = useMemo(

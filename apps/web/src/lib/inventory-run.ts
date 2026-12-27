@@ -12,6 +12,7 @@ import {
   SHELF_STORAGE_PREFIX,
   shelfDupeFromHint,
   shelfEntryFromVerdict,
+  type ShelfAttempt,
   type ShelfCandidate,
   type ShelfEntry,
 } from "./rapid-add-shelf";
@@ -154,6 +155,17 @@ export function noneOfTheseEntry(entry: ShelfEntry): ShelfEntry {
   return next;
 }
 
+/** Whether an unconfirmed save got there after all: the polish is as the save left it, and was not before. */
+export function attemptLanded(
+  attempt: ShelfAttempt,
+  current: Pick<Polish, "status" | "quantity" | "inventoryItemId">,
+): boolean {
+  if (!current.inventoryItemId || current.status !== attempt.status) return false;
+  const { before } = attempt;
+  if (attempt.status === "wishlist") return before?.status !== "wishlist";
+  return current.quantity === attempt.quantity && (before?.status !== "owned" || before.quantity !== attempt.quantity);
+}
+
 // ── What waits, and the shelf's room ────────────────────────────────────────────────────────
 
 /** Bottles waiting for the review, oldest first (the order they came out of the bin). `saving` are not decided yet. */
@@ -170,7 +182,8 @@ export const SHELF_NEARLY_FULL = SHELF_MAX_ENTRIES - 10;
  * one. `nearly` comes first, while the oldest finished bottles are about to drop off the list.
  */
 export function shelfRoom(entries: readonly ShelfEntry[], run: string | null): "free" | "nearly" | "full" {
-  if (entries.filter((entry) => isKeptEntry(entry, run)).length >= SHELF_MAX_ENTRIES) return "full";
+  // One place is left for the bottle whose photos are being taken when the shelf fills up.
+  if (entries.filter((entry) => isKeptEntry(entry, run)).length >= SHELF_MAX_ENTRIES - 1) return "full";
   return entries.length >= SHELF_NEARLY_FULL ? "nearly" : "free";
 }
 

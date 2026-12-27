@@ -5,6 +5,7 @@ import type { CaptureVerdict } from "./capture-verdict";
 import type { HoldReason } from "./inventory-mode";
 import {
   addedNotice,
+  attemptLanded,
   checkFailedEntry,
   entryName,
   heldNotice,
@@ -33,6 +34,7 @@ import {
   shelfReducer,
   shelfStorageKey,
   writeShelf,
+  type ShelfAttempt,
   type ShelfEntry,
   type ShelfState,
 } from "./rapid-add-shelf";
@@ -178,7 +180,42 @@ describe("a question on the shelf", () => {
   });
 });
 
+const attempt: ShelfAttempt = { status: "owned", quantity: 3, before: { status: "owned", quantity: 2 } };
+
+describe("attemptLanded", () => {
+  const polish = (status?: "owned" | "wishlist" | "archived", quantity = 0) =>
+    status ? { status, quantity, inventoryItemId: "5" } : { quantity };
+  it("tells a save that got there from one that did not", () => {
+    assert.equal(attemptLanded(attempt, polish("owned", 3)), true);
+    assert.equal(attemptLanded(attempt, polish("owned", 2)), false);
+    // Changed again since: not this save's work any more.
+    assert.equal(attemptLanded(attempt, polish("owned", 4)), false);
+    const fresh: ShelfAttempt = { status: "owned", quantity: 1, before: null };
+    assert.equal(attemptLanded(fresh, polish("owned", 1)), true);
+    assert.equal(attemptLanded(fresh, polish()), false);
+    const wish: ShelfAttempt = { status: "wishlist", quantity: 0, before: null };
+    assert.equal(attemptLanded(wish, polish("wishlist")), true);
+    assert.equal(attemptLanded({ ...wish, before: { status: "wishlist", quantity: 0 } }, polish("wishlist")), false);
+    // It was so before: there is nothing to put back.
+    assert.equal(attemptLanded({ ...fresh, before: { status: "owned", quantity: 1 } }, polish("owned", 1)), false);
+  });
+});
+
 describe("the shelf in a run", () => {
+  it("a bottle typed in answers its own scan, not another with the same barcode", () => {
+    const unknown = (id: string, reason: "unknown" | "check_failed") => ({
+      ...checkFailedEntry({ ...input, captureId: id, readSoFar }),
+      hold: { reason, state: "waiting" as const },
+    });
+    const state = reduce(
+      EMPTY_SHELF,
+      { type: "run_result", entry: unknown("a", "check_failed") },
+      { type: "run_result", entry: unknown("b", "unknown") },
+      { type: "manual_saved", save: { captureId: "a", gtin: readSoFar.gtin!, shadeId: "70", display: "X", status: "owned" } },
+    );
+    assert.deepEqual(state.entries.map((e) => [e.captureId, e.acted]), [["b", undefined], ["a", "added"]]);
+  });
+
   it("asks once about the same shade scanned again, and separately about an add of it on its way", () => {
     const state = reduce(
       EMPTY_SHELF,
@@ -221,10 +258,10 @@ describe("the shelf in a run", () => {
     assert.deepEqual(shelfQuickActions(state.entries[0]), ["review"]);
     const saved = reduce(
       state,
-      { type: "target", key: "capture:a", quantity: 3 },
+      { type: "attempt", key: "capture:a", attempt },
       { type: "acted", key: "capture:a", acted: "bought_another", quantity: 3 },
     ).entries[0];
-    assert.deepEqual([saved.hold?.state, saved.target], ["done", undefined]);
+    assert.deepEqual([saved.hold?.state, saved.attempt], ["done", undefined]);
     const skipped = reduce(state, { type: "hold_state", key: "capture:a", state: "skipped" }).entries;
     assert.deepEqual(waitingEntries(skipped), []);
     assert.deepEqual(shelfQuickActions(skipped[0]), ["review"]);
@@ -238,13 +275,20 @@ describe("the shelf in a run", () => {
     assert.deepEqual([typed.acted, typed.hold?.state, typed.shadeId], ["added", "done", "70"]);
   });
 
-  it("the count an answer was setting survives a reload", () => {
+  it("an unconfirmed save survives a reload, and not a change of the question", () => {
     const state = reduce(
       EMPTY_SHELF,
       { type: "run_result", entry: owned("a") },
-      { type: "target", key: "capture:a", quantity: 3 },
+      { type: "attempt", key: "capture:a", attempt },
     );
-    assert.equal(reload(state.entries)[0].target, 3);
+    assert.deepEqual(reload(state.entries)[0].attempt, attempt);
+    const isNew = { ...attempt, quantity: 1, before: null };
+    const again = reduce(state, { type: "attempt", key: "capture:a", attempt: isNew });
+    assert.deepEqual(reload(again.entries)[0].attempt, isNew);
+    const other = reduce(state, { type: "replaced", key: "capture:a", entry: unpickedEntry(state.entries[0]) });
+    assert.equal(other.entries[0].attempt, undefined);
+    const declined = reduce(state, { type: "hold_state", key: "capture:a", state: "done" });
+    assert.equal(declined.entries[0].attempt, undefined);
   });
 
   it("Clear keeps what waits, and what this run can still undo", () => {
@@ -278,6 +322,9 @@ describe("the shelf's limit", () => {
     assert.equal(shelfRoom(full((id) => auto(id, { run: "r0" })).slice(10), "r1"), "nearly");
     assert.equal(shelfRoom(full((id) => auto(id, { run: "r0" })), "r1"), "nearly");
     assert.equal(shelfRoom(full((id) => auto(id)), "r1"), "full");
+    // One place stays free for the bottle in the hand.
+    assert.equal(shelfRoom(full((id) => auto(id)).slice(1), "r1"), "full");
+    assert.equal(shelfRoom(full((id) => auto(id)).slice(2), "r1"), "nearly");
     // The run is over: its bottles are finished ones for the next.
     assert.equal(shelfRoom(full((id) => auto(id)), "r2"), "nearly");
     // An ordinary scan does not push a waiting bottle off either.

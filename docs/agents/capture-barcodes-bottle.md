@@ -164,7 +164,7 @@ A vendor code among the lines is the weak signal `code`. The front-name check (#
 
 | Result of the check | What happens |
 |---|---|
-| Matched (by label or barcode), not on the user's list, no near-duplicate they own | **added** |
+| Matched (by label or barcode), not on the user's list, no near-duplicate warning | **added** (a shade with no measured color cannot be compared, gets no warning, and is added) |
 | Matched, owned | held `owned`; never counted again by itself |
 | Matched, on the wishlist | held `wishlist` |
 | Matched, close to one they own | held `near_dupe` |
@@ -186,10 +186,11 @@ A photo that does not send holds nothing: the run stops at that bottle with the 
 - **The shelf keeps the questions** (`apps/web/src/lib/rapid-add-shelf.ts`): entry kinds `pick` (`candidates`) and `create` (`card`), `hold` (`reason`, and `waiting` / `skipped` / `done`), `auto`, `run`. They are written in inventory mode only. Every entry can be answered without its photo, which the server deletes after about a day. Entries stored before the mode read back unchanged; a stored question that cannot be read still waits, as a bottle to scan again.
 - **An entry is its scan** (`capture:<id>`), not its barcode, so two bottles of one shade are two questions; the same shade scanned again while it waits is one.
 - **The bottle is on the shelf before its add is sent** (as `save_failed`), so a page closed in between leaves it waiting, not lost.
-- **Limits:** the shelf still holds 100 entries and drops them after 7 idle days or on sign-out. A bottle that waits, and one this run can undo, is never dropped to make room. From 90 entries the page says that the oldest finished ones will drop off; when nothing may be dropped the run stops and asks for the review. "Clear finished" keeps both kinds.
+- **Limits:** the shelf still holds 100 entries and drops them after 7 idle days or on sign-out. A bottle that waits, and one this run can undo, is never dropped to make room. From 90 entries the page says that the oldest finished ones will drop off; when only one place is left that may not be freed, the run stops and asks for the review. "Clear finished" keeps both kinds.
 - **The hourly photo cap** stops the run: no photo is taken, everything so far is kept, and the page says when to go on. "Carry on" sends the refused photo again. Do not raise `CAPTURE_FRAMES_PER_HOUR` for the mode.
 - **The review pass** (`components/rapid-add/review-pass.tsx`, `hooks/rapid-add/use-shelf-review.ts`) takes the camera's place: one bottle at a time, oldest first, answered or skipped, then a summary with Undo for each automatic add; "Done" ends the run. Each answer is stored as it is given. It opens from "Review N waiting" (above the camera and on the shelf) also with the mode or the feature off, so nothing that waits is stranded.
-- **A bottle count an answer sets is stored with the entry** (`target`) before it is sent, so the answer given again after a reload does not count twice.
+- **A save that is not confirmed is stored with the entry** (`attempt`: what it sets, and the polish as it was before) before it is sent. The same answer given again, also after a reload, sets the same count; a different answer first puts the polish back as it was when the lost save had landed.
+- **The switch needs a known user.** While the profile request fails there is no switch, so nothing waits on the shared shelf. Open tabs of one user take over each other's shelf changes (`storage` event).
 - **What is said:** each result is one line in a live region and over the camera picture. "Say each result out loud" (off by default) uses the device's own voice (`lib/speak.ts`); a voice that would send the text away is never used.
 
 **Request limits (web, #643):** every Rapid Add request the user waits for goes through `withTimeout` (`apps/web/src/lib/rapid-add-flow.ts`), so a phone that loses its connection gets a message instead of an endless spinner. Photos stay on the page and a retry reuses the capture session when there is one.

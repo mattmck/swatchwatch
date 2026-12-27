@@ -183,6 +183,7 @@ export async function mockInventoryApi(
     }
     const one = /^\/polishes\/(\d+)$/.exec(path)?.[1];
     if (one) {
+      if (method === "DELETE") inventory.delete(one);
       if (method === "PUT") {
         const status = (body?.status as MockRow["status"]) ?? inventory.get(one)?.status ?? "owned";
         inventory.set(one, { status, quantity: Number(body?.quantity ?? inventory.get(one)?.quantity ?? 0) });

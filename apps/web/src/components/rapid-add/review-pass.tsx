@@ -197,7 +197,10 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
       );
       return (
         <>
-          <p>{copy.ask(entry)}</p>
+          <p>
+            {copy.ask(entry)}
+            {entry.scanCount > 1 && ` You scanned it ${entry.scanCount} times.`}
+          </p>
           <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
             {copy.noFirst ? [no, yes] : [yes, no]}
             {copy.wishlist && (
@@ -206,7 +209,7 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
               </Button>
             )}
             {entry.candidates && (
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => review.backToList(entry)}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => void review.backToList(entry)}>
                 Back to the list
               </Button>
             )}
@@ -245,8 +248,10 @@ export interface ReviewPassProps {
 export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
   const { step, current } = review;
   const reason = current?.hold?.reason ?? "unknown";
+  /** Not cleared, and not answered in another tab or by its add having gone through after all. */
+  const asks = current?.hold !== undefined && current.hold.state !== "done";
   /** One card's identity: another bottle, or another question about the same one. */
-  const cardId = step.at === "summary" ? "summary" : `${current?.key}:${reason}`;
+  const cardId = step.at === "summary" ? "summary" : `${current?.key}:${asks ? reason : "settled"}`;
   const cardRef = useRef<HTMLElement | null>(null);
   // Focus on the new card is what announces it, and brings its top into view.
   useEffect(() => {
@@ -329,7 +334,7 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
           Back to scanning
         </Button>
       </div>
-      {current ? (
+      {current && asks ? (
         <>
           <div className="space-y-1">
             <h2 id="review-title" className="text-xl font-bold leading-tight">
@@ -360,11 +365,11 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
           )}
         </>
       ) : (
-        // Cleared or answered in another tab.
         <>
           <h2 id="review-title" className="text-xl font-bold leading-tight">
-            This bottle is no longer on the shelf
+            This bottle is dealt with already
           </h2>
+          {review.error && <ShelfError message={review.error} />}
           <Button type="button" variant="brand" onClick={review.next}>
             Next
           </Button>

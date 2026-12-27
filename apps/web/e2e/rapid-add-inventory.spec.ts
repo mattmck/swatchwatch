@@ -250,6 +250,64 @@ test.describe("at phone width", () => {
     expect(api.inventory.get("1")).toEqual({ status: "owned", quantity: 2 });
   });
 
+  test("another answer after a save that got lost puts the polish back as it was", async ({ page }) => {
+    const api = await mockInventoryApi(page, {
+      bottles: [{ pick: ["31", "32"] }, { shade: "1" }],
+      rows: { 1: { status: "owned", quantity: 3 }, 31: { status: "owned", quantity: 3 } },
+    });
+    // Every save arrives, and until `heard` no answer comes back.
+    let heard = false;
+    await page.route(/\/api\/polishes\/(1|31|32)$/, async (route) => {
+      const request = route.request();
+      if (heard || request.method() !== "PUT") return route.fallback();
+      const { status, quantity } = request.postDataJSON();
+      api.inventory.set(request.url().split("/").pop()!, { status, quantity });
+      heard = true;
+      return route.abort("connectionreset");
+    });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    await uploadFrontPhoto(page);
+    await expect(notice(page, /could be a few shades/)).toBeVisible();
+    await uploadFrontPhoto(page);
+    await expect(notice(page, /already in your collection/)).toBeVisible();
+
+    await reviewButton(page).click();
+    await page.getByRole("button", { name: nameOf("31") }).click();
+    await answer(page, "Yes, add another bottle");
+    await expect(alerts(page)).toContainText("no connection");
+    expect(api.inventory.get("31")?.quantity).toBe(4);
+    // It was the other shade: that one gets one bottle, and the first its three back.
+    await answer(page, "Back to the list");
+    await page.getByRole("button", { name: nameOf("32") }).click();
+    expect(api.inventory.get("31")?.quantity).toBe(3);
+    await answer(page, "Add it");
+    await expect(page.getByText("Bottle 2 of 2")).toBeVisible();
+    expect(api.inventory.get("32")).toEqual({ status: "owned", quantity: 1 });
+
+    heard = false;
+    await answer(page, "Yes, add another bottle");
+    await expect(alerts(page)).toContainText("no connection");
+    await answer(page, "No, same bottle");
+    await expect(card(page, "That's this run")).toBeVisible();
+    expect(api.inventory.get("1")).toEqual({ status: "owned", quantity: 3 });
+  });
+
+  test("two open tabs keep each other's waiting bottles", async ({ page, context }) => {
+    await mockInventoryApi(page, { bottles: [{ unknown: true }] });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    const other = await context.newPage();
+    await mockInventoryApi(other, { bottles: [{ shade: "1" }], rows: { 1: { status: "owned", quantity: 1 } } });
+    await other.goto("/rapid-add/");
+    await expect(mode(other)).toBeChecked();
+    await uploadFrontPhoto(page);
+    await expect(page.getByRole("button", { name: "Review 1 waiting" }).first()).toBeVisible();
+    await expect(other.getByRole("button", { name: "Review 1 waiting" }).first()).toBeVisible();
+    await uploadFrontPhoto(other);
+    await expect(page.getByRole("button", { name: "Review 2 waiting" }).first()).toBeVisible();
+  });
+
   test("the review works by keyboard alone", async ({ page }) => {
     const api = await mockInventoryApi(page, {
       bottles: [{ shade: "1" }, { pick: ["31", "32"] }],

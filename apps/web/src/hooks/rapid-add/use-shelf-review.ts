@@ -6,11 +6,20 @@ import {
   resolveDisplayHex,
   type CreateCardEdits,
 } from "swatchwatch-shared";
-import { checkCapture, createPolish, dismissCapture, getPolish, getPolishDupeHints, undoAutoAddCapture } from "@/lib/api";
+import {
+  checkCapture,
+  createPolish,
+  deletePolish,
+  dismissCapture,
+  getPolish,
+  getPolishDupeHints,
+  undoAutoAddCapture,
+  updatePolish,
+} from "@/lib/api";
 import { bottleEvidence } from "@/lib/bottle-rapid-add";
 import { verdictFromBottleCheck } from "@/lib/capture-verdict";
 import { planInventoryMode } from "@/lib/inventory-mode";
-import { noneOfTheseEntry, pickedEntry, runEntry, runSummary, unpickedEntry } from "@/lib/inventory-run";
+import { attemptLanded, noneOfTheseEntry, pickedEntry, runEntry, runSummary, unpickedEntry } from "@/lib/inventory-run";
 import { failureReason, MATCH_REQUEST_TIMEOUT_MS, QUICK_REQUEST_TIMEOUT_MS, withTimeout } from "@/lib/rapid-add-flow";
 import { shelfDupeFromHint, type ShelfCandidate, type ShelfEntry } from "@/lib/rapid-add-shelf";
 import { trackEvent } from "@/lib/telemetry";
@@ -95,13 +104,30 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
     next();
   }
 
+  /** A save whose answer was lost may have landed: a different answer puts the polish back as it was. */
+  async function takeBackAttempt({ attempt, shadeId }: ShelfEntry) {
+    if (!attempt || !shadeId) return;
+    const current = await withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
+    if (!attemptLanded(attempt, current)) return;
+    await withTimeout<unknown>(
+      attempt.before ? updatePolish(shadeId, attempt.before) : deletePolish(shadeId),
+      QUICK_REQUEST_TIMEOUT_MS,
+    );
+  }
+
   /** Not another bottle, not bought, not wanted. */
   const decline = (entry: ShelfEntry) =>
     answer(async () => {
+      await takeBackAttempt(entry);
       if (entry.captureId) {
         // Its automatic add may have gone through after all, or still be on its way.
         if (entry.hold?.reason === "save_failed") {
-          await withTimeout(undoAutoAddCapture(entry.captureId), QUICK_REQUEST_TIMEOUT_MS);
+          const { result } = await withTimeout(undoAutoAddCapture(entry.captureId), QUICK_REQUEST_TIMEOUT_MS);
+          if (result === "kept") {
+            dispatchShelf({ type: "auto_added", key: entry.key });
+            setShelfError("It was added after all and you've changed it since, so it stays in your collection.");
+            return false;
+          }
         }
         void dismissCapture(entry.captureId).catch(() => undefined);
       }
@@ -128,9 +154,12 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
     if (!busyRef.current) dispatchShelf({ type: "replaced", key: entry.key, entry: noneOfTheseEntry(entry) });
   }
 
-  function backToList(entry: ShelfEntry) {
-    if (!busyRef.current) dispatchShelf({ type: "replaced", key: entry.key, entry: unpickedEntry(entry) });
-  }
+  const backToList = (entry: ShelfEntry) =>
+    answer(async () => {
+      await takeBackAttempt(entry);
+      dispatchShelf({ type: "replaced", key: entry.key, entry: unpickedEntry(entry) });
+      return false;
+    }, "Couldn't go back");
 
   /** One scan makes one polish: the server answers a repeat with the first one's (#648). */
   const create = (entry: ShelfEntry, edits: CreateCardEdits, status: "owned" | "wishlist") =>

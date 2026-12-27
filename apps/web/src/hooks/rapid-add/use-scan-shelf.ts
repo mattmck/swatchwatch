@@ -83,6 +83,16 @@ export function useScanShelf(scan: BottleScan) {
     if (shelfKey) writeShelf(safeShelfStorage(), shelfKey, shelf.entries);
   }, [shelf.entries, shelfKey]);
 
+  // Another tab's change is taken over, so that this one's next save does not write its bottles away.
+  useEffect(() => {
+    if (!shelfKey) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === shelfKey) dispatchShelf({ type: "synced", entries: readShelf(safeShelfStorage(), shelfKey) });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [shelfKey]);
+
   const trackShelf = useCallback((action: ShelfTelemetryAction, entry?: ShelfEntry) => {
     const event = shelfActionEvent(action, shelfRef.current.entries.length, entry?.verdict);
     trackEvent(event.name, event.properties);
@@ -123,7 +133,10 @@ export function useScanShelf(scan: BottleScan) {
     else if (starts && !(entry.shadeId && dupeCheckedRef.current.has(entry.shadeId))) checkShelfDupe(entry);
   }, [session.verdict, session.quantityRestored, session.captureId, shelfKey, trackShelf, checkShelfDupe, dupeCheckedRef]);
 
-  /** Saves what a quick action says. False when it did not; the shelf's error line says why. */
+  /**
+   * Saves what a quick action says. False when it did not; the shelf's error line says why. An entry
+   * of an inventory run keeps the save with it until it is confirmed (`ShelfAttempt`, #533).
+   */
   async function handleShelfAction(entry: ShelfEntry, action: "add" | "wishlist" | "bought_another"): Promise<boolean> {
     setShelfPendingKey(entry.key);
     if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
@@ -131,24 +144,40 @@ export function useScanShelf(scan: BottleScan) {
     setLateFailure(null);
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
+    const inRun = entry.run !== undefined;
     try {
       if (entry.shadeId) {
         // The entry can be days old: act on the polish as it is now.
         const current = await withTimeout(getPolish(entry.shadeId), QUICK_REQUEST_TIMEOUT_MS);
+        const before = current.inventoryItemId
+          ? { status: current.status ?? "owned", quantity: current.quantity ?? 0 }
+          : null;
+        const attempting = (status: "owned" | "wishlist", quantity: number) => {
+          if (!inRun) return;
+          const attempt = { status, quantity, before: entry.attempt ? entry.attempt.before : before };
+          dispatchShelf({ type: "attempt", key: entry.key, attempt });
+        };
         if (action === "wishlist") {
           if (current.status === "owned") {
             setShelfError("You own this one now, so it stays in your collection.");
             return false;
           }
+          attempting("wishlist", before?.quantity ?? 0);
           await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
           dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
+        } else if (entry.hold?.reason === "save_failed" && !entry.attempt && current.status === "owned") {
+          // The automatic add went through after all, so it can be undone as one.
+          dispatchShelf({ type: "auto_added", key: entry.key });
         } else {
-          const tried = shelfTargetRef.current.get(entry.key) ?? entry.target;
+          const tried = inRun
+            ? entry.attempt?.status === "owned"
+              ? entry.attempt.quantity
+              : undefined
+            : shelfTargetRef.current.get(entry.key);
           const quantity =
             tried === undefined ? shelfQuantity(current, action) : Math.max(tried, shelfQuantity(current, "add"));
-          shelfTargetRef.current.set(entry.key, quantity);
-          // An answer of the review can be given again after a reload: it must not count twice.
-          if (entry.hold) dispatchShelf({ type: "target", key: entry.key, quantity });
+          if (inRun) attempting("owned", quantity);
+          else shelfTargetRef.current.set(entry.key, quantity);
           const updated = await withTimeout(
             updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
             QUICK_REQUEST_TIMEOUT_MS,

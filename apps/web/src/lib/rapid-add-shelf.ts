@@ -19,7 +19,9 @@ import {
   deriveCreateCard,
   type CaptureOwnershipRelationship,
   type CreateCardModel,
+  isPolishStatus,
   type PolishDupeHint,
+  type PolishStatus,
 } from "swatchwatch-shared";
 import type { SavedNotice } from "./bottle-rapid-add";
 import type { CaptureVerdict } from "./capture-verdict";
@@ -53,6 +55,16 @@ export interface ShelfHold {
   state: "waiting" | "skipped" | "done";
 }
 
+/**
+ * What an answer is setting, and the polish as it was before (null: not on the list). Tried again,
+ * also after a reload, the answer sets the same count; a different answer puts `before` back.
+ */
+export interface ShelfAttempt {
+  status: "owned" | "wishlist";
+  quantity: number;
+  before: { status: PolishStatus; quantity: number } | null;
+}
+
 export interface ShelfEntry {
   /** Stable key: `gtin:<code>` for barcode scans, `capture:<id>` otherwise. */
   key: string;
@@ -79,8 +91,8 @@ export interface ShelfEntry {
   candidates?: ShelfCandidate[];
   /** The new shade the photos suggest, for the create card. */
   card?: CreateCardModel;
-  /** Bottle count an answer is setting: tried again, also after a reload, it sets the same one. */
-  target?: number;
+  /** A save that was sent and has not been confirmed; it may have landed. */
+  attempt?: ShelfAttempt;
   firstScannedAt: number;
   lastScannedAt: number;
   scanCount: number;
@@ -287,7 +299,9 @@ export type ShelfAction =
   | { type: "hold_state"; key: string; state: ShelfHold["state"] }
   /** An answer turned the bottle into another question (or a finished one); it keeps its key and times. */
   | { type: "replaced"; key: string; entry: ShelfEntry }
-  | { type: "target"; key: string; quantity: number }
+  | { type: "attempt"; key: string; attempt: ShelfAttempt }
+  /** Another tab changed the stored shelf. */
+  | { type: "synced"; entries: ShelfEntry[] }
   | { type: "hydrated"; entries: ShelfEntry[] }
   /** Bottles that wait stay, and with `run` those it can still undo. */
   | { type: "cleared"; run?: string | null };
@@ -391,17 +405,17 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         const next: ShelfEntry = { ...entry };
         if (action.acted) next.acted = action.acted;
         else delete next.acted;
-        delete next.target;
+        delete next.attempt;
         if (action.acted && next.hold) next.hold = { ...next.hold, state: "done" };
         if (typeof action.quantity === "number") next.quantity = action.quantity;
         return next;
       });
     case "manual_saved": {
       const { captureId, gtin, shadeId, display, hex, quantity, status } = action.save;
-      const entry = state.entries.find(
-        (e) =>
-          UNKNOWN_VERDICTS.has(e.verdict) && ((captureId && e.captureId === captureId) || (gtin && e.gtin === gtin)),
-      );
+      const unknown = state.entries.filter((e) => UNKNOWN_VERDICTS.has(e.verdict));
+      // Two scans can carry one barcode: the scan the form was opened from comes first.
+      const entry =
+        (captureId && unknown.find((e) => e.captureId === captureId)) || (gtin && unknown.find((e) => e.gtin === gtin));
       if (!entry || (status !== "owned" && status !== "wishlist")) return state;
       return replaceEntry(state, entry.key, (e) => ({
         ...e,
@@ -436,6 +450,7 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
     case "auto_undone":
       return replaceEntry(state, action.key, (entry) => {
         const next: ShelfEntry = { ...entry, auto: "undone" };
+        delete next.attempt;
         if (action.quantity === undefined) {
           delete next.acted;
           delete next.quantity;
@@ -453,9 +468,12 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         return next;
       });
     case "hold_state":
-      return replaceEntry(state, action.key, (entry) =>
-        entry.hold ? { ...entry, hold: { ...entry.hold, state: action.state } } : entry,
-      );
+      return replaceEntry(state, action.key, (entry) => {
+        if (!entry.hold) return entry;
+        const next: ShelfEntry = { ...entry, hold: { ...entry.hold, state: action.state } };
+        if (action.state === "done") delete next.attempt;
+        return next;
+      });
     case "replaced":
       return replaceEntry(state, action.key, (entry) => ({
         ...action.entry,
@@ -465,9 +483,13 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         firstScannedAt: entry.firstScannedAt,
         lastScannedAt: entry.lastScannedAt,
         scanCount: entry.scanCount,
+        // It belonged to the shade the entry was before.
+        attempt: undefined,
       }));
-    case "target":
-      return replaceEntry(state, action.key, (entry) => ({ ...entry, target: action.quantity }));
+    case "attempt":
+      return replaceEntry(state, action.key, (entry) => ({ ...entry, attempt: action.attempt }));
+    case "synced":
+      return { ...state, entries: action.entries };
     case "dupe_resolved":
       return replaceEntry(state, action.key, (entry) => {
         const next: ShelfEntry = { ...entry };
@@ -633,6 +655,17 @@ function parseCard(value: unknown): CreateCardModel | undefined {
   };
 }
 
+function parseAttempt(value: unknown): ShelfAttempt | undefined {
+  const raw = value as Record<string, unknown> | null | undefined;
+  const quantity = finiteNumber(raw?.quantity);
+  if (!raw || quantity === undefined || (raw.status !== "owned" && raw.status !== "wishlist")) return undefined;
+  const before = raw.before as Record<string, unknown> | null;
+  if (before === null) return { status: raw.status, quantity, before };
+  const had = finiteNumber(before?.quantity);
+  if (had === undefined || !isPolishStatus(before?.status)) return undefined;
+  return { status: raw.status, quantity, before: { status: before.status, quantity: had } };
+}
+
 /**
  * The inventory-mode fields of a stored entry, onto `entry`. A question whose content cannot be read
  * back still waits, as a bottle to scan again or type in: it is never dropped.
@@ -641,8 +674,8 @@ function parseRunFields(raw: Record<string, unknown>, entry: ShelfEntry): void {
   const run = optionalString(raw.run, 64);
   if (run) entry.run = run;
   if (raw.auto === "added" || raw.auto === "undone") entry.auto = raw.auto;
-  const target = finiteNumber(raw.target);
-  if (target !== undefined) entry.target = target;
+  const attempt = parseAttempt(raw.attempt);
+  if (attempt) entry.attempt = attempt;
   const candidates = parseCandidates(raw.candidates);
   if (candidates.length > 0) entry.candidates = candidates;
   const card = parseCard(raw.card);
