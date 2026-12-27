@@ -14,7 +14,7 @@ import {
   type QuickLogCompanion,
 } from "@/lib/mani-log";
 import { trackManiLogged } from "@/lib/metrics-events";
-import { isStillQuickLog, quickLogAttempts } from "@/lib/quick-log-attempts";
+import { quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
 
 /** Toasts that offer Undo stay long enough to be read and reached, with a finger-sized button. */
@@ -39,7 +39,7 @@ interface LogManiButtonProps {
  * One-tap "Log today's mani" for a single polish (issue #269). Logs a manicure dated today
  * (the user's local date) with this polish, then offers Undo in the toast. Another tap, on this or
  * any other one-tap button for the polish, or a retry after a lost answer, finds that same mani
- * instead of logging a second one (#990, `quickLogAttempts`); a second mani on one day is logged
+ * instead of logging a second one (#990, `quickLog`); a second mani on one day is logged
  * from `/manis`. Renders nothing for a polish that cannot be logged
  * (`canLogPolish`).
  */
@@ -58,7 +58,7 @@ export function LogManiButton({
 
   if (!canLogPolish(polish)) return null;
 
-  function undo(manicureId: string, requestId: string) {
+  function undo(manicureId: string) {
     deleteManicure(manicureId)
       .then(
         (removed) => onWearStatsChange?.(removed.wearStats),
@@ -68,14 +68,13 @@ export function LogManiButton({
         }
       )
       .then(() => {
-        quickLogAttempts.forget(requestId);
         toast("Mani removed");
       })
       .catch((err: unknown) => {
         toast.error("The mani wasn't removed", {
           ...UNDO_TOAST,
           description: maniErrorMessage(err, "Please try again."),
-          action: { label: "Try again", onClick: () => undo(manicureId, requestId) },
+          action: { label: "Try again", onClick: () => undo(manicureId) },
         });
       });
   }
@@ -86,17 +85,7 @@ export function LogManiButton({
     setPending(true);
     try {
       const request = quickLogRequest(polish, toLocalIsoDate(new Date()), companions);
-      let attempt = quickLogAttempts.find(request);
-      let logged = await createManicure({ ...request, clientRequestId: attempt.requestId });
-      if (logged.alreadyLogged && !isStillQuickLog(logged, request)) {
-        // It was moved to another day, or the polish taken out of it, in the log: this is a new mani.
-        quickLogAttempts.forget(attempt.requestId);
-        attempt = quickLogAttempts.find(request);
-        logged = await createManicure({ ...request, clientRequestId: attempt.requestId });
-      }
-      const { requestId, confirmed } = attempt;
-      const isRepeat = confirmed && logged.alreadyLogged === true;
-      quickLogAttempts.confirm(requestId);
+      const { logged, isRepeat } = await quickLog(request, createManicure);
       onWearStatsChange?.(logged.wearStats);
       if (!isRepeat) {
         trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
@@ -109,7 +98,7 @@ export function LogManiButton({
         description: `${polish.brand} ${polish.name}${stat ? ` · worn ${stat.wearCount}×` : ""}${
           companions.length > 0 ? ` + ${companions.length} more` : ""
         }`,
-        action: { label: "Undo", onClick: () => undo(logged.id, requestId) },
+        action: { label: "Undo", onClick: () => undo(logged.id) },
       });
     } catch (err: unknown) {
       toast.error("Couldn't log the mani", { description: maniErrorMessage(err, "Please try again.") });

@@ -802,9 +802,8 @@ describe("manicures — sending a create request twice (#990)", () => {
     assert.equal(repeat.jsonBody.id, first.jsonBody.id);
   });
 
-  it("losing the race on the unique index answers with the winner", async () => {
-    // Both requests looked before either had inserted: hide the first mani from the first lookup.
-    await create(body());
+  /** `run` with the first look for the request id finding nothing: the first request commits just after it. */
+  async function losingTheRace(run) {
     const realTransaction = dbMock.transaction;
     dbMock.transaction = (cb) =>
       realTransaction((client) => {
@@ -817,12 +816,31 @@ describe("manicures — sending a create request twice (#990)", () => {
         });
       });
     try {
-      const repeat = await create(body());
-      assert.equal(repeat.status, 200);
-      assert.equal(repeat.jsonBody.alreadyLogged, true);
+      return await run();
     } finally {
       dbMock.transaction = realTransaction;
     }
+  }
+
+  it("losing the race on the unique index answers with the winner", async () => {
+    await create(body());
+    const repeat = await losingTheRace(() => create(body()));
+    assert.equal(repeat.status, 200);
+    assert.equal(repeat.jsonBody.alreadyLogged, true);
+    assert.equal(state.manicures.size, 1);
+  });
+
+  it("losing the race is a repeat also when the polish was archived, or the photo removed, since", async () => {
+    const first = await create(body());
+    state.inventory.find((i) => i.shadeId === 10).status = "archived";
+    for (const again of [body(), body({ photoImageId: 12345 })]) {
+      const repeat = await losingTheRace(() => create(again));
+      assert.equal(repeat.status, 200);
+      assert.deepEqual([repeat.jsonBody.id, repeat.jsonBody.alreadyLogged], [first.jsonBody.id, true]);
+    }
+    // Without a first request there is nothing to repeat: the refusal stands.
+    const other = body({ clientRequestId: "0f8fad5b-d9cb-469f-a165-000000000000" });
+    assert.equal((await create(other)).status, 400);
     assert.equal(state.manicures.size, 1);
   });
 

@@ -259,6 +259,8 @@ function ManiLogFormBody({
   const attempted = useRef<string[]>([]);
   /** The content `saved` answers for. The mani itself may differ: it can be edited elsewhere meanwhile. */
   const settled = useRef<string | null>(null);
+  /** A photo upload got no answer: the mani may have that photo, though `saved` does not say so. */
+  const [uploadUnconfirmed, setUploadUnconfirmed] = useState(false);
 
   // The polishes to start with, as soon as the collection is there: the form may open before it.
   const [seeded, setSeeded] = useState(Boolean(manicure));
@@ -325,6 +327,13 @@ function ManiLogFormBody({
     }
   }
 
+  function removePhoto() {
+    // Only a photo the mani has, or may have, is there to be deleted; a picked one is just put back.
+    const mayBeStored = start.photo.kind === "saved" || uploadUnconfirmed;
+    setPhoto({ kind: mayBeStored ? "removed" : "none" });
+    setPhotoFailure(null);
+  }
+
   /** Create or update the mani, whichever is still to do. */
   async function saveMani(request: ManicureCreateRequest): Promise<ManicureMutationResponse> {
     const content = JSON.stringify(request);
@@ -337,6 +346,8 @@ function ManiLogFormBody({
     trackManiLogged({ polishCount: logged.polishes.length, via: "form" });
     setSaved(logged);
     setStart(draftOf(logged));
+    // Another device may have added a photo after an earlier attempt got through.
+    if (photo.kind === "none") setPhoto(initialManiPhotoDraft(logged));
     // An earlier attempt got through although its answer was lost. Send what the form says now only
     // if it was changed since: otherwise a difference is an edit from another tab or device.
     const changedSince = attempted.current.some((earlier) => earlier !== content);
@@ -346,13 +357,18 @@ function ManiLogFormBody({
 
   /** Apply the photo change to the just-saved manicure. */
   async function savePhoto(mani: ManicureMutationResponse): Promise<ManicureMutationResponse> {
-    const action = maniPhotoSaveAction(photo, mani);
+    const action = maniPhotoSaveAction(photo, mani, uploadUnconfirmed);
     if (action.kind === "upload") {
-      const { photoImageId, photoUrl } = await uploadManicurePhoto(mani.id, action.dataUrl);
+      const { photoImageId, photoUrl } = await uploadManicurePhoto(mani.id, action.dataUrl).catch((err: unknown) => {
+        if (mayHaveWorked(err)) setUploadUnconfirmed(true);
+        throw err;
+      });
+      setUploadUnconfirmed(false);
       return { ...mani, photoImageId, photoUrl };
     }
     if (action.kind === "delete") {
       await deleteManicurePhoto(mani.id);
+      setUploadUnconfirmed(false);
       return { ...mani, photoImageId: null, photoUrl: null };
     }
     return mani;
@@ -367,6 +383,8 @@ function ManiLogFormBody({
       setError(maniErrorMessage(err, "Could not save the mani."));
       // A refusal says nothing about an earlier try that got no answer.
       if (mayHaveWorked(err)) setUnconfirmed(true);
+      // It may have written this content over the one that was confirmed.
+      settled.current = null;
       return;
     }
     settled.current = JSON.stringify(request);
@@ -421,7 +439,8 @@ function ManiLogFormBody({
     }
   }
 
-  const photoAction = maniPhotoSaveAction(photo, saved ?? manicure);
+  const photoAction = maniPhotoSaveAction(photo, saved ?? manicure, uploadUnconfirmed);
+  const hasPhoto = photo.kind === "pending" || photo.kind === "saved";
   let submitLabel = editing ? "Save changes" : "Log mani";
   if (saved) submitLabel = fieldsChanged ? "Save changes" : photoAction.kind === "keep" ? "Done" : "Retry photo";
   if (saving) submitLabel = "Saving…";
@@ -590,7 +609,7 @@ function ManiLogFormBody({
         <p className="text-sm font-medium">
           Photo <span className="font-normal text-muted-foreground">(optional)</span>
         </p>
-        {photo.kind !== "none" && (
+        {(photo.kind === "pending" || photo.kind === "saved") && (
           <div className="size-28 overflow-hidden rounded-lg border shadow-sm">
             {photo.kind === "pending" ? (
               // A local, already re-encoded data URL; nothing to optimize or authorize.
@@ -611,18 +630,15 @@ function ManiLogFormBody({
         <PhotoPickerButtons
           onFile={(file) => void handlePhotoFile(file)}
           disabled={saving || preparingPhoto}
-          chooseLabel={preparingPhoto ? "Preparing…" : photo.kind === "none" ? "Add photo" : "Replace photo"}
+          chooseLabel={preparingPhoto ? "Preparing…" : hasPhoto ? "Replace photo" : "Add photo"}
         >
-          {photo.kind !== "none" && (
+          {hasPhoto && (
             <Button
               type="button"
               size="sm"
               variant="outline"
               disabled={saving || preparingPhoto}
-              onClick={() => {
-                setPhoto({ kind: "none" });
-                setPhotoFailure(null);
-              }}
+              onClick={removePhoto}
             >
               <Trash2 aria-hidden="true" />
               Remove photo

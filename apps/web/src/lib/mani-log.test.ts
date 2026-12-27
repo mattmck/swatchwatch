@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { Manicure, Polish } from "swatchwatch-shared";
 import {
   addDays,
+  allPages,
   addMonths,
   buildCalendarMonth,
   buildManicureRequest,
@@ -315,6 +316,30 @@ describe("mani form draft", () => {
   });
 });
 
+describe("allPages", () => {
+  const pages = (sizes: number[], total: number) => {
+    const asked: number[] = [];
+    let id = 0;
+    const rows = sizes.map((size) => Array.from({ length: size }, () => ({ id: String(id++) })));
+    return { asked, load: async (page: number) => (asked.push(page), { rows: rows[page - 1] ?? [], total }) };
+  };
+
+  it("asks once when the first page has everything, and for the rest when it has not", async () => {
+    const one = pages([3], 3);
+    assert.equal((await allPages(one.load)).length, 3);
+    assert.deepEqual(one.asked, [1]);
+    const more = pages([200, 200, 1], 401);
+    assert.equal((await allPages(more.load)).length, 401);
+    assert.deepEqual(more.asked, [1, 2, 3]);
+  });
+
+  it("ends when rows went away meanwhile, and keeps a row that moved between pages once", async () => {
+    assert.equal((await allPages(pages([2], 5).load)).length, 2);
+    const moved = [[{ id: "1" }, { id: "2" }], [{ id: "2" }]];
+    assert.deepEqual(await allPages(async (page) => ({ rows: moved[page - 1], total: 3 })), [{ id: "1" }, { id: "2" }]);
+  });
+});
+
 describe("mani form photo", () => {
   it("starts from the manicure's saved photo, or none", () => {
     assert.deepEqual(initialManiPhotoDraft({ photoImageId: "9", photoUrl: "http://x/api/images/v3.a" }), {
@@ -330,11 +355,16 @@ describe("mani form photo", () => {
     const pending = { kind: "pending", dataUrl: "data:image/jpeg;base64,AA" } as const;
     assert.deepEqual(maniPhotoSaveAction(pending, null), { kind: "upload", dataUrl: pending.dataUrl });
     assert.deepEqual(maniPhotoSaveAction(pending, { photoImageId: "9" }), { kind: "upload", dataUrl: pending.dataUrl });
-    assert.deepEqual(maniPhotoSaveAction({ kind: "none" }, { photoImageId: "9" }), { kind: "delete" });
-    assert.deepEqual(maniPhotoSaveAction({ kind: "none" }, { photoImageId: null }), { kind: "keep" });
+    assert.deepEqual(maniPhotoSaveAction({ kind: "removed" }, { photoImageId: "9" }), { kind: "delete" });
+    assert.deepEqual(maniPhotoSaveAction({ kind: "removed" }, { photoImageId: null }), { kind: "keep" });
     assert.deepEqual(maniPhotoSaveAction({ kind: "none" }, null), { kind: "keep" });
     assert.deepEqual(maniPhotoSaveAction({ kind: "saved", imageId: "9", url: null }, { photoImageId: "9" }), {
       kind: "keep",
     });
+    // Never having had one is no wish to delete the one another device added.
+    assert.deepEqual(maniPhotoSaveAction({ kind: "none" }, { photoImageId: "9" }), { kind: "keep" });
+    // An upload without an answer may have left a photo that the saved mani does not show.
+    assert.deepEqual(maniPhotoSaveAction({ kind: "removed" }, { photoImageId: null }, true), { kind: "delete" });
+    assert.deepEqual(maniPhotoSaveAction({ kind: "none" }, { photoImageId: null }, true), { kind: "keep" });
   });
 });

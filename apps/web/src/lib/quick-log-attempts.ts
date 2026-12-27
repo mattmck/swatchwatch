@@ -1,4 +1,4 @@
-import type { Manicure, ManicureCreateRequest } from "swatchwatch-shared";
+import type { Manicure, ManicureCreateRequest, ManicureMutationResponse } from "swatchwatch-shared";
 import { newClientRequestId } from "./mani-log";
 
 /**
@@ -56,14 +56,44 @@ export function createQuickLogAttempts(storage: () => AttemptStorage | null) {
       save([...sameDay, attempt]);
       return attempt;
     },
-    confirm(requestId: string) {
-      save(all().map((attempt) => (attempt.requestId === requestId ? { ...attempt, confirmed: true } : attempt)));
-    },
-    /** After an undo: the next tap logs a mani again. */
-    forget(requestId: string) {
-      save(all().filter((attempt) => attempt.requestId !== requestId));
+    /**
+     * Take over what the server answered: the mani may have been edited in the log, so it now stands
+     * for the polishes it holds, or for none when it was moved to another day.
+     */
+    confirm(requestId: string, mani: Pick<Manicure, "wornOn" | "polishes">) {
+      const shadeIds = mani.polishes.map((polish) => polish.shadeId);
+      save(
+        all().flatMap((attempt) => {
+          if (attempt.requestId !== requestId) return [attempt];
+          return attempt.wornOn === mani.wornOn ? [{ ...attempt, shadeIds, confirmed: true }] : [];
+        })
+      );
     },
   };
+}
+
+export type QuickLogAttempts = ReturnType<typeof createQuickLogAttempts>;
+
+/**
+ * Log `request` with one tap: finds the mani an earlier tap logged, or logs a new one. An earlier one
+ * that no longer has the polishes is passed over; each such answer takes one attempt out of the
+ * running (`confirm`), so this ends at one that has them or at a new mani.
+ *
+ * An undone mani needs nothing here: the server frees its id with it, so the next tap logs a new
+ * mani under the same id, and a late repeat of the undo cannot touch that one.
+ */
+export async function quickLog(
+  request: ManicureCreateRequest,
+  create: (request: ManicureCreateRequest) => Promise<ManicureMutationResponse>,
+  attempts: QuickLogAttempts = quickLogAttempts
+): Promise<{ logged: ManicureMutationResponse; isRepeat: boolean }> {
+  for (;;) {
+    const { requestId, confirmed } = attempts.find(request);
+    const logged = await create({ ...request, clientRequestId: requestId });
+    attempts.confirm(requestId, logged);
+    if (!logged.alreadyLogged) return { logged, isRepeat: false };
+    if (isStillQuickLog(logged, request)) return { logged, isRepeat: confirmed };
+  }
 }
 
 /** Whether `mani` is still what `request` asks for; it may have been edited in the log since. */

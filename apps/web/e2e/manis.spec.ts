@@ -44,6 +44,11 @@ async function logMani(data: Record<string, unknown>): Promise<Manicure> {
   return response.json();
 }
 
+async function addPhoto(maniId: string) {
+  const image = `data:image/jpeg;base64,${readFileSync(PHOTO).toString("base64")}`;
+  expect((await api.put(`${API}/manicures/${maniId}/photo`, { data: { image } })).status()).toBe(201);
+}
+
 test.beforeAll(async () => {
   db = new Client(pgConfig());
   await db.connect();
@@ -299,6 +304,133 @@ for (const [size, use] of Object.entries({
       expect((await listManis()).map((m) => m.notes)).toEqual(["Edited on another device"]);
     });
 
+    test("a retry keeps the photo another device added meanwhile", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      let attempts = 0;
+      await page.route("**/api/manicures", async (route) => {
+        attempts += 1;
+        if (attempts > 1) return route.continue();
+        await route.fetch();
+        return route.abort();
+      });
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toBeVisible();
+      const [mani] = await listManis();
+      await addPhoto(mani.id);
+      await submit(page);
+      await expect(form(page)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Open the photo/ })).toBeVisible();
+      expect((await listManis())[0].photoUrl).not.toBeNull();
+    });
+
+    test("what was confirmed once is sent again after a save without an answer", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      await form(page).getByLabel("Notes").fill("A");
+      await form(page).locator('input[type="file"]').first().setInputFiles(PHOTO);
+      await expect(form(page).getByAltText("New mani photo")).toBeVisible();
+      await page.route("**/api/manicures/*/photo", (route) => route.fulfill({ status: 503, json: { error: "x" } }));
+      await submit(page);
+      await expect(form(page).getByRole("button", { name: "Retry photo" })).toBeEnabled();
+
+      const patched = /\/api\/manicures\/\d+$/;
+      await page.route(patched, async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
+      await form(page).getByLabel("Notes").fill("B");
+      await submit(page, "Save changes");
+      await expect(form(page).getByRole("alert")).toBeVisible();
+      expect((await listManis())[0].notes).toBe("B");
+      await page.unroute(patched);
+      await page.unroute("**/api/manicures/*/photo");
+      await form(page).getByLabel("Notes").fill("A");
+      await submit(page, "Retry photo");
+      await expect(form(page)).toHaveCount(0);
+      expect((await listManis())[0].notes).toBe("A");
+    });
+
+    test("removing a photo whose upload got no answer removes it from the mani", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      await form(page).locator('input[type="file"]').first().setInputFiles(PHOTO);
+      await expect(form(page).getByAltText("New mani photo")).toBeVisible();
+      await page.route("**/api/manicures/*/photo", async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
+      await submit(page);
+      await expect(form(page).getByRole("button", { name: "Retry photo" })).toBeEnabled();
+      expect((await listManis())[0].photoUrl, "the upload got through").not.toBeNull();
+      await page.unroute("**/api/manicures/*/photo");
+      await form(page).getByRole("button", { name: "Remove photo" }).click();
+      await form(page).locator('button[type="submit"]').click();
+      await expect(form(page)).toHaveCount(0);
+      expect((await listManis())[0].photoUrl).toBeNull();
+    });
+
+    test("a refresh that ends after Show more keeps the page it brought", async ({ page }) => {
+      for (let i = 0; i < 25; i += 1) await logMani({ wornOn: "2026-11-02", notes: `Mani ${i}`, polishes: [{ shadeId: red.id }] });
+      page.on("dialog", (dialog) => void dialog.accept());
+      await openLog(page);
+      await expect(cards(page)).toHaveCount(20);
+      const gate = () => {
+        let open = () => {};
+        const opened = new Promise<void>((resolve) => (open = resolve));
+        return { open, opened };
+      };
+      const more = gate();
+      const refresh = gate();
+      await page.route("**/api/manicures?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        if (query.get("page") === "2") await more.opened;
+        else if (!query.has("from") && query.get("pageSize") === "20") await refresh.opened;
+        await route.continue();
+      });
+      await page.getByRole("button", { name: /^Show more/ }).click();
+      await page.getByRole("button", { name: /^Delete the mani/ }).first().click();
+      await expect(cards(page)).toHaveCount(19);
+      more.open();
+      // The delete moved the server's pages up by one, so one row is missing until the refresh is in.
+      await expect(cards(page)).toHaveCount(23);
+      const settled = page.waitForResponse((response) => response.url().includes("pageSize=40"));
+      refresh.open();
+      await settled;
+      await expect(cards(page)).toHaveCount(24);
+      await expect(page.getByRole("button", { name: /^Show more/ })).toHaveCount(0);
+    });
+
+    test("the month and the day are in the address: a reload and Back bring them back", async ({ page }) => {
+      await logMani({ wornOn: "2026-09-16", notes: "In September", polishes: [{ shadeId: red.id }] });
+      await openLog(page, `?shade=${red.id}`);
+      const september = page.getByRole("group", { name: "Mani calendar, September 2026" });
+      while (!(await september.isVisible())) await page.getByRole("button", { name: /^Previous month/ }).click();
+      await september.getByRole("button", { name: /: 1 mani$/ }).click();
+      await expect(page).toHaveURL(new RegExp(`shade=${red.id}&month=2026-09&day=2026-09-16$`));
+
+      await page.reload();
+      await expect(september).toBeVisible();
+      await expect(cards(page)).toContainText("In September");
+      await cards(page).getByRole("link", { name: new RegExp(nameOf(red)) }).click();
+      await page.getByRole("main").getByRole("link", { name: "Mani Log", exact: true }).click();
+      await expect(page).toHaveURL(/day=2026-09-16$/);
+      await expect(page.getByRole("heading", { name: "Wednesday, September 16, 2026" })).toBeVisible();
+
+      await page.getByRole("link", { name: "Show all manis" }).click();
+      await expect(page).toHaveURL(/\/manis\/?\?month=2026-09&day=2026-09-16$/);
+      await page.getByRole("button", { name: "Back to this month" }).click();
+      await expect(page).toHaveURL(/\/manis\/?$/);
+
+      // Nothing possible: the plain page.
+      await openLog(page, "?month=2031-01&day=2026-02-30");
+      await expect(page.locator('button[aria-current="date"]')).toBeVisible();
+      await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+    });
+
     test("leaving after a lost answer says the mani may be logged, and shows it", async ({ page }) => {
       await openLog(page);
       await openForm(page);
@@ -464,8 +596,7 @@ for (const [size, use] of Object.entries({
 
     test("a photo that does not load says so, and a tap asks again", async ({ page }) => {
       const mani = await logMani({ wornOn: today(), polishes: [{ shadeId: red.id }] });
-      const image = `data:image/jpeg;base64,${readFileSync(PHOTO).toString("base64")}`;
-      expect((await api.put(`${API}/manicures/${mani.id}/photo`, { data: { image } })).status()).toBe(201);
+      await addPhoto(mani.id);
       await page.route("**/api/images/v3.*", (route) => route.fulfill({ status: 500, json: { error: "x" } }));
       await openLog(page);
       const retry = page.getByRole("button", { name: /^Photo of the mani from .+ didn't load\. Retry$/ });
@@ -477,8 +608,7 @@ for (const [size, use] of Object.entries({
 
     test("a photo whose link has expired gets a new one, large and in the form", async ({ page }) => {
       const mani = await logMani({ wornOn: today(), polishes: [{ shadeId: red.id }] });
-      const image = `data:image/jpeg;base64,${readFileSync(PHOTO).toString("base64")}`;
-      expect((await api.put(`${API}/manicures/${mani.id}/photo`, { data: { image } })).status()).toBe(201);
+      await addPhoto(mani.id);
       // Links differ only from one quarter of an hour to the next, so new ones are marked here.
       let link = "first";
       const mark = (body: string) => body.replace(/"photoUrl":"([^"]+)"/g, `"photoUrl":"$1?link=${link}"`);
@@ -533,8 +663,29 @@ for (const [size, use] of Object.entries({
       await expect(page.getByText("Already in today's log")).toBeVisible();
       expect(await listManis()).toHaveLength(1);
       await expect(page.getByTestId("wear-history")).toContainText("Worn 1 time");
+      // The undo works, but its answer is lost; a tap then logs a new mani, which a second try at the
+      // undo must not make the page forget.
+      await page.route("**/api/manicures/*", async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
       await page.getByRole("button", { name: "Undo" }).click();
+      const failed = page.getByText("The mani wasn't removed");
+      await expect(failed).toBeVisible();
+      expect(await listManis()).toEqual([]);
+      await page.unroute("**/api/manicures/*");
+      await button.first().click();
+      await expect(page.getByText("Logged today's mani")).toBeVisible();
+      // Not a click: it lies under the newer message, and the stack moves while the pointer is on it.
+      await page.getByRole("button", { name: "Try again" }).dispatchEvent("click");
       await expect(page.getByText("Mani removed")).toBeVisible();
+      await button.first().click();
+      await expect(page.getByText("Already in today's log")).toBeVisible();
+      expect(await listManis()).toHaveLength(1);
+
+      // The first mani's message is still fading out when this comes too soon.
+      await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(1);
+      await page.getByRole("button", { name: "Undo" }).click();
       await expect(page.getByTestId("wear-history")).toContainText("Not worn yet");
       expect(await listManis()).toEqual([]);
     });

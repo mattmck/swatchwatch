@@ -124,6 +124,22 @@ function newestFirst(a: Manicure, b: Manicure): number {
   return a.wornOn === b.wornOn ? Number(b.id) - Number(a.id) : a.wornOn < b.wornOn ? 1 : -1;
 }
 
+/**
+ * Every row of a paged list, one request when the first page has them all. A row that moves between
+ * pages while they load is kept once.
+ */
+export async function allPages<T extends { id: string }>(
+  loadPage: (page: number) => Promise<{ rows: T[]; total: number }>
+): Promise<T[]> {
+  const byId = new Map<string, T>();
+  for (let page = 1, seen = 0; ; page += 1) {
+    const { rows, total } = await loadPage(page);
+    for (const row of rows) byId.set(row.id, row);
+    seen += rows.length;
+    if (rows.length === 0 || seen >= total) return [...byId.values()];
+  }
+}
+
 /** `manicures` with the just-saved one put in (or replaced), or taken out when `keep` refuses it. */
 export function withSavedManicure(
   manicures: readonly Manicure[],
@@ -348,11 +364,13 @@ export function canLogPolish(polish: Pick<Polish, "status" | "productCategory">)
 
 /**
  * Photo state of the mani form (#327): the manicure's saved photo, a freshly prepared upload
- * (JPEG data URL, already HEIC-converted and metadata-free, see `prepareNailPhotoUpload`), or none.
+ * (JPEG data URL, already HEIC-converted and metadata-free, see `prepareNailPhotoUpload`), one the
+ * user took off, or none. `none` is not a wish to have none: another device may add a photo meanwhile.
  * The photo is saved after the manicure itself through `PUT`/`DELETE /api/manicures/{id}/photo`.
  */
 export type ManiPhotoDraft =
   | { kind: "none" }
+  | { kind: "removed" }
   | { kind: "saved"; imageId: string; url: string | null }
   | { kind: "pending"; dataUrl: string };
 
@@ -365,11 +383,13 @@ export function initialManiPhotoDraft(manicure?: Pick<Manicure, "photoImageId" |
 /** What saving the form has to do with the photo once the manicure is written. */
 export type ManiPhotoSaveAction = { kind: "keep" } | { kind: "upload"; dataUrl: string } | { kind: "delete" };
 
+/** `uploadUnconfirmed`: an upload got no answer, so the mani may have a photo that `saved` does not know of. */
 export function maniPhotoSaveAction(
   draft: ManiPhotoDraft,
-  saved?: Pick<Manicure, "photoImageId"> | null
+  saved?: Pick<Manicure, "photoImageId"> | null,
+  uploadUnconfirmed = false
 ): ManiPhotoSaveAction {
   if (draft.kind === "pending") return { kind: "upload", dataUrl: draft.dataUrl };
-  if (draft.kind === "none" && saved?.photoImageId) return { kind: "delete" };
+  if (draft.kind === "removed" && (saved?.photoImageId || uploadUnconfirmed)) return { kind: "delete" };
   return { kind: "keep" };
 }

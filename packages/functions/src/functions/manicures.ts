@@ -41,6 +41,7 @@ import {
   replaceManicurePolishes,
   resolveManicurePolishes,
   syncManicureEvents,
+  type ResolvedManicurePolish,
 } from "../lib/manicure";
 
 interface ManicureRow {
@@ -348,8 +349,18 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
       const loggedBefore = clientRequestId ? await findManicureByRequestId(client, userId, clientRequestId) : null;
       if (loggedBefore !== null) return repeated(loggedBefore);
 
-      if (body.photoImageId) await assertOwnedPhoto(client, userId, body.photoImageId);
-      const resolved = await resolveManicurePolishes(client, userId, polishRefs);
+      let resolved: ResolvedManicurePolish[];
+      try {
+        if (body.photoImageId) await assertOwnedPhoto(client, userId, body.photoImageId);
+        resolved = await resolveManicurePolishes(client, userId, polishRefs);
+      } catch (error) {
+        // The first request may have committed after the look above, and a polish been archived since:
+        // this is still a repeat of it, not a request to refuse.
+        const isRefusal = error instanceof ManicureRequestError && clientRequestId;
+        const winner = isRefusal ? await findManicureByRequestId(client, userId, clientRequestId) : null;
+        if (winner === null) throw error;
+        return repeated(winner);
+      }
       const shadeIds = Array.from(new Set(resolved.map((p) => p.shadeId)));
       await lockInventoryRows(client, userId, shadeIds);
 
