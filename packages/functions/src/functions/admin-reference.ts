@@ -22,6 +22,7 @@ import {
 import { withAdmin } from "../lib/auth";
 import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
+import { internalServerError } from "../lib/errors";
 import { parseIdText } from "../lib/polish-request";
 import { trackEvent } from "../lib/telemetry";
 import { cacheDelete, cacheDeleteByPrefix } from "../lib/cache";
@@ -51,6 +52,12 @@ function parseInteger(value: string | null, fallback: number, min: number, max: 
     return fallback;
   }
   return Math.min(max, Math.max(min, parsed));
+}
+
+/** An id of `finish_type` or `harmony_type`: their keys are smallint, and a larger number is an SQL error. */
+function parseSmallId(rawId: string | undefined): number | null {
+  const id = parseIdText(rawId);
+  return id !== null && id <= 32_767 ? id : null;
 }
 
 function hasOwn(value: unknown, key: string): boolean {
@@ -224,11 +231,7 @@ async function listAdminFinishes(
       jsonBody: { finishTypes: result.rows.map(mapFinishTypeRow) } satisfies FinishTypeListResponse,
     };
   } catch (error) {
-    context.error("Error listing admin finishes:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list finishes" },
-    };
+    return internalServerError(context, error, "Failed to list finishes", "admin-reference.list-finishes");
   }
 }
 
@@ -329,11 +332,10 @@ async function createFinish(
       jsonBody: mapFinishTypeRow(result.rows[0]),
     };
   } catch (error: unknown) {
-    context.error("Error creating finish:", error);
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       return { status: 409, jsonBody: { error: "Finish with that name already exists" } };
     }
-    return { status: 500, jsonBody: { error: "Failed to create finish" } };
+    return internalServerError(context, error, "Failed to create finish", "admin-reference.create-finish");
   }
 }
 
@@ -459,7 +461,7 @@ async function updateFinish(
 ): Promise<HttpResponseInit> {
   context.log("PUT /api/reference-admin/finishes/{id}");
 
-  const id = parseIdText(request.params.id);
+  const id = parseSmallId(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "finish id must be a positive integer" } };
   }
@@ -669,7 +671,6 @@ async function updateFinish(
     }
     return { status: 200, jsonBody: responseBody };
   } catch (error: unknown) {
-    context.error("Error updating finish:", error);
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     if (code === "23505") {
       return {
@@ -684,7 +685,7 @@ async function updateFinish(
         jsonBody: { error: "A finish normalization for this finish changed during the rename. Try again." },
       };
     }
-    return { status: 500, jsonBody: { error: "Failed to update finish" } };
+    return internalServerError(context, error, "Failed to update finish", "admin-reference.update-finish");
   }
 }
 
@@ -721,7 +722,7 @@ async function deleteFinish(
 ): Promise<HttpResponseInit> {
   context.log("DELETE /api/reference-admin/finishes/{id}");
 
-  const id = parseIdText(request.params.id);
+  const id = parseSmallId(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "finish id must be a positive integer" } };
   }
@@ -793,12 +794,11 @@ async function deleteFinish(
 
     return { status: 200, jsonBody: { message: "Finish deleted successfully", finishTypeId: id } };
   } catch (error) {
-    context.error("Error deleting finish:", error);
     // A finish_normalization row created concurrently still holds the FK (ON DELETE RESTRICT).
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23503") {
       return { status: 409, jsonBody: { error: "Finish is still referenced by a finish normalization" } };
     }
-    return { status: 500, jsonBody: { error: "Failed to delete finish" } };
+    return internalServerError(context, error, "Failed to delete finish", "admin-reference.delete-finish");
   }
 }
 
@@ -837,11 +837,7 @@ async function listAdminHarmonies(
       jsonBody: { harmonyTypes: result.rows.map(mapHarmonyTypeRow) } satisfies HarmonyTypeListResponse,
     };
   } catch (error) {
-    context.error("Error listing admin harmonies:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list harmonies" },
-    };
+    return internalServerError(context, error, "Failed to list harmonies", "admin-reference.list-harmonies");
   }
 }
 
@@ -928,11 +924,10 @@ async function createHarmony(
       jsonBody: mapHarmonyTypeRow(result.rows[0]),
     };
   } catch (error: unknown) {
-    context.error("Error creating harmony:", error);
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       return { status: 409, jsonBody: { error: "Harmony with that name already exists" } };
     }
-    return { status: 500, jsonBody: { error: "Failed to create harmony" } };
+    return internalServerError(context, error, "Failed to create harmony", "admin-reference.create-harmony");
   }
 }
 
@@ -943,7 +938,7 @@ async function updateHarmony(
 ): Promise<HttpResponseInit> {
   context.log("PUT /api/reference-admin/harmonies/{id}");
 
-  const id = parseIdText(request.params.id);
+  const id = parseSmallId(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "harmony id must be a positive integer" } };
   }
@@ -1044,11 +1039,10 @@ async function updateHarmony(
 
     return { status: 200, jsonBody: mapHarmonyTypeRow(result.rows[0]) };
   } catch (error: unknown) {
-    context.error("Error updating harmony:", error);
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       return { status: 409, jsonBody: { error: "Harmony with that name already exists" } };
     }
-    return { status: 500, jsonBody: { error: "Failed to update harmony" } };
+    return internalServerError(context, error, "Failed to update harmony", "admin-reference.update-harmony");
   }
 }
 
@@ -1058,7 +1052,7 @@ async function deleteHarmony(
 ): Promise<HttpResponseInit> {
   context.log("DELETE /api/reference-admin/harmonies/{id}");
 
-  const id = parseIdText(request.params.id);
+  const id = parseSmallId(request.params.id);
   if (!id) {
     return { status: 400, jsonBody: { error: "harmony id must be a positive integer" } };
   }
@@ -1079,8 +1073,7 @@ async function deleteHarmony(
 
     return { status: 200, jsonBody: { message: "Harmony deleted successfully", harmonyTypeId: id } };
   } catch (error) {
-    context.error("Error deleting harmony:", error);
-    return { status: 500, jsonBody: { error: "Failed to delete harmony" } };
+    return internalServerError(context, error, "Failed to delete harmony", "admin-reference.delete-harmony");
   }
 }
 
@@ -1183,11 +1176,7 @@ async function listAdminJobs(
       } satisfies AdminJobsListResponse,
     };
   } catch (error) {
-    context.error("Error listing admin jobs:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list admin jobs" },
-    };
+    return internalServerError(context, error, "Failed to list admin jobs", "admin-reference.list-admin-jobs");
   }
 }
 
@@ -1224,11 +1213,7 @@ async function listAdminFinishNormalizations(
       } satisfies FinishNormalizationListResponse,
     };
   } catch (error) {
-    context.error("Error listing finish normalizations:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list finish normalizations" },
-    };
+    return internalServerError(context, error, "Failed to list finish normalizations", "admin-reference.list-finish-normalizations");
   }
 }
 
@@ -1295,7 +1280,6 @@ async function createFinishNormalization(
       jsonBody: mapFinishNormalizationRow(result.rows[0]),
     };
   } catch (error: unknown) {
-    context.error("Error creating finish normalization:", error);
     if (typeof error === "object" && error !== null && "code" in error) {
       if (error.code === "23505") {
         return { status: 409, jsonBody: { error: "A normalization for this source value already exists" } };
@@ -1304,7 +1288,7 @@ async function createFinishNormalization(
         return { status: 400, jsonBody: { error: "normalizedFinishName must match an existing finish type name" } };
       }
     }
-    return { status: 500, jsonBody: { error: "Failed to create finish normalization" } };
+    return internalServerError(context, error, "Failed to create finish normalization", "admin-reference.create-finish-normalization");
   }
 }
 
@@ -1389,7 +1373,6 @@ async function updateFinishNormalization(
 
     return { status: 200, jsonBody: mapFinishNormalizationRow(result.rows[0]) };
   } catch (error: unknown) {
-    context.error("Error updating finish normalization:", error);
     if (typeof error === "object" && error !== null && "code" in error) {
       if (error.code === "23505") {
         return { status: 409, jsonBody: { error: "A normalization for this source value already exists" } };
@@ -1398,7 +1381,7 @@ async function updateFinishNormalization(
         return { status: 400, jsonBody: { error: "normalizedFinishName must match an existing finish type name" } };
       }
     }
-    return { status: 500, jsonBody: { error: "Failed to update finish normalization" } };
+    return internalServerError(context, error, "Failed to update finish normalization", "admin-reference.update-finish-normalization");
   }
 }
 
@@ -1429,8 +1412,7 @@ async function deleteFinishNormalization(
 
     return { status: 200, jsonBody: { message: "Finish normalization deleted successfully", finishNormalizationId: id } };
   } catch (error) {
-    context.error("Error deleting finish normalization:", error);
-    return { status: 500, jsonBody: { error: "Failed to delete finish normalization" } };
+    return internalServerError(context, error, "Failed to delete finish normalization", "admin-reference.delete-finish-normalization");
   }
 }
 

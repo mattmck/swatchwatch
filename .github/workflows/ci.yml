@@ -255,6 +255,8 @@ jobs:
       - name: API end-to-end tests
         env:
           E2E_REQUIRE_HOST: 'true'
+          # The TypeScript and SQL color rules are compared on this database (color-family and near-hex tests).
+          COLOR_FAMILY_SQL_TEST_DATABASE_URL: postgres://postgres:swatchwatch_ci@localhost:5432/swatchwatch
         run: npm run test:e2e --workspace=swatchwatch-functions
 
       # Rapid Add in Chromium against the same host (#534): two uploaded photos, then a barcode on

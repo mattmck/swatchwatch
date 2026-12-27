@@ -49,6 +49,10 @@ import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { trackEvent, trackException } from "../lib/telemetry";
+import { readJsonObject } from "../lib/request-body";
+
+/** A name or a confirmation word; anything longer is refused before it is parsed. */
+const MAX_ACCOUNT_BODY_BYTES = 8 * 1024;
 
 function refusal(status: number, code: DeleteAccountErrorCode, error: string): HttpResponseInit {
   return { status, jsonBody: { error, code } };
@@ -110,7 +114,7 @@ async function deleteAccount(
 ): Promise<HttpResponseInit> {
   context.log("DELETE /api/account");
 
-  const body = await request.json().catch(() => null);
+  const body = await readJsonObject(request, MAX_ACCOUNT_BODY_BYTES).catch(() => null);
   if (!isConfirmed(body)) {
     return refusal(
       400,
@@ -230,7 +234,7 @@ async function updateProfile(
   context: InvocationContext,
   userId: number
 ): Promise<HttpResponseInit> {
-  const body = (await request.json().catch(() => null)) as { displayName?: unknown } | null;
+  const body = await readJsonObject(request, MAX_ACCOUNT_BODY_BYTES).catch(() => null);
   const displayName = normalizeDisplayName(body?.displayName);
   if (!displayName) {
     return {

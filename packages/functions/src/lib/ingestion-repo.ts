@@ -2862,6 +2862,9 @@ export async function upsertExternalProducts(
         skipped += 1;
         continue;
       }
+      // One character Postgres cannot store, in one product, would fail the whole job on every run.
+      record.raw = storableJson(record.raw);
+      record.normalized = storableJson(record.normalized);
 
       const result = await client.query<{ inserted: boolean }>(
         `WITH upsert AS (
@@ -3884,6 +3887,30 @@ async function preResolveRecordShades(
   return out;
 }
 
+/** Seed of the per-brand advisory lock, so its keys never meet another lock's. */
+const CATALOG_BRAND_LOCK_SEED = 552_001;
+
+const UNSTORABLE_CHARACTERS = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const CATALOG_BRAND_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended($1, ${CATALOG_BRAND_LOCK_SEED}))`;
+
+/** One key for a brand however a source spells it: stores that list "Cirque" and "Cirque Colors" must meet. */
+async function brandLockKey(client: PoolClient, brandName: string): Promise<string> {
+  const brand = await client.query<{ name: string | null }>(
+    `SELECT name_canonical AS name FROM brand WHERE brand_id = ${INGESTED_BRAND_ID_SQL("$1")}`,
+    [brandName]
+  );
+  const name = brand.rows[0]?.name ?? brandName;
+  return shadeNameKey(name) || name.toLowerCase();
+}
+
+/** `value` without the characters jsonb refuses (NUL, half of a surrogate pair); the same object when it has none. */
+export function storableJson<T>(value: T): T {
+  const json = JSON.stringify(value);
+  // JSON.stringify writes both as an escape, and a whole pair as the character itself.
+  if (json === undefined || !/\\u(?:0000|d[89a-f])/.test(json)) return value;
+  return JSON.parse(json, (_key, entry: unknown) => (typeof entry === "string" ? entry.replace(UNSTORABLE_CHARACTERS, "") : entry)) as T;
+}
+
 async function materializePreparedHoloTacoRecord(
   client: PoolClient,
   dataSourceId: number,
@@ -3940,6 +3967,10 @@ async function materializePreparedHoloTacoRecord(
     return delta;
   }
   const brandKey = brandName.toLowerCase();
+  // One record of a brand at a time, over all jobs: no unique index stops two same-name shades
+  // (product_line_id is NULL), so two sources listing one new polish at once would each create it. A
+  // record's transaction takes this one lock only, so two of them cannot block each other for ever.
+  await client.query(CATALOG_BRAND_LOCK_SQL, [await brandLockKey(client, brandName)]);
   let brandId = brandCache.get(brandKey);
 
   if (!brandId) {
