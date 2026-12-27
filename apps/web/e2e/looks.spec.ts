@@ -314,6 +314,52 @@ for (const { name, phone, use } of SIZES) {
       await expect(item.getByRole("button", { name: "Rename Berry Gradient" })).toBeFocused();
     });
 
+    test("looks with one polish, from its page and back", async ({ page }) => {
+      const api = await mockApi(page);
+      await page.route(/\/api\/polishes\/\d+\/dupes/, (route) =>
+        route.fulfill({ json: { target: {}, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+      );
+      await page.route("**/api/manicures?*", (route) => route.fulfill({ json: { manicures: [], total: 0, page: 1, pageSize: 5 } }));
+      await page.goto("/polishes/detail/?id=2");
+      await page.getByRole("link", { name: "Looks with this polish" }).click();
+      await expect(page).toHaveURL(/\/polishes\/looks\/?\?with=2$/);
+      const notice = page.getByText("Looks with Wine Bar by Essie.");
+      await expect(notice).toBeVisible();
+      const articles = page.getByRole("article");
+      await expect(articles.first()).toBeVisible();
+      const all = async () => {
+        for (const article of await articles.all()) await expect(article.getByRole("link", { name: /Wine Bar/ })).toHaveCount(1);
+      };
+      await all();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(0);
+      if (phone) expect(await smallTargets(page)).toEqual([]);
+      await page.getByRole("button", { name: "Shuffle" }).click();
+      await expect(page).toHaveURL(/with=2&seed=/);
+      await all();
+      await page.getByRole("button", { name: "Show looks with any polish" }).click();
+      await expect(notice).toHaveCount(0);
+      await expect(articles).toHaveCount(3);
+
+      // One to buy, and one that is not there or does not load.
+      await page.goto("/polishes/looks/?with=10");
+      await expect(page.getByText("Looks with Pink Pop by OPI.")).toBeVisible();
+      await expect(articles.first().getByRole("listitem").filter({ hasText: "Pink Pop" }).first()).toContainText("To add");
+      await page.goto("/polishes/looks/?with=10&owned=1");
+      await expect(page.getByText("You don't own Pink Pop by OPI, and Owned only is on.")).toBeVisible();
+      await page.goto("/polishes/looks/?with=404");
+      await expect(page.getByText("The polish in your link isn't here, so these are looks with any polish.")).toBeVisible();
+      await expect(articles).toHaveCount(3);
+      api.shades = "fail";
+      await page.goto("/polishes/looks/?with=10");
+      const alert = page.getByRole("alert").filter({ hasText: "Couldn't load the polish these looks are for." });
+      await expect(alert).toBeVisible();
+      await expect(articles).toHaveCount(0);
+      api.shades = "ok";
+      await alert.getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByText("Looks with Pink Pop by OPI.")).toBeVisible();
+      await expect(articles.first()).toBeVisible();
+    });
+
     test("a full account asks which look to replace, and never suggests a shared one", async ({ page }) => {
       const api = await mockApi(page);
       api.saved = Array.from({ length: 30 }, (_, i) => savedLook(30 - i));

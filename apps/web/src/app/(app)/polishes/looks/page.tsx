@@ -67,6 +67,7 @@ import { SavedLooks } from "./saved-looks";
 import { ShoppingListDialog } from "./shopping-list-dialog";
 import { useLookFill } from "./use-look-fill";
 import { TrendingSets } from "./trending-sets";
+import { useIncludedPolish } from "./use-included-polish";
 import { useSavedLooks, type SaveLookOptions } from "./use-saved-looks";
 import { useTrendSets } from "./use-trend-sets";
 import { VibeSelector } from "./vibe-selector";
@@ -101,6 +102,8 @@ interface LooksAsk {
   toppers: boolean;
   /** The set's own looks; the built-in ones when omitted. */
   templates?: readonly LookTemplate[];
+  /** The polish every look must have. */
+  include?: Polish;
 }
 
 /** The user's owned polishes. A failed request is `error`, never an empty collection. */
@@ -146,6 +149,8 @@ function LooksPageContent() {
 
   const { owned, status: ownedStatus, retry: retryOwned } = useOwnedPolishes();
   const ownedById = useMemo(() => (owned ? new Map(owned.map((p) => [p.id, p])) : null), [owned]);
+  const included = useIncludedPolish(state.withPolish, ownedById);
+  const { polish: include } = included;
   const saved = useSavedLooks();
   // Live share links by saved-look key; null until they are loaded or when SHAREABLE_LOOKS_ENABLED is off.
   const [shares, setShares] = useState<ReadonlyMap<string, LookShareStatus> | null>(null);
@@ -261,7 +266,11 @@ function LooksPageContent() {
   );
 
   const ask = useMemo((): LooksAsk | null => {
-    if (view !== "trending") return { key: stateKey, ...state };
+    if (view !== "trending") {
+      // Without the polish the looks would be other ones: wait for it, or say that it is not there.
+      if (included.status === "loading" || included.status === "error") return null;
+      return { key: stateKey, vibe: state.vibe, seed: state.seed, toppers: state.toppers, ...(include ? { include } : {}) };
+    }
     if (!openTrend) return null;
     // Owned only, Include toppers and the skin tone are about the user, so they hold for a set too.
     const { ownedOnly, skinTone } = state.vibe;
@@ -272,13 +281,13 @@ function LooksPageContent() {
       toppers: state.toppers,
       templates: trendLookTemplates(openTrend),
     };
-  }, [view, openTrend, state, stateKey]);
+  }, [view, openTrend, state, stateKey, included.status, include]);
 
   // Pass 1: owned polishes only. Its gaps decide which catalog rows to fetch.
   const ownedResult = useMemo(
     () =>
       owned && ask
-        ? recommendLooks({ polishes: owned, vibe: ask.vibe, seed: ask.seed, includeToppers: ask.toppers, templates: ask.templates })
+        ? recommendLooks({ polishes: owned, vibe: ask.vibe, seed: ask.seed, includeToppers: ask.toppers, templates: ask.templates, include: ask.include })
         : null,
     [owned, ask]
   );
@@ -305,8 +314,8 @@ function LooksPageContent() {
   // Pass 2: the same looks, with catalog rows for the gaps.
   const result = useMemo(() => {
     if (!owned || !ownedResult || !ask) return null;
-    const { vibe, seed, toppers, templates } = ask;
-    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers, templates });
+    const { vibe, seed, toppers, templates, include } = ask;
+    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers, templates, include });
   }, [owned, ownedResult, gaps.rows, ask]);
 
   const looks = useMemo(
@@ -331,15 +340,15 @@ function LooksPageContent() {
     });
   }, [result, gaps.settled, ask]);
 
-  const { vibe, seed, toppers } = state;
+  const { vibe, seed, toppers, withPolish } = state;
 
   function changeVibe(next: Vibe) {
     if (next.skinTone !== vibe.skinTone) writeStoredSkinTone(userIdRef.current, next.skinTone ?? null);
-    setState({ vibe: next, seed, toppers }, "vibe");
+    setState({ ...state, vibe: next }, "vibe");
   }
 
   function changeToppers(next: boolean) {
-    setState({ vibe, seed, toppers: next }, "vibe");
+    setState({ ...state, toppers: next }, "vibe");
   }
 
   function colorSearchOpened(look: Pick<Look, "templateId" | "ownedSteps" | "missingSteps">, surface: LooksSurface, position: number) {
@@ -349,7 +358,7 @@ function LooksPageContent() {
   function shuffle() {
     // A fresh seed per click; 1 is the default (omitted from the URL), so stay above it.
     const next = 2 + Math.floor(Math.random() * 1_000_000);
-    setState({ vibe, seed: next === seed ? next + 1 : next, toppers }, "shuffle");
+    setState({ ...state, seed: next === seed ? next + 1 : next }, "shuffle");
   }
 
   function swap(look: Look, stepIndex: number, polish: Polish) {
@@ -576,7 +585,37 @@ function LooksPageContent() {
 
   // Fewer looks than there could be: a vibe always has three, a set as many as were composed for it.
   const possible = ask?.templates?.length ?? LOOK_COUNT;
-  const shortfallNotice = result && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
+  const anyPolishButton = (
+    <Button type="button" size="sm" variant="outline" onClick={() => setState({ ...state, withPolish: null }, "vibe")}>
+      Show looks with any polish
+    </Button>
+  );
+  /** What "Looks with this polish" is showing, or why it cannot. */
+  const includeNotice =
+    view !== "vibe" || !withPolish ? null : included.status === "gone" ? (
+      <Notice actions={anyPolishButton}>The polish in your link isn&apos;t here, so these are looks with any polish.</Notice>
+    ) : included.status === "error" ? (
+      <Notice
+        alert
+        actions={
+          <>
+            <TryAgainButton onClick={() => tryAgain(included.retry)} />
+            {anyPolishButton}
+          </>
+        }
+      >
+        Couldn&apos;t load the polish these looks are for.
+      </Notice>
+    ) : include ? (
+      <Notice actions={anyPolishButton}>
+        {!result || looks.length > 0
+          ? `Looks with ${include.name} by ${include.brand}.`
+          : ownedOnly && !isOwnedPolish(include)
+            ? `You don't own ${include.name} by ${include.brand}, and Owned only is on.`
+            : `None of our looks has a place for ${include.name} by ${include.brand}${ownedOnly ? " with only polishes you own" : ""}.`}
+      </Notice>
+    ) : null;
+  const shortfallNotice = result && !ask?.include && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
     <Notice
       actions={
         ownedOnly && (
@@ -776,8 +815,9 @@ function LooksPageContent() {
               className="@container min-w-0 space-y-4"
             >
               {result && ownedCount === 0 && emptyCollectionNotice}
+              {includeNotice}
               {shortfallNotice}
-              {looksArea}
+              {included.status !== "error" && looksArea}
             </section>
           </div>
         )}

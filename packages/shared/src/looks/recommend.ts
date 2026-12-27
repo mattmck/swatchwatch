@@ -61,6 +61,9 @@
  *    or, unless owned only, from the catalog; the owned guesses are then offered as swaps. So an
  *    owned guess still leads to a catalog query (`catalogQueriesForLooks`), and every list puts
  *    measured shades first. Clients label a guess "Estimated color".
+ * 11. **With one polish** (`include`, "Looks with this polish"): every look has that polish, in the step
+ *    whose template color is nearest it and where the rules above allow it (its finish is not held
+ *    against it). Templates with no place for it are left out, so there may be fewer looks or none.
  */
 import type { ColorFamily } from "../color/color-family";
 import { classifyHexColorFamily } from "../color/color-family";
@@ -540,6 +543,8 @@ export interface RecommendLooksInput {
    * of the looks already on screen and never replaces them. One that cannot be built is left out.
    */
   templateIds?: readonly string[];
+  /** A polish every look must have, owned or not. With `vibe.ownedOnly` one the user does not own has no look. */
+  include?: Polish | null;
 }
 
 // ── Internals ────────────────────────────────────────────────
@@ -596,6 +601,11 @@ function toCandidate(polish: Polish): Candidate | null {
     topperProduct: category === "topper",
     estimated: isEstimatedDisplayHex(polish),
   };
+}
+
+/** Whether a polish can be in a look at all: a color or topper whose color is known. */
+export function canBeInLook(polish: Polish): boolean {
+  return toCandidate(polish) !== null;
 }
 
 /** 0 when the polish has a preferred finish; otherwise by the shared finish-compatibility rule. */
@@ -755,6 +765,8 @@ interface BuildContext {
   seed: number;
   includeToppers: boolean;
   skinTone: SkinTone | null;
+  /** The polish every look must have. */
+  include: Candidate | null;
 }
 
 function emptyStep(step: LookTemplateStep, alternatives: Polish[]): LookStep {
@@ -799,15 +811,37 @@ const asSwaps = (list: readonly Scored[]): Polish[] =>
 /** Whether a base or accent is close enough for this template; toppers are picked by finish. */
 const closeEnough = (template: LookTemplate) => (scored: Scored) => scored.distance <= (template.maxDistance ?? Infinity);
 
-/** Build one look from a template, or null when it can't be built (owned-only, or no diverse base). */
+/** One look from a template, or null: with `ctx.include`, in the first step that has a place for it. */
 function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
+  const { include } = ctx;
+  if (!include) return buildLookWith(template, ctx, null);
+  if (ctx.vibe.ownedOnly && !isOwnedPolish(include.polish)) return null;
+  // By the template's colors, not by what the other steps get, so both passes of a client agree.
+  const places = templateSteps(template, ctx.vibe, ctx.includeToppers)
+    .filter((step) => (step.role === "topper") === isTopOnly(include))
+    .sort((a, b) => dist(include.hex, a.hex) - dist(include.hex, b.hex));
+  for (const place of places) {
+    const look = buildLookWith(template, ctx, place);
+    if (look) return look;
+  }
+  return null;
+}
+
+/**
+ * Build one look from a template, or null when it can't be built (owned-only, or no diverse base). `place`
+ * is the step that gets `ctx.include`; null when it does not, or there is none.
+ */
+function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTemplateStep | null): Look | null {
   const { vibe } = ctx;
+  const include = place && ctx.include;
   const steps = templateSteps(template, vibe, ctx.includeToppers);
   const baseStep = steps.find((s) => s.role === "base");
   if (!baseStep) return null;
   // No glitter-on-glitter: a look with a topper step never gets a glitter base.
   const hasTopper = steps.some((s) => s.role === "topper");
-  const used = new Set<string>();
+  // The included polish is spoken for: no other step takes it or offers it as a swap.
+  const used = new Set<string>(include ? [include.polish.id] : []);
+  const includeSource = include && isOwnedPolish(include.polish) ? "owned" : "catalog";
   const out: LookStep[] = [];
   const close = closeEnough(template);
   const baseColors = stepColors(template, baseStep);
@@ -815,20 +849,22 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   // Base.
   const baseRanked = sortScored(
     ctx.owned
-      .filter((c) => !isTopOnly(c) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
+      .filter((c) => !isTopOnly(c) && !used.has(c.polish.id) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
       .map((c) => scoreBase(c, baseStep, baseColors, vibe))
       .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s))
       .map((s) => withSkinTone(s, ctx.skinTone))
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
   );
-  if (baseRanked.length === 0 && vibe.ownedOnly) return null;
+  const includedBase = include && place === baseStep ? scoreBase(include, baseStep, baseColors, vibe) : null;
+  if (includedBase && (includedBase.distance > BASE_MAX_DISTANCE || !close(includedBase) || (hasTopper && include!.family === "glitter"))) return null;
+  if (!includedBase && baseRanked.length === 0 && vibe.ownedOnly) return null;
   // Looked at only when the collection has no measured base.
   const baseCatalog =
-    vibe.ownedOnly || (baseRanked[0] && !baseRanked[0].candidate.estimated)
+    includedBase || vibe.ownedOnly || (baseRanked[0] && !baseRanked[0].candidate.estimated)
       ? []
       : sortScored(
           ctx.catalog
-            .filter((c) => !isTopOnly(c) && !(hasTopper && c.family === "glitter"))
+            .filter((c) => !isTopOnly(c) && !used.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
             .map((c) => scoreBase(c, baseStep, baseColors, vibe))
             .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s))
             .map((s) => withSkinTone(s, ctx.skinTone))
@@ -837,7 +873,11 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   const baseSource = pickSource(baseRanked, baseCatalog);
   let baseHex: string;
   let baseFamily: string | undefined;
-  if (baseSource === "owned") {
+  if (includedBase) {
+    out.push(filledStep(baseStep, includedBase, includeSource, asSwaps(baseRanked)));
+    baseHex = includedBase.candidate.hex;
+    baseFamily = includedBase.candidate.family;
+  } else if (baseSource === "owned") {
     // With a skin tone the near-ties narrow to the best adjusted scores, so the preference decides
     // among equally good bases and the seed only breaks what is still tied.
     const tieBand = ctx.skinTone ? SKIN_TIE_BAND : BASE_TIE_BAND;
@@ -881,9 +921,15 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
       rank = (c) => scoreTopper(c, step);
     }
 
+    const included = include && step === place ? rank(include) : null;
+    if (include && step === place && !included) return null;
     const ownedRanked = sortScored(
       ctx.owned.filter((c) => !used.has(c.polish.id)).flatMap((c) => rank(c) ?? [])
     );
+    if (included) {
+      out.push(filledStep(step, included, includeSource, asSwaps(ownedRanked)));
+      continue;
+    }
     if (ownedRanked.length === 0 && vibe.ownedOnly) {
       if (step.optional || step.role === "topper") continue;
       return null;
@@ -942,6 +988,8 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
   const random = seededRandom(input.seed, "templates");
   const jitter = new Map(templates.map((t) => [t.id, random() * TEMPLATE_JITTER]));
 
+  const include = input.include ? toCandidate(input.include) : null;
+  if (input.include && !include) return { looks: [], shortfall: true, ownedCount: owned.length };
   const ctx: BuildContext = {
     vibe: input.vibe,
     owned,
@@ -949,7 +997,9 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     chosenBases: [],
     usedIds: new Set(),
     seed: input.seed,
-    includeToppers: input.includeToppers ?? true,
+    // A look with a topper has a step for it, whatever is said about toppers in general.
+    includeToppers: (input.includeToppers ?? true) || Boolean(include && isTopOnly(include)),
+    include,
     skinTone: input.skinTone ?? input.vibe.skinTone ?? null,
   };
   const fixed = input.templateIds;
@@ -979,8 +1029,9 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     looks.push(best.look);
     remaining.splice(remaining.indexOf(best.template), 1);
     if (input.templates) continue;
-    for (const step of best.look.steps) if (step.polish) ctx.usedIds.add(step.polish.id);
+    for (const step of best.look.steps) if (step.polish && step.polish.id !== include?.polish.id) ctx.usedIds.add(step.polish.id);
     const base = best.look.steps.find((s) => s.role === "base")!;
+    if (include && base.polish?.id === include.polish.id) continue;
     const baseFinishes = base.polish ? resolvePolishFinishes(base.polish).map((f) => f.toLowerCase()) : [];
     ctx.chosenBases.push({
       id: base.polish?.id ?? null,

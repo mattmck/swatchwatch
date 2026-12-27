@@ -19,6 +19,7 @@ import {
   rankTemplatesForVibe,
   recommendLooks,
   shopCandidatesForStep,
+  type Look,
   type Vibe,
 } from "./recommend";
 import { colorDistance } from "../color/oklab";
@@ -732,5 +733,57 @@ describe("templateIds", () => {
 
   it("gives every step of a template its own label, so a step can be named in a link", () => {
     for (const { id, steps } of LOOK_TEMPLATES) assert.equal(new Set(steps.map((s) => s.label)).size, steps.length, id);
+  });
+});
+
+describe("looks with one polish (include)", () => {
+  const collection = ["#C4113C", "#F4C2C2", "#C9A0DC", "#F5F0EB", "#E8734A", "#1E4D3A", "#FFFFFF", "#D98A9E"].map((hex) => polish(hex));
+  const black = polish("#0A0A0A");
+  const withBlack = [...collection, black];
+  const uses = (look: Look, id: string) => look.steps.filter((s) => s.polish?.id === id).length;
+
+  it("have it once each, whatever the vibe, and never offer it as a swap", () => {
+    for (const include of [black, ...collection]) {
+      for (const occasion of ["everyday", "party"] as const) {
+        const { looks } = recommendLooks({ polishes: withBlack, vibe: vibe({ occasion }), seed: 3, include });
+        assert.ok(looks.length > 0, include.vendorHex);
+        for (const look of looks) {
+          assert.equal(uses(look, include.id), 1, look.name);
+          assert.ok(!look.steps.some((s) => s.alternatives.some((a) => a.id === include.id)), look.name);
+        }
+      }
+    }
+  });
+
+  it("work for a polish to buy, but not with owned only", () => {
+    const toBuy = { ...black, status: undefined } as Polish;
+    const { looks } = recommendLooks({ polishes: collection, vibe: vibe(), seed: 1, include: toBuy });
+    assert.ok(looks.length > 0);
+    for (const look of looks) assert.equal(look.steps.find((s) => s.polish?.id === black.id)!.source, "catalog");
+    assert.deepEqual(recommendLooks({ polishes: collection, vibe: vibe({ ownedOnly: true }), seed: 1, include: toBuy }).looks, []);
+  });
+
+  it("put a topper on top, also with toppers off", () => {
+    const topper = polish("#E6E6FA", { finishes: ["topper"] });
+    const { looks } = recommendLooks({ polishes: [...collection, topper], vibe: vibe(), seed: 1, include: topper, includeToppers: false });
+    assert.ok(looks.length > 0);
+    for (const look of looks) assert.equal(look.steps.find((s) => s.polish?.id === topper.id)!.role, "topper");
+  });
+
+  it("stay the same looks when catalog rows arrive", () => {
+    const catalog = ["#4A4A4A", "#9E9E9E", "#D4AF37", "#B08D57", "#F2DCD5", "#4A0E1C"].map((hex) => ({ ...polish(hex), status: undefined }) as Polish);
+    const input = { polishes: [black], vibe: vibe(), seed: 5, include: black };
+    const first = recommendLooks(input);
+    const second = fillLooks(first, { ...input, catalog });
+    assert.deepEqual(second.looks.map((l) => l.templateId), first.looks.map((l) => l.templateId));
+    for (const [i, look] of second.looks.entries()) {
+      const place = (l: Look) => l.steps.findIndex((s) => s.polish?.id === black.id);
+      assert.equal(place(look), place(first.looks[i]));
+    }
+  });
+
+  it("are none for a coat, which is in no look", () => {
+    const coat = polish("#FFFFFF", { productCategory: "top_coat" });
+    assert.deepEqual(recommendLooks({ polishes: withBlack, vibe: vibe(), seed: 1, include: coat }).looks, []);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_LOOKS_STATE, buildLooksQueryString, lookColorLabHref, lookShareUrl, parseLooksState } from "./looks-url";
+import { DEFAULT_LOOKS_STATE, buildLooksQueryString, lookColorLabHref, lookShareUrl, looksWithPolishHref, parseLooksState } from "./looks-url";
 import { parseColorSearchState } from "./color-search-url";
 
 const parse = (qs: string) => parseLooksState(new URLSearchParams(qs));
@@ -12,6 +12,7 @@ describe("parseLooksState", () => {
       vibe: { occasion: "everyday", mood: "soft", finish: null, ownedOnly: false },
       seed: 1,
       toppers: true,
+      withPolish: null,
     });
   });
 
@@ -20,6 +21,7 @@ describe("parseLooksState", () => {
       vibe: { occasion: "party", mood: "edgy", finish: "chrome", ownedOnly: true },
       seed: 42,
       toppers: false,
+      withPolish: null,
     });
   });
 
@@ -44,7 +46,7 @@ describe("buildLooksQueryString", () => {
   });
 
   it("round-trips", () => {
-    const state = { vibe: { occasion: "work", mood: "bold", finish: "matte", ownedOnly: true }, seed: 7, toppers: false } as const;
+    const state = { vibe: { occasion: "work", mood: "bold", finish: "matte", ownedOnly: true }, seed: 7, toppers: false, withPolish: null } as const;
     const qs = buildLooksQueryString(state);
     assert.equal(qs, "occasion=work&mood=bold&finish=matte&owned=1&toppers=0&seed=7");
     assert.deepEqual(parse(qs), state);
@@ -101,5 +103,16 @@ describe("skin tone in the URL", () => {
   it("keeps skin tone out of the copied share link", () => {
     const state = parseLooksState(new URLSearchParams("undertone=cool&depth=deep&mood=bold"));
     assert.equal(lookShareUrl("https://x.test", "/polishes/looks", state), "https://x.test/polishes/looks?mood=bold");
+  });
+});
+
+describe("looks with one polish (#1015)", () => {
+  it("are asked for by the polish's id, which stays through a vibe and out of a copied link", () => {
+    assert.equal(looksWithPolishHref("12"), "/polishes/looks?with=12");
+    const state = parse("with=12&mood=bold");
+    assert.equal(state.withPolish, "12");
+    assert.equal(buildLooksQueryString(state), "mood=bold&with=12");
+    assert.equal(lookShareUrl("https://x.test", "/polishes/looks", state), "https://x.test/polishes/looks?mood=bold");
+    for (const bad of ["0", "abc", "1;2", ""]) assert.equal(parse(`with=${bad}`).withPolish, null, bad);
   });
 });
