@@ -60,7 +60,8 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
   });
   const submittable = canSubmitCreateCard(card, edits);
   const brandToCheck = card.brandNeedsConfirm && edits.brand.trim() !== "" && edits.brand.trim() === card.brand;
-  /** Add stays off without a name, so the card says why. */
+  /** Add stays off without a brand and a name, so the card says why. */
+  const brandMissing = card.brand === "" && edits.brand.trim() === "";
   const nameMissing = card.shadeName === "" && edits.shadeName.trim() === "";
   const read = brandConflict?.read;
   const canSwitch = Boolean(read && edits.brand.trim() !== read.name);
@@ -82,7 +83,13 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
           value={edits.brand}
           onChange={(e) => setEdits({ ...edits, brand: e.target.value })}
           placeholder="Brand"
+          aria-describedby={brandMissing ? "create-card-brand-missing" : undefined}
         />
+        {brandMissing && (
+          <p id="create-card-brand-missing" className="text-xs text-amber-700 dark:text-amber-400">
+            We couldn&apos;t read the brand. Type it to add the bottle.
+          </p>
+        )}
         {brandToCheck && (
           <p className="text-xs text-amber-700 dark:text-amber-400">Read from the bottle, check it.</p>
         )}
