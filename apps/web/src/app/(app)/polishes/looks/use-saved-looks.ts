@@ -117,7 +117,9 @@ export function useSavedLooks() {
   const save = useCallback(
     async (look: SavedLook, options?: SaveLookOptions): Promise<SaveResult> => {
       try {
-        const stored = await sendLatestName(pendingKey, look, await saveLookToServer(look, options));
+        const saved = await saveLookToServer(look, options);
+        // After a sign-out the new name must not go up as someone else's.
+        const stored = stillSameAccount() ? await sendLatestName(pendingKey, look, saved) : saved;
         changes.current += 1;
         const removeReplaced = (list: readonly SavedLook[]) => (options?.replace ? removeSavedLook(list, options.replace) : list);
         setLists((current) => ({
