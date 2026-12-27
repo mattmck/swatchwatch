@@ -540,6 +540,51 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Recover the stranded ingestion jobs? They are handed to the batch poller, queued again or marked failed.",
   },
   {
+    id: "batch-files",
+    title: "Old Azure batch files",
+    summary: "Deletes the upload files old AI color batches left on the Azure OpenAI account.",
+    description:
+      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted: every batch has ended by then and its colors are stored in the database. The cursor is a creation time in Unix seconds.",
+    command: "npm run cleanup:batch-files --workspace=swatchwatch-functions -- --write",
+    path: "ingestion-admin/batch-files/cleanup",
+    cursorKey: "afterCreatedAt",
+    nextKey: "nextAfterCreatedAt",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 200,
+    metrics: [
+      { key: "scanned", label: "Files read", hint: "Batch upload files found on the Azure OpenAI account." },
+      {
+        key: "deleted",
+        label: "Files deleted",
+        hint: "Old upload files removed from Azure. In a dry run: what Apply would delete.",
+      },
+      {
+        key: "keptRecent",
+        label: "Too recent (kept)",
+        hint: "Files less than 3 days old, which a batch may still be reading.",
+      },
+      {
+        key: "keptExpiring",
+        label: "Expire by themselves (kept)",
+        hint: "Files uploaded with an expiry. Azure deletes them on its own.",
+      },
+      {
+        key: "keptNotOurs",
+        label: "Not from this app (kept)",
+        hint: "Files whose name is not the one this app gives its color batches.",
+      },
+      { key: "failed", label: "Failed", hint: "Files Azure would not delete. They are listed below; run the job again for them." },
+    ],
+    maps: [{ key: "byAge", label: "Age of the files deleted" }],
+    lists: [
+      { key: "files", label: "Files", format: (f) => `${f.filename}: ${f.ageDays} days old` },
+      { key: "failures", label: "Failures", format: (f) => `${f.id}: ${f.error}` },
+    ],
+    applyConfirm: "Delete the old batch files from the Azure OpenAI account? They cannot be brought back.",
+    destructive: true,
+  },
+  {
     id: "makeupapi-dedupe",
     title: "MakeupAPI duplicates",
     summary: "Merges MakeupAPI copies into the brand's own shades, then deletes the leftovers nothing uses.",
