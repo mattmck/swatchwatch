@@ -261,7 +261,7 @@ export function PickForMeCard() {
       </div>
       {picking && (
         <CardContent ref={resultRef} tabIndex={-1} role="group" aria-label="Your pick" className="px-5 outline-none">
-          <OwnedPickLoader source="dashboard" />
+          <OwnedPickLoader source="dashboard" onRetry={() => resultRef.current?.focus({ preventScroll: true })} />
         </CardContent>
       )}
     </Card>
@@ -284,7 +284,8 @@ export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenC
   );
 }
 
-function OwnedPickLoader({ source }: { source: PickSource }) {
+/** `onRetry` lets the owner take the focus, since "Try again" goes away when it is used. */
+function OwnedPickLoader({ source, onRetry }: { source: PickSource; onRetry?: () => void }) {
   const [owned, setOwned] = useState<Polish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -316,6 +317,7 @@ function OwnedPickLoader({ source }: { source: PickSource }) {
           onClick={() => {
             setError(null);
             setAttempt((value) => value + 1);
+            onRetry?.();
           }}
         >
           Try again

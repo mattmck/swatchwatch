@@ -187,6 +187,7 @@ test("a pick that cannot load says so, tries again, and takes the focus", async 
 
   failing = false;
   await pick.getByRole("button", { name: "Try again" }).click();
+  await expect(pick).toBeFocused();
   await expect(pick.getByRole("alert")).toHaveCount(0);
   await expect(pick.getByRole("link", { name: /Shade \d/ }).first()).toBeVisible();
 });

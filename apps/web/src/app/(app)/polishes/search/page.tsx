@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef, Suspense, type Dispatch, type SetStateAction } from "react";
-import { PolishSwatch } from "@/components/polish-tip";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishUpdateRequest } from "swatchwatch-shared";
@@ -1081,6 +1081,7 @@ function ColorSearchPageContent() {
                     <PolishSwatch polish={closest} size="sm" decorative />
                     <span className="min-w-0 truncate">
                       {isSimilarMode ? "Closest" : "Best match"}: {closest.name}
+                      <SwatchWords polish={closest} />
                     </span>
                     <span className="sr-only">. Go to the list</span>
                     <ArrowDown className="ml-auto" aria-hidden="true" />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PolishTip, PolishSwatch } from "@/components/polish-tip";
+import { PolishTip, PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import { Bookmark, BookmarkCheck, Check, Clock, Info, Link2, Paintbrush, Palette, Plus, Repeat, Search, Share2, ShoppingBag } from "lucide-react";
 import type { Polish } from "swatchwatch-shared";
@@ -175,6 +175,7 @@ function StepRow({ step, returnTo, onSwap }: StepRowProps) {
                 <PolishSwatch polish={alt} size="sm" decorative />
                 <span className="min-w-0 flex-1 truncate">
                   {alt.name} <span className="text-muted-foreground">· {alt.brand}</span>
+                  <SwatchWords polish={alt} />
                 </span>
               </button>
             </li>
