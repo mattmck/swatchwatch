@@ -67,6 +67,8 @@
 
 :root {
   --radius: 0.625rem;
+  /* What the phone's navigation bar covers of the bottom of the page; nothing where there is none. */
+  --phone-bar-height: 0px;
 
   /* ── Brand palette (raw values for gradient/glow use) ── */
   --brand-pink: oklch(0.703 0.233 348.1);
@@ -179,6 +181,33 @@
   }
 }
 
+/* Muted text on a muted surface needs to be a little darker than on the page to be 4.5:1. */
+:root:not(.dark) .bg-muted {
+  --muted-foreground: oklch(0.54 0.02 298);
+}
+
+/* Phones. This and the next rule are not in a layer, or `:root` above and sonner's own style sheet would win. */
+@media (width < 48rem) {
+  /* The bar at the bottom (`phone-nav.tsx`): what is scrolled to or stuck there stays above it. */
+  html:has([data-phone-bar]) {
+    --phone-bar-height: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(var(--phone-bar-height) + 0.5rem);
+  }
+  /* A toast fades in and out where it is: sliding from and to the edge, it would cross the bar. */
+  html [data-sonner-toaster] [data-sonner-toast][data-mounted="false"],
+  html [data-sonner-toaster] [data-sonner-toast][data-front="true"][data-removed="true"][data-swipe-out="false"] {
+    --y: translateY(0);
+  }
+}
+
+/*
+ * Toasts go to the top, below the header, where the bottom of the screen is in use (`ui/sonner.tsx`):
+ * on Rapid Add at every width, for a phone held sideways has the shutter at the right.
+ */
+html:has([data-toasts-on-top]) [data-sonner-toaster] {
+  bottom: calc(100dvh - 4rem - var(--front-toast-height));
+}
+
 /* "Reduce motion": no floating, sliding or pulsing. Not zero, so animation-end events still fire. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -242,8 +271,9 @@
   }
 
   /* Gradient backgrounds */
+  /* Has white text on it, so its pink is deeper than the brand's own: 4.6:1 instead of 3:1. */
   .bg-gradient-brand {
-    background: var(--gradient-brand);
+    background: linear-gradient(135deg, oklch(0.59 0.233 348.1) 0%, var(--brand-purple) 100%);
   }
   .bg-gradient-brand-soft {
     background: var(--gradient-brand-soft);

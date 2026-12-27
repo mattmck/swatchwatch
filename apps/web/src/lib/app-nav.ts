@@ -1,7 +1,7 @@
 /**
- * The signed-in shell's navigation, as data: which links there are, in what order, and which one
- * stays put on a phone. Pure, so it is unit-tested in Node; `components/app-shell.tsx` adds the
- * icons and renders it (sidebar on desktop, icon row in the header on phones).
+ * The signed-in shell's navigation, as data: which links there are, in what order, and which of
+ * them a phone's bar has room for. Pure, so it is unit-tested in Node; `components/app-shell.tsx`
+ * renders the sidebar on desktop and `components/phone-nav.tsx` the bar on phones.
  */
 
 import type { UserFeatureName, UserFeatures } from "swatchwatch-shared";
@@ -16,17 +16,13 @@ export type AppNavId =
   | "gaps"
   | "manis"
   | "new"
-  | "admin";
+  | "admin"
+  | "account";
 
 export interface AppNavItem {
   id: AppNavId;
   href: string;
   label: string;
-  /**
-   * Kept outside the phone header's sideways-scrolling icon row, so it is one tap away on every
-   * page however far the row is scrolled.
-   */
-  pinnedOnPhone?: boolean;
   /** Shown only while this feature is on for the user (#969); left out for the links everyone has. */
   feature?: UserFeatureName;
 }
@@ -35,11 +31,14 @@ export const RAPID_ADD_HREF = "/rapid-add";
 /** `/polishes` showing the user's own polishes; without the filter it lists the whole catalog. */
 export const COLLECTION_HREF = "/polishes?status=owned";
 
-/** Every signed-in user's links (hidden ones too), in display order. Rapid Add is the main way to add polishes. */
+/**
+ * Every signed-in user's links (hidden ones too), in display order. Rapid Add is the main way to add
+ * polishes; third, it is in the middle of a phone's bar of five and never behind "More".
+ */
 export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { id: "dashboard", href: "/dashboard", label: "Dashboard" },
   { id: "polishes", href: COLLECTION_HREF, label: "Polishes" },
-  { id: "rapid-add", href: RAPID_ADD_HREF, label: "Rapid Add", pinnedOnPhone: true },
+  { id: "rapid-add", href: RAPID_ADD_HREF, label: "Rapid Add" },
   { id: "looks", href: "/polishes/looks", label: "Looks", feature: "looks" },
   { id: "search", href: "/polishes/search", label: "Color Search" },
   { id: "match", href: "/polishes/match", label: "Photo Match", feature: "photoMatch" },
@@ -49,6 +48,9 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
 ];
 
 export const ADMIN_NAV_ITEMS: readonly AppNavItem[] = [{ id: "admin", href: "/admin", label: "Admin" }];
+
+/** Listed behind "More" on a phone; the account button in the header leads there at every width. */
+export const ACCOUNT_NAV_ITEM: AppNavItem = { id: "account", href: "/account", label: "Account" };
 
 /** The links a user sees: those of the features that are on, and for admins the Admin link at the end. */
 export function appNavItems(isAdmin: boolean, features: UserFeatures): AppNavItem[] {
@@ -69,13 +71,17 @@ export function activeNavHref(items: readonly AppNavItem[], pathname: string): s
   );
 }
 
+/** How many places a phone's bar has, "More" included. */
+export const PHONE_BAR_PLACES = 5;
+
 /**
- * The phone header's two groups: the icons that scroll sideways and the pinned ones beside them.
- * Each group keeps the display order.
+ * What a phone shows: the places in the bar, and those behind "More". When everything fits there is
+ * no "More" (`more` is empty); else it takes the last place, and the account page is listed there too.
  */
-export function splitPhoneNav(items: readonly AppNavItem[]): { scrolling: AppNavItem[]; pinned: AppNavItem[] } {
+export function splitPhoneNav(items: readonly AppNavItem[]): { bar: AppNavItem[]; more: AppNavItem[] } {
+  if (items.length <= PHONE_BAR_PLACES) return { bar: [...items], more: [] };
   return {
-    scrolling: items.filter((item) => !item.pinnedOnPhone),
-    pinned: items.filter((item) => item.pinnedOnPhone),
+    bar: items.slice(0, PHONE_BAR_PLACES - 1),
+    more: [...items.slice(PHONE_BAR_PLACES - 1), ACCOUNT_NAV_ITEM],
   };
 }
