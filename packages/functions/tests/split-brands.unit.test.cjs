@@ -1,0 +1,120 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const { shadeNameKey } = require("swatchwatch-shared");
+const { pairSplitBrandShades, parseSplitBrandBody } = require("../dist/lib/split-brands");
+const { planNameDuplicateMerges } = require("../dist/lib/name-duplicates");
+
+const OLD = 104;
+const BRAND = 7;
+
+function row(shadeId, brandId, name, extra = {}) {
+  return {
+    shadeId,
+    brandId,
+    brand: brandId === OLD ? "CG" : "China Glaze",
+    name,
+    nameKey: shadeNameKey(name),
+    productCategory: "color",
+    authority: "brand_store",
+    hasBrandListing: false,
+    userShade: false,
+    adminEdit: false,
+    holders: 0,
+    aliases: [],
+    ...extra,
+  };
+}
+
+function plan(oldRows, brandRows) {
+  const paired = pairSplitBrandShades(oldRows, brandRows);
+  const planned = planNameDuplicateMerges(paired.rows);
+  return {
+    merges: planned.merges.map((merge) => [merge.sourceShadeId, merge.targetShadeId]),
+    kept: planned.kept.map((shade) => [shade.shadeId, shade.reason]),
+    skipped: planned.skipped,
+    unpaired: paired.unpaired.map(({ row: shade, twinShadeIds }) => [shade.shadeId, twinShadeIds]),
+  };
+}
+
+describe("split brand pairs", () => {
+  it("merges a shade into the same polish under the brand, whatever its case", () => {
+    assert.deepEqual(plan([row(2667, OLD, "CABANA CLUB")], [row(9000, BRAND, "Cabana Club")]).merges, [[2667, 9000]]);
+  });
+
+  it("keeps the brand's own shade even when it is newer, a retailer's, and nobody holds it", () => {
+    const result = plan(
+      [row(10, OLD, "Alpenglow", { holders: 4, hasBrandListing: true })],
+      [row(9001, BRAND, "Alpenglow", { authority: "retailer" })]
+    );
+    assert.deepEqual(result.merges, [[10, 9001]]);
+  });
+
+  it("leaves a shade with no twin, or with several, and says which", () => {
+    const result = plan(
+      [row(1, OLD, "Only Here"), row(2, OLD, "Twice")],
+      [row(20, BRAND, "Twice"), row(21, BRAND, "Twice"), row(22, BRAND, "Unrelated")]
+    );
+    assert.deepEqual(result.merges, []);
+    assert.deepEqual(result.unpaired, [[1, []], [2, [20, 21]]]);
+  });
+
+  it("merges two old copies of one polish into the one shade", () => {
+    assert.deepEqual(
+      plan([row(1, OLD, "Sunset Edit"), row(2, OLD, "SUNSET EDIT")], [row(30, BRAND, "Sunset Edit")]).merges,
+      [[1, 30], [2, 30]]
+    );
+  });
+
+  it("keeps the same-name job's checks: color, category, admin edits, user shades", () => {
+    const result = plan(
+      [
+        row(1, OLD, "Red", { detectedHex: "#ff0000" }),
+        row(2, OLD, "Base", { productCategory: "treatment" }),
+        row(3, OLD, "Edited", { adminEdit: true }),
+        row(4, OLD, "Mine", { userShade: true }),
+      ],
+      [
+        row(31, BRAND, "Red", { detectedHex: "#0000ff" }),
+        row(32, BRAND, "Base"),
+        row(33, BRAND, "Edited"),
+        row(34, BRAND, "Mine"),
+      ]
+    );
+    assert.deepEqual(result.merges, []);
+    assert.deepEqual(result.kept, [
+      [1, "color_differs"],
+      [2, "category_mismatch"],
+      [3, "admin_edit"],
+      [4, "user_or_approved_shade"],
+    ]);
+  });
+});
+
+describe("parseSplitBrandBody", () => {
+  it("is a dry run by default", () => {
+    assert.deepEqual(parseSplitBrandBody({}), { afterBrandId: 0, limit: 10, dryRun: true });
+  });
+  it("rejects unknown fields and values out of range", () => {
+    for (const body of [{ dryrun: false }, { limit: 0 }, { limit: 51 }, { afterBrandId: -1 }, { dryRun: "no" }]) {
+      assert.equal(typeof parseSplitBrandBody(body), "string", JSON.stringify(body));
+    }
+  });
+});
+
+describe("vendor aliases of the stores with two spellings", () => {
+  it("are the same in the migration and the seed", () => {
+    const read = (file) => readFileSync(path.join(__dirname, file), "utf8");
+    const up = read("../migrations/20261227002300000_split-brand-vendor-aliases.sql").split("-- Down Migration")[0];
+    const seed = read("../../../docs/seed_data_sources.sql");
+    const added = [...up.matchAll(/\('(\w+)', '(\{[^']*\})'::jsonb\)/g)].map(([, name, aliases]) => [name, JSON.parse(aliases)]);
+    assert.deepEqual(added.map(([name]) => name), ["ColorClubShopify", "GlamPolishShopify", "MavalaShopify", "EmilyDeMollyShopify"]);
+    for (const [name, aliases] of added) {
+      const from = seed.indexOf(`'${name}',`);
+      const row = seed.slice(from, seed.indexOf("::jsonb", from));
+      const metadata = JSON.parse(row.slice(row.indexOf("'{") + 1, row.lastIndexOf("'")).replaceAll("''", "'"));
+      assert.deepEqual(metadata.vendorAliases, aliases, name);
+    }
+  });
+});

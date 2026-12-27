@@ -569,6 +569,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
       ["POST", "/shades-admin/retailer-code-names/backfill"],
       ["POST", "/shades-admin/collection-names/backfill"],
       ["POST", "/shades-admin/name-duplicates/backfill"],
+      ["POST", "/shades-admin/split-brands/backfill"],
       ["POST", "/ingestion-admin/stranded-jobs/backfill"],
     ]) {
       const res = await api(path, { method, headers: OWNER, body: method === "POST" ? {} : undefined });
