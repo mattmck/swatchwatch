@@ -14,8 +14,8 @@
  * in someone else's sample).
  *
  * Runs against a live local Functions host started with AUTH_DEV_BYPASS=true (default
- * http://localhost:7071/api) and needs the host's Postgres (PG* / DATABASE_URL, missing values
- * filled from local.settings.json) to create the users and to check the rows. The users are
+ * http://localhost:7071/api) and needs the host's Postgres (named in PGDATABASE or
+ * DATABASE_URL) to create the users and to check the rows. The users are
  * inserted directly, which is what a first sign-in does; their tokens are `dev:<user_id>`.
  *
  * Blobs: when the host has blob storage (AZURE_STORAGE_CONNECTION: Azurite locally and in CI's
@@ -31,8 +31,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const fs = require("node:fs");
-const path = require("node:path");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -84,26 +83,6 @@ async function api(route, { method = "GET", headers = {}, body, timeoutMs = 6000
 function skipOrFail(t, reason) {
   if (REQUIRE_HOST) assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
   t.skip(reason);
-}
-
-/** Postgres settings: PG* / DATABASE_URL, missing PG* values from local.settings.json. */
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
 }
 
 const sha256Hex = (value) => crypto.createHash("sha256").update(value).digest("hex");

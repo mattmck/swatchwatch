@@ -6,37 +6,18 @@
  */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 
 const { classifyHexToGapCell, gapCellKey } = require("swatchwatch-shared");
 const { GAP_SQUARE_SQL } = require("../dist/lib/gap-square");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 async function connect(t) {
   const skipOrFail = (reason) => {
     if (process.env.E2E_REQUIRE_HOST === "true") assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
     t.skip(reason);
   };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
   const { Client } = require("pg");
-  const client = new Client(
-    process.env.DATABASE_URL
-      ? { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 }
-      : {
-          host: pick("PGHOST"),
-          port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-          database: pick("PGDATABASE"),
-          user: pick("PGUSER"),
-          password: pick("PGPASSWORD"),
-          connectionTimeoutMillis: 5000,
-        }
-  );
+  const client = new Client(pgConfig());
   try {
     await client.connect();
     return client;

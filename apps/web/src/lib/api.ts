@@ -1836,12 +1836,13 @@ export async function getFeatureFlags(): Promise<FeatureFlagsResponse> {
 }
 
 /**
- * The user-facing features as the signed-in person sees them (#969). Read them with `useUserFeatures`.
+ * The user-facing features as the signed-in person sees them (#969), and the public flags. Read them
+ * with `useUserFeatures` and `useFeatureFlags`, which share one request (`lib/config-flags.ts`).
  * `interactive: false` for the timer: it may not send someone to the sign-in while they are typing.
  */
 export async function getUserFeatures(
   options: AccessTokenOptions
-): Promise<Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">> {
+): Promise<FeatureFlagsResponse> {
   const headers = await getAuthHeaders(options);
   // Without a token the server would answer for a stranger, and that answer would be kept.
   if (!headers.Authorization) throw new Error("No access token");

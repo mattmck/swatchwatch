@@ -1,8 +1,8 @@
 /**
  * Two requests for one capture session that run at the same time save one bottle (#648).
  *
- * Runs the real compiled handlers in this process against a real Postgres (PG* / DATABASE_URL, else
- * local.settings.json); no Functions host. The overlap is forced, not hoped for: another connection
+ * Runs the real compiled handlers in this process against a real Postgres (named in PGDATABASE
+ * or DATABASE_URL); no Functions host. The overlap is forced, not hoped for: another connection
  * holds a row both requests need, each request is seen waiting on it (`pg_blocking_pids`), and only
  * then is it let go. Uses users, shades and sessions of its own and removes them.
  *
