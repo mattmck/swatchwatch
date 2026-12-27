@@ -132,7 +132,9 @@ function LooksPageContent() {
   const [fullAccount, setFullAccount] = useState<FullAccount | null>(null);
   const [sharesFailed, setSharesFailed] = useState(false);
   const { flags: { shareableLooks }, loaded: flagsLoaded } = useFeatureFlagsState();
-  const sharingOff = flagsLoaded && !shareableLooks;
+  /** The share route answered that the feature is off, whatever the flags said. */
+  const [sharesDisabled, setSharesDisabled] = useState(false);
+  const sharingOff = sharesDisabled || (flagsLoaded && !shareableLooks);
   // Offered while the links load and when they can't be: the dialog says so, with a way to try again.
   const canShareLink = !sharingOff && (shareableLooks || shares !== null || sharesFailed);
   /** Goes up to load the share links again. */
@@ -164,7 +166,12 @@ function LooksPageContent() {
     listLookShares()
       .then((list) => {
         if (cancelled) return;
-        if (list) setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
+        if (!list) {
+          setSharesDisabled(true);
+          setShareTarget(null);
+          return;
+        }
+        setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
         setSharesFailed(false);
       })
       .catch(() => {
@@ -383,7 +390,14 @@ function LooksPageContent() {
   }
 
   async function removeLook(look: SavedLook): Promise<boolean> {
-    if (shares?.has(look.id) && !window.confirm(`Remove ${look.name}? Its share link will stop working.`)) return false;
+    // Removing the look ends its link, so ask, also while nobody knows whether it has one.
+    const linksUnknown = !sharingOff && (shares === null || sharesFailed);
+    const linkWarning = shares?.has(look.id)
+      ? "Its share link will stop working."
+      : linksUnknown
+        ? "If it has a share link, that link will stop working."
+        : null;
+    if (linkWarning && !window.confirm(`Remove ${look.name}? ${linkWarning}`)) return false;
     if (savingIds.current.has(look.id)) return false;
     savingIds.current.add(look.id);
     const removed = await saved.remove(look.id);
@@ -663,6 +677,8 @@ function LooksPageContent() {
         status={shareTarget ? shares?.get(shareTarget.lookKey) ?? null : null}
         links={sharesFailed ? "failed" : shares ? "ready" : "loading"}
         onReload={() => {
+          // What was loaded before may no longer be true.
+          setShares(null);
           setSharesFailed(false);
           setSharesAsked((n) => n + 1);
         }}

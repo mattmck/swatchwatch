@@ -111,6 +111,20 @@ const hold = (userId, shadeIds, status) =>
     [userId, shadeIds, status, SECRET]
   );
 
+const saveLook = (userId, id, steps) =>
+  api("/looks", {
+    method: "POST",
+    userId,
+    body: {
+      id,
+      templateId: "office-neutral",
+      name: `Look name ${SECRET}`,
+      vibe: { occasion: "work", mood: "soft", finish: null, ownedOnly: true },
+      steps,
+    },
+  });
+const chip = (hex) => [{ role: "base", label: "Base", hex, source: "template" }];
+
 before(async () => {
   try {
     const { Client } = require("pg");
@@ -235,20 +249,10 @@ test("a look link: share, view, rename, turn off, delete, and nobody else's busi
   const [privateId] = await shades([`${PRIVATE_NAME} 2`], { status: "user_submitted", createdBy: ada });
   const key = `office-neutral:${catalogId},${privateId}`;
   const save = () =>
-    api("/looks", {
-      method: "POST",
-      userId: ada,
-      body: {
-        id: key,
-        templateId: "office-neutral",
-        name: `Look name ${SECRET}`,
-        vibe: { occasion: "work", mood: "soft", finish: null, ownedOnly: true },
-        steps: [
-          { role: "base", label: "Base", hex: "#E8D5C4", source: "owned", shadeId: catalogId, brand: "x", name: "Look Red" },
-          { role: "accent", label: "Accent nail", hex: "#123456", source: "owned", shadeId: privateId, brand: "x", name: PRIVATE_NAME },
-        ],
-      },
-    });
+    saveLook(ada, key, [
+      { role: "base", label: "Base", hex: "#E8D5C4", source: "owned", shadeId: catalogId, brand: "x", name: "Look Red" },
+      { role: "accent", label: "Accent nail", hex: "#123456", source: "owned", shadeId: privateId, brand: "x", name: PRIVATE_NAME },
+    ]);
   assert.equal((await lookShare(ada, "POST", { lookKey: key })).status, 404, "an unsaved look cannot be shared");
   assert.equal((await save()).status, 201);
   assert.equal((await lookShare(ada, "PATCH", { lookKey: key, displayName: "Ada" })).json.code, "share_off");
@@ -279,7 +283,11 @@ test("a look link: share, view, rename, turn off, delete, and nobody else's busi
   assert.equal((await lookShare(ada, "PATCH", { lookKey: key, displayName: "Ada" })).status, 404, "a stale tab makes no new link");
   assert.deepEqual((await lookShare(ada)).json.shares, []);
 
-  const again = (await lookShare(ada, "POST", { lookKey: key })).json.token;
+  await lookShare(ada, "POST", { lookKey: key, displayName: "Ada" });
+  await endLook(ada, key);
+  const reshared = (await lookShare(ada, "POST", { lookKey: key })).json;
+  assert.equal(reshared.displayName, null, "the ended link's name is not published again unasked");
+  const again = reshared.token;
   assert.notEqual(again, token);
   assert.equal((await visit("look", token)).status, 404);
   assert.equal((await visit("look", again)).status, 200);
@@ -287,12 +295,37 @@ test("a look link: share, view, rename, turn off, delete, and nobody else's busi
   assert.equal((await visit("look", again)).status, 404, "a deleted look's link is gone at once");
 });
 
+test("two people who saved the same look each share their own", async (t) => {
+  if (!ready(t)) return;
+  const [ada, bea] = [await person("same-ada"), await person("same-bea")];
+  const key = "office-neutral:-";
+  assert.equal((await saveLook(ada, key, chip("#AA0000"))).status, 201);
+  assert.equal((await saveLook(bea, key, chip("#0000BB"))).status, 201);
+  const adas = (await lookShare(ada, "POST", { lookKey: key, displayName: "Ada" })).json.token;
+  const beas = (await lookShare(bea, "POST", { lookKey: key, displayName: "Bea" })).json.token;
+  assert.notEqual(adas, beas);
+  const seen = async (token) => {
+    const { json } = await visit("look", token);
+    return [json.displayName, json.steps.map((step) => step.hex)];
+  };
+  assert.deepEqual(await seen(adas), ["Ada", ["#AA0000"]]);
+  assert.deepEqual(await seen(beas), ["Bea", ["#0000BB"]]);
+
+  await endLook(bea, key);
+  assert.equal((await visit("look", beas)).status, 410);
+  assert.deepEqual(await seen(adas), ["Ada", ["#AA0000"]]);
+});
+
 test("a link's token goes in the body: the old address with the token in it is gone", async (t) => {
   if (!ready(t)) return;
   const ada = await person("body");
   const { token } = (await wishlistShare(ada, "POST", {})).json;
   assert.equal((await api(`/wishlist/${token}`)).status, 404);
-  assert.equal((await api(`/look/${token}`)).status, 404);
+  const key = "office-neutral:-";
+  await saveLook(ada, key, chip("#AA0000"));
+  const lookToken = (await lookShare(ada, "POST", { lookKey: key })).json.token;
+  assert.equal((await api(`/look/${lookToken}`)).status, 404);
+  assert.equal((await visit("look", lookToken)).status, 200);
   assert.equal((await api("/shared-wishlist", { method: "POST", body: {}, headers: { "X-Forwarded-For": freshIp() } })).status, 404);
   assert.equal((await visit("wishlist", token)).status, 200);
 });

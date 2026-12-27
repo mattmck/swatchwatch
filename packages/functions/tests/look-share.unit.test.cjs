@@ -142,6 +142,7 @@ function lookShareQuery(text, params) {
     if (existing) {
       if (existing.userId !== Number(userId)) return { rows: [], rowCount: 0 };
       if (existing.revokedAt) {
+        if (/look_share\.revoked_at IS NOT NULL THEN EXCLUDED\.display_name/i.test(text)) existing.displayName = displayName;
         existing.tokenHash = tokenHash;
         existing.tokenSalt = tokenSalt;
         existing.createdAt = nowIso();
@@ -207,8 +208,12 @@ function shadeQuery(text, params) {
   return { rows, rowCount: rows.length };
 }
 
+/** Makes the next statements fail, as a lost database would. */
+let dbDown = false;
+
 async function fakeQuery(sql, params = []) {
   const text = String(sql);
+  if (dbDown) throw new Error("connection terminated");
   sqlCalls.push({ sql: text, params });
 
   if (/look_share/i.test(text)) return lookShareQuery(text, params);
@@ -558,6 +563,15 @@ describe("owner share lifecycle", () => {
     assert.equal((await viewPublic(reshared.jsonBody.token)).status, 200);
   });
 
+  it("sharing without a name keeps a live link's name, and does not bring back an ended link's", async () => {
+    await share(OWNER, KEY_A, { displayName: "Sam" });
+    assert.equal((await share(OWNER, KEY_A)).jsonBody.displayName, "Sam");
+    await revoke(OWNER, KEY_A);
+    const again = (await share(OWNER, KEY_A)).jsonBody;
+    assert.equal(again.displayName, null);
+    assert.equal((await viewPublic(again.token)).jsonBody.displayName, null);
+  });
+
   it("deleting the saved look kills the link", async () => {
     const token = (await share(OWNER, KEY_A)).jsonBody.token;
     deleteLook(11);
@@ -727,6 +741,12 @@ describe("public look payload", () => {
     assert.equal(headerOf(response, "Cache-Control"), "no-store");
     assert.match(headerOf(response, "X-Robots-Tag"), /noindex/);
     assert.equal(headerOf(response, "Referrer-Policy"), "no-referrer");
+
+    dbDown = true;
+    const failed = await viewPublic(token).finally(() => (dbDown = false));
+    assert.equal(failed.status, 500);
+    assert.equal(headerOf(failed, "Cache-Control"), "no-store");
+    assert.match(headerOf(failed, "X-Robots-Tag"), /noindex/);
   });
 
   it("404s unknown and malformed tokens, and wishlist tokens, without a lookup for malformed ones", async () => {

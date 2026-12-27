@@ -89,7 +89,10 @@ export function WishlistShareCard() {
               },
               run: () => rotateWishlistShare().then(keep),
             }}
-            onStale={retry}
+            onStale={() => {
+              setAnswer(null);
+              retry();
+            }}
           />
         ) : value === "failed" ? (
           <RetryNotice message="We couldn't check whether your wishlist is shared." onRetry={retry} busy={loading} />

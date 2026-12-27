@@ -31,21 +31,21 @@ interface ShareLinkPanelProps {
   /** Heading of the message in the phone's share sheet. */
   shareTitle: string;
   offQuestion: Question;
-  /** Each resolves with the link as it is now, or rejects. */
-  onCreate: (displayName: string | null) => Promise<ShareLink>;
+  /** Each resolves with the link as it is now, or rejects. No name to `onCreate`: a live link keeps its own. */
+  onCreate: (displayName: string | undefined) => Promise<ShareLink>;
   onRename: (displayName: string | null) => Promise<ShareLink>;
   onTurnOff: () => Promise<ShareLink>;
   /** Omitted where a link cannot be replaced in one step (a look: turn it off and share again). */
   replace?: { question: Question; run: () => Promise<ShareLink> };
-  /** The link was turned off somewhere else: load it again. */
+  /** The link shown here may no longer be the real one: stop showing it and load it again. */
   onStale: () => void;
 }
 
 const FAILED: Record<Busy, string> = {
   create: "Couldn't create the link. Try again.",
   rename: "Couldn't save the name. Try again.",
-  replace: "Couldn't confirm that the link was replaced. Try again.",
-  off: "Couldn't confirm that the link is off. Try again.",
+  replace: "Couldn't confirm that the link was replaced. Checking it now.",
+  off: "Couldn't confirm that the link is off. Checking it now.",
 };
 
 /** What `autoFocus` does for a button; React ignores it on a link. One function, so React calls it once. */
@@ -98,8 +98,11 @@ export function ShareLinkPanel({
         onStale();
         return;
       }
+      const refused = error instanceof ApiError && error.status < 500;
       // The API's own words only for a request it refused, e.g. a name it does not take.
-      toast.error(error instanceof ApiError && error.status < 500 && error.message ? error.message : FAILED[kind]);
+      toast.error(refused && error.message ? error.message : FAILED[kind]);
+      // With no clear answer it may have worked: don't offer the old link as if it were live.
+      if (!refused && (kind === "replace" || kind === "off")) onStale();
     } finally {
       setBusy(null);
     }
@@ -117,7 +120,7 @@ export function ShareLinkPanel({
         onSubmit={(event) => {
           event.preventDefault();
           if (busy) return;
-          if (!link.enabled) void run("create", () => onCreate(name), "Your link is ready");
+          if (!link.enabled) void run("create", () => onCreate(name ?? undefined), "Your link is ready");
           else if (name !== link.displayName) void run("rename", () => onRename(name), "Name saved");
         }}
       >

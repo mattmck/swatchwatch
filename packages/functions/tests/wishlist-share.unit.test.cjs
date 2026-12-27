@@ -105,8 +105,12 @@ function inventoryFor(sql, userId, { ignoreCatalogPredicate = false } = {}) {
   );
 }
 
+/** Makes the next statements fail, as a lost database would. */
+let dbDown = false;
+
 async function fakeQuery(sql, params = []) {
   const text = String(sql);
+  if (dbDown) throw new Error("connection terminated");
   sqlCalls.push({ sql: text, params });
 
   if (/FROM\s+app_user/i.test(text) && /WHERE\s+user_id\s*=\s*\$1/i.test(text)) {
@@ -682,6 +686,12 @@ describe("public wishlist payload", () => {
     const response = await viewPublic(token);
     assert.equal(headerOf(response, "Cache-Control"), "no-store");
     assert.match(headerOf(response, "X-Robots-Tag"), /noindex/);
+
+    dbDown = true;
+    const failed = await viewPublic(token).finally(() => (dbDown = false));
+    assert.equal(failed.status, 500);
+    assert.equal(headerOf(failed, "Cache-Control"), "no-store");
+    assert.match(headerOf(failed, "X-Robots-Tag"), /noindex/);
   });
 
   it("404s unknown and malformed tokens without touching the share table for malformed ones", async () => {

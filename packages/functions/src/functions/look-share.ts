@@ -192,7 +192,8 @@ export async function createLookShare(
       return { status: 404, jsonBody: { error: "Save this look first, then share it" } };
     }
 
-    // A fresh salt/hash is used for a new link or after a revoke; a live link keeps its token.
+    // A fresh salt/hash is used for a new link or after a revoke; a live link keeps its token and, when
+    // none is sent, its name. The name of an ended link is not published again unasked.
     const salt = generateShareTokenSalt();
     const tokenHash = hashLookShareToken(deriveLookShareToken(userId, userLookId, salt));
     const result = await query<ShareRow>(
@@ -206,7 +207,7 @@ export async function createLookShare(
          SET token_hash   = CASE WHEN look_share.revoked_at IS NULL THEN look_share.token_hash ELSE EXCLUDED.token_hash END,
              token_salt   = CASE WHEN look_share.revoked_at IS NULL THEN look_share.token_salt ELSE EXCLUDED.token_salt END,
              created_at   = CASE WHEN look_share.revoked_at IS NULL THEN look_share.created_at ELSE now() END,
-             display_name = CASE WHEN $6 THEN EXCLUDED.display_name ELSE look_share.display_name END,
+             display_name = CASE WHEN $6 OR look_share.revoked_at IS NOT NULL THEN EXCLUDED.display_name ELSE look_share.display_name END,
              revoked_at   = NULL,
              updated_at   = now()
          WHERE look_share.user_id = $1
@@ -415,7 +416,7 @@ export async function getPublicLook(request: HttpRequest, context: InvocationCon
       jsonBody: body,
     };
   } catch (error) {
-    return internalServerError(context, error, "Failed to load look", "look-share.public");
+    return { ...internalServerError(context, error, "Failed to load look", "look-share.public"), headers: NO_STORE_HEADERS };
   }
 }
 

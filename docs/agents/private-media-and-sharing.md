@@ -20,10 +20,11 @@ Covers private user media (`v3` image-proxy URLs, orphan sweep, capture frames) 
 
 ## Rules for both kinds of link (#1004)
 
-- **Off means off at once.** Every public answer is `no-store`, also in the page's own request, so a reload right after a link is turned off or replaced, or its look deleted, shows "unavailable". Never add caching to these routes; the card, the dialog and `/privacy` promise this.
+- **Off means off at once.** Every public answer is `no-store` (errors included), also in the page's own request, so a reload right after a link is turned off or replaced, or its look deleted, shows "unavailable". Never add caching to these routes; the card, the dialog and `/privacy` promise this.
 - **The token stays out of logs.** The Functions host logs request URLs, so the page sends the token in the body of `POST /api/shared-wishlist` / `POST /api/shared-look`, and browser telemetry redacts the page's own `?token=`. Never put it in an API path or query, an event property or an error message. The static host still receives the page's address with the token in it when the page is opened (Azure Static Web Apps; whether Azure keeps an access log there was not checked).
 - **Only create turns sharing on.** `PATCH` renames and `POST …/rotate` replaces a live link; both answer 404 `share_off` when it is off, so an old tab cannot publish again what was turned off elsewhere.
-- **A failed status is said.** The owner's controls show "We couldn't check whether … is shared" with Try again, never nothing: the link may be live.
+- **A failed status is said.** The owner's controls show "We couldn't check whether … is shared" with Try again, never nothing: the link may be live. After a replace or turn off with no clear answer they stop showing the old link and ask again. Removing a saved look ends its link, so the page asks first, also while the links are loading or could not be loaded.
+- **A name is published only when it is given.** Sharing without a name keeps a live link's name and does not bring back the name of a look link that was turned off.
 - **Limits** are the in-memory buckets below, per Functions instance; the pages show a 429 as "Try again in a minute" with a button.
 - There are no buy links on a shared wishlist and links do not expire.
 

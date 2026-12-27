@@ -133,7 +133,10 @@ for (const { name, phone, use } of [
       let link: string | null = null;
       let displayName: string | null = null;
       let failing = true;
+      /** Does what was asked, then loses the answer. */
+      let loseAnswer = false;
       const sent: string[] = [];
+      const names: unknown[] = [];
       await mockApp(page, { shareableWishlist: true });
       await page.route("**/api/wishlist-share**", (route) => {
         const request = route.request();
@@ -143,10 +146,15 @@ for (const { name, phone, use } of [
         if (!link && (method === "PATCH" || method === "ROTATE")) {
           return route.fulfill({ status: 404, json: { error: "off", code: "share_off" } });
         }
-        if (method === "POST" || method === "PATCH") displayName = request.postDataJSON().displayName;
+        if (method === "POST") names.push(request.postDataJSON());
+        if (method === "POST" || method === "PATCH") displayName = request.postDataJSON().displayName ?? null;
         if (method === "POST") link = TOKEN;
         if (method === "ROTATE") link = NEXT_TOKEN;
         if (method === "DELETE") link = null;
+        if (loseAnswer) {
+          loseAnswer = false;
+          return route.fulfill({ status: 500, json: { error: "x" } });
+        }
         return route.fulfill({
           json: {
             enabled: link !== null,
@@ -204,9 +212,20 @@ for (const { name, phone, use } of [
       await expect(card.getByRole("button", { name: "Create share link" })).toBeFocused();
       expect(sent).toEqual(["POST", "ROTATE", "DELETE"]);
 
-      // Turned off in another tab: saving a name here must not share the wishlist again.
+      // Without a name nothing is said about it: a link that is live after all keeps its own.
+      await card.getByLabel("Display name").fill("");
       await card.getByRole("button", { name: "Create share link" }).click();
-      await expect(preview).toBeVisible();
+      await expect(preview).toHaveAttribute("href", new RegExp(`/w/\\?token=${TOKEN}$`));
+      expect(names).toEqual([{ displayName: "Sam" }, {}]);
+
+      // Replaced, but the answer was lost: the old link is not offered any more.
+      loseAnswer = true;
+      await card.getByRole("button", { name: "Replace link" }).click();
+      await question.getByRole("button", { name: "Replace link" }).click();
+      await expect(page.getByText("Couldn't confirm that the link was replaced.")).toBeVisible();
+      await expect(preview).toHaveAttribute("href", new RegExp(`/w/\\?token=${NEXT_TOKEN}$`));
+
+      // Turned off in another tab: saving a name here must not share the wishlist again.
       link = null;
       await card.getByLabel("Display name").fill("Alex");
       await card.getByRole("button", { name: "Save name" }).click();
@@ -230,6 +249,7 @@ for (const { name, phone, use } of [
     test("a look's share dialog says when the link can't be checked, and turns a live one off", async ({ page }) => {
       let failing = true;
       let live = true;
+      let loseAnswer = false;
       await mockApp(page, { shareableLooks: true });
       const status = () => ({
         lookKey: LOOK_KEY,
@@ -244,6 +264,10 @@ for (const { name, phone, use } of [
         if (failing) return route.fulfill({ status: 500, json: { error: "x" } });
         if (route.request().method() === "GET") return route.fulfill({ json: { shares: live ? [status()] : [] } });
         if (route.request().method() === "DELETE") live = false;
+        if (loseAnswer) {
+          loseAnswer = false;
+          return route.fulfill({ status: 500, json: { error: "x" } });
+        }
         return route.fulfill({ json: status() });
       });
       await page.goto(`/polishes/looks/?view=saved&look=${encodeURIComponent(LOOK_KEY)}`);
@@ -256,9 +280,62 @@ for (const { name, phone, use } of [
       await dialog.getByRole("button", { name: "Turn off link" }).click();
       const question = dialog.getByRole("group", { name: "Turn off link" });
       await expect(question).toContainText("If you share this look again later, it gets a new link.");
+      // The answer is lost, so the dialog looks again instead of still offering the link.
+      loseAnswer = true;
       await question.getByRole("button", { name: "Turn off link" }).click();
+      await expect(page.getByText("Couldn't confirm that the link is off.")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Create share link" })).toBeVisible();
       expect(live).toBe(false);
+    });
+
+    test("the look dialog closes when the server says sharing is off", async ({ page }) => {
+      await mockApp(page, { shareableLooks: true });
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/api/look-share", async (route) => {
+        await held;
+        await route.fulfill({ status: 404, json: { error: "off", code: "feature_disabled" } });
+      });
+      await page.goto(`/polishes/looks/?view=saved&look=${encodeURIComponent(LOOK_KEY)}`);
+      const open = page.getByRole("button", { name: "Share link" });
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "Share Berry Gradient" });
+      await expect(dialog).toContainText("Checking this look’s link");
+      answer();
+      await expect(dialog).toHaveCount(0);
+      await expect(open).toHaveCount(0);
+      await expect(page.getByRole("dialog", { name: "Berry Gradient" })).toBeVisible();
+    });
+
+    test("removing a look asks about its link also while nobody knows whether it has one", async ({ page }) => {
+      let answer: { status: number; json: unknown } = { status: 500, json: { error: "x" } };
+      await mockApp(page, { shareableLooks: true });
+      await page.route("**/api/look-share", (route) => route.fulfill(answer));
+      const questions: string[] = [];
+      page.on("dialog", (dialog) => {
+        questions.push(dialog.message());
+        void dialog.dismiss();
+      });
+      const remove = page.getByRole("button", { name: /^Remove Berry Gradient/ });
+      const loaded = () => page.waitForResponse("**/api/look-share");
+
+      await Promise.all([loaded(), page.goto("/polishes/looks/?view=saved")]);
+      await remove.click();
+      await expect.poll(() => questions).toEqual(["Remove Berry Gradient? If it has a share link, that link will stop working."]);
+
+      answer = { status: 200, json: { shares: [{ lookKey: LOOK_KEY, enabled: true, token: TOKEN, path: `/l/?token=${TOKEN}`, displayName: null, createdAt: DATE, revokedAt: null }] } };
+      await page.reload();
+      await expect(page.getByText("Has a share link")).toBeVisible();
+      await remove.click();
+      await expect.poll(() => questions.at(-1)).toBe("Remove Berry Gradient? Its share link will stop working.");
+
+      // Known to have none: nothing to ask.
+      answer = { status: 200, json: { shares: [] } };
+      await Promise.all([loaded(), page.reload()]);
+      const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/api/looks?"));
+      await remove.click();
+      await removed;
+      expect(questions).toHaveLength(2);
     });
   });
 }

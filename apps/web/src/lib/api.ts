@@ -1639,6 +1639,17 @@ async function readShared<T>(route: "shared-wishlist" | "shared-look", token: st
   return handleResponse<T>(response);
 }
 
+/** An owner's request. One time limit covers renewing the sign-in, which can hang too, and the request (#936). */
+async function ownerShareFetch(
+  route: string,
+  { json, ...init }: { method?: string; cache?: RequestCache; json?: unknown } = {}
+): Promise<Response> {
+  const signal = AbortSignal.timeout(SHARE_TIMEOUT_MS);
+  const headers = await getAuthHeadersWithin(signal);
+  if (json !== undefined) headers["Content-Type"] = "application/json";
+  return fetch(`${API_BASE_URL}/${route}`, { ...init, headers, body: json === undefined ? undefined : JSON.stringify(json), signal });
+}
+
 async function isFeatureDisabled(response: Response): Promise<boolean> {
   if (response.status !== 404) return false;
   const body = (await response.clone().json().catch(() => null)) as { code?: unknown } | null;
@@ -1647,11 +1658,7 @@ async function isFeatureDisabled(response: Response): Promise<boolean> {
 
 /** The caller's share-link status, or null when the feature is disabled on the server. */
 export async function getWishlistShare(): Promise<WishlistShareStatus | null> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share`, {
-    headers: await getAuthHeaders(),
-    cache: "no-store",
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch("wishlist-share", { cache: "no-store" });
   if (await isFeatureDisabled(response)) return null;
   return handleResponse<WishlistShareStatus>(response);
 }
@@ -1667,32 +1674,19 @@ export async function renameWishlistShare(data: WishlistShareEnableRequest): Pro
 }
 
 async function writeWishlistShare(method: "POST" | "PATCH", data: WishlistShareEnableRequest): Promise<WishlistShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share`, {
-    method,
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch("wishlist-share", { method, json: data });
   return handleResponse<WishlistShareStatus>(response);
 }
 
 /** Replace the share token; the previous link stops working at once. `ApiError` 404 `share_off` when there is no link. */
 export async function rotateWishlistShare(): Promise<WishlistShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share/rotate`, {
-    method: "POST",
-    headers: await getAuthHeaders(),
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch("wishlist-share/rotate", { method: "POST" });
   return handleResponse<WishlistShareStatus>(response);
 }
 
 /** Revoke the share link; it 404s immediately. */
 export async function revokeWishlistShare(): Promise<WishlistShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share`, {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch("wishlist-share", { method: "DELETE" });
   return handleResponse<WishlistShareStatus>(response);
 }
 
@@ -1710,11 +1704,7 @@ export async function getPublicWishlist(token: string): Promise<PublicWishlistRe
 
 /** The caller's live look share links, or null when the feature is disabled on the server. */
 export async function listLookShares(): Promise<LookShareListResponse | null> {
-  const response = await fetch(`${API_BASE_URL}/look-share`, {
-    headers: await getAuthHeaders(),
-    cache: "no-store",
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch("look-share", { cache: "no-store" });
   if (await isFeatureDisabled(response)) return null;
   return handleResponse<LookShareListResponse>(response);
 }
@@ -1730,22 +1720,13 @@ export async function renameLookShare(data: LookShareCreateRequest): Promise<Loo
 }
 
 async function writeLookShare(method: "POST" | "PATCH", data: LookShareCreateRequest): Promise<LookShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/look-share`, {
-    method,
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch("look-share", { method, json: data });
   return handleResponse<LookShareStatus>(response);
 }
 
 /** Turn a saved look's link off; it answers 410 immediately. */
 export async function revokeLookShare(lookKey: string): Promise<LookShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/look-share?key=${encodeURIComponent(lookKey)}`, {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
-  });
+  const response = await ownerShareFetch(`look-share?key=${encodeURIComponent(lookKey)}`, { method: "DELETE" });
   return handleResponse<LookShareStatus>(response);
 }
 

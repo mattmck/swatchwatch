@@ -441,7 +441,7 @@ export async function getPublicWishlist(
       jsonBody: body,
     };
   } catch (error) {
-    return internalServerError(context, error, "Failed to load wishlist", "wishlist-share.public");
+    return { ...internalServerError(context, error, "Failed to load wishlist", "wishlist-share.public"), headers: NO_STORE_HEADERS };
   }
 }
 
