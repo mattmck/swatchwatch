@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Polish } from "swatchwatch-shared";
+import { lookReadiness, type Polish } from "swatchwatch-shared";
 import { Copy, Loader2, Paintbrush, Share2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
@@ -14,10 +14,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ApiError, getPolish } from "@/lib/api";
-import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "@/lib/looks";
 import { finishNotes, shoppingItemsForLook } from "@/lib/looks-detail";
 import type { SavedLook } from "@/lib/looks-saved";
-import { openSavedLook, savedLookOrder, unknownShadeIds, type OpenedLook } from "@/lib/saved-look-view";
+import { openSavedLook, savedLookFacts, savedLookOrder, unknownShadeIds, type OpenedLook } from "@/lib/saved-look-view";
 import { LookColorSearchLink, LookSwatchStrip, OwnershipPill, PolishLink } from "./look-card";
 import { LookInstructions } from "./look-drawer";
 import { TryAgainButton } from "./notice";
@@ -99,18 +98,18 @@ function SavedLookBody({
     return openSavedLook(look, polishes);
   }, [look, owned, others.rows]);
   const ready = others.status === "ready";
+  const { wear } = lookReadiness(opened);
   const items = shoppingItemsForLook(opened);
-  const facts = [
-    `${LOOK_OCCASION_LABELS[look.vibe.occasion]} · ${LOOK_MOOD_LABELS[look.vibe.mood]}`,
-    ...(opened.minutes ? [`${opened.minutes} min`] : []),
-    `saved ${new Date(look.savedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}`,
-  ];
+  const { from, saved, worn } = savedLookFacts(look);
+  const facts = [from, ...(opened.minutes ? [`${opened.minutes} min`] : []), saved, ...(onWear && worn ? [worn] : [])];
 
   return (
     <>
       <DialogHeader>
         <DialogTitle>{look.name}</DialogTitle>
-        <DialogDescription>{facts.join(" · ")}</DialogDescription>
+        <DialogDescription>
+          {opened.description} {facts.join(" · ")}
+        </DialogDescription>
       </DialogHeader>
       <div className="space-y-6">
         <LookSwatchStrip steps={opened.steps} className="h-10" />
@@ -182,8 +181,8 @@ function SavedLookBody({
             Copy list
           </Button>
         )}
-        {onWear && opened.ownedSteps > 0 && (
-          <Button type="button" size="sm" onClick={() => onWear(opened)}>
+        {onWear && wear !== "no" && (
+          <Button type="button" size="sm" variant={wear === "ready" ? "default" : "outline"} onClick={() => onWear(opened)}>
             <Paintbrush className="size-4" aria-hidden />
             Wear this
           </Button>

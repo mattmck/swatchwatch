@@ -3,7 +3,7 @@
  *
  * The recommender itself runs in the web app (`apps/web/src/lib/looks.ts`); what lives here is
  * what the API also needs: the vibe enums and the saved-look shape stored in `user_look`
- * (`GET/POST/DELETE /api/looks`). A saved look is an opaque display snapshot the client sends and
+ * (`GET/POST/PATCH/DELETE /api/looks`). A saved look is an opaque display snapshot the client sends and
  * the API returns to its owner as-is (never joined to shades), validated by
  * `validateSavedLookInput` on both sides.
  */
@@ -74,6 +74,7 @@ export interface SavedLookInput {
   /** Look key, `savedLookKey(templateId, steps)`: the same combo is saved once. */
   id: string;
   templateId: string;
+  /** The template's name, or the one its owner gave it (`PATCH /api/looks`). Never on the public page. */
   name: string;
   vibe: LookVibe;
   steps: SavedLookStep[];
@@ -82,6 +83,29 @@ export interface SavedLookInput {
 export interface SavedLook extends SavedLookInput {
   /** ISO timestamp of the (latest) save. */
   savedAt: string;
+  /** Manis logged from this look; null when there is none, absent when it is not known. */
+  worn?: LookWear | null;
+}
+
+export interface LookWear {
+  count: number;
+  /** `YYYY-MM-DD` of the latest one. */
+  lastOn: string;
+}
+
+/** Longest name a user can give a saved look (`PATCH /api/looks`). */
+export const MAX_LOOK_NAME_LENGTH = 60;
+
+/** Body of `PATCH /api/looks`: name a saved look. Its key, and so its share link, stays. */
+export interface SavedLookRenameRequest {
+  /** The look's key (`SavedLook.id`). */
+  id: string;
+  name: string;
+}
+
+/** A look's name as typed, tidied to one line without control characters; null when it is empty or too long. */
+export function normalizeLookName(raw: unknown, max = MAX_LOOK_NAME_LENGTH): string | null {
+  return boundedText(raw, max);
 }
 
 /** `GET /api/looks`: the caller's saved looks, newest first. */
@@ -119,6 +143,19 @@ export function savedLookKey(templateId: string, steps: readonly Pick<SavedLookS
   return `${templateId}:${steps.map((s) => s.shadeId ?? "-").join(",")}`;
 }
 
+const LOOK_KEY_RE = /^[a-z0-9-]{1,40}:[\d,-]{1,119}$/;
+
+/** Whether `value` can be a look's key (`savedLookKey`). */
+export function isSavedLookKey(value: unknown): value is string {
+  return typeof value === "string" && LOOK_KEY_RE.test(value);
+}
+
+/** Whether any of `shadeIds` is a polish of the look with this key. A mani with none of them is not that look. */
+export function hasPolishOfLook(lookKey: string, shadeIds: readonly (string | number)[]): boolean {
+  const inLook = new Set(lookKey.split(":")[1]?.split(","));
+  return shadeIds.some((id) => inLook.has(String(id)));
+}
+
 const LIMITS = { label: 40, name: 80, brand: 120, shadeName: 160 } as const;
 const TEMPLATE_ID_RE = /^[a-z0-9-]{1,40}$/;
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -134,10 +171,11 @@ function oneOf<T extends string>(values: readonly T[], value: unknown): value is
   return typeof value === "string" && (values as readonly string[]).includes(value);
 }
 
+/** Text on one line. Control characters go too: Postgres refuses a NUL, in text and in JSON. */
 function boundedText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
+  const line = value.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return line.length >= 1 && line.length <= max ? line : null;
 }
 
 function validateStep(raw: unknown, index: number): SavedLookStep | string {

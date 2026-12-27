@@ -6,29 +6,47 @@ import { CloudUpload, Paintbrush, Share2, Smartphone, Trash2 } from "lucide-reac
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
-import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "@/lib/looks";
 import type { SavedLook } from "@/lib/looks-saved";
+import { savedLookFacts } from "@/lib/saved-look-view";
 import { LookSwatchStrip } from "./look-card";
+import { LookName } from "./look-name";
 import { Notice, TryAgainButton } from "./notice";
 
 interface SavedLooksProps {
   looks: readonly SavedLook[];
   /** Looks the account has not taken yet. */
   pendingIds: ReadonlySet<string>;
+  /** Looks whose new name the account has not taken yet. */
+  unsentNameIds: ReadonlySet<string>;
   status: "loading" | "ready" | "error";
   onRetry: () => void;
   shares: ReadonlyMap<string, LookShareStatus> | null;
   onOpen: (look: SavedLook) => void;
   /** Omitted while the mani log is off. */
   onWear?: (look: SavedLook, position: number) => void;
+  /** Resolves true when the look has the new name. */
+  onRename: (look: SavedLook, name: string) => Promise<boolean>;
   /** Send a look that is only on this device to the account. */
   onUpload: (look: SavedLook) => void;
   /** Resolves true when the look is gone. */
   onRemove: (look: SavedLook) => Promise<boolean>;
 }
 
+/** Where a saved look is from, when it was saved and, while there is a mani log, when it was worn. */
+function SavedLookLines({ look, showWorn }: { look: SavedLook; showWorn: boolean }) {
+  const { from, saved, worn } = savedLookFacts(look);
+  return (
+    <div className="text-xs text-muted-foreground">
+      <p>
+        {from} · {saved}
+      </p>
+      {showWorn && worn && <p>{worn}</p>}
+    </div>
+  );
+}
+
 /** The Saved tab: every saved look, with a way into it, and what is true when the list could not be loaded. */
-export function SavedLooks({ looks, pendingIds, status, onRetry, shares, onOpen, onWear, onUpload, onRemove }: SavedLooksProps) {
+export function SavedLooks({ looks, pendingIds, unsentNameIds, status, onRetry, shares, onOpen, onWear, onRename, onUpload, onRemove }: SavedLooksProps) {
   const region = useRef<HTMLDivElement>(null);
 
   if (looks.length === 0) {
@@ -62,12 +80,8 @@ export function SavedLooks({ looks, pendingIds, status, onRetry, shares, onOpen,
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {looks.map((look, index) => (
             <li key={look.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="truncate font-medium">{look.name}</h2>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {LOOK_OCCASION_LABELS[look.vibe.occasion]} · {LOOK_MOOD_LABELS[look.vibe.mood]}
-                </span>
-              </div>
+              <LookName look={look} onRename={(name) => onRename(look, name)} />
+              <SavedLookLines look={look} showWorn={onWear !== undefined} />
               <LookSwatchStrip steps={look.steps} className="h-8" />
               <p className="line-clamp-2 text-xs text-muted-foreground">{look.steps.map((s) => s.name ?? s.label).join(" · ")}</p>
               {pendingIds.has(look.id) && (
@@ -79,6 +93,18 @@ export function SavedLooks({ looks, pendingIds, status, onRetry, shares, onOpen,
                   <Button type="button" size="sm" variant="ghost" onClick={() => onUpload(look)}>
                     <CloudUpload className="size-4" aria-hidden />
                     Save to account
+                  </Button>
+                </div>
+              )}
+              {unsentNameIds.has(look.id) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-1.5">
+                    <Smartphone className="size-3.5" aria-hidden />
+                    New name not in your account yet
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" onClick={onRetry}>
+                    <CloudUpload className="size-4" aria-hidden />
+                    Try again
                   </Button>
                 </div>
               )}

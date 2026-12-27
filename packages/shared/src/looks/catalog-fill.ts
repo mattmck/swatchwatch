@@ -1,4 +1,5 @@
 import type { PolishFilters } from "../types/polish";
+import { colorsCountedAs } from "./counts-as";
 import { catalogQueriesForLooks, isEstimatedStep, type Look } from "./recommend";
 
 /**
@@ -25,8 +26,8 @@ export interface LookFillOptions {
   includeOwned?: boolean;
   /**
    * How far a base or accent may be from its target, for looks that promise their colors
-   * (`LookTemplate.maxDistance`). Each color is then asked for by itself, whatever family its nearest
-   * shades are in, and nothing further away comes back.
+   * (`LookTemplate.maxDistance`). Each color is then asked for by itself (a black with its darker
+   * ones, `colorsCountedAs`), whatever family its nearest shades are in, and nothing further away comes back.
    */
   maxDistance?: number;
 }
@@ -49,7 +50,7 @@ export function lookFillQueries(looks: readonly Pick<Look, "steps">[], options: 
       ? familyQueries(looks, includeOwned)
       : colorsOf(false).map((hex) => ({
           key: `${hex}|${maxDistance}`,
-          filters: { categories: ["color"], nearHex: [hex], within: maxDistance, pageSize: LOOK_FILL_PAGE_SIZE },
+          filters: { categories: ["color"], nearHex: colorsCountedAs(hex), within: maxDistance, pageSize: LOOK_FILL_PAGE_SIZE },
         }));
   const toppers = colorsOf(true);
   if (toppers.length > 0) {

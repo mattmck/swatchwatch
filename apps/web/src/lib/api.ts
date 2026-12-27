@@ -6,6 +6,7 @@ import type {
   SavedLook,
   SavedLookInput,
   SavedLookListResponse,
+  SavedLookRenameRequest,
   BulkIngestionRequest,
   BulkIngestionResponse,
   ConnectorProtocol,
@@ -582,6 +583,17 @@ export async function saveLookToServer(
 export async function getComputedTrendSets(options?: { admin?: boolean }): Promise<TrendSet[]> {
   const response = await fetch(`${API_BASE_URL}/looks/trends`, { headers: await getAuthHeaders(options) });
   return (await handleResponse<LookTrendsResponse>(response)).sets;
+}
+
+/** Name a saved look (`PATCH /api/looks`); answers with the look as it is now. */
+export async function renameSavedLook(id: string, name: string): Promise<SavedLook> {
+  const body: SavedLookRenameRequest = { id, name };
+  const response = await fetch(`${API_BASE_URL}/looks`, {
+    method: "PATCH",
+    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return handleResponse<SavedLook>(response);
 }
 
 /** Delete a saved look by its look key (`DELETE /api/looks?key=`). A 404 (already gone) resolves. */

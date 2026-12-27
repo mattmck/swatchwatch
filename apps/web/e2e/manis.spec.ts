@@ -165,6 +165,50 @@ for (const [size, use] of Object.entries({
       expect(await listManis()).toEqual([]);
     });
 
+    test("a mani worn from a saved look keeps its name, and the look says when it was worn (#1015)", async ({ page }) => {
+      const step = (label: string, polish: Polish, hex: string) => ({
+        role: label === "Base" ? "base" : "accent",
+        label,
+        hex,
+        source: "owned",
+        shadeId: polish.id,
+        brand: polish.brand,
+        name: polish.name,
+      });
+      const look = {
+        id: `french-modern:${red.id},${blue.id}`,
+        templateId: "french-modern",
+        name: "Court date",
+        vibe: { occasion: "work", mood: "soft", finish: null, ownedOnly: false },
+        steps: [step("Base", red, "#C4113C"), step("Tip", blue, "#1F3A93")],
+      };
+      const saved = await api.post(`${API}/looks`, { data: look });
+      expect(saved.status(), await saved.text()).toBe(201);
+      try {
+        await page.goto("/polishes/looks/?view=saved");
+        const card = page.getByRole("region", { name: "Saved looks" }).getByRole("listitem");
+        await expect(card).toContainText("French Modern · Work · Soft");
+        await expect(card).not.toContainText("Worn");
+        await page.getByRole("button", { name: "Wear Court date" }).click();
+        await expect(form(page)).toContainText("Look: Court date");
+        await submit(page);
+        await expect(form(page)).toHaveCount(0);
+        await expect(card).toContainText("Worn once, on");
+        expect((await listManis()).map((mani) => mani.look)).toEqual([{ key: look.id, name: "Court date" }]);
+
+        await openLog(page);
+        await expect(cards(page)).toContainText("Look: Court date");
+        await page.getByRole("button", { name: /^Edit the mani/ }).click();
+        await expect(form(page)).toContainText("Look: Court date");
+        await form(page).getByLabel("Notes").fill("Went well");
+        await submit(page, "Save changes");
+        await expect(cards(page)).toContainText("Went well");
+        await expect(cards(page)).toContainText("Look: Court date");
+      } finally {
+        await api.delete(`${API}/looks?key=${encodeURIComponent(look.id)}`);
+      }
+    });
+
     test("a photo shows as a small copy, opens larger and can be removed", async ({ page }) => {
       const photoRequests: string[] = [];
       page.on("request", (req) => {

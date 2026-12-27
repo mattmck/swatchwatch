@@ -21,14 +21,13 @@ import {
   colorDistance,
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
   resolveDisplayHexDetailed,
-  savedLookKey,
   shadeNameKey,
   UNSEEN_DIFFERENCES_CODE,
   type CatalogMatchAnswerRequest,
   type CatalogMatchOffer,
   type PrivateMatchDifference,
-  type SavedLookStep,
 } from "swatchwatch-shared";
+import { moveLooksToShade } from "./look-shades";
 import { recomputeWearStats } from "./manicure";
 import { parseIdText } from "./polish-request";
 import { storeSkuKeys, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
@@ -647,55 +646,9 @@ export async function declineCatalogOffer(
 }
 
 /**
- * The user's saved looks name the catalog's shade instead of their private one, so "Wear" and the
- * polish links still find it. A look's key is made of its shade ids (`savedLookKey`), so it changes
- * too; the row stays, and with it a share link. When the user already has a saved look of the new
- * combination the two are one look: the one without a live share link goes, and if both have one the
- * old look is left as it was.
- */
-async function moveSavedLooks(client: Queryable, userId: number, shadeId: number, target: CatalogCandidate): Promise<void> {
-  const looks = await client.query<{ id: string; key: string; templateId: string; steps: SavedLookStep[]; shared: boolean }>(
-    `SELECT ul.user_look_id::text AS id,
-            ul.look_key AS key,
-            ul.template_id AS "templateId",
-            ul.steps,
-            EXISTS (
-              SELECT 1 FROM look_share ls
-              WHERE ls.user_look_id = ul.user_look_id AND ls.user_id = $1 AND ls.revoked_at IS NULL
-            ) AS shared
-     FROM user_look ul
-     WHERE ul.user_id = $1
-     ORDER BY ul.user_look_id`,
-    [userId]
-  );
-  const byKey = new Map(looks.rows.map((look) => [look.key, look]));
-  for (const look of looks.rows) {
-    if (!look.steps.some((step) => step.shadeId === String(shadeId))) continue;
-    const steps = look.steps.map((step) =>
-      step.shadeId === String(shadeId) ? { ...step, shadeId: target.shadeId, brand: target.brand, name: target.name } : step
-    );
-    const key = savedLookKey(look.templateId, steps);
-    const same = byKey.get(key);
-    if (same?.shared && look.shared) continue;
-    if (same) {
-      await client.query(`DELETE FROM user_look WHERE user_id = $1 AND user_look_id = $2`, [userId, same.shared ? look.id : same.id]);
-      if (same.shared) continue;
-    }
-    await client.query(`UPDATE user_look SET look_key = $3, steps = $4::jsonb WHERE user_id = $1 AND user_look_id = $2`, [
-      userId,
-      look.id,
-      key,
-      JSON.stringify(steps),
-    ]);
-    byKey.delete(look.key);
-    byKey.set(key, look);
-  }
-}
-
-/**
  * Puts one user's polish on the catalog's shade: their inventory row (with everything on it, the
  * nail photo included: it hangs on the row), their mani log entries, wear history, learned barcodes
- * and saved looks. Must run inside a transaction. Unlike `mergeShadeInto` nothing of any other holder
+ * and looks (`moveLooksToShade`). Must run inside a transaction. Unlike `mergeShadeInto` nothing of any other holder
  * moves, and nothing is written to the catalog shade.
  *
  * The private shade is retired only when nobody has anything on it any more: `review_status =
@@ -786,7 +739,7 @@ export async function moveToCatalogShade(
   await client.query(`UPDATE inventory_event SET shade_id = $3 WHERE user_id = $1 AND shade_id = $2`, params);
   await client.query(`UPDATE user_shade_barcode SET shade_id = $3 WHERE user_id = $1 AND shade_id = $2`, params);
   await recomputeWearStats(client, userId, [catalogShadeId]);
-  await moveSavedLooks(client, userId, shadeId, match.target);
+  await moveLooksToShade(client, userId, shadeId, match.target);
 
   const retired = await client.query(
     `UPDATE shade s
