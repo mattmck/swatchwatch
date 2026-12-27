@@ -114,10 +114,12 @@ test("shades under an old brand spelling merge into the brand's own", async (t) 
     const real = await brand("China Glaze");
     const notASpelling = await brand("Retailer Spelling");
     const torn = await brand("Torn");
+    const homeless = await brand("Homeless");
+    const oldTwo = await brand("CG Two");
     // The alias key's case and spacing do not matter; a retailer's aliases do not count; a spelling
     // two stores give to different brands is left alone.
-    const store = await source("Store", { vendorAliases: { [` cg   ${tag}`]: `China Glaze ${tag}`, [`Torn ${tag}`]: `China Glaze ${tag}` } });
-    await source("Other store", { vendorAliases: { [`Torn ${tag}`]: `CG ${tag}` } });
+    const store = await source("Store", { vendorAliases: { [` cg   ${tag}`]: `china glaze ${tag}`, [`CG Two ${tag}`]: `China Glaze ${tag}`, [`Torn ${tag}`]: `China Glaze ${tag}`, [`Homeless ${tag}`]: `No Such Brand ${tag}` } });
+    const otherStore = await source("Other store", { vendorAliases: { [`Torn ${tag}`]: `CG ${tag}` } });
     await source("Retailer", { kind: "retailer", vendorAliases: { [`Retailer Spelling ${tag}`]: `China Glaze ${tag}` } });
     await source("Odd", { vendorAliases: "not an object" });
 
@@ -129,6 +131,26 @@ test("shades under an old brand spelling merge into the brand's own", async (t) 
     const twiceB = await shade(real, "TWICE");
     const retailerShade = await shade(notASpelling, "Cabana Club");
     const tornShade = await shade(torn, "Cabana Club");
+
+    await shade(homeless, "Cabana Club");
+    // Kept: the store lists both shades; another brand's store lists the old one. The third is only
+    // under the second spelling and merges too.
+    const product = async (sourceId, shadeId) => {
+      const id = await insertId(
+        `INSERT INTO external_product (data_source_id, external_id, raw_json, normalized_json) VALUES ($1, $2, '{}', '{}') RETURNING external_product_id AS id`,
+        [sourceId, `${tag}-${shadeId}`]
+      );
+      await client.query(`INSERT INTO shade_source_product (shade_id, external_product_id) VALUES ($1, $2)`, [shadeId, id]);
+    };
+    const oldRerelease = await shade(old, "Rerelease");
+    const realRerelease = await shade(real, "Rerelease");
+    await product(store, oldRerelease);
+    await product(store, realRerelease);
+    const oldElsewhere = await shade(old, "Elsewhere");
+    const realElsewhere = await shade(real, "Elsewhere");
+    await product(otherStore, oldElsewhere);
+    const secondSpelling = await shade(oldTwo, "Second Spelling");
+    const realSecond = await shade(real, "Second Spelling");
 
     const productId = await insertId(
       `INSERT INTO external_product (data_source_id, external_id, raw_json, normalized_json) VALUES ($1, $2, '{}', '{}') RETURNING external_product_id AS id`,
@@ -148,9 +170,18 @@ test("shades under an old brand spelling merge into the brand's own", async (t) 
     const dry = await runSplitBrandBatch(db, { ...options, dryRun: true });
     assert.deepEqual(dry.merges.map((m) => [m.fromBrand, m.sourceShadeId, m.brand, m.targetShadeId]), [
       [`CG ${tag}`, oldCabana, `China Glaze ${tag}`, realCabana],
+      [`CG Two ${tag}`, secondSpelling, `China Glaze ${tag}`, realSecond],
     ]);
-    assert.equal(dry.scannedBrands, 2, "the spelling, and the one two stores disagree about");
-    assert.deepEqual(dry.skippedBrands.map((b) => [b.brandId, [...b.targets].sort()]), [[torn, [`CG ${tag}`, `China Glaze ${tag}`]]]);
+    assert.ok(dry.merges.every((m) => m.review.includes("no_brand_store_shade")), "no store lists the shades that stay");
+    assert.equal(dry.scannedBrands, 4);
+    assert.deepEqual(dry.skippedBrands.map((b) => [b.brandId, [...b.targets].sort()]), [
+      [torn, [`CG ${tag}`, `China Glaze ${tag}`]],
+      [homeless, []],
+    ]);
+    assert.deepEqual(dry.keptShades.map((s) => [s.shadeId, s.targetShadeId, s.reason, s.fromBrand]), [
+      [oldRerelease, realRerelease, "listed_by_a_brand_store", `CG ${tag}`],
+      [oldElsewhere, realElsewhere, "listed_by_a_brand_store", `CG ${tag}`],
+    ]);
     assert.deepEqual(dry.unpairedShades.map((s) => [s.shadeId, s.twinShadeIds]), [
       [oldOnly, []],
       [oldTwice, [twiceA, twiceB]],
@@ -161,7 +192,7 @@ test("shades under an old brand spelling merge into the brand's own", async (t) 
     const run = await runSplitBrandBatch(db, { ...options, dryRun: false });
     const { changedShadeIds, affectedUserIds, ...report } = run;
     assert.deepEqual(report, (({ changedShadeIds: _c, affectedUserIds: _u, ...rest }) => ({ ...rest, dryRun: false }))(dry));
-    assert.deepEqual(changedShadeIds, [oldCabana, realCabana].sort((a, b) => a - b));
+    assert.deepEqual(changedShadeIds, [oldCabana, realCabana, secondSpelling, realSecond].sort((a, b) => a - b));
     assert.deepEqual(affectedUserIds, [mover, both].sort((a, b) => a - b));
 
     assert.deepEqual(await holdings(mover), [{ shadeId: realCabana, status: "owned", quantity: 1 }]);
@@ -189,7 +220,7 @@ test("shades under an old brand spelling merge into the brand's own", async (t) 
       )
     );
     const audit = await client.query(`SELECT note FROM admin_audit_event WHERE actor_user_id = $1 AND action = 'shade.catalog_merge'`, [adminUserId]);
-    assert.deepEqual(audit.rows, [{ note: "Split brand cleanup" }]);
+    assert.deepEqual(audit.rows, [{ note: "Split brand cleanup" }, { note: "Split brand cleanup" }]);
 
     const again = await runSplitBrandBatch(db, { ...options, dryRun: false });
     assert.equal(again.merged, 0, "idempotent");

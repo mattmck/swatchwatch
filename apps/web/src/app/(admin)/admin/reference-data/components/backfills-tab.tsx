@@ -823,7 +823,7 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Brands under two spellings",
     summary: "Merges polishes left under an old spelling of a brand (CG) into the same polish under the brand itself (China Glaze).",
     description:
-      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, and shades a user created or an admin edited stay and are listed. Import the brand's store first: an import corrects every shade it still lists.",
+      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, two shades that brand stores both list, and shades a user created or an admin edited stay and are listed. Run it last: import the brand's store first (an import corrects every shade it still lists), then same-name duplicate shades.",
     command: "npm run dedupe:split-brands --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/split-brands/backfill",
     cursorKey: "afterBrandId",
@@ -852,12 +852,15 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "unpairedShades",
         label: "No single twin",
         format: (s) =>
-          `${s.fromBrand} "${s.name}" ${s.shadeId}: ${Array.isArray(s.twinShadeIds) && s.twinShadeIds.length > 0 ? `several under ${s.brand} (${s.twinShadeIds.join(", ")})` : `not under ${s.brand}`}`,
+          `${s.fromBrand} "${s.name}" ${s.shadeId}: ${Array.isArray(s.twinShadeIds) && s.twinShadeIds.length > 0 ? `several under ${s.brand} (${s.twinShadeIds.join(", ")})` : `no active shade of that name under ${s.brand}`}`,
       },
       {
         key: "skippedBrands",
         label: "Skipped spellings",
-        format: (b) => `${b.brand}: stores give it to ${Array.isArray(b.targets) ? b.targets.join(" and ") : ""}`,
+        format: (b) =>
+          Array.isArray(b.targets) && b.targets.length > 0
+            ? `${b.brand}: stores give it to ${b.targets.join(" and ")}`
+            : `${b.brand}: the brand its alias names does not exist`,
       },
     ],
     uncappedLists: ["merges", "keptShades", "unpairedShades"],

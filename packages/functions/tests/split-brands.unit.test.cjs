@@ -27,13 +27,14 @@ function row(shadeId, brandId, name, extra = {}) {
   };
 }
 
-function plan(oldRows, brandRows) {
-  const paired = pairSplitBrandShades(oldRows, brandRows);
+function plan(oldRows, brandRows, listedElsewhere) {
+  const paired = pairSplitBrandShades(oldRows, brandRows, listedElsewhere);
   const planned = planNameDuplicateMerges(paired.rows);
   return {
     merges: planned.merges.map((merge) => [merge.sourceShadeId, merge.targetShadeId]),
     kept: planned.kept.map((shade) => [shade.shadeId, shade.reason]),
     skipped: planned.skipped,
+    listed: paired.listed.map(({ row: shade, twin }) => [shade.shadeId, twin.shadeId]),
     unpaired: paired.unpaired.map(({ row: shade, twinShadeIds }) => [shade.shadeId, twinShadeIds]),
   };
 }
@@ -49,6 +50,25 @@ describe("split brand pairs", () => {
       [row(9001, BRAND, "Alpenglow", { authority: "retailer" })]
     );
     assert.deepEqual(result.merges, [[10, 9001]]);
+  });
+
+  it("keeps two shades apart that the store lists both, and one another brand's store lists", () => {
+    const result = plan(
+      [row(1, OLD, "Rerelease", { hasBrandListing: true }), row(2, OLD, "Midnight", { hasBrandListing: true }), row(3, OLD, "Gone", { hasBrandListing: true })],
+      [row(31, BRAND, "Rerelease", { hasBrandListing: true }), row(32, BRAND, "Midnight"), row(33, BRAND, "Gone")],
+      new Set([2])
+    );
+    assert.deepEqual(result.listed, [[1, 31], [2, 32]]);
+    assert.deepEqual(result.merges, [[3, 33]]);
+  });
+
+  it("keeps copies from two spellings that disagree when the survivor cannot decide", () => {
+    const result = plan(
+      [row(1, OLD, "Foo", { detectedHex: "#ff0000" }), row(2, 105, "Foo", { detectedHex: "#0000ff" })],
+      [row(30, BRAND, "Foo")]
+    );
+    assert.deepEqual(result.merges, []);
+    assert.deepEqual(result.kept, [[1, "color_differs"], [2, "color_differs"]]);
   });
 
   it("leaves a shade with no twin, or with several, and says which", () => {

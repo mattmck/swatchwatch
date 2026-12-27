@@ -9,9 +9,16 @@
  * Rules:
  * - Which brand is a spelling of which comes only from `metadata.vendorAliases` of brand-store
  *   sources: the brand named by an alias's key is merged into the one named by its value. A
- *   retailer's aliases do not count. A spelling two stores give to different brands is skipped.
+ *   retailer's aliases do not count, nor do aliases that name something else than a spelling
+ *   (`NOT_SPELLINGS`). A spelling that two stores give to different brands, or whose brand does not
+ *   exist, is listed and skipped.
  * - A shade merges only into the ONE active shade of the brand with the same `name_key`. None, or
  *   several, and it stays and is listed. The shade under the brand itself always survives.
+ * - Two shades that brand stores list today are two products (a re-release, a second line): the old
+ *   one stays (`listed_by_a_brand_store`). So does one that the store of another brand lists. An
+ *   import, or a person, decides those.
+ * - Every spelling of one brand in a batch is planned together, so copies that disagree with each
+ *   other all stay when the survivor cannot decide between them.
  * - Every other rule is the same-name job's (`planNameDuplicateMerges`): shades a user created or an
  *   admin edited stay, and so do pairs whose category, name words, product line, vendor code or
  *   detected color differ, or that hold two nail photos of one user. Merges, audit events and the
@@ -29,8 +36,10 @@ import {
   type KeptNameDuplicate,
   type NameDuplicateDb,
   type NameDuplicateDeps,
+  type NameDuplicateKeepReason,
   type NameDuplicateShadeRow,
   type PlannedNameDuplicateMerge,
+  type QueryClient,
   type ShadeMergeTotals,
 } from "./name-duplicates";
 import { mergeShadeInto } from "./shade-review";
@@ -40,6 +49,12 @@ const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 50;
 const REQUEST_FIELDS: ReadonlySet<string> = new Set(["afterBrandId", "limit", "dryRun"]);
 const MERGE_NOTE = "Split brand cleanup";
+/**
+ * Aliases right for an import of their own store but no spelling of its brand: a shop's default
+ * name, which any store can carry, and gel lines, whose shades are other products than the lacquer
+ * of the same name.
+ */
+const NOT_SPELLINGS: readonly string[] = ["my store", "olive & june gel", "camelia beauty"];
 
 export interface SplitBrandOptions {
   afterBrandId: number;
@@ -60,6 +75,12 @@ export interface UnpairedSplitShade {
   twinShadeIds: number[];
 }
 
+/** `KeptNameDuplicate`, or a shade a brand store lists (see the rules). */
+export type KeptSplitShade = Omit<KeptNameDuplicate, "reason"> & {
+  fromBrand: string;
+  reason: NameDuplicateKeepReason | "listed_by_a_brand_store";
+};
+
 export interface SplitBrandReport extends ShadeMergeTotals {
   dryRun: boolean;
   /** Old spellings with shades left. */
@@ -69,9 +90,9 @@ export interface SplitBrandReport extends ShadeMergeTotals {
   /** Shades with no twin or several (`unpairedShades`). */
   unpaired: number;
   merges: (PlannedNameDuplicateMerge & { fromBrand: string })[];
-  keptShades: (KeptNameDuplicate & { fromBrand: string })[];
+  keptShades: KeptSplitShade[];
   unpairedShades: UnpairedSplitShade[];
-  /** Spellings that two stores give to different brands. */
+  /** Spellings with no such brand (`targets` empty), or that two stores give to different brands. */
   skippedBrands: { brandId: number; brand: string; targets: string[] }[];
   nextAfterBrandId: number | null;
 }
@@ -102,14 +123,21 @@ export function parseSplitBrandBody(raw: unknown): Omit<SplitBrandOptions, "admi
  */
 export function pairSplitBrandShades(
   oldRows: readonly NameDuplicateShadeRow[],
-  brandRows: readonly NameDuplicateShadeRow[]
-): { rows: NameDuplicateShadeRow[]; unpaired: { row: NameDuplicateShadeRow; twinShadeIds: number[] }[] } {
+  brandRows: readonly NameDuplicateShadeRow[],
+  /** Old shades that the store of another brand lists. */
+  listedElsewhere: ReadonlySet<number> = new Set()
+): {
+  rows: NameDuplicateShadeRow[];
+  unpaired: { row: NameDuplicateShadeRow; twinShadeIds: number[] }[];
+  listed: { row: NameDuplicateShadeRow; twin: NameDuplicateShadeRow }[];
+} {
   const byKey = new Map<string, NameDuplicateShadeRow[]>();
   for (const row of brandRows) byKey.set(row.nameKey, [...(byKey.get(row.nameKey) ?? []), row]);
 
   const twins = new Map<number, NameDuplicateShadeRow>();
   const copies: NameDuplicateShadeRow[] = [];
   const unpaired: { row: NameDuplicateShadeRow; twinShadeIds: number[] }[] = [];
+  const listed: { row: NameDuplicateShadeRow; twin: NameDuplicateShadeRow }[] = [];
   for (const row of oldRows) {
     const found = byKey.get(row.nameKey) ?? [];
     if (found.length !== 1) {
@@ -117,10 +145,14 @@ export function pairSplitBrandShades(
       continue;
     }
     const twin = found[0];
+    if ((row.hasBrandListing && twin.hasBrandListing) || listedElsewhere.has(row.shadeId)) {
+      listed.push({ row, twin });
+      continue;
+    }
     twins.set(twin.shadeId, { ...twin, authority: "brand_store" });
     copies.push({ ...row, brandId: twin.brandId, brand: twin.brand, authority: "retailer" });
   }
-  return { rows: [...twins.values(), ...copies], unpaired };
+  return { rows: [...twins.values(), ...copies], unpaired, listed };
 }
 
 class DryRunRollback extends Error {
@@ -153,67 +185,119 @@ export async function runSplitBrandBatch(
   };
   const nothing = { changedShadeIds: [] as number[], affectedUserIds: [] as number[] };
 
-  const found = await db.query<{ brandId: string; brand: string; targetIds: string[]; targets: string[] }>(
+  const found = await db.query<{
+    brandId: string;
+    brand: string;
+    targetIds: (string | null)[];
+    targets: (string | null)[];
+    sourceIds: string[];
+  }>(
     `SELECT old.brand_id::text AS "brandId",
             old.name_canonical AS brand,
             array_agg(DISTINCT target.brand_id::text) AS "targetIds",
-            array_agg(DISTINCT target.name_canonical) AS targets
+            array_agg(DISTINCT target.name_canonical) AS targets,
+            array_agg(DISTINCT ds.data_source_id::text) AS "sourceIds"
      FROM data_source ds
      CROSS JOIN LATERAL jsonb_each_text(
        CASE WHEN jsonb_typeof(ds.metadata -> 'vendorAliases') = 'object' THEN ds.metadata -> 'vendorAliases' ELSE '{}'::jsonb END
      ) AS spelling(vendor, brand)
      JOIN brand old ON ${vendorKeySql("old.name_canonical")} = ${vendorKeySql("spelling.vendor")}
-     JOIN brand target ON target.name_canonical = spelling.brand AND target.brand_id <> old.brand_id
+     LEFT JOIN brand target ON ${vendorKeySql("target.name_canonical")} = ${vendorKeySql("spelling.brand")}
      WHERE old.brand_id > $1
        AND ${isBrandSourceSql("ds.metadata")}
+       AND ${vendorKeySql("spelling.vendor")} <> ${vendorKeySql("spelling.brand")}
+       AND ${vendorKeySql("spelling.vendor")} <> ALL($3::text[])
        AND EXISTS (SELECT 1 FROM shade s WHERE s.brand_id = old.brand_id AND ${eligibleSql("s")})
      GROUP BY old.brand_id, old.name_canonical
      ORDER BY old.brand_id
      LIMIT $2`,
-    [options.afterBrandId, options.limit]
+    [options.afterBrandId, options.limit, NOT_SPELLINGS]
   );
   report.scannedBrands = found.rows.length;
   report.nextAfterBrandId = found.rows.length === options.limit ? Number(found.rows[found.rows.length - 1].brandId) : null;
+  /** The spellings of each brand. */
+  const groups = new Map<number, { brand: string; spellings: Map<number, string>; sourceIds: number[] }>();
   for (const row of found.rows) {
-    if (row.targetIds.length > 1) report.skippedBrands.push({ brandId: Number(row.brandId), brand: row.brand, targets: row.targets });
+    const targets = row.targets.filter((name): name is string => name !== null);
+    if (row.targetIds.length !== 1 || row.targetIds[0] === null) {
+      report.skippedBrands.push({ brandId: Number(row.brandId), brand: row.brand, targets });
+      continue;
+    }
+    const brandId = Number(row.targetIds[0]);
+    const group = groups.get(brandId) ?? { brand: targets[0], spellings: new Map<number, string>(), sourceIds: [] };
+    group.spellings.set(Number(row.brandId), row.brand);
+    group.sourceIds.push(...row.sourceIds.map(Number));
+    groups.set(brandId, group);
   }
-  const pairs = found.rows
-    .filter((row) => row.targetIds.length === 1)
-    .map((row) => ({ oldId: Number(row.brandId), oldName: row.brand, brandId: Number(row.targetIds[0]), brand: row.targets[0] }));
-  if (pairs.length === 0) return { ...report, ...nothing };
+  if (groups.size === 0) return { ...report, ...nothing };
 
-  const apply = async (client: Parameters<Parameters<NameDuplicateDb["transaction"]>[0]>[0]) => {
+  const apply = async (client: QueryClient) => {
     const changed = new Set<number>();
     const users = new Set<number>();
-    for (const pair of pairs) {
-      const shades = await loadShadeRows(client, { wholeBrandIds: [pair.oldId, pair.brandId] });
-      const oldRows = shades.filter((row) => row.brandId === pair.oldId);
-      const { rows, unpaired } = pairSplitBrandShades(oldRows, shades.filter((row) => row.brandId === pair.brandId));
+    for (const [brandId, { brand, spellings, sourceIds }] of groups) {
+      const shades = await loadShadeRows(client, { wholeBrandIds: [...spellings.keys(), brandId] });
+      const byId = new Map(shades.map((row) => [row.shadeId, row]));
+      const spellingOf = (shadeId: number) => spellings.get(byId.get(shadeId)?.brandId ?? 0) ?? "";
+      const oldRows = shades.filter((row) => row.brandId !== brandId);
+      const elsewhere = await client.query<{ shadeId: string }>(
+        `SELECT DISTINCT ssp.shade_id::text AS "shadeId"
+         FROM shade_source_product ssp
+         JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+         JOIN data_source ds ON ds.data_source_id = ep.data_source_id
+         WHERE ssp.shade_id = ANY($1::bigint[])
+           AND ds.data_source_id <> ALL($2::bigint[])
+           AND ${isBrandSourceSql("ds.metadata")}`,
+        [oldRows.map((row) => row.shadeId), sourceIds]
+      );
+      const { rows, unpaired, listed } = pairSplitBrandShades(
+        oldRows,
+        shades.filter((row) => row.brandId === brandId),
+        new Set(elsewhere.rows.map((row) => Number(row.shadeId)))
+      );
       report.shadesScanned += oldRows.length;
       report.unpaired += unpaired.length;
       report.unpairedShades.push(
         ...unpaired.map(({ row, twinShadeIds }) => ({
           shadeId: row.shadeId,
           name: row.name,
-          fromBrand: pair.oldName,
-          brand: pair.brand,
+          fromBrand: spellingOf(row.shadeId),
+          brand,
           holders: row.holders,
           twinShadeIds,
         }))
       );
       const plan = planNameDuplicateMerges(rows);
+      for (const merge of plan.merges) {
+        // The plan was told the brand's own shade is the store's; say so when only retailers list it.
+        const twin = byId.get(merge.targetShadeId);
+        if (twin?.authority !== "retailer" && twin?.hasBrandListing) continue;
+        merge.reason = "retailer_copy";
+        merge.review.push("no_brand_store_shade");
+      }
       const outcome = await applyShadeMerges(client, plan.merges, rows, {
         adminUserId: options.adminUserId,
         note: MERGE_NOTE,
-        mergeNote: () => `${MERGE_NOTE}: ${pair.oldName}`,
+        mergeNote: (merge) => `${MERGE_NOTE}: ${spellingOf(merge.sourceShadeId)}`,
         merge: deps.merge,
         totals: report,
       });
-      report.merges.push(...outcome.merges.map((merge) => ({ ...merge, fromBrand: pair.oldName })));
-      report.keptShades.push(...[...plan.kept, ...outcome.kept].map((shade) => ({ ...shade, fromBrand: pair.oldName })));
+      report.merges.push(...outcome.merges.map((merge) => ({ ...merge, fromBrand: spellingOf(merge.sourceShadeId) })));
+      report.keptShades.push(
+        ...listed.map(({ row, twin }) => ({
+          brand,
+          key: row.nameKey,
+          shadeId: row.shadeId,
+          name: row.name,
+          targetShadeId: twin.shadeId,
+          reason: "listed_by_a_brand_store" as const,
+          fromBrand: spellingOf(row.shadeId),
+        })),
+        ...[...plan.kept, ...outcome.kept].map((shade) => ({ ...shade, fromBrand: spellingOf(shade.shadeId) }))
+      );
       for (const id of outcome.changedShadeIds) changed.add(id);
       for (const id of outcome.affectedUserIds) users.add(id);
     }
+    report.keptShades.sort((a, b) => a.shadeId - b.shadeId);
     return {
       changedShadeIds: [...changed].sort((a, b) => a - b),
       affectedUserIds: [...users].sort((a, b) => a - b),

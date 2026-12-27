@@ -8,7 +8,8 @@
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
  *   npm run dedupe:split-brands --workspace=swatchwatch-functions -- [--write] [--after <brandId>] [--limit <1-50>] [--out report.json]
  *
- * Import the brand's own store first: an import corrects every shade it still lists. A dry run
+ * Import the brand's own store first (an import corrects every shade it still lists), then run
+ * dedupe:name-duplicates, then this. A dry run
  * executes each batch's statements and rolls them back, so its report is exact; read it before
  * --write. Idempotent. On an error it prints the --after value to resume from.
  */
@@ -79,10 +80,12 @@ async function main() {
       console.log(`  keep ${shade.fromBrand} "${shade.name}" ${shade.shadeId} beside ${shade.targetShadeId}: ${shade.reason}`);
     }
     for (const shade of batch.unpairedShades) {
-      const why = shade.twinShadeIds.length === 0 ? `not under ${shade.brand}` : `several under ${shade.brand}: ${shade.twinShadeIds.join(", ")}`;
+      const why = shade.twinShadeIds.length === 0 ? `no active shade of that name under ${shade.brand}` : `several under ${shade.brand}: ${shade.twinShadeIds.join(", ")}`;
       console.log(`  leave ${shade.fromBrand} "${shade.name}" ${shade.shadeId}: ${why}`);
     }
-    for (const brand of batch.skippedBrands) console.warn(`  skip ${brand.brand}: stores give it to ${brand.targets.join(" and ")}`);
+    for (const brand of batch.skippedBrands) {
+      console.warn(`  skip ${brand.brand}: ${brand.targets.length > 0 ? `stores give it to ${brand.targets.join(" and ")}` : "the brand its alias names does not exist"}`);
+    }
     report.save(batch.nextAfterBrandId);
     if (batch.nextAfterBrandId === null) break;
     afterBrandId = batch.nextAfterBrandId;
