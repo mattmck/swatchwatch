@@ -21,7 +21,7 @@ import { formatBuyPriceLine } from "@/lib/buy-price";
 import { shoppingItemPriceLine, statusNow, type MovedStatuses } from "@/lib/looks";
 import { useTheme } from "@/theme/theme";
 import { ColorDot, Swatch } from "./swatch";
-import { AppText, Button, Chip, ErrorBanner, Notice } from "./ui";
+import { AppText, Button, CenteredState, Chip, ErrorBanner, Notice } from "./ui";
 
 /** Open a brand page, only if it is a plain http/https link (the web renders these with `rel="nofollow"`). */
 export function openBuyUrl(url: string | null | undefined): void {
@@ -311,12 +311,13 @@ export function LookDetailsSheet({
 }
 
 /**
- * "Add missing items" (web: `ShoppingListDialog`): the steps you don't own with a brand link and
+ * "What to add" (web: `ShoppingListDialog`): the steps you don't own with a brand link and
  * list price, ♡ wishlist (through the add guard, done by the caller), per-currency subtotals and a
  * copyable text list.
  */
 export function ShoppingListSheet({
   look,
+  catalog,
   moved,
   busy,
   feedback,
@@ -326,6 +327,8 @@ export function ShoppingListSheet({
   onClose,
 }: {
   look: Look | null;
+  /** For a saved look, whose polishes are asked for when it is opened. */
+  catalog: SheetCatalog | null;
   moved: MovedStatuses;
   busy: ReadonlySet<string>;
   /** What came of ♡ or Copy: the page behind the sheet cannot be seen. */
@@ -340,8 +343,12 @@ export function ShoppingListSheet({
   const { subtotals, unpricedCount } = shoppingSubtotals(items);
   const subtotalText = formatShoppingSubtotals(subtotals);
   return (
-    <SheetFrame visible={look !== null} title="Add missing items" subtitle={look?.name} status={feedback ? <LookFeedbackLine feedback={feedback} onDismiss={onDismissFeedback} /> : null} onClose={onClose}>
-      {items.length === 0 ? (
+    <SheetFrame visible={look !== null} title="What to add" subtitle={look?.name} status={feedback ? <LookFeedbackLine feedback={feedback} onDismiss={onDismissFeedback} /> : null} onClose={onClose}>
+      {catalog?.loading ? (
+        <CenteredState loading message="Checking what this look needs…" />
+      ) : catalog?.failed ? (
+        <ErrorBanner message="Couldn't check what you still need for this look." onRetry={catalog.onRetry} testID="look-shop-error" />
+      ) : items.length === 0 ? (
         <AppText variant="small" muted>
           You own everything in this look.
         </AppText>

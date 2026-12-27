@@ -51,6 +51,7 @@ import {
   type PolishUpdateRequest,
   type SavedLook,
   type SavedLookInput,
+  type SavedLookRenameRequest,
   type LookShareListResponse,
   type SavedLookListResponse,
 } from "swatchwatch-shared";
@@ -352,6 +353,11 @@ export function saveLook(look: SavedLookInput): Promise<SavedLook> {
     method: "POST",
     body: { id: look.id, templateId: look.templateId, name: look.name, vibe: look.vibe, steps: look.steps },
   });
+}
+
+/** Name a saved look (`PATCH /api/looks`). Its key, and so its share link, stays; the name is never on the public page. */
+export function renameSavedLook(id: string, name: string): Promise<SavedLook> {
+  return apiRequest<SavedLook>("/looks", { method: "PATCH", body: { id, name } satisfies SavedLookRenameRequest });
 }
 
 /** Delete a saved look by its look key (`DELETE /api/looks?key=`). A 404 (already gone) resolves. */

@@ -87,7 +87,7 @@ describe("Looks", () => {
     it("is worn with the polishes owned today, not with those owned when it was saved", async () => {
       const screen = await render(inApp(LooksRoute), { api: withLook });
       await screen.press("Saved, 1 of 30");
-      await screen.press("Wear this");
+      await screen.press(/^Wear this/);
       assert.ok(screen.button("Remove Shade 1") !== undefined);
       assert.ok(screen.button("Remove Shade 2") !== undefined, "bought since");
       assert.equal(screen.button("Remove Shade 77") === undefined, true, "used up since");
@@ -355,7 +355,7 @@ describe("a polish that changed while its row was behind another screen", () => 
       name: "What a look is missing",
       screen: LooksRoute,
       api: (p) => ({ "GET /looks": { looks: [] }, "GET /polishes?": nearest(p), "GET /polishes?status=owned": page([polish("1", "#1D3B90")]) }),
-      open: (s) => s.press(/^Add missing items/),
+      open: (s) => s.press(/^What to add/),
       wishlist: "Add Shade 50 to wishlist",
       add: "Add Shade 50 to your collection",
     },

@@ -15,6 +15,7 @@ import {
   fillLooks,
   lookFillQueries,
   isEstimatedDisplayHex,
+  lookReadiness,
   lookShareText,
   recommendLooks,
   shoppingListText,
@@ -31,18 +32,18 @@ import {
   type LookFillQuery,
   type Vibe,
 } from "swatchwatch-shared";
-import { deleteSavedLook, errorMessage, listAllPolishes, listPolishes, listSavedLooks, listSharedLookKeys, saveLook } from "@/api/client";
+import { errorMessage, listAllPolishes, listPolishes, listSharedLookKeys } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
 import { LookDetailsSheet, LookFeedbackLine, ShoppingListSheet, SwapSheet, type LookFeedback } from "@/components/look-sheets";
+import { LookName } from "@/components/look-name";
 import { Swatch } from "@/components/swatch";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
 import { confirmAddWithDupes } from "@/lib/add-guard";
 import { cacheWriter, readCache, writeCache } from "@/lib/api-cache";
 import {
-  addSavedLook,
   applySwaps,
   deleteLookQuestion,
   fillState,
@@ -61,10 +62,13 @@ import {
   type MovedStatuses,
   type SwapOverrides,
 } from "@/lib/looks";
+import { openSavedLook, savedLookFacts } from "@/lib/saved-look-view";
 import { maniLoggedText, type ManiEntry } from "@/lib/mani";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useLookPolishes } from "@/lib/use-look-polishes";
 import { changeStatus } from "@/lib/use-polish-status";
+import { useSavedLooks } from "@/lib/use-saved-looks";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -73,16 +77,17 @@ import { useTheme } from "@/theme/theme";
  * you own (the shared, seeded `recommendLooks`, no endpoint), with catalog gaps to Add or
  * wishlist. Shuffle changes the seed; Save keeps a look in the account (`/api/looks`); "Wear
  * this" opens the mani sheet with the owned steps and their roles. Per step, Swap trades in
- * another owned polish; Details (application order, finish notes, substitutions) and "Add
- * missing items" (buy links with brand list prices, ♡ through the add guard, per-currency
- * subtotals, copy list) open sheets; Copy look puts the web's share text on the clipboard. What
+ * another owned polish; Details (application order, finish notes, substitutions) and "What to
+ * add" (buy links with brand list prices, ♡ through the add guard, per-currency subtotals, copy
+ * list) open sheets; the card's main button is what is possible now (`lookReadiness`). A saved
+ * look can be renamed in place and says when it was worn; Copy look puts the web's share text on the clipboard. What
  * comes of a tap is said on that look's card, or in the sheet while one is open. A request that
  * failed says so with Retry; it is never shown as an empty collection or an empty catalog.
  */
 
 const SHARED_KEYS_TIMEOUT_MS = 3000;
 
-type LookSheet = { kind: "swap" | "details" | "shop"; templateId: string; stepIndex?: number };
+type LookSheet = { kind: "swap" | "details" | "shop"; templateId: string; stepIndex?: number } | { kind: "shop-saved"; lookId: string };
 
 export default function LooksScreenRoute() {
   return (
@@ -105,8 +110,8 @@ function LooksScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [fills, setFills] = useState<CatalogFills>({});
   const [tab, setTab] = useState<"looks" | "saved">("looks");
-  const [saved, setSaved] = useState<SavedLook[] | null>(null);
-  const [savedError, setSavedError] = useState<string | null>(null);
+  const account = useSavedLooks(scope);
+  const { looks: saved, load: loadSaved } = account;
   /** What came of the last tap, and the look (template id or saved look id) it was about. */
   const [feedback, setFeedback] = useState<(LookFeedback & { lookId: string }) | null>(null);
   /** Looks being saved or deleted. */
@@ -126,18 +131,9 @@ function LooksScreen() {
       })
       .catch((err: unknown) => setLoadError(errorMessage(err, "Couldn't load your collection.")));
   }, []);
-  const loadSaved = useCallback(() => {
-    listSavedLooks()
-      .then((list) => {
-        setSaved(list);
-        setSavedError(null);
-      })
-      .catch((err: unknown) => setSavedError(errorMessage(err, "Couldn't load your saved looks.")));
-  }, []);
-  useEffect(() => {
-    loadOwned();
-    loadSaved();
-  }, [loadOwned, loadSaved]);
+  useEffect(() => loadOwned(), [loadOwned]);
+  // "Worn twice, last on …" follows the mani log, also when a mani is deleted there.
+  useRefreshOnCollectionChange(useCallback(() => void loadSaved(), [loadSaved]), { manisOnly: true });
 
   // The remembered skin tone (per user, `api-cache`): restored once, rewritten so it doesn't lapse.
   useEffect(() => {
@@ -193,7 +189,7 @@ function LooksScreen() {
   // Swap / Details sheets: catalog rows near the open look's colors (owned steps too) for "to buy"
   // substitutes. They feed only the sheets (`sheetPool`), never `recommendLooks`, so opening one
   // can't reshuffle the looks.
-  const sheetTemplateId = sheet && sheet.kind !== "shop" ? sheet.templateId : null;
+  const sheetTemplateId = sheet?.kind === "swap" || sheet?.kind === "details" ? sheet.templateId : null;
   const sheetQueries = useMemo(() => {
     const open = sheetTemplateId ? looks.find((l) => l.templateId === sheetTemplateId) : null;
     return open && !vibe.ownedOnly ? lookFillQueries([open], { includeOwned: true }) : [];
@@ -206,7 +202,11 @@ function LooksScreen() {
     () => (vibe.ownedOnly ? [] : fillState(Object.keys(fills).map((key) => ({ key })), fills).rows),
     [fills, vibe.ownedOnly],
   );
-  const sheetLook = sheet ? (looks.find((l) => l.templateId === sheet.templateId) ?? null) : null;
+  const sheetLook = sheet && sheet.kind !== "shop-saved" ? (looks.find((l) => l.templateId === sheet.templateId) ?? null) : null;
+  // A saved look has only names and colors: its shopping list needs the polishes that are not owned.
+  const savedShop = sheet?.kind === "shop-saved" ? (saved?.find((l) => l.id === sheet.lookId) ?? null) : null;
+  const savedShopPolishes = useLookPolishes(savedShop, ownedNow);
+  const savedShopLook = useMemo(() => savedShop && openSavedLook(savedShop, savedShopPolishes.polishes), [savedShop, savedShopPolishes.polishes]);
 
   /** The names of the saved looks by key: the user's own for the ones they renamed. */
   const savedNames = useMemo(() => new Map(saved?.map((s) => [s.id, s.name])), [saved]);
@@ -263,10 +263,7 @@ function LooksScreen() {
   const save = (look: Look, entry: SavedLook) =>
     work(entry.id, async () => {
       try {
-        const stored = await saveLook(entry);
-        // While the list is not known, the saved look is not put in a list that would look complete.
-        setSaved((list) => list && addSavedLook(list, stored));
-        if (!saved) loadSaved();
+        await account.save(entry);
         say(look.templateId, "success", "Saved.");
       } catch (err) {
         say(look.templateId, "error", errorMessage(err, "Couldn't save that look."));
@@ -288,12 +285,12 @@ function LooksScreen() {
   }
 
   /** Copy text to the clipboard and say so (or that it failed). */
-  async function copy(look: Look, text: string, done: string) {
+  async function copy(lookId: string, text: string, done: string) {
     try {
       await Clipboard.setStringAsync(text);
-      say(look.templateId, "success", done);
+      say(lookId, "success", done);
     } catch {
-      say(look.templateId, "error", "Couldn't copy to the clipboard.");
+      say(lookId, "error", "Couldn't copy to the clipboard.");
     }
   }
 
@@ -304,12 +301,20 @@ function LooksScreen() {
       const sharedKeys = await Promise.race([listSharedLookKeys().catch(() => null), slow]);
       if (!(await confirmDestructive("Delete this saved look?", deleteLookQuestion(look, sharedKeys), "Delete"))) return;
       try {
-        await deleteSavedLook(look.id);
-        setSaved((list) => list && list.filter((l) => l.id !== look.id));
+        await account.remove(look.id);
       } catch (err) {
         say(look.id, "error", errorMessage(err, "Couldn't delete that look."));
       }
     });
+  }
+
+  /** True when the look has the new name on this device; the card says when the account does not. */
+  async function rename(look: SavedLook, name: string): Promise<boolean> {
+    setFeedback(null);
+    const outcome = await account.rename(look.id, name);
+    if (outcome.kind === "refused") say(look.id, "error", `The look wasn't renamed. ${outcome.message}`);
+    else if (outcome.kind === "renamed") say(look.id, "success", `Now called ${name}.`);
+    return outcome.kind !== "refused";
   }
 
   const ownedIds = useMemo(() => owned && new Set(owned.map((p) => p.id)), [owned]);
@@ -382,14 +387,24 @@ function LooksScreen() {
             )}
             {looks.map((look) => {
               const entry = toSavedLook(look, vibe, new Date(0));
-              const wearing = maniEntriesFromLook({ steps: stepsNow(look.steps) });
+              const steps = stepsNow(look.steps);
+              const wearing = maniEntriesFromLook({ steps });
+              const { wear: wearable, missing } = lookReadiness({ steps });
+              const toAdd = steps.filter((step) => step.source !== "owned").length;
+              const canWear = show.looksWear && wearing.length > 0;
+              // One main button, what is possible now (web: `look-card.tsx`); the rest is quieter.
+              const main = canWear && wearable === "ready" ? "wear" : toAdd > 0 ? "shop" : "details";
+              const wearThis = () => setWear({ lookId: look.templateId, entries: wearing, look: { key: entry.id, name: savedNames.get(entry.id) ?? look.name } });
+              const shop = () => openSheet({ kind: "shop", templateId: look.templateId });
+              const details = () => openSheet({ kind: "details", templateId: look.templateId });
               return (
                 <LookCard
                   key={look.templateId}
                   name={look.name}
                   description={look.description}
-                  meta={`${look.difficulty} · ${look.minutes} min · ${look.ownedSteps} owned${look.missingSteps ? `, ${look.missingSteps} to add` : ""}`}
-                  steps={stepsNow(look.steps)}
+                  meta={`${DIFFICULTY_LABELS[look.difficulty]} · ${look.minutes} min`}
+                  steps={steps}
+                  missing={missing}
                   moved={moved}
                   busy={busy}
                   onStatus={(polish, status) => void setStatus(look.templateId, polish, status)}
@@ -397,28 +412,28 @@ function LooksScreen() {
                   onSwap={(stepIndex) => openSheet({ kind: "swap", templateId: look.templateId, stepIndex })}
                   extras={
                     <>
-                      {look.missingSteps > 0 && (
-                        <Button
-                          title={`Add missing items (${look.missingSteps})`}
-                          variant="outline"
-                          compact
-                          onPress={() => openSheet({ kind: "shop", templateId: look.templateId })}
-                          testID="looks-shop"
-                        />
-                      )}
-                      <Button title="Details" variant="ghost" compact onPress={() => openSheet({ kind: "details", templateId: look.templateId })} testID="looks-details" />
+                      {main !== "wear" && canWear && wearable === "partly" && <WearButton name={look.name} quiet onPress={wearThis} />}
+                      {main !== "shop" && toAdd > 0 && <ShopButton count={toAdd} name={look.name} quiet onPress={shop} />}
+                      {main !== "details" && <Button title="Details" variant="ghost" compact accessibilityLabel={`Details of ${look.name}`} onPress={details} testID="looks-details" />}
                       <Button
                         title="Copy look"
                         variant="ghost"
                         compact
                         // No web origin on mobile, so unlike the web there is no vibe/seed link at the end.
-                        onPress={() => void copy(look, lookShareText(look, vibe), "Look copied. Paste it into a message to share it.")}
+                        onPress={() => void copy(look.templateId, lookShareText(look, vibe), "Look copied. Paste it into a message to share it.")}
                         testID="looks-copy"
                       />
                     </>
                   }
                   actions={
                     <>
+                      {main === "wear" ? (
+                        <WearButton name={look.name} onPress={wearThis} />
+                      ) : main === "shop" ? (
+                        <ShopButton count={toAdd} name={look.name} onPress={shop} />
+                      ) : (
+                        <Button title="How to do it" variant="brand" compact accessibilityLabel={`How to do it: ${look.name}`} onPress={details} style={{ flex: 1 }} />
+                      )}
                       <Button
                         title={savedNames.has(entry.id) ? "Saved ✓" : "Save"}
                         variant="outline"
@@ -426,18 +441,7 @@ function LooksScreen() {
                         disabled={savedNames.has(entry.id)}
                         loading={working.has(entry.id)}
                         onPress={() => void save(look, entry)}
-                        style={{ flex: 1 }}
                       />
-                      {show.looksWear && (
-                        <Button
-                          title="Wear this"
-                          variant="brand"
-                          compact
-                          disabled={wearing.length === 0}
-                          onPress={() => setWear({ lookId: look.templateId, entries: wearing, look: { key: entry.id, name: savedNames.get(entry.id) ?? look.name } })}
-                          style={{ flex: 1 }}
-                        />
-                      )}
                     </>
                   }
                 />
@@ -446,13 +450,10 @@ function LooksScreen() {
           </>
         ) : (
           <>
-            {savedError ? (
+            {account.error ? (
               <ErrorBanner
-                message={savedError}
-                onRetry={() => {
-                  setSavedError(null);
-                  loadSaved();
-                }}
+                message={saved ? `${account.error} These may be out of date.` : account.error}
+                onRetry={() => void loadSaved()}
                 testID="looks-saved-error"
               />
             ) : !saved ? (
@@ -460,20 +461,67 @@ function LooksScreen() {
             ) : saved.length === 0 ? (
               <CenteredState title="No saved looks" message="Save a look you like and it will be here, on the web too." />
             ) : null}
+            {saved && saved.length > 0 && !owned && loadError && (
+              <ErrorBanner
+                message={`${loadError} What you need for these looks can't be said until then.`}
+                onRetry={() => {
+                  setLoadError(null);
+                  loadOwned();
+                }}
+                testID="looks-owned-error"
+              />
+            )}
             {saved?.map((look) => {
               const steps = stepsNow(look.steps);
               const wearing = maniEntriesFromSavedLook({ steps });
+              // Before the collection is known the look only says what was owned when it was saved.
+              const { wear: wearable, missing } = owned ? lookReadiness({ steps }) : { wear: "no", missing: loadError ? null : "Checking what you own…" };
+              const toAdd = owned ? steps.filter((step) => step.source !== "owned").length : 0;
+              const canWear = show.looksWear && owned !== null && wearing.length > 0;
+              const facts = savedLookFacts(look);
+              const wearThis = () => setWear({ lookId: look.id, entries: wearing, look: { key: look.id, name: look.name } });
+              const shop = () => openSheet({ kind: "shop-saved", lookId: look.id });
+              const nameWaits = look.id in account.waitingNames && !account.sending.has(look.id);
               return (
                 <LookCard
                   key={look.id}
                   name={look.name}
-                  description={`${LOOK_OCCASION_LABELS[look.vibe.occasion]} · ${LOOK_MOOD_LABELS[look.vibe.mood]}${look.vibe.finish ? ` · ${LOOK_FINISH_LABELS[look.vibe.finish]}` : ""}`}
+                  title={<LookName look={look} onRename={(name) => rename(look, name)} />}
+                  description={`${facts.from} · ${facts.saved}`}
+                  meta={show.looksWear && facts.worn ? facts.worn : undefined}
                   steps={steps}
+                  missing={missing}
                   moved={moved}
                   busy={busy}
-                  feedback={feedbackFor(look.id)}
+                  feedback={
+                    <>
+                      {nameWaits && (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }} accessibilityLiveRegion="polite" testID="look-name-waits">
+                          <AppText variant="small" style={{ flex: 1 }}>
+                            New name not in your account yet
+                          </AppText>
+                          <Button title="Try again" variant="outline" compact accessibilityLabel={`Try again to save the name ${look.name}`} onPress={() => void account.sendName(look.id)} />
+                        </View>
+                      )}
+                      {feedbackFor(look.id)}
+                    </>
+                  }
+                  extras={
+                    canWear && (wearable === "partly" || (wearable === "ready" && toAdd > 0)) ? (
+                      wearable === "partly" ? (
+                        <WearButton name={look.name} quiet onPress={wearThis} />
+                      ) : (
+                        <ShopButton count={toAdd} name={look.name} quiet onPress={shop} />
+                      )
+                    ) : undefined
+                  }
                   actions={
                     <>
+                      {canWear && wearable === "ready" ? (
+                        <WearButton name={look.name} onPress={wearThis} />
+                      ) : toAdd > 0 ? (
+                        <ShopButton count={toAdd} name={look.name} onPress={shop} />
+                      ) : null}
                       <Button
                         title="Delete"
                         accessibilityLabel={`Delete ${look.name}`}
@@ -481,18 +529,7 @@ function LooksScreen() {
                         compact
                         loading={working.has(look.id)}
                         onPress={() => void remove(look)}
-                        style={{ flex: 1 }}
                       />
-                      {show.looksWear && (
-                        <Button
-                          title="Wear this"
-                          variant="brand"
-                          compact
-                          disabled={wearing.length === 0}
-                          onPress={() => setWear({ lookId: look.id, entries: wearing, look: { key: look.id, name: look.name } })}
-                          style={{ flex: 1 }}
-                        />
-                      )}
                     </>
                   }
                 />
@@ -503,7 +540,7 @@ function LooksScreen() {
       </ScrollView>
       <SwapSheet
         look={sheet?.kind === "swap" ? sheetLook : null}
-        stepIndex={sheet?.stepIndex ?? null}
+        stepIndex={sheet?.kind === "swap" ? (sheet.stepIndex ?? null) : null}
         pool={sheetPool}
         vibe={vibe}
         catalog={sheetCatalog}
@@ -519,13 +556,14 @@ function LooksScreen() {
         onClose={closeSheet}
       />
       <ShoppingListSheet
-        look={sheet?.kind === "shop" ? sheetLook : null}
+        look={savedShopLook ?? (sheet?.kind === "shop" && sheetLook ? { ...sheetLook, steps: stepsNow(sheetLook.steps) } : null)}
+        catalog={savedShop ? savedShopPolishes : null}
         moved={moved}
         busy={busy}
         feedback={feedback}
         onDismissFeedback={dismissFeedback}
-        onWishlist={(polish) => sheetLook && void setStatus(sheetLook.templateId, polish, "wishlist")}
-        onCopy={(look) => void copy(look, shoppingListText(look), "Shopping list copied.")}
+        onWishlist={(polish) => void setStatus(savedShop?.id ?? sheetLook?.templateId ?? "", polish, "wishlist")}
+        onCopy={(look) => void copy(savedShop?.id ?? look.templateId, shoppingListText(look), "Shopping list copied.")}
         onClose={closeSheet}
       />
       <LogManiSheet
@@ -649,6 +687,27 @@ function VibePicker({
   );
 }
 
+const DIFFICULTY_LABELS: Record<Look["difficulty"], string> = { easy: "Easy", medium: "Medium", advanced: "Advanced" };
+
+/** Log a mani with the look; `quiet` when it is not the card's main button. */
+function WearButton({ name, quiet, onPress }: { name: string; quiet?: boolean; onPress: () => void }) {
+  return <Button title="Wear this" variant={quiet ? "ghost" : "brand"} compact accessibilityLabel={`Wear this: ${name}`} onPress={onPress} style={quiet ? undefined : { flex: 1 }} testID="looks-wear" />;
+}
+
+function ShopButton({ count, name, quiet, onPress }: { count: number; name: string; quiet?: boolean; onPress: () => void }) {
+  return (
+    <Button
+      title={`What to add (${count})`}
+      variant={quiet ? "ghost" : "brand"}
+      compact
+      accessibilityLabel={`What to add (${count}) for ${name}`}
+      onPress={onPress}
+      style={quiet ? undefined : { flex: 1 }}
+      testID="looks-shop"
+    />
+  );
+}
+
 /** What a card shows per step: a fresh look has the polish row, a saved one only its snapshot text. */
 type StepView = Pick<LookStep, "role" | "label" | "hex" | "source"> & {
   targetHex?: string;
@@ -662,9 +721,11 @@ type StepView = Pick<LookStep, "role" | "label" | "hex" | "source"> & {
 /** A look: swatch strip, steps (Owned ✓ / Add / ♡) and actions. Saved looks pass steps without polishes. */
 function LookCard({
   name,
+  title,
   description,
   meta,
   steps,
+  missing,
   moved,
   busy,
   onStatus,
@@ -674,9 +735,13 @@ function LookCard({
   actions,
 }: {
   name: string;
+  /** In place of the plain name. */
+  title?: ReactNode;
   description: string;
   meta?: string;
   steps: StepView[];
+  /** One line on what the user does not own yet. */
+  missing?: string | null;
   moved: MovedStatuses;
   busy: ReadonlySet<string>;
   onStatus?: (polish: Polish, status: PolishStatus) => void;
@@ -692,7 +757,11 @@ function LookCard({
   return (
     <Card testID="look-card">
       <View style={{ gap: 2 }}>
-        <AppText variant="heading">{name}</AppText>
+        {title ?? (
+          <AppText variant="heading" accessibilityRole="header">
+            {name}
+          </AppText>
+        )}
         <AppText variant="small" muted>
           {description}
         </AppText>
@@ -728,6 +797,11 @@ function LookCard({
                     Estimated color
                   </AppText>
                 )}
+                {onSwap && step.source === "owned" && step.alternatives?.length === 0 && (
+                  <AppText variant="tiny" muted>
+                    Nothing else you own fits here
+                  </AppText>
+                )}
               </View>
               {onSwap && step.alternatives && step.alternatives.length > 0 && (
                 <Button title="Swap" variant="ghost" compact accessibilityLabel={`Swap ${step.label}`} onPress={() => onSwap(i)} />
@@ -761,6 +835,11 @@ function LookCard({
           );
         })}
       </View>
+      {missing && (
+        <AppText variant="small" muted testID="look-missing">
+          {missing}
+        </AppText>
+      )}
       {extras ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>{extras}</View> : null}
       {feedback}
       <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>{actions}</View>
