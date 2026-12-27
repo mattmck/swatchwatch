@@ -56,6 +56,7 @@ import { currentCacheContext, readPolishDetail, removePolishDetail, writePolishD
 import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
 import { trackCollectionOfflineShown } from "@/lib/metrics-events";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { SavedCopyBanner } from "@/components/saved-copy-banner";
 
 /** Pictures shown before "Show all"; some catalog shades have thirty. */
@@ -96,6 +97,7 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
+  usePageTitle(polish && `${polish.brand} ${polish.name}`);
   // Nearest shades to this one, ranked over the whole catalog by the API (`?nearHex=`), keyed
   // by the hex so a stale response never shows for another color.
   const [nearbyState, setNearbyState] = useState<{ hex: string; polishes: Polish[] } | null>(null);

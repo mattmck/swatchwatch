@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
 import { TelemetryProvider } from "@/components/telemetry-provider";
+import { TITLE_TEMPLATE } from "@/lib/page-title";
 import "./globals.css";
 
 const metadataBase =
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
   metadataBase,
   title: {
     default: "SwatchWatch",
-    template: "%s | SwatchWatch",
+    template: TITLE_TEMPLATE,
   },
   description:
     "Your smart nail polish collection manager. Catalog, search, and organize your polishes with color intelligence.",
