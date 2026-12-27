@@ -5,7 +5,7 @@ harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-pl
 This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
 own. Tracking issue: #963.
 
-**Status: approved by the owner on 2026-12-26. Waves 0 to 3 and the third pass are merged (section 10). Next: merge `origin/dev` into this line (66 files conflict, because `dev` gave the web app a new look), then pass 4.**
+**Status: approved by the owner on 2026-12-26. Waves 0 to 3 and the third pass are merged, and `dev` was merged into this line on 2026-12-28 (#1032, section 10). Next: pass 4, a fresh audit of the merged line in the new look.**
 
 ## 1. Rules of this track
 
@@ -259,10 +259,15 @@ the PR what changes for those callers.
    found; ILNP's terms (changed 2026-05-20) need written permission for automated reading, and our
    note records a yes without who or when; Picture Polish's terms do not permit links to its site,
    and our buy link is one; Clionadh's shop is open again, our note says password-locked.
-6. **`dev` and this line have moved far apart.** `dev` is 22 commits ahead (a new look for the whole
-   web app, an undo for a Rapid Add save, a rule for adding an owned polish again by name). A trial
-   merge on 2026-12-27 conflicts in 66 files. The merge is this track's next job; its result will
-   need your eyes more than any lane so far.
+6. **`dev` is merged into this line (#1032, 2026-12-28), and three things at the join are yours.**
+   (a) On a database that already ran `dev`'s migrations, the deploy's `npm run migrate` stops with
+   "Not run migration 20261226232106956_feature-flags is preceding already run migration
+   20261227002300000_split-brand-vendor-aliases". Recommended: in the PR that takes this line into
+   `dev`, re-stamp that one file so it sorts after `dev`'s newest (tried as `20261227030000000` on
+   a scratch copy: the normal command passes and the schema is identical); check again that day.
+   (b) The flag seed turns every feature on except inventory mode, so the hidden features show at
+   once unless they are switched off first. (c) `dev`'s header-based share routes were kept for
+   beta pages still open; remove them after the join or not.
 7. **The commit-message hook can call the Anthropic API** (`.husky/generate-commit-msg.sh`) when a
    commit is made with no message and `ANTHROPIC_API_KEY` is set, as it is on this machine. This
    track commits with `-m` or `-F`, which skips it; no call is believed made. The hook names a 2024
@@ -315,6 +320,10 @@ its PR; say so to change one)
 | 40 | CI: the API E2E job reached 21 of 25 minutes (about 16 to 19 of it browser tests); the limit is now 40 (#1029). Splitting the browser suite across runners is the lasting fix and changes how many runners a PR uses | Limit raised; split not done |
 | 41 | Rapid Add (#1024): Add on the ordinary create card counts one more bottle when the polish turns out to be owned (as inventory mode's review does), and says so with a way to take it back. Before, the count was left alone and the card said the polish was new | Counts one more |
 | 42 | Mani log (#1024): Undo of a first log still leaves the polish "tried" (row 19), and the page explains why; should it become untried again? | Stays tried |
+| 43 | Merge (#1032): typing a polish you own by brand and name adds bottles and keeps its details (`dev`'s rule); adding it by id, or naming it for the wishlist or destash list, leaves it alone and says so; "Add another bottle" adds one; a retry adds nothing unless it carries a scan that saved nothing | As merged |
+| 44 | Merge (#1032): Rapid Add has one undo story from three (`dev`'s saved-line undo, the automatic add's undo, the review's take-back): whichever comes first closes the others; none deletes a row with the user's notes, rating, price or photo | As merged |
+| 45 | Merge (#1032): `dev`'s look is the visual language; this line's bottom bar, safe areas, toasts at the bottom right and dialog focus are kept on every page, the beta's included; "star average" in words; `dev`'s footer on shared pages | As merged |
+| 46 | Merge (#1032): the landing page's "Not in the beta yet" list names the Gap Map, which is built on this line | Left; change at the join |
 
 **Blocked on you**
 
@@ -518,3 +527,48 @@ exactly its six test shades); #1020 closed the hole, and every brief since names
 hosts and tests alike. A documents-only lane still needs `node_modules`, because the commit hook
 runs every test. The coordinator's own test database took two migrations out of order while
 checking unmerged branches; a database used that way is rebuilt, never trusted.
+
+### The merge of `dev` (2026-12-28)
+
+`dev` had 23 commits this line lacked: a new look for the whole web app, an undo for a Rapid Add
+save, a rule for adding an owned polish again by name, edits that send only what changed, honest
+guessed colors, `cream` folded into `creme`, sign-in and account changes, ingestion changes, and
+finishes read from the photo. One agent merged it on a branch (#1030, PR #1032): 76 files
+conflicted. The PR was merged with a merge commit, so `dev`'s history is kept and the next merge
+from `dev` starts from here.
+
+| What | How it was settled |
+|---|---|
+| Look | `dev`'s tokens, components and page designs; this line's phone structure and accessibility kept on top. Hidden pages keep their behaviour in the new look |
+| Adding an owned polish | One rule in `polishes.ts` and `lib/manual-add.ts` (row 43) |
+| Rapid Add undo | Three undos that close each other (row 44) |
+| Share links | Token in a POST body (this line) or an `Authorization: Share` header (`dev`); never in the path or query |
+| Flags | One flags request per load; the seed untouched; `SHOW_NON_BETA_FEATURES` gone from the code |
+| Shade merges | Every path goes through `mergeShadeInto`, which rewrites look keys on manis and saved looks |
+| CI and deploys | `dev`'s pinned actions and deploy order; this line's triggers, test-host settings and 40-minute limit. Deploys still run from `dev` and `main` only |
+
+Verified by the coordinator on the final head before the fix round: the merged chain of 99
+migrations on an empty database, with the flag seed intact; 15 pages at 375 px (every hidden page
+and three admin tabs) with a title, content and no overflow, in the new look with the bottom bar;
+on the real local API, a polish owned three times stayed 3 when created by id, became 4 by name and
+5 with `addBottle`. Two reviews: access control clean (121 routes list `OPTIONS`; no token in a
+path; undo routes scoped to the caller); the code review compared every line each side added in
+the 131 files both sides changed and found nothing lost or doubled.
+
+Found by review and fixed before the merge: **"Add another bottle" after a failed request was not
+counted when it came from a scan** (`dev`'s "a retry adds nothing" overrode this line's check that
+the scan had saved nothing); a photo held at the hourly limit never sent itself after inventory
+mode was switched off; the form said "You now have 3 bottles" when nothing was added; a lost Add
+followed by Wishlist had no Undo; the one-tap mani memory survived sign-out. In CI, two failures
+were the app and not the tests: a toast covered the last items of an open menu, and the admin tab
+title had lost its suffix.
+
+Not verified: a real iPhone, a real sign-in, real AI reads, inventory mode beyond its automated
+tests, the Expo app beyond its unit tests and export. The fix round was checked by CI and the
+agent's own browser run of the lost-bottle scenario, not by the coordinator.
+
+Still in the old look, for pass 4: the Looks title icon and its flat color strip; square swatches
+in the admin review queue; round dots in the dashboard's most-worn and cost-per-wear lists (`dev`
+has them too). Known and left: a toast can cover the end of the mani form for its few seconds; the
+Expo add screen sends no `retry`. Local databases that ran this line before the merge stop at an
+out-of-order migration and are rebuilt, not patched.
