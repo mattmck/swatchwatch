@@ -407,6 +407,17 @@ const BUNDLE_TAGS = new Set([
   "gift-set",
 ]);
 
+/** Tags that say nothing about the product. Moon Shine Mani: its single shades that a bundle offers. */
+const IGNORED_STORE_TAGS: Readonly<Record<string, readonly string[]>> = {
+  MoonShineManiShopify: ["bundles"],
+};
+
+/** The product's tags without the ones that mislead on this store. */
+function storeTags(source: string, tags: unknown): string[] {
+  const ignored = Object.hasOwn(IGNORED_STORE_TAGS, source) ? IGNORED_STORE_TAGS[source] : [];
+  return normalizeTags(tags).filter((tag) => !ignored.includes(tag.trim().toLowerCase()));
+}
+
 /**
  * True when the product's tags mark it as a set/bundle. Tags are lowercased,
  * trimmed, and `_`/whitespace runs are folded to `-`, so `Collection Set` and
@@ -559,7 +570,7 @@ export class ShopifyGenericConnector implements ProductConnector {
     let filtered = gated;
     if (textFilter) {
       filtered = filtered.filter(({ product, retailer }) => {
-        const tags = retailer ? retailer.tags : normalizeTags(product.tags);
+        const tags = retailer ? retailer.tags : storeTags(this.source, product.tags);
         const values = [
           asNonEmptyString(product.title),
           asNonEmptyString(product.vendor),
@@ -1093,7 +1104,7 @@ export function gateShopifyProduct(
   }
 
   const retailerMode = usesRetailerListingTitles(source, settings);
-  const tags = retailerMode ? stripRetailerTagPipes(normalizeTags(product.tags)) : normalizeTags(product.tags);
+  const tags = retailerMode ? stripRetailerTagPipes(normalizeTags(product.tags)) : storeTags(source, product.tags);
   const productType = asNonEmptyString(product.product_type);
 
   // Skip accessories, non-nail products and bundles; keep coats/toppers with their category (#347).
@@ -1103,7 +1114,12 @@ export function gateShopifyProduct(
   const gate = classifyIngestedProduct({ title: asNonEmptyString(product.title), productType, tags });
   const storeVerdict = shopifyStoreProductVerdict(source, product, settings);
   const isPolish = storeVerdict ?? gate.accept;
-  if (!isPolish || isBundle(tags) || gate.evidence === "set" || namesNoShade(asNonEmptyString(product.title), productType)) {
+  // Set wording that the store's title parser drops was a note about one bottle ("Fang-tastic! - 2025
+  // Limited Edition Halloween Trio"); such a store filter has already told sets from bottles.
+  const storeName = storeVerdict === true && gate.evidence === "set" ? shopifyStoreShadeName(source, product) : null;
+  const storeNameGate = storeName ? classifyIngestedProduct({ title: storeName, productType, tags }) : null;
+  const isSet = gate.evidence === "set" && (storeNameGate === null || storeNameGate.evidence === "set");
+  if (!isPolish || isBundle(tags) || isSet || namesNoShade(asNonEmptyString(product.title), productType)) {
     return reject;
   }
   // A store filter that keeps a product the June tag blocklist rejected (Cirque tags shades and
@@ -1115,7 +1131,7 @@ export function gateShopifyProduct(
           shadeName: asNonEmptyString(product.title),
           products: [{ productType, tags }],
         }).category
-      : gate.category;
+      : (storeNameGate ?? gate).category;
   if (!retailerMode) {
     return { accept: true, category };
   }
@@ -1181,7 +1197,7 @@ export async function enrichShopifyRecord(
   const storeProductLine = retailer ? null : shopifyStoreProductLine(source, product);
   // A mini of a polish the store also sells in the regular size (lib/other-size.ts).
   const otherSize = retailer ? null : storeOtherSize(source, rawTitle)?.size ?? null;
-  const tags = retailer ? retailer.tags : normalizeTags(product.tags);
+  const tags = retailer ? retailer.tags : storeTags(source, product.tags);
   const productType = asNonEmptyString(product.product_type);
 
   const handle = asNonEmptyString(product.handle);

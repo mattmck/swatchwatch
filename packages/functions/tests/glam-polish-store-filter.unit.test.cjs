@@ -35,6 +35,11 @@ describe("Glam Polish store filter", () => {
     assert.equal(gateShopifyProduct(product("Me Before You"), "PlainShopify").accept, false, "the generic filter alone drops it");
   });
 
+  it("keeps a single bottle of a trio, and drops the trio", () => {
+    assert.equal(accepted(product("Fang-tastic! - 2025 Limited Edition Halloween Trio")), true);
+    assert.equal(accepted(product("2024 Limited Edition Halloween Trio Set", { price: "42.00" })), false);
+  });
+
   it("drops sets, by their count or their price", () => {
     const six = `<p>6 x Full Size Nail Polish</p><p>${NOTE}</p>`;
     assert.equal(accepted(product("Spell Book", { price: "20.00", body: six })), false);
@@ -86,5 +91,6 @@ describe("a store's general care note", () => {
     assert.deepEqual(parseFinishesFromText(shopifyProductText(product("Me Before You")).descriptionText), []);
     const described = product("Little Osha", { body: `<p>Full Size Nail Polish</p><p>A bright purple base with shimmer</p><p>${NOTE}</p>` });
     assert.deepEqual(parseFinishesFromText(shopifyProductText(described).descriptionText), ["shimmer"]);
+    assert.deepEqual(parseFinishesFromText("This holographic polish is full of flakes which may settle over time."), ["holographic", "flake"]);
   });
 });

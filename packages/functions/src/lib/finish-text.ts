@@ -129,7 +129,7 @@ const SENTENCE_SPLIT = /[.!?\n•|]+/;
  * glitter and will dry slightly textured", "some glitters may settle to the bottom of the bottle".
  */
 const GENERAL_NOTE_REGEX =
-  /(?<![\p{L}\p{N}])(?:(?:these|our|all)(?:\s+nail)?\s+(?:polishes|lacquers)\s+(?:may\s+)?contains?|may\s+settle)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:(?:these|our|all)(?:\s+nail)?\s+(?:polishes|lacquers)\s+(?:may\s+)?contains?|may\s+settle\s+(?:to|at|on)\s+the\s+bottom)(?![\p{L}\p{N}])/iu;
 const CLAUSE_BREAK = /[,;:()[\]{}–—]/g;
 const FOLLOWING_FREE = /^[\s-]*free(?![\p{L}\p{N}])/iu;
 const FOLLOWING_COAT = /^[\s-]*(?:top|base)[\s-]?coats?(?![\p{L}\p{N}])/iu;
