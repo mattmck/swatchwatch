@@ -362,6 +362,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("numbers follow a price edit and a change of currency, with no reload (#1017)", async ({ page }) => {
+      test.skip(!isPhone, "the same on every screen; one run is enough");
       await openDashboard(page);
       const brand = panel(page, "Spend by brand");
       await expect(brand).toContainText("$21.00 for 2 polishes");
@@ -384,6 +385,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("a pick that was archived in another tab is not logged, and the page catches up (#1017)", async ({ page }) => {
+      test.skip(!isPhone, "the same on every screen; one run is enough");
       await openDashboard(page);
       await expect(page.getByRole("link", { name: /^Polishes: 8/ })).toBeVisible();
       const log = page.getByRole("button", { name: /^Log today's mani with/ });
@@ -403,6 +405,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("each part of the dashboard is asked for once (#1017)", async ({ page }) => {
+      test.skip(!isPhone, "the same on every screen; one run is enough");
       const asked: string[] = [];
       page.on("request", (request) => {
         const url = new URL(request.url());

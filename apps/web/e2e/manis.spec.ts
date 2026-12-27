@@ -257,6 +257,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("offline, nothing was sent, and the question does not say that it may have been (#1017)", async ({ page, context }) => {
+      test.skip(size !== "375 px", "the same on every screen; one run is enough");
       await openLog(page);
       await openForm(page);
       await pick(page, red);
@@ -275,6 +276,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("an edit that could not even read the mani does not claim that it may be saved (#1017)", async ({ page }) => {
+      test.skip(size !== "375 px", "the same on every screen; one run is enough");
       await logMani({ wornOn: today(), notes: "As it was", polishes: [{ shadeId: red.id }] });
       await openLog(page);
       await page.getByRole("button", { name: /^Edit the mani/ }).click();
@@ -307,6 +309,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("a mani deleted or edited in another tab is not deleted or overwritten here (#1017)", async ({ page }) => {
+      test.skip(size !== "375 px", "the same on every screen; one run is enough");
       const [first, second] = [
         await logMani({ wornOn: today(), notes: "First", polishes: [{ shadeId: red.id }] }),
         await logMani({ wornOn: "2026-11-02", notes: "Second", polishes: [{ shadeId: red.id }] }),
@@ -369,6 +372,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("a polish archived in another tab is named, and the rest can be logged (#1017)", async ({ page }) => {
+      test.skip(size !== "375 px", "the same on every screen; one run is enough");
       // By its link, which opens the form for this polish: the form stays when the polish goes.
       await openLog(page, `?log=${blue.id}`);
       await expect(form(page).getByRole("button", { name: `Remove ${nameOf(blue)}` })).toBeVisible();
@@ -400,6 +404,7 @@ for (const [size, use] of Object.entries({
     });
 
     test("an undo of a mani that is gone or changed says so, and changes nothing (#1017)", async ({ page }) => {
+      test.skip(size !== "375 px", "the same on every screen; one run is enough");
       await page.goto(`/polishes/detail/?id=${red.id}`);
       const log = page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` }).first();
       await log.click();
