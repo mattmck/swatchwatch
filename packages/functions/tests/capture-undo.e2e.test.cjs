@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const Module = require("node:module");
 const { Client } = require("pg");
-const { pgConfig, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
+const { pgConfig, createTestShade, deleteTestShades, linkCatalogBarcode } = require("./helpers/catalog-barcode.cjs");
 
 const BRAND = "__TEST__UNDO__";
 const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -84,12 +84,12 @@ function dbTest(name, run) {
   });
 }
 
-async function call(route, { user = "owner", method = "POST", params = {}, body } = {}) {
+async function call(route, { user = "owner", method = "POST", params = {}, body, headers = {} } = {}) {
   const response = await routes[route].handler(
     {
       method,
       url: "http://localhost:7071/api/x",
-      headers: { get: (name) => (name.toLowerCase() === "authorization" ? `Bearer dev:${users[user]}` : null) },
+      headers: { get: (name) => (name.toLowerCase() === "authorization" ? `Bearer dev:${users[user]}` : (headers[name] ?? null)) },
       params,
       json: async () => body,
       text: async () => JSON.stringify(body ?? null),
@@ -132,6 +132,75 @@ dbTest("a first Add is taken back once, and a repeat changes nothing", async () 
   assert.equal(await row(shadeId), null);
   const { rows } = await db.query(`SELECT 1 FROM shade WHERE shade_id = $1`, [shadeId]);
   assert.equal(rows.length, 1, "a catalog shade stays");
+});
+
+/** A scan of a barcode the catalog has, saved by the old one-step finalize. */
+async function finalizedScan(shadeId) {
+  sequence += 1;
+  const body = `2${String(Date.now()).slice(-8)}${String(sequence).padStart(3, "0")}`;
+  const check = (10 - ([...body].reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10)) % 10;
+  const gtin = `${body}${check}`;
+  await linkCatalogBarcode(db, shadeId, gtin);
+  const captureId = await startScan("owner", { gtin });
+  const saved = await call("capture-finalize", { params: { captureId } });
+  assert.deepEqual([saved.status, saved.body.status], [200, "matched"]);
+  return captureId;
+}
+
+dbTest("the old finalize counts no bottles that a wishlist or archived polish kept (#1039)", async () => {
+  for (const [status, quantity, after] of [
+    ["archived", 3, "owned, 1"],
+    ["wishlist", 3, "owned, 1"],
+    ["owned", 3, "owned, 4"],
+    ["destash", 3, "destash, 4"],
+  ]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status, quantity });
+    const captureId = await finalizedScan(shadeId);
+    const now = await row(shadeId);
+    assert.equal(`${now.status}, ${now.quantity}`, after);
+    // And it can be taken back like any other save of a scan.
+    assert.equal((await undo(captureId)).status, 200);
+    assert.deepEqual(await row(shadeId), { status, quantity });
+  }
+});
+
+dbTest("a scan's Add without a number is the first bottle of a polish that is off the shelf (#1039)", async () => {
+  for (const [status, after] of [["archived", 1], ["wishlist", 1], ["destash", 3], ["owned", 3]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status, quantity: 3 });
+    await put(shadeId, { status: "owned", captureId: await startScan(), saveId: randomUUID() });
+    assert.deepEqual(await row(shadeId), { status: "owned", quantity: after }, status);
+  }
+});
+
+dbTest("I didn't buy another takes one bottle off whatever was set since, once (#1039)", async () => {
+  const takeOne = (captureId) =>
+    call("capture-undo", { params: { captureId }, body: { takeOneBottle: true }, headers: { "content-type": "application/json" } });
+  for (const [since, after] of [[null, 1], [5, 4], [1, 1], [3, 2]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "owned", quantity: 1 });
+    const captureId = await startScan();
+    await put(shadeId, { status: "owned", addBottle: true, captureId, saveId: randomUUID() });
+    assert.equal((await row(shadeId)).quantity, 2);
+    if (since) {
+      await put(shadeId, { quantity: since });
+      if (since > 1) assert.equal((await undo(captureId)).body.code, "changed_since", "the exact undo still refuses");
+    }
+    const first = await takeOne(captureId);
+    assert.deepEqual([first.status, first.body.restored], [200, { status: "owned", quantity: after }]);
+    // The answer was lost; five bottles by the time it is sent again.
+    await put(shadeId, { quantity: 5 });
+    assert.deepEqual((await takeOne(captureId)).body.restored, { status: "owned", quantity: after });
+    assert.deepEqual(await row(shadeId), { status: "owned", quantity: 5 });
+  }
+  const archived = await catalogShade();
+  await put(archived, { status: "owned", quantity: 1 });
+  const captureId = await startScan();
+  await put(archived, { status: "owned", addBottle: true, captureId, saveId: randomUUID() });
+  await put(archived, { status: "archived" });
+  assert.equal((await takeOne(captureId)).body.code, "changed_since");
+  assert.deepEqual(await row(archived), { status: "archived", quantity: 2 });
 });
 
 dbTest("a late repeat of the undo leaves a bottle that was added again", async () => {

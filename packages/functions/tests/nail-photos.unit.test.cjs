@@ -576,7 +576,8 @@ describe("functions/polishes — DELETE removes the nail photo atomically (#270)
   function deletePolish() {
     const req = fakeRequest({
       method: "DELETE",
-      url: `http://localhost:7071/api/polishes/${SHADE_ID}`,
+      // Its photo goes with it, so the request says that the user was asked (#1039).
+      url: `http://localhost:7071/api/polishes/${SHADE_ID}?confirmed=true`,
       params: { id: String(SHADE_ID) },
     });
     return registeredRoutes["polishes-mutate"].handler(req, fakeContext());
@@ -622,7 +623,8 @@ describe("functions/polishes — DELETE removes the nail photo atomically (#270)
     const req = fakeRequest({
       method: "DELETE",
       userId: 2,
-      url: `http://localhost:7071/api/polishes/${SHADE_ID}`,
+      // Its photo goes with it, so the request says that the user was asked (#1039).
+      url: `http://localhost:7071/api/polishes/${SHADE_ID}?confirmed=true`,
       params: { id: String(SHADE_ID) },
     });
     const res = await registeredRoutes["polishes-mutate"].handler(req, fakeContext());

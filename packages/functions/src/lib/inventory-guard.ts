@@ -1,0 +1,187 @@
+/**
+ * What keeps a write from losing something (#1039): the condition a client sends with a change of a
+ * polish ("only while it is still as I read it"), and what taking a polish off the wishlist, or off the
+ * list, may delete. Everything runs in the caller's transaction on the caller's own row.
+ */
+import type { PoolClient } from "pg";
+import { isPolishStatus, type PolishExpectation, type PolishStatus } from "swatchwatch-shared";
+import { ROW_BARE_SQL } from "./capture-review-save";
+import { InventoryValidationError, WISHLISTED_EVENT_TYPE } from "./inventory";
+import { POLISH_MAX_QUANTITY } from "./polish-request";
+
+type Client = Pick<PoolClient, "query">;
+
+/** The polish is not as the client's `expected` said; nothing was written. */
+export class PolishChangedError extends Error {
+  constructor() {
+    super("This polish was changed somewhere else, so nothing was changed.");
+    this.name = "PolishChangedError";
+  }
+}
+
+/** A delete that did not say the user was asked, of a row that carries the user's own details. */
+export class PolishHasDetailsError extends Error {
+  constructor() {
+    super("This polish has your own notes, rating or other details on it, so it was not removed.");
+    this.name = "PolishHasDetailsError";
+  }
+}
+
+const invalid = (message: string) => new InventoryValidationError(`expected${message}`);
+
+/**
+ * The `expected` of a request body; undefined when none was sent. `status` is always part of it: only
+ * with it can a polish that is on no list be told from one that is.
+ * @throws InventoryValidationError on anything else.
+ */
+export function parseExpectation(value: unknown): PolishExpectation | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) throw invalid(" must be an object");
+  const { status, quantity, updatedAt } = value as Record<string, unknown>;
+  if (status !== null && !isPolishStatus(status)) {
+    throw invalid(".status must be a status, or null for a polish that is on no list");
+  }
+  if (
+    quantity !== undefined &&
+    (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 0 || quantity > POLISH_MAX_QUANTITY)
+  ) {
+    throw invalid(`.quantity must be a whole number from 0 to ${POLISH_MAX_QUANTITY}`);
+  }
+  if (updatedAt !== undefined && (typeof updatedAt !== "string" || Number.isNaN(Date.parse(updatedAt)))) {
+    throw invalid(".updatedAt must be the updatedAt of the polish");
+  }
+  return { status, ...(quantity === undefined ? {} : { quantity }), ...(updatedAt === undefined ? {} : { updatedAt }) };
+}
+
+/** The same for a `DELETE`, which has no body: `expectedStatus` (`none` for no list), `expectedQuantity`, `expectedUpdatedAt`. */
+export function parseExpectationQuery(query: URLSearchParams): PolishExpectation | undefined {
+  const status = query.get("expectedStatus");
+  const quantity = query.get("expectedQuantity");
+  const updatedAt = query.get("expectedUpdatedAt");
+  if (status === null && quantity === null && updatedAt === null) return undefined;
+  return parseExpectation({
+    status: status === "none" ? null : (status ?? undefined),
+    ...(quantity === null ? {} : { quantity: /^\d+$/.test(quantity) ? Number(quantity) : NaN }),
+    ...(updatedAt === null ? {} : { updatedAt }),
+  });
+}
+
+/** $1 user_id, $2 shade_id. */
+export const LOCK_EXPECTED_ROW_SQL = `SELECT status, quantity, updated_at AS "updatedAt"
+FROM user_inventory_item
+WHERE user_id = $1
+  AND shade_id = $2
+FOR UPDATE`;
+
+/**
+ * Lock the caller's row and throw `PolishChangedError` unless it is as `expected`. `updatedAt` is
+ * compared as the API returns it, in milliseconds; both sides come from the same column through the
+ * same driver. It says nothing about a polish on no list, where it is the catalog's.
+ *
+ * With no row there is nothing to lock: a row another request adds before this one writes is found by
+ * the caller (`inserted` of the upsert).
+ */
+export async function assertAsExpected(
+  client: Client,
+  userId: number,
+  shadeId: number,
+  expected: PolishExpectation
+): Promise<void> {
+  const { rows } = await client.query<{ status: PolishStatus; quantity: number; updatedAt: Date | string }>(
+    LOCK_EXPECTED_ROW_SQL,
+    [userId, shadeId]
+  );
+  const row = rows[0];
+  if ((row?.status ?? null) !== expected.status) throw new PolishChangedError();
+  if (!row) return;
+  if (expected.quantity !== undefined && Number(row.quantity) !== expected.quantity) throw new PolishChangedError();
+  if (expected.updatedAt !== undefined && new Date(row.updatedAt).getTime() !== Date.parse(expected.updatedAt)) {
+    throw new PolishChangedError();
+  }
+}
+
+/** $1 user_id, $2 shade_id. `details`: what deleting the row would lose; `history`: that the user had it before. */
+export const SELECT_ROW_CONTENTS_SQL = `SELECT ui.inventory_item_id::text AS "inventoryItemId",
+       ui.status,
+       NOT (${ROW_BARE_SQL}
+         AND ui.tried_at IS NULL
+         AND ui.expiration_date IS NULL) AS details,
+       (ui.wear_count > 0 OR EXISTS (
+         SELECT 1 FROM inventory_event ie WHERE ie.inventory_item_id = ui.inventory_item_id
+       )) AS history
+FROM user_inventory_item ui
+WHERE ui.user_id = $1
+  AND ui.shade_id = $2`;
+
+/** $1 inventory_item_id. Where the polish was when it last went on the wishlist (`recordWishlisted`). */
+const SELECT_WISHLISTED_FROM_SQL = `SELECT event_payload->>'previousStatus' AS status,
+       (event_payload->>'previousQuantity')::int AS quantity
+FROM inventory_event
+WHERE inventory_item_id = $1::bigint
+  AND event_type = '${WISHLISTED_EVENT_TYPE}'
+ORDER BY created_at DESC, inventory_event_id DESC
+LIMIT 1`;
+
+/** Remember where a polish was when it goes on the wishlist, so that taking it off puts it back there. */
+export async function recordWishlisted(
+  client: Client,
+  inventoryItemId: string,
+  previous: { status: PolishStatus; quantity: number }
+): Promise<void> {
+  await client.query(
+    `INSERT INTO inventory_event (inventory_item_id, user_id, shade_id, event_type, event_payload)
+     SELECT ui.inventory_item_id, ui.user_id, ui.shade_id, '${WISHLISTED_EVENT_TYPE}',
+            jsonb_build_object('previousStatus', $2::text, 'previousQuantity', $3::int)
+     FROM user_inventory_item ui
+     WHERE ui.inventory_item_id = $1::bigint`,
+    [inventoryItemId, previous.status, previous.quantity]
+  );
+}
+
+/**
+ * What a request to take a polish away does. `delete`: the row goes. `kept`: it was taken off the
+ * wishlist and is back where it was. `missing`: the caller has no such row.
+ *
+ * - **Off the wishlist** (`offWishlist`) never deletes anything of the user's own. A polish that was
+ *   somewhere before the ♡ goes back there with its bottles; one with details or history of which that is
+ *   not known is archived; only a row with nothing on it is deleted.
+ * - **A delete** (the user asked to remove the polish) takes everything, so of a row with details the
+ *   request has to say that the user was asked (`confirmed`). Wear history stays either way (D8).
+ *
+ * The row must be locked by an earlier statement of the transaction, so that a photo being saved
+ * meanwhile is seen.
+ */
+export async function planRemoval(
+  client: Client,
+  userId: number,
+  shadeId: number,
+  { offWishlist, confirmed }: { offWishlist: boolean; confirmed: boolean }
+): Promise<"delete" | "kept" | "missing"> {
+  if (confirmed && !offWishlist) return "delete";
+  const { rows } = await client.query<{ inventoryItemId: string; status: PolishStatus; details: boolean; history: boolean }>(
+    SELECT_ROW_CONTENTS_SQL,
+    [userId, shadeId]
+  );
+  const row = rows[0];
+  if (!row) return "missing";
+  if (!offWishlist) {
+    if (row.details) throw new PolishHasDetailsError();
+    return "delete";
+  }
+  if (row.status !== "wishlist") throw new PolishChangedError();
+  const from = (
+    await client.query<{ status: string | null; quantity: number | null }>(SELECT_WISHLISTED_FROM_SQL, [row.inventoryItemId])
+  ).rows[0];
+  const known = isPolishStatus(from?.status) && from.status !== "wishlist";
+  if (!known && !row.details && !row.history) return "delete";
+  await client.query(
+    `UPDATE user_inventory_item
+     SET status = $3, quantity = COALESCE($4::int, quantity), updated_at = now()
+     WHERE inventory_item_id = $1::bigint AND user_id = $2`,
+    [row.inventoryItemId, userId, known ? from.status : "archived", known ? from.quantity : null]
+  );
+  await client.query(`DELETE FROM inventory_event WHERE inventory_item_id = $1::bigint AND event_type = '${WISHLISTED_EVENT_TYPE}'`, [
+    row.inventoryItemId,
+  ]);
+  return "kept";
+}

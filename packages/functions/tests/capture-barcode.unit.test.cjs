@@ -126,6 +126,11 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: [], rowCount: 0 };
   }
   // Learned barcodes: always scoped to the caller.
+  // What the code meant before the save, for its undo.
+  if (/FROM user_shade_barcode WHERE user_id = \$1/i.test(norm) && kind === "SELECT") {
+    const row = state.userBarcodes.find((r) => r.userId === Number(params[0]) && r.gtin === params[1]);
+    return { rows: row ? [{ shadeId: String(row.shadeId), barcodeType: row.barcodeType }] : [], rowCount: row ? 1 : 0 };
+  }
   if (/FROM user_shade_barcode/i.test(norm) && kind === "SELECT") {
     assert.match(norm, /ub\.user_id = \$2/);
     const row = state.userBarcodes.find((r) => r.userId === Number(params[1]) && params[0].includes(r.gtin));

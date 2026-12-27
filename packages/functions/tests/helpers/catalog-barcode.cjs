@@ -112,10 +112,38 @@ async function createTestShade(client, { brand, name, status = "active", created
   return Number(rows[0].id);
 }
 
-/** Removes shades made by `createTestShade`, with any inventory rows on them. */
+/** Removes shades made by `createTestShade`, with any inventory rows and catalog barcodes on them. */
 async function deleteTestShades(client, shadeIds) {
   await client.query("DELETE FROM user_inventory_item WHERE shade_id = ANY($1::bigint[])", [shadeIds]);
+  await client.query(
+    "DELETE FROM barcode WHERE sku_id IN (SELECT sku_id FROM sku WHERE shade_id = ANY($1::bigint[]))",
+    [shadeIds]
+  );
+  await client.query("DELETE FROM sku WHERE shade_id = ANY($1::bigint[])", [shadeIds]);
   await client.query("DELETE FROM shade WHERE shade_id = ANY($1::bigint[])", [shadeIds]);
 }
 
-module.exports = { pgConfig, linkCatalogBarcode, seedCatalogShade, createTestShade, deleteTestShades };
+/**
+ * One user's inventory row for a shade, read from the database itself (not from an answer of the API),
+ * with the reasons it was archived for; null when there is none.
+ */
+async function readInventoryRow(shadeId, userId) {
+  const { Client } = require("pg");
+  const client = new Client(pgConfig());
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `SELECT ui.status, ui.quantity, ui.notes, ui.rating, ui.tags, ui.size_display AS size,
+              ARRAY(SELECT ie.event_type FROM inventory_event ie
+                    WHERE ie.inventory_item_id = ui.inventory_item_id ORDER BY ie.inventory_event_id) AS events
+       FROM user_inventory_item ui
+       WHERE ui.shade_id = $1 AND ui.user_id = $2`,
+      [shadeId, userId]
+    );
+    return rows[0] ?? null;
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+module.exports = { readInventoryRow, pgConfig, linkCatalogBarcode, seedCatalogShade, createTestShade, deleteTestShades };

@@ -892,7 +892,9 @@ CREATE TABLE inventory_event (
   user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
   shade_id BIGINT REFERENCES shade(shade_id) ON DELETE CASCADE,
   -- added|updated|sold|decluttered|used|used_up|... `used` = mani log; `used_up` / `decluttered` =
-  -- why an owned polish was archived (decision D5c, written by upsertInventoryItem).
+  -- why an owned polish was archived (decision D5c, written by upsertInventoryItem). `wishlisted` = it went on
+  -- the wishlist from another status. The payload of the last three holds previousStatus and previousQuantity,
+  -- what Undo and "off the wishlist" put back (#1039).
   event_type TEXT NOT NULL,
   event_payload JSONB,
   -- Manicure behind a mani-log `used` event (migration 20261017063740704_manicure-log).

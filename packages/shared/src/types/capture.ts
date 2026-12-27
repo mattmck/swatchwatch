@@ -222,11 +222,23 @@ export interface CaptureStatusResponse {
   skipped?: BottleSurface[];
 }
 
+/** `POST /api/capture/{captureId}/undo`; the body may be left out. */
+export interface CaptureUndoRequest {
+  /**
+   * "I didn't buy another": when the polish was changed after the scan counted its bottle, take one bottle
+   * off the count there is now instead of refusing (409 `changed_since`).
+   */
+  takeOneBottle?: boolean;
+}
+
 /** `POST /api/capture/{captureId}/undo`: the scan's last save was taken back. */
 export interface CaptureUndoResponse {
   captureId: string;
   shadeId: string;
-  /** The polish as it was before the save (a wishlist entry, say); null when it is no longer the user's. */
+  /**
+   * The polish as it is after the undo: as it was before the save (a wishlist entry, say), or with one
+   * bottle less (`takeOneBottle`); null when it is no longer the user's.
+   */
   restored: { status: PolishStatus; quantity: number } | null;
   /** The save had created the shade, and it is gone too. */
   shadeDeleted: boolean;

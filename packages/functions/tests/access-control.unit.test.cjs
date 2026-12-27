@@ -316,6 +316,17 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
   }
 
+  // What deleting a row would lose (`planRemoval`, #1039).
+  if (/AS details/.test(text)) {
+    const rows = visibleInventory(boundUserId(text, params), Number(params[1])).map((item) => ({
+      inventoryItemId: item.inventoryItemId,
+      status: item.status ?? "owned",
+      details: item.notes !== null || item.rating !== null,
+      history: false,
+    }));
+    return { rows, rowCount: rows.length };
+  }
+
   // Nail photos (#270). Ownership is decided only by the `ui.user_id = $n` predicate, so a
   // handler that forgot it would see (and could mutate) the owner's photo here.
   if (/inventory_nail_photo/i.test(text) || (/image_asset/i.test(text) && (kind === "DELETE" || /copyright_status/i.test(text)))) {
@@ -1349,7 +1360,17 @@ describe("access control — polishes inventory is scoped to the caller", () => 
     assert.ok([403, 404].includes(res.status), `expected 403/404, got ${res.status}`);
     assertScopedToCaller(ATTACKER);
     const deletes = handlerCalls().filter((c) => statementKind(c.sql) === "DELETE");
-    assert.equal(deletes.length, 1, "only the caller-scoped DELETE may be attempted");
+    assert.equal(deletes.length, 0, "the caller has no such row");
+    assertOwnerInventoryUnchanged();
+    // Nor does saying that the user was asked reach another user's row.
+    const confirmed = await invoke("polishes-mutate", {
+      method: "DELETE",
+      userId: ATTACKER,
+      url: `${detailUrl}?confirmed=true`,
+      params: { id: String(OWNED_SHADE_ID) },
+    });
+    assert.equal(confirmed.status, 404);
+    assertScopedToCaller(ATTACKER);
     assertOwnerInventoryUnchanged();
   });
 
@@ -1363,12 +1384,12 @@ describe("access control — polishes inventory is scoped to the caller", () => 
       rating: null,
       tags: null,
     });
-    const res = await invoke("polishes-mutate", {
-      method: "DELETE",
-      userId: OWNER,
-      url: detailUrl,
-      params: { id: String(OWNED_SHADE_ID) },
-    });
+    const remove = (url) =>
+      invoke("polishes-mutate", { method: "DELETE", userId: OWNER, url, params: { id: String(OWNED_SHADE_ID) } });
+    const unasked = await remove(detailUrl);
+    assert.deepEqual([unasked.status, unasked.jsonBody.code], [409, "polish_has_details"]);
+    assertOwnerInventoryUnchanged();
+    const res = await remove(`${detailUrl}?confirmed=true`);
     assert.equal(res.status, 200);
     assert.equal(state.inventory.has(`${OWNER}:${OWNED_SHADE_ID}`), false);
     assert.equal(state.inventory.has(`${ATTACKER}:${OWNED_SHADE_ID}`), true);
@@ -2355,7 +2376,7 @@ describe("access control — private nail photos are scoped to the inventory own
   });
 
   it("deleting the polish (inventory row) also deletes its nail photo, for the owner only", async () => {
-    const detailUrl = `http://localhost:7071/api/polishes/${OWNED_SHADE_ID}`;
+    const detailUrl = `http://localhost:7071/api/polishes/${OWNED_SHADE_ID}?confirmed=true`;
     const params = { id: String(OWNED_SHADE_ID) };
 
     const denied = await invoke("polishes-mutate", { method: "DELETE", userId: ATTACKER, url: detailUrl, params });

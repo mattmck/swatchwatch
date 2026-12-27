@@ -7,12 +7,16 @@ import { transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
+import { readJsonObject, RequestBodyError } from "../lib/request-body";
 import { trackEvent } from "../lib/telemetry";
 import { invalidateCatalogCaches } from "./polishes";
 
+const MAX_BODY_BYTES = 1024;
+
 /**
  * POST /api/capture/{captureId}/undo — take back what the caller's scan saved (`lib/capture-undo.ts`).
- * Safe to send again: a repeat gets the first one's answer and changes nothing.
+ * Safe to send again: a repeat gets the first one's answer and changes nothing. The body is optional;
+ * `takeOneBottle: true` still takes one bottle off a polish that was changed since the scan counted it.
  */
 async function undoCapture(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/undo");
@@ -21,7 +25,14 @@ async function undoCapture(request: HttpRequest, context: InvocationContext, use
     return { status: 400, jsonBody: { error: "Capture id must be a valid UUID" } };
   }
   try {
-    const result = await transaction((client) => undoCaptureSave(client, { userId, captureId }));
+    // A client that knows only the exact undo sends no body.
+    const { takeOneBottle = false }: { takeOneBottle?: unknown } = request.headers.get("content-type")?.includes("json")
+      ? await readJsonObject(request, MAX_BODY_BYTES)
+      : {};
+    if (typeof takeOneBottle !== "boolean") {
+      return { status: 400, jsonBody: { error: "takeOneBottle must be true or false" } };
+    }
+    const result = await transaction((client) => undoCaptureSave(client, { userId, captureId, takeOneBottle }));
     switch (result.kind) {
       case "not_found":
         return { status: 404, jsonBody: { error: "Capture session not found" } };
@@ -58,6 +69,7 @@ async function undoCapture(request: HttpRequest, context: InvocationContext, use
       }
     }
   } catch (error: any) {
+    if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
     return internalServerError(context, error, "Failed to undo", "capture.undo");
   }
 }

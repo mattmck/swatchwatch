@@ -42,6 +42,8 @@ export interface SaveUndoRecord {
   /** An earlier save of the scan already held this polish: it still does after the undo. */
   heldBefore: boolean;
   undoneAt?: string;
+  /** The row as the undo left it, when that is not `before`: `takeOneBottle` of a row changed since. */
+  undoneAs?: { status: PolishStatus; quantity: number };
 }
 
 export type UndoClient = Pick<PoolClient, "query">;
@@ -210,26 +212,50 @@ export type UndoSaveResult =
       now: boolean;
     };
 
-/** Take back the caller's last save of a scan, inside a transaction. A repeat gets the same answer. */
+/**
+ * The count once one bottle is taken back from a row that was changed after the save counted it: one less
+ * than there are now, whatever was set meanwhile; no less than there were before the save, because then the
+ * extra one has gone already. Null when this save did not count a bottle on top, or the polish is no longer
+ * where it was.
+ */
+export function oneBottleLess(record: Pick<SaveUndoRecord, "before" | "after">, row: SavedRow | null): number | null {
+  const { before, after } = record;
+  if (!before || !row || row.status !== after.status || before.status !== after.status) return null;
+  if (Number(after.quantity) !== Number(before.quantity) + 1) return null;
+  const now = Number(row.quantity);
+  return now > Number(before.quantity) ? now - 1 : now;
+}
+
+/**
+ * Take back the caller's last save of a scan, inside a transaction. A repeat gets the same answer.
+ *
+ * `takeOneBottle` ("I didn't buy another"): when the polish was changed since, one bottle still goes
+ * (`oneBottleLess`), and everything else on it stays.
+ */
 export async function undoCaptureSave(
   client: UndoClient,
-  input: { userId: number; captureId: string }
+  input: { userId: number; captureId: string; takeOneBottle?: boolean }
 ): Promise<UndoSaveResult> {
   const { userId } = input;
   const session = await lockCaptureSession(client, input);
   if (!session) return { kind: "not_found" };
   const record = readSaveUndo(session.metadata);
   if (!record) return { kind: "nothing" };
-  const { shadeId, before } = record;
+  const { shadeId } = record;
+  let { before } = record;
   if (record.undoneAt) {
     const { rowCount } = await client.query(`SELECT 1 FROM shade WHERE shade_id = $1`, [shadeId]);
-    return { kind: "undone", shadeId, restored: before, shadeDeleted: !rowCount, now: false };
+    return { kind: "undone", shadeId, restored: record.undoneAs ?? before, shadeDeleted: !rowCount, now: false };
   }
 
   // The shade before the inventory row, as an edit of the shade locks them.
   if (record.createdShade) await client.query(`SELECT 1 FROM shade WHERE shade_id = $1 FOR UPDATE`, [shadeId]);
   const row = await readSavedRow(client, userId, Number(shadeId));
-  if (!row || !sameRow(row, record.after)) return { kind: "changed", shadeId };
+  if (!row || !sameRow(row, record.after)) {
+    const quantity = input.takeOneBottle ? oneBottleLess(record, row) : null;
+    if (!row || quantity === null) return { kind: "changed", shadeId };
+    before = { status: row.status, quantity };
+  }
   if (!before) {
     // In a statement of its own, after the lock: it sees a photo that was being saved meanwhile.
     const { rows } = await client.query<{ bare: boolean }>(
@@ -263,7 +289,12 @@ export async function undoCaptureSave(
     record.createdShade &&
     ((await client.query(DELETE_UNUSED_CREATED_SHADE_SQL, [shadeId, userId])).rowCount ?? 0) > 0;
 
-  await client.query(STORE_RECORD_SQL, [session.id, JSON.stringify({ ...record, undoneAt: new Date().toISOString() })]);
+  const undone: SaveUndoRecord = {
+    ...record,
+    undoneAt: new Date().toISOString(),
+    ...(before !== record.before && before ? { undoneAs: before } : {}),
+  };
+  await client.query(STORE_RECORD_SQL, [session.id, JSON.stringify(undone)]);
   await closeReviewSave(client, input);
   await client.query(`UPDATE capture_session SET matched_shade_id = NULL WHERE capture_session_id = $1 AND user_id = $2`, [
     session.id,

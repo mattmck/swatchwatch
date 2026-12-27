@@ -12,7 +12,12 @@ import {
   type HexReviewItem,
   type HexReviewResponse,
   type HexReviewSort,
+  type PolishChangedResponse,
+  type PolishDeleteResponse,
+  type PolishExpectation,
+  type PolishHasDetailsResponse,
   type PolishStatus,
+  isPolishStatus,
   type ShadeIdentityTakenResponse,
   type CollectionExportFormat,
   resolveProductCategory,
@@ -60,6 +65,15 @@ import {
 } from "../lib/cache";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { deleteNailPhotoBlobs, detachNailPhotosForShade } from "../lib/nail-photos";
+import {
+  assertAsExpected,
+  parseExpectation,
+  parseExpectationQuery,
+  planRemoval,
+  PolishChangedError,
+  PolishHasDetailsError,
+  recordWishlisted,
+} from "../lib/inventory-guard";
 import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
@@ -576,6 +590,32 @@ export async function findOrCreateShade(
   return newShade.rows[0].shade_id;
 }
 
+/** $1 inventory_item_id, $2 event types, $3 hours. The event of the current archive, while it can be corrected. */
+const LATEST_ARCHIVE_EVENT_SQL = `
+    SELECT inventory_event_id FROM inventory_event
+    WHERE inventory_item_id = $1::bigint
+      AND event_type = ANY($2::text[])
+      AND created_at > now() - make_interval(hours => $3::int)
+    ORDER BY created_at DESC, inventory_event_id DESC
+    LIMIT 1`;
+
+/** Where the polish was before the current archive, and with how many bottles; null when that is not known. */
+async function placeBeforeArchive(
+  client: PoolClient,
+  inventoryItemId: string
+): Promise<{ status: PolishStatus; quantity: number } | null> {
+  const { rows } = await client.query<{ status: string | null; quantity: number | null }>(
+    `SELECT event_payload->>'previousStatus' AS status, (event_payload->>'previousQuantity')::int AS quantity
+     FROM inventory_event WHERE inventory_event_id IN (${LATEST_ARCHIVE_EVENT_SQL})`,
+    [inventoryItemId, ARCHIVE_EVENT_TYPES, ARCHIVE_EVENT_EDIT_WINDOW_HOURS]
+  );
+  const status = rows[0]?.status ?? null;
+  const quantity = rows[0]?.quantity;
+  // `archived`: an event written by a later correction of the reason, which does not know.
+  if (!isPolishStatus(status) || status === "archived" || typeof quantity !== "number") return null;
+  return { status, quantity };
+}
+
 /**
  * Write the archive-reason `inventory_event` for an upsert (decision D5c). `inventoryItemId`
  * comes from the caller's own `(user_id, shade_id)` row, so events stay user-scoped. Only the
@@ -585,16 +625,11 @@ async function applyArchiveEventPlan(
   client: PoolClient,
   inventoryItemId: string,
   previousStatus: PolishStatus | null,
+  previousQuantity: number | null,
   plan: ArchiveEventPlan
 ): Promise<void> {
   if (plan.kind === "none") return;
-  const latestReasonEvent = `
-    SELECT inventory_event_id FROM inventory_event
-    WHERE inventory_item_id = $1::bigint
-      AND event_type = ANY($2::text[])
-      AND created_at > now() - make_interval(hours => $3::int)
-    ORDER BY created_at DESC, inventory_event_id DESC
-    LIMIT 1`;
+  const latestReasonEvent = LATEST_ARCHIVE_EVENT_SQL;
   const scope = [inventoryItemId, ARCHIVE_EVENT_TYPES, ARCHIVE_EVENT_EDIT_WINDOW_HOURS];
   if (plan.kind === "retract") {
     await client.query(`DELETE FROM inventory_event WHERE inventory_event_id IN (${latestReasonEvent})`, scope);
@@ -614,10 +649,10 @@ async function applyArchiveEventPlan(
   await client.query(
     `INSERT INTO inventory_event (inventory_item_id, user_id, shade_id, event_type, event_payload)
      SELECT ui.inventory_item_id, ui.user_id, ui.shade_id, $2::text,
-            jsonb_build_object('reason', $2::text, 'previousStatus', $3::text)
+            jsonb_build_object('reason', $2::text, 'previousStatus', $3::text, 'previousQuantity', $4::int)
      FROM user_inventory_item ui
      WHERE ui.inventory_item_id = $1::bigint`,
-    [inventoryItemId, plan.eventType, previousStatus]
+    [inventoryItemId, plan.eventType, previousStatus, previousQuantity]
   );
 }
 
@@ -648,9 +683,15 @@ async function applyArchiveEventPlan(
  * the number is that of the new ones, and `addBottle` (on a create, or on an update with a save's name)
  * gives exactly one.
  *
- * Archiving (or undoing an archive) also records the reason as an `inventory_event`
- * (`used_up` / `decluttered`, see `planArchiveEvent`); the previous status is read under a
- * row lock only for those requests. Returns the inventory item id.
+ * Archiving also records the reason as an `inventory_event` (`used_up` / `decluttered`, see
+ * `planArchiveEvent`) with the status and the count there were, and `undoArchive` puts exactly those
+ * back, whatever `status` and `quantity` say; they count only when the archive is older than its event
+ * can be corrected. A polish that is not archived any more is left alone (a repeat of the undo). A move to
+ * the wishlist records where the polish was in the same way (`recordWishlisted`). For all of these the row
+ * is read under a lock first.
+ *
+ * `firstBottle`: a scan's Add without a number. A wishlist or archived row holds no bottles, whatever
+ * count it kept, so the bottle in the hand is the first. Returns the inventory item id.
  */
 export async function upsertInventoryItem(
   client: PoolClient,
@@ -658,19 +699,31 @@ export async function upsertInventoryItem(
   shadeId: number,
   body: PolishUpdateRequest,
   fields: InventoryFieldsUpdate,
-  options: { addBottle?: boolean; keepHeldCount?: boolean } = {}
+  options: { addBottle?: boolean; keepHeldCount?: boolean; firstBottle?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
-  const quantity = body.quantity ?? null;
-  const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
+  let quantity = body.quantity ?? null;
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
-  let previousStatus: PolishStatus | null = null;
-  if (touchesArchive) {
-    const previous = await client.query<{ status: PolishStatus }>(
-      `SELECT status FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
+  let previous: { inventoryItemId: string; status: PolishStatus; quantity: number } | null = null;
+  if (touchesArchive || fields.status === "wishlist") {
+    const { rows } = await client.query<{ inventoryItemId: string; status: PolishStatus; quantity: number }>(
+      `SELECT inventory_item_id::text AS "inventoryItemId", status, quantity
+       FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
       [userId, shadeId]
     );
-    previousStatus = previous.rows[0]?.status ?? null;
+    previous = rows[0] ?? null;
   }
+  const previousStatus = previous?.status ?? null;
+  if (fields.undoArchive && previous) {
+    if (previous.status !== "archived") {
+      return { inventoryItemId: previous.inventoryItemId, status: previous.status, inserted: false };
+    }
+    const before = await placeBeforeArchive(client, previous.inventoryItemId);
+    if (before) {
+      quantity = before.quantity;
+      fields = { ...fields, status: before.status };
+    }
+  }
+  const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
   const result = await client.query<{ inventoryItemId: string; status: PolishStatus; inserted: boolean }>(
     `INSERT INTO user_inventory_item
        (user_id, shade_id, quantity, notes, purchase_date, expiration_date,
@@ -693,6 +746,7 @@ export async function upsertInventoryItem(
                                THEN CASE WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
                                  THEN GREATEST(user_inventory_item.quantity, 1) ELSE user_inventory_item.quantity END
                              WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
+                             WHEN $19::boolean AND user_inventory_item.status IN ('wishlist', 'archived') THEN 1
                              WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
                                THEN GREATEST(user_inventory_item.quantity, 1)
                              ELSE user_inventory_item.quantity
@@ -731,12 +785,17 @@ export async function upsertInventoryItem(
       Boolean(body.captureId) && fields.status === "wishlist",
       options.addBottle === true,
       options.keepHeldCount === true,
+      options.firstBottle === true && fields.status === "owned",
     ]
   );
   const row = result.rows[0];
   if (row && touchesArchive) {
     const newStatus = row.status ?? fields.status ?? previousStatus ?? insertStatus;
-    await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, planArchiveEvent(previousStatus, newStatus, fields));
+    const plan = planArchiveEvent(previousStatus, newStatus, fields);
+    await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, previous?.quantity ?? null, plan);
+  }
+  if (row?.status === "wishlist" && previous && previous.status !== "wishlist") {
+    await recordWishlisted(client, row.inventoryItemId, previous);
   }
   return row;
 }
@@ -1612,9 +1671,11 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     const rawBody = await readJsonObject(request);
     let body: PolishUpdateRequest;
     let inventoryFields: InventoryFieldsUpdate;
+    let expected: PolishExpectation | undefined;
     try {
       body = parsePolishBody(rawBody);
       inventoryFields = parseInventoryFields(body);
+      expected = parseExpectation(body.expected);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
         return { status: 400, jsonBody: { error: error.message } };
@@ -1704,9 +1765,13 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         captureId && saveId ? await prepareReviewSave(client, { userId, captureId, saveId, shadeId: targetShadeId }) : null;
       if (review?.repeat) return targetShadeId;
 
+      // The polish the client read, also when a new name makes this another one.
+      if (expected) await assertAsExpected(client, userId, shadeId, expected);
+
       // Only a status or a quantity puts a polish in the collection. A note, rating or tag is about one
-      // that is there already: saving one must not bring back a polish deleted on another device.
-      if (inventoryFields.status === undefined && body.quantity == null) {
+      // that is there already: saving one must not bring back a polish deleted on another device. Nor
+      // must the Undo of its archive.
+      if ((inventoryFields.status === undefined && body.quantity == null) || inventoryFields.undoArchive) {
         const held = await client.query(
           `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
           [userId, targetShadeId]
@@ -1718,10 +1783,13 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields, {
         // Only for a named save: sending any other update again would count again.
         addBottle: review !== null && body.addBottle,
+        firstBottle: captureId !== null,
       });
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
       }
+      // On no list when it was read, and added by another request before this one wrote.
+      if (expected?.status === null && targetShadeId === shadeId && !saved.inserted) throw new PolishChangedError();
       // wear_count / last_worn_at are derived from the mani log (#269); tried_at is left as sent.
       await recomputeWearStats(client, userId, [targetShadeId], { fillTriedAt: false });
       if (captureId) {
@@ -1750,6 +1818,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       if (error instanceof NotInCollectionError) {
         return { status: 404, jsonBody: { error: "This polish is no longer in your collection" } };
       }
+      if (error instanceof PolishChangedError) return await polishChangedAnswer(request, userId, shadeId, error);
       if (error instanceof ShadeIdentityTakenError) {
         const taken: ShadeIdentityTakenResponse = {
           error: "Another shade already has that name",
@@ -1793,6 +1862,30 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
   }
 }
 
+/** The caller's polish as it is now; null when they cannot see it. */
+async function readPolish(request: HttpRequest, userId: number, shadeId: number): Promise<Polish | null> {
+  const { rows } = await query<Polish>(`${POLISH_SELECT}\n   WHERE s.shade_id = $2`, [userId, shadeId]);
+  return rows[0] ? withReadableSwatchUrl(rows[0], request.url) : null;
+}
+
+/** 409 with the polish as it is: the write's `expected` no longer held. */
+async function polishChangedAnswer(
+  request: HttpRequest,
+  userId: number,
+  shadeId: number,
+  error: PolishChangedError
+): Promise<HttpResponseInit> {
+  const polish = await readPolish(request, userId, shadeId);
+  if (!polish) return { status: 404, jsonBody: { error: "Polish not found" } };
+  const answer: PolishChangedResponse = { error: error.message, code: "polish_changed", polish };
+  return { status: 409, jsonBody: answer };
+}
+
+/**
+ * `DELETE /api/polishes/{id}`: takes the polish off the caller's list. What a row with the user's own
+ * details on it needs, and `offWishlist=true` (the ♡ switched off, which deletes no such row):
+ * `planRemoval`.
+ */
 async function deletePolish(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   context.log("DELETE /api/polishes");
 
@@ -1808,9 +1901,23 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
       return { status: 400, jsonBody: { error: "Invalid polish id" } };
     }
 
+    const params = new URL(request.url).searchParams;
+    let expected: PolishExpectation | undefined;
+    let removal: { offWishlist: boolean; confirmed: boolean };
+    try {
+      expected = parseExpectationQuery(params);
+      removal = {
+        offWishlist: parseBooleanFlag("offWishlist", params.get("offWishlist")),
+        confirmed: parseBooleanFlag("confirmed", params.get("confirmed")),
+      };
+    } catch (error) {
+      if (error instanceof InventoryValidationError) return { status: 400, jsonBody: { error: error.message } };
+      throw error;
+    }
+
     // #270: the item and its private nail photo (image_asset rows) are deleted in one transaction;
     // the photo blobs are deleted only after it commits, so a failure leaves both untouched.
-    const { deletedId, nailPhotoBlobUrls } = await transaction(async (client) => {
+    const { deletedId, kept, nailPhotoBlobUrls } = await transaction(async (client) => {
       // Lock the caller's row first: a concurrent nail-photo PUT locks it too, so it cannot attach
       // a new photo between the detach and the delete.
       await client.query(
@@ -1820,6 +1927,9 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
          FOR UPDATE`,
         [shadeId, userId]
       );
+      if (expected) await assertAsExpected(client, userId, shadeId, expected);
+      const plan = await planRemoval(client, userId, shadeId, removal);
+      if (plan !== "delete") return { deletedId: null, kept: plan === "kept", nailPhotoBlobUrls: [] };
       const blobUrls = await detachNailPhotosForShade(client, userId, shadeId);
       // inventory_event rows are detached (ON DELETE SET NULL), not deleted: wear history is kept
       // by user + shade and re-attached if the polish is re-added (D8, #317).
@@ -1829,19 +1939,32 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
          RETURNING inventory_item_id::text AS id`,
         [shadeId, userId]
       );
-      return { deletedId: result.rows[0]?.id ?? null, nailPhotoBlobUrls: blobUrls };
+      return { deletedId: result.rows[0]?.id ?? null, kept: false, nailPhotoBlobUrls: blobUrls };
     });
 
     await deleteNailPhotoBlobs(nailPhotoBlobUrls, context);
 
-    if (deletedId === null) {
+    if (deletedId === null && !kept) {
       return { status: 404, jsonBody: { error: "Polish not found for user" } };
     }
 
     await invalidatePolishCachesForUser(userId, [shadeId]);
 
-    return { status: 200, jsonBody: { message: "Polish deleted successfully", id: deletedId } };
+    const polish = removal.offWishlist ? await readPolish(request, userId, shadeId) : null;
+    const answer: PolishDeleteResponse = {
+      message: kept ? "Polish taken off the wishlist" : "Polish deleted successfully",
+      id: deletedId ?? String(polish?.inventoryItemId ?? ""),
+      ...(polish ? { polish } : {}),
+    };
+    return { status: 200, jsonBody: answer };
   } catch (error: any) {
+    if (error instanceof PolishChangedError) {
+      return polishChangedAnswer(request, userId, Number(id), error);
+    }
+    if (error instanceof PolishHasDetailsError) {
+      const answer: PolishHasDetailsResponse = { error: error.message, code: "polish_has_details" };
+      return { status: 409, jsonBody: answer };
+    }
     return internalServerError(context, error, "Failed to delete polish", "polishes.delete");
   }
 }

@@ -1,7 +1,7 @@
 import type { CANONICAL_FINISHES } from "../constants/finishes";
 import type { ColorFamily } from "../color/color-family";
 import type { ProductCategory } from "../constants/product-categories";
-import type { ArchiveReason, PolishStatus } from "./inventory";
+import type { ArchiveReason, PolishExpectation, PolishStatus } from "./inventory";
 
 export interface Polish {
   /** Canonical shade identifier (global across all users) */
@@ -331,7 +331,40 @@ export interface PolishCreateRequest {
   tags?: string[] | null;
 }
 
-export type PolishUpdateRequest = Partial<PolishCreateRequest>;
+export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
+  /**
+   * Write only while the polish is still as the client read it; else nothing is written and the answer is
+   * 409 with the polish as it is (`PolishChangedResponse`). Left out: no condition. A repeat of a save the
+   * API knows by its `saveId` is answered as the first one was, whatever this says.
+   */
+  expected?: PolishExpectation;
+};
+
+/** 409 of `PUT` and `DELETE /api/polishes/{id}`: the polish is not as `expected` said, and nothing was written. */
+export interface PolishChangedResponse {
+  error: string;
+  code: "polish_changed";
+  polish: Polish;
+}
+
+/**
+ * 409 of `DELETE /api/polishes/{id}` without `confirmed=true`: the row carries the user's own notes,
+ * rating, tags, size, price, dates or photo, which go with it. Nothing was deleted.
+ */
+export interface PolishHasDetailsResponse {
+  error: string;
+  code: "polish_has_details";
+}
+
+export interface PolishDeleteResponse {
+  message: string;
+  id: string;
+  /**
+   * With `offWishlist=true`: the polish as it is now. It is archived (or where it was before it went on the
+   * wishlist) when the row held something of the user's own, and on no list (`status` null) otherwise.
+   */
+  polish?: Polish;
+}
 
 /** What `POST /api/polishes` did, so a client never has to guess it from the polish. */
 export interface PolishSaved {
