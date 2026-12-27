@@ -347,9 +347,11 @@ export async function installFakeCamera(page: Page) {
         const swing = Math.max(0, 1 - Math.abs((performance.now() - nudgedAt) / 300 - 1));
         const x = 640 + Math.min(1, away) * 900 + swing * 260;
         // Greens to blues: a reddish one is taken for a hand and never photographed.
-        context.fillStyle = `hsl(${140 + ((bottle * 47) % 110)} 30% 25%)`;
+        // From 100 on it is the bottom of a bottle: dark print on a light sticker, unlike any front.
+        const bottom = bottle >= 100;
+        context.fillStyle = bottom ? "#f4f6f8" : `hsl(${140 + ((bottle * 47) % 110)} 30% 25%)`;
         context.fillRect(x - 130, 100, 260, 520);
-        context.fillStyle = "#ffffff";
+        context.fillStyle = bottom ? "#1b2a33" : "#ffffff";
         context.font = "bold 44px sans-serif";
         context.textAlign = "center";
         for (let line = 0; line < 9; line += 1) context.fillText(`E2E ${bottle}${line}${bottle * 7}`, x, 160 + line * 52);
@@ -371,7 +373,7 @@ export async function installFakeCamera(page: Page) {
   });
 }
 
-/** Puts the last bottle down and holds bottle `n` up. The first one waits a moment for the empty view. */
+/** Puts the last bottle down and holds bottle `n` up (`n` + 100: the bottom of it). The first one waits a moment for the empty view. */
 export async function showBottle(page: Page, n: number) {
   await page.waitForTimeout(700);
   await page.evaluate((bottle) => (window as unknown as { showBottle: (n: number) => void }).showBottle(bottle), n);
