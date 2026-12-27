@@ -90,7 +90,8 @@ const cards = (page: Page) => page.getByRole("region", { name: /.+/ }).getByRole
 
 async function openLog(page: Page, query = "") {
   await page.goto(`/manis/${query}`);
-  await expect(page.getByRole("heading", { name: "Mani Log" })).toBeVisible();
+  // Hidden from a screen reader while the form is open, which `?log=` can do before this looks.
+  await expect(page.getByRole("heading", { name: "Mani Log", includeHidden: true })).toBeVisible();
 }
 
 async function openForm(page: Page) {
