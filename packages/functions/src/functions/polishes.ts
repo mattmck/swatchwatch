@@ -90,6 +90,7 @@ import {
   findCatalogShadeByName,
   findHeldShadeByName,
   lockPolishCreates,
+  readHeldStatus,
   settleRetry,
   type NamedAdd,
 } from "../lib/manual-add";
@@ -1447,7 +1448,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
     let endedScan: EndedCaptureSession | null = null;
-    const { shadeId, alreadySaved, alreadyHeld, anotherBottle } = await transaction(async (client) => {
+    const { shadeId, alreadySaved, alreadyHeld, anotherBottle, movedFrom } = await transaction(async (client) => {
       let session: LockedCaptureSession | null = null;
       if (captureId) {
         // First, before any other row (`lockCaptureSession`): a create that finds the scan
@@ -1457,7 +1458,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
         const savedShadeId = await findSavedShade(client, session, userId);
-        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true, anotherBottle: false };
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true, anotherBottle: false, movedFrom: null };
       }
 
       if (shadeIdFromBody === null) await lockPolishCreates(client, userId);
@@ -1495,6 +1496,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
 
       const before = session ? await readSavedRow(client, userId, resolvedShadeId) : null;
+      const heldStatus = await readHeldStatus(client, userId, resolvedShadeId);
       // With a scan, nothing is saved for it: `findSavedShade` has just looked, under the scan's lock.
       const settled = settleRetry(body, { knownUnsaved: session !== null });
       const add: NamedAdd = adoptingExistingShade
@@ -1534,7 +1536,8 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       capturedGtin = learnedGtin;
 
-      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false, anotherBottle };
+      const movedFrom = heldStatus !== null && saved && saved.status !== heldStatus ? heldStatus : null;
+      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false, anotherBottle, movedFrom };
     });
 
     reportScanEnded(endedScan);
@@ -1559,6 +1562,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       as: (await isPrivateShade(shadeId)) ? "private" : "catalog",
       alreadyHeld,
       ...(anotherBottle ? { anotherBottle } : {}),
+      ...(movedFrom ? { movedFrom } : {}),
     };
 
     await Promise.all([

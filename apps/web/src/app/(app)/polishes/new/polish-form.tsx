@@ -11,6 +11,7 @@ import type {
   Polish,
   PolishCreateRequest,
   PolishCreateResponse,
+  PolishDupesResponse,
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
@@ -145,9 +146,14 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const [fieldErrors, setFieldErrors] = useState<ManualAddErrors>({});
   /** The catalog polish chosen from the suggestions: the save adds that one. */
   const [picked, setPicked] = useState<Polish | null>(null);
-  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked?: PolishStatus | null } | null>(null);
+  const [saved, setSaved] = useState<{
+    polish: PolishCreateResponse;
+    asked?: PolishStatus | null;
+    addedBottle: boolean;
+    similar: PolishDupesResponse | null;
+  } | null>(null);
   const pickedRef = useRef<HTMLDivElement>(null);
-  /** False until the user changes the number: then the API's own rule for the status decides. */
+  /** False until the user changes the number. */
   const [quantityTyped, setQuantityTyped] = useState(isEditing);
   // The last add ended without an answer from the API: it may have been saved all the same.
   const unansweredRef = useRef(false);
@@ -181,7 +187,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   // Finishes already saved on the polish being edited. They stay visible/selectable even when
   // they are not (or no longer) in the reference finish list, so editing never silently drops them.
   const [savedFinishes, setSavedFinishes] = useState<string[]>([]);
-  /** Adding it again would only write over the user's own row. */
+  /** The one thing to add is another bottle: saving it as a new polish would write over the user's own row. */
   const alreadyOwned = picked?.status === "owned";
   /** A scan sent here is finished by the save, also on a polish the user has: it learns the barcode. */
   const finishesScan = Boolean(scanPrefill.barcode || scanPrefill.captureId);
@@ -298,9 +304,16 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     };
   }, [editId, loadAttempt]);
 
+  // "Add one" on a polish without a color opens the edit form at its swatches.
+  useEffect(() => {
+    if (loadingExisting || window.location.hash !== "#swatch") return;
+    document.getElementById("swatch")?.scrollIntoView();
+    document.getElementById("colorHex")?.focus({ preventScroll: true });
+  }, [loadingExisting]);
+
   async function handleSubmit(e?: React.FormEvent, options: { anotherBottle?: boolean } = {}) {
     e?.preventDefault();
-    if (alreadyOwned && !finishesScan) return;
+    const anotherBottle = options.anotherBottle || (alreadyOwned && !finishesScan);
     setSubmitError(null);
     // An owned pick has no Quantity box, so nothing typed into it earlier counts.
     const errors = validateManualAdd(alreadyOwned ? { ...form, quantity: "" } : form, { catalogPolish: catalogPolish || picked !== null, minQuantity });
@@ -314,7 +327,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const emptyValue = isEditing ? null : undefined;
     const tags = parseTags(form.tags);
     // An owned polish saved with 0 bottles is archived, like − on the last bottle (D5c).
-    const status = formStatusForSave(form.status, quantity);
+    const status = anotherBottle ? "owned" : formStatusForSave(form.status, quantity);
     const shadeFields: PolishCreateRequest = {
       brand: form.brand.trim(),
       name: form.name.trim(),
@@ -330,8 +343,10 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
       ...(picked ? { shadeId: picked.id } : catalogPolish ? {} : shadeFields),
       // The count of a polish the user has is never sent from here, where it can be old: another bottle is
       // added to what the API has. A count is only replaced by editing the polish.
-      quantity: quantityTyped && !alreadyOwned ? quantity : undefined,
-      addBottle: options.anotherBottle ? true : undefined,
+      // For a polish added to the collection or the destash list the number in the box is sent as it is, or
+      // an archived one would come back with the bottles it had then.
+      quantity: !alreadyOwned && (quantityTyped || status === "owned" || status === "destash") ? quantity : undefined,
+      addBottle: anotherBottle ? true : undefined,
       status,
       purchasePrice: price ?? emptyValue,
       purchaseCurrency: currency || emptyValue,
@@ -360,6 +375,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     // Only guard a transition *into* owned/wishlist; re-saving an owned polish is not an add.
     if (intent && (!isEditing || originalStatus !== status)) {
       const finishes = [...form.finishes];
+      let similar: PolishDupesResponse | null = null;
       await guardAdd({
         guardKey: existingId ? shadeGuardKey(existingId) : newShadeGuardKey(form.brand, form.name),
         shadeLabel: `${shadeName.brand} ${shadeName.name}`.trim(),
@@ -376,8 +392,11 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 await listAllPolishes({ status: ["owned"] }),
                 { finishTypes }
               ),
+        onSimilar: (response) => {
+          similar = response;
+        },
         proceed: (finalIntent) =>
-          savePolish(finalIntent === "wishlist" ? { ...payload, status: "wishlist" } : payload),
+          savePolish(finalIntent === "wishlist" ? { ...payload, status: "wishlist" } : payload, similar),
         onCancel: () => setSubmitting(false),
       });
       return;
@@ -387,8 +406,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
 
   const shadeText = () => ({ brand: form.brand.trim(), name: form.name.trim() });
 
-  async function savePolish(payload: PolishUpdateRequest) {
+  async function savePolish(payload: PolishUpdateRequest, similar: PolishDupesResponse | null = null) {
     setSubmitting(true);
+    const retry = unansweredRef.current;
     try {
       if (isEditing && editId) {
         const updated = await updatePolish(editId, payload);
@@ -404,7 +424,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           brand,
           name,
           color: payload.color ?? "",
-          ...(unansweredRef.current ? { retry: true } : {}),
+          ...(retry ? { retry: true } : {}),
         });
         if (listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
@@ -420,7 +440,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           });
           router.replace(listHref);
         } else {
-          setSaved({ polish: created, asked: payload.status });
+          setSaved({ polish: created, asked: payload.status, addedBottle: payload.addBottle === true && !retry, similar });
         }
       }
     } catch (err: unknown) {
@@ -435,7 +455,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   }
 
   if (saved) {
-    return <SavedPolish polish={saved.polish} asked={saved.asked} typedByHand={!picked} listHref={listHref} onAddAnother={onAddAnother} />;
+    return <SavedPolish {...saved} typedByHand={!picked} listHref={listHref} onAddAnother={onAddAnother} />;
   }
 
   if (loadingExisting) {
@@ -485,7 +505,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           <CardTitle>Polish details</CardTitle>
           {!catalogPolish && !picked && (
             <CardDescription>
-              Type the brand and name, and choose your polish if the catalog has it. If not, brand, name and color are enough.
+              Type the brand and name, and choose your polish if the catalog has it. If not, brand, name and a word for the color
+              are enough to save it.
             </CardDescription>
           )}
         </CardHeader>
@@ -570,9 +591,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                   />
                 )}
               </FormField>
-              <div className="space-y-2">
+              <div id="swatch" className="scroll-mt-20 space-y-2">
                 <label htmlFor="colorHex" className="text-sm font-medium">
-                  Swatch
+                  Swatch <span className="font-normal text-muted-foreground">(optional)</span>
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -602,7 +623,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 <FieldError id="colorCode" error={fieldErrors.colorHex} />
                 <div>
                   <p className="text-xs text-muted-foreground">
-                    Pick the closest color. Color search and the duplicate check use it.
+                    Pick the closest color. Color search and the duplicate check go by it, and leave a polish without one out.
                   </p>
                   <div className="mt-2 grid grid-cols-[repeat(auto-fill,2.75rem)] gap-2">
                     {PRESET_SWATCHES.map(({ hex, name }) => {
@@ -668,7 +689,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 <span>
                   More details
                   <span className="block text-xs font-normal text-muted-foreground">
-                    {alreadyOwned ? "Status" : "Quantity, status"}, rating, price, notes and tags
+                    {!alreadyOwned ? "Quantity, status, rating" : finishesScan ? "Status, rating" : "Rating"}, price, notes and tags
                   </span>
                 </span>
                 <ChevronDown
@@ -769,6 +790,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             </div>
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              {(!alreadyOwned || finishesScan) && (
               <div className="col-span-2 space-y-2 sm:col-span-1">
                 <label htmlFor="status" className="text-sm font-medium">
                   Status
@@ -789,6 +811,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                   </SelectContent>
                 </Select>
               </div>
+              )}
               <FormField id="purchasePrice" label="Purchase price" error={fieldErrors.purchasePrice}>
                 {(control) => (
                   <Input
@@ -848,18 +871,20 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"
-                disabled={submitting || (alreadyOwned && !finishesScan)}
+                disabled={submitting}
                 aria-describedby={alreadyOwned ? "picked-note" : undefined}
               >
                 {submitting
                   ? "Saving…"
                   : isEditing
                     ? "Save Changes"
-                    : alreadyOwned && finishesScan
-                      ? scanPrefill.barcode
-                        ? "Save the barcode to it"
-                        : "This is my bottle"
-                      : "Save Polish"}
+                    : !alreadyOwned
+                      ? "Save Polish"
+                      : !finishesScan
+                        ? "Add another bottle"
+                        : scanPrefill.barcode
+                          ? "Save the barcode to it"
+                          : "This is my bottle"}
               </Button>
               <Button
                 type="button"
@@ -934,7 +959,7 @@ function PickedPolish({
             ? "You already have this polish. Save the barcode to it, so your next scan finds it, or add another bottle."
             : scan
               ? "You already have this polish. Say it is this bottle to finish the scan, or add another bottle."
-              : "You already have this polish. Open it to change the number of bottles or your notes."
+              : "You already have this polish. If this is another bottle, add it. To change your notes or the number of bottles, open the polish."
           : "Saving adds this catalog polish. Its name, color and finish are the catalog’s; everything below is yours."}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -944,7 +969,7 @@ function PickedPolish({
           </Button>
         )}
         {owned && !scan && (
-          <Button asChild size="sm">
+          <Button asChild variant="outline" size="sm">
             <Link href={openHref}>Open it</Link>
           </Button>
         )}

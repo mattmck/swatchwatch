@@ -140,51 +140,72 @@ export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "sa
 }
 
 const WHERE: Record<PolishStatus, string> = {
-  owned: "is in your collection",
-  wishlist: "is on your wishlist",
-  destash: "is on your destash list",
-  archived: "is in your archive",
+  owned: "in your collection",
+  wishlist: "on your wishlist",
+  destash: "on your destash list",
+  archived: "in your archive",
 };
+const LIST: Record<PolishStatus, string> = {
+  owned: "collection",
+  wishlist: "wishlist",
+  destash: "destash list",
+  archived: "archive",
+};
+
+const bottles = (count: number) => (count === 1 ? "1 bottle" : `${count} bottles`);
+
+export interface SaveAsked {
+  /** The brand and name were typed, not chosen from the catalog. */
+  typedByHand: boolean;
+  /** The list the save asked for. */
+  asked?: PolishStatus | null;
+  /** The save was "Add another bottle", sent for the first time: a repeat may have added none. */
+  addedBottle?: boolean;
+}
 
 /** What the page says after a save, from what the API answered (`saved`). */
 export function savedMessage(
   polish: Pick<Polish, "brand" | "name" | "status" | "quantity">,
   saved: PolishSaved,
-  options: { typedByHand: boolean; asked?: PolishStatus | null }
+  options: SaveAsked
 ): { title: string; text: string } {
   const label = `${polish.brand} ${polish.name}`;
-  if (saved.alreadyHeld && polish.status === "owned" && (options.asked === "wishlist" || options.asked === "destash")) {
+  const status = polish.status ?? "owned";
+  const where = `${label} is ${WHERE[status]}.`;
+  // Only these two lists hold bottles; the others may still carry an old count.
+  const held = (status === "owned" || status === "destash") && polish.quantity ? polish.quantity : 0;
+
+  if (!saved.alreadyHeld) {
+    return saved.as === "private"
+      ? { title: "Saved as your own polish", text: `${where} This is your own private polish, not the catalog’s: only you can see it.` }
+      : {
+          title: "Added from the catalog",
+          text: options.typedByHand
+            ? `${where} The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed.`
+            : `${where} Its name, color and finish come from the catalog.`,
+        };
+  }
+  if (saved.movedFrom && saved.movedFrom !== status) {
+    return {
+      title: `Moved from your ${LIST[saved.movedFrom]}`,
+      text: `${where}${held ? ` You have ${bottles(held)} of it.` : ""}`,
+    };
+  }
+  if (status === "owned" && options.asked && options.asked !== "owned") {
     // The API never takes a polish out of the collection because it was named again.
-    const count = polish.quantity ? ` with ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"}` : "";
-    const list = options.asked === "wishlist" ? "wishlist" : "destash list";
     return {
       title: "Already in your collection",
-      text: `${label} stays in your collection${count}: it was not moved to your ${list}, and no bottle was added. To move it, open the polish.`,
+      text: `${label} stays in your collection${held ? ` with ${bottles(held)}` : ""}: it was not moved to your ${LIST[options.asked]}, and no bottle was added. To move it, open the polish.`,
     };
   }
-  const where = `${label} ${WHERE[polish.status ?? "owned"]}.`;
-  const source =
-    saved.as === "private"
-      ? "This is your own private polish, not the catalog’s: only you can see it."
-      : options.typedByHand
-        ? "The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed."
-        : "Its name, color and finish come from the catalog.";
-  if (saved.anotherBottle) {
+  if (saved.anotherBottle || options.addedBottle) {
     return {
-      title: "You had this polish already",
-      text: `${where} You now have ${polish.quantity === 1 ? "1 bottle" : `${polish.quantity} bottles`} of it. What you had written on it was kept. ${source}`,
+      title: `You now have ${bottles(polish.quantity ?? 1)}`,
+      text: `${label} was in your collection already, so this was added as another bottle.${options.typedByHand ? " What you had written on it was kept." : ""}`,
     };
   }
-  if (saved.alreadyHeld) {
-    // A typed quantity is for a new polish: the API keeps the count of one picked by its id (#1017).
-    const bottles =
-      polish.status === "owned" && polish.quantity
-        ? ` You have ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"} of it.`
-        : "";
-    return {
-      title: "You had this polish already",
-      text: `${where} Your details were saved to it, and nothing was added twice.${bottles} ${source}`,
-    };
-  }
-  return { title: saved.as === "private" ? "Saved as your own polish" : "Added from the catalog", text: `${where} ${source}` };
+  const kept = options.typedByHand ? "" : " Your details were saved to it.";
+  return status === "owned"
+    ? { title: "You had this polish already", text: `${where} No bottle was added${held ? `: you have ${bottles(held)} of it` : ""}.${kept} If one is missing, open the polish to add it.` }
+    : { title: `Already ${WHERE[status]}`, text: `${label} was there before, so nothing was added twice.${kept}` };
 }
