@@ -7,7 +7,7 @@ const PAGES = ["/dashboard/", "/polishes/", "/polishes/new/", "/polishes/import/
 test("the phone navigation names every page and has 44 px targets", async ({ page }) => {
   await page.goto("/polishes/");
   const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
-  for (const name of ["Dashboard", "Polishes", "Search", "Rapid Add"]) {
+  for (const name of ["Dashboard", "Polishes", "Color Search", "Rapid Add"]) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toBeInViewport({ ratio: 1 });
     const box = await link.boundingBox();
@@ -55,4 +55,12 @@ test("the account menu changes the theme, and a reload keeps it without a flash"
   const changes = await page.evaluate(() => (window as unknown as { themeChanges: string[] }).themeChanges);
   // The observer sees every element's class changes; none may have been <html> losing `dark`.
   expect(changes.every((className) => className.includes("dark"))).toBe(true);
+});
+
+test("the navigation's names never run into each other, with the Admin link too", async ({ page }) => {
+  await page.goto("/polishes/new/");
+  const links = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link");
+  const boxes = await links.evaluateAll((nodes) => nodes.map((node) => ({ name: node.textContent, clipped: node.scrollWidth > node.clientWidth })));
+  expect(boxes.length).toBeGreaterThanOrEqual(5);
+  expect(boxes.filter((box) => box.clipped)).toEqual([]);
 });

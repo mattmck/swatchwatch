@@ -7,6 +7,7 @@
 
 import { GENERIC_LABEL_NAMES, shadeNameKey } from "swatchwatch-shared";
 import type { SourceKind } from "../source-settings.js";
+import { MAX_PRODUCT_TITLE_LENGTH } from "../product-category.js";
 import { isLabelTextOnly } from "../suggested-shade-name";
 
 export interface RetailerTitle {
@@ -178,6 +179,9 @@ function stripBrand(segments: string[], brands: readonly string[]): string[] {
  * Reads the segments left after the brand. `sizedCodes` turns the sized-code rule on;
  * `usedSizedCode` tells whether it took a segment.
  */
+/** A collection named by its season and year ("OPIcons Spring 2026", "Fall '26"). */
+const DATED_COLLECTION_REGEX = /\b(?:spring|summer|fall|autumn|winter|holiday)\s+(?:20\d{2}|['\u2019]?2\d)$/i;
+
 function readSegments(
   segments: readonly string[],
   cleaned: string,
@@ -226,6 +230,11 @@ function readSegments(
   const lastLine = lines.length > 0 && shades.length === 0 ? lines.pop() : undefined;
   if (lastLine !== undefined) shades.push(lastLine);
 
+  // "OPI - OPIcons Spring 2026 - #NLS072 - Big Apple Energy": the text before the code is a dated
+  // collection, so the undated one after it is the shade (#948).
+  const noted = notes.find((note) => namesShade(note) && !DATED_COLLECTION_REGEX.test(note));
+  if (noted && shades.length > 0 && shades.every((shade) => DATED_COLLECTION_REGEX.test(shade))) shades.push(noted);
+
   const shadeName = shades[shades.length - 1]?.replace(TRAILING_FINISH_REGEX, "").trim();
   if (!shadeName) return { title: null, usedSizedCode };
 
@@ -243,6 +252,7 @@ export function parseRetailerTitle(
   brand: string,
   extraPrefixes: readonly string[] = []
 ): RetailerTitle | null {
+  if (title.length > MAX_PRODUCT_TITLE_LENGTH) return null;
   const cleaned = hyphenateTitleDashes(title.replace(PRE_ORDER_REGEX, "").trim());
   if (!cleaned) return null;
 
@@ -278,6 +288,7 @@ function hyphenateTitleDashes(title: string): string {
  * the whole title; otherwise the trimmed title is the shade name, with no line or code.
  */
 export function parseBrandStoreTitle(title: string, brand: string, rawVendor?: string | null): RetailerTitle | null {
+  if (title.length > MAX_PRODUCT_TITLE_LENGTH) return null;
   const trimmed = title.trim();
   const parseable = hyphenateTitleDashes(trimmed);
   const segments = parseable.replace(PRE_ORDER_REGEX, "").split(" - ");

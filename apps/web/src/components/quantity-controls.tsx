@@ -14,6 +14,8 @@ interface QuantityControlsProps {
   disabled?: boolean;
   /** The add is waiting on the add-guard dupe check (#266): disable the button meanwhile. */
   addPending?: boolean;
+  /** What is added, for a screen reader. */
+  name?: string;
 }
 
 export function QuantityControls({
@@ -24,19 +26,30 @@ export function QuantityControls({
   onAdd,
   disabled = false,
   addPending = false,
+  name,
 }: QuantityControlsProps) {
   if (!owned) {
     return (
-      <div className="w-[88px] flex justify-end pointer-coarse:w-auto">
+      <div className="flex justify-end sm:w-[88px] pointer-coarse:w-auto">
         <Button
           variant="outline"
           size="xs"
-          className="w-[88px] pointer-coarse:h-11"
+          className="min-w-[88px] pointer-coarse:h-11"
+          aria-label={name && !addPending ? `Add to collection: ${name}` : undefined}
+          title="Add to collection"
           onClick={onAdd}
           disabled={disabled || addPending}
           aria-busy={addPending || undefined}
         >
-          {addPending ? "Checking…" : "Add"}
+          {addPending ? (
+            "Checking…"
+          ) : (
+            <>
+              {/* On a phone the button has a line of its own. */}
+              <span className="sm:hidden">Add to collection</span>
+              <span className="hidden sm:inline">Add</span>
+            </>
+          )}
         </Button>
       </div>
     );

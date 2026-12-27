@@ -104,14 +104,15 @@ export function captureOutcomeForStatus(status: PolishStatus | null | undefined)
 
 /**
  * $1 capture_uuid, $2 user_id, $3 shade id. An Add through `PUT /api/polishes/{id}` leaves `status`
- * alone, so this is what tells a later create which polish the scan saved (`findSavedShade`).
+ * alone, so this is what tells a later create which polish the scan saved (`findSavedShade`). A
+ * `matched` scan keeps its polish unless an undo took it (`undoCaptureSave`).
  */
 export const RECORD_ADDED_SHADE_SQL = `UPDATE capture_session
 SET accepted_entity_type = 'shade',
     accepted_entity_id = $3
 WHERE capture_uuid = $1::uuid
   AND user_id = $2
-  AND status <> 'matched'`;
+  AND (status <> 'matched' OR accepted_entity_id IS NULL)`;
 
 const OUTCOME_IS_STRONGER_SQL = `COALESCE(array_position($4::text[], cs.outcome), 0) < array_position($4::text[], $3::text)`;
 

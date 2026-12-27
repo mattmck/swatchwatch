@@ -785,16 +785,25 @@ export type AuthenticatedHandler = (
 
 export type AdminHandler = AuthenticatedHandler;
 
+/** A signed-in answer is one person's: no cache may keep it, unless the handler chose its own rule. */
+function neverStored(response: HttpResponseInit): HttpResponseInit {
+  const headers = response.headers;
+  const chosen = headers && new Headers(headers as ConstructorParameters<typeof Headers>[0]).has("cache-control");
+  if (chosen) return response;
+  return { ...response, headers: { ...(headers as Record<string, string> | undefined), "Cache-Control": "private, no-store" } };
+}
+
 export function withAuth(
   handler: AuthenticatedHandler
 ): (request: HttpRequest, context: InvocationContext) => Promise<HttpResponseInit> {
   return async (request, context) => {
+    let auth: Awaited<ReturnType<typeof authenticateRequest>>;
     try {
-      const auth = await authenticateRequest(request, context);
-      return handler(request, context, auth.userId, auth);
+      auth = await authenticateRequest(request, context);
     } catch (error) {
       return authFailureResponse(error, context, "withAuth");
     }
+    return neverStored(await handler(request, context, auth.userId, auth));
   };
 }
 
@@ -802,17 +811,18 @@ export function withAdmin(
   handler: AdminHandler
 ): (request: HttpRequest, context: InvocationContext) => Promise<HttpResponseInit> {
   return async (request, context) => {
+    let auth: Awaited<ReturnType<typeof authenticateRequest>>;
     try {
-      const auth = await authenticateRequest(request, context);
-      if (auth.role !== "admin") {
-        return {
-          status: 403,
-          jsonBody: { error: "Admin role required" },
-        };
-      }
-      return handler(request, context, auth.userId);
+      auth = await authenticateRequest(request, context);
     } catch (error) {
       return authFailureResponse(error, context, "withAdmin");
     }
+    if (auth.role !== "admin") {
+      return {
+        status: 403,
+        jsonBody: { error: "Admin role required" },
+      };
+    }
+    return neverStored(await handler(request, context, auth.userId));
   };
 }

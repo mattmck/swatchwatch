@@ -8,9 +8,11 @@ import {
 } from "@/lib/msal-config";
 import { accountDisplayName } from "@/lib/account-menu";
 import { accountProfileStore } from "@/lib/account-profile-store";
+import { useSignInKnown } from "@/hooks/use-sign-in-known";
 import { forgetDeviceAccount } from "@/lib/device-account";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
+import { signingOut } from "@/lib/signing-out";
 
 export interface AuthUser {
   name: string;
@@ -48,11 +50,13 @@ export function postSignInStartPage(): string {
  */
 export function useAuth(): UseAuthReturn {
   const { instance, accounts } = useMsal();
-  const isAuthenticated = useIsAuthenticated();
+  const known = useSignInKnown();
+  const isAuthenticated = useIsAuthenticated() && known;
   // The stored name wins over the sign-in's (#701).
   const profile = useSyncExternalStore(accountProfileStore.subscribe, accountProfileStore.get, () => null);
 
-  const account = instance.getActiveAccount() ?? accounts[0] ?? null;
+  // MSAL throws when asked before it has started, which a public page does not wait for.
+  const account = known ? (instance.getActiveAccount() ?? accounts[0] ?? null) : null;
   const roleClaimsRaw = (account?.idTokenClaims as { roles?: string[] | string } | undefined)?.roles;
   const roleClaims = Array.isArray(roleClaimsRaw)
     ? roleClaimsRaw
@@ -69,15 +73,20 @@ export function useAuth(): UseAuthReturn {
       }
     : null;
 
-  const login = (options?: LoginOptions) =>
-    instance.loginRedirect({
+  const login = async (options?: LoginOptions) => {
+    // A public page can be tapped before the sign-in library has started. Does nothing once it has.
+    await instance.initialize();
+    await instance.loginRedirect({
       scopes: buildLoginRequestScopes(),
       extraQueryParameters: buildPolicyQueryParameters(),
       ...(options?.redirectStartPage ? { redirectStartPage: options.redirectStartPage } : {}),
     });
+  };
 
   // The one sign-out: the account menu and the sidebar's user card both call it.
   const logout = () => {
+    // Shown by AuthProvider in place of the page until the browser has left.
+    signingOut.start();
     // Nothing of this account stays for the next person on a shared phone or browser.
     forgetDeviceAccount(safeLocalStorage());
     // Target the active SwatchWatch account explicitly so sign-out is

@@ -635,6 +635,14 @@ describe("hex-labels — POST label", () => {
     samplePoint: { x: 0.4, y: 0.6, size: 5, imageWidth: 800, imageHeight: 600 },
   };
 
+  it("never labels a private shade: the lookup leaves user_submitted out", async () => {
+    responder = saveResponder({ shade: false });
+    const res = await invoke("admin-hex-labels-save", { method: "POST", userId: ADMIN, body });
+    assert.equal(res.status, 404);
+    const lookup = handlerCalls().find(({ sql }) => /FROM shade s\s+JOIN brand b/.test(sql));
+    assert.match(lookup.sql, /s\.status <> 'user_submitted'/);
+  });
+
   it("creates a manual label (201) from the picked image without touching shade hexes", async () => {
     responder = saveResponder();
     const res = await invoke("admin-hex-labels-save", { method: "POST", userId: ADMIN, body });

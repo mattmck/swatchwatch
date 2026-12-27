@@ -33,6 +33,7 @@ export function useCaptureView(scan: BottleScan) {
     bottle,
     activeViewRef,
     manualSurface,
+    queuedSkips,
     hints,
     sticky,
     cameraFlash,
@@ -51,8 +52,10 @@ export function useCaptureView(scan: BottleScan) {
   // The next side is asked for as soon as a photo is taken, while the server still reads it.
   const pending = bottleSequence ? pendingSurfaces(frames) : [];
   const capturePlan = bottleSequence
-    ? deriveBottleCaptureView(bottle, { brandKnown: Boolean(sticky.brandId), pending })
+    ? deriveBottleCaptureView(bottle, { brandKnown: Boolean(sticky.brandId), pending: [...pending, ...queuedSkips] })
     : { view: null, reading: false };
+  /** A skip on its way passes its side over like a photo does, but nothing is being read for it. */
+  const readingPhotos = pending.length > 0;
   const bottleView = capturePlan.view;
   const activeView = manualSurface && bottleSequence ? viewForSurface(manualSurface, bottleView) : bottleView;
   /** Starting the session does not hold up the next photo in the bottle sequence; anything else does. */
@@ -91,7 +94,7 @@ export function useCaptureView(scan: BottleScan) {
     bottleSequence && phase === "collecting"
       ? matching
         ? { tone: "info", text: "Finding your polish…" }
-        : capturePlan.reading
+        : readingPhotos
           ? { tone: "info", text: activeView ? "Reading that photo… keep going" : "Reading your photos…" }
           : badge && activeView
             ? { tone: "info", text: "Barcode read. A few photos to go." }
@@ -103,12 +106,11 @@ export function useCaptureView(scan: BottleScan) {
     cameraFlash ??
     (!captureMode.ready && !flagsFailed ? { tone: "info", text: "Getting ready…" } : null) ??
     sequenceStatus ??
+    // A result in the sheet is on screen already; only the form further up the page needs pointing at.
     (session.verdict
-      ? {
-          tone: "success",
-          text: verdictHeadline(session.verdict),
-          action: verdictAsSheet ? undefined : { label: "See result", onClick: scrollToVerdict },
-        }
+      ? verdictAsSheet
+        ? null
+        : { tone: "success", text: verdictHeadline(session.verdict), action: { label: "See result", onClick: scrollToVerdict } }
       : badge
         ? { tone: "success", text: badge.checking ? `Scanned ${badge.gtin} — checking…` : `Scanned ${badge.gtin}` }
         : null);
@@ -135,7 +137,7 @@ export function useCaptureView(scan: BottleScan) {
     scanning,
     busy,
     pending,
-    capturePlan,
+    readingPhotos,
     activeView,
     captureBusy,
     matching,

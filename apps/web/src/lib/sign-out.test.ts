@@ -17,18 +17,30 @@ function recorder(overrides: Partial<Parameters<typeof signOutOrLeave>[0]> = {})
 describe("signOutOrLeave", () => {
   it("forgets the account and goes home when the redirect cannot start", async () => {
     const { calls, steps } = recorder({
+      wait: () => new Promise<void>(() => {}),
       redirect: async () => {
         throw new Error("interaction_in_progress");
       },
     });
     await signOutOrLeave(steps);
-    assert.deepEqual(calls, ["forget", "home"]);
+    assert.deepEqual(calls, ["forget", "home"], "without waiting out the time limit");
   });
 
   it("gives a started redirect time to unload the page, then falls back", async () => {
     const { calls, steps } = recorder();
     await signOutOrLeave(steps);
     assert.deepEqual(calls, ["redirect", `wait:${SIGN_OUT_REDIRECT_GRACE_MS}`, "forget", "home"]);
+  });
+
+  it("does not wait for ever on a redirect that never gets going", async () => {
+    // The sign-in host's address list never arrives, so MSAL neither leaves nor fails.
+    const { calls, steps } = recorder({ redirect: () => new Promise<void>(() => {}) });
+    const done = await Promise.race([
+      signOutOrLeave(steps).then(() => "left"),
+      new Promise((resolve) => setTimeout(resolve, 100, "still waiting")),
+    ]);
+    assert.equal(done, "left");
+    assert.deepEqual(calls, [`wait:${SIGN_OUT_REDIRECT_GRACE_MS}`, "forget", "home"]);
   });
 
   it("does nothing more while the redirect is unloading the page", async () => {
@@ -41,6 +53,7 @@ describe("signOutOrLeave", () => {
 
   it("still goes home when the account cannot be forgotten, and never rejects", async () => {
     const { calls, steps } = recorder({
+      wait: () => new Promise<void>(() => {}),
       redirect: async () => {
         throw new Error("redirect failed");
       },

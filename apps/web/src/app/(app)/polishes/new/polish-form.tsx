@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { PolishTip } from "@/components/polish-tip";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FinishName, PolishCreateRequest, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
-import { ChevronDown } from "lucide-react";
+import { changedPolishFields } from "@/lib/polish-form-changes";
+import { ChevronDown, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
-import { createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
+import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
 import {
   dupesForNewShade,
   newShadeGuardKey,
@@ -43,7 +45,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ColorDot } from "@/components/color-dot";
+import { ErrorState } from "@/components/error-state";
+import { loadErrorMessage } from "@/lib/offline";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
 import { RAPID_ADD_HREF } from "@/lib/app-nav";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
@@ -68,7 +71,13 @@ const PRESET_SWATCHES = [
 
 const RATING_STARS = [1, 2, 3, 4, 5] as const;
 
+/** Add and edit share an address path, so the router keeps this mounted from one to the other: start over. */
 export default function PolishForm() {
+  const editId = useSearchParams().get("id");
+  return <PolishFormFields key={editId ?? "new"} />;
+}
+
+function PolishFormFields() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");
@@ -86,7 +95,8 @@ export default function PolishForm() {
     /** Selected finishes in selection order; the first is the primary finish. */
     finishes: [] as FinishName[],
     collection: "",
-    quantity: 1,
+    /** As typed: empty while the number is being replaced. */
+    quantity: "1",
     status: "owned" as PolishStatus,
     /** Purchase price as typed (empty = none). */
     purchasePrice: "",
@@ -98,12 +108,22 @@ export default function PolishForm() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [loadingExisting, setLoadingExisting] = useState(false);
+  // The last add ended without an answer from the API: it may have been saved all the same.
+  const unansweredRef = useRef(false);
+  const [loadingExisting, setLoadingExisting] = useState(isEditing);
+  // Edit mode: the polish could not be loaded. The form is not shown then: saving it would write its
+  // empty fields over the stored ones.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   // Edit mode: the status the polish had when loaded. Moving it into owned/wishlist is an add.
   const [originalStatus, setOriginalStatus] = useState<PolishStatus | null | undefined>(undefined);
   // Edit mode: the color shown when loaded. Sent back only when it was changed, so saving another
   // field never turns a guessed color into the brand's own.
   const [originalHex, setOriginalHex] = useState("");
+  // Edit mode: the form as loaded, so that a save sends only what was changed in it.
+  const loadedFormRef = useRef<typeof form | null>(null);
+  // Edit mode: the fields of saves that got no answer. They may be stored, so they are sent again.
+  const unansweredFieldsRef = useRef(new Set<string>());
   // The optional fields: folded away on a new polish, open when editing.
   const [moreOpen, setMoreOpen] = useState(isEditing);
   // Add guard (#266): saving as owned/wishlist shows owned near-dupes first.
@@ -121,6 +141,7 @@ export default function PolishForm() {
   // they are not (or no longer) in the reference finish list, so editing never silently drops them.
   const [savedFinishes, setSavedFinishes] = useState<string[]>([]);
   const minQuantity = isEditing ? 0 : 1;
+  const quantity = form.quantity === "" ? minQuantity : Math.max(minQuantity, Math.floor(Number(form.quantity)) || 0);
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(
     () => buildFinishOptions(finishTypes, savedFinishes),
@@ -149,9 +170,10 @@ export default function PolishForm() {
 
   useEffect(() => {
     if (!editId) return;
-    setLoadingExisting(true);
+    let cancelled = false;
     getPolish(editId)
       .then((data) => {
+        if (cancelled) return;
         const existingFinishes = resolvePolishFinishes(data)
           .map((finish) => finish.trim().toLowerCase())
           .map((finish) => (finish === "cream" ? "creme" : finish))
@@ -164,28 +186,36 @@ export default function PolishForm() {
           legacyFinish: data.finish ?? "",
           primary: existingFinishes[0],
         });
-        setForm({
+        const loadedForm = {
           brand: data.brand ?? "",
           name: data.name ?? "",
           color: data.color ?? "",
           colorHex: resolveDisplayHex(data) ?? "",
           finishes: Array.from(new Set(existingFinishes)),
           collection: data.collection ?? "",
-          quantity: data.quantity ?? 1,
-          status: data.status ?? "owned",
+          quantity: String(data.quantity ?? 1),
+          status: data.status ?? ("owned" as PolishStatus),
           purchasePrice: data.purchasePrice != null ? String(data.purchasePrice) : "",
           purchaseCurrency: data.purchaseCurrency ?? "",
           size: data.size ?? "",
           rating: data.rating ?? 0,
           notes: data.notes ?? "",
           tags: data.tags?.join(", ") ?? "",
-        });
+        };
+        // Not in the collection yet: this save adds it, with every field.
+        loadedFormRef.current = data.status ? loadedForm : null;
+        setForm(loadedForm);
       })
       .catch((err: unknown) => {
-        setSubmitError(err instanceof Error ? err.message : "Failed to load polish details");
+        if (!cancelled) setLoadError(loadErrorMessage(err, "The polish could not be loaded."));
       })
-      .finally(() => setLoadingExisting(false));
-  }, [editId]);
+      .finally(() => {
+        if (!cancelled) setLoadingExisting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editId, loadAttempt]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -211,7 +241,7 @@ export default function PolishForm() {
     const emptyValue = isEditing ? null : undefined;
     const tags = form.tags.split(",").map((t) => t.trim()).filter(Boolean);
     // An owned polish saved with 0 bottles is archived, like − on the last bottle (D5c).
-    const status = formStatusForSave(form.status, form.quantity);
+    const status = formStatusForSave(form.status, quantity);
     const shadeFields: PolishCreateRequest = {
       brand: form.brand,
       name: form.name,
@@ -219,11 +249,12 @@ export default function PolishForm() {
       vendorHex: hex && form.colorHex !== originalHex ? hex : undefined,
       finish: legacyFinishForSubmit(),
       finishes: form.finishes,
-      collection: form.collection || undefined,
+      // Editing sends an emptied name too, so it is cleared.
+      collection: isEditing ? form.collection.trim() : form.collection.trim() || undefined,
     };
-    const payload: PolishUpdateRequest = {
+    const fullPayload: PolishUpdateRequest = {
       ...(catalogPolish ? {} : shadeFields),
-      quantity: form.quantity,
+      quantity,
       status,
       purchasePrice: parsedPrice === null ? emptyValue : Math.round(parsedPrice * 100) / 100,
       purchaseCurrency: currency || emptyValue,
@@ -236,6 +267,14 @@ export default function PolishForm() {
         ? { barcode: scanPrefill.barcode, barcodeFormat: scanPrefill.barcodeFormat }
         : {}),
     };
+    const loadedForm = loadedFormRef.current;
+    const payload =
+      isEditing && loadedForm
+        ? {
+            ...Object.fromEntries(Object.entries(fullPayload).filter(([key]) => unansweredFieldsRef.current.has(key))),
+            ...changedPolishFields(loadedForm, form, fullPayload),
+          }
+        : fullPayload;
     // `status`, not `form.status`: an owned polish saved with 0 bottles is archived, not an add.
     const intent: AddGuardIntent | null =
       status === "owned" ? "own" : status === "wishlist" ? "wishlist" : null;
@@ -278,7 +317,13 @@ export default function PolishForm() {
           `${detailHref(updated.id, listHref)}${archived}`
         );
       } else {
-        const created = await createPolish({ ...payload, brand: form.brand, name: form.name, color: form.color });
+        const created = await createPolish({
+          ...payload,
+          brand: form.brand,
+          name: form.name,
+          color: form.color,
+          ...(unansweredRef.current ? { retry: true } : {}),
+        });
         if (created?.id && listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
           leaveManualSave(safeSessionStorage(), {
@@ -300,7 +345,9 @@ export default function PolishForm() {
         }
       }
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to save polish");
+      unansweredRef.current = !(err instanceof ApiError) || err.status >= 500;
+      if (unansweredRef.current) Object.keys(payload).forEach((key) => unansweredFieldsRef.current.add(key));
+      setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
     } finally {
       setSubmitting(false);
     }
@@ -308,6 +355,19 @@ export default function PolishForm() {
 
   if (loadingExisting) {
     return <BrandSpinner label="Loading polish…" />;
+  }
+
+  if (loadError) {
+    return (
+      <ErrorState
+        message={loadError}
+        onRetry={() => {
+          setLoadError(null);
+          setLoadingExisting(true);
+          setLoadAttempt((attempt) => attempt + 1);
+        }}
+      />
+    );
   }
 
   return (
@@ -336,10 +396,6 @@ export default function PolishForm() {
       )}
 
       <Card className="relative overflow-hidden">
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-        />
         <CardHeader>
           <CardTitle>Polish details</CardTitle>
           {!catalogPolish && <CardDescription>Brand, name and color are enough. The rest is optional.</CardDescription>}
@@ -360,7 +416,7 @@ export default function PolishForm() {
             )}
             {catalogPolish ? (
               <div className="flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2">
-                <ColorDot hex={originalHex} size="md" className="shrink-0" />
+                <PolishTip hex={originalHex} finishes={form.finishes} />
                 <div className="min-w-0 text-sm">
                   <p className="break-words font-medium">{`${form.brand} ${form.name}`}</p>
                   <p className="text-muted-foreground">
@@ -429,7 +485,7 @@ export default function PolishForm() {
                   <p className="text-xs text-muted-foreground">
                     Pick the closest color. Color search and the duplicate check use it.
                   </p>
-                  <div className="mt-2 grid grid-cols-7 gap-2 sm:grid-cols-10">
+                  <div className="mt-2 grid grid-cols-[repeat(auto-fill,2.25rem)] gap-2 pointer-coarse:grid-cols-[repeat(auto-fill,2.75rem)]">
                     {PRESET_SWATCHES.map((hex) => {
                       const isSelected = form.colorHex.toLowerCase() === hex.toLowerCase();
                       return (
@@ -525,15 +581,16 @@ export default function PolishForm() {
                 <Input
                   id="quantity"
                   type="number"
+                  inputMode="numeric"
+                  step={1}
                   min={minQuantity}
                   value={form.quantity}
-                  aria-describedby={isEditing && form.quantity === 0 ? "quantity-archive-hint" : undefined}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    update("quantity", Number.isNaN(parsed) ? minQuantity : Math.max(minQuantity, parsed));
-                  }}
+                  aria-describedby={isEditing && quantity === 0 ? "quantity-archive-hint" : undefined}
+                  onChange={(e) => update("quantity", e.target.value)}
+                  // An emptied box shows what would be saved once the user moves on.
+                  onBlur={() => update("quantity", String(quantity))}
                 />
-                {isEditing && form.quantity === 0 && form.status === "owned" && (
+                {isEditing && quantity === 0 && form.status === "owned" && (
                   <p id="quantity-archive-hint" className="text-xs text-muted-foreground">
                     Saving with 0 bottles archives this polish.
                   </p>
@@ -554,11 +611,7 @@ export default function PolishForm() {
                 <span id="rating-label" className="text-sm font-medium">
                   Rating
                 </span>
-                <div className="relative flex items-center gap-3 overflow-hidden rounded-xl border border-brand-lilac/40 bg-card px-3 py-2 shadow-sm">
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 opacity-30 [background:linear-gradient(120deg,rgba(248,211,226,0.6),rgba(156,123,255,0.35))]"
-                  />
+                <div className="relative flex flex-wrap items-center gap-x-3 overflow-hidden rounded-lg">
                   <div role="group" aria-labelledby="rating-label" className="relative flex gap-1 pointer-coarse:gap-0">
                     {RATING_STARS.map((star) => {
                       const isActive = star <= form.rating;
@@ -567,15 +620,15 @@ export default function PolishForm() {
                           key={star}
                           type="button"
                           onClick={() => update("rating", form.rating === star ? 0 : star)}
-                          className={`relative z-10 rounded-full p-1 transition-transform pointer-coarse:py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`relative z-10 rounded-full p-1 transition-transform pointer-coarse:p-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isActive
-                              ? "scale-105 drop-shadow-[0_6px_20px_rgba(158,91,255,0.35)]"
+                              ? ""
                               : "opacity-70 hover:opacity-100"
                           }`}
                           aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
                           aria-pressed={isActive}
                         >
-                          <GradientStar active={isActive} gradientId={`rating-star-${star}`} />
+                          <Star className={cn("size-6", isActive && "fill-current")} aria-hidden="true" />
                         </button>
                       );
                     })}
@@ -647,7 +700,7 @@ export default function PolishForm() {
                 placeholder="Formula notes, number of coats, etc."
                 value={form.notes}
                 onChange={(e) => update("notes", e.target.value)}
-                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+                className="flex w-full rounded-lg border border-input bg-card px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
               />
             </div>
 
@@ -675,7 +728,6 @@ export default function PolishForm() {
               <Button
                 type="submit"
                 disabled={submitting}
-                className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90 disabled:opacity-60"
               >
                 {submitting ? "Saving…" : isEditing ? "Save Changes" : "Save Polish"}
               </Button>
@@ -700,26 +752,5 @@ export default function PolishForm() {
       </Card>
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={listHref} />
     </div>
-  );
-}
-
-function GradientStar({ active, gradientId }: { active: boolean; gradientId: string }) {
-  return (
-    <svg viewBox="0 0 24 24" role="presentation" className="size-6 drop-shadow-sm" aria-hidden>
-      <defs>
-        <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="oklch(0.852 0.107 341.3)" />
-          <stop offset="100%" stopColor="oklch(0.546 0.275 290.7)" />
-        </linearGradient>
-      </defs>
-      <polygon
-        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-        fill={active ? `url(#${gradientId})` : "transparent"}
-        stroke={active ? "oklch(0.546 0.275 290.7)" : "oklch(0.785 0.128 299.5)"}
-        strokeWidth={active ? 1.2 : 1}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

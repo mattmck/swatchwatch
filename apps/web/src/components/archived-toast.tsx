@@ -68,25 +68,23 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
 
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <span>
-        {polish.brand} {polish.name} ·
+      <span className="w-full">
+        {polish.brand} {polish.name}
       </span>
-      {ARCHIVE_REASONS.map((value, index) => (
-        <span key={value} className="flex items-center gap-1">
-          {index > 0 && <span aria-hidden="true">·</span>}
-          <button
-            type="button"
-            className={cn(
-              "rounded px-1 underline-offset-2 hover:underline disabled:opacity-60",
-              reason === value && "font-semibold underline"
-            )}
-            aria-pressed={reason === value}
-            disabled={pending}
-            onClick={() => choose(value)}
-          >
-            {ARCHIVE_REASON_LABELS[value]}
-          </button>
-        </span>
+      {ARCHIVE_REASONS.map((value) => (
+        <button
+          key={value}
+          type="button"
+          className={cn(
+            "-ml-1 mr-2 rounded px-1 underline-offset-2 hover:underline disabled:opacity-60",
+            reason === value && "font-semibold underline"
+          )}
+          aria-pressed={reason === value}
+          disabled={pending}
+          onClick={() => choose(value)}
+        >
+          {ARCHIVE_REASON_LABELS[value]}
+        </button>
       ))}
     </span>
   );

@@ -13,6 +13,7 @@ import {
 import { getShadeSourceProducts, setShadeProductCategory } from "@/lib/api";
 import { AdminOnly } from "@/components/admin-hex-sip-panel";
 import { Badge } from "@/components/ui/badge";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -40,11 +41,17 @@ export function MarkAccessoryButton({
   compact?: boolean;
   onMarked: (category: ProductCategory) => void;
 }) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [saving, setSaving] = useState(false);
   if (resolveProductCategory(productCategory) === "accessory") return null;
 
   async function mark() {
-    if (!window.confirm("Mark this shade as an accessory? A shade nobody holds is hidden from the catalog.")) return;
+    const confirmed = await confirm({
+      title: "Mark this shade as an accessory?",
+      description: "Accessories nobody holds are hidden from the catalog and search.",
+      confirmLabel: "Mark as accessory",
+    });
+    if (!confirmed) return;
     setSaving(true);
     try {
       const result = await setShadeProductCategory(shadeId, "accessory");
@@ -58,18 +65,21 @@ export function MarkAccessoryButton({
   }
 
   return (
-    <Button
-      type="button"
-      size={compact ? "icon-xs" : "xs"}
-      variant="outline"
-      disabled={disabled || saving}
-      onClick={mark}
-      title="Mark as accessory (not a polish)"
-      aria-label={compact ? "Mark as accessory" : undefined}
-    >
-      {saving ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <PackageX className="size-3" aria-hidden />}
-      {!compact && "Accessory"}
-    </Button>
+    <>
+      {confirmDialog}
+      <Button
+        type="button"
+        size={compact ? "icon-xs" : "xs"}
+        variant="outline"
+        disabled={disabled || saving}
+        onClick={mark}
+        title="Mark as accessory (not a polish)"
+        aria-label={compact ? "Mark as accessory" : undefined}
+      >
+        {saving ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <PackageX className="size-3" aria-hidden />}
+        {!compact && "Accessory"}
+      </Button>
+    </>
   );
 }
 

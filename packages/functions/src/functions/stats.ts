@@ -15,6 +15,7 @@ import type { CollectionStatsResponse } from "swatchwatch-shared";
 import { query } from "../lib/db";
 import { withAuth } from "../lib/auth";
 import { withCors } from "../lib/http";
+import { withGzipJson } from "../lib/compress-json";
 import { cacheGetJson, cacheSetJson } from "../lib/cache";
 import { internalServerError } from "../lib/errors";
 import {
@@ -50,5 +51,5 @@ app.http("stats-collection", {
   methods: ["GET", "OPTIONS"],
   authLevel: "anonymous",
   route: "stats/collection",
-  handler: withCors(withAuth(getCollectionStats)),
+  handler: withCors(withGzipJson(withAuth(getCollectionStats))),
 });

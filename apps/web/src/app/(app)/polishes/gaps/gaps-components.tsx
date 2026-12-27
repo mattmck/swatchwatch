@@ -1,15 +1,20 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import type { CollectionGapCell, HueFamily, LightnessBand, Polish } from "swatchwatch-shared";
-import { HUE_FAMILY_ORDER } from "@/lib/color-utils";
-import { ColorDot } from "@/components/color-dot";
-import { Badge } from "@/components/ui/badge";
+import { gapCellToSeedHex, HUE_FAMILY_ORDER, LIGHTNESS_BAND_ORDER } from "@/lib/color-utils";
+import { PolishSwatch, PolishTip, SwatchWords } from "@/components/polish-tip";
+import { cn } from "@/lib/utils";
 import { detailHref } from "@/lib/detail-href";
 import {
+  cellKey,
+  cellName,
+  type CellSeverity,
+  getSeverity,
   getVisibleItems,
+  HUE_META,
   LIGHTNESS_META,
+  SEVERITY_META,
   shouldShowTruncationSummary,
-  type RowCellPresentation,
-  getRowCellPresentation,
 } from "./gaps-utils";
 
 export type CellBoundPolish = {
@@ -27,7 +32,7 @@ export type CellBoundPolish = {
  * @param emptyLabel Message shown when `items` is empty.
  * @param resolveVisibleItems Optional override for computing visible rows (used by tests).
  * @param returnTo `returnTo` for the detail links (#348); defaults to the current page.
- * @returns A card-like list with count badge, up to six links, and optional truncation summary.
+ * @returns A list with its count, up to six links, and optional truncation summary.
  */
 export function CellMatchesList({
   title,
@@ -45,118 +50,106 @@ export function CellMatchesList({
   const visible = resolveVisibleItems(items, 6);
 
   return (
-    <div className="rounded-md border bg-muted/30 p-2">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-          {title}
-        </p>
-        <Badge variant="outline" className="h-5 px-2 text-[10px]">
-          {items.length}
-        </Badge>
-      </div>
+    <section aria-label={title} className="space-y-1">
+      <h3 className="text-sm font-semibold">
+        {title} <span className="font-normal text-muted-foreground">{items.length}</span>
+      </h3>
       {visible.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{emptyLabel}</p>
+        <p className="text-sm text-muted-foreground">{emptyLabel}</p>
       ) : (
-        <div className="space-y-1.5">
+        <>
           {visible.map((item) => (
             <Link
               key={item.polish.id}
               href={detailHref(item.polish.id, returnTo)}
-              className="flex items-center gap-2 rounded-md border bg-background/85 px-2 py-1.5 text-xs transition hover:bg-background"
+              className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <ColorDot hex={item.colorHex} size="sm" />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {item.polish.brand} · {item.polish.name}
+              <PolishSwatch polish={item.polish} decorative />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{item.polish.name}</span>
+                <span className="block truncate text-sm text-muted-foreground">{item.polish.brand}</span>
+                <SwatchWords polish={item.polish} />
               </span>
             </Link>
           ))}
           {shouldShowTruncationSummary(items.length, visible.length) && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Showing {visible.length} of {items.length}
             </p>
           )}
-        </div>
+        </>
       )}
-    </div>
+    </section>
+  );
+}
+
+/** The tip of a cell: its color painted large when covered, small when thin, only an outline when missing. */
+export function CellTip({ cell, severity }: { cell: Pick<CollectionGapCell, "hueFamily" | "lightnessBand">; severity: CellSeverity }) {
+  return (
+    <PolishTip
+      hex={severity === "missing" ? null : gapCellToSeedHex(cell.hueFamily, cell.lightnessBand)}
+      size={severity === "thin" ? "xs" : "sm"}
+    />
   );
 }
 
 /**
- * Render one lightness row of heatmap cells across all hue families.
- * @param lightnessBand Row lightness band.
- * @param cellsByKey Precomputed cell lookup map.
- * @param maxCellCount Maximum cell count in analysis.
- * @param missingKeys Set of missing cell keys.
- * @param thinKeys Set of thin cell keys.
- * @param selectedCellKey Currently selected key.
- * @param onSelect Called with a cell key when user clicks a cell.
- * @param resolveCellPresentation Optional override for row cell derivation (used by tests).
- * @returns Row label plus one button per hue family; missing cell entries render as empty placeholders.
+ * The owned shades by hue and lightness, one button per cell. On a phone the hues run down the page, so
+ * all of it fits; on wide screens they run across.
  */
-export function Row({
-  lightnessBand,
+export function GapGrid({
   cellsByKey,
-  maxCellCount,
   missingKeys,
   thinKeys,
   selectedCellKey,
   onSelect,
-  resolveCellPresentation = getRowCellPresentation,
 }: {
-  lightnessBand: LightnessBand;
   cellsByKey: Map<string, CollectionGapCell>;
-  maxCellCount: number;
   missingKeys: Set<string>;
   thinKeys: Set<string>;
   selectedCellKey: string | null;
   onSelect: (key: string) => void;
-  resolveCellPresentation?: (params: {
-    hueFamily: HueFamily;
-    lightnessBand: LightnessBand;
-    cellsByKey: Map<string, CollectionGapCell>;
-    maxCellCount: number;
-    missingKeys: Set<string>;
-    thinKeys: Set<string>;
-    selectedCellKey: string | null;
-  }) => RowCellPresentation | null;
 }) {
+  const labelClass = "flex items-center text-xs leading-tight text-muted-foreground";
   return (
-    <>
-      <div className="flex items-center rounded-md border border-brand-lilac/45 bg-muted/40 px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground sm:px-3 sm:text-xs sm:tracking-[0.12em]">
-        {LIGHTNESS_META[lightnessBand].label}
-      </div>
-      {HUE_FAMILY_ORDER.map((hueFamily) => {
-        const cellView = resolveCellPresentation({
-          hueFamily,
-          lightnessBand,
-          cellsByKey,
-          maxCellCount,
-          missingKeys,
-          thinKeys,
-          selectedCellKey,
-        });
-
-        if (!cellView) {
-          return <div key={`${hueFamily}:${lightnessBand}`} />;
-        }
-
-        return (
-          <button
-            key={cellView.key}
-            type="button"
-            title={cellView.title}
-            onClick={() => onSelect(cellView.key)}
-            className={`group relative h-20 rounded-lg border p-2 text-left transition hover:scale-[1.02] hover:shadow-glow-brand ${cellView.className}`}
-            style={cellView.style}
-          >
-            <p className="text-[10px] font-medium uppercase tracking-[0.08em] opacity-75">
-              {cellView.lightnessShort}
-            </p>
-            <p className="mt-1 text-2xl font-black leading-none">{cellView.count}</p>
-            <p className="mt-1 text-[10px] font-medium opacity-80">{cellView.severityLabel}</p>
-          </button>
-        );
-      })}
-    </>
+    <div className="grid grid-cols-[4rem_repeat(5,minmax(0,1fr))] gap-1 lg:grid-flow-col lg:grid-cols-[5rem_repeat(8,minmax(0,1fr))] lg:grid-rows-[auto_repeat(5,auto)] lg:gap-2">
+      <span aria-hidden="true" />
+      {LIGHTNESS_BAND_ORDER.map((band) => (
+        <span key={band} className={cn(labelClass, "justify-center text-center lg:justify-start lg:text-left")}>
+          {LIGHTNESS_META[band].label}
+        </span>
+      ))}
+      {HUE_FAMILY_ORDER.map((hueFamily) => (
+        <Fragment key={hueFamily}>
+          <span className={cn(labelClass, "lg:justify-center lg:text-center")}>
+            {/* Break after the slash ("Oranges/Corals") rather than in the middle of a word. */}
+            {HUE_META[hueFamily].label.replace("/", "/\u200B")}
+          </span>
+          {LIGHTNESS_BAND_ORDER.map((lightnessBand) => {
+            const key = cellKey({ hueFamily, lightnessBand });
+            const cell = cellsByKey.get(key);
+            if (!cell) return <span key={key} />;
+            const severity = getSeverity(cell, missingKeys, thinKeys);
+            const selected = key === selectedCellKey;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={selected}
+                aria-label={`${cellName(cell)}: ${cell.count} ${cell.count === 1 ? "color" : "colors"}, ${SEVERITY_META[severity].label.toLowerCase()}`}
+                onClick={() => onSelect(key)}
+                className={cn(
+                  "flex min-h-16 flex-col items-center justify-end gap-1 rounded-lg border bg-card p-1.5 text-sm outline-none hover:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring",
+                  selected && "border-primary bg-accent text-accent-foreground hover:border-primary"
+                )}
+              >
+                <CellTip cell={cell} severity={severity} />
+                <span className="font-semibold leading-none">{cell.count}</span>
+              </button>
+            );
+          })}
+        </Fragment>
+      ))}
+    </div>
   );
 }

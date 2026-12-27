@@ -4,25 +4,20 @@ import { useEffect, useState } from "react";
 import { BOTTLE_SURFACES, type BottleCameraView, type BottleSurface } from "swatchwatch-shared";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
-import { surfaceChipStatus } from "@/lib/bottle-rapid-add";
-
-const SURFACE_LABEL: Record<BottleSurface, string> = {
-  front: "Front",
-  bottom: "Bottom",
-  glass: "Glass",
-  box: "Box",
-};
+import { SURFACE_LABEL, surfaceChipStatus } from "@/lib/bottle-rapid-add";
 
 export interface BottlePromptPanelProps {
   /** What to photograph now; `null` once the server asked for nothing more, or while it reads the last photos. */
   view: BottleCameraView | null;
   /** Photos taken are still being read (the next side is asked for meanwhile). */
   reading?: boolean;
+  /** Shown in place of an ask while something else is going on: the match is looked up, a scan is brought back. */
+  busyText?: string | null;
   captured: readonly BottleSurface[];
   skipped: readonly BottleSurface[];
   /** No photo, barcode or hint to match on, so Find match is off. */
   nothingToCheck?: boolean;
-  /** Skipping is in flight, or a frame is still uploading. */
+  /** A skip or a check is in flight. A photo still being read does not count. */
   disabled: boolean;
   onSelectSurface: (surface: BottleSurface) => void;
   onSkip: () => void;
@@ -35,6 +30,7 @@ const SKIP_SETTLE_MS = 500;
 export function BottlePromptPanel({
   view,
   reading = false,
+  busyText = null,
   captured,
   skipped,
   nothingToCheck = false,
@@ -50,19 +46,21 @@ export function BottlePromptPanel({
     return () => clearTimeout(timer);
   }, [surface]);
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 md:p-3" aria-live="polite">
-      {view ? (
+    <div aria-live="polite">
+      {busyText ? (
+        <p className="font-medium">{busyText}</p>
+      ) : view ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 font-medium leading-snug">
+            <p className="heading-card min-w-0">
               {view.prompt}
-              {view.optional && <span className="ml-1 text-sm text-muted-foreground">(optional)</span>}
+              {view.optional && <span className="ml-1 text-sm font-normal text-muted-foreground">(optional)</span>}
             </p>
             <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={onSkip} disabled={disabled || settled !== surface}>
               Can&apos;t see it
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Step {view.step} of {view.total}
             {view.hint && ` · ${view.hint}`}
           </p>
@@ -82,7 +80,7 @@ export function BottlePromptPanel({
               key={surface}
               pressed={view?.surface === surface}
               onPressedChange={() => onSelectSurface(surface)}
-              className="h-7 px-2.5 py-1 text-xs"
+              className="px-3 text-sm shadow-none"
             >
               {SURFACE_LABEL[surface]}
               {status === "captured" && <span aria-label="photographed">✓</span>}

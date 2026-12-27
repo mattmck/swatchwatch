@@ -2,8 +2,8 @@
 
 import { RouteError } from "@/components/route-error";
 
-// (admin) has no layout (pages wrap themselves in AppShell), so this renders
-// full-screen.
+// The (admin) layout adds nothing around its pages (they wrap themselves in AppShell), so this
+// renders full-screen.
 export default function AdminError({
   error,
   reset,

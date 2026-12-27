@@ -38,14 +38,14 @@ function count(value: unknown): number {
 
 /**
  * What went wrong inside a run that can still end `succeeded`: image uploads, hex detections and
- * AI batch requests that failed. Null for a clean run.
+ * pictures in AI batches (one request each) that failed. Null for a clean run.
  */
 export function jobProblemSummary(metrics: Record<string, unknown> | undefined): string | null {
   const batchTotals = metrics?.aiBatchApplyTotals as { failedRequests?: unknown } | undefined;
   const parts = [
     [count(metrics?.imageUploadFailures), "image upload", "image uploads"],
     [count(metrics?.hexDetectionFailures), "hex detection", "hex detections"],
-    [count(batchTotals?.failedRequests), "AI batch request", "AI batch requests"],
+    [count(batchTotals?.failedRequests), "picture in an AI batch", "pictures in AI batches"],
   ] as const;
   const problems = parts
     .filter(([total]) => total > 0)

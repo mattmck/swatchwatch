@@ -15,6 +15,7 @@ import {
   rankNames,
 } from "swatchwatch-shared";
 import type { MatchListEntry, NameDecision } from "swatchwatch-shared";
+import { normalizeGtin } from "./barcodes";
 import type { ResolvedBrand } from "./brand-resolve";
 import { BOTTLE_POOL_CATEGORY_SQL, stripReaderNotes, toBrandRef } from "./brand-resolve";
 import type {
@@ -530,6 +531,25 @@ export function buildSuggestedShade(
   return suggestedShadeWithName(evidence, brand, suggestShadeName(evidence, finishWords).name);
 }
 
+/**
+ * The new-shade card for a bottle whose brand did not resolve: what was read, for the user to check.
+ * The brand text is left out when it is the shade name read twice ("ANYTHING GOES") or a letter or
+ * two of a logo ("C", "M."). Null when the
+ * photos gave no brand, name, color or barcode.
+ */
+export function suggestedShadeFromReads(
+  evidence: CaptureEvidence,
+  finishWords?: Iterable<string>
+): CaptureSuggestedShade | null {
+  const suggested = buildSuggestedShade(evidence, null, finishWords);
+  const read = evidence.brandRead ? stripReaderNotes(evidence.brandRead.text) : "";
+  const isName = suggested.shadeName !== null && normalizeMatchText(read) === normalizeMatchText(suggested.shadeName);
+  const tooShort = (read.match(/[\p{L}\p{N}]/gu) ?? []).length < 3;
+  const brandName = isName || tooShort ? null : read;
+  if (!brandName && !suggested.shadeName && !suggested.hex && !suggested.gtin) return null;
+  return { ...suggested, brandName, brandSource: brandName ? "read" : null };
+}
+
 function suggestedShadeWithName(
   evidence: CaptureEvidence,
   brand: CaptureBrandRef | null,
@@ -542,7 +562,9 @@ function suggestedShadeWithName(
     shadeName,
     hex: evidence.glassHex ?? null,
     finish: evidence.finish ?? null,
-    gtin: evidence.gtin ?? null,
+    // A label read can take a batch or phone number for a barcode, and the save refuses what is none (400).
+    // A wrong check digit is a misread code: not worth remembering for this bottle.
+    gtin: normalizeGtin(evidence.gtin, evidence.gtinFormat)?.checkDigitValid ? (evidence.gtin ?? null) : null,
   };
 }
 

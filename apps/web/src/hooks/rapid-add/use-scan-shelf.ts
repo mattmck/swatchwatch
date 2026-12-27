@@ -114,7 +114,7 @@ export function useScanShelf(scan: BottleScan) {
     if (!entry) return;
     const current = shelfRef.current;
     const starts = shelfStartsEntry(current);
-    const repeat = starts && current.entries.some((e) => e.key === entry.key);
+    const repeat = starts && current.entries.some((e) => e.key === entry.key && e.captureId !== entry.captureId);
     dispatchShelf({
       type: "verdict",
       entry,
@@ -129,6 +129,8 @@ export function useScanShelf(scan: BottleScan) {
     if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
     setShelfError(null);
     setLateFailure(null);
+    // The saved line's Undo is for the save before this one.
+    setNotice((current) => (current?.captureId && current.captureId === entry.captureId ? { ...current, captureId: undefined } : current));
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
     try {

@@ -432,6 +432,57 @@ describe("planNameDuplicateMerges", () => {
     assert.deepEqual(plan.merges.map((merge) => merge.copiedFinishes), [["glitter"]]);
   });
 
+  describe("minis the brand store lists as products of their own", () => {
+    const mini = (shadeId, name, extra = {}) =>
+      row(shadeId, ILNP, `${name} 11mL`, { authority: "brand_store", nameKey: shadeNameKey(name), sizeOf: name, ...extra });
+
+    it("merges a mini into the regular bottle, whatever its own photo and tags said", () => {
+      const plan = planNameDuplicateMerges([
+        mini(5, "Star Fire", { detectedHex: "#FFFFFF", productCategory: "color" }),
+        row(9, ILNP, "Star Fire", { authority: "brand_store", detectedHex: "#101010", productCategory: "topper" }),
+      ]);
+      assert.deepEqual(pairs(plan), [[5, 9, "brand_store_shade"]]);
+      assert.ok(plan.merges[0].review.includes("other_size"));
+      assert.ok(!plan.merges[0].review.includes("names_differ"));
+      assert.deepEqual([plan.kept, plan.skipped], [[], []]);
+    });
+
+    it("keeps a mini an admin edited, or whose holder has a nail photo on both", () => {
+      const regular = row(9, ILNP, "Star Fire", { authority: "brand_store", photoUserIds: [1] });
+      assert.deepEqual(kept(planNameDuplicateMerges([mini(5, "Star Fire", { adminEdit: true }), regular])), [[5, 9, "admin_edit"]]);
+      assert.deepEqual(kept(planNameDuplicateMerges([mini(5, "Star Fire", { photoUserIds: [1] }), regular])), [
+        [5, 9, "nail_photos_on_both"],
+      ]);
+    });
+
+    it("folds two minis with no regular bottle into the older one", () => {
+      assert.deepEqual(pairs(planNameDuplicateMerges([mini(8, "Basket Case"), mini(5, "Basket Case")])), [[8, 5, "brand_store_shade"]]);
+    });
+
+    it("never outlives a retailer's regular bottle, and is checked against it like any copy", () => {
+      const retail = (extra = {}) => row(9, ILNP, "Foxy", { detectedHex: "#7C2230", holders: 0, ...extra });
+      const same = planNameDuplicateMerges([mini(5, "Foxy", { detectedHex: "#7A1F2B", holders: 9 }), retail()]);
+      assert.deepEqual(pairs(same), [[5, 9, "retailer_copy"]]);
+      assert.ok(same.merges[0].review.includes("other_size"));
+      const kepts = (miniRow, copy = retail()) => kept(planNameDuplicateMerges([miniRow, copy]));
+      assert.deepEqual(kepts(mini(5, "Foxy", { detectedHex: "#FFFFFF" })), [[5, 9, "color_differs"]]);
+      assert.deepEqual(kepts(mini(5, "Foxy", { productCategory: "topper" })), [[5, 9, "category_mismatch"]]);
+      // Two minis and a retailer's bottle: both fold into the bottle.
+      const both = planNameDuplicateMerges([mini(5, "Foxy"), mini(6, "Foxy"), row(9, ILNP, "Foxy")]);
+      assert.deepEqual(pairs(both), [[5, 9, "retailer_copy"], [6, 9, "retailer_copy"]]);
+    });
+
+    it("two regular brand-store bottles of one name are still for a person to look at", () => {
+      const plan = planNameDuplicateMerges([
+        mini(5, "Foxy"),
+        row(9, ILNP, "Foxy", { authority: "brand_store" }),
+        row(10, ILNP, "Foxy", { authority: "brand_store" }),
+      ]);
+      assert.deepEqual(plan.merges, []);
+      assert.equal(plan.skipped.length, 1);
+    });
+  });
+
   describe("with approved pairs", () => {
     const lincoln = (extra = {}) => [
       row(5, OPI, "Lincoln Park After Dark", { authority: "brand_store", hasBrandListing: false, detectedHex: "#393638", ...extra }),
@@ -643,7 +694,9 @@ describe("runNameDuplicateBatch", () => {
         if (/HAVING count\(\*\) > 1/.test(sql)) {
           return { rows: brandIds.map((brandId) => ({ brandId })), rowCount: brandIds.length };
         }
-        if (nailPhotosOnBoth && /JOIN inventory_nail_photo tp/.test(sql)) return { rows: [{}], rowCount: 1 };
+        const photosClash = typeof nailPhotosOnBoth === "function" ? nailPhotosOnBoth : () => nailPhotosOnBoth;
+        if (/JOIN inventory_nail_photo tp/.test(sql) && photosClash(params)) return { rows: [{}], rowCount: 1 };
+        if (/SET finishes = /.test(sql)) return { rows: [], rowCount: 1 };
         if (/UPDATE shade SET merged_into_shade_id/.test(sql)) return { rows: [], rowCount: 3 };
         return { rows: [], rowCount: /UPDATE bottle_eval_sample/.test(sql) ? 2 : 0 };
       },
@@ -751,6 +804,27 @@ describe("runNameDuplicateBatch", () => {
     ]);
     assert.deepEqual(report.changedShadeIds, []);
     assert.equal(db.statements.some((statement) => /INSERT INTO admin_audit_event/.test(statement.sql)), false);
+  });
+
+  it("a copy kept by a nail photo uploaded after the plan has no say in the finish (#948)", async () => {
+    const rows = [
+      dbRow(1, "brand_store"),
+      dbRow(2, "retailer", { finishes: ["glitter"] }),
+      dbRow(3, "retailer", { finishes: ["creme"] }),
+    ];
+    const db = fakeDb(rows, [ILNP], { nailPhotosOnBoth: ([source]) => source === 2 });
+    const report = await runNameDuplicateBatch(
+      db,
+      { afterBrandId: 0, limit: 10, dryRun: false, adminUserId: 1 },
+      { merge: async (_client, options) => ({ ...outcome, ...options }) }
+    );
+    assert.deepEqual(report.keptShades.map((shade) => [shade.shadeId, shade.reason]), [[2, "nail_photos_on_both"]]);
+    assert.deepEqual(report.merges.map((merge) => [merge.sourceShadeId, merge.copiedFinishes]), [[3, ["creme"]]]);
+    assert.ok(!report.merges[0].review.includes("finishes_disagree"));
+    const written = db.statements.filter(({ sql }) => /SET finishes = /.test(sql));
+    assert.deepEqual(written.map(({ params }) => params), [[1, ["creme"]]]);
+    const audits = db.statements.filter(({ sql }) => /INSERT INTO admin_audit_event/.test(sql));
+    assert.deepEqual(audits.map(({ params }) => JSON.parse(params[1]).copiedFinishes), [["creme"]]);
   });
 
   it("a dry run plans the same merges, rolls back and reports no changed ids", async () => {

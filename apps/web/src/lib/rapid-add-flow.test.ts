@@ -43,8 +43,10 @@ import {
   type RapidAddSessionState,
   type SessionAction,
   supersededFrames,
+  photoLimitWaitMs,
   photoNeedsRetake,
   isDoneBottleInView,
+  isOwnBarcodeWhileCollecting,
   lateFailureMessage,
   DONE_BARCODE_QUIET_MS,
 } from "./rapid-add-flow";
@@ -760,11 +762,14 @@ describe("frameUploadFailureMessage", () => {
    */
   const apiError = (status: number, body: Record<string, unknown>) =>
     Object.assign(new Error(String(body.error || body.message || "Request failed")), { status, body });
-  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+  const sentence = "You're on a roll: that's 300 photos in an hour, the most Rapid Add can read. Everything you added is saved. Try again in about 12 minutes.";
 
   it("shows the capture API's own sentence for the per-user frame cap (429 with its code)", () => {
     const body = { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 };
-    assert.equal(frameUploadFailureMessage(apiError(429, body)), sentence);
+    assert.equal(frameUploadFailureMessage(apiError(429, body)), `${sentence} Your photo is kept and goes by itself then.`);
+    assert.equal(photoLimitWaitMs(apiError(429, body)), 700_000);
+    assert.equal(photoLimitWaitMs(apiError(429, { ...body, code: "other" })), null);
+    assert.equal(photoLimitWaitMs(apiError(500, body)), null);
   });
 
   it("has its own sentence for a 429 that is not the frame cap's", () => {
@@ -1064,6 +1069,16 @@ describe("a photo the server cannot use (#675)", () => {
     assert.equal(frames[0].retake, true);
     frames = framesReducer(frames, { type: "upload_started", localId: "a" });
     assert.equal(frames[0].retake, undefined);
+  });
+});
+
+describe("isOwnBarcodeWhileCollecting", () => {
+  const scanned = { ...INITIAL_SESSION_STATE, barcode: { gtin: "1", format: "ean_13" as const, engine: "native" as const } };
+  it("is the scan's own code, until there is a result", () => {
+    assert.equal(isOwnBarcodeWhileCollecting(scanned, "1"), true);
+    assert.equal(isOwnBarcodeWhileCollecting(scanned, "2"), false);
+    assert.equal(isOwnBarcodeWhileCollecting(INITIAL_SESSION_STATE, "1"), false);
+    assert.equal(isOwnBarcodeWhileCollecting({ ...scanned, verdict: { kind: "add", evidence: {} } }, "1"), false);
   });
 });
 

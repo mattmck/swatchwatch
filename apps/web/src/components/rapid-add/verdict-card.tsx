@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, ScanBarcode, X } from "lucide-react";
+import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, Plus, ScanBarcode, X } from "lucide-react";
 import type { CaptureBrandRef, CaptureCheckCandidate, CreateCardEdits } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
+import { PolishTip } from "@/components/polish-tip";
 import { Badge } from "@/components/ui/badge";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { resolveFinishLabel } from "@/lib/finish-options";
@@ -65,7 +65,6 @@ function verdictDetailHref(shadeId: string | undefined): string {
 }
 
 interface VerdictLayout {
-  tone: "owned" | "added" | "add" | "wishlist" | "dupe";
   /** Label of the "scan next" button; a near-dupe verdict calls it Cancel. */
   scanNextLabel?: string;
   icon: ReactNode;
@@ -77,6 +76,8 @@ interface VerdictLayout {
    * "Scan next" is then drawn as a secondary button. Without it "Scan next" is the highlighted one.
    */
   primaryAction?: ReactNode;
+  /** The add button of a card whose likely next step is still "Scan next": in its usual place, not highlighted. */
+  firstAction?: ReactNode;
   /** "Scan next" is secondary although there is no primary button: the card itself asks for a tap. */
   quietScanNext?: boolean;
   actions: ReactNode;
@@ -84,24 +85,19 @@ interface VerdictLayout {
   hideFooter?: boolean;
 }
 
-const TONE_CLASSES: Record<VerdictLayout["tone"], string> = {
-  owned: "border-amber-400/70 bg-amber-50 dark:bg-amber-950/30",
-  added: "border-emerald-400/70 bg-emerald-50 dark:bg-emerald-950/30",
-  add: "border-brand-purple/40 bg-brand-pink-light/15 dark:bg-brand-purple/15",
-  wishlist: "border-rose-300/70 bg-rose-50 dark:bg-rose-950/30",
-  dupe: "border-orange-400/70 bg-orange-50 dark:bg-orange-950/30",
-};
-
 /**
  * On a phone a long card is taller than its space: its buttons stay at the bottom of the result
  * sheet (or of the screen, sideways from 768 px) while the rest scrolls under them (#856). Below
  * the `TapShield`, which covers them too.
  */
 const STICKY_FOOTER_CLASS =
-  "phone:sticky phone:bottom-0 phone:z-[1] phone:-mx-4 phone:-mb-4 phone:rounded-b-[10px] phone:border-t phone:bg-background phone:px-4 phone:pt-2 phone:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:phone:-mx-5 md:phone:-mb-5 md:phone:px-5";
+  "phone:sticky phone:bottom-0 phone:z-[1] phone:-mx-4 phone:-mb-4 phone:border-t phone:bg-card md:phone:rounded-b-2xl phone:px-4 phone:pt-2 phone:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:phone:-mx-5 md:phone:-mb-5 md:phone:px-5";
 
 /** A list row reached with the keyboard stops above the buttons (two lines of them upright), not behind them. */
 const ABOVE_STICKY_FOOTER_CLASS = "phone:scroll-mb-36";
+
+/** The last row of a list, held just above the sticky buttons (one line of them: 44 px and their padding). */
+const ABOVE_FOOTER_ROW_CLASS = "phone:sticky phone:bottom-[calc(3.75rem+env(safe-area-inset-bottom))] phone:z-[1]";
 
 /**
  * A click with a modifier key opens the link in a new tab or window (or saves it): this tab
@@ -139,17 +135,17 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
                   if (!opensLinkElsewhere(event)) onLink?.(verdict);
                 }}
                 className={cn(
-                  "flex items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                  "flex items-center gap-3 rounded-lg border px-3 py-2 text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                   ABOVE_STICKY_FOOTER_CLASS,
                 )}
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
-                  <ColorDot hex={targetHex} size="lg" className="ring-2 ring-white/80" />
-                  <ColorDot hex={dupe.displayHex} size="lg" className="-ml-3 ring-2 ring-white/80" />
+                  <PolishTip hex={targetHex} finishes={verdict.dupes.target.finishes} />
+                  <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} className="ml-1" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{dupe.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
+                  <span className="block truncate text-sm text-muted-foreground">
                     {dupe.brand}
                     {finishes ? ` · ${finishes}` : ""}
                     {" · "}
@@ -168,7 +164,7 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
         })}
       </ul>
       {verdict.dupes.dupeCount > shown.length && (
-        <p className="text-xs">
+        <p className="text-sm">
           Showing the closest {shown.length} of {verdict.dupes.dupeCount}.
         </p>
       )}
@@ -188,8 +184,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
   switch (verdict.kind) {
     case "owned":
       return {
-        tone: "owned",
-        icon: <PackageCheck className="size-7 text-amber-600 dark:text-amber-400" aria-hidden />,
+        icon: <PackageCheck className="size-4" aria-hidden />,
         eyebrow: "Already in your collection",
         title: "You already own this",
         body: quantityRestored ? (
@@ -214,8 +209,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       };
     case "added":
       return {
-        tone: "added",
-        icon: <CircleCheck className="size-7 text-emerald-600 dark:text-emerald-400" aria-hidden />,
+        icon: <CircleCheck className="size-4" aria-hidden />,
         eyebrow: verdict.priorOwnership === "none" ? "New to your collection" : "Matched",
         title: verdict.priorOwnership === "none" ? "Added to your collection" : "It's in your collection",
         body:
@@ -232,8 +226,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       };
     case "add":
       return {
-        tone: "add",
-        icon: <CirclePlus className="size-7 text-brand-purple" aria-hidden />,
+        icon: <CirclePlus className="size-4" aria-hidden />,
         eyebrow: "No match yet",
         title: "Not found — add it",
         body: (
@@ -246,11 +239,12 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
             {props.frameStrip}
           </div>
         ),
-        actions: (
-          <Button asChild variant="outline">
+        primaryAction: (
+          <Button asChild >
             <Link href={manualAddHref({ ...verdict.evidence, captureId: props.captureId })}>Add manually</Link>
           </Button>
         ),
+        actions: null,
       };
     case "checked": {
       const viewLink = verdict.shadeId ? (
@@ -258,7 +252,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
           <Link href={detailHref(verdict.shadeId)}>View polish</Link>
         </Button>
       ) : null;
-      const addButton = (label: string, variant: "brand" | "outline" = "outline") => (
+      const addButton = (label: string, variant: "default" | "outline" = "outline") => (
         <Button type="button" variant={variant} onClick={props.onAddToCollection} disabled={saving}>
           {adding ? "Adding…" : label}
         </Button>
@@ -266,8 +260,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       if (verdict.relationship === "owned") {
         const count = verdict.quantity;
         return {
-          tone: "owned",
-          icon: <PackageCheck className="size-7 text-amber-600 dark:text-amber-400" aria-hidden />,
+          icon: <PackageCheck className="size-4" aria-hidden />,
           eyebrow: "Already in your collection",
           title: "You own this",
           body: (
@@ -278,38 +271,28 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
               Bought another? Add it to count the extra bottle.
             </p>
           ),
-          actions: (
-            <>
-              {addButton("Add another bottle")}
-              {viewLink}
-            </>
-          ),
+          firstAction: addButton("Add another bottle"),
+          actions: viewLink,
         };
       }
       if (verdict.relationship === "wishlisted") {
         return {
-          tone: "wishlist",
-          icon: <Heart className="size-7 text-rose-500" aria-hidden />,
+          icon: <Heart className="size-4" aria-hidden />,
           eyebrow: verdict.wishlistedNow ? "Saved" : "On your wishlist",
           title: verdict.wishlistedNow ? "Added to your wishlist" : "It's on your wishlist",
           body: <p>Buying it? Add it to your collection and it leaves the wishlist.</p>,
-          actions: (
-            <>
-              {addButton("I bought it")}
-              {viewLink}
-            </>
-          ),
+          primaryAction: addButton("I bought it", "default"),
+          actions: viewLink,
         };
       }
       return {
-        tone: "added",
-        icon: <CircleCheck className="size-7 text-emerald-600 dark:text-emerald-400" aria-hidden />,
+        icon: <CircleCheck className="size-4" aria-hidden />,
         eyebrow: "Found it",
         title: "You don't own this yet",
         body: <p>Add it to your collection, or save it to your wishlist for later.</p>,
         // A matched bottle the user does not own: adding is the likely next step (#570), so Add
         // is the highlighted button and "Scan next" moves on without adding.
-        primaryAction: addButton("Add to collection", "brand"),
+        primaryAction: addButton("Add to collection", "default"),
         actions: (
           <>
             {verdict.shadeId && (
@@ -329,17 +312,20 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
     }
     case "near_dupe":
       return {
-        tone: "dupe",
         scanNextLabel: "Cancel",
-        icon: <Copy className="size-7 text-orange-600 dark:text-orange-400" aria-hidden />,
+        icon: <Copy className="size-4" aria-hidden />,
         eyebrow: verdict.dupeKind === "dupe-owned" ? "You own a close dupe" : "You own something similar",
         title: "New to you — but close",
         body: <NearDupeList verdict={verdict} onLink={props.onNearDupeLink} />,
+        // Where "Add to collection" is on the card for any other new shade: a thumb that has just
+        // added five bottles must not drop the sixth.
+        primaryAction: (
+          <Button type="button"  onClick={props.onAddToCollection} disabled={saving}>
+            {adding ? "Adding…" : "Add anyway"}
+          </Button>
+        ),
         actions: (
           <>
-            <Button type="button" variant="outline" onClick={props.onAddToCollection} disabled={saving}>
-              {adding ? "Adding…" : "Add anyway"}
-            </Button>
             <Button
               type="button"
               variant="outline"
@@ -356,8 +342,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       };
     case "unknown_barcode":
       return {
-        tone: "add",
-        icon: <ScanBarcode className="size-7 text-brand-purple" aria-hidden />,
+        icon: <ScanBarcode className="size-4" aria-hidden />,
         eyebrow: "Barcode not recognized",
         title: "We don't know this barcode yet",
         body: (
@@ -382,15 +367,14 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
       // The answer is being checked (the near-dupe lookup of the picked shade): one answer only.
       const answering = busy === "checking";
       return {
-        tone: "add",
         quietScanNext: true,
-        icon: <ListChecks className="size-7 text-brand-purple" aria-hidden />,
+        icon: <ListChecks className="size-4" aria-hidden />,
         eyebrow: "Could be a few shades",
         title: "Which one is it?",
         body: (
           <div className="space-y-3">
             {conflict && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span>
                   You said {conflict.hinted.name}, but this bottle reads {conflict.read.name}.
                 </span>
@@ -402,7 +386,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
             <ul className="space-y-2" aria-label="Possible shades">
               {verdict.candidates.map((candidate) => {
                 const row = pickRowView(candidate, conflict);
-                const details = [row.brandName, row.confidenceLabel, row.colorDeltaLabel].filter(Boolean).join(" · ");
+                const details = [row.brandName, row.colorLabel].filter(Boolean).join(" · ");
                 return (
                   <li key={`${candidate.entityType}-${candidate.entityId}`}>
                     <button
@@ -410,14 +394,14 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                       onClick={() => props.onPick?.(verdict, candidate)}
                       disabled={answering}
                       className={cn(
-                        "flex w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60 pointer-coarse:py-3",
+                        "flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60",
                         ABOVE_STICKY_FOOTER_CLASS,
                       )}
                     >
-                      <ColorDot hex={row.hex} size="lg" />
+                      <PolishTip hex={row.hex} finishes={row.finishes} />
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 font-medium">{row.display}</span>
-                        <span className="block truncate text-xs text-muted-foreground">{details}</span>
+                        {details && <span className="block truncate text-sm text-muted-foreground">{details}</span>}
                       </span>
                       {row.ownershipLabel && (
                         <Badge variant="outline" className="shrink-0">
@@ -428,32 +412,39 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                   </li>
                 );
               })}
+              {/* The last row, and in sight before the list has been scrolled to its end. */}
+              <li className={cn("-mt-1 bg-card py-1 phone:pb-2", ABOVE_FOOTER_ROW_CLASS)}>
+                <button
+                  type="button"
+                  onClick={() => props.onNoneOfThese?.(verdict)}
+                  disabled={answering}
+                  className="flex w-full items-center gap-3 rounded-lg border border-foreground/25 px-3 py-2 text-left font-semibold text-foreground transition-colors hover:border-foreground/50 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
+                >
+                  {/* An unpainted tip: this polish is not there yet. */}
+                  <span className="relative shrink-0" aria-hidden>
+                    <PolishTip />
+                    <Plus className="absolute inset-0 m-auto size-4" />
+                  </span>
+                  None of these, add it as new
+                </button>
+              </li>
             </ul>
             {answering && (
-              <p role="status" className="flex items-center gap-2 text-xs">
+              <p role="status" className="flex items-center gap-2 text-sm">
                 <Loader2 className="size-3 animate-spin" aria-hidden /> Checking…
               </p>
             )}
           </div>
         ),
-        actions: (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => props.onNoneOfThese?.(verdict)}
-            disabled={answering}
-          >
-            None of these
-          </Button>
-        ),
+        actions: null,
       };
     }
     case "create_card":
       return {
-        tone: "add",
         hideFooter: true,
-        icon: <CirclePlus className="size-7 text-brand-purple" aria-hidden />,
-        eyebrow: "Not in the catalog yet",
+        icon: <CirclePlus className="size-4" aria-hidden />,
+        // Without a brand or a name nobody can say it is not in the catalog.
+        eyebrow: verdict.card.brand && verdict.card.shadeName ? "Not in the catalog yet" : "We couldn't read all of it",
         title: "Add it as new",
         body: (
           <CreateShadeCard
@@ -491,42 +482,41 @@ function TapShield({ verdict }: { verdict: CaptureVerdict }) {
 
 export function VerdictCard(props: VerdictCardProps) {
   const layout = layoutFor(props);
-  const display = props.verdict.display;
-  const hex =
-    props.verdict.kind === "owned" || props.verdict.kind === "checked" || props.verdict.kind === "near_dupe"
-      ? props.verdict.hex : undefined;
+  const { verdict } = props;
+  const display = verdict.display;
+  const polish = verdict.kind === "owned" || verdict.kind === "checked" || verdict.kind === "near_dupe" || verdict.kind === "added" ? verdict : null;
 
   return (
     <section
       // Focused by the page when a result arrives, which is what announces it.
       tabIndex={-1}
       aria-labelledby="rapid-add-verdict-title"
-      className={cn("relative space-y-3 rounded-xl border-2 p-4 outline-none md:space-y-4 md:p-5", TONE_CLASSES[layout.tone])}
+      className={cn(
+        "relative space-y-4 rounded-2xl border bg-card p-4 outline-none md:p-5",
+        // On a phone the sheet it sits in is the card.
+        !layout.hideFooter && "max-md:rounded-b-none max-md:border-0",
+      )}
     >
       {/* First, so that `space-y` keeps the rest where it is when this goes away. */}
-      <TapShield verdict={props.verdict} />
-      <div className="flex items-start gap-3">
-        {layout.icon}
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <TapShield verdict={verdict} />
+      <div className="flex items-center gap-4">
+        {polish && <PolishTip hex={polish.hex} finishes={polish.finishes} size="xl" />}
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            {layout.icon}
             {layout.eyebrow}
           </p>
-          <h2 id="rapid-add-verdict-title" className="text-xl font-bold leading-tight">
+          <h2 id="rapid-add-verdict-title" className="heading-section">
             {layout.title}
           </h2>
-          {display && (
-            <p className="flex items-center gap-2 text-sm font-medium">
-              {hex && <ColorDot hex={hex} size="sm" />}
-              <span className="line-clamp-2 min-w-0">{display}</span>
-            </p>
-          )}
+          {display && <p className="line-clamp-2 font-medium">{display}</p>}
         </div>
       </div>
       <div className="text-sm text-muted-foreground">{layout.body}</div>
       {!layout.hideFooter && (
         <div className={cn("flex flex-wrap gap-2 max-md:[&>*]:grow", STICKY_FOOTER_CLASS)}>
-          {layout.primaryAction}
-          <Button type="button" variant={layout.primaryAction || layout.quietScanNext ? "outline" : "brand"} onClick={props.onScanNext}>
+          {layout.primaryAction ?? layout.firstAction}
+          <Button type="button" variant={layout.primaryAction || layout.quietScanNext ? "outline" : "default"} onClick={props.onScanNext}>
             {layout.scanNextLabel ? <X aria-hidden /> : <ScanBarcode aria-hidden />}{" "}
             {layout.scanNextLabel ?? "Scan next"}
           </Button>

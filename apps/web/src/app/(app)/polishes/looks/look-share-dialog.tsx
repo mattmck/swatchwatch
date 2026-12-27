@@ -5,6 +5,7 @@ import type { LookShareStatus } from "swatchwatch-shared";
 import { WISHLIST_SHARE_DISPLAY_NAME_MAX_LENGTH } from "swatchwatch-shared";
 import { Copy, Link2, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -47,6 +48,7 @@ function errorMessage(error: unknown, fallback: string): string {
  * copy, copy again, and turn off. Render it with `key={target?.lookKey}`.
  */
 export function LookShareDialog({ target, status, onOpenChange, onChange }: LookShareDialogProps) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const live = status?.enabled ? status : null;
   const savedName = live?.displayName ?? "";
   // Starts from the link's current name; the page keys this dialog by look so each look starts fresh.
@@ -89,7 +91,13 @@ export function LookShareDialog({ target, status, onOpenChange, onChange }: Look
 
   async function revoke() {
     if (!target) return;
-    if (!window.confirm("Turn off this link? It will stop working immediately.")) return;
+    const confirmed = await confirm({
+      title: "Turn off this link?",
+      description: "It stops working straight away.",
+      confirmLabel: "Turn off link",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setBusy("revoke");
     try {
       onChange(await revokeLookShare(target.lookKey));
@@ -104,6 +112,7 @@ export function LookShareDialog({ target, status, onOpenChange, onChange }: Look
   return (
     <Dialog open={target !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        {confirmDialog}
         <DialogHeader>
           <DialogTitle>{target ? `Share ${target.name}` : "Share look"}</DialogTitle>
           <DialogDescription>{LOOK_SHARE_PRIVACY_NOTE}</DialogDescription>

@@ -24,8 +24,8 @@ const LOOK: PublicLookResponse = {
   templateId: TEMPLATE.id,
   vibe: { occasion: "date", mood: "bold", finish: "matte" },
   steps: [
-    { role: "base", brand: "Holo Taco", name: "Matte Black", finishes: ["matte"], hex: "#111111", imageUrl: null },
-    { role: "accent", brand: null, name: null, finishes: [], hex: "#ABCDEF", imageUrl: null },
+    { role: "base", brand: "Holo Taco", name: "Matte Black", finishes: ["matte"], hex: "#111111", estimated: false, topper: false, imageUrl: null },
+    { role: "accent", brand: null, name: null, finishes: [], hex: "#ABCDEF", estimated: false, topper: false, imageUrl: null },
   ],
 };
 
@@ -84,7 +84,7 @@ describe("public look content", () => {
     const template = LOOK_TEMPLATES.find((t) => t.id === "french-modern")!;
     const accentLabels = template.steps.filter((s) => s.role === "accent").map((s) => s.label);
     assert.equal(accentLabels.length, 2, "setup: two accents");
-    const chip = { brand: null, name: null, finishes: [], imageUrl: null };
+    const chip = { brand: null, name: null, finishes: [], estimated: false, topper: false, imageUrl: null };
     const look: PublicLookResponse = {
       ...LOOK,
       templateId: template.id,

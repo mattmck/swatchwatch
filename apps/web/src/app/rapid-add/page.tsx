@@ -25,16 +25,19 @@ import { useBottleScan } from "@/hooks/rapid-add/use-bottle-scan";
 import { useBottleCheck } from "@/hooks/rapid-add/use-bottle-check";
 import { useScanPhotos } from "@/hooks/rapid-add/use-scan-photos";
 import { useScanShelf } from "@/hooks/rapid-add/use-scan-shelf";
+import { useScanResume } from "@/hooks/rapid-add/use-scan-resume";
 import { useVerdictActions } from "@/hooks/rapid-add/use-verdict-actions";
 import { useCaptureView } from "@/hooks/rapid-add/use-capture-view";
 import {
   ScanError,
   SavedNoticeLine,
   LateFailureLine,
+  ResumeNote,
   ShelfError,
   ScannedBarcodeLine,
 } from "@/components/rapid-add/scan-messages";
 import { ScanHintsForm } from "@/components/rapid-add/scan-hints-form";
+import { FieldNote } from "@/components/rapid-add/field-note";
 import { FindMatchBar } from "@/components/rapid-add/find-match-bar";
 
 /**
@@ -42,7 +45,7 @@ import { FindMatchBar } from "@/components/rapid-add/find-match-bar";
  * No margin or padding under the card: its buttons stick to the bottom of the sheet (#856).
  */
 const VERDICT_SHEET_CLASS =
-  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:max-h-[70dvh] max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-background max-md:p-3 max-md:pb-0 max-md:shadow-[0_-12px_40px_rgba(0,0,0,0.25)]";
+  "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:mb-0 max-md:max-h-[70dvh] max-md:landscape:[@media(max-height:500px)]:max-h-[90dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:rounded-t-2xl max-md:border-t max-md:bg-card max-md:shadow-float";
 
 /**
  * Rapid Add. The page only lays things out: the scan lives in `useBottleScan`, and the other hooks
@@ -56,10 +59,12 @@ export default function RapidAddPage() {
   const check = useBottleCheck(scan);
   const photos = useScanPhotos(scan, check);
   const scanShelf = useScanShelf(scan);
+  const resume = useScanResume(scan, check, scanShelf.shelfKey);
   const actions = useVerdictActions(scan, check, scanShelf);
   const view = useCaptureView(scan);
   const {
     captureMode,
+    resuming,
     flagsFailed,
     retryFlags,
     bottleSequence,
@@ -69,7 +74,8 @@ export default function RapidAddPage() {
     setFrameType,
     bottle,
     bottleKey,
-    setManualSurface,
+    selectSurface,
+    queuedSkips,
     readSoFar,
     qualityHint,
     hints,
@@ -101,6 +107,7 @@ export default function RapidAddPage() {
     handlePick,
     handleNoneOfThese,
     handleUndoQuantity,
+    handleUndoSave,
     handleNearDupeLink,
     handleScanNext,
     handleStartOver,
@@ -113,7 +120,7 @@ export default function RapidAddPage() {
     scanning,
     busy,
     pending,
-    capturePlan,
+    readingPhotos,
     activeView,
     captureBusy,
     matching,
@@ -158,7 +165,7 @@ export default function RapidAddPage() {
       ? "Not connected yet."
       : "Getting ready…"
     : frameSummary.uploading > 0
-      ? "Uploading frames…"
+      ? "Reading your photos…"
       : !canAddFrame(frames)
         ? frameCapMessage({ bottleSequence })
         : bottleSequence
@@ -177,12 +184,18 @@ export default function RapidAddPage() {
           ? handleRetryFailedFrames
           : undefined;
   // Without the flags the page cannot know which flow to run, and the old one adds without asking (#716).
+  const startOverResumed = () => {
+    resume.startOver();
+    handleStartOver();
+  };
   const errorAlert =
     !captureMode.ready && flagsFailed ? (
       <ScanError
         message="Couldn't reach the server, so scanning can't start yet. Check your connection."
         onRetry={retryFlags}
       />
+    ) : resume.failure ? (
+      <ScanError message={resume.failure} onRetry={resume.retry} />
     ) : session.error ? (
       <ScanError message={session.error} onRetry={retry} />
     ) : null;
@@ -206,10 +219,14 @@ export default function RapidAddPage() {
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link href={manualAddHref({})}>Manual Add</Link>
+          <Link href={manualAddHref({})}>Add manually</Link>
         </Button>
       </div>
 
+      {/* Always there, so a result is said also when focus stays in a field the user is typing in. */}
+      <p role="status" className="sr-only">
+        {resultHeadline}
+      </p>
       {session.verdict && (
         <div ref={verdictRef} className={cn("scroll-mt-4", verdictAsSheet && VERDICT_SHEET_CLASS)}>
           <VerdictCard
@@ -232,7 +249,7 @@ export default function RapidAddPage() {
           />
           {/* A failed Add / Wishlist / create shows right under the card whose buttons retry it. */}
           {errorAlert && (
-            <div ref={verdictErrorRef} className="mt-3 scroll-mb-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div ref={verdictErrorRef} className={cn("scroll-mb-3", verdictAsSheet ? "mt-3 max-md:px-4 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" : "mt-3")}>
               {errorAlert}
             </div>
           )}
@@ -243,29 +260,39 @@ export default function RapidAddPage() {
         <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6 landscape:[@media(max-height:500px)]:flex landscape:[@media(max-height:500px)]:flex-col">
           {batchBrandConfirmed && batchBrandField}
 
-          <SavedNoticeLine notice={session.verdict ? null : notice} />
+          <SavedNoticeLine notice={session.verdict ? null : notice} onUndo={() => void handleUndoSave()} />
+          {resume.failure ? (
+            <ResumeNote text="Your last scan is waiting." onStartOver={startOverResumed} />
+          ) : (
+            resume.note && !notice && phase === "collecting" && (
+              <ResumeNote text={resume.note} onStartOver={canStartOver ? startOverResumed : undefined} />
+            )
+          )}
           {lateFailure && <LateFailureLine message={lateFailure} />}
 
           {bottleSequence && phase === "collecting" && (
             // Sideways the picture and the shutter come first; the hint on the picture says what to show.
             <div className="landscape:[@media(max-height:500px)]:order-last">
               <BottlePromptPanel
+                // Nothing is asked for while the match is looked up: the last ask would flash by.
                 view={activeView}
-                reading={capturePlan.reading || matching}
+                busyText={resuming ? "Picking up your last scan…" : matching ? "Finding your polish…" : null}
+                reading={readingPhotos}
                 captured={[...bottle.captured, ...pending]}
-                skipped={bottle.skipped}
+                skipped={[...bottle.skipped, ...queuedSkips]}
                 nothingToCheck={nothingToCheck}
-                disabled={busy || frameSummary.uploading > 0}
-                onSelectSurface={(surface) => setManualSurface(surface)}
-                onSkip={() => activeView && void handleSkipSurface(activeView.surface)}
+                disabled={captureBusy}
+                onSelectSurface={selectSurface}
+                onSkip={() => activeView && handleSkipSurface(activeView.surface)}
               />
             </div>
           )}
 
           <CameraCapture
-            scanBarcodes={scanning && captureMode.ready}
+            scanBarcodes={scanning && captureMode.ready && !resuming}
             captureDisabled={
               !captureMode.ready ||
+              resuming ||
               phase === "verdict" ||
               phase === "resolving" ||
               !hasRoomForFrame ||
@@ -302,7 +329,7 @@ export default function RapidAddPage() {
             </p>
           )}
           {qualityHint && phase === "collecting" && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">{qualityHint}</p>
+            <FieldNote>{qualityHint}</FieldNote>
           )}
         </CardContent>
       </Card>
@@ -321,7 +348,8 @@ export default function RapidAddPage() {
       {phase !== "verdict" && (
         <FindMatchBar
           matching={matching}
-          disabled={!finalizeEnabled || !captureMode.ready}
+          primary={!bottleSequence || (!activeView && !readingPhotos)}
+          disabled={!finalizeEnabled || !captureMode.ready || resuming}
           hint={findMatchHint}
           onFindMatch={() => (bottleSequence ? void runBottleCheck() : void handleFinalize())}
           onStartOver={canStartOver ? handleStartOver : undefined}

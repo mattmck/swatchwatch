@@ -8,8 +8,10 @@ import { BrandSpinner } from "@/components/brand-spinner";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { FinishBadges } from "@/components/finish-badges";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
+import { SharePageFooter } from "@/components/share-page-footer";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
-import { Button } from "@/components/ui/button";
+import { sharedPolish } from "@/lib/shared-polish";
 import { ApiError, getPublicLook } from "@/lib/api";
 import {
   publicLookDescription,
@@ -21,13 +23,13 @@ import {
   readShareToken,
 } from "@/lib/look-share";
 import { applicationOrder, finishNotes } from "@/lib/looks-detail";
-import { LookSwatchStrip } from "../(app)/polishes/looks/look-card";
 
 type LoadResult = { ok: true; look: PublicLookResponse } | { ok: false; status?: number };
 
 export function PublicLookClient() {
   const searchParams = useSearchParams();
   const token = readShareToken(searchParams);
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ token: string; value: LoadResult } | null>(null);
 
   useEffect(() => {
@@ -43,14 +45,19 @@ export function PublicLookClient() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, attempt]);
+
+  const retry = () => {
+    setResult(null);
+    setAttempt((count) => count + 1);
+  };
 
   const view = publicLookView(token, result?.token === token ? result.value : undefined);
 
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <Link href="/" className="flex items-center gap-2 font-semibold">
             <SwatchWatchIcon name="monogram" size={24} title="SwatchWatch" />
             SwatchWatch
@@ -59,15 +66,20 @@ export function PublicLookClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 pt-8 pb-14">
         {view.kind === "loading" ? (
           <BrandSpinner label="Loading look…" className="min-h-[320px]" />
         ) : view.kind === "unavailable" ? (
-          <ErrorState title={view.title} message={view.message} />
+          <ErrorState
+            title={view.title}
+            message={view.message}
+            onRetry={view.reason === "error" || view.reason === "rate-limited" ? retry : undefined}
+          />
         ) : (
           <SharedLook look={view.look} />
         )}
       </main>
+      {view.kind !== "loading" && <SharePageFooter />}
     </div>
   );
 }
@@ -79,59 +91,59 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
   const notes = finishNotes({ steps: detailSteps });
 
   return (
-    <article className="space-y-8">
+    <article className="space-y-10">
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">{publicLookOwnerLine(look.displayName)}</p>
         <h1 className="heading-page">{publicLookName(look.templateId)}</h1>
         <p className="text-sm text-muted-foreground">{publicLookVibeLine(look.vibe)}</p>
-        {description && <p>{description}</p>}
+        {description && <p className="max-w-prose">{description}</p>}
       </div>
-
-      <LookSwatchStrip steps={look.steps} className="h-20" />
 
       <section aria-labelledby="shared-look-polishes" className="space-y-3">
         <h2 id="shared-look-polishes" className="heading-section">Polishes</h2>
-        <ul className="divide-y divide-border rounded-xl border">
-          {look.steps.map((step, index) => (
-            <li key={`${step.role}-${index}`} className="flex items-center gap-3 p-3">
-              <span
-                aria-hidden
-                className="size-12 shrink-0 rounded-lg border shadow-inner"
-                style={{ backgroundColor: step.hex }}
-              />
-              {step.imageUrl && (
-                <SwatchThumbnail
-                  src={step.imageUrl}
-                  displaySize={48}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="size-12 shrink-0 rounded-lg border object-cover"
-                />
-              )}
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {detailSteps[index].label}
-                </p>
-                {step.brand && step.name ? (
-                  <p className="font-medium leading-tight">
-                    {step.name} <span className="font-normal text-muted-foreground">· {step.brand}</span>
-                  </p>
-                ) : (
-                  <p className="font-medium leading-tight">Any shade close to this color</p>
-                )}
-                <div className="flex items-center gap-2">
-                  {step.finishes.length > 0 && <FinishBadges polish={{ finishes: step.finishes }} max={2} />}
-                  <span className="font-mono text-[11px] text-muted-foreground">{step.hex}</span>
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-6">
+          {look.steps.map((step, index) => {
+            const isPolish = Boolean(step.brand && step.name);
+            return (
+              <li key={`${step.role}-${index}`} className="min-w-0">
+                <div className="flex items-end gap-2">
+                  {isPolish ? (
+                    <PolishSwatch polish={sharedPolish(step)} decorative size="fill" className="max-w-36 shrink" />
+                  ) : (
+                    // The nail tip is for polishes; a color of its own is a dot.
+                    <span
+                      aria-hidden
+                      className="aspect-square w-full max-w-36 rounded-full border"
+                      style={{ backgroundColor: step.hex }}
+                    />
+                  )}
+                  {step.imageUrl && (
+                    <SwatchThumbnail
+                      src={step.imageUrl}
+                      displaySize={48}
+                      alt=""
+                      hideWhenMissing
+                      referrerPolicy="no-referrer"
+                      className="size-12 shrink-0 rounded-lg object-cover"
+                    />
+                  )}
                 </div>
-              </div>
-            </li>
-          ))}
+                <p className="mt-3 text-sm text-muted-foreground">{detailSteps[index].label}</p>
+                <p className="font-semibold leading-tight">
+                  {isPolish ? step.name : "Any shade close to this color"}
+                  <SwatchWords polish={sharedPolish(step)} />
+                </p>
+                <p className="mt-0.5 text-sm text-muted-foreground">{isPolish ? step.brand : step.hex}</p>
+                {step.finishes.length > 0 && <FinishBadges polish={{ finishes: step.finishes }} max={2} className="mt-2" />}
+              </li>
+            );
+          })}
         </ul>
       </section>
 
       <section aria-labelledby="shared-look-order" className="space-y-3">
         <h2 id="shared-look-order" className="heading-section">How to apply</h2>
-        <ol className="list-decimal space-y-2 pl-5">
+        <ol className="max-w-prose list-decimal space-y-2 pl-5">
           {order.map((step, index) => (
             <li key={`${step.kind}-${index}`}>
               <span className="font-medium">{step.title}:</span> {step.text}
@@ -148,16 +160,6 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
           </ul>
         )}
       </section>
-
-      <div className="rounded-xl border bg-card p-5 text-center">
-        <p className="font-medium">Build looks from your own collection</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          SwatchWatch keeps track of your nail polish and suggests looks from what you own.
-        </p>
-        <Button asChild className="mt-4">
-          <Link href="/">Get SwatchWatch</Link>
-        </Button>
-      </div>
     </article>
   );
 }

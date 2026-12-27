@@ -1,5 +1,5 @@
 import { InvocationContext, Timer } from "@azure/functions";
-import { registerTimer } from "../lib/background-functions";
+import { failTimerRun, registerTimer } from "../lib/background-functions";
 import {
   CATALOG_REFRESH_TRIGGER,
   catalogRefreshSchedule,
@@ -60,7 +60,8 @@ const defaultDeps: CatalogRefreshDeps = {
  * is exactly `true`. Each job is what an admin bulk run queues with default options (whole
  * catalog, catalog shades only, hex detection as the source settings allow, no hex overwrite),
  * with `triggeredByUserId: null` and `triggeredBy: "catalog_refresh"` in its metrics. Emits
- * `catalog_refresh.run` with the counts; a failing job alerts through `ingestion.job_failed`.
+ * `catalog_refresh.run` with the counts; a failing job alerts through `ingestion.job_failed`. A run
+ * that could not queue every source it planned ends as failed.
  */
 export async function runCatalogRefresh(
   _timer: Timer,
@@ -72,6 +73,7 @@ export async function runCatalogRefresh(
     return;
   }
 
+  const problems: unknown[] = [];
   try {
     const config = getCatalogRefreshConfig(deps.env);
     const rows = await deps.loadSources();
@@ -159,11 +161,14 @@ export async function runCatalogRefresh(
       staggerSeconds: config.staggerSeconds,
       maxSourcesPerRun: config.maxSourcesPerRun,
     });
+    if (failed.length > 0) problems.push(`could not queue ${failed.join(", ")}`);
   } catch (error) {
     context.error("[catalog-refresh] Run failed", error);
     deps.trackEvent("catalog_refresh.failed");
     deps.trackException(error, { area: "catalog-refresh", stage: "run" });
+    problems.push(error);
   }
+  failTimerRun("catalog-refresh", problems);
 }
 
 registerTimer("catalog-refresh", {

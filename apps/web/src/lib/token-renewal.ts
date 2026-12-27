@@ -64,6 +64,8 @@ export function createAccessTokenProvider(deps: AccessTokenProviderDeps): () => 
         deps.onOffline?.(true);
         return null;
       }
+      // The host answered. Still "offline", the app would blame the connection when a sign-in is needed.
+      deps.onOffline?.(false);
       if (deps.claimRedirect()) {
         try {
           await deps.acquireInteractive();

@@ -1,14 +1,14 @@
 import { useState } from "react";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
 import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
 import { QuantityControls } from "@/components/quantity-controls";
 import { isOwnedPolish } from "@/lib/inventory-status";
-import { FinishBadges } from "@/components/finish-badges";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
+import { FinishBadges } from "@/components/finish-badges";
 import type { FinishTypeLike } from "@/lib/finish-options";
 import { detailHref } from "@/lib/detail-href";
 
@@ -21,6 +21,8 @@ interface ColorSearchResultsProps {
     matchedHarmonyIndex: number;
   })[];
   harmonyColors: string[];
+  /** Said above the list instead of its length, which over the whole catalog is only what was fetched. */
+  countLabel?: string;
   showMatchDots?: boolean;
   /** Reference finish rows used for finish badge labels. */
   finishTypes?: readonly FinishTypeLike[] | null;
@@ -56,6 +58,7 @@ export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 30;
  *
  * @param polishes - Array of polish objects augmented with `distance`, `matchedHarmonyHex`, and `matchedHarmonyIndex`.
  * @param harmonyColors - Array of hex color strings used to render the header swatches.
+ * @param countLabel - Replaces the number of rows above the list.
  * @param finishTypes - Optional reference finish rows used for finish badge labels.
  * @param showMatchDots - When true and more than one harmony color exists, show a small matched-harmony dot for each polish.
  * @param focusedTargetHex - Hex string of the currently focused harmony swatch; used to highlight the corresponding header swatch.
@@ -73,6 +76,7 @@ export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 30;
 export function ColorSearchResults({
   polishes,
   harmonyColors,
+  countLabel,
   showMatchDots = false,
   finishTypes,
   focusedTargetHex,
@@ -94,7 +98,7 @@ export function ColorSearchResults({
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
         <p className="text-sm text-muted-foreground">
-          Nothing fits these filters.
+          {provisional ? "Looking…" : "Nothing fits these filters."}
         </p>
       </div>
     );
@@ -129,7 +133,7 @@ export function ColorSearchResults({
             />
           ))}
         <p className="text-xs text-muted-foreground">
-          {polishes.length.toLocaleString()} {polishes.length === 1 ? "polish" : "polishes"}
+          {countLabel ?? `${polishes.length.toLocaleString()} ${polishes.length === 1 ? "polish" : "polishes"}`}
         </p>
       </div>
       {visiblePolishes.map((polish) => {
@@ -143,16 +147,6 @@ export function ColorSearchResults({
               href={detailHref(polish.id, returnTo)}
               className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto"
             >
-              {polish.swatchImageUrl ? (
-                <SwatchThumbnail
-                  src={polish.swatchImageUrl}
-                  displaySize={40}
-                  alt={`${polish.brand} ${polish.name} swatch`}
-                  className="h-10 w-10 shrink-0 rounded-md border object-cover transition-opacity hover:opacity-85"
-                />
-              ) : (
-                <div className="h-10 w-10 shrink-0 rounded-md border bg-muted/40" />
-              )}
               <span
                 onMouseEnter={() => { const h = resolveDisplayHex(polish); if (h) onColorHover?.(h); }}
                 onMouseLeave={onColorLeave}
@@ -164,7 +158,7 @@ export function ColorSearchResults({
                   onColorSelect?.(h);
                 }}
               >
-                <ColorDot hex={resolveDisplayHex(polish)} size="md" />
+                <PolishSwatch polish={polish} decorative />
               </span>
               {showMatchDot && (
                 <span
@@ -181,13 +175,25 @@ export function ColorSearchResults({
                 />
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{polish.name}</p>
+                <p className="truncate font-medium">
+                  {polish.name}
+                  <SwatchWords polish={polish} />
+                </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {owned && <span className="font-medium text-emerald-700 dark:text-emerald-300">Owned · </span>}
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
               </div>
+              {polish.swatchImageUrl && (
+                <SwatchThumbnail
+                  src={polish.swatchImageUrl}
+                  displaySize={40}
+                  alt=""
+                  hideWhenMissing
+                  className="hidden size-10 shrink-0 rounded-md object-cover sm:block"
+                />
+              )}
               <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="hidden shrink-0 justify-end 2xl:inline-flex" />
               {polish.estimated ? (
                 <span
@@ -232,6 +238,7 @@ export function ColorSearchResults({
                   onDecrement={() => onQuantityChange(polish.id, -1)}
                   onAdd={() => onQuantityChange(polish.id, 1)}
                   addPending={isAddPending?.(polish.id) ?? false}
+                  name={`${polish.brand} ${polish.name}`}
                 />
               </div>
             )}
@@ -248,7 +255,7 @@ export function ColorSearchResults({
           >
             {hiddenCount <= COLOR_SEARCH_RESULTS_PAGE_SIZE
               ? `Show ${hiddenCount} more`
-              : `Show ${COLOR_SEARCH_RESULTS_PAGE_SIZE} more (${hiddenCount} not shown)`}
+              : `Show ${COLOR_SEARCH_RESULTS_PAGE_SIZE} more`}
           </Button>
         </div>
       )}

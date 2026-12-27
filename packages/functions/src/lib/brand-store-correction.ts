@@ -29,6 +29,9 @@
  *   excluded or listed by another brand store, a category mismatch with a brand-store target, or
  *   same-name shades that are no identity match (a re-release, a seeded shade with another
  *   finish) → skipped and logged, never a second same-name shade.
+ * - A mini (`otherSize`) whose polish has a shade of its own is left for the same-name job
+ *   (lib/name-duplicates.ts), which shows the merge in a dry run and keeps the survivor's picture;
+ *   one sold only small just loses the size from its name.
  * - The old name (and the raw store title) stay as aliases when they differ from the new name
  *   other than by case.
  * - Every move, rename and merge writes an `admin_audit_event` (`shade.catalog_correct` /
@@ -56,6 +59,8 @@ export type BrandStoreCorrectionSkipReason =
   | "target_other_brand_source"
   /** The one fitting shade is a brand-store shade of another product category. */
   | "category_mismatch"
+  /** A mini of a polish that has its own shade: the same-name job merges them, with a dry run first. */
+  | "other_size"
   /** A user has a nail photo on both shades, and a merge can keep only one. */
   | "nail_photos_on_both"
   /** Same-name shades exist under the target brand but none is the record's identity (an admin decides). */
@@ -110,6 +115,8 @@ export interface CorrectionRecord {
   collection: string | null;
   /** The record's vendor code, when its title carries one. */
   vendorCode?: string | null;
+  /** The record is another bottle size of the polish (`normalized.otherSize`). */
+  otherSize?: boolean;
 }
 
 export type BrandStoreCorrectionPlan =
@@ -156,6 +163,7 @@ export function planBrandStoreCorrection(
   const others = candidates.filter((candidate) => candidate.shadeId !== shade.shadeId);
   if (others.length === 0) return { action: "move", brandChanged, renamed };
   const candidateShadeIds = others.map((candidate) => candidate.shadeId).sort((a, b) => a - b);
+  if (record.otherSize) return { action: "skip", reason: "other_size", candidateShadeIds };
 
   // Vendor codes keep shades apart, as in the fresh lookup (#552): the name key reaches other
   // spellings of the name, and a candidate under another spelling whose codes all differ from the
@@ -484,6 +492,8 @@ export async function correctBrandStoreShade(
       targetShadeId: plan.targetShadeId,
       adminUserId: args.actorUserId,
       sourceKind: "catalog",
+      // Ownership is the status, never the quantity: a wishlist row must not add a bottle.
+      inventoryQuantity: "same_status",
       note: `${AUDIT_NOTE}${args.sourceName ? ` (${args.sourceName})` : ""}`,
     });
   } catch (error) {

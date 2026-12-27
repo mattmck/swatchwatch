@@ -151,7 +151,7 @@ async function fakeQuery(via, sql, params = []) {
   if (/vendor_hex/i.test(norm) && /shade_id = ANY\(\$1::bigint\[\]\)/i.test(norm)) {
     const rows = params[0]
       .filter((id) => String(id) === String(SHADE_ID))
-      .map((id) => ({ shadeId: String(id), vendorHex: null, detectedHex: "#C1121F", nameHex: "#FF0000" }));
+      .map((id) => ({ shadeId: String(id), vendorHex: null, detectedHex: "#C1121F", nameHex: "#FF0000", finishes: ["creme"] }));
     return { rows, rowCount: rows.length };
   }
   if (/similarity\(/i.test(norm) && /FROM shade s/i.test(norm)) {
@@ -399,6 +399,7 @@ describe("capture frame — decoded barcode evidence", () => {
     assert.equal(res.jsonBody.check.match.entityId, String(SKU_ID));
     assert.deepEqual(res.jsonBody.check.match.ownership, { relationship: "notOwned" });
     assert.equal(res.jsonBody.check.match.hex, "#C1121F", "display hex (vendor > detected > name) for the swatch");
+    assert.deepEqual(res.jsonBody.check.match.finishes, ["creme"], "the finishes it is painted with");
   });
 
   it("reports an unknown barcode as unmatched without OCR", async () => {

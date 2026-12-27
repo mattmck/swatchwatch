@@ -18,6 +18,7 @@ import {
 import { query, transaction } from "../lib/db";
 import { withAuth, withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
+import { withGzipJson } from "../lib/compress-json";
 import { internalServerError } from "../lib/errors";
 import { ImageProxyScopeError, toImageProxyUrl } from "../lib/image-proxy";
 import { detectHexWithAzureOpenAI } from "../lib/ai-color-detection";
@@ -56,6 +57,7 @@ import {
 } from "../lib/cache";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { deleteNailPhotoBlobs, detachNailPhotosForShade } from "../lib/nail-photos";
+import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
 import { normalizeGtin, rememberUserShadeBarcode, type NormalizedGtin } from "../lib/barcodes";
@@ -78,6 +80,8 @@ import {
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
+import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName, lockPolishCreates } from "../lib/manual-add";
+import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
@@ -182,6 +186,9 @@ async function applyShadeFinishUpdate(
  */
 const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
 
+/** The polish was deleted elsewhere since the caller loaded it. */
+class NotInCollectionError extends Error {}
+
 /** Thrown inside the rename transaction (rolling it back) when the new identity is taken. */
 class ShadeIdentityTakenError extends Error {
   constructor(readonly existingShadeId: number) {
@@ -203,6 +210,7 @@ async function renameOwnShade(
   brandName: string,
   shadeName: string
 ): Promise<void> {
+  await lockPolishCreates(client, userId);
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
     [brandName]
@@ -342,6 +350,20 @@ async function applyShadeColorUpdate(
   );
 }
 
+/** Save the collection name of the caller's own `user_submitted` shade; an empty one clears it. */
+async function applyShadeCollectionUpdate(
+  client: PoolClient,
+  shadeId: number,
+  collection: string | null | undefined,
+  ownSubmitted: boolean
+): Promise<void> {
+  if (!ownSubmitted || collection === undefined) return;
+  await client.query(`UPDATE shade SET collection = $2, updated_at = now() WHERE shade_id = $1`, [
+    shadeId,
+    collection?.trim() || null,
+  ]);
+}
+
 /**
  * Shared SELECT fragment — returns global shade data plus the requesting user's inventory fields.
  * `$1` is always the requesting user id so list/detail queries can join consistently.
@@ -447,6 +469,10 @@ ${POLISH_COLUMNS},
  * `colorData` and `finishUpdate` are written in full when a new shade is inserted. A matched
  * existing shade is left untouched unless it is the caller's own `user_submitted` shade (see the
  * catalog write rule above).
+ *
+ * `matchCatalogName` (a manual add) also takes the catalog shade with the same name key and no
+ * contradicting finish before creating one. The CSV import leaves it off: there the user has seen
+ * the candidates and asked for a new polish.
  */
 export async function findOrCreateShade(
   client: PoolClient,
@@ -456,8 +482,10 @@ export async function findOrCreateShade(
   finish?: string,
   collection?: string,
   colorData?: ShadeColorData,
-  finishUpdate?: ShadeFinishUpdate
+  finishUpdate?: ShadeFinishUpdate,
+  options: { matchCatalogName?: boolean } = {}
 ): Promise<number> {
+  await lockPolishCreates(client, userId);
   // Find or create brand
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
@@ -502,6 +530,12 @@ export async function findOrCreateShade(
     }
     await applyShadeFinishUpdate(client, shadeId, finishUpdate, ownSubmitted);
     return shadeId;
+  }
+
+  if (options.matchCatalogName) {
+    const requested = finishUpdate?.values.length ? finishUpdate.values : [normalizeFinish(finish)].filter((f) => f !== null);
+    const catalogShadeId = await findCatalogShadeByName(client, brandId, shadeName, requested);
+    if (catalogShadeId !== null) return catalogShadeId;
   }
 
   // Create a new shade owned by the caller. It stays private ('user_submitted') until an admin
@@ -1050,6 +1084,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (!categoryFilter.ok) {
       return { status: 400, jsonBody: { error: categoryFilter.error } };
     }
+    const toneFilter = parseToneFilter(url.searchParams);
+    if (!toneFilter.ok) {
+      return { status: 400, jsonBody: { error: toneFilter.error } };
+    }
     const nearHexFilter = parseNearHexFilter(url.searchParams);
     if (!nearHexFilter.ok) {
       return { status: 400, jsonBody: { error: nearHexFilter.error } };
@@ -1067,6 +1105,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       // Only present when filtering so existing cache keys are unchanged.
       ...(familyFilter.families.length > 0 ? { family: familyFilter.families.join(",") } : {}),
       ...(categoryFilter.categories.length > 0 ? { category: categoryFilter.categories.join(",") } : {}),
+      ...(toneFilter.tone ? { tone: toneFilter.tone } : {}),
       ...(nearHexFilter.targets.length > 0 ? { nearHex: nearHexFilter.targets.join(",") } : {}),
       sortBy,
       sortOrder,
@@ -1166,6 +1205,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       conditions.push(`s.product_category = ANY($${paramIndex}::text[])`);
       params.push(categoryFilter.categories);
       paramIndex++;
+    }
+
+    if (toneFilter.tone) {
+      conditions.push(TONE_SQL[toneFilter.tone]);
     }
 
     const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
@@ -1282,7 +1325,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     }
     const adoptingExistingShade = typeof body.shadeId === "string" && body.shadeId.trim().length > 0;
 
-    if (!adoptingExistingShade && (!body.brand || !body.name)) {
+    if (!adoptingExistingShade && (!body.brand?.trim() || !body.name?.trim())) {
       return { status: 400, jsonBody: { error: "Either shadeId or brand + name are required" } };
     }
 
@@ -1342,17 +1385,26 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
       }
 
+      if (shadeIdFromBody === null) await lockPolishCreates(client, userId);
       const resolvedShadeId =
         shadeIdFromBody ??
-        (await findOrCreateShade(
+        (await findHeldShadeByName(
           client,
           userId,
           body.brand!,
           body.name!,
+          finishUpdate?.values ?? [normalizeFinish(body.finish)].filter((finish) => finish !== null)
+        )) ??
+        (await findOrCreateShade(
+          client,
+          userId,
+          await catalogBrandName(client, userId, body.brand!),
+          body.name!.trim(),
           primaryFinishForRequest(body, finishUpdate),
           body.collection,
           { colorName: body.color, vendorHex: body.vendorHex, detectedHex: body.detectedHex, nameHex: body.nameHex },
-          finishUpdate
+          finishUpdate,
+          { matchCatalogName: true }
         ));
 
       if (adoptingExistingShade) {
@@ -1367,7 +1419,11 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
-      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, body, inventoryFields);
+      const before = session ? await readSavedRow(client, userId, resolvedShadeId) : null;
+      const add = adoptingExistingShade
+        ? { body, fields: inventoryFields }
+        : await asAnotherBottle(client, userId, resolvedShadeId, body, inventoryFields);
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, add.body, add.fields);
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
       let sessionGtin: NormalizedGtin | null = null;
@@ -1382,6 +1438,10 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       // A barcode in the body wins over the one the session scanned; one INSERT either way.
       const learnedGtin = scannedBarcode ?? sessionGtin;
+      if (session) {
+        const barcode = learnedGtin ? await readLearnedBarcode(client, userId, learnedGtin.gtin) : null;
+        await recordSaveUndo(client, { session, userId, shadeId: resolvedShadeId, before, barcode });
+      }
       if (learnedGtin) {
         await rememberUserShadeBarcode(client, {
           userId,
@@ -1515,9 +1575,8 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       // First, before any other row (`lockCaptureSession`), so saves of one scan run one after the
       // other. Not the caller's session: 404, as create does. A repeat needs no special answer: the
       // save sets the row and does not count up.
-      if (captureId && !(await lockCaptureSession(client, { userId, captureId }))) {
-        throw new CaptureSessionNotFoundError();
-      }
+      const session = captureId ? await lockCaptureSession(client, { userId, captureId }) : null;
+      if (captureId && !session) throw new CaptureSessionNotFoundError();
       let targetShadeId = shadeId;
 
       if (renameOwnShadeTo) {
@@ -1545,8 +1604,20 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
           { colorName: body.color, vendorHex: body.vendorHex, detectedHex: body.detectedHex, nameHex: body.nameHex },
           targetShade!.ownSubmitted
         );
+        await applyShadeCollectionUpdate(client, targetShadeId, body.collection, targetShade!.ownSubmitted);
       }
 
+      // Only a status or a quantity puts a polish in the collection. A note, rating or tag is about one
+      // that is there already: saving one must not bring back a polish deleted on another device.
+      if (inventoryFields.status === undefined && body.quantity == null) {
+        const held = await client.query(
+          `SELECT 1 FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
+          [userId, targetShadeId]
+        );
+        if (held.rows.length === 0) throw new NotInCollectionError();
+      }
+
+      const before = session ? await readSavedRow(client, userId, targetShadeId) : null;
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
@@ -1562,6 +1633,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
           outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
         });
         endedScan = recorded?.ended ?? null;
+        if (session && endsScan) await recordSaveUndo(client, { session, userId, shadeId: targetShadeId, before });
         if (endsScan && saved.status === "owned") {
           await client.query(RECORD_ADDED_SHADE_SQL, [captureId, userId, targetShadeId]);
         }
@@ -1570,6 +1642,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       return targetShadeId;
       });
     } catch (error) {
+      if (error instanceof NotInCollectionError) {
+        return { status: 404, jsonBody: { error: "This polish is no longer in your collection" } };
+      }
       if (error instanceof ShadeIdentityTakenError) {
         const taken: ShadeIdentityTakenResponse = {
           error: "Another shade already has that name",
@@ -2159,7 +2234,7 @@ app.http("polishes-list", {
   methods: ["GET", "OPTIONS"],
   authLevel: "anonymous",
   route: "polishes/{id?}",
-  handler: withCors(withAuth(getPolishes)),
+  handler: withCors(withGzipJson(withAuth(getPolishes))),
 });
 
 app.http("polishes-create", {

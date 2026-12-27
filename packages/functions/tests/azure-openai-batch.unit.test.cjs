@@ -225,11 +225,13 @@ describe("lib/azure-openai-batch — submitVisionHexBatch JSONL generation", () 
 
   it("uploads one JSONL line per request with the chat-completions request contract", async () => {
     let uploadedJsonl;
+    let uploadFields;
     let createBody;
 
     global.fetch = async (url, init) => {
       if (url.includes("/openai/files")) {
         const file = init.body.get("file");
+        uploadFields = Object.fromEntries([...init.body.entries()].filter(([key]) => key !== "file"));
         uploadedJsonl = await file.text();
         return {
           ok: true,
@@ -266,6 +268,13 @@ describe("lib/azure-openai-batch — submitVisionHexBatch JSONL generation", () 
     );
     assert.equal(createBody.input_file_id, "file-123");
     assert.equal(createBody.endpoint, "/chat/completions");
+    // Azure keeps at most 500 files without an expiry, so every file expires after 14 days (its minimum).
+    assert.deepEqual(uploadFields, {
+      purpose: "batch",
+      "expires_after.anchor": "created_at",
+      "expires_after.seconds": "1209600",
+    });
+    assert.deepEqual(createBody.output_expires_after, { anchor: "created_at", seconds: 1209600 });
     // Provenance captured at submission so the poller can stamp applied detections.
     assert.equal(result.deployment, "gpt4o-deploy");
     assert.equal(result.promptVersion, PROMPT_VERSION);

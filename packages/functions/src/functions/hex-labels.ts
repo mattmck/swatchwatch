@@ -777,13 +777,15 @@ export async function saveHexLabel(
   const input = parsed.value;
 
   try {
+    // The queue's scope: a private `user_submitted` shade answers 404.
     const shadeResult = await query<{ shadeId: string; brand: string; name: string }>(
       `SELECT s.shade_id::text AS "shadeId",
               COALESCE(b.name_canonical, '') AS brand,
               COALESCE(s.shade_name_canonical, '') AS name
        FROM shade s
        JOIN brand b ON b.brand_id = s.brand_id
-       WHERE s.shade_id = $1`,
+       WHERE s.shade_id = $1
+         AND s.status <> 'user_submitted'`,
       [input.shadeId]
     );
     const shade = shadeResult.rows[0];

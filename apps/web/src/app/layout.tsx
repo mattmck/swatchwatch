@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Mona_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
 import { TelemetryProvider } from "@/components/telemetry-provider";
@@ -10,17 +10,17 @@ const metadataBase =
     ? new URL(process.env.NEXT_PUBLIC_SITE_URL)
     : new URL("https://www.swatchwatch.app");
 
-const inter = Inter({
+// One variable file: the width axis gives headings their own voice (expanded) without a second font.
+const monaSans = Mona_Sans({
   variable: "--font-sans",
   subsets: ["latin"],
+  axes: ["wdth"],
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
+/** What an invitation link shows in a message, and what search results show. */
+const DESCRIPTION =
+  "Keep track of the nail polish you own, check a bottle before you buy it again, and find the colors that go together.";
 
 export const metadata: Metadata = {
   metadataBase,
@@ -28,11 +28,10 @@ export const metadata: Metadata = {
     default: "SwatchWatch",
     template: "%s | SwatchWatch",
   },
-  description:
-    "Your smart nail polish collection manager. Catalog, search, and organize your polishes with color intelligence.",
+  description: DESCRIPTION,
   openGraph: {
     title: "SwatchWatch",
-    description: "Your smart nail polish collection manager",
+    description: DESCRIPTION,
     images: [
       { url: "/og-image.png", width: 1200, height: 630, alt: "SwatchWatch" },
     ],
@@ -42,7 +41,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "SwatchWatch",
-    description: "Your smart nail polish collection manager",
+    description: DESCRIPTION,
     images: ["/og-image.png"],
   },
   icons: {
@@ -79,12 +78,12 @@ export default function RootLayout({
         />
       </head>
       <body
-        className={`${inter.variable} ${jetbrainsMono.variable} font-sans antialiased`}
+        className={`${monaSans.variable} font-sans antialiased`}
       >
         <AuthProvider>
           <TelemetryProvider>
             {children}
-            <Toaster richColors closeButton />
+            <Toaster closeButton />
           </TelemetryProvider>
         </AuthProvider>
       </body>

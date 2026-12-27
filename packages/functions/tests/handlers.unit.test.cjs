@@ -1669,6 +1669,7 @@ describe("functions/polishes — multi-finish", () => {
       cb({
         query: async (text, params) => {
           clientCalls.push({ text, params });
+          if (text.includes("SELECT 1 FROM user_inventory_item")) return { rows: [{}] }; // in the collection
           if (text.includes("INSERT INTO user_inventory_item")) return { rows: [{ inventoryItemId: "1" }] };
           return { rows: [] };
         },
@@ -1712,6 +1713,7 @@ describe("functions/polishes — multi-finish", () => {
       cb({
         query: async (text, params) => {
           clientCalls.push({ text, params });
+          if (text.includes("SELECT 1 FROM user_inventory_item")) return { rows: [{}] }; // in the collection
           if (text.includes("INSERT INTO user_inventory_item")) return { rows: [{ inventoryItemId: "1" }] };
           return { rows: [] };
         },

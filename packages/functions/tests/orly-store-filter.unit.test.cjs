@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 const { isOrlyPolish, parseOrlyTitle } = require("../dist/lib/connectors/store-filters/orly");
 const { gateShopifyProduct } = require("../dist/lib/connectors/shopify-generic");
-const { shopifyStoreShadeName } = require("../dist/lib/connectors/shopify-title");
+const { shopifyStoreShadeName, storeOtherSize } = require("../dist/lib/connectors/shopify-title");
 
 // orlybeauty.com/products.json, fetched 2026-12-26 (1,051 products), trimmed: every untyped product,
 // every product rejected for a "kit" tag, and up to two of each other type and verdict.
@@ -111,11 +111,26 @@ describe("Orly title parser", () => {
     }
   });
 
+  it("names a mini after its polish, and keeps the size apart", () => {
+    const minis = {
+      "You're On Sapphire Breathable 11mL": ["You're On Sapphire", "11mL"],
+      "Star Fire 11ml": ["Star Fire", "11ml"],
+      "Are You Sherbert? Breathable 11mL": ["Are You Sherbert?", "11mL"],
+      "BASKET CASE - Mini .18oz Bottle": ["BASKET CASE", ".18oz"],
+    };
+    for (const [title, [name, size]] of Object.entries(minis)) {
+      assert.equal(parseOrlyTitle({ title }), name);
+      assert.deepEqual(storeOtherSize("OrlyShopify", title), { name, size });
+    }
+    assert.equal(storeOtherSize("OrlyShopify", "You’re On Sapphire"), null);
+    assert.equal(storeOtherSize("MooncatShopify", "Star Fire 11ml"), null);
+  });
+
   it("leaves every other title as it is", () => {
     const changed = ORLY.filter((product) => !(product.title in UNTYPED) && isOrlyPolish(product) !== null)
       .filter((product) => parseOrlyTitle(product) !== null);
     assert.deepEqual(changed, []);
-    for (const title of ["Lights On - ORLY FX Glow In The Dark Topper", "Harry Potter™ Colovaria No. 3 Topper", "Red Rock 11mL", "Polish Party"]) {
+    for (const title of ["Lights On - ORLY FX Glow In The Dark Topper", "Harry Potter™ Colovaria No. 3 Topper", "Mini Buffer File Duo", "Polish Party"]) {
       assert.equal(parseOrlyTitle({ title }), null, title);
     }
   });

@@ -79,3 +79,48 @@ test("a color guessed from the name says the dupe check could not run", async ({
   await page.goto("/polishes/detail/?id=7");
   await expect(page.getByTestId("dupes-unchecked")).toContainText("only a guess from its name");
 });
+
+test("a polish that is not there leads back to the collection; one that failed to load is asked for again", async ({ page }) => {
+  let answer = { status: 500, json: { error: "Failed to fetch polish" } as Record<string, unknown> };
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
+  await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.route("**/api/polishes/7", (route) => route.fulfill(answer));
+  await page.goto("/polishes/detail/?id=7");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  answer = { status: 200, json: catalogPolish };
+  await retry.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Big Apple Red" })).toBeVisible();
+
+  answer = { status: 404, json: { error: "Polish not found" } };
+  await page.reload();
+  await expect(page.getByText("This polish isn't here")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to Polishes" })).toHaveAttribute("href", /\/polishes\/?\?status=owned/);
+});
+
+test("nothing is a match % away from a color that is only a guess", async ({ page }) => {
+  const near = { ...catalogPolish, id: "8", shadeId: "8", name: "Mirage", colorDistance: 0 };
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [near], total: 1, page: 1, pageSize: 6 } }));
+  await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.route("**/api/polishes/7", (route) => route.fulfill({ json: { ...catalogPolish, vendorHex: undefined, nameHex: "#C2185B" } }));
+  await page.goto("/polishes/detail/?id=7");
+  await expect(page.getByRole("link", { name: /Mirage/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Mirage/ })).not.toContainText("%");
+  await expect(page.getByText(/guessed from this polish's name/)).toBeVisible();
+});
+
+for (const width of [320, 375, 1280]) {
+  test(`the shine never runs under a long name at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const long = { ...catalogPolish, name: "I Will Go Insane and I Will Take You With Me", finishes: ["holographic"] };
+    await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
+    await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/polishes/7", (route) => route.fulfill({ json: long }));
+    await page.goto("/polishes/detail/?id=7");
+    const words = (await page.getByTestId("polish-words").boundingBox())!;
+    const shine = (await page.getByTestId("polish-shine").boundingBox())!;
+    const apart = words.y >= shine.y + shine.height || words.x + words.width <= shine.x;
+    expect(apart, JSON.stringify({ words, shine })).toBe(true);
+  });
+}

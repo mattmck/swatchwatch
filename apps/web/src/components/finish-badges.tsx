@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { resolvePolishFinishes } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
-import { finishBadgeClassName } from "@/lib/constants";
 import { resolveFinishLabel, type FinishTypeLike } from "@/lib/finish-options";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +21,8 @@ interface FinishBadgesProps {
 }
 
 /**
- * Renders one color-coded badge per finish (multi-finish shades show several),
+ * Renders one badge per finish (multi-finish shades show several), without a color of its own: on
+ * these pages color means the polish. The finish itself is painted on the tip (`PolishTip`),
  * falling back to the legacy single `finish` for older payloads.
  */
 export function FinishBadges({ polish, finishTypes, max, empty = null, className, badgeClassName }: FinishBadgesProps) {
@@ -36,7 +36,7 @@ export function FinishBadges({ polish, finishTypes, max, empty = null, className
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-1", className)}>
       {visible.map((finish) => (
-        <Badge key={finish} className={cn(finishBadgeClassName(finish), badgeClassName)}>
+        <Badge key={finish} variant="secondary" className={badgeClassName}>
           {labelFor(finish)}
         </Badge>
       ))}

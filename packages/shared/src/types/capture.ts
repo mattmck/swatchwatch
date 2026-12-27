@@ -1,3 +1,5 @@
+import type { PolishStatus } from "./inventory";
+
 export type CaptureStatus =
   | "processing"
   | "matched"
@@ -211,8 +213,23 @@ export interface CaptureStatusResponse {
   acceptedEntityId?: string;
   metadata?: Record<string, unknown>;
   question?: CaptureQuestion;
+  /** How the scan ended; absent while it is open. */
+  outcome?: CaptureSessionOutcome;
   /** Next photo to take (`null` = nothing more to ask); present only while `BOTTLE_CAPTURE_ENABLED` is on. */
   nextFrame?: CaptureFrameRequestSpec | null;
+  /** Sides the session holds a photo of, and sides the user skipped (both with `nextFrame` only). */
+  photographed?: BottleSurface[];
+  skipped?: BottleSurface[];
+}
+
+/** `POST /api/capture/{captureId}/undo`: the scan's last save was taken back. */
+export interface CaptureUndoResponse {
+  captureId: string;
+  shadeId: string;
+  /** The polish as it was before the save (a wishlist entry, say); null when it is no longer the user's. */
+  restored: { status: PolishStatus; quantity: number } | null;
+  /** The save had created the shade, and it is gone too. */
+  shadeDeleted: boolean;
 }
 
 export interface CaptureAnswerRequest {
@@ -268,9 +285,11 @@ export interface CaptureCheckCandidate {
   ownership: CaptureOwnership;
   /** Display hex of the shade (vendor > detected > name) for a swatch; absent when unknown. */
   hex?: string;
+  /** The shade's finishes, so its swatch can be painted with them; absent when none is recorded. */
+  finishes?: string[];
   /** Catalog brand of the shade. */
   brandId?: string;
-  /** OKLAB distance between the glass photo's hex and this candidate's display hex, when a glass hex exists. */
+  /** OKLAB distance between the glass photo's hex and this candidate's display hex, when a glass hex was picked (absent for a guessed one). */
   colorDistance?: number;
 }
 

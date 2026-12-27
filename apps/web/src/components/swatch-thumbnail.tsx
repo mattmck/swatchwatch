@@ -11,6 +11,8 @@ type SwatchThumbnailProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "s
   /** Rendered size in CSS pixels; picks the pre-generated 1x/2x thumbnails. */
   displaySize: number;
   alt: string;
+  /** Show nothing when the picture cannot be loaded, for rows where the color stands beside it anyway. */
+  hideWhenMissing?: boolean;
 };
 
 /**
@@ -19,9 +21,10 @@ type SwatchThumbnailProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "s
  * has no image optimizer and `next/image` does not accept a custom `srcSet`. A picture that cannot be
  * loaded becomes a quiet placeholder of the same size, not the browser's broken-image icon.
  */
-export function SwatchThumbnail({ src, displaySize, alt, loading = "lazy", decoding = "async", onError, className, ...rest }: SwatchThumbnailProps) {
+export function SwatchThumbnail({ src, displaySize, alt, loading = "lazy", decoding = "async", onError, className, hideWhenMissing = false, ...rest }: SwatchThumbnailProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const sources = buildSwatchThumbnailSources(src, displaySize);
+  if (failedSrc === src && hideWhenMissing) return null;
   if (failedSrc === src) {
     return (
       <span

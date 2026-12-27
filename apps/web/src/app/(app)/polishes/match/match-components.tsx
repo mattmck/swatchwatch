@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
@@ -10,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
-import { finishBadgeClassName, finishLabel } from "@/lib/constants";
+import { finishLabel } from "@/lib/constants";
 import { regionFromDrag, regionStyle, type ImageRegion, type Point } from "@/lib/image-region";
 import {
   PALETTE_KIND_LABELS,
@@ -57,7 +58,6 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
         size={compact ? "sm" : "default"}
         disabled={disabled}
         onClick={() => fileInputRef.current?.click()}
-        className={compact ? undefined : "bg-gradient-brand text-white shadow-glow-brand hover:opacity-90"}
       >
         <Upload aria-hidden="true" />
         {compact ? "Choose another" : "Choose photo"}
@@ -117,11 +117,11 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
       className={cn(
         "flex min-h-[260px] flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
         dragging
-          ? "border-brand-purple bg-brand-pink-light/40 dark:bg-brand-purple/20"
-          : "border-brand-purple/25 bg-muted/30",
+          ? "border-primary bg-accent"
+          : "border-input bg-card",
       )}
     >
-      <div className="inline-flex size-14 items-center justify-center rounded-full bg-gradient-brand-soft shadow-glow-brand">
+      <div className="inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
         <ImageUp className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
       </div>
       <div>
@@ -258,7 +258,7 @@ export function ExtractedPalette({ colors, selection, matchCounts, onToggle }: E
             className={cn(
               "group relative flex h-16 w-20 flex-col overflow-hidden rounded-xl border text-left transition-all",
               active
-                ? "border-brand-purple/40 hover:-translate-y-0.5 hover:shadow-glow-purple"
+                ? "border-brand-purple/40 hover:border-foreground/50"
                 : "border-dashed border-muted-foreground/40 opacity-55 hover:opacity-90",
             )}
           >
@@ -361,30 +361,32 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
               onClick={() => onOpen?.(match, rank)}
               className="flex min-w-[14rem] flex-1 items-center gap-3 overflow-hidden p-2"
             >
-              {polish.swatchImageUrl ? (
+              <span
+                className="flex shrink-0 items-center gap-1"
+                title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
+              >
+                <PolishSwatch polish={polish} decorative />
+                {!hideMatchedColor && (
+                  <span className="hidden items-center gap-1 @sm:flex">
+                    <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>
+                    <ColorDot hex={matchedColor} size="sm" />
+                  </span>
+                )}
+              </span>
+              {polish.swatchImageUrl && (
                 <SwatchThumbnail
                   src={polish.swatchImageUrl}
                   displaySize={40}
-                  alt={`${polish.brand} ${polish.name} swatch`}
+                  alt=""
+                  hideWhenMissing
                   className="h-10 w-10 shrink-0 rounded-md border object-cover"
                 />
-              ) : (
-                <div className="h-10 w-10 shrink-0 rounded-md border bg-muted/40" />
               )}
-              <span
-                className="hidden shrink-0 items-center gap-1 @sm:flex"
-                title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
-              >
-                <ColorDot hex={polishHex} size="md" />
-                {!hideMatchedColor && (
-                  <>
-                    <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>
-                    <ColorDot hex={matchedColor} size="sm" />
-                  </>
-                )}
-              </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{polish.name}</p>
+                <p className="truncate font-medium">
+                  {polish.name}
+                  <SwatchWords polish={polish} />
+                </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
@@ -399,7 +401,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
                 </Badge>
               )}
               {polish.finish && (
-                <Badge className={cn("hidden shrink-0 @2xl:inline-flex", finishBadgeClassName(polish.finish))}>
+                <Badge variant="secondary" className="hidden shrink-0 @2xl:inline-flex">
                   {finishLabel(polish.finish)}
                 </Badge>
               )}
@@ -474,7 +476,7 @@ type MatchEmptyStateProps = {
 /** Compact empty state for the results card, with an in-page action and an optional link. */
 export function MatchEmptyState({ title, description, actionLabel, onAction, linkLabel, linkHref }: MatchEmptyStateProps) {
   return (
-    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-brand-purple/25 bg-muted/20 px-4 py-8 text-center">
+    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-input px-4 py-8 text-center">
       <div>
         <p className="font-semibold text-foreground">{title}</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
@@ -482,7 +484,7 @@ export function MatchEmptyState({ title, description, actionLabel, onAction, lin
       {(actionLabel || linkLabel) && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           {actionLabel && onAction && (
-            <Button type="button" size="sm" onClick={onAction} className="bg-gradient-brand text-white shadow-glow-brand hover:opacity-90">
+            <Button type="button" size="sm" onClick={onAction}>
               {actionLabel}
             </Button>
           )}

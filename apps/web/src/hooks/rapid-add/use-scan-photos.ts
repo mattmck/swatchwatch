@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   onlyOptionalBoxLeft,
   serverWantsNoMoreFrames,
@@ -18,6 +18,8 @@ import {
   FRAME_UPLOAD_TIMEOUT_MS,
   frameUploadFailureMessage,
   isDoneBottleInView,
+  isOwnBarcodeWhileCollecting,
+  photoLimitWaitMs,
   photoNeedsRetake,
   scanIsFull,
   surfaceAlreadyPending,
@@ -78,6 +80,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
 
   const handleCaptureRef = useRef<(event: CameraCaptureEvent) => void>(() => {});
 
+  /** The hourly photo limit was reached: when the photo that hit it can go. */
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const uploadFrame = useCallback(
     async (
       frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">,
@@ -109,6 +113,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
         );
         // The scan was abandoned (Scan next) while this photo was being read: it belongs to no scan now.
         if (scanRef.current !== scan) return;
+        // The ref too: what waits behind this photo (a skip) runs before the next render.
+        framesRef.current = framesRef.current.map((f) => (f.localId === frame.localId ? { ...f, status: "uploaded" } : f));
         dispatchFrames({ type: "upload_succeeded", localId: frame.localId, frameId: res.frameId });
         if (res.readSoFar && scanRef.current === scan) setReadSoFar(res.readSoFar);
         if (checking && barcode) {
@@ -132,6 +138,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       } catch (error) {
         // A failure of an abandoned scan's photo must not land on the next scan.
         if (scanRef.current !== scan) return;
+        framesRef.current = framesRef.current.map((f) => (f.localId === frame.localId ? { ...f, status: "failed" } : f));
         dispatchFrames({
           type: "upload_failed",
           localId: frame.localId,
@@ -139,6 +146,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           retake: photoNeedsRetake(error) || scanIsFull(error),
         });
         dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
+        const wait = photoLimitWaitMs(error);
+        if (wait !== null) setLimitedUntil(Date.now() + wait);
       }
     },
     [scanRef, bottleRef, framesRef, dispatchFrames, ensureSession, sessionRef, bottleSequenceRef, dispatch, setReadSoFar, checkBarcode, applyBottle, stickyRef, runBottleCheck],
@@ -192,6 +201,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           setCameraFlash({ tone: "info", text: "Done with this one. Show the next bottle." });
           return;
         }
+        // The bottle's own code is in view for most of its photos: the picture keeps saying how they go.
+        if (bottleSequenceRef.current && isOwnBarcodeWhileCollecting(sessionRef.current, gtin)) return;
         const action = planLiveBarcode(sessionRef.current, gtin);
         switch (action) {
           case "repeat":
@@ -373,6 +384,21 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       sendFrame(frame, session.barcode);
     }
   }
+
+  // The photo that hit the hourly limit goes by itself once there is room. After "Start over" or a new
+  // bottle there is no failed photo left, and nothing is sent.
+  const retryFailedRef = useRef(handleRetryFailedFrames);
+  useEffect(() => {
+    retryFailedRef.current = handleRetryFailedFrames;
+  });
+  useEffect(() => {
+    if (limitedUntil === null) return;
+    const timer = setTimeout(() => {
+      setLimitedUntil(null);
+      if (framesRef.current.some((f) => f.status === "failed" && !f.retake)) retryFailedRef.current();
+    }, Math.max(0, limitedUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [limitedUntil, framesRef]);
 
   return {
     handleCapture,

@@ -117,7 +117,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAcco
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
-import { getFreshAccessToken } from "./auth-token";
+import { getFreshAccessToken, isAuthOffline } from "./auth-token";
 import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
@@ -154,6 +154,9 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
   if (token) {
     return { Authorization: `Bearer ${token}` };
   }
+  // The token could not be renewed because the sign-in host is unreachable. Sent without one, the
+  // call would come back as a refused sign-in; this is a lost connection, so fail as `fetch` does.
+  if (isAuthOffline()) throw new TypeError("Failed to fetch");
 
   return {};
 }
@@ -1641,11 +1644,15 @@ export async function revokeWishlistShare(): Promise<WishlistShareStatus> {
 }
 
 /**
- * Anonymous read of a shared wishlist. Never sends auth headers. Throws `ApiError` (404 for an
+ * Anonymous read of a shared wishlist. The link's token goes in a header, never the address, which the
+ * server's request log keeps. Never sends the reader's own sign-in. Throws `ApiError` (404 for an
  * unknown, rotated or revoked token or a disabled feature; 429 when rate-limited).
  */
 export async function getPublicWishlist(token: string): Promise<PublicWishlistResponse> {
-  const response = await fetch(`${API_BASE_URL}/wishlist/${encodeURIComponent(token)}`, {
+  const response = await fetch(`${API_BASE_URL}/wishlist/shared`, {
+    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
+    // One address for every link: a cached answer could be another person's list.
+    cache: "no-store",
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
@@ -1686,12 +1693,14 @@ export async function revokeLookShare(lookKey: string): Promise<LookShareStatus>
 }
 
 /**
- * Anonymous read of a shared look. Never sends auth headers. Throws `ApiError` (404 for an
+ * Anonymous read of a shared look. The token goes in a header, as for a wishlist. Never sends the
+ * reader's own sign-in. Throws `ApiError` (404 for an
  * unknown token, a deleted look or a disabled feature; 410 for a link turned off; 429 when
  * rate-limited).
  */
 export async function getPublicLook(token: string): Promise<PublicLookResponse> {
-  const response = await fetch(`${API_BASE_URL}/look/${encodeURIComponent(token)}`, {
+  const response = await fetch(`${API_BASE_URL}/look/shared`, {
+    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
     credentials: "omit",
     referrerPolicy: "no-referrer",
     // Skip the browser cache so a reload shows a link the owner just turned off.

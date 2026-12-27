@@ -209,6 +209,11 @@ export interface Shade {
 
 export interface PolishCreateRequest {
   /**
+   * The same add sent again after no answer came (a lost connection, a server error): it may already be
+   * saved, so a polish found on the user's list is not counted as another bottle.
+   */
+  retry?: boolean;
+  /**
    * Rapid Add capture session this add came from; it must be the caller's own (404 otherwise,
    * nothing saved). The session's outcome is recorded from the status the polish has after the
    * save: `owned` → `added`, `wishlist` → `wishlisted`, else `dismissed`; an update that neither sends `status` nor
@@ -369,6 +374,21 @@ export interface CatalogSearchResult {
   buyPrice?: number;
   buyCurrency?: string;
   buyPriceSeenAt?: string;
+}
+
+/** One color of the catalog's color chart: a real polish's color and finishes, and nothing that names it. */
+export interface CatalogColor {
+  /** `#RRGGBB`, from the brand or from a product photo, never guessed from the name. */
+  hex: string;
+  finishes: string[];
+}
+
+/** `GET /api/catalog/stats`: totals of the shared catalog (active, accessories left out) and a sample of its colors. */
+export interface CatalogStatsResponse {
+  brands: number;
+  shades: number;
+  /** At most 150 different colors, spread evenly over hues and lightness; fewer in a small catalog. */
+  colors: CatalogColor[];
 }
 
 export interface CatalogSearchResponse {

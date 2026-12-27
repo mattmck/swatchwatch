@@ -204,10 +204,11 @@ function writeAutoCapturePreference(on: boolean) {
   }
 }
 
-const STATUS_TONE_CLASS: Record<ViewfinderStatus["tone"], string> = {
-  success: "bg-emerald-600/90 text-white",
-  info: "bg-black/70 text-white",
-  warning: "bg-amber-500/95 text-black",
+/** Everything said over the picture is white on near-black; only the icon tells the tone. */
+const STATUS_TONE_ICON_CLASS: Record<ViewfinderStatus["tone"], string> = {
+  success: "text-emerald-300",
+  info: "text-white/80",
+  warning: "text-amber-300",
 };
 
 const STATUS_TONE_ICON: Record<ViewfinderStatus["tone"], typeof Info> = {
@@ -591,7 +592,7 @@ export function CameraCapture({
     <div className={cn("space-y-3", isLive && "landscape:[@media(max-height:500px)]:grid landscape:[@media(max-height:500px)]:grid-cols-[minmax(0,1fr)_7rem] landscape:[@media(max-height:500px)]:gap-x-3")}>
       <div
         className={cn(
-          "relative overflow-hidden rounded-xl border border-border/60 bg-black",
+          "relative overflow-hidden rounded-xl bg-black",
           // Never taller than half the screen, so the shutter under it stays in view.
           isLive ? "aspect-[3/4] max-h-[44svh] w-full sm:aspect-video" : "aspect-[4/3] max-h-[44svh] w-full sm:aspect-video",
         )}
@@ -644,25 +645,28 @@ export function CameraCapture({
                 <img
                   src={shot.imageUrl}
                   alt=""
-                  className="max-h-full max-w-full rounded-lg object-contain ring-4 ring-emerald-400"
+                  className="max-h-full max-w-full rounded-lg object-contain ring-4 ring-white"
                 />
               </div>
             )}
             {shot && (
               <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-center" role="status" aria-live="polite">
-                <div className="flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-base font-semibold text-white shadow-lg">
-                  <CircleCheck className="size-5 shrink-0" aria-hidden />
+                <div className="flex items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-base font-semibold text-white">
+                  <CircleCheck className="size-5 shrink-0 text-emerald-300" aria-hidden />
                   {shot.text}
                 </div>
               </div>
             )}
             {status && <ViewfinderStatusPill status={status} />}
-            <p
-              className="pointer-events-none absolute inset-x-0 bottom-3 px-3 text-center text-xs font-medium text-white drop-shadow"
-              aria-live="polite"
-            >
-              {liveHint}
-            </p>
+            {/* Not while a tap on the picture takes nothing, as under a result. */}
+            {(!captureDisabled || processing) && (
+              <p
+                className="pointer-events-none absolute inset-x-3 bottom-2 text-center text-xs font-medium text-white"
+                aria-live="polite"
+              >
+                <span className="inline-block rounded-lg bg-black/65 px-2 py-1">{liveHint}</span>
+              </p>
+            )}
           </>
         )}
 
@@ -689,7 +693,6 @@ export function CameraCapture({
                 </p>
                 <Button
                   type="button"
-                  variant="brand"
                   onClick={() => void camera.start()}
                   disabled={camera.state.phase === "starting" || camera.state.phase === "checking"}
                 >
@@ -725,7 +728,7 @@ export function CameraCapture({
 
       <div className="flex flex-wrap items-center gap-2 landscape:[@media(max-height:500px)]:col-span-2">
         {!hideFrameTypeOptions && (
-          <div role="radiogroup" aria-label="Frame type" className="inline-flex rounded-lg border border-border/70 p-0.5">
+          <div role="radiogroup" aria-label="Frame type" className="inline-flex rounded-lg border p-0.5">
             {FRAME_TYPE_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -734,7 +737,7 @@ export function CameraCapture({
                 aria-checked={frameType === option.value}
                 onClick={() => onFrameTypeChange(option.value)}
                 className={cn(
-                  "rounded-md px-3 py-1 text-xs font-medium transition-colors pointer-coarse:py-2.5",
+                  "rounded-md px-3 py-1 text-sm font-medium transition-colors pointer-coarse:py-2.5",
                   frameType === option.value
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -786,7 +789,7 @@ export function CameraCapture({
       </div>
 
       {scannerFailed && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground landscape:[@media(max-height:500px)]:col-span-2">
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground landscape:[@media(max-height:500px)]:col-span-2">
           <ScanBarcode className="size-3.5 shrink-0" aria-hidden />
           This browser can&apos;t read barcodes. Photos of the bottle are all we need.
         </p>
@@ -802,11 +805,10 @@ function ViewfinderStatusPill({ status }: { status: ViewfinderStatus }) {
     <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center" role="status" aria-live="polite">
       <div
         className={cn(
-          "flex max-w-full items-center gap-2 rounded-2xl px-3 py-1.5 text-sm font-medium shadow-lg backdrop-blur",
-          STATUS_TONE_CLASS[status.tone],
+          "flex max-w-full items-center gap-2 rounded-2xl bg-black/80 px-3 py-1.5 text-sm font-medium text-white",
         )}
       >
-        <Icon className="size-4 shrink-0" aria-hidden />
+        <Icon className={cn("size-4 shrink-0", STATUS_TONE_ICON_CLASS[status.tone])} aria-hidden />
         <span className="line-clamp-2 min-w-0">{status.text}</span>
         {status.action && (
           <button

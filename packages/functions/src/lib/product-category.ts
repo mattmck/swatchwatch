@@ -112,15 +112,17 @@ const STOCK_NOTE_REGEX =
  * ... Bundle".
  */
 const SINGLE_SHADE_RELEASE_NOTE_REGEX = /(\b(?:nail|holographic) polish\b[^-–]*) [-–] .*$/;
+/** Glam Polish's single bottles of a trio ("Fang-tastic! - 2025 Limited Edition Halloween Trio"); the trio is a "... Trio Set". */
+const TRIO_RELEASE_NOTE_REGEX = / [-–] (?:20\d{2} )?limited edition halloween trio$/;
 /**
  * "Set(s)" or "collection" as the LAST word of one name, title or product type, optionally followed
  * by a year or a plural finish word ("Rain Collection 2026", "Light & Bright Collection Cremes") and
  * a bracketed note ("Declassified Tacos Set [003]"). Mid-title they name single shades ("Set On
- * Fire"), "Jet Set" / "Sun Set" are polish names, and a title with " - " parts is a single shade
+ * Fire"), "Jet Set" / "Sun Set" / "... To My Collection" are polish names, and a title with " - " parts is a single shade
  * annotated with its collection ("Ox - Brown Shimmer Nail Polish - Chinese Zodiac Collection").
  */
 const SET_SUFFIX_REGEX =
-  /^(?!.* [-–|] ).*(?<!jet )(?<!sun )\b(?:sets?|collection)(?:\s+(?:(?:19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(?:\[[^\]]*\]|\([^)]*\))?\s*$/;
+  /^(?!.* [-–|] ).*(?<!jet )(?<!sun )(?<!\bmy )\b(?:sets?|collection)(?:\s+(?:(?:19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(?:\[[^\]]*\]|\([^)]*\))?\s*$/;
 const NAIL_ART_TYPE_REGEX = /\bnail art\b/;
 /** Whole tags (after lower-casing) that mark a set or bundle. */
 const SET_TAG_REGEX = /^(?:bundles?|sets?|(?:gift|collection|bundles?)[-_ &]*sets?)$/;
@@ -198,7 +200,9 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
 
   const segments = [input.shadeName, input.colorName, ...products.flatMap((product) => [product.title, product.productType])];
   const setText = joinText(
-    segments.map((segment) => segment?.toLowerCase().replace(SINGLE_SHADE_RELEASE_NOTE_REGEX, "$1"))
+    segments.map((segment) =>
+      segment?.toLowerCase().trim().replace(SINGLE_SHADE_RELEASE_NOTE_REGEX, "$1").replace(TRIO_RELEASE_NOTE_REGEX, "")
+    )
   ).replace(STOCK_NOTE_REGEX, " ");
   // Sets first, so a set that also names an accessory ("Sticker Gift Set") carries set evidence
   // and the connector skips it even when a store filter keeps it.
@@ -241,8 +245,16 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
     if (regex.test(strongSpaced)) return { category, evidence: "text" };
   }
   // Retailers tag colored breathable polish "Nail Strengthener" / "Nail Treatment" (Orly Breathable,
-  // Morgan Taylor Naturals): with a polish type, only the text can make one a treatment.
-  const breathablePolish = BREATHABLE_REGEX.test(allText) && POLISH_SIGNAL_REGEX.test(typeText);
+  // Morgan Taylor Naturals): with a polish type, only the text can make one a treatment. One listing
+  // must say both: another listing's polish type says nothing about a breathable treatment (#948).
+  const spaced = (text: string | null | undefined) => (text ?? "").toLowerCase().replace(/[_-]+/g, " ");
+  const namedBreathable = BREATHABLE_REGEX.test(spaced(joinText([input.shadeName, input.colorName])));
+  const breathablePolish = products.some(
+    (product) =>
+      POLISH_SIGNAL_REGEX.test(spaced(product.productType)) &&
+      (namedBreathable ||
+        BREATHABLE_REGEX.test(spaced(joinText([product.title, product.productType, ...(product.tags ?? [])]))))
+  );
   for (const [category, regex] of coatRules) {
     if (category === "treatment" && breathablePolish) continue;
     if (regex.test(tagText)) return { category, evidence: "tag" };
@@ -273,6 +285,12 @@ export interface IngestedProductClassification extends ProductCategoryResult {
 }
 
 /**
+ * The longest product title a connector reads (Shopify's own limit is 255). A longer one is no polish
+ * name, and the title rules' patterns get slow on it: 4,000 characters took one of them 10 seconds.
+ */
+export const MAX_PRODUCT_TITLE_LENGTH = 300;
+
+/**
  * Connector gate (#347): classify one source product and decide whether to ingest it. Accessories
  * are always skipped, and so is a product whose tags hit the June tag blocklist (`legacy-tag`).
  * Otherwise a product is ingested when its type or tags carry a polish signal, when it is a
@@ -280,6 +298,9 @@ export interface IngestedProductClassification extends ProductCategoryResult {
  * when it is called a "Treatment + Color" (Orly's Breathable line has no polish word either).
  */
 export function classifyIngestedProduct(input: IngestedProductInput): IngestedProductClassification {
+  if ((input.title?.length ?? 0) > MAX_PRODUCT_TITLE_LENGTH) {
+    return { category: "accessory", evidence: "text", accept: false };
+  }
   const tags = (input.tags ?? []).filter((tag): tag is string => typeof tag === "string");
   const result = classifyProductCategory({
     shadeName: input.title,

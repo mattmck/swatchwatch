@@ -7,14 +7,17 @@ import {
   bottleAddQuantity,
   bottleEvidence,
   echoMatchesBatch,
+  photoLabel,
   pickRowView,
   savedNotice,
   surfaceChipStatus,
+  undoneNotice,
   verdictAfterBottleAdd,
   verdictAfterCreate,
   verdictFromPickedCandidate,
   viewForSurface,
 } from "./bottle-rapid-add";
+import { shelfEntryFromVerdict } from "./rapid-add-shelf";
 
 function candidate(overrides: Partial<CaptureCheckCandidate> = {}): CaptureCheckCandidate {
   return {
@@ -95,13 +98,15 @@ describe("surfaceChipStatus", () => {
 });
 
 describe("pickRowView", () => {
-  it("formats confidence, color distance and ownership", () => {
+  it("says the color agrees, and the ownership", () => {
     const row = pickRowView(
       candidate({ hex: "#112233", colorDistance: 0.0412, ownership: { relationship: "owned", quantity: 2 } }),
       null,
     );
-    assert.equal(row.confidenceLabel, "87% match");
-    assert.equal(row.colorDeltaLabel, "Δ color 0.04");
+    assert.equal(row.colorLabel, "Same color as your photo");
+    assert.equal(pickRowView(candidate({ colorDistance: 0.08 }), null).colorLabel, "Similar color to your photo");
+    // A right shade can be this far off: nothing is said against it.
+    assert.equal(pickRowView(candidate({ colorDistance: 0.11 }), null).colorLabel, null);
     assert.equal(row.ownershipLabel, "Owned × 2");
     assert.equal(row.hex, "#112233");
     assert.equal(row.brandName, null);
@@ -109,7 +114,7 @@ describe("pickRowView", () => {
 
   it("omits the color delta when the glass photo gave none and labels a wishlist row", () => {
     const row = pickRowView(candidate({ ownership: { relationship: "wishlisted" } }), null);
-    assert.equal(row.colorDeltaLabel, null);
+    assert.equal(row.colorLabel, null);
     assert.equal(row.ownershipLabel, "On wishlist");
     assert.equal(pickRowView(candidate(), null).ownershipLabel, null);
   });
@@ -212,10 +217,13 @@ describe("verdictAfterCreate", () => {
   };
 
   it("shows the added verdict for an owned create", () => {
-    assert.deepEqual(verdictAfterCreate({ id: "12", inventoryItemId: "40" }, card, edits, "owned"), {
+    assert.deepEqual(verdictAfterCreate({ id: "12", inventoryItemId: "40", finishes: ["creme"] }, card, edits, "owned"), {
       kind: "added",
       display: "Loud Lacquer — Pixie Dust",
       shadeId: "12",
+      hex: "#aabbcc",
+      // What was saved: an existing shade keeps its finish, whatever the card said.
+      finishes: ["creme"],
       inventoryItemId: "40",
       priorOwnership: "none",
     });
@@ -244,6 +252,48 @@ describe("echoMatchesBatch", () => {
   it("rejects an echo for a brand the batch no longer has", () => {
     assert.equal(echoMatchesBatch(hints, { raw: "OPI", brandId: "1", name: "OPI" }), false);
     assert.equal(echoMatchesBatch(EMPTY_STICKY_HINTS, { raw: "OPI", brandId: "1", name: "OPI" }), false);
+  });
+});
+
+describe("photoLabel", () => {
+  it("names the side a photo shows, else what it was taken for", () => {
+    assert.equal(photoLabel({ frameType: "label", quality: { surface: "front" } }), "Front");
+    assert.equal(photoLabel({ frameType: "label", quality: { surface: "bottom" } }), "Bottom");
+    assert.equal(photoLabel({ frameType: "color", quality: { surface: "glass" } }), "Glass");
+    assert.equal(photoLabel({ frameType: "barcode", quality: {} }), "Barcode");
+  });
+});
+
+describe("the finish of a polish", () => {
+  const match = candidate({ hex: "#1F3FA8", finishes: ["holographic"] });
+  it("goes from the check to the card, the saved line, the shelf and the undo line", () => {
+    const verdict = verdictFromPickedCandidate({ captureId: "c1" } as CaptureCheckResponse, match) as CheckedVerdict;
+    assert.deepEqual(verdict.finishes, ["holographic"]);
+    assert.deepEqual(pickRowView(match, null).finishes, ["holographic"]);
+    const added = verdictAfterBottleAdd(verdict, "70");
+    const saved = savedNotice(added)!;
+    const entry = shelfEntryFromVerdict(added, { captureId: "c1", now: 1 });
+    for (const look of [saved, entry, undoneNotice(saved, null)]) {
+      assert.deepEqual([look?.hex, look?.finishes], ["#1F3FA8", ["holographic"]]);
+    }
+  });
+});
+
+describe("a new shade the user turns out to own already", () => {
+  const card = { captureId: "c1", gtin: null } as unknown as CreateCardModel;
+  const edits = { brand: "OPI", shadeName: "Red", hex: null, finish: null, brandConfirmed: true };
+  it("shows the count that was saved, on the line and on the shelf", () => {
+    const verdict = verdictAfterCreate({ id: "1", quantity: 3 }, card, edits, "owned");
+    assert.equal(savedNotice(verdict)?.text, "Another bottle added, you now have 3");
+    assert.equal(shelfEntryFromVerdict(verdict, { captureId: "c1", now: 1 })?.quantity, 3);
+    const first = verdictAfterCreate({ id: "1", quantity: 1 }, card, edits, "owned");
+    assert.equal(savedNotice(first)?.text, "Added to your collection");
+  });
+  it("says what is left after an undo", () => {
+    const saved = { text: "x", display: "OPI — Red" };
+    assert.equal(undoneNotice(saved, { status: "owned", quantity: 2 }).text, "Undone, you still have 2");
+    assert.equal(undoneNotice(saved, { status: "wishlist", quantity: 0 }).text, "Undone, back on your wishlist");
+    assert.equal(undoneNotice(saved, null).text, "Undone, not saved");
   });
 });
 

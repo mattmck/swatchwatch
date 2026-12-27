@@ -1,4 +1,5 @@
 import {
+  formatListAmount,
   formatListPriceAsOf,
   formatListPriceSummary,
   formatWishlistValueLine,
@@ -17,6 +18,8 @@ export interface WishlistValueView {
   line: string;
   /** "$148.00 (9 priced) + €20.00 (2) · 1 without a price", or null for an empty wishlist. */
   summary: string | null;
+  /** "$148.00 + €20.00", the amounts alone for a small space, or null when nothing is priced. */
+  amounts: string | null;
   /** "as of Oct 21, 2026" for the newest price, or null when no row carries a fetch date. */
   asOf: string | null;
   /** True when at least one row has a price. */
@@ -35,6 +38,7 @@ export function wishlistValueViewFromTotals(count: number, totals: ListPriceTota
   return {
     line: formatWishlistValueLine(count, totals, locale),
     summary: formatListPriceSummary(totals, locale),
+    amounts: totals.byCurrency.map((g) => formatListAmount(g.total, g.currency, locale)).join(" + ") || null,
     asOf: formatListPriceAsOf(totals.latestSeenAt, locale),
     hasPrices: totals.byCurrency.length > 0,
   };

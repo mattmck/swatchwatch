@@ -37,6 +37,13 @@
  *   "Nail Lacquer" beside "Infinite Shine"). When the survivor has no line (or no hex) to decide,
  *   copies that disagree with each other all stay, like copies with differing codes. A wrong merge
  *   tells a user they own a polish they do not, so every doubt keeps the copy.
+ * - A mini the brand store lists as a product of its own ("You're On Sapphire Breathable 11mL") is a
+ *   copy of the polish (`sizeOf`, from the store's title rule, `storeOtherSize`): it is grouped by the
+ *   name without the size and never the survivor beside a regular bottle. The store itself says what
+ *   it is, so its category, color, codes and product line are not compared (each bottle's color was
+ *   read from its own photo); the merge is flagged `other_size`. Protected shades and nail photos
+ *   still hold. Two minis with no regular bottle merge into the older one. When only a retailer has
+ *   the regular bottle, that shade survives and the mini passes the same checks as any other copy.
  * - `approvedPairs` (an admin compared the pictures): the run plans those pairs of shades and nothing
  *   else, and the color rules above do not hold for them; a merge they let through is flagged
  *   `color_approved`. Every other rule still holds, the group still picks the survivor, and a pair
@@ -77,11 +84,13 @@ import {
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
   colorDistance,
   normalizeMatchText,
+  shadeNameKey,
   shadeNameWords,
 } from "swatchwatch-shared";
 import { storeSkuKeys, storeSkusSql, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
 import { mergeShadeInto, nailPhotosOnBoth, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 import { isBrandSourceSql } from "./source-settings";
+import { STORE_OTHER_SIZE_PARSERS, storeOtherSize } from "./connectors/shopify-title";
 
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 100;
@@ -109,8 +118,10 @@ export interface NameDuplicateShadeRow {
   brandId: number;
   brand: string;
   name: string;
-  /** `shade.name_key`. */
+  /** `shade.name_key`; for a mini, the key of `sizeOf`. */
   nameKey: string;
+  /** Set for a mini: the name of the polish it is another bottle size of. */
+  sizeOf?: string | null;
   productCategory: string;
   authority: CatalogAuthority;
   /** A brand source lists the shade; false = `authority` is only the column's default. Unset counts as true. */
@@ -196,6 +207,7 @@ export interface PlannedNameDuplicateMerge {
  * - `owned`: a user owns one of the two shades (their collection changes);
  * - `no_store_listing`: the copy is marked `brand_store` but no brand source lists it (an older
  *   shade; the group was skipped before this was read);
+ * - `other_size`: the copy is a mini of the survivor (or both are minis);
  * - `color_approved`: the color check would have kept the copy; the admin approved the pair;
  * - `finish_copied`: the survivor has no finishes and takes the copy's;
  * - `finishes_disagree`: the survivor has no finishes and its copies give different ones, so it
@@ -213,6 +225,7 @@ export type NameDuplicateReviewFlag =
   | "store_sku_match"
   | "owned"
   | "no_store_listing"
+  | "other_size"
   | "color_approved"
   | "finish_copied"
   | "finishes_disagree"
@@ -312,7 +325,7 @@ function reviewFlags(
 ): NameDuplicateReviewFlag[] {
   const flags: NameDuplicateReviewFlag[] = [];
   const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
-  if (plain(row.name) !== plain(target.name)) flags.push("names_differ");
+  if (plain(row.sizeOf ?? row.name) !== plain(target.sizeOf ?? target.name)) flags.push("names_differ");
   const key = row.nameKey.replace(/^=/, "");
   if ([...key].length < 4 || !/[a-z]/.test(key)) flags.push("short_key");
   if (/[^\x00-\x7f]/.test(row.name + target.name)) flags.push("non_ascii_name");
@@ -325,16 +338,22 @@ function reviewFlags(
   if (storeSkuMatch) flags.push("store_sku_match");
   if ((row.owners ?? 0) > 0 || (target.owners ?? 0) > 0) flags.push("owned");
   // Only a group with several brand-store shades merges one of them away.
-  if (row.authority === "brand_store") flags.push("no_store_listing");
+  if (row.sizeOf) flags.push("other_size");
+  else if (row.authority === "brand_store") flags.push("no_store_listing");
   if (reason === "retailer_copy") flags.push("no_brand_store_shade");
   return flags;
 }
 
 /**
  * Gives the finishes of a group's merged copies to a survivor that has none. The copies must name
- * the same finishes (in any order); one with none has no say.
+ * the same finishes (in any order); one with none has no say. Replaces an earlier decision, so the
+ * batch step can ask again when a copy it planned stays after all.
  */
 function planCopiedFinishes(target: NameDuplicateShadeRow, merges: PlannedNameDuplicateMerge[]): void {
+  for (const merge of merges) {
+    merge.copiedFinishes = null;
+    merge.review = merge.review.filter((flag) => flag !== "finish_copied" && flag !== "finishes_disagree");
+  }
   if ((target.finishes ?? []).length > 0 || target.finishesByAdmin) return;
   const named = merges.filter((merge) => merge.source.finishes.length > 0);
   const agree = new Set(named.map((merge) => [...merge.source.finishes].sort().join("\u0000"))).size === 1;
@@ -392,7 +411,12 @@ export function planNameDuplicateMerges(
     const group = [...unsorted].sort((a, b) => a.shadeId - b.shadeId);
     const { brand, nameKey: key } = group[0];
 
-    const markedBrandStore = group.filter((row) => row.authority === "brand_store");
+    const allBrandStore = group.filter((row) => row.authority === "brand_store");
+    const regular = allBrandStore.filter((row) => !row.sizeOf);
+    // Minis only: the oldest stands for the polish. Beside a retailer's regular bottle a mini never
+    // does, or the polish its holders know would take the mini's name and picture.
+    const minisOnly = group.every((row) => row.sizeOf);
+    const markedBrandStore = regular.length > 0 ? regular : minisOnly ? allBrandStore.slice(0, 1) : [];
     // Several: the default authority of older shades proves nothing, a brand source's listing does.
     const brandStore =
       markedBrandStore.length > 1 ? markedBrandStore.filter((row) => row.hasBrandListing !== false) : markedBrandStore;
@@ -402,17 +426,20 @@ export function planNameDuplicateMerges(
     }
     const target =
       brandStore[0] ??
-      [...group].sort(
+      group.filter((row) => minisOnly || !row.sizeOf).sort(
         (a, b) =>
           Number(protectedReason(b) !== null) - Number(protectedReason(a) !== null) ||
           b.holders - a.holders ||
           a.shadeId - b.shadeId
       )[0];
+    // The store says a mini is its own polish, not that it is a retailer's copy of the name: beside
+    // one, a mini has to pass the checks every other copy does.
+    const isStoreSize = (row: NameDuplicateShadeRow) => Boolean(row.sizeOf) && target.authority === "brand_store";
     const reason: NameDuplicateMergeReason = brandStore.length === 1 ? "brand_store_shade" : "retailer_copy";
     const targetCodes = vendorCodeKeys(target.aliases, key);
     const targetSkus = storeSkuKeys(target.storeSkus, key);
     const hasTargetSku = (codes: ReadonlySet<string>) => [...codes].some((code) => targetSkus.has(code));
-    const targetWords = shadeNameWords(target.name);
+    const targetWords = shadeNameWords(target.sizeOf ?? target.name);
 
     const isApproved = (row: NameDuplicateShadeRow) => approved.has(pairKey(row.shadeId, target.shadeId));
     const keep = (row: NameDuplicateShadeRow, why: NameDuplicateKeepReason) =>
@@ -420,7 +447,7 @@ export function planNameDuplicateMerges(
 
     // Every same-category copy, protected ones too: what a copy's codes are compared with.
     const copies = group
-      .filter((row) => row.shadeId !== target.shadeId && row.productCategory === target.productCategory)
+      .filter((row) => row.shadeId !== target.shadeId && row.productCategory === target.productCategory && !isStoreSize(row))
       .map((row) => ({ row, codes: vendorCodeKeys(row.aliases, key) }));
     const mergeable: Array<{ row: NameDuplicateShadeRow; codes: Set<string> }> = [];
     for (const row of group) {
@@ -431,12 +458,16 @@ export function planNameDuplicateMerges(
         keep(row, guarded);
         continue;
       }
-      if (row.productCategory !== target.productCategory) {
+      if (!isStoreSize(row) && row.productCategory !== target.productCategory) {
         keep(row, "category_mismatch");
         continue;
       }
-      if (shadeNameWords(row.name) !== targetWords) {
+      if (shadeNameWords(row.sizeOf ?? row.name) !== targetWords) {
         keep(row, "name_differs");
+        continue;
+      }
+      if (isStoreSize(row)) {
+        mergeable.push({ row, codes: new Set() });
         continue;
       }
       if (productLinesDiffer(row, target)) {
@@ -466,7 +497,7 @@ export function planNameDuplicateMerges(
       const sharesTargetCode = [...codes].some((code) => targetCodes.has(code));
       const storeSkuMatch = !sharesTargetCode && hasTargetSku(codes);
       const conflicts =
-        !sharesTargetCode && !storeSkuMatch && copies.some((other) => other.row !== row && vendorCodesDiffer(codes, other.codes));
+        !isStoreSize(row) && !sharesTargetCode && !storeSkuMatch && copies.some((other) => other.row !== row && vendorCodesDiffer(codes, other.codes));
       if (conflicts) {
         keep(row, "vendor_code_differs");
         continue;
@@ -474,14 +505,15 @@ export function planNameDuplicateMerges(
       // The same for product lines and colors: a survivor with no listing line (or no detected
       // hex) cannot say which of two copies it is, so copies that disagree with each other stay.
       const others = copies.filter((other) => other.row !== row);
-      if ((target.productLines ?? []).length === 0 && others.some((other) => productLinesDiffer(row, other.row))) {
+      if (!isStoreSize(row) && (target.productLines ?? []).length === 0 && others.some((other) => productLinesDiffer(row, other.row))) {
         keep(row, "product_line_differs");
         continue;
       }
       const colorDiffers =
-        detectedHexOf(target) === null
+        !isStoreSize(row) &&
+        (detectedHexOf(target) === null
           ? others.some((other) => (hexDistance(row, other.row) ?? 0) > MERGE_MAX_HEX_DISTANCE)
-          : (hexDistance(row, target) ?? 0) > MERGE_MAX_HEX_DISTANCE;
+          : (hexDistance(row, target) ?? 0) > MERGE_MAX_HEX_DISTANCE);
       if (colorDiffers && !isApproved(row)) {
         keep(row, "color_differs");
         continue;
@@ -529,13 +561,9 @@ export interface NameDuplicateOptions {
   approvedPairs?: readonly ApprovedShadePair[];
 }
 
-export interface NameDuplicateReport {
-  dryRun: boolean;
-  scannedBrands: number;
-  /** Same-key groups of two or more shades in the scanned brands. */
-  duplicateGroups: number;
+/** What the merges of a batch did (`applyShadeMerges`). */
+export interface ShadeMergeTotals {
   merged: number;
-  mergedIntoBrandStoreShades: number;
   /** Inventory rows re-pointed to a survivor (the user did not hold it). */
   inventoryRowsMoved: number;
   /** Inventory rows folded into the user's own row for the survivor (the user held both). */
@@ -546,6 +574,25 @@ export interface NameDuplicateReport {
   listingsMoved: number;
   /** Eval-sample references (bottle eval samples, color training samples) re-pointed. */
   evalSamplesMoved: number;
+}
+
+export function emptyMergeTotals(): ShadeMergeTotals {
+  return {
+    merged: 0,
+    inventoryRowsMoved: 0,
+    inventoryRowsCombined: 0,
+    mergeChainsRepointed: 0,
+    listingsMoved: 0,
+    evalSamplesMoved: 0,
+  };
+}
+
+export interface NameDuplicateReport extends ShadeMergeTotals {
+  dryRun: boolean;
+  scannedBrands: number;
+  /** Same-key groups of two or more shades in the scanned brands. */
+  duplicateGroups: number;
+  mergedIntoBrandStoreShades: number;
   merges: PlannedNameDuplicateMerge[];
   keptShades: KeptNameDuplicate[];
   skippedGroups: SkippedNameDuplicateGroup[];
@@ -555,7 +602,7 @@ export interface NameDuplicateReport {
   nextAfterBrandId: number | null;
 }
 
-interface QueryClient {
+export interface QueryClient {
   query<R extends Record<string, any> = any>(sql: string, params?: any[]): Promise<{ rows: R[]; rowCount: number | null }>;
 }
 
@@ -599,6 +646,12 @@ export function parseNameDuplicateBody(raw: unknown): Omit<NameDuplicateOptions,
   return { afterBrandId, limit, dryRun, approvedPairs: pairs as [number, number][] };
 }
 
+/** The polish a shade is a mini of: every brand-store product on it is another size. Else null. */
+function miniOf(titles: ReadonlyArray<{ source: string; title: string | null }> | null | undefined): string | null {
+  const sizes = (titles ?? []).map(({ source, title }) => storeOtherSize(source, title));
+  return sizes.length > 0 && sizes.every((size) => size !== null) ? sizes[0]!.name : null;
+}
+
 class DryRunRollback extends Error {
   constructor() {
     super("Name-key dedupe dry run (rolled back)");
@@ -606,7 +659,7 @@ class DryRunRollback extends Error {
 }
 
 /** SQL predicate: shade `alias` can be in a duplicate group. */
-function eligibleSql(alias: string): string {
+export function eligibleSql(alias: string): string {
   return `${alias}.merged_into_shade_id IS NULL
        AND ${alias}.status = 'active'
        AND ${alias}.product_line_id IS NULL
@@ -729,6 +782,276 @@ async function keepSurvivorProductImage(
   return demoted.rowCount ?? 0;
 }
 
+/**
+ * The eligible shades of `brandIds` that share a name key with another of their brand, and every
+ * eligible shade of `wholeBrandIds`. Brands in `sizeBrandIds` are also read whole, with the sizes
+ * their store lists.
+ */
+export async function loadShadeRows(
+  client: QueryClient,
+  {
+    brandIds = [],
+    sizeBrandIds = [],
+    wholeBrandIds = [],
+  }: { brandIds?: readonly number[]; sizeBrandIds?: readonly number[]; wholeBrandIds?: readonly number[] }
+): Promise<NameDuplicateShadeRow[]> {
+  // Locked for the batch (`FOR UPDATE`): the plan reads each shade's protection, and an admin edit
+  // saved between this read and the merge would otherwise be retired with the copy.
+  const shades = await client.query<{
+    shadeId: string;
+    brandId: string;
+    brand: string;
+    name: string;
+    nameKey: string;
+    productCategory: string;
+    authority: string;
+    hasBrandListing: boolean;
+    userShade: boolean;
+    adminEdit: boolean;
+    holders: string | number;
+    owners: string | number | null;
+    aliases: string[] | null;
+    storeSkus: string[] | null;
+    detectedHex: string | null;
+    vendorHex: string | null;
+    nameHex: string | null;
+    finishes: string[] | null;
+    finishesByAdmin: boolean;
+    photoUserIds: string[] | null;
+    productLines: string[] | null;
+    sizeTitles?: { source: string; title: string | null }[] | null;
+  }>(
+    `SELECT s.shade_id::text AS "shadeId",
+            s.brand_id::text AS "brandId",
+            b.name_canonical AS brand,
+            s.shade_name_canonical AS name,
+            s.name_key AS "nameKey",
+            s.product_category AS "productCategory",
+            s.catalog_authority AS authority,
+            EXISTS (
+              SELECT 1
+              FROM shade_source_product brand_ssp
+              JOIN external_product brand_ep ON brand_ep.external_product_id = brand_ssp.external_product_id
+              JOIN data_source brand_ds ON brand_ds.data_source_id = brand_ep.data_source_id
+              WHERE brand_ssp.shade_id = s.shade_id
+                AND ${isBrandSourceSql("brand_ds.metadata")}
+            ) AS "hasBrandListing",
+            (s.created_by_user_id IS NOT NULL OR s.review_status = 'approved') AS "userShade",
+            (s.product_category_source = 'admin' OR s.finishes_source = 'admin' OR s.vendor_hex_source = 'manual_label') AS "adminEdit",
+            (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id) AS holders,
+            (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui
+             WHERE ui.shade_id = s.shade_id AND ui.status = 'owned') AS owners,
+            ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = s.shade_id ORDER BY sa.alias) AS aliases,
+            ${storeSkusSql("s.shade_id")} AS "storeSkus",
+            s.detected_hex AS "detectedHex",
+            s.vendor_hex AS "vendorHex",
+            s.name_hex AS "nameHex",
+            s.finishes,
+            (s.finishes_source = 'admin') AS "finishesByAdmin",
+            ARRAY(
+              SELECT DISTINCT ui.user_id::text
+              FROM user_inventory_item ui
+              JOIN inventory_nail_photo np ON np.inventory_item_id = ui.inventory_item_id
+              WHERE ui.shade_id = s.shade_id
+            ) AS "photoUserIds",
+            ARRAY(
+              SELECT DISTINCT btrim(ep.normalized_json ->> 'productLine')
+              FROM shade_source_product ssp
+              JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
+              WHERE ssp.shade_id = s.shade_id
+                AND NULLIF(btrim(ep.normalized_json ->> 'productLine'), '') IS NOT NULL
+              ORDER BY 1
+            ) AS "productLines",
+            CASE WHEN s.brand_id = ANY($2::bigint[]) THEN (
+              SELECT jsonb_agg(jsonb_build_object('source', size_ds.name, 'title', size_ep.raw_json ->> 'title'))
+              FROM shade_source_product size_ssp
+              JOIN external_product size_ep ON size_ep.external_product_id = size_ssp.external_product_id
+              JOIN data_source size_ds ON size_ds.data_source_id = size_ep.data_source_id
+              WHERE size_ssp.shade_id = s.shade_id
+                AND ${isBrandSourceSql("size_ds.metadata")}
+            ) END AS "sizeTitles"
+     FROM shade s
+     JOIN brand b ON b.brand_id = s.brand_id
+     WHERE s.brand_id = ANY($1::bigint[])
+       AND ${eligibleSql("s")}
+       AND (
+         s.brand_id = ANY($2::bigint[])
+         OR s.brand_id = ANY($3::bigint[])
+         OR EXISTS (
+           SELECT 1 FROM shade o
+           WHERE o.brand_id = s.brand_id
+             AND o.name_key = s.name_key
+             AND o.shade_id <> s.shade_id
+             AND ${eligibleSql("o")}
+         )
+       )
+     ORDER BY s.shade_id
+     FOR UPDATE OF s`,
+    [[...brandIds, ...wholeBrandIds], sizeBrandIds, wholeBrandIds]
+  );
+  return shades.rows.map((row) => ({ row, sizeOf: miniOf(row.sizeTitles) })).map(({ row, sizeOf }) => ({
+    shadeId: Number(row.shadeId),
+    brandId: Number(row.brandId),
+    brand: row.brand,
+    name: row.name,
+    nameKey: sizeOf ? shadeNameKey(sizeOf) : row.nameKey,
+    sizeOf,
+    productCategory: row.productCategory,
+    authority: row.authority === "retailer" ? "retailer" : "brand_store",
+    hasBrandListing: row.hasBrandListing === true,
+    userShade: row.userShade === true,
+    adminEdit: row.adminEdit === true,
+    holders: Number(row.holders),
+    owners: Number(row.owners ?? 0),
+    aliases: row.aliases ?? [],
+    storeSkus: row.storeSkus ?? [],
+    detectedHex: row.detectedHex ?? null,
+    vendorHex: row.vendorHex ?? null,
+    nameHex: row.nameHex ?? null,
+    finishes: row.finishes ?? [],
+    finishesByAdmin: row.finishesByAdmin === true,
+    photoUserIds: (row.photoUserIds ?? []).map(Number),
+    productLines: row.productLines ?? [],
+  }));
+}
+
+export interface ShadeMergeRunOptions {
+  adminUserId: number;
+  /** Note on each audit event. */
+  note: string;
+  /** Review note on the retired shade. */
+  mergeNote: (merge: PlannedNameDuplicateMerge) => string;
+  merge: NameDuplicateDeps["merge"];
+  /** Counters the merges are added to. */
+  totals: ShadeMergeTotals;
+}
+
+/**
+ * Runs planned merges on the locked `rows` they were planned from: moves what `mergeShadeInto`
+ * leaves behind, gives a survivor the finishes and color planned for it, and writes the audit
+ * events. Call it inside the transaction that loaded the rows.
+ */
+export async function applyShadeMerges(
+  client: QueryClient,
+  planned: readonly PlannedNameDuplicateMerge[],
+  rows: readonly NameDuplicateShadeRow[],
+  options: ShadeMergeRunOptions
+): Promise<{
+  merges: PlannedNameDuplicateMerge[];
+  /** Planned merges that stay after all: a nail photo arrived since the plan. */
+  kept: KeptNameDuplicate[];
+  changedShadeIds: number[];
+  affectedUserIds: number[];
+}> {
+  const { totals } = options;
+  const merges: PlannedNameDuplicateMerge[] = [];
+  const kept: KeptNameDuplicate[] = [];
+
+  const changed = new Set<number>();
+  const users = new Set<number>();
+  const rowById = new Map(rows.map((row) => [row.shadeId, row]));
+  /** What each merge did, for its audit event: written once the survivor's finishes are decided. */
+  const audits = new Map<PlannedNameDuplicateMerge, Record<string, unknown>>();
+  for (const merge of planned) {
+    // The plan knows the photos it read; one uploaded since is found here, under the rows' lock.
+    if (await nailPhotosOnBoth(client, merge.sourceShadeId, merge.targetShadeId)) {
+      kept.push({
+        brand: merge.brand,
+        key: merge.key,
+        shadeId: merge.sourceShadeId,
+        name: merge.sourceName,
+        targetShadeId: merge.targetShadeId,
+        reason: "nail_photos_on_both",
+      });
+      continue;
+    }
+    merges.push(merge);
+    const targetHadProductImage = (await productSwatchIds(client, merge.targetShadeId)).length > 0;
+    const copyProductSwatchIds = targetHadProductImage ? await productSwatchIds(client, merge.sourceShadeId) : [];
+    const outcome = await options.merge(client as unknown as PoolClient, {
+      sourceShadeId: merge.sourceShadeId,
+      targetShadeId: merge.targetShadeId,
+      adminUserId: options.adminUserId,
+      sourceKind: "catalog",
+      // Ownership is the status, never the quantity: a wishlist row must not add a bottle.
+      inventoryQuantity: "same_status",
+      note: options.mergeNote(merge),
+    });
+    // Shades merged into the copy earlier follow it, so no merge pointer ends on a retired row.
+    const chained = await client.query(`UPDATE shade SET merged_into_shade_id = $2 WHERE merged_into_shade_id = $1 AND shade_id <> $2`, [
+      merge.sourceShadeId,
+      merge.targetShadeId,
+    ]);
+    const mergeChainsRepointed = chained.rowCount ?? 0;
+    const productImagesDemoted = await keepSurvivorProductImage(client, copyProductSwatchIds, merge.targetShadeId);
+    if (merge.copiedColor && !(await copyColor(client, merge.sourceShadeId, merge.targetShadeId, merge.copiedColor))) {
+      merge.copiedColor = null;
+      merge.review = merge.review.filter((flag) => flag !== "color_copied");
+    }
+    const evalSamplesMoved = await moveEvalSamples(client, merge.sourceShadeId, merge.targetShadeId);
+    audits.set(merge, {
+      movedInventoryRows: outcome.movedInventoryRows,
+      combinedInventoryRows: outcome.combinedInventoryRows,
+      movedSourceProductRows: outcome.movedSourceProductRows,
+      movedSkuRows: outcome.movedSkuRows,
+      movedSwatchRows: outcome.movedSwatchRows,
+      productImagesDemoted,
+      evalSamplesMoved,
+      mergeChainsRepointed,
+    });
+    totals.merged += 1;
+    totals.inventoryRowsMoved += outcome.movedInventoryRows;
+    totals.inventoryRowsCombined += outcome.combinedInventoryRows;
+    totals.mergeChainsRepointed += mergeChainsRepointed;
+    totals.listingsMoved += outcome.movedSourceProductRows;
+    totals.evalSamplesMoved += evalSamplesMoved;
+    changed.add(merge.sourceShadeId);
+    changed.add(merge.targetShadeId);
+    for (const userId of outcome.affectedUserIds) users.add(userId);
+  }
+  // Finishes last, from the copies that did merge: one kept by a late nail photo has no say (#948).
+  for (const targetShadeId of new Set(merges.map((merge) => merge.targetShadeId))) {
+    const target = rowById.get(targetShadeId);
+    const merged = merges.filter((merge) => merge.targetShadeId === targetShadeId);
+    if (target) planCopiedFinishes(target, merged);
+    for (const merge of merged) {
+      if (merge.copiedFinishes && !(await copyFinishes(client, targetShadeId, merge.copiedFinishes))) {
+        merge.copiedFinishes = null;
+        merge.review = merge.review.filter((flag) => flag !== "finish_copied");
+      }
+    }
+  }
+  for (const merge of merges) {
+    await client.query(
+      `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
+       VALUES ($1, NULL, 'shade.catalog_merge', $2::jsonb, $3)`,
+      [
+        options.adminUserId,
+        JSON.stringify({
+          sourceShadeId: merge.sourceShadeId,
+          targetShadeId: merge.targetShadeId,
+          sourceName: merge.sourceName,
+          targetName: merge.targetName,
+          nameKey: merge.key,
+          reason: merge.reason,
+          ...audits.get(merge),
+          hexDistance: merge.hexDistance,
+          copiedFinishes: merge.copiedFinishes,
+          copiedColor: merge.copiedColor,
+          colorApproved: merge.review.includes("color_approved"),
+        }),
+        options.note,
+      ]
+    );
+  }
+  return {
+    merges,
+    kept,
+    changedShadeIds: [...changed].sort((a, b) => a - b),
+    affectedUserIds: [...users].sort((a, b) => a - b),
+  };
+}
+
 export async function runNameDuplicateBatch(
   db: NameDuplicateDb,
   options: NameDuplicateOptions,
@@ -738,13 +1061,8 @@ export async function runNameDuplicateBatch(
     dryRun: options.dryRun,
     scannedBrands: 0,
     duplicateGroups: 0,
-    merged: 0,
+    ...emptyMergeTotals(),
     mergedIntoBrandStoreShades: 0,
-    inventoryRowsMoved: 0,
-    inventoryRowsCombined: 0,
-    mergeChainsRepointed: 0,
-    listingsMoved: 0,
-    evalSamplesMoved: 0,
     merges: [],
     keptShades: [],
     skippedGroups: [],
@@ -767,228 +1085,60 @@ export async function runNameDuplicateBatch(
   const nothing = { changedShadeIds: [] as number[], affectedUserIds: [] as number[] };
 
   // Order by the numeric id (not its text form): the cursor is compared numerically.
-  const brands = await db.query<{ brandId: string | number }>(
-    `SELECT d.brand_id AS "brandId"
+  const sizeSources = Object.keys(STORE_OTHER_SIZE_PARSERS);
+  const brands = await db.query<{ brandId: string | number; listsSizes?: boolean }>(
+    `SELECT d.brand_id AS "brandId", bool_or(d.lists_sizes) AS "listsSizes"
      FROM (
-       SELECT s.brand_id
+       SELECT s.brand_id, false AS lists_sizes
        FROM shade s
        WHERE s.brand_id > $1
          AND ${eligibleSql("s")}
          AND ($3::bigint[] IS NULL OR s.brand_id IN (SELECT p.brand_id FROM shade p WHERE p.shade_id = ANY($3::bigint[])))
        GROUP BY s.brand_id, s.name_key
        HAVING count(*) > 1
+       UNION ALL
+       -- A mini's stored name may still carry the size, so its key says nothing: read these brands whole.
+       SELECT DISTINCT s.brand_id, true
+       FROM shade s
+       JOIN shade_source_product size_ssp ON size_ssp.shade_id = s.shade_id
+       JOIN external_product size_ep ON size_ep.external_product_id = size_ssp.external_product_id
+       JOIN data_source size_ds ON size_ds.data_source_id = size_ep.data_source_id
+       WHERE s.brand_id > $1
+         AND size_ds.name = ANY($4::text[])
+         AND ${eligibleSql("s")}
+         AND ($3::bigint[] IS NULL OR s.brand_id IN (SELECT p.brand_id FROM shade p WHERE p.shade_id = ANY($3::bigint[])))
      ) d
      GROUP BY d.brand_id
      ORDER BY d.brand_id
      LIMIT $2`,
-    onlyPairs ? [0, MAX_APPROVED_PAIRS * 2, approvedPairs.flat()] : [options.afterBrandId, options.limit, null]
+    onlyPairs
+      ? [0, MAX_APPROVED_PAIRS * 2, approvedPairs.flat(), sizeSources]
+      : [options.afterBrandId, options.limit, null, sizeSources]
   );
   const brandIds = brands.rows.map((row) => Number(row.brandId));
+  const sizeBrandIds = brands.rows.filter((row) => row.listsSizes === true).map((row) => Number(row.brandId));
   report.scannedBrands = brandIds.length;
   report.nextAfterBrandId = !onlyPairs && brandIds.length === options.limit ? brandIds[brandIds.length - 1] : null;
   if (brandIds.length === 0) return { ...report, unmatchedPairs: unmatched(), ...nothing };
 
   const apply = async (client: QueryClient) => {
-    // Locked for the batch (`FOR UPDATE`): the plan reads each shade's protection, and an admin edit
-    // saved between this read and the merge would otherwise be retired with the copy.
-    const shades = await client.query<{
-      shadeId: string;
-      brandId: string;
-      brand: string;
-      name: string;
-      nameKey: string;
-      productCategory: string;
-      authority: string;
-      hasBrandListing: boolean;
-      userShade: boolean;
-      adminEdit: boolean;
-      holders: string | number;
-      owners: string | number | null;
-      aliases: string[] | null;
-      storeSkus: string[] | null;
-      detectedHex: string | null;
-      vendorHex: string | null;
-      nameHex: string | null;
-      finishes: string[] | null;
-      finishesByAdmin: boolean;
-      photoUserIds: string[] | null;
-      productLines: string[] | null;
-    }>(
-      `SELECT s.shade_id::text AS "shadeId",
-              s.brand_id::text AS "brandId",
-              b.name_canonical AS brand,
-              s.shade_name_canonical AS name,
-              s.name_key AS "nameKey",
-              s.product_category AS "productCategory",
-              s.catalog_authority AS authority,
-              EXISTS (
-                SELECT 1
-                FROM shade_source_product brand_ssp
-                JOIN external_product brand_ep ON brand_ep.external_product_id = brand_ssp.external_product_id
-                JOIN data_source brand_ds ON brand_ds.data_source_id = brand_ep.data_source_id
-                WHERE brand_ssp.shade_id = s.shade_id
-                  AND ${isBrandSourceSql("brand_ds.metadata")}
-              ) AS "hasBrandListing",
-              (s.created_by_user_id IS NOT NULL OR s.review_status = 'approved') AS "userShade",
-              (s.product_category_source = 'admin' OR s.finishes_source = 'admin' OR s.vendor_hex_source = 'manual_label') AS "adminEdit",
-              (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id) AS holders,
-              (SELECT count(DISTINCT ui.user_id) FROM user_inventory_item ui
-               WHERE ui.shade_id = s.shade_id AND ui.status = 'owned') AS owners,
-              ARRAY(SELECT sa.alias FROM shade_alias sa WHERE sa.shade_id = s.shade_id ORDER BY sa.alias) AS aliases,
-              ${storeSkusSql("s.shade_id")} AS "storeSkus",
-              s.detected_hex AS "detectedHex",
-              s.vendor_hex AS "vendorHex",
-              s.name_hex AS "nameHex",
-              s.finishes,
-              (s.finishes_source = 'admin') AS "finishesByAdmin",
-              ARRAY(
-                SELECT DISTINCT ui.user_id::text
-                FROM user_inventory_item ui
-                JOIN inventory_nail_photo np ON np.inventory_item_id = ui.inventory_item_id
-                WHERE ui.shade_id = s.shade_id
-              ) AS "photoUserIds",
-              ARRAY(
-                SELECT DISTINCT btrim(ep.normalized_json ->> 'productLine')
-                FROM shade_source_product ssp
-                JOIN external_product ep ON ep.external_product_id = ssp.external_product_id
-                WHERE ssp.shade_id = s.shade_id
-                  AND NULLIF(btrim(ep.normalized_json ->> 'productLine'), '') IS NOT NULL
-                ORDER BY 1
-              ) AS "productLines"
-       FROM shade s
-       JOIN brand b ON b.brand_id = s.brand_id
-       WHERE s.brand_id = ANY($1::bigint[])
-         AND ${eligibleSql("s")}
-         AND EXISTS (
-           SELECT 1 FROM shade o
-           WHERE o.brand_id = s.brand_id
-             AND o.name_key = s.name_key
-             AND o.shade_id <> s.shade_id
-             AND ${eligibleSql("o")}
-         )
-       ORDER BY s.shade_id
-       FOR UPDATE OF s`,
-      [brandIds]
-    );
-    const rows: NameDuplicateShadeRow[] = shades.rows.map((row) => ({
-      shadeId: Number(row.shadeId),
-      brandId: Number(row.brandId),
-      brand: row.brand,
-      name: row.name,
-      nameKey: row.nameKey,
-      productCategory: row.productCategory,
-      authority: row.authority === "retailer" ? "retailer" : "brand_store",
-      hasBrandListing: row.hasBrandListing === true,
-      userShade: row.userShade === true,
-      adminEdit: row.adminEdit === true,
-      holders: Number(row.holders),
-      owners: Number(row.owners ?? 0),
-      aliases: row.aliases ?? [],
-      storeSkus: row.storeSkus ?? [],
-      detectedHex: row.detectedHex ?? null,
-      vendorHex: row.vendorHex ?? null,
-      nameHex: row.nameHex ?? null,
-      finishes: row.finishes ?? [],
-      finishesByAdmin: row.finishesByAdmin === true,
-      photoUserIds: (row.photoUserIds ?? []).map(Number),
-      productLines: row.productLines ?? [],
-    }));
+    const rows = await loadShadeRows(client, { brandIds, sizeBrandIds });
 
     const plan = planNameDuplicateMerges(rows, approvedPairs);
     report.duplicateGroups = plan.groups;
-    const merges: PlannedNameDuplicateMerge[] = [];
-    report.merges = merges;
-    report.keptShades = [...plan.kept];
+    const outcome = await applyShadeMerges(client, plan.merges, rows, {
+      adminUserId: options.adminUserId,
+      note: MERGE_NOTE,
+      mergeNote: (merge) => `${MERGE_NOTE}: ${merge.reason}`,
+      merge: deps.merge,
+      totals: report,
+    });
+    report.merges = outcome.merges;
+    report.mergedIntoBrandStoreShades = outcome.merges.filter((merge) => merge.reason === "brand_store_shade").length;
+    report.keptShades = [...plan.kept, ...outcome.kept].sort((a, b) => a.shadeId - b.shadeId);
     report.skippedGroups = plan.skipped;
-
-    const changed = new Set<number>();
-    const users = new Set<number>();
-    for (const merge of plan.merges) {
-      // The plan knows the photos it read; one uploaded since is found here, under the rows' lock.
-      if (await nailPhotosOnBoth(client, merge.sourceShadeId, merge.targetShadeId)) {
-        report.keptShades.push({
-          brand: merge.brand,
-          key: merge.key,
-          shadeId: merge.sourceShadeId,
-          name: merge.sourceName,
-          targetShadeId: merge.targetShadeId,
-          reason: "nail_photos_on_both",
-        });
-        continue;
-      }
-      merges.push(merge);
-      const targetHadProductImage = (await productSwatchIds(client, merge.targetShadeId)).length > 0;
-      const copyProductSwatchIds = targetHadProductImage ? await productSwatchIds(client, merge.sourceShadeId) : [];
-      const outcome = await deps.merge(client as unknown as PoolClient, {
-        sourceShadeId: merge.sourceShadeId,
-        targetShadeId: merge.targetShadeId,
-        adminUserId: options.adminUserId,
-        sourceKind: "catalog",
-        // Ownership is the status, never the quantity: a wishlist row must not add a bottle.
-        inventoryQuantity: "same_status",
-        note: `${MERGE_NOTE}: ${merge.reason}`,
-      });
-      // Shades merged into the copy earlier follow it, so no merge pointer ends on a retired row.
-      const chained = await client.query(`UPDATE shade SET merged_into_shade_id = $2 WHERE merged_into_shade_id = $1 AND shade_id <> $2`, [
-        merge.sourceShadeId,
-        merge.targetShadeId,
-      ]);
-      const mergeChainsRepointed = chained.rowCount ?? 0;
-      const productImagesDemoted = await keepSurvivorProductImage(client, copyProductSwatchIds, merge.targetShadeId);
-      if (merge.copiedFinishes && !(await copyFinishes(client, merge.targetShadeId, merge.copiedFinishes))) {
-        merge.copiedFinishes = null;
-        merge.review = merge.review.filter((flag) => flag !== "finish_copied");
-      }
-      if (merge.copiedColor && !(await copyColor(client, merge.sourceShadeId, merge.targetShadeId, merge.copiedColor))) {
-        merge.copiedColor = null;
-        merge.review = merge.review.filter((flag) => flag !== "color_copied");
-      }
-      const evalSamplesMoved = await moveEvalSamples(client, merge.sourceShadeId, merge.targetShadeId);
-      await client.query(
-        `INSERT INTO admin_audit_event (actor_user_id, target_user_id, action, changes, note)
-         VALUES ($1, NULL, 'shade.catalog_merge', $2::jsonb, $3)`,
-        [
-          options.adminUserId,
-          JSON.stringify({
-            sourceShadeId: merge.sourceShadeId,
-            targetShadeId: merge.targetShadeId,
-            sourceName: merge.sourceName,
-            targetName: merge.targetName,
-            nameKey: merge.key,
-            reason: merge.reason,
-            movedInventoryRows: outcome.movedInventoryRows,
-            combinedInventoryRows: outcome.combinedInventoryRows,
-            movedSourceProductRows: outcome.movedSourceProductRows,
-            movedSkuRows: outcome.movedSkuRows,
-            movedSwatchRows: outcome.movedSwatchRows,
-            productImagesDemoted,
-            evalSamplesMoved,
-            mergeChainsRepointed,
-            hexDistance: merge.hexDistance,
-            copiedFinishes: merge.copiedFinishes,
-            copiedColor: merge.copiedColor,
-            colorApproved: merge.review.includes("color_approved"),
-          }),
-          MERGE_NOTE,
-        ]
-      );
-      report.merged += 1;
-      if (merge.reason === "brand_store_shade") report.mergedIntoBrandStoreShades += 1;
-      report.inventoryRowsMoved += outcome.movedInventoryRows;
-      report.inventoryRowsCombined += outcome.combinedInventoryRows;
-      report.mergeChainsRepointed += mergeChainsRepointed;
-      report.listingsMoved += outcome.movedSourceProductRows;
-      report.evalSamplesMoved += evalSamplesMoved;
-      changed.add(merge.sourceShadeId);
-      changed.add(merge.targetShadeId);
-      for (const userId of outcome.affectedUserIds) users.add(userId);
-    }
-    report.keptShades.sort((a, b) => a.shadeId - b.shadeId);
     report.unmatchedPairs = unmatched();
-    return {
-      changedShadeIds: [...changed].sort((a, b) => a - b),
-      affectedUserIds: [...users].sort((a, b) => a - b),
-    };
+    return { changedShadeIds: outcome.changedShadeIds, affectedUserIds: outcome.affectedUserIds };
   };
 
   if (!options.dryRun) {

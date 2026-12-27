@@ -15,6 +15,7 @@
 import type { PolishDupeHint } from "swatchwatch-shared";
 import type { SavedNotice } from "./bottle-rapid-add";
 import type { CaptureVerdict } from "./capture-verdict";
+import { clearStoredScans } from "./rapid-add-resume";
 
 /** The chip a shelf entry shows. */
 export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found";
@@ -38,6 +39,8 @@ export interface ShelfEntry {
   shadeId?: string;
   display?: string;
   hex?: string;
+  /** Finish names, for the painted tip. */
+  finishes?: string[];
   verdict: ShelfVerdict;
   /** Bottles owned when known (owned entries, and after Add / "I bought another"). */
   quantity?: number;
@@ -105,6 +108,7 @@ export function shelfEntryFromVerdict(
       if (verdict.gtin) entry.gtin = verdict.gtin;
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
       if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       if (typeof verdict.quantity === "number") entry.quantity = verdict.quantity;
       if (verdict.wishlistedNow) entry.acted = "wishlisted";
       return entry;
@@ -121,6 +125,7 @@ export function shelfEntryFromVerdict(
       };
       if (verdict.gtin) entry.gtin = verdict.gtin;
       if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       const dupe = shelfDupeFromHint({
         shadeId: verdict.shadeId,
         best: verdict.dupes.dupes[0] ?? null,
@@ -148,13 +153,16 @@ export function shelfEntryFromVerdict(
       if (!context.quantityRestored) entry.acted = "bought_another";
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
       if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       return entry;
     }
     case "added": {
       const key = shelfEntryKey({ captureId: context.captureId });
       if (!key) return null;
-      const entry: ShelfEntry = { ...base, key, verdict: "new", display: verdict.display, acted: "added", quantity: 1 };
+      const entry: ShelfEntry = { ...base, key, verdict: "new", display: verdict.display, acted: "added", quantity: verdict.quantity ?? 1 };
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
+      if (verdict.hex) entry.hex = verdict.hex;
+      if (verdict.finishes) entry.finishes = verdict.finishes;
       return entry;
     }
     case "add": {
@@ -195,6 +203,8 @@ export type ShelfAction =
    * unknown barcode) updates the entry the scan made, whatever key the new verdict would get.
    */
   | { type: "verdict_updated"; key: string; entry: ShelfEntry; clearActed?: boolean }
+  /** The save of a scan was taken back; `restored`: what the polish is again, null when it is not the user's any more. */
+  | { type: "undone"; captureId: string; restored: { status: string; quantity: number } | null; shadeDeleted: boolean }
   | { type: "acted"; key: string; acted: ShelfActed | undefined; quantity?: number }
   /** The manual form saved a bottle: the not-found entry of that scan, if any, shows it. */
   | { type: "manual_saved"; save: ManualSave }
@@ -236,6 +246,10 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
       if (!existing) {
         return { ...state, entries: [incoming, ...state.entries].slice(0, SHELF_MAX_ENTRIES), repeatKey: null };
       }
+      // The same scan, brought back after a reload: not a second look at the bottle.
+      if (incoming.captureId && existing.captureId === incoming.captureId) {
+        return shelfReducer(state, { type: "verdict_updated", key: incoming.key, entry: incoming });
+      }
       // Same bottle again: keep its place and first-scan time, refresh what the new scan knows.
       return {
         ...replaceEntry(state, incoming.key, (entry) => ({
@@ -259,7 +273,7 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
           verdict: entry.verdict === "not_found" ? incoming.verdict : entry.verdict,
           captureId: incoming.captureId ?? entry.captureId,
         };
-        for (const field of ["shadeId", "display", "hex", "quantity", "brand", "shadeName"] as const) {
+        for (const field of ["shadeId", "display", "hex", "finishes", "quantity", "brand", "shadeName"] as const) {
           if (incoming[field] !== undefined) (next as unknown as Record<string, unknown>)[field] = incoming[field];
         }
         if (incoming.acted) next.acted = incoming.acted;
@@ -274,6 +288,29 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         if (typeof action.quantity === "number") next.quantity = action.quantity;
         return next;
       });
+    case "undone": {
+      const entry = state.entries.find((e) => e.captureId === action.captureId);
+      if (!entry) return state;
+      return replaceEntry(state, entry.key, (current) => {
+        const { restored } = action;
+        const next: ShelfEntry = { ...current };
+        delete next.acted;
+        delete next.quantity;
+        if (restored?.status === "wishlist") next.verdict = "wishlist";
+        if (restored?.status === "owned") Object.assign(next, { verdict: "owned", quantity: restored.quantity });
+        if (action.shadeDeleted) {
+          // The polish is gone with its shade: what is left is a bottle to add by hand.
+          next.verdict = "not_found";
+          delete next.shadeId;
+          const [brand, ...name] = (current.display ?? "").split(" — ");
+          if (brand && name.length > 0) {
+            next.brand = brand;
+            next.shadeName = name.join(" — ");
+          }
+        }
+        return next;
+      });
+    }
     case "manual_saved": {
       const { captureId, gtin, shadeId, display, hex, quantity, status } = action.save;
       const entry = state.entries.find(
@@ -345,7 +382,7 @@ export function shelfCounts(entries: readonly Pick<ShelfEntry, "verdict">[]): Sh
 }
 
 export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
-  owned: "Own it",
+  owned: "Owned",
   wishlist: "Wishlist",
   near_dupe: "Near-dupe",
   new: "New",
@@ -423,6 +460,9 @@ function parseEntry(value: unknown): ShelfEntry | null {
   }
   // Only a plain hex; anything else (e.g. a data URI) is never stored or read back.
   if (typeof raw.hex === "string" && /^#?[0-9a-f]{3,8}$/i.test(raw.hex)) entry.hex = raw.hex;
+  if (Array.isArray(raw.finishes)) {
+    entry.finishes = raw.finishes.filter((f): f is string => typeof f === "string" && /^[\w -]{1,40}$/.test(f)).slice(0, 10);
+  }
   const quantity = finiteNumber(raw.quantity);
   if (quantity !== undefined) entry.quantity = quantity;
   if (ACTED.has(raw.acted as ShelfActed)) entry.acted = raw.acted as ShelfActed;
@@ -538,6 +578,8 @@ export function writeShelf(
 /** Remove every user's shelf (sign-out). */
 export function clearAllShelves(storage: ShelfStore | null | undefined): void {
   if (!storage) return;
+  // The open scan is the same user's and goes the same way.
+  clearStoredScans(storage);
   try {
     const keys: string[] = [];
     for (let i = 0; i < storage.length; i += 1) {
@@ -592,7 +634,7 @@ export function takeManualSave(storage: Pick<Storage, "getItem" | "setItem"> | n
 export function manualSaveNotice(save: ManualSave): SavedNotice {
   const text =
     save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
-  return { text, display: save.display, shadeId: save.shadeId };
+  return { text, display: save.display, shadeId: save.shadeId, ...(save.hex ? { hex: save.hex } : {}) };
 }
 
 // ── Telemetry ───────────────────────────────────────────────────────────────────────────────

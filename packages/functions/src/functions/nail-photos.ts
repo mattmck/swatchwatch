@@ -1,5 +1,6 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { randomUUID } from "node:crypto";
+import type { PoolClient, QueryResult } from "pg";
 import type { NailPhoto, NailPhotoResponse } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
@@ -149,6 +150,23 @@ async function findOwnedItem(inventoryItemId: number, userId: number): Promise<N
   return result.rows[0] ?? null;
 }
 
+/**
+ * The caller's item, locked, with the photo it has now. Two statements on purpose: a `FOR UPDATE` that
+ * waited re-reads only the row it locks, so a photo joined in the same statement would be the one from
+ * before the wait, and the upload that went first would be left behind without an owner row.
+ */
+async function lockItemWithPhoto(
+  client: PoolClient,
+  inventoryItemId: number,
+  userId: number
+): Promise<QueryResult<NailPhotoRow>> {
+  await client.query(
+    `SELECT 1 FROM user_inventory_item WHERE inventory_item_id = $1 AND user_id = $2 FOR UPDATE`,
+    [inventoryItemId, userId]
+  );
+  return client.query<NailPhotoRow>(SELECT_ITEM_WITH_PHOTO, [inventoryItemId, userId]);
+}
+
 async function getNailPhoto(
   request: HttpRequest,
   context: InvocationContext,
@@ -205,10 +223,7 @@ async function putNailPhoto(
 
     const { saved, previousStorageUrl } = await transaction(async (client) => {
       // Lock the caller's item so concurrent uploads replace each other cleanly.
-      const locked = await client.query<NailPhotoRow>(`${SELECT_ITEM_WITH_PHOTO}\n  FOR UPDATE OF ui`, [
-        inventoryItemId,
-        userId,
-      ]);
+      const locked = await lockItemWithPhoto(client, inventoryItemId, userId);
       const current = locked.rows[0];
       if (!current) throw new InventoryItemNotFoundError();
 
@@ -300,10 +315,7 @@ async function deleteNailPhoto(
 
   try {
     const removedStorageUrl = await transaction(async (client) => {
-      const locked = await client.query<NailPhotoRow>(`${SELECT_ITEM_WITH_PHOTO}\n  FOR UPDATE OF ui`, [
-        inventoryItemId,
-        userId,
-      ]);
+      const locked = await lockItemWithPhoto(client, inventoryItemId, userId);
       const current = locked.rows[0];
       if (!current) throw new InventoryItemNotFoundError();
       if (!current.imageId) return null;

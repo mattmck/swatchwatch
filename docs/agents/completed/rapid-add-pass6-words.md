@@ -1,0 +1,1 @@
+- ✅ Rapid Add in plain words (2026-12-26): a pick row says when the color agrees with the photo, instead of a match percentage and Δ; photos are named by the side they show; "Add to collection" and "Add manually" on the result cards.

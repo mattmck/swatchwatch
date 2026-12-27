@@ -15,6 +15,7 @@ const {
   scoreBottleCandidates,
   decideBottleResolution,
   buildSuggestedShade,
+  suggestedShadeFromReads,
   hintBrandFromMetadata,
   sumFrameModelCalls,
   visionConfidenceFromFrames,
@@ -325,10 +326,36 @@ describe("lib/bottle-resolver — buildSuggestedShade", () => {
       gtin: "0123456789012",
     });
   });
+  it("leaves out digits that are no barcode, because the save would refuse them", () => {
+    // Read off labels of the bottle eval set: batch and phone numbers, and a misread code.
+    for (const gtin of ["883699", "B76562", "1007456220", "0123456789013"]) {
+      assert.equal(buildSuggestedShade(baseEvidence({ gtin }), null).gtin, null, gtin);
+    }
+    assert.equal(buildSuggestedShade(baseEvidence({ gtin: "04252614", gtinFormat: "upc_e" }), null).gtin, "04252614");
+  });
   it("nulls for everything missing", () => {
     assert.deepEqual(buildSuggestedShade(baseEvidence(), null), {
       brandId: null, brandName: null, brandSource: null, shadeName: null, hex: null, finish: null, gtin: null,
     });
+  });
+});
+
+describe("lib/bottle-resolver — suggestedShadeFromReads", () => {
+  const brandRead = (text) => ({ text, confidence: 0.4, source: "pipeline" });
+  it("fills the card with what was read when the brand did not resolve", () => {
+    const suggested = suggestedShadeFromReads(baseEvidence({ shadeName: "Mistress", glassHex: "#160B09", brandRead: brandRead("Moth & Moon (logo)") }));
+    assert.deepEqual([suggested.brandId, suggested.brandName, suggested.brandSource, suggested.shadeName, suggested.hex], [null, "Moth & Moon", "read", "Mistress", "#160B09"]);
+  });
+  it("leaves out a brand read that is the name, or a letter or two of a logo", () => {
+    for (const text of ["ANYTHING GOES", "C", "M."]) {
+      const suggested = suggestedShadeFromReads(baseEvidence({ shadeName: "Anything Goes", brandRead: brandRead(text) }));
+      assert.deepEqual([suggested.brandName, suggested.brandSource, suggested.shadeName], [null, null, "Anything Goes"], text);
+    }
+  });
+  it("is null when nothing was read", () => {
+    assert.equal(suggestedShadeFromReads(baseEvidence()), null);
+    assert.equal(suggestedShadeFromReads(baseEvidence({ gtin: "883699" })), null);
+    assert.equal(suggestedShadeFromReads(baseEvidence({ glassHex: "#112233" })).hex, "#112233");
   });
 });
 

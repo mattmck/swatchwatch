@@ -80,6 +80,8 @@ Rules:
 2. **Each key has one owner.** Terraform declares every app setting, including `FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR` (previously set only by `deploy.yml`, so every apply removed it). The keys the deploy action writes (`WEBSITE_RUN_FROM_PACKAGE`, `WEBSITE_ENABLE_SYNC_UPDATE_SITE`) and `WEBSITE_MOUNT_ENABLED` are in `lifecycle.ignore_changes`. `deploy.yml` still sets `AUTH_DEV_BYPASS=false` and the `AZURE_AD_B2C_*` values from the same GitHub settings Terraform reads; `deploy-infra.yml` pins `TF_VAR_auth_dev_bypass` to `false` for the same reason, so the two writers can't disagree and trip the check.
 3. **Both sides check.** `.github/scripts/check-function-app-settings.sh` compares the live app (`az functionapp config appsettings list`) with `azurerm_linux_function_app.main` in the Terraform state, and the Flex app the same way when there is one (#885), and fails when a setting is missing or has another value (names only, never values; ignored keys skipped). Deploy Infrastructure runs it after `terraform apply`; `deploy.yml` runs it in the `Verify Function App Settings` job after the code deploy. If it fails, re-run Deploy Infrastructure for that environment.
 
+4. **The site goes last.** In `deploy.yml` the web job waits for the migrations and the API (Flex app included). When one of them fails, the old site stays, which works with the old and the new API; a new page would call routes or fields that are not there. The API package is built from `package-lock.json` (`.github/scripts/build-functions-package.sh`), so a deploy installs what CI tested.
+
 **Rolling deploys (Flex app, #885).** `deploy.yml` keeps the Flex app on the `RollingUpdate` strategy (`.github/scripts/ensure-rolling-updates.sh`; the `azurerm` provider has no argument for it): instances are replaced in batches and running requests finish, instead of all instances stopping at once. It is not free of waiting yet: see the first test in `docs/flex-consumption-plan-2026-12.md`. Two consequences:
 
 - Migrations run before the code goes out, and old and new code then run side by side for a short while. **A migration must work with the code that is already live:** add columns and tables first, and drop or rename the old ones in a later release.
@@ -171,8 +173,11 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Log Analytics Workspace | `azurerm_log_analytics_workspace.main` | Centralized log storage/query backend (daily quota = `appinsights_daily_cap_gb`) |
 | Application Insights | `azurerm_application_insights.main` | Function telemetry, traces, requests, and exceptions (daily cap = `appinsights_daily_cap_gb`) |
 | Action Group *(alerts)* | `azurerm_monitor_action_group.main` | Emails `alert_email` for every alert below. The alerts are prod only by default (`alerts_enabled`), except the daily cap and telemetry stopped alerts, which exist in every environment with this group (`telemetry_alerts_enabled`) |
-| API 5xx alert *(alerts)* | `azurerm_monitor_metric_alert.api_5xx` | App Insights `requests/failed` with result code `5xx` > `alert_api_5xx_threshold` in 5 min (sev 1) |
+| API 5xx alert *(alerts)* | `azurerm_monitor_metric_alert.api_5xx` | App Insights `requests/count` with result code `5xx` > `alert_api_5xx_threshold` in 5 min (sev 1). Not `requests/failed`: the Functions host counts a 500 the API answered itself as a successful request |
 | Exception spike alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.exception_spike` | `AppExceptions` split by client kind over 15 min: server > `alert_server_exception_threshold`, browser > `alert_browser_exception_threshold` (sev 2) |
+| Sign-in alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.sign_in_failing` | In 15 min: `auth.failure` with reason `token_rejected` / `b2c_not_configured` and no `auth.success`, or `auth.sign_in_failed` of kind `failed` from the browser; each from `alert_sign_in_failure_threshold` (sev 1) |
+| Photo reading alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.photo_reading_failing` | `capture.read_failed` + `capture.read_timed_out` from `alert_photo_read_failure_threshold` in 15 min (sev 1) |
+| Scheduled job alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.timer_failed` | A failed run of a sweep, cleanup or the nightly refresh (`failTimerRun`) in 30 min, checked every 15 (sev 2) |
 | Ingestion failure alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.ingestion_failed` | Any `ingestion.job_failed` custom event (emitted by `markIngestionJobFailed`) in 15 min (sev 2) |
 | Daily cap alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.daily_cap` | The latest `_LogOperation` cap record is `OverQuota`: the workspace daily cap stopped ingestion; stays open until the cap resets (sev 2; `telemetry_alerts_enabled`) |
 | Telemetry stopped alert *(alerts)* | `azurerm_monitor_scheduled_query_rules_alert_v2.telemetry_stopped` | No `AppRequests` or `AppTraces` from the Function App for 30 min, for any reason (sev 2; `telemetry_alerts_enabled`) |
@@ -318,6 +323,8 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `alert_email` | `""` | Address the action group emails. Comes from the `ALERT_EMAIL` GitHub secret/variable; do not commit it. Empty = alerts fire in the portal only (a `check` warns on plan) |
 | `monthly_budget_amount` | `200` (workflow: `200` prod, `75` otherwise) | Monthly spend of the resource group, in the billing currency, that triggers the budget emails; `0` = no budget |
 | `alert_api_5xx_threshold` | `5` | 5xx responses (per result code) in 5 min before the API alert fires |
+| `alert_sign_in_failure_threshold` | `3` | Refused tokens with none accepted, or failed browser sign-ins, in 15 min before the sign-in alert fires |
+| `alert_photo_read_failure_threshold` | `5` | Rapid Add photo reads that failed or timed out in 15 min before the photo reading alert fires |
 | `alert_server_exception_threshold` | `10` | Functions exceptions in 15 min before the exception spike alert fires |
 | `alert_browser_exception_threshold` | `25` | Browser exceptions in 15 min before the exception spike alert fires |
 | `availability_test_frequency_seconds` | `900` | Availability test interval per location (`300`, `600` or `900`); the availability alert window is 5 minutes at `300`, 15 minutes otherwise |
@@ -375,14 +382,21 @@ Nothing is geo-redundant (intentional). Redis (cache), App Insights (logs), and 
   az postgres flexible-server restore --resource-group <rg> --source-server <server> \
     --name <server>-restore --restore-time "2026-10-18T13:00:00Z"
   ```
-- **Postgres, from the vault** (server gone, or older than 35 days): Portal → Backup vault → Backup instances → the server → Restore → *Restore as files* → container `pg-restores`. Load the dump files into a new flexible server with `pg_restore --no-owner`. Errors about `azure_pg_admin`/`azuresu` roles are expected and safe to ignore.
+- **Postgres, from the vault** (server gone, or older than 35 days): Portal → Backup vault → Backup instances → the server → Restore → *Restore as files* → container `pg-restores`. Load the dump files into a new flexible server with `pg_restore --no-owner`. Errors about `azure_pg_admin`/`azuresu` roles are expected and safe to ignore; any other error is not. Compare the row counts of `shade` and `user_inventory_item` with the source before using the server.
+  A dump made before migration `restorable-color-functions` (2026-12-26) loses every row of `shade` that way (`function hex_to_oklab(text) does not exist`). Load such a dump in steps, with the Up section of that migration after the first. Run them one by one and read the errors of each: `pg_restore` ends with exit code 1 after the expected role errors too.
+  ```bash
+  pg_restore --no-owner --section=pre-data -d "$NEW_DB" dump
+  psql "$NEW_DB" -v ON_ERROR_STOP=1 -f restorable-color-functions-up.sql
+  pg_restore --no-owner --section=data -d "$NEW_DB" dump
+  pg_restore --no-owner --section=post-data -d "$NEW_DB" dump
+  ```
 - **A deleted or overwritten blob** (nail photo, swatch): Portal → container → *Show deleted blobs* → Undelete, or the blob → *Versions* → make a previous version current. CLI: `az storage blob undelete --account-name <acct> -c nail-photos -n <blob> --auth-mode login`.
 - **A deleted container**: `az storage container restore --account-name <acct> --name nail-photos --deleted-version <version>` (find it with `az storage container list --include-deleted`).
 - **Nail photos from the vault** (account gone or past 30 days; only exists when `nail_photo_vault_backup_enabled` is on): Portal → Backup vault → Backup instances → nail photos → Restore, to the same or another storage account.
 - **Terraform state**: `az storage blob list --account-name <acct> -c tfstate --prefix <env>.terraform.tfstate --include v --auth-mode login` lists versions; copy the good version over the current blob (`az storage blob copy start --source-uri '<blob-url>?versionId=<id>'`).
 - **Key Vault**: a deleted vault, `az keyvault recover --name <vault>`; a deleted secret, `az keyvault secret recover --vault-name <vault> --name <secret>`.
 
-**Restore drill (quarterly, prod).** Do a point-in-time restore to a scratch server and compare row counts for `user_inventory_item`, `manicure` and `color_training_sample`. Undelete one test blob in `nail-photos`, and check that the vault's latest Postgres backup job succeeded. If `nail_photo_vault_backup_enabled` is on, also check the latest blob backup job. Delete the scratch server afterwards.
+**Restore drill (quarterly, prod).** Do a point-in-time restore to a scratch server and compare row counts for `user_inventory_item`, `manicure` and `color_training_sample`. Undelete one test blob in `nail-photos`, check that the vault's latest Postgres backup job succeeded, and restore that backup as files into a scratch server: a finished backup job does not show that the dump loads. If `nail_photo_vault_backup_enabled` is on, also check the latest blob backup job. Delete the scratch server afterwards.
 
 ## Naming Convention
 

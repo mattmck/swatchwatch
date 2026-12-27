@@ -1,0 +1,1 @@
+- ✅ One creme finish (2026-12-27) — a database seeded in February 2026 had both "Cream" and "Creme", so a filter on Creme missed every polish an import had marked Cream (339 on dev); migration 20261227021700000 merges them. No other finish on dev is also a spelling of another one.
