@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { getFeatureFlags } from "@/lib/api";
 
-/** Away for less than this, the server is still up (and the flags answer is cached for a minute). */
+/** Away for less than this, the server is still up. */
 export const WARM_UP_AFTER_HIDDEN_MS = 5 * 60_000;
 
 /**

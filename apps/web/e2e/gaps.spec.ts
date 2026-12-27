@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 
 /** The Gap Map (#993) with a mocked API: three owned polishes and a catalog that answers per square. */
 const shade = (id: number, name: string, vendorHex: string | null, extra: Record<string, unknown> = {}) => ({
@@ -49,6 +50,7 @@ async function mockApi(page: Page, owned = OWNED): Promise<Mock> {
     if (!url.pathname.startsWith("/api/") || request.method() === "OPTIONS") return;
     mock.requests.push(`${request.method()} ${url.pathname.slice(4)}${url.search}`);
   });
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
   await page.route("**/api/catalog/gap-squares", (route) =>
     mock.fail.squares ? route.fulfill({ status: 500, json: { error: "x" } }) : route.fulfill({ json: { squares: SQUARES } })
   );

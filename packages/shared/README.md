@@ -312,7 +312,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `AdminUserIdentity` | Linked external identity (`externalId`, `email`, `createdAt`, `lastSeenAt`) |
 | `AdminUserDetailResponse` | `GET`/`PATCH /api/users-admin/{id}`: `user`, `identities`, `suspendedReason`, `suspendedByUserId`, newest 20 `auditEvents` |
 | `AdminUserUpdateRequest` | `PATCH /api/users-admin/{id}` body: `handle`, `suspended`, `suspendedReason`, `note` (role is not editable: assigned in Entra) |
-| `AdminAuditEvent` / `AdminAuditAction` | `admin_audit_event` row: actor, target, `user.update \| user.suspend \| user.unsuspend \| user.merge \| shade.vendor_hex_promote \| shade.vendor_hex_demote \| shade.catalog_merge \| shade.catalog_delete \| data_source.permission \| data_source.enable \| data_source.disable \| data_source.images \| brand.create \| brand.profile_update` (the `shade.*`, `data_source.*` and `brand.*` actions have no target user; the shade, source or brand id is in `changes`), `changes`, `note`, `createdAt` |
+| `AdminAuditEvent` / `AdminAuditAction` | `admin_audit_event` row: actor, target, `user.update \| user.suspend \| user.unsuspend \| user.merge \| shade.vendor_hex_promote \| shade.vendor_hex_demote \| shade.catalog_merge \| shade.catalog_delete \| data_source.permission \| data_source.enable \| data_source.disable \| data_source.images \| brand.create \| brand.profile_update \| feature_flag.update` (the `shade.*`, `data_source.*`, `brand.*` and `feature_flag.*` actions have no target user; the shade, source or brand id, or the feature's name, is in `changes`), `changes`, `note`, `createdAt` |
 | `AdminUserMergeRequest` | Admin payload for duplicate-account repair (`sourceUserId`, `targetUserId`) |
 | `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` and `mergedLookRows` + merge status/message) |
 
@@ -400,7 +400,11 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/DELETE /api/look
 |---|---|
 | `FEATURE_FLAG_NAMES` | `["shareableWishlist", "shareableLooks", "bottleCapture"]` — the flags `GET /api/config/flags` reports (internal flags never appear) |
 | `PublicFeatureFlagName` | Union of `FEATURE_FLAG_NAMES` |
-| `FeatureFlagsResponse` | `{ flags: Record<PublicFeatureFlagName, boolean>; aiReplayMode?: "record" \| "replay" }` (`aiReplayMode` only from a local host running the AI record/replay harness) |
+| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, with the label and description the admin reads |
+| `FEATURE_AUDIENCES` / `FeatureAudience` / `FEATURE_MAX_USERS` | Who sees a feature that is on: `everyone`, `admins` or `users` (at most 200 listed people) |
+| `UserFeatures` | `Record<UserFeatureName, boolean>`; `allUserFeatures(on)`, `parseUserFeatures(raw)` (known names, on only for `true`) and `isUserFeatureName(value)` go with it |
+| `AdminFeatureFlag` / `AdminFeatureFlagListResponse` / `AdminFeatureFlagUpdateRequest` | `/api/feature-flags-admin` payloads |
+| `FeatureFlagsResponse` | `{ flags: Record<PublicFeatureFlagName, boolean>; features: UserFeatures; featuresUnavailable?: true; aiReplayMode?: "record" \| "replay" }` (`featuresUnavailable`: the features could not be read, keep the last answer; `aiReplayMode` only from a local host running the AI record/replay harness) |
 
 ### `types/wishlist-share.ts`
 

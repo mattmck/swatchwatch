@@ -17,6 +17,7 @@ import { UsersTab } from "@/app/(admin)/admin/reference-data/components/users-ta
 import { BottleEvalTab } from "./reference-data/components/bottle-eval-tab";
 import { BackfillsTab } from "./reference-data/components/backfills-tab";
 import { ConfigTab } from "./reference-data/components/config-tab";
+import { FeaturesTab } from "./reference-data/components/features-tab";
 import { HexLabelingTab } from "./reference-data/components/hex-labeling-tab";
 import { JobsTab } from "./reference-data/components/jobs-tab";
 import { ProductCategoryPanel } from "./reference-data/components/product-category-panel";
@@ -87,7 +88,7 @@ function AdminContent() {
         <CardHeader>
           <CardTitle>Admin Console</CardTitle>
           <CardDescription>
-            Configuration manages reference data, Job Runs lists recent reference-data jobs, Admin Jobs controls ingestion, Sources records the permission of each store and turns ingestion sources on and off, User Management searches, edits, suspends and merges user accounts, Review Queue approves, merges, or rejects user-submitted shades, Hex Labeling builds ground-truth colours for the hex-detection eval, Bottle Eval photographs labeled bottles as private samples for bottle recognition, and Backfills runs the catalog backfills in batches.
+            Configuration manages reference data, Job Runs lists recent reference-data jobs, Admin Jobs controls ingestion, Sources records the permission of each store and turns ingestion sources on and off, Features switches parts of the app on and off and sets who sees them, User Management searches, edits, suspends and merges user accounts, Review Queue approves, merges, or rejects user-submitted shades, Hex Labeling builds ground-truth colours for the hex-detection eval, Bottle Eval photographs labeled bottles as private samples for bottle recognition, and Backfills runs the catalog backfills in batches.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -153,6 +154,15 @@ function AdminTabs() {
           Sources
         </TabsPrimitive.Trigger>
         <TabsPrimitive.Trigger
+          value="features"
+          className={cn(
+            "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
+            "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+          )}
+        >
+          Features
+        </TabsPrimitive.Trigger>
+        <TabsPrimitive.Trigger
           value="users"
           className={cn(
             "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 py-1.5 text-sm font-medium transition-all",
@@ -213,6 +223,10 @@ function AdminTabs() {
 
       <TabsPrimitive.Content value="sources" className="outline-none">
         <SourcesTab />
+      </TabsPrimitive.Content>
+
+      <TabsPrimitive.Content value="features" className="outline-none">
+        <FeaturesTab />
       </TabsPrimitive.Content>
 
       <TabsPrimitive.Content value="users" className="outline-none">

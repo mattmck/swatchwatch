@@ -737,10 +737,12 @@ describe("functions/admin-users — merge guards", () => {
       /UPDATE user_shade_barcode /,
       /UPDATE polish_import_session /,
       /UPDATE shade SET created_by_user_id/,
+      /UPDATE feature_flag/,
     ]) {
       assert.ok(at(pattern) >= 0 && at(pattern) < deleted, String(pattern));
     }
     assert.ok(at(/UPDATE inventory_nail_photo/) < at(/DELETE FROM user_inventory_item/));
+    assert.deepEqual(statements[at(/UPDATE feature_flag/)].params, [20, 10]);
   });
 
   it("recomputes wear stats from the mani log for every polish the source held or wore (#765)", async () => {

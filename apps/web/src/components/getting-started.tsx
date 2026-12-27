@@ -8,13 +8,14 @@ import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight, FileSpreadsheet, ScanBarcode, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { cn } from "@/lib/utils";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import {
   GETTING_STARTED_STEPS,
   ONBOARDING_GOAL,
+  collectionReadyText,
   dismissGettingStarted,
   gettingStartedStorageKey,
   gettingStartedView,
@@ -93,6 +94,7 @@ interface GettingStartedProps {
  * `lib/onboarding.ts`.
  */
 export function GettingStarted({ ownedPolishes, userId, className }: GettingStartedProps) {
+  const features = useUserFeatures();
   const storageKey = gettingStartedStorageKey(userId);
   const raw = useSyncExternalStore(
     subscribe,
@@ -143,9 +145,7 @@ export function GettingStarted({ ownedPolishes, userId, className }: GettingStar
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {complete
-                ? SHOW_NON_BETA_FEATURES
-                  ? "Stats, the gap map and Pick for me now have enough to work with."
-                  : "Color search and Pick for me now have enough to work with."
+                ? collectionReadyText(features)
                 : "Photograph a bottle to start, or bring a list you already keep."}
             </p>
           </div>

@@ -16,6 +16,7 @@ import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import { INVENTORY_STATUS_MERGE_PRIORITY } from "../lib/shade-review";
 import { trackEvent } from "../lib/telemetry";
+import { forgetFeatureRows } from "../lib/user-features";
 import {
   ADMIN_USER_FROM,
   ADMIN_USER_SELECT,
@@ -433,6 +434,18 @@ async function mergeUsers(
         [targetUserId, sourceUserId]
       );
 
+      // The people a feature is limited to (#969) are an array, which no foreign key covers.
+      const movedFeatureLists = await client.query(
+        `UPDATE feature_flag
+         SET user_ids = ARRAY(
+           SELECT DISTINCT CASE WHEN listed.id = $2::bigint THEN $1::bigint ELSE listed.id END
+           FROM unnest(user_ids) AS listed(id)
+           ORDER BY 1
+         )
+         WHERE $2::bigint = ANY(user_ids)`,
+        [targetUserId, sourceUserId]
+      );
+
       await client.query(
         `DELETE FROM app_user
          WHERE user_id = $1`,
@@ -453,6 +466,7 @@ async function mergeUsers(
           movedManicureRows: movedManicures.rowCount || 0,
           movedLookRows: movedLooks.rowCount || 0,
           bottleEvalSamplesMoved: movedBottleEvalSamples.rowCount || 0,
+          featureListsMoved: movedFeatureLists.rowCount || 0,
           targetRole: { from: targetUser.role, to: mergedTargetRole },
           ...(carrySuspension
             ? {
@@ -486,6 +500,7 @@ async function mergeUsers(
       return { status: 404, jsonBody: result };
     }
 
+    forgetFeatureRows();
     // The merge is committed: a cache that cannot be cleared must not turn it into an error.
     try {
       await Promise.all([
