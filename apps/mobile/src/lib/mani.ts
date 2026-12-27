@@ -5,6 +5,7 @@
  */
 import {
   DEFAULT_MANICURE_POLISH_ROLE,
+  isUntriedInventory,
   MANICURE_POLISH_ROLES,
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
@@ -13,6 +14,7 @@ import {
   type ManicureCreateRequest,
   type ManicurePolish,
   type ManicurePolishRole,
+  type ManicureWearStat,
   type Polish,
 } from "swatchwatch-shared";
 import { localIsoDate } from "./status";
@@ -127,4 +129,21 @@ export function maniLoggedText(wornOn: string, options: { withoutPhoto?: boolean
   const day = formatWornOn(wornOn, options.today ?? localIsoDate());
   const what = day === "Today" || day === "Yesterday" ? `Logged ${day.toLowerCase()}'s mani` : `Logged the mani from ${day}`;
   return `${what}${options.withoutPhoto ? ", without its photo" : ""}.`;
+}
+
+/** The polish with the wear stats a mani write answered; without one for it, as it was. */
+export function withWearStat(polish: Polish, stats: readonly ManicureWearStat[]): Polish {
+  const stat = stats.find((s) => s.shadeId === polish.id);
+  if (!stat) return polish;
+  const next = { ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt };
+  return { ...next, isUntried: isUntriedInventory(next) };
+}
+
+/** The polish screen's wear line. Only a polish that can be untried (not a coat or treatment) says so. */
+export function wearLine(polish: Pick<Polish, "status" | "wearCount" | "lastWornAt" | "triedAt" | "productCategory">, today: string = localIsoDate()): string {
+  return [
+    polish.wearCount ? `Worn ${polish.wearCount}×` : "Not worn yet",
+    ...(polish.lastWornAt ? [`last worn ${formatWornOn(polish.lastWornAt.slice(0, 10), today)}`] : []),
+    ...(polish.triedAt ? [`tried ${polish.triedAt.slice(0, 10)}`] : isUntriedInventory(polish) ? ["untried"] : []),
+  ].join(" · ");
 }

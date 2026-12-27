@@ -29,7 +29,7 @@ import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
 import { logWithOneTap } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
-import { formatWornOn } from "@/lib/mani";
+import { wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
   defaultCurrency,
@@ -209,9 +209,7 @@ export default function PolishDetailScreen() {
         polishes: [{ shadeId: polish.id, role: quickLogRole(finishes) }],
       });
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
-      if (stat) {
-        setPolish({ ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt, isUntried: !stat.triedAt });
-      }
+      setPolish(withWearStat(polish, logged.wearStats));
       setNotice(null);
       setLoggedMani({
         id: logged.id,
@@ -293,9 +291,7 @@ export default function PolishDetailScreen() {
               <Button title="Mark tried today" variant="outline" loading={busy === "tried"} disabled={busy !== null} onPress={() => void markTriedToday()} />
             )}
             <AppText variant="small" muted testID="wear-stats">
-              {polish.wearCount ? `Worn ${polish.wearCount}×` : "Not worn yet"}
-              {polish.lastWornAt ? ` · last worn ${formatWornOn(polish.lastWornAt.slice(0, 10))}` : ""}
-              {polish.triedAt ? ` · tried ${polish.triedAt.slice(0, 10)}` : " · untried"}
+              {wearLine(polish)}
             </AppText>
             <Button
               title="Log a mani with this…"

@@ -17,6 +17,7 @@ import {
   resolveCurrencyKey,
   sharePercent,
   statsDisplayHex,
+  untriedLine,
 } from "./insights";
 
 function stats(overrides: Partial<CollectionStatsResponse> = {}): CollectionStatsResponse {
@@ -149,5 +150,14 @@ describe("misc", () => {
   it("pluralizes polish counts", () => {
     assert.equal(polishCount(1), "1 polish");
     assert.equal(polishCount(0), "0 polishes");
+  });
+});
+
+describe("untriedLine", () => {
+  it("names what it counts, in whole percent and the right number", () => {
+    assert.equal(untriedLine({ untried: { owned: 3, untried: 3, percent: 100 } }), "3 of 3 color polishes untried (100%)");
+    assert.equal(untriedLine({ untried: { owned: 7, untried: 3, percent: 42.9 } }), "3 of 7 color polishes untried (43%)");
+    assert.equal(untriedLine({ untried: { owned: 1, untried: 0, percent: 0 } }), "0 of 1 color polish untried (0%)");
+    assert.equal(untriedLine({ untried: { owned: 0, untried: 0, percent: null } }), null);
   });
 });
