@@ -116,7 +116,7 @@ describe("isRetryableStatus", () => {
 describe("the capture API's per-user frame cap (429 capture_rate_limited)", () => {
   /** What `request` in `api/client.ts` throws: an `ApiError` with the status, the server's sentence and the parsed body. */
   const apiError = (status: number, message: string, body?: unknown) => Object.assign(new Error(message), { status, body });
-  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+  const sentence = "You're on a roll: that's 300 photos in an hour, the most Rapid Add can read. Everything you added is saved. Try again in about 12 minutes.";
   const capped = apiError(429, sentence, { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 });
 
   it("is recognised by status and body code together", () => {

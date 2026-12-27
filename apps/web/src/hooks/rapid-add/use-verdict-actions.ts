@@ -32,16 +32,20 @@ import {
   type PickVerdict,
 } from "@/lib/capture-verdict";
 import {
+  type SavedNotice,
   bottleAddQuantity,
   savedNotice,
+  undoneNotice,
   bottleEvidence,
   verdictAfterBottleAdd,
   verdictAfterCreate,
   verdictFromPickedCandidate,
 } from "@/lib/bottle-rapid-add";
+import { undoCaptureSave } from "@/lib/rapid-add-api";
 import { trackDupeWarningOutcome } from "@/lib/metrics-events";
 import {
   withTimeout,
+  failureReason,
   lateFailureMessage,
   MATCH_REQUEST_TIMEOUT_MS,
   QUICK_REQUEST_TIMEOUT_MS,
@@ -103,6 +107,9 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   const advanceRef = useRef<CaptureVerdict | null>(null);
   /** Bottle count a card's Add or undo is setting: a retry sets the same one, never one more or less. */
   const cardTargetRef = useRef(new WeakMap<CaptureVerdict, number>());
+  /** The card whose save the green line can undo. */
+  const undoableRef = useRef<CaptureVerdict | null>(null);
+  const undoingRef = useRef<string | null>(null);
   /** The pick list the user has already answered (a candidate, or "None of these"). */
   const answeredPickRef = useRef<PickVerdict | null>(null);
 
@@ -526,10 +533,44 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   function showSaved(result: CaptureVerdict, text?: string) {
     const saved = savedNotice(result);
     if (saved) {
-      setNotice(text ? { ...saved, text } : saved);
+      undoableRef.current = session.verdict;
+      setNotice({ ...saved, ...(text ? { text } : {}), captureId: session.captureId ?? undefined });
       advanceRef.current = result;
     }
     dispatch({ type: "verdict_resolved", verdict: result });
+  }
+
+  /**
+   * Take back the save the green line tells of. Safe to repeat: the server undoes it once and gives
+   * a repeat the same answer, so a lost answer is just "Try again".
+   */
+  async function handleUndoSave() {
+    const saved = notice;
+    const captureId = saved?.captureId;
+    if (!saved || !captureId || undoingRef.current === captureId) return;
+    undoingRef.current = captureId;
+    const acted = undoableRef.current;
+    const update = (next: SavedNotice) => setNotice((current) => (current?.captureId === captureId ? next : current));
+    update({ ...saved, undoing: true, failure: undefined });
+    try {
+      const undone = await withTimeout(undoCaptureSave(captureId), QUICK_REQUEST_TIMEOUT_MS);
+      verdictFunnel.undone(acted);
+      const { restored } = undone;
+      dispatchShelf({ type: "undone", captureId, restored, shadeDeleted: undone.shadeDeleted });
+      void loadSnapshot();
+      update(undoneNotice(saved, restored));
+    } catch (error) {
+      const refused = (error as { status?: unknown }).status === 409 && error instanceof Error;
+      update({
+        ...saved,
+        undoing: false,
+        // Changed since: trying again cannot work, so its button goes.
+        ...(refused ? { captureId: undefined } : {}),
+        failure: refused ? error.message : `Couldn't undo that: ${failureReason(error)}.`,
+      });
+    } finally {
+      undoingRef.current = null;
+    }
   }
 
   // Declared after the shelf effect, which records the result first (and needs `shelfKey`).
@@ -572,6 +613,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     handlePick,
     handleNoneOfThese,
     handleUndoQuantity,
+    handleUndoSave,
     handleNearDupeLink,
     handleScanNext,
     handleStartOver,

@@ -110,6 +110,8 @@ export interface AddedVerdict {
   inventoryItemId?: string;
   /** Shade id for the detail page link; unknown for some barcode (SKU) matches. */
   shadeId?: string;
+  /** Bottles the user has now, when the save said so: more than one when the polish was owned already. */
+  quantity?: number;
   /** "unknown" when the ownership snapshot couldn't be loaded. */
   priorOwnership: "none" | "unknown";
 }
@@ -413,7 +415,9 @@ export function verdictFromBottleCheck(
     const candidates = check.candidates.filter((c) => c.shadeId).slice(0, PICK_CANDIDATE_MAX);
     if (candidates.length > 0) return { kind: "pick", candidates, brandConflict, check };
   }
-  const card = deriveCreateCard(check, { afterNoneOfThese: opts.afterNoneOfThese });
+  // Weak candidates of a brand + shade question are not shown, so they do not keep the card away.
+  const listed = check.questionKey === "candidate_select";
+  const card = deriveCreateCard(check, { afterNoneOfThese: opts.afterNoneOfThese || !listed });
   if (card) return { kind: "create_card", card, brandConflict };
   return { kind: "add", evidence: opts.evidence };
 }

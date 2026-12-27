@@ -528,6 +528,7 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `CaptureFinalizeResponse` | Finalize response with session status and optional question |
 | `CaptureStatusResponse` | Session status payload with confidence/accepted entity/question, and `nextFrame?` (bottle flow; `null` on a terminal session) |
 | `CaptureSessionOutcome` / `CAPTURE_SESSION_OUTCOMES` | How a session ended, weakest first: `abandoned`, `dismissed`, `wishlisted`, `added` (a stronger one replaces a weaker one) |
+| `CaptureUndoResponse` | `POST /api/capture/{captureId}/undo`: `shadeId`, `restored` (status and quantity before the save, or null) and `shadeDeleted` |
 | `CaptureDismissResponse` | `POST /api/capture/{captureId}/dismiss`: `captureId` and the stored `outcome` |
 | `CaptureAnswerRequest` / `CaptureAnswerResponse` | Answer question payloads for adaptive loop: `answer` is optional (required unless `skipSurface?` is sent; `skipSurface` skips a bottle photo of that surface); the response's `nextFrame?` is returned for a `skipSurface` answer |
 | `CaptureOwnershipRelationship` | Caller's relationship to a matched shade: `owned \| wishlisted \| notOwned` |

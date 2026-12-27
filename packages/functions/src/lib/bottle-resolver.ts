@@ -531,6 +531,25 @@ export function buildSuggestedShade(
   return suggestedShadeWithName(evidence, brand, suggestShadeName(evidence, finishWords).name);
 }
 
+/**
+ * The new-shade card for a bottle whose brand did not resolve: what was read, for the user to check.
+ * The brand text is left out when it is the shade name read twice ("ANYTHING GOES") or a letter or
+ * two of a logo ("C", "M."). Null when the
+ * photos gave no brand, name, color or barcode.
+ */
+export function suggestedShadeFromReads(
+  evidence: CaptureEvidence,
+  finishWords?: Iterable<string>
+): CaptureSuggestedShade | null {
+  const suggested = buildSuggestedShade(evidence, null, finishWords);
+  const read = evidence.brandRead ? stripReaderNotes(evidence.brandRead.text) : "";
+  const isName = suggested.shadeName !== null && normalizeMatchText(read) === normalizeMatchText(suggested.shadeName);
+  const tooShort = (read.match(/[\p{L}\p{N}]/gu) ?? []).length < 3;
+  const brandName = isName || tooShort ? null : read;
+  if (!brandName && !suggested.shadeName && !suggested.hex && !suggested.gtin) return null;
+  return { ...suggested, brandName, brandSource: brandName ? "read" : null };
+}
+
 function suggestedShadeWithName(
   evidence: CaptureEvidence,
   brand: CaptureBrandRef | null,

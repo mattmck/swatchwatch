@@ -179,7 +179,7 @@ describe("shelfReducer", () => {
     state = shelfReducer(state, { type: "scanned", entry: entry({ key: "b" }) });
     state = shelfReducer(state, {
       type: "scanned",
-      entry: entry({ key: "a", firstScannedAt: 9000, lastScannedAt: 9000 }),
+      entry: entry({ key: "a", captureId: "c2", firstScannedAt: 9000, lastScannedAt: 9000 }),
     });
     assert.equal(state.entries.length, 2);
     assert.equal(state.repeatKey, "a");
@@ -240,7 +240,7 @@ describe("shelfReducer", () => {
     state = shelfReducer(state, { type: "verdict", entry: entry({ key: "gtin:2" }) });
     assert.equal(state.entries.length, 2);
     // Re-scanning the first bottle flags it and makes it current.
-    state = shelfReducer(shelfReducer(state, { type: "scan_ended" }), { type: "verdict", entry: entry({ key: "gtin:1" }) });
+    state = shelfReducer(shelfReducer(state, { type: "scan_ended" }), { type: "verdict", entry: entry({ key: "gtin:1", captureId: "c3" }) });
     assert.equal(state.entries.length, 2);
     assert.equal(state.repeatKey, "gtin:1");
     assert.equal(state.currentKey, "gtin:1");

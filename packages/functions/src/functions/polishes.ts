@@ -57,6 +57,7 @@ import {
 } from "../lib/cache";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { deleteNailPhotoBlobs, detachNailPhotosForShade } from "../lib/nail-photos";
+import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
 import { normalizeGtin, rememberUserShadeBarcode, type NormalizedGtin } from "../lib/barcodes";
@@ -1415,6 +1416,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         );
       }
 
+      const before = session ? await readSavedRow(client, userId, resolvedShadeId) : null;
       const add = adoptingExistingShade
         ? { body, fields: inventoryFields }
         : await asAnotherBottle(client, userId, resolvedShadeId, body, inventoryFields);
@@ -1433,6 +1435,10 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       // A barcode in the body wins over the one the session scanned; one INSERT either way.
       const learnedGtin = scannedBarcode ?? sessionGtin;
+      if (session) {
+        const barcode = learnedGtin ? await readLearnedBarcode(client, userId, learnedGtin.gtin) : null;
+        await recordSaveUndo(client, { session, userId, shadeId: resolvedShadeId, before, barcode });
+      }
       if (learnedGtin) {
         await rememberUserShadeBarcode(client, {
           userId,
@@ -1566,9 +1572,8 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       // First, before any other row (`lockCaptureSession`), so saves of one scan run one after the
       // other. Not the caller's session: 404, as create does. A repeat needs no special answer: the
       // save sets the row and does not count up.
-      if (captureId && !(await lockCaptureSession(client, { userId, captureId }))) {
-        throw new CaptureSessionNotFoundError();
-      }
+      const session = captureId ? await lockCaptureSession(client, { userId, captureId }) : null;
+      if (captureId && !session) throw new CaptureSessionNotFoundError();
       let targetShadeId = shadeId;
 
       if (renameOwnShadeTo) {
@@ -1599,6 +1604,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         await applyShadeCollectionUpdate(client, targetShadeId, body.collection, targetShade!.ownSubmitted);
       }
 
+      const before = session ? await readSavedRow(client, userId, targetShadeId) : null;
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
@@ -1614,6 +1620,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
           outcome: endsScan ? captureOutcomeForStatus(saved.status) : null,
         });
         endedScan = recorded?.ended ?? null;
+        if (session && endsScan) await recordSaveUndo(client, { session, userId, shadeId: targetShadeId, before });
         if (endsScan && saved.status === "owned") {
           await client.query(RECORD_ADDED_SHADE_SQL, [captureId, userId, targetShadeId]);
         }
