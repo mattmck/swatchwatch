@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { app, HttpRequest, HttpResponseInit, InvocationContext, Timer } from "@azure/functions";
-import { registerTimer } from "../lib/background-functions";
+import { failTimerRun, registerTimer } from "../lib/background-functions";
 import type { PoolClient } from "pg";
 import {
   POLISH_IMPORT_MAX_BYTES,
@@ -762,6 +762,8 @@ export async function cleanupExpiredImportSessions(_timer: Timer, context: Invoc
   } catch (error) {
     context.error("polish import session cleanup failed", error);
     trackException(error, { handler: "polish-imports.cleanup" });
+    // The run counts as failed (`failTimerRun`): sessions hold what people uploaded, so this must not stop unseen.
+    failTimerRun("polish-import-session-cleanup", [error]);
   }
 }
 

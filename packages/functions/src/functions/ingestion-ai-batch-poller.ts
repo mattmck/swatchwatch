@@ -35,6 +35,7 @@ import {
 import { appendJobLogEntries, createJobLogEntry } from "../lib/job-log";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import { readSourceSettings } from "../lib/source-settings";
+import { settleBatchedHexes } from "../lib/hex-questions";
 
 const DEFAULT_BATCH_POLL_SCHEDULE = "0 * * * * *";
 const DEFAULT_MAX_JOBS_PER_POLL = 10;
@@ -376,6 +377,13 @@ async function applyCompletedBatch(
     entry.overwriteDetectedHex,
     { sourceKind }
   );
+
+  // What the model could not read is not asked again (lib/hex-questions.ts); a failed request may be.
+  const unread = parsedDetections.filter((row) => !row.error && !row.detection?.hex).map((row) => row.customId);
+  await settleBatchedHexes(job.dataSourceId, {
+    unread,
+    settled: parsedDetections.map((row) => row.customId).filter((externalId) => !unread.includes(externalId)),
+  });
 
   const parseErrors = parsedDetections.filter((row) => row.error).length;
   const completionLogs = appendJobLog(

@@ -291,6 +291,16 @@ const owner = {
   revoke: () => invoke("wishlist-share", { method: "DELETE", userId: OWNER }),
 };
 
+/** As the web app reads it: the token in the header, the same address for every link. */
+function viewByHeader(authorization) {
+  return invoke("wishlist-public", {
+    method: "GET",
+    params: { token: "shared" },
+    headers: { "x-forwarded-for": freshIp(), ...(authorization ? { authorization } : {}) },
+    url: "http://localhost:7071/api/wishlist/shared",
+  });
+}
+
 function viewPublic(token, ip = freshIp()) {
   return invoke("wishlist-public", {
     method: "GET",
@@ -572,6 +582,17 @@ const ALLOWED_TOP_LEVEL_KEYS = ["displayName", "items"];
 const ALLOWED_ITEM_KEYS = ["brand", "finishes", "hex", "imageUrl", "name"];
 
 describe("public wishlist payload", () => {
+  it("reads the token from the header, at one address no cache may keep", async () => {
+    const token = (await owner.enable({ displayName: "Sam" })).jsonBody.token;
+    const response = await viewByHeader(`Share ${token}`);
+    assert.equal(response.status, 200);
+    assert.equal(headerOf(response, "cache-control"), "no-store");
+    assert.deepEqual(response.jsonBody.displayName, (await viewPublic(token)).jsonBody.displayName);
+    for (const authorization of [undefined, "Share", `Bearer ${token}`, `Share ${token.slice(0, -1)}`, "Share shared"]) {
+      assert.equal((await viewByHeader(authorization)).status, 404, String(authorization).slice(0, 8));
+    }
+  });
+
   it("contains only allowlisted fields and no PII or private inventory data", async () => {
     const token = (await owner.enable({ displayName: "Sam" })).jsonBody.token;
     const response = await viewPublic(token);

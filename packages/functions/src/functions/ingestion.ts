@@ -204,6 +204,7 @@ const ADDITIVE_METRIC_KEYS = new Set([
   "hexDetectionFailures",
   "hexDetectionSkipped",
   "hexDetectionSkippedUnchanged",
+  "hexDetectionSkippedAsked",
   "hexDetectionSkippedCategory",
   "hexSnapped",
   "hexDetectionPromptTokens",
@@ -773,9 +774,14 @@ export async function processIngestionJobQueueMessage(
       : false;
     // Hex batches submitted so far (including by earlier invocations). Their records are
     // already committed, so the worker keeps going and the poller applies each batch.
-    const aiBatches: IngestionAiBatchEntry[] = startCheckpoint
-      ? readAiBatchesFromMetrics(existingMetrics)
-      : [];
+    // Read without a checkpoint too: a worker that stopped in its first chunk had submitted one already.
+    const aiBatches: IngestionAiBatchEntry[] = readAiBatchesFromMetrics(existingMetrics);
+    if (!startCheckpoint && aiBatches.length > 0) logger.updateBaseMetrics({ [AI_BATCHES_METRICS_KEY]: aiBatches });
+    const addAiBatch = (batch: Record<string, unknown> & { batchId: string }): void => {
+      if (aiBatches.some(({ batchId }) => batchId === batch.batchId)) return;
+      aiBatches.push({ ...batch, status: "submitted", overwriteDetectedHex: batch.overwriteDetectedHex === true });
+      logger.updateBaseMetrics({ [AI_BATCHES_METRICS_KEY]: aiBatches });
+    };
     const maxInFlightAiBatches = getMaxInFlightAiBatches();
 
     // Position of the next unprocessed record; persisted after every chunk.
@@ -944,6 +950,10 @@ export async function processIngestionJobQueueMessage(
               actorUserId: payload.userId,
               useBatchForHexDetection: hexBatchConfig.enabled && !hexBatchDegraded,
               batchMinImages: hexBatchConfig.minImages,
+              onAiBatchSubmitted: async (batch) => {
+                addAiBatch({ ...batch });
+                await logger.flush();
+              },
               progressLogger: {
                 info: (message, data) => logger.info(message, data),
                 warn: (message, data) => logger.warn(message, data),
@@ -996,13 +1006,7 @@ export async function processIngestionJobQueueMessage(
           : null;
 
       if (aiBatch && aiBatch.status === "submitted" && typeof aiBatch.batchId === "string") {
-        aiBatches.push({
-          ...aiBatch,
-          batchId: aiBatch.batchId,
-          status: "submitted",
-          overwriteDetectedHex: aiBatch.overwriteDetectedHex === true,
-        });
-        logger.updateBaseMetrics({ [AI_BATCHES_METRICS_KEY]: aiBatches });
+        addAiBatch({ ...aiBatch, batchId: aiBatch.batchId });
         // The materializer already logged the submission to the job log.
         context.log(`Job ${payload.jobId} submitted Azure OpenAI batch; continuing ingestion`, {
           batchId: aiBatch.batchId,

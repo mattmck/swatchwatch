@@ -558,7 +558,7 @@ describe("the ledger sweep", () => {
 
   it("a failed prune is reported and does not stop the steps after it", async () => {
     pruneFault = new Error('relation "capture_frame_attempt" does not exist');
-    await sweepTimer.runCaptureFrameSweep({}, context());
+    await assert.rejects(sweepTimer.runCaptureFrameSweep({}, context()), /capture-frame-sweep failed: relation "capture_frame_attempt" does not exist/);
     assert.deepEqual(exceptions.map((e) => e.properties), [{ area: "capture-frame-sweep", stage: "attempts" }]);
     assert.deepEqual(metrics.map((m) => m.name), ["capture_frame_sweep.sessionsClosed"]);
     assert.ok(events.some((e) => e.name === "capture_frame_sweep.skipped"));

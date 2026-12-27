@@ -136,6 +136,8 @@ export interface ColorNameDetectionResult {
   hex: string | null;
   confidence: number | null;
   provider: "builtin" | "azure-openai" | "none";
+  /** The AI answered that it knows no color for the name (`hex` is then the built-in guess or null). */
+  aiFoundNone?: boolean;
 }
 
 /**
@@ -392,30 +394,33 @@ export async function detectHexFromColorName(
   }
 
   // If preferAi is true, skip builtin and go straight to AI for better accuracy
+  // An answer without a color is reported, so the caller need not ask again; a failed call is not.
+  let asked: { aiFoundNone?: boolean } = {};
   if (options?.preferAi) {
     const aiResult = await detectWithAzureOpenAI(colorName, options?.context);
     if (aiResult.hex) {
       return { ...aiResult, confidence: aiResult.confidence ?? 0.5 };
     }
+    if (aiResult.provider === "azure-openai") asked = { aiFoundNone: true };
     // If AI fails, fall back to builtin
   }
 
   // Check built-in common colors
   if (normalizedName in COMMON_COLORS) {
     const hex = COMMON_COLORS[normalizedName];
-    return { hex, confidence: 0.95, provider: "builtin" };
+    return { hex, confidence: 0.95, provider: "builtin", ...asked };
   }
 
   // Try partial match
   for (const [name, hex] of Object.entries(COMMON_COLORS)) {
     if (normalizedName.includes(name) || name.includes(normalizedName)) {
-      return { hex, confidence: 0.7, provider: "builtin" };
+      return { hex, confidence: 0.7, provider: "builtin", ...asked };
     }
   }
 
   // The AI was already asked above (and retried); asking again would only repeat the failure.
   if (options?.preferAi) {
-    return { hex: null, confidence: null, provider: "none" };
+    return { hex: null, confidence: null, provider: "none", ...asked };
   }
 
   // Fallback to Azure OpenAI for unknown color names
