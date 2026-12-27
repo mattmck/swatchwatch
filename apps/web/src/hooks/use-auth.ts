@@ -9,6 +9,7 @@ import {
 import { accountDisplayName } from "@/lib/account-menu";
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { forgetDeviceAccount } from "@/lib/device-account";
+import { clearPhotoMatchSession } from "@/lib/photo-match-session";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
 
@@ -80,6 +81,7 @@ export function useAuth(): UseAuthReturn {
   const logout = () => {
     // Nothing of this account stays for the next person on a shared phone or browser.
     forgetDeviceAccount(safeLocalStorage());
+    clearPhotoMatchSession();
     // Target the active SwatchWatch account explicitly so sign-out is
     // deterministic in multi-account browser sessions, and redirect back to
     // the app root. `logoutHint` (sourced from the `login_hint` optional
