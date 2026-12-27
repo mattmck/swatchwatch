@@ -58,3 +58,12 @@ test("the account menu changes the theme, and a reload keeps it without a flash"
   // The observer sees every element's class changes; none may have been <html> losing `dark`.
   expect(changes.every((className) => className.includes("dark"))).toBe(true);
 });
+
+test("the navigation's names never run into each other, with the Admin link too", async ({ page }) => {
+  await page.goto("/polishes/new/");
+  // The fifth place is a link, or "More" once the features that need it are known.
+  const places = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).locator("a, button");
+  await expect(places).toHaveCount(5);
+  const boxes = await places.evaluateAll((nodes) => nodes.map((node) => ({ name: node.textContent, clipped: node.scrollWidth > node.clientWidth })));
+  expect(boxes.filter((box) => box.clipped)).toEqual([]);
+});

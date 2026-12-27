@@ -100,7 +100,7 @@ const untriedTile = (page: Page) => page.getByRole("link", { name: /^Untried/ })
 
 async function openDashboard(page: Page) {
   await page.goto("/dashboard/");
-  await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
 }
 
 async function expectTouchable(control: Locator) {
@@ -168,11 +168,11 @@ for (const [size, use] of Object.entries({
       await page.route("**/api/shades-admin/*/product-category", (route) =>
         route.fulfill({ json: { shadeId: String(shades.Red), productCategory: "accessory", productCategorySource: "admin" } })
       );
-      page.on("dialog", (dialog) => void dialog.accept());
       await page.goto(`/polishes/?status=owned&q=Stats+Red`);
       const badge = page.getByText("Untried", { exact: true }).locator("visible=true").and(page.locator('[data-slot="badge"]'));
       await expect(badge).toHaveCount(1);
       await page.getByTitle("Mark as accessory (not a polish)").locator("visible=true").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Mark as accessory" }).click();
       await expect(page.getByText("Marked as an accessory.")).toBeVisible();
       await expect(badge).toHaveCount(0);
     });
@@ -185,6 +185,7 @@ for (const [size, use] of Object.entries({
       // Gone after a reload.
       await page.evaluate(() => ((window as { sameVisit?: boolean }).sameVisit = true));
 
+      await page.getByRole("button", { name: "Pick a polish" }).click();
       await page.getByRole("button", { name: /^Log today's mani with/ }).click();
       await expect(untriedTile(page)).toHaveAccessibleName(/80%, 4 of 5 color polishes never tried/);
       await expect(panel(page, "Worn vs waiting").getByRole("img", { name: /^1 of 5 color polishes worn/ })).toBeVisible();
@@ -207,6 +208,7 @@ for (const [size, use] of Object.entries({
       await openDashboard(page);
       await expect(untriedTile(page)).toHaveAccessibleName(/5 of 5/);
       await page.route(STATS_ROUTE, (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+      await page.getByRole("button", { name: "Pick a polish" }).click();
       await page.getByRole("button", { name: /^Log today's mani with/ }).click();
       await expect(section(page).getByRole("alert")).toContainText("may be out of date");
       await expect(untriedTile(page)).toHaveAccessibleName(/5 of 5/);
@@ -388,6 +390,7 @@ for (const [size, use] of Object.entries({
       test.skip(!isPhone, "the same on every screen; one run is enough");
       await openDashboard(page);
       await expect(page.getByRole("link", { name: /^Polishes: 8/ })).toBeVisible();
+      await page.getByRole("button", { name: "Pick a polish" }).click();
       const log = page.getByRole("button", { name: /^Log today's mani with/ });
       const label = (await log.getAttribute("aria-label"))!;
       const picked = label.split(" ").at(-1)!;

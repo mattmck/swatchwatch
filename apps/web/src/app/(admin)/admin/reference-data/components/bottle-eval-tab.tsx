@@ -37,6 +37,7 @@ import { CameraCapture, type CameraCaptureEvent } from "@/components/rapid-add/c
 import { FrameStrip } from "@/components/rapid-add/frame-strip";
 import { PrivateImage } from "@/components/private-image";
 import { ToggleChip } from "@/components/toggle-chip";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -62,7 +63,7 @@ const SURFACE_LETTER: Record<BottleSurface, string> = {
 };
 
 const TEXTAREA_CLASS =
-  "w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  "w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -89,6 +90,10 @@ function sampleRequest(label: BottleEvalLabel, notes: string): BottleEvalSampleR
   return trimmedNotes ? { ...base, notes: trimmedNotes } : base;
 }
 
+function photoCount(count: number): string {
+  return `${count} ${count === 1 ? "photo" : "photos"}`;
+}
+
 function toFrameEntry(shot: ShotEntry): CaptureFrameEntry {
   return {
     localId: shot.localId,
@@ -109,6 +114,7 @@ function toFrameEntry(shot: ShotEntry): CaptureFrameEntry {
  */
 export function BottleEvalTab() {
   const [state, dispatch] = useReducer(bottleEvalReducer, INITIAL_BOTTLE_EVAL_STATE);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [skipped, setSkipped] = useState<ReadonlySet<BottleSurface>>(() => new Set());
   const [manualSurface, setManualSurface] = useState<BottleSurface | null>(null);
   const [creating, setCreating] = useState(false);
@@ -217,10 +223,17 @@ export function BottleEvalTab() {
     setSkipped((prev) => new Set(prev).add(guided.surface));
   }
 
-  function handleFinish() {
+  async function handleFinish() {
     if (!finishEnabled) return;
     const failed = state.shots.filter((shot) => shot.status === "failed").length;
-    if (failed > 0 && !window.confirm(`${failed} photo(s) did not upload and may be missing from the sample. Finish anyway?`)) {
+    if (
+      failed > 0 &&
+      !(await confirm({
+        title: "Finish without every photo?",
+        description: `${photoCount(failed)} did not upload and may be missing from the sample.`,
+        confirmLabel: "Finish anyway",
+      }))
+    ) {
       return;
     }
     dispatch({ type: "finished" });
@@ -229,7 +242,15 @@ export function BottleEvalTab() {
 
   async function handleDiscard() {
     if (!state.sampleId || discarding) return;
-    if (uploadedCount > 0 && !window.confirm(`Discard this sample and its ${uploadedCount} uploaded photo(s)?`)) {
+    if (
+      uploadedCount > 0 &&
+      !(await confirm({
+        title: "Discard this sample?",
+        description: `The sample and its ${photoCount(uploadedCount)} are deleted. This cannot be undone.`,
+        confirmLabel: "Discard sample",
+        destructive: true,
+      }))
+    ) {
       return;
     }
     setDiscarding(true);
@@ -250,6 +271,7 @@ export function BottleEvalTab() {
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div>
         <h2 className="text-lg font-semibold">Bottle Eval</h2>
         <p className="text-sm text-muted-foreground">
@@ -293,7 +315,7 @@ export function BottleEvalTab() {
                   >
                     {discarding ? "Discarding…" : "Discard"}
                   </Button>
-                  <Button type="button" size="sm" onClick={handleFinish} disabled={!finishEnabled}>
+                  <Button type="button" size="sm" onClick={() => void handleFinish()} disabled={!finishEnabled}>
                     <Check aria-hidden /> Finish
                   </Button>
                 </div>
@@ -565,6 +587,7 @@ function RecentSamples({
   activeSampleId: string | null;
   onDeleted: () => void;
 }) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [list, setList] = useState<SampleListState | null>(null);
   const [loadError, setLoadError] = useState<{ key: number; message: string } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -613,7 +636,13 @@ function RecentSamples({
   async function handleDelete(sample: BottleEvalSample) {
     if (deletingId) return;
     const name = `${sample.brand} ${sample.shadeName}`;
-    if (!window.confirm(`Delete the sample for ${name} and its ${sample.frames.length} photo(s)?`)) return;
+    const confirmed = await confirm({
+      title: `Delete the sample for ${name}?`,
+      description: `The sample and its ${photoCount(sample.frames.length)} are deleted. This cannot be undone.`,
+      confirmLabel: "Delete sample",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeletingId(sample.sampleId);
     try {
       await deleteBottleEvalSample(sample.sampleId);
@@ -631,6 +660,7 @@ function RecentSamples({
 
   return (
     <Card>
+      {confirmDialog}
       <CardHeader>
         <CardTitle className="text-base">Recent samples</CardTitle>
         <CardDescription>

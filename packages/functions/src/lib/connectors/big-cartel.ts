@@ -16,7 +16,7 @@
  */
 
 import type { ProductCategory } from "swatchwatch-shared";
-import { classifyProductCategory } from "../product-category.js";
+import { classifyProductCategory, MAX_PRODUCT_TITLE_LENGTH } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
 import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
@@ -173,7 +173,7 @@ export function gateBigCartelProduct(entry: CachedProduct, source: string, setti
   const { product } = entry;
   const externalId = plain(product.permalink);
   const title = plain(product.name);
-  if (!externalId || !title) return { accept: false };
+  if (!externalId || !title || title.length > MAX_PRODUCT_TITLE_LENGTH) return { accept: false };
   if (MYSTERY_TITLE_REGEX.test(title)) return { accept: false };
   const brand = resolveConnectorBrand(settings.brand, settings);
   if (!brand) return { accept: false, vendorless: true };

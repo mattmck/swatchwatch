@@ -21,8 +21,8 @@ const LOOK: PublicLookResponse = {
   templateId: TEMPLATE.id,
   vibe: { occasion: "date", mood: "bold", finish: "matte" },
   steps: [
-    { role: "base", brand: "Holo Taco", name: "Matte Black", finishes: ["matte"], hex: "#111111", imageUrl: null },
-    { role: "accent", brand: null, name: null, finishes: [], hex: "#ABCDEF", imageUrl: null },
+    { role: "base", brand: "Holo Taco", name: "Matte Black", finishes: ["matte"], hex: "#111111", estimated: false, topper: false, imageUrl: null },
+    { role: "accent", brand: null, name: null, finishes: [], hex: "#ABCDEF", estimated: false, topper: false, imageUrl: null },
   ],
 };
 
@@ -39,7 +39,7 @@ describe("public look content", () => {
     const template = LOOK_TEMPLATES.find((t) => t.id === "french-modern")!;
     const accentLabels = template.steps.filter((s) => s.role === "accent").map((s) => s.label);
     assert.equal(accentLabels.length, 2, "setup: two accents");
-    const chip = { brand: null, name: null, finishes: [], imageUrl: null };
+    const chip = { brand: null, name: null, finishes: [], estimated: false, topper: false, imageUrl: null };
     const look: PublicLookResponse = {
       ...LOOK,
       templateId: template.id,
@@ -87,7 +87,6 @@ describe("owner share link", () => {
     assert.equal(lookShareTitle({ ...renamed, templateId: "retired" }), "A nail look");
   });
 
-
   it("tells the owner what is and isn't shared", () => {
     for (const phrase of ["display name", "email", "the name you gave the look", "own", "notes", "prices", "color only", "index", "deleting the saved look"]) {
       assert.ok(LOOK_SHARE_PRIVACY_NOTE.includes(phrase), phrase);
@@ -96,7 +95,7 @@ describe("owner share link", () => {
 });
 
 describe("a shared look from a computed trend set (#999)", () => {
-  const chip = (role: "base" | "accent", hex: string) => ({ role, brand: null, name: null, finishes: [], hex, imageUrl: null });
+  const chip = (role: "base" | "accent", hex: string) => ({ role, brand: null, name: null, finishes: [], hex, estimated: false, topper: false, imageUrl: null });
   const look = {
     displayName: null,
     templateId: "arriving-now-0123abcd-gradient",

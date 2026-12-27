@@ -116,5 +116,19 @@ describe("savedMessage", () => {
     assert.match(held.text, /nothing was added twice/);
     const three = savedMessage({ ...polish, quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true });
     assert.match(three.text, /You have 3 bottles of it\./);
+    const more = savedMessage({ ...polish, quantity: 4 }, { as: "catalog", alreadyHeld: true, anotherBottle: true }, { typedByHand: true, asked: "owned" });
+    assert.match(more.text, /You now have 4 bottles of it\./);
+  });
+
+  it("says that an owned polish stayed where it is when another list was asked", () => {
+    for (const [asked, list] of [["wishlist", "wishlist"], ["destash", "destash list"]] as const) {
+      const stayed = savedMessage({ ...polish, quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true, asked });
+      assert.equal(stayed.title, "Already in your collection");
+      assert.match(stayed.text, new RegExp(`with 3 bottles: it was not moved to your ${list}, and no bottle was added`));
+      assert.doesNotMatch(stayed.text, /now have/);
+    }
+    // Picked from the suggestions it does move.
+    const moved = savedMessage({ ...polish, status: "destash", quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: false, asked: "destash" });
+    assert.match(moved.text, /is on your destash list/);
   });
 });

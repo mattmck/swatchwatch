@@ -1,5 +1,5 @@
 import { InvocationContext, Timer } from "@azure/functions";
-import { registerTimer } from "../lib/background-functions";
+import { failTimerRun, registerTimer } from "../lib/background-functions";
 import { deleteBlobFromStorageUrl, userMediaContainer } from "../lib/blob-storage";
 import { getCaptureFrameSweepConfig, captureFrameSweepSchedule, sweepExpiredCaptureFrames } from "../lib/capture-frame-sweep";
 import { pruneCaptureFrameAttempts } from "../lib/capture-rate-limit";
@@ -21,6 +21,8 @@ import { trackEvent, trackException, trackMetric } from "../lib/telemetry";
  * `capture_frame_sweep.sessionsClosed` metric).
  */
 export async function runCaptureFrameSweep(_timer: Timer, context: InvocationContext): Promise<void> {
+  // Every step runs, whatever became of the one before; the run then ends as failed if any did.
+  const problems: unknown[] = [];
   try {
     const pruned = await pruneCaptureFrameAttempts({ query });
     context.log(`[capture-frame-sweep] removed ${pruned} capture_frame_attempt row(s) older than a day`);
@@ -28,6 +30,7 @@ export async function runCaptureFrameSweep(_timer: Timer, context: InvocationCon
   } catch (error) {
     context.warn(`[capture-frame-sweep] could not prune capture_frame_attempt: ${error instanceof Error ? error.message : String(error)}`);
     trackException(error, { area: "capture-frame-sweep", stage: "attempts" });
+    problems.push(error);
   }
 
   try {
@@ -37,15 +40,18 @@ export async function runCaptureFrameSweep(_timer: Timer, context: InvocationCon
   } catch (error) {
     context.warn(`[capture-frame-sweep] could not close stale capture sessions: ${error instanceof Error ? error.message : String(error)}`);
     trackException(error, { area: "capture-frame-sweep", stage: "sessions" });
+    problems.push(error);
+  }
+
+  if (!process.env.AZURE_STORAGE_CONNECTION?.trim()) {
+    context.warn("[capture-frame-sweep] AZURE_STORAGE_CONNECTION is not set; skipping sweep");
+    trackEvent("capture_frame_sweep.skipped", { reason: "storage_not_configured" });
+    failTimerRun("capture-frame-sweep", problems);
+    return;
   }
 
   const config = getCaptureFrameSweepConfig();
   try {
-    if (!process.env.AZURE_STORAGE_CONNECTION?.trim()) {
-      context.warn("[capture-frame-sweep] AZURE_STORAGE_CONNECTION is not set; skipping sweep");
-      trackEvent("capture_frame_sweep.skipped", { reason: "storage_not_configured" });
-      return;
-    }
     // Resolved once per run; throws when USER_MEDIA_CONTAINER equals the catalog container.
     const mediaContainer = userMediaContainer();
 
@@ -67,11 +73,14 @@ export async function runCaptureFrameSweep(_timer: Timer, context: InvocationCon
     for (const name of ["scanned", "released", "blobMissing", "failed", "skipped"] as const) {
       trackMetric(`capture_frame_sweep.${name}`, result[name]);
     }
+    if (result.failed > 0) problems.push(`${result.failed} frame(s) could not be released`);
   } catch (error) {
     context.error("[capture-frame-sweep] Sweep failed", error);
     trackEvent("capture_frame_sweep.failed");
     trackException(error, { area: "capture-frame-sweep", stage: "run" });
+    problems.push(error);
   }
+  failTimerRun("capture-frame-sweep", problems);
 }
 
 registerTimer("capture-frame-sweep", {

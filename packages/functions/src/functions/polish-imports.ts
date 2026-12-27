@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { app, HttpRequest, HttpResponseInit, InvocationContext, Timer } from "@azure/functions";
-import { registerTimer } from "../lib/background-functions";
+import { failTimerRun, registerTimer } from "../lib/background-functions";
 import type { PoolClient } from "pg";
 import {
   POLISH_IMPORT_MAX_BYTES,
@@ -58,6 +58,7 @@ import {
 } from "./polishes";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
+import { lockPolishCreates } from "../lib/manual-add";
 
 /** JSON escaping can roughly double the CSV size; leave headroom for the other fields. */
 const MAX_REQUEST_BYTES = POLISH_IMPORT_MAX_BYTES * 2 + 64 * 1024;
@@ -721,6 +722,8 @@ async function commitImport(request: HttpRequest, context: InvocationContext, us
         return { response: { status: 200, jsonBody: response }, touchedShadeIds: [] };
       }
 
+      // Before the first row is written: see lockPolishCreates.
+      await lockPolishCreates(client, userId);
       const reviewed = await applyReviewDecisions(client, userId, session.payload.rows, body);
       const committed = await commitRows(client, userId, reviewed, context);
       const payload: StoredPayload = { ...session.payload, rows: committed.rows };
@@ -762,6 +765,8 @@ export async function cleanupExpiredImportSessions(_timer: Timer, context: Invoc
   } catch (error) {
     context.error("polish import session cleanup failed", error);
     trackException(error, { handler: "polish-imports.cleanup" });
+    // The run counts as failed (`failTimerRun`): sessions hold what people uploaded, so this must not stop unseen.
+    failTimerRun("polish-import-session-cleanup", [error]);
   }
 }
 

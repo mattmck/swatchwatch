@@ -7,7 +7,12 @@ const request = (ids: string[], wornOn = "2026-12-27") => ({ wornOn, polishes: i
 
 function memoryStorage() {
   const values = new Map<string, string>();
-  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value) };
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+    keys: () => [...values.keys()],
+  };
 }
 
 describe("quick log attempts", () => {
@@ -31,6 +36,16 @@ describe("quick log attempts", () => {
     assert.deepEqual([page.find(request(["1"])).requestId, page.find(request(["1"])).confirmed], ["restored", true]);
   });
 
+  it("clear forgets them on the page and in the browser", () => {
+    const storage = memoryStorage();
+    const page = createQuickLogAttempts(() => storage);
+    const first = page.find(request(["1"]));
+    assert.equal(storage.keys().length, 1);
+    page.clear();
+    assert.deepEqual(storage.keys(), []);
+    assert.notEqual(page.find(request(["1"])).requestId, first.requestId);
+  });
+
   it("a mani that has the polish with others counts; one with more polishes than were logged does not", () => {
     const page = createQuickLogAttempts(() => null);
     const pair = page.find(request(["1", "2"]));
@@ -46,7 +61,7 @@ describe("quick log attempts", () => {
   });
 
   it("works with storage that is blocked or holds something else", () => {
-    const blocked = { getItem: () => "{not json", setItem: () => { throw new Error("full"); } };
+    const blocked = { getItem: () => "{not json", setItem: () => { throw new Error("full"); }, removeItem: () => { throw new Error("blocked"); } };
     const page = createQuickLogAttempts(() => blocked);
     assert.equal(page.find(request(["1"])).requestId, page.find(request(["1"])).requestId);
   });

@@ -3,24 +3,29 @@
 import type { CSSProperties } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
+// Sonner's own style sheet is more specific than a class: its colors are set through its variables,
+// which follow our light and dark tokens, and what has no variable is marked important.
+const STYLE = {
+  "--normal-bg": "var(--card)",
+  "--normal-text": "var(--card-foreground)",
+  "--normal-border": "var(--border)",
+  "--border-radius": "0.75rem",
+  fontFamily: "inherit",
+} as CSSProperties;
+
 const BASE_CLASSNAMES: NonNullable<ToasterProps["toastOptions"]>["classNames"] = {
-  toast:
-    "group toast group-[.toaster]:rounded-xl group-[.toaster]:border group-[.toaster]:border-border/70 group-[.toaster]:bg-card group-[.toaster]:text-card-foreground group-[.toaster]:shadow-[0_18px_44px_rgba(66,16,126,0.16)]",
-  title: "group-[.toast]:font-semibold",
-  description: "group-[.toast]:text-muted-foreground",
+  toast: "shadow-float!",
+  title: "text-sm font-semibold!",
+  description: "text-sm text-muted-foreground!",
   // A finger-sized Undo.
   actionButton:
-    "group-[.toast]:bg-gradient-brand group-[.toast]:text-white group-[.toast]:border-0 pointer-coarse:min-h-11 pointer-coarse:!px-4",
-  cancelButton:
-    "group-[.toast]:border group-[.toast]:border-border/70 group-[.toast]:bg-background group-[.toast]:text-foreground",
-  closeButton:
-    "group-[.toast]:border-border/70 group-[.toast]:bg-background/90 group-[.toast]:text-muted-foreground",
-  success:
-    "group-[.toast]:border-emerald-500/35 group-[.toast]:bg-emerald-500/10 group-[.toast]:text-emerald-900 dark:group-[.toast]:text-emerald-300",
-  info:
-    "group-[.toast]:border-brand-purple/35 group-[.toast]:bg-brand-pink-light/45 group-[.toast]:text-brand-purple-deep dark:group-[.toast]:bg-brand-purple/25 dark:group-[.toast]:text-brand-lilac",
-  error:
-    "group-[.toast]:border-destructive/45 group-[.toast]:bg-destructive/10 group-[.toast]:text-destructive dark:group-[.toast]:text-red-300",
+    "h-8! rounded-md! bg-primary! px-3! text-sm! font-semibold! text-primary-foreground! pointer-coarse:h-11! pointer-coarse:px-4!",
+  cancelButton: "h-8! rounded-md! bg-secondary! px-3! text-sm! text-secondary-foreground! pointer-coarse:h-11!",
+  closeButton: "border-border! bg-card! text-muted-foreground!",
+  // The icon says how it went, by its shape too; the words stay readable.
+  success: "[&_[data-icon]]:text-emerald-700 dark:[&_[data-icon]]:text-emerald-300",
+  warning: "[&_[data-icon]]:text-amber-700 dark:[&_[data-icon]]:text-amber-300",
+  error: "[&_[data-icon]]:text-destructive",
 };
 
 /**
@@ -35,14 +40,6 @@ const OFFSET = {
   left: "calc(var(--safe-left) + 1rem)",
 };
 
-/** Sonner's own text colors on its tinted backgrounds are 3.1:1 to 4.4:1. */
-const TEXT_COLORS = {
-  "--success-text": "hsl(140 100% 23%)",
-  "--info-text": "hsl(210 92% 39%)",
-  "--warning-text": "hsl(31 92% 32%)",
-  "--error-text": "hsl(360 100% 40%)",
-} as CSSProperties;
-
 export function Toaster(props: ToasterProps) {
   const { toastOptions, ...rest } = props;
   return (
@@ -52,7 +49,7 @@ export function Toaster(props: ToasterProps) {
       position="bottom-right"
       offset={OFFSET}
       mobileOffset={OFFSET}
-      style={TEXT_COLORS}
+      style={STYLE}
       toastOptions={{
         ...toastOptions,
         classNames: {

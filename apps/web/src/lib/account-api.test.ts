@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { getAccountProfile, saveDisplayName } from "./account-api";
 import { accountProfileStore } from "./account-profile-store";
 import { accountDeleteErrorMessage, ACCOUNT_DELETE_UNCONFIRMED_MESSAGE } from "./account-deletion";
-import { deleteAccount, getCurrentUserId } from "./api";
-import { setAccessToken, setAccessTokenProvider } from "./auth-token";
+import { deleteAccount, getCurrentUserId, listPolishes } from "./api";
+import { setAccessToken, setAccessTokenProvider, setAuthOffline } from "./auth-token";
+import { isApiUnreachable } from "./offline";
 
 const realFetch = globalThis.fetch;
 const realTimeout = AbortSignal.timeout;
@@ -14,6 +15,24 @@ afterEach(() => {
   AbortSignal.timeout = realTimeout;
   setAccessTokenProvider(null);
   setAccessToken(null);
+  setAuthOffline(false);
+});
+
+describe("an API call whose token could not be renewed", () => {
+  it("fails as a lost connection, without asking the API to refuse it", async () => {
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      return Response.json({ error: "Missing or malformed Authorization header" }, { status: 401 });
+    };
+    setAccessTokenProvider(async () => {
+      setAuthOffline(true);
+      return null;
+    });
+    const error = await listPolishes().then(() => null, (reason: unknown) => reason);
+    assert.equal(isApiUnreachable(error, false), true);
+    assert.equal(requests, 0);
+  });
 });
 
 describe("account deletion (#936)", () => {

@@ -8,6 +8,7 @@ import { ApiError, deleteNailPhoto, getNailPhoto, uploadNailPhoto } from "@/lib/
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -58,6 +59,7 @@ function SwatchTile({ hex, label }: { hex?: string; label: string }) {
  * `PrivateImage`, which sends the bearer token; the server strips EXIF/GPS.
  */
 export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detectedHex, nameHex }: NailPhotoPanelProps) {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<NailPhoto | null>(null);
@@ -116,7 +118,14 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
   }
 
   async function handleDelete() {
-    if (!photo || busy || !confirm("Delete your nail photo for this polish?")) return;
+    if (!photo || busy) return;
+    const confirmed = await confirm({
+      title: "Delete your nail photo?",
+      description: "The photo is removed from this polish. This cannot be undone.",
+      confirmLabel: "Delete photo",
+      destructive: true,
+    });
+    if (!confirmed) return;
     setBusy("deleting");
     try {
       await deleteNailPhoto(inventoryItemId);
@@ -175,7 +184,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
     photoTile = imageFallback;
   } else {
     photoTile = (
-      <div className="flex size-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-brand-purple/25 bg-muted/30 p-2 text-center text-xs text-muted-foreground">
+      <div className="flex size-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-input p-2 text-center text-xs text-muted-foreground">
         <Camera className="size-5" aria-hidden="true" />
         <span>No nail photo yet</span>
       </div>
@@ -186,10 +195,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
 
   return (
     <Card className="relative overflow-hidden">
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-purple to-brand-lilac"
-      />
+      {confirmDialog}
       <CardHeader>
         <CardTitle>On the nail</CardTitle>
         <CardDescription className="flex items-center gap-1.5">

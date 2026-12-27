@@ -6,10 +6,10 @@
     "predev": "node scripts/copy-msal-redirect-bridge.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/copy-msal-redirect-bridge.mjs",
-    "build": "next build && node scripts/build-sw.mjs",
+    "build": "next build && node scripts/build-sw.mjs && node scripts/build-csp.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/**/*.test.ts",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "test:e2e": "playwright test"
   },
   "dependencies": {

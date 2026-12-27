@@ -154,7 +154,7 @@ for (const { name, viewport } of [
 
       const create = card(page, "Not in the catalog yet");
       await expect(create.getByLabel("Shade name")).toHaveValue("Night");
-      await create.getByRole("button", { name: "Add", exact: true }).click();
+      await create.getByRole("button", { name: "Add to collection", exact: true }).click();
 
       await expect(card(page, "We couldn't tell what this is").getByText("Read off the bottle: Smudged")).toBeVisible();
       await answer(page, "Skip for now");
@@ -213,6 +213,24 @@ test.describe("at phone width", () => {
     await answer(page, "Carry on");
     await expect(notice(page, `Added E2E ${nameOf("2")}`)).toBeVisible();
     expect(api.scans).toHaveLength(2);
+  });
+
+  test("switched off after the wait is over, the photo that was refused goes by itself", async ({ page }) => {
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }] });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    api.cap.left = 0;
+    api.cap.retryAfterSeconds = 3;
+    await uploadFrontPhoto(page);
+    await expect(alerts(page)).toContainText("You can take photos again.");
+    // In the run it waits for a tap, however long.
+    await page.waitForTimeout(1_000);
+    expect(api.count("POST", /\/frame$/)).toBe(1);
+    api.cap.left = Infinity;
+    await mode(page).click();
+    await expect.poll(() => api.count("POST", /\/frame$/)).toBe(2);
+    await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();
+    expect(api.count("POST", /auto-add$/)).toBe(0);
   });
 
   test("an add that does not get through waits, and is counted once when it had", async ({ page }) => {
@@ -396,7 +414,7 @@ test.describe("at phone width", () => {
     const create = card(page, "Not in the catalog yet");
     await expect(create.getByText("You said Typed Brand, but this bottle reads Read Brand.")).toBeVisible();
     await create.getByRole("button", { name: "Switch to Read Brand" }).click();
-    await create.getByRole("button", { name: "Add", exact: true }).click();
+    await create.getByRole("button", { name: "Add to collection", exact: true }).click();
     await expect(card(page, "Which one is it?").getByText("You typed Typed Brand, but this bottle reads Read Brand.")).toBeVisible();
     await answer(page, "None of these");
     await expect(create.getByRole("button", { name: "Switch to Read Brand" })).toBeVisible();

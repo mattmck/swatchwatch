@@ -82,6 +82,8 @@ async function addAndFindInCollection(page: Page) {
   await expect(card).toHaveCount(1);
   await expect(card).toBeVisible();
   await expect(card).toContainText(SHADE.brand);
+  // My Collection does not repeat the status on every card; the whole list does.
+  await page.getByRole("button", { name: "All", exact: true }).click();
   await expect(card.getByText("Owned", { exact: true })).toBeVisible();
 }
 

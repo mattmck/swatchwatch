@@ -5,6 +5,7 @@ import { backfillRuns, useBackfillRun, useWatchBackfills } from "@/hooks/use-adm
 import { MAX_BACKFILL_LIST_ITEMS, parseShadePairs, parseSourceNames } from "@/lib/admin-backfills";
 import { listAdminSources } from "@/lib/api";
 import { sourceOptions, type SourceOption } from "@/lib/source-suggestions";
+import { useConfirm } from "@/components/confirm-dialog";
 import { SourceNamesInput } from "@/components/source-names-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 interface BackfillDefinition {
   id: string;
   title: string;
+  /** What it changes, in one plain sentence; `description` has the rules and is folded away. */
+  summary: string;
   description: string;
   /** The equivalent shell command (README / docs/agents/dev-commands.md). */
   command: string;
@@ -38,7 +41,13 @@ interface BackfillDefinition {
   /** Boolean body fields shown as switches. */
   options?: { key: string; label: string; defaultValue: boolean }[];
   /** Counters shown as tiles; `hint` explains one on hover, keyboard focus or tap. */
-  metrics: { key: string; label: string; hint: string }[];
+  metrics: {
+    key: string;
+    label: string;
+    hint: string;
+    /** Always 0 in a dry run, so the Apply question leaves it out: a 0 there would read as "changes nothing". */
+    applyOnly?: boolean;
+  }[];
   /** Object-valued report keys shown as `key value` chips. */
   maps?: { key: string; label: string; format?: (value: unknown) => string }[];
   /** List-valued report keys (findings to review). */
@@ -46,6 +55,8 @@ interface BackfillDefinition {
   /** Lists kept whole across the run (every item in the downloaded report; the display stays capped). */
   uncappedLists?: string[];
   applyConfirm: string;
+  /** Apply deletes or merges for good: the confirmation gets a red button. */
+  destructive?: boolean;
 }
 
 /** Both colors of a private polish and its catalog match, and how far apart they are (OKLAB). */
@@ -56,6 +67,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "image-variants",
     title: "Catalog thumbnails",
+    summary: "Makes the small pictures that catalog images are missing. Only adds files.",
     description:
       "Writes the pre-generated WebP thumbnails missing for catalog images. Idempotent: existing variants are skipped, so a re-run only fills gaps. A batch that has to write many thumbnails ends early (about 45 s) and the run carries on from where it stopped. Run after bumping IMAGE_VARIANT_CROP_VERSION or changing the size ladder.",
     command: "npm run backfill:image-variants --workspace=swatchwatch-functions",
@@ -103,6 +115,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "barcodes",
     title: "Catalog barcodes",
+    summary: "Links the barcode numbers stores publish to their shades, so scanning a bottle finds it.",
     description:
       "Builds catalog barcode rows from stored connector products (product GTIN and variant barcodes). A GTIN belongs to one shade: the first keeps it, later claims are listed as conflicts.",
     command: "npm run backfill:barcodes --workspace=swatchwatch-functions -- --write",
@@ -166,6 +179,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "gallery-dedupe",
     title: "Gallery duplicates",
+    summary: "Takes repeated pictures off a shade's gallery. The image files stay.",
     description:
       "Unlinks gallery images that duplicate another image of the same shade (perceptual match). Product images, labeled images and other sources are never touched; image rows and blobs are kept. Also stores missing image fingerprints, even in a dry run, unless switched off.",
     command: "npm run dedupe:gallery-images --workspace=swatchwatch-functions -- --write",
@@ -234,6 +248,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "source-images-remove",
     title: "Remove a source's images",
+    summary: "Deletes every catalog picture of one store, for when it asks us to stop using them.",
     description:
       "Removes one data source's catalog images when the store asks us to stop using its pictures: unlinks their swatches, deletes the image rows, blobs and thumbnails. Enter exactly one source name, and disable the source first. Images with a hex label or color features are kept, and a blob another image row shares stays. A batch ends early (about 45 s) and the run carries on from where it stopped.",
     command: "npm run remove:source-images --workspace=swatchwatch-functions -- --source <name> --write",
@@ -276,10 +291,12 @@ const BACKFILLS: BackfillDefinition[] = [
     uncappedLists: ["failures"],
     applyConfirm:
       "Delete this source's catalog images, rows and blobs? This cannot be undone. The source must be disabled first; labeled images are kept.",
+    destructive: true,
   },
   {
     id: "product-text",
     title: "Product text",
+    summary: "Works out again the product text that finish detection reads. Users never see it.",
     description:
       "Recomputes the stored product description and descriptors from each connector product's raw data (#352). Not shown to users; it feeds finish detection.",
     command: "npm run backfill:product-text --workspace=swatchwatch-functions -- --write",
@@ -305,6 +322,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "written",
         label: "Written",
         hint: "Changed products that were saved. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [{ key: "bySource", label: "Changed by source" }],
@@ -313,6 +331,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "finish-fill",
     title: "Empty shade finishes",
+    summary: "Fills in finishes on shades that have none. Shades with finishes are never changed.",
     description:
       "Fills finishes for shades that have none, from their most recently seen connector product, with ingestion's rules (tags, then descriptors, then description). Shades that already have finishes are never changed. Run Product text first.",
     command: "npm run backfill:product-text --workspace=swatchwatch-functions -- --write --fill-finishes",
@@ -338,6 +357,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "filled",
         label: "Filled",
         hint: "Shades that got their finishes saved. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [
@@ -349,6 +369,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "product-price",
     title: "Product prices",
+    summary: "Works out again the prices and currencies shown next to buy links.",
     description:
       "Recomputes the brand list price and currency (shown next to buy links) from each connector product's raw data. Shopify currencies come from the source settings, earlier ingests, or the shop's /meta.json.",
     command: "npm run backfill:product-price --workspace=swatchwatch-functions -- --write",
@@ -375,6 +396,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "written",
         label: "Written",
         hint: "Changed products that were saved. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "pricedWithCurrency",
@@ -403,6 +425,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "private-matches",
     title: "Private polishes the catalog has now",
+    summary: "Merges polishes people added themselves into the catalog's polish of the same brand and name. A merge cannot be undone, so read the dry run first.",
     description:
       "Merges a polish a user added themselves into the catalog's, once exactly one catalog shade has the same brand and name (#536). The user's row, manis, listings and learned barcodes move; the catalog shade itself does not change. Left alone and listed: several shades of that name, vendor codes, finishes, collections or colors that contradict each other, a user with a nail photo on both, and a user who said \"No thanks\" to the catalog's polish. Rejected submissions are not read. A merge cannot be undone, so read the dry run first; it shows both colors of every pair.",
     command: "npm run backfill:private-matches --workspace=swatchwatch-functions -- --write",
@@ -451,10 +474,12 @@ const BACKFILLS: BackfillDefinition[] = [
     uncappedLists: ["merges", "skipped"],
     applyConfirm:
       "Merge these private polishes into the catalog's? Users' rows move to the catalog shade. This cannot be undone; each merge is recorded in the admin audit log.",
+    destructive: true,
   },
   {
     id: "imported-wishlist",
     title: "Imported wishlist rows",
+    summary: "Deletes wishlist rows that old ingestion jobs added to an admin's account and nobody touched.",
     description:
       "Removes the wishlist rows ingestion used to add for the admin who ran each job. Only rows still exactly as ingestion wrote them (\"Imported from …\" note, quantity 0, no rating, price, wear, photo or mani) go; anything a user touched stays. Run the product category backfill afterwards so accessories nobody holds are excluded.",
     command: "npm run backfill:imported-wishlist --workspace=swatchwatch-functions -- --write",
@@ -474,17 +499,20 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "removed",
         label: "Rows removed",
         hint: "Wishlist entries deleted. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [
       { key: "bySource", label: "By source" },
       { key: "byUser", label: "By user id" },
     ],
-    applyConfirm: "Delete the untouched imported wishlist rows?",
+    applyConfirm: "Delete the untouched imported wishlist rows? This cannot be undone.",
+    destructive: true,
   },
   {
     id: "capture-sessions",
     title: "Open Rapid Add sessions",
+    summary: "Closes Rapid Add scans left open for more than a day. No collection changes.",
     description:
       "Records how old Rapid Add scans ended. A session with no activity for 24 hours and no outcome is closed: matched ones as added or wishlisted (dismissed when the row is destash or archived now), the rest as abandoned. The hourly timer applies the same rule, so this only brings it forward. Inventory is never changed.",
     command: "npm run backfill:capture-sessions --workspace=swatchwatch-functions -- --write",
@@ -504,6 +532,7 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "closed",
         label: "Closed",
         hint: "Scans that got their outcome recorded. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [
@@ -515,6 +544,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "stranded-jobs",
     title: "Stranded ingestion jobs",
+    summary: "Restarts, or marks failed, ingestion jobs that have been stuck for hours.",
     description:
       "Recovers ingestion jobs left running with nothing to finish them, which keeps their source from ever refreshing again. A running job with no progress for 6 hours (INGESTION_STRANDED_AFTER_MINUTES) is handed to the AI batch poller when batches are pending, queued again from its checkpoint (at most 3 times), or marked failed. The dry run lists each job, its age and what would happen. The hourly timer applies the same rule when it is switched on.",
     command: "npm run backfill:stranded-jobs --workspace=swatchwatch-functions -- --write",
@@ -534,21 +564,25 @@ const BACKFILLS: BackfillDefinition[] = [
         key: "handedToPoller",
         label: "Handed to the poller",
         hint: "Jobs passed to the poller that collects finished AI batches, because theirs are still pending. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "requeued",
         label: "Queued again",
         hint: "Jobs put back in the queue to carry on from their last checkpoint. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "failed",
         label: "Marked failed",
         hint: "Jobs marked failed because they cannot be recovered. That lets their source run again. Always 0 in a dry run.",
+        applyOnly: true,
       },
       {
         key: "movedOn",
         label: "Moved on meanwhile",
         hint: "Jobs that made progress or ended between the check and the change, so nothing was done to them. Always 0 in a dry run.",
+        applyOnly: true,
       },
     ],
     maps: [{ key: "byAction", label: "Planned action" }],
@@ -564,8 +598,61 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Recover the stranded ingestion jobs? They are handed to the batch poller, queued again or marked failed.",
   },
   {
+    id: "batch-files",
+    title: "Old Azure batch files",
+    summary: "Deletes the upload files old AI color batches left on the Azure OpenAI account.",
+    description:
+      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted, never one a running job of this site still waits for. The colors themselves are in the database. The cursor is a creation time in Unix seconds.",
+    command: "npm run cleanup:batch-files --workspace=swatchwatch-functions -- --write",
+    path: "ingestion-admin/batch-files/cleanup",
+    cursorKey: "afterCreatedAt",
+    nextKey: "nextAfterCreatedAt",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 80,
+    metrics: [
+      { key: "scanned", label: "Files read", hint: "Batch upload files found on the Azure OpenAI account." },
+      {
+        key: "deleted",
+        label: "Files deleted",
+        hint: "Old upload files removed from Azure. In a dry run: what Apply would delete.",
+      },
+      {
+        key: "keptRecent",
+        label: "Too recent (kept)",
+        hint: "Files less than 3 days old, which a batch may still be reading.",
+      },
+      { key: "keptInUse", label: "In use (kept)", hint: "Files of batches a running ingestion job still waits for." },
+      {
+        key: "keptExpiring",
+        label: "Expire by themselves (kept)",
+        hint: "Files uploaded with an expiry. Azure deletes them on its own.",
+      },
+      {
+        key: "keptNotOurs",
+        label: "Not from this app (kept)",
+        hint: "Files whose name is not the one this app gives its color batches.",
+      },
+      {
+        key: "failed",
+        label: "Failed",
+        hint: "Files Azure would not delete. They are listed below; run the job again for them. Always 0 in a dry run.",
+        applyOnly: true,
+      },
+    ],
+    maps: [{ key: "byAge", label: "Age of the files deleted" }],
+    lists: [
+      { key: "files", label: "Files", format: (f) => `${f.filename}: ${f.ageDays} days old` },
+      { key: "failures", label: "Failures", format: (f) => `${f.id}: ${f.error}` },
+    ],
+    uncappedLists: ["files", "failures"],
+    applyConfirm: "Delete the old batch files from the Azure OpenAI account? They cannot be brought back.",
+    destructive: true,
+  },
+  {
     id: "makeupapi-dedupe",
     title: "MakeupAPI duplicates",
+    summary: "Merges MakeupAPI copies into the brand's own shades, then deletes the leftovers nothing uses.",
     description:
       "Merges MakeupAPI shades into the brand's own shade when the names match without MakeupAPI's \"(40052)\" codes, folds MakeupAPI's copies of one color into one shade, then deletes the MakeupAPI-only shades nothing uses. Inventory, mani log and wear history move to the surviving shade, which keeps every vendor listing; its name, finishes and hexes never change. Held, labeled or admin-edited shades are kept.",
     command: "npm run dedupe:makeupapi-shades --workspace=swatchwatch-functions -- --write",
@@ -626,11 +713,13 @@ const BACKFILLS: BackfillDefinition[] = [
       { key: "deletedShades", label: "Deleted shades", format: (d) => `${d.shadeId} ${d.brand} "${d.name}"` },
     ],
     applyConfirm:
-      "Merge the duplicate MakeupAPI shades and permanently delete the unused MakeupAPI-only shades? Each change is recorded in the admin audit log.",
+      "Merge the duplicate MakeupAPI shades and permanently delete the unused MakeupAPI-only shades? This cannot be undone. Each change is recorded in the admin audit log.",
+    destructive: true,
   },
   {
     id: "collection-names",
     title: "Retailer shades named after a collection",
+    summary: "Splits shades named after a collection into the polishes they really are.",
     description:
       "Splits retailer shades that carry a collection's name (\"OPIcons Spring 2026\") into the polishes their listing titles name (\"Big Apple Energy\", \"Queens Rule\"). Each polish gets its own shade with its listings, codes and barcodes, and two codes or product lines of one name are two polishes; the old shade is hidden from the catalog, never deleted. New shades have no picture, color or finish until the store's next refresh and \"Empty shade finishes\". A shade is listed and left alone when anyone holds or used it, a user added or an admin approved or edited it, a brand store lists it, one of its titles names no other polish, or a listing without a code fits several of them. This job never merges: a new shade that shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
     command: "npm run backfill:collection-names --workspace=swatchwatch-functions -- --write",
@@ -695,6 +784,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "retailer-code-names",
     title: "Retailer shades named after a code",
+    summary: "Renames shades stored under a code (“#Zp1300”) to their real name (“Merritt”).",
     description:
       "Renames retailer shades stored under a vendor code (\"#Zp1300\") to the shade name their listing title parses to now (\"Merritt\"). The old code stays as an alias; finishes, hexes, listings and inventory are untouched. Shades a user created, an admin approved or a brand store lists are skipped, and so is a shade whose titles do not agree on one name, whose title gives only a product line, collection or size (\"Nail Lacquer\", \"Fall 2024\"), or whose new name another code-named shade of the brand would take too (two codes are two polishes). This job never merges: a renamed shade that now shares its name with another shade of the brand is listed, and \"Same-name duplicate shades\" merges those, so run it afterwards.",
     command: "npm run backfill:retailer-code-names --workspace=swatchwatch-functions -- --write",
@@ -742,6 +832,7 @@ const BACKFILLS: BackfillDefinition[] = [
   {
     id: "name-duplicates",
     title: "Same-name duplicate shades",
+    summary: "Merges shades of one brand that have the same name. A wrong merge tells someone they own a polish they do not, so read the dry run first.",
     description:
       "Merges a brand's active shades that share one name key (case, spacing, punctuation, apostrophes, accents and & / and ignored): retailer copies into the brand-store shade, or into one copy when the brand store has none. An older shade marked as the brand store's but without a listing from it counts as a copy, and so does a mini the store sells beside the regular bottle (Orly 11 mL), whose own color and category are not compared. Inventory, mani log, wear history, listings, barcodes, catalog images and eval samples move to the surviving shade, whose name and product picture never change. Its finishes and color stay too, unless it has none: then it takes the copy's (no finishes when the copies disagree). Nothing is deleted: the copy is retired and points at the survivor. One name key is not enough: a copy stays and is listed when its name breaks into other words (\"Day Dream\" beside \"Daydream\"), its detected color is far from the survivor's, its listings are of another product line, its vendor code (unless it is a SKU of the brand store's own listing) or category differs, one user has a nail photo on both shades, or a user created, an admin approved or edited it; a name the brand store itself lists twice is skipped. To merge copies kept apart only for their color, compare their pictures and enter the pairs below: the run then touches nothing else, and every other check still holds. Read the dry run before applying: each merge shows both shades' hex, finishes, holders and product lines and what to look at, because a wrong merge tells a user they own a polish they do not.",
     command: "npm run dedupe:name-duplicates --workspace=swatchwatch-functions -- --write",
@@ -834,13 +925,65 @@ const BACKFILLS: BackfillDefinition[] = [
       },
     ],
     applyConfirm:
-      "Merge the same-name duplicate shades? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
+      "Merge the same-name duplicate shades? Users' inventory moves to the surviving shade. This cannot be undone. Each merge is recorded in the admin audit log.",
+    destructive: true,
+  },
+  {
+    id: "split-brands",
+    title: "Brands under two spellings",
+    summary: "Merges polishes left under an old spelling of a brand (CG) into the same polish under the brand itself (China Glaze).",
+    description:
+      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, two shades that brand stores both list, and shades a user created or an admin edited stay and are listed. Run it last: import the brand's store first (an import corrects every shade it still lists), then same-name duplicate shades.",
+    command: "npm run dedupe:split-brands --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/split-brands/backfill",
+    cursorKey: "afterBrandId",
+    nextKey: "nextAfterBrandId",
+    dryRun: true,
+    defaultLimit: 10,
+    maxLimit: 50,
+    metrics: [
+      { key: "scannedBrands", label: "Old spellings", hint: "Brands that are another spelling of a brand and still have active shades." },
+      { key: "shadesScanned", label: "Shades under them", hint: "Active shades found under the old spellings before the run." },
+      { key: "merged", label: "Merged", hint: "Shades merged into the same polish under the brand. In a dry run: what Apply would merge." },
+      { key: "unpaired", label: "No single twin (kept)", hint: "Shades the brand has no shade of the same name for, or several. They are listed below." },
+      { key: "inventoryRowsMoved", label: "Inventory rows moved", hint: "Collection entries moved to the surviving shade, for users who did not have that one yet." },
+      { key: "inventoryRowsCombined", label: "Inventory rows combined", hint: "Collection entries folded into one because the user had both shades." },
+      { key: "listingsMoved", label: "Listings moved", hint: "Store product listings that now belong to the surviving shade." },
+    ],
+    lists: [
+      {
+        key: "merges",
+        label: "Merges",
+        format: (m) =>
+          `${m.fromBrand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} ${m.brand} "${m.targetName}"${Array.isArray(m.review) && m.review.length > 0 ? ` [${m.review.join(", ")}]` : ""}`,
+      },
+      { key: "keptShades", label: "Kept apart", format: (s) => `${s.fromBrand} "${s.name}" ${s.shadeId} beside ${s.targetShadeId}: ${s.reason}` },
+      {
+        key: "unpairedShades",
+        label: "No single twin",
+        format: (s) =>
+          `${s.fromBrand} "${s.name}" ${s.shadeId}: ${Array.isArray(s.twinShadeIds) && s.twinShadeIds.length > 0 ? `several under ${s.brand} (${s.twinShadeIds.join(", ")})` : `no active shade of that name under ${s.brand}`}`,
+      },
+      {
+        key: "skippedBrands",
+        label: "Skipped spellings",
+        format: (b) =>
+          Array.isArray(b.targets) && b.targets.length > 0
+            ? `${b.brand}: stores give it to ${b.targets.join(" and ")}`
+            : `${b.brand}: the brand its alias names does not exist`,
+      },
+    ],
+    uncappedLists: ["merges", "keptShades", "unpairedShades"],
+    applyConfirm:
+      "Merge the shades left under old brand spellings? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
+    destructive: true,
   },
   {
     id: "brand-store-rejected",
     title: "Products a brand store no longer accepts",
+    summary: "Hides shades whose store listings are not nail polish (gel, stickers, merch). No admin screen brings one back, so read the dry run first.",
     description:
-      "Re-runs each brand store's current product filter on the stored product of every listing and excludes the shades whose every listing it now rejects (gel and LED lines while includeGel is off, another vendor's items on the store, mystery bags, stickers and merch). Shopify and Big Cartel stores only. A retailer listing or one product still accepted keeps the shade. Held, user, approved and admin-edited shades are kept and listed. Each exclusion is logged in the category change log so it can be undone; listings stay, so turning a filter back on finds the same shade. Brands left without an active shade are listed, never deleted.",
+      "Re-runs each brand store's current product filter on the stored product of every listing and excludes the shades whose every listing it now rejects (gel and LED lines while includeGel is off, another vendor's items on the store, mystery bags, stickers and merch). Shopify and Big Cartel stores only. A retailer listing or one product still accepted keeps the shade. Held, user, approved and admin-edited shades are kept and listed. Each exclusion is logged in the category change log, from which it can be undone by hand; listings stay, so turning a filter back on finds the same shade. Brands left without an active shade are listed, never deleted.",
     command: "npm run backfill:brand-store-rejected --workspace=swatchwatch-functions -- --write",
     path: "shades-admin/brand-store-rejected/backfill",
     cursorKey: "afterShadeId",
@@ -896,7 +1039,7 @@ const BACKFILLS: BackfillDefinition[] = [
       },
     ],
     applyConfirm:
-      "Exclude the shades whose every brand-store listing the store's filter now rejects? Each exclusion is logged and can be undone.",
+      "Exclude the shades whose every brand-store listing the store's filter now rejects? Each exclusion is logged, but no admin screen brings a shade back.",
   },
 ];
 
@@ -941,6 +1084,17 @@ function downloadJson(name: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+/** What the last dry run found, for the Apply question: its counts, then the planned actions by name. */
+function dryRunLine(definition: BackfillDefinition, totals: Record<string, unknown>): string {
+  const counts = definition.metrics
+    .filter((metric) => !metric.applyOnly)
+    .map((metric) => `${metric.label}: ${Number(totals[metric.key] ?? 0).toLocaleString()}`);
+  const planned = Object.entries((totals.byAction ?? {}) as Record<string, unknown>).map(
+    ([action, count]) => `${action === "none" ? "left alone" : `would ${action.replace(/_/g, " ")}`}: ${String(count)}`
+  );
+  return [...counts, ...planned].join(" · ");
+}
+
 function BackfillCard({ definition, sources }: { definition: BackfillDefinition; sources: SourceOption[] | null }) {
   const { status, stopping, dryRun, totals, batches, startedAfter, cursor, error, settings } = useBackfillRun(definition.id);
   // A run outlives this page: coming back shows the options it was started with, so Resume matches.
@@ -954,6 +1108,8 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
       Object.fromEntries((definition.options ?? []).map((option) => [option.key, option.defaultValue]))
   );
 
+  const { confirm, dialog: confirmDialog } = useConfirm();
+
   const running = status === "running";
 
   const limit = parseNonNegativeInt(limitText);
@@ -963,7 +1119,18 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
   const formValid = limitValid && startAfter !== null && pairs !== "invalid";
   const canResume = (status === "stopped" || status === "failed") && cursor !== null;
 
-  const run = (runDryRun: boolean, resume: boolean) => {
+  // Whether the dry run on screen was made with the options now in the form.
+  const dryRunMatches =
+    definition.dryRun &&
+    dryRun &&
+    status === "done" &&
+    settings !== null &&
+    settings.startAfterText === startAfterText &&
+    settings.sourcesText === sourcesText &&
+    (settings.pairsText ?? "") === pairsText &&
+    Object.entries(options).every(([key, value]) => settings.options[key] === value);
+
+  const run = async (runDryRun: boolean, resume: boolean) => {
     if (!limitValid || limit === null) return;
     const from = resume ? cursor : startAfter;
     if (from === null) return;
@@ -978,7 +1145,38 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
     const confirmText = Array.isArray(pairs)
       ? `Merge only these approved pairs, whatever their detected colors: ${pairs.map((pair) => pair.join("-")).join(", ")}? Each merge is recorded in the admin audit log.`
       : definition.applyConfirm;
-    if (applying && !resume && !window.confirm(confirmText)) return;
+    if (
+      applying &&
+      !resume &&
+      !(await confirm({
+        title: `${mode}: ${definition.title}`,
+        description: confirmText,
+        details: (
+          <dl className="space-y-2 rounded-md bg-muted/40 p-3 text-sm">
+            {definition.sources && (
+              <div>
+                <dt className="font-medium">Data sources</dt>
+                <dd className="break-words text-muted-foreground">{parseSourceNames(sourcesText)?.join(", ") ??
+                    (definition.sourcesPick === "one" ? "None entered. This job needs exactly one." : definition.sourcesPick === "brand" ? "Every brand store" : "All of them")}</dd>
+              </div>
+            )}
+            {definition.dryRun && (
+              <div>
+                <dt className="font-medium">Last dry run with these options</dt>
+                <dd className="text-muted-foreground">
+                  {dryRunMatches
+                    ? dryRunLine(definition, totals)
+                    : "None. Cancel and do a dry run first to see what would change."}
+                </dd>
+              </div>
+            )}
+          </dl>
+        ),
+        confirmLabel: definition.dryRun ? "Apply changes" : "Run",
+        destructive: definition.destructive,
+      }))
+    )
+      return;
 
     void backfillRuns.start(definition, {
       mode,
@@ -1011,6 +1209,7 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
 
   return (
     <section className="space-y-4 rounded-lg border p-4" aria-labelledby={`backfill-${definition.id}`}>
+      {confirmDialog}
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 id={`backfill-${definition.id}`} className="text-base font-semibold">
@@ -1021,13 +1220,19 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
           {status === "stopped" && <Badge variant="outline">Stopped</Badge>}
           {status === "failed" && <Badge variant="destructive">Failed</Badge>}
         </div>
-        <p className="text-sm text-muted-foreground">{definition.description}</p>
-        <p className="break-all font-mono text-xs text-muted-foreground">{definition.command}</p>
+        <p className="text-sm">{definition.summary}</p>
+        <details className="text-sm text-muted-foreground">
+          <summary className="w-fit cursor-pointer rounded-sm py-1 text-xs underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Rules and shell command
+          </summary>
+          <p>{definition.description}</p>
+          <p className="mt-1 break-all font-mono text-xs">{definition.command}</p>
+        </details>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <label className="space-y-1 text-xs">
-          <span className="text-muted-foreground">Start after id</span>
+        <label className="grid gap-1 text-xs">
+          <span className="text-muted-foreground">Start after id (0 = all)</span>
           <Input
             className="h-8 w-28"
             inputMode="numeric"
@@ -1037,7 +1242,7 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
             aria-invalid={startAfter === null}
           />
         </label>
-        <label className="space-y-1 text-xs">
+        <label className="grid gap-1 text-xs">
           <span className="text-muted-foreground">Batch size (1–{definition.maxLimit})</span>
           <Input
             className="h-8 w-24"
@@ -1088,15 +1293,15 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
       <div className="flex flex-wrap items-center gap-2">
         {definition.dryRun ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => run(true, false)} disabled={running || !formValid}>
+            <Button size="sm" onClick={() => void run(true, false)} disabled={running || !formValid}>
               Dry run
             </Button>
-            <Button size="sm" onClick={() => run(false, false)} disabled={running || !formValid}>
-              Apply
+            <Button size="sm" variant="outline" onClick={() => void run(false, false)} disabled={running || !formValid}>
+              Apply changes
             </Button>
           </>
         ) : (
-          <Button size="sm" onClick={() => run(false, false)} disabled={running || !formValid}>
+          <Button size="sm" onClick={() => void run(false, false)} disabled={running || !formValid}>
             Run
           </Button>
         )}
@@ -1111,7 +1316,7 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
           </Button>
         )}
         {canResume && !running && (
-          <Button size="sm" variant="outline" onClick={() => run(dryRun, true)} disabled={!limitValid}>
+          <Button size="sm" variant="outline" onClick={() => void run(dryRun, true)} disabled={!limitValid}>
             Resume after {cursor}
           </Button>
         )}
@@ -1137,10 +1342,15 @@ function BackfillCard({ definition, sources }: { definition: BackfillDefinition;
       </div>
 
       {statusLine && <p className="text-xs text-muted-foreground">{statusLine}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
       {batches > 0 && (
         <div className="space-y-3 rounded-md bg-muted/40 p-3">
+          {definition.dryRun && (
+            <p className="text-sm font-medium">
+              {dryRun ? "Dry run: these changes were not made." : "Applied: these changes were made."}
+            </p>
+          )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
             {definition.metrics.map((metric) => (
               <div key={metric.key} className="relative">
@@ -1205,6 +1415,12 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
   useWatchBackfills();
   // Suggestions only: when the list cannot be loaded the fields still take typed names.
   const [sources, setSources] = useState<SourceOption[] | null>(null);
+  const [query, setQuery] = useState("");
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (definition: BackfillDefinition) => {
+    const text = `${definition.title} ${definition.summary} ${definition.description}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
   useEffect(() => {
     let cancelled = false;
     listAdminSources()
@@ -1219,8 +1435,9 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Each backfill runs in batches from this browser tab and is safe to repeat. You can use the
-        rest of the app while one runs; closing or reloading this browser tab ends it. Dry run reports what would change without writing anything.
+        Do a dry run first: it lists what would change without changing it.
+        Apply changes always asks before it starts. You can use the rest of the app while a job runs, but
+        closing or reloading this browser tab stops it.
         {onOpenProductCategories && (
           <>
             {" "}
@@ -1232,9 +1449,21 @@ export function BackfillsTab({ onOpenProductCategories }: { onOpenProductCategor
           </>
         )}
       </p>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <Input
+        type="search"
+        className="max-w-sm"
+        aria-label="Find a backfill"
+        placeholder="Find a backfill, e.g. barcodes"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {!BACKFILLS.some(matches) && <p className="text-sm text-muted-foreground">No backfill matches “{query.trim()}”.</p>}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
         {BACKFILLS.map((definition) => (
-          <BackfillCard key={definition.id} definition={definition} sources={sources} />
+          // Hidden rather than removed: a card keeps the options typed into it.
+          <div key={definition.id} hidden={!matches(definition)}>
+            <BackfillCard definition={definition} sources={sources} />
+          </div>
         ))}
       </div>
     </div>

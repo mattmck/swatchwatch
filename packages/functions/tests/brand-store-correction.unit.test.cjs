@@ -437,6 +437,7 @@ mergeImpl = async (_client, options) => {
     const source = shade(options.sourceShadeId);
     const target = shade(options.targetShadeId);
     assert.equal(options.sourceKind, "catalog");
+    assert.equal(options.inventoryQuantity, "same_status", "a wish for the one never adds a bottle of the other");
     assert.equal(target.status ?? "active", "active");
     const combined = [...source.holders].filter((userId) => target.holders.has(userId));
     const moved = [...source.holders].filter((userId) => !target.holders.has(userId));

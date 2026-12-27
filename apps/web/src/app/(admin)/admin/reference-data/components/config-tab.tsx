@@ -402,7 +402,7 @@ function ReferenceSection<T extends ReferenceRecord>({
           onChange={(event) => setQuery(event.target.value)}
         />
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         <div className="rounded-md border">
           <Table>
@@ -446,7 +446,8 @@ function ReferenceSection<T extends ReferenceRecord>({
                         Edit
                       </Button>
                       <Button
-                        variant="destructive"
+                        variant="outline"
+                        className="text-destructive hover:text-destructive"
                         size="sm"
                         onClick={() => {
                           setDeleteError(null);
@@ -554,7 +555,7 @@ function ReferenceSection<T extends ReferenceRecord>({
                 </p>
               </div>
             )}
-            {formError && <p className="text-sm text-destructive">{formError}</p>}
+            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
             {formNotice && (
               <p role="status" className="text-sm text-muted-foreground">
                 {formNotice}
@@ -598,7 +599,7 @@ function ReferenceSection<T extends ReferenceRecord>({
               {deletePending ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>
-          {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
         </DialogContent>
       </Dialog>
     </Card>
@@ -752,7 +753,7 @@ function FinishNormalizationsSection({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         <div className="rounded-md border">
           <Table>
@@ -791,7 +792,8 @@ function FinishNormalizationsSection({
                           Edit
                         </Button>
                         <Button
-                          variant="destructive"
+                          variant="outline"
+                          className="text-destructive hover:text-destructive"
                           size="sm"
                           onClick={() => {
                             setDeleteError(null);
@@ -862,7 +864,7 @@ function FinishNormalizationsSection({
                 </SelectContent>
               </Select>
             </div>
-            {formError && <p className="text-sm text-destructive">{formError}</p>}
+            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
           </div>
 
           <DialogFooter>
@@ -893,7 +895,7 @@ function FinishNormalizationsSection({
               {deletePending ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>
-          {deleteError && <p className="text-sm text-destructive">{deleteError}</p>}
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
         </DialogContent>
       </Dialog>
     </Card>

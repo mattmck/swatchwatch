@@ -6,7 +6,7 @@ import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { cn } from "@/lib/utils";
 
 /** The primary action's look, for a ready-made `action` control that should match it. */
-export const EMPTY_STATE_PRIMARY_CLASS = "bg-gradient-brand text-white shadow-glow-brand hover:opacity-90";
+export const EMPTY_STATE_PRIMARY_CLASS = "bg-primary text-primary-foreground hover:bg-primary/90";
 
 type EmptyStateAction = {
   label: string;
@@ -50,12 +50,8 @@ export function EmptyState({
   const secondaryActions = secondaryAction ? [secondaryAction].flat() : [];
   return (
     <div className={cn("flex min-h-[300px] items-center justify-center px-4 py-8", className)}>
-      <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-brand-purple/20 bg-card/90 p-6 text-center shadow-[0_20px_48px_rgba(66,16,126,0.12)]">
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
-        />
-        <div className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-gradient-brand-soft text-brand-purple-deep shadow-glow-brand dark:text-white">
+      <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-card p-6 text-center">
+        <div className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
           {Icon ? (
             <Icon className="size-6" aria-hidden="true" />
           ) : (

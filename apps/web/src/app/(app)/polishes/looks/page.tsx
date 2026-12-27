@@ -15,6 +15,7 @@ import { ToggleChip } from "@/components/toggle-chip";
 import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares, updatePolish } from "@/lib/api";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
+import { useConfirm } from "@/components/confirm-dialog";
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
 import { shadeGuardKey, wishlistInsteadUpdate } from "@/lib/add-guard";
@@ -181,6 +182,7 @@ function LooksPageContent() {
   const userIdRef = useRef<string | null>(null);
   const [wishlisted, setWishlisted] = useState<ReadonlySet<string>>(() => new Set());
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking: isGuardChecking } = useAddGuard();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [wishlistBusy, setWishlistBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [wear, setWear] = useState<Wear | null>(null);
   const [todayIso] = useState(() => toLocalIsoDate(new Date()));
@@ -486,7 +488,17 @@ function LooksPageContent() {
       : linksUnknown
         ? "If it has a share link, that link will stop working."
         : null;
-    if (linkWarning && !window.confirm(`Remove ${look.name}? ${linkWarning}`)) return false;
+    if (
+      linkWarning &&
+      !(await confirm({
+        title: `Remove ${look.name}?`,
+        description: linkWarning,
+        confirmLabel: "Remove look",
+        destructive: true,
+      }))
+    ) {
+      return false;
+    }
     if (savingIds.current.has(look.id)) return false;
     savingIds.current.add(look.id);
     const removed = await saved.remove(look.id);
@@ -898,6 +910,7 @@ function LooksPageContent() {
         }}
       />
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={looksReturnTo} />
+      {confirmDialog}
 
       {maniLog && (
         <ManiLogForm

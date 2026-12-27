@@ -138,7 +138,7 @@ test("an old Add does not reset the bottles of a polish added in another tab (#1
   });
   await page.goto("/polishes/search/?color=c2185b");
   await expect(names(page).first()).toContainText("Hot Pink");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add to collection: OPI Hot Pink" }).click();
   await expect(page.getByText("OPI Hot Pink is already in your collection")).toBeVisible();
   await expect(names(page).first()).toContainText("Owned");
   await expect(page.getByRole("main").getByText("3 bottles")).toBeVisible();
@@ -190,8 +190,19 @@ test("a wishlist choice is confirmed only once it is saved (#1016)", async ({ pa
     })
   );
   await page.goto("/polishes/search/?color=c2185b");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add to collection: OPI Hot Pink" }).click();
   await page.getByTestId("add-guard-dialog").getByRole("button", { name: /wishlist/i }).click();
   await expect(page.getByText("OPI Hot Pink is already in your collection")).toBeVisible();
   await expect(page.getByText("Added to wishlist")).toHaveCount(0);
+});
+
+test("owned polishes still loading are not called missing", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) =>
+    new URL(route.request().url()).searchParams.has("nearHex")
+      ? route.fulfill({ json: { polishes: [PINK], total: 1, page: 1, pageSize: 120 } })
+      : undefined
+  );
+  await page.goto("/polishes/search/?color=c2185b&avail=owned");
+  await expect(page.getByText("Loading your collection…")).toBeVisible();
+  await expect(page.getByText("Nothing fits these filters.")).toHaveCount(0);
 });

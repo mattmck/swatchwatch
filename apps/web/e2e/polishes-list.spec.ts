@@ -223,3 +223,63 @@ test("a search typed right before a dialog opens is still there when it closes (
     await expect(search).toHaveValue(words);
   }
 });
+
+test("adding is worded the same everywhere: Add to collection, Add where there is no room", async ({ page }) => {
+  await mockList(page, () => [{ ...polish(1), status: "wishlist", quantity: 0 }]);
+  await page.goto("/polishes/?status=wishlist");
+  const add = page.getByRole("button", { name: "Add to collection: OPI Shade 1" });
+  await expect(add.getByText("Add", { exact: true })).toBeVisible();
+  await expect(add.getByText("Add to collection")).toBeHidden();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(add.getByText("Add to collection")).toBeVisible();
+});
+
+test.describe("on a computer", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("the menu stays in view on a long list, and no column is cut off, admin columns included", async ({ page }) => {
+    await mockList(page, () => Array.from({ length: 25 }, (_, i) => ({ ...polish(i + 1), name: `A Shade With A Fairly Long Name ${i + 1}` })));
+    await page.goto("/polishes/?status=owned");
+    await expect(page.getByRole("columnheader", { name: "Admin" })).toBeVisible();
+    const cut = await page.getByRole("table").evaluate((table) => table.scrollWidth - (table.parentElement?.clientWidth ?? 0));
+    expect(cut).toBeLessThanOrEqual(0);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Dashboard" })).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test("an empty wishlist offers no link to share; with a polish, or a link already made, it does", async ({ page }) => {
+  let rows: ReturnType<typeof polish>[] = [];
+  let enabled = false;
+  await mockList(page, () => rows);
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { flags: { shareableWishlist: true } } }));
+  await page.route("**/api/wishlist-share", (route) =>
+    route.fulfill({
+      json: { enabled, token: null, path: null, displayName: null, wishlistCount: rows.length, hiddenCount: 0, createdAt: null, rotatedAt: null },
+    })
+  );
+  const share = page.getByRole("button", { name: /your wishlist$/ });
+
+  const answered = page.waitForResponse("**/api/wishlist-share");
+  await page.goto("/polishes/?status=wishlist");
+  await answered;
+  await expect(page.getByText("Nothing on your wishlist yet")).toBeVisible();
+  await expect(share).toHaveCount(0);
+  // Nor when a filter hides why the list is empty.
+  const again = page.waitForResponse("**/api/wishlist-share");
+  await page.goto("/polishes/?status=wishlist&q=zzz");
+  await again;
+  await expect(page.getByText("No matches")).toBeVisible();
+  await expect(share).toHaveCount(0);
+
+  await page.goto("/polishes/?status=wishlist");
+  enabled = true;
+  await page.reload();
+  await expect(share).toHaveText(/^Link is on/);
+
+  enabled = false;
+  rows = [{ ...polish(1), status: "wishlist", quantity: 0 }];
+  await page.reload();
+  await expect(share).toHaveText(/^Share/);
+});

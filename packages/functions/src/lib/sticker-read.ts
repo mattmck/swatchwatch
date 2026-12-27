@@ -433,6 +433,8 @@ export interface ReadStickerOptions {
   onLog?: HexDetectionOptions["onLog"];
   /** Called right before the chat request is sent, so the caller can audit the model call. */
   onModelCall?: () => void;
+  /** Called when the read failed (an outage, throttling, no usable answer); not when there was nothing to read. */
+  onFailure?: () => void;
   /** Deployment to call instead of the one `STICKER_READ_DEPLOYMENT_ENV_KEYS` names (#625). */
   deployment?: string | null;
   /** The caller's time budget for both calls (`HexDetectionOptions.signal`). */
@@ -616,6 +618,7 @@ export async function readStickerWithVision(
       rawContent: JSON.stringify({ open: open?.content ?? null, closed: closed?.content ?? null }),
     };
   } catch (error) {
+    options?.onFailure?.();
     options?.onLog?.("warn", `[sticker-read] Vision read failed: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }

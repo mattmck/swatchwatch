@@ -288,7 +288,7 @@ describe("runCatalogRefresh", () => {
       if (sends === 1) throw new Error("queue down");
       calls.messages.push({ message, options });
     };
-    await runCatalogRefresh({}, context, deps);
+    await assert.rejects(runCatalogRefresh({}, context, deps), /catalog-refresh failed: could not queue \w+$/);
     assert.equal(calls.failed.length, 1);
     assert.equal(calls.failed[0].jobId, 100);
     assert.equal(calls.failed[0].message, "queue down");
@@ -316,7 +316,7 @@ describe("runCatalogRefresh", () => {
         throw new Error("db down");
       },
     });
-    await runCatalogRefresh({}, context, deps);
+    await assert.rejects(runCatalogRefresh({}, context, deps), /catalog-refresh failed: db down/);
     assert.deepEqual(calls.jobs, []);
     assert.equal(calls.events[0].name, "catalog_refresh.failed");
     assert.equal(calls.exceptions[0].props.stage, "run");

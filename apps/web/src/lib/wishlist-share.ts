@@ -1,4 +1,4 @@
-import { describeHexColor } from "swatchwatch-shared";
+import { describeHexColor, type PublicWishlistItem } from "swatchwatch-shared";
 
 /**
  * Pure helpers for the shareable wishlist (#268): the owner's share dialog and the public `/w` page.
@@ -33,6 +33,12 @@ export function sharedColorName(hex: string | null): string {
   if (!hex) return "Color not known";
   const words = describeHexColor(hex);
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What the pages say under a shared polish, as `swatchLabel` does in the app: a guess and a topper are named. */
+export function sharedColorWords({ hex, estimated, topper }: Pick<PublicWishlistItem, "hex" | "estimated" | "topper">): string {
+  if (topper) return "Topper, no color of its own";
+  return hex && estimated ? `${sharedColorName(hex)}, guessed from the name` : sharedColorName(hex);
 }
 
 /** Short privacy note shown in the owner's share dialog. */

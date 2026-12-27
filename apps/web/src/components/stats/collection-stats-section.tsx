@@ -31,7 +31,7 @@ export function CollectionStatsSection({
   className,
 }: {
   stats: Refreshable<CollectionStatsResponse>;
-  /** The user's owned polishes, for the links that open the mani form. */
+  /** The user's newest owned polishes, for the links that open the mani form. */
   owned: readonly Polish[];
   className?: string;
 }) {

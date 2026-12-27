@@ -62,6 +62,12 @@ export interface Polish {
   finish?: FinishName;
   /** All finishes for the shade, primary first (e.g. `["shimmer", "holographic"]`). */
   finishes?: FinishName[];
+  /**
+   * Finishes the AI read from the photo (`shade.detected_finishes`), a guess. Sent only when the
+   * shade has no finish of its own and no admin emptied it on purpose. Show them through
+   * `resolveShownFinishes`; never save them as `finishes`.
+   */
+  detectedFinishes?: FinishName[] | null;
   collection?: string;
   /**
    * True only when the shade is the caller's own private `user_submitted` shade (created by
@@ -166,14 +172,27 @@ export function resolvePolishFinishes(
   return out;
 }
 
-/** True when the polish has `finish` among its finishes (case-insensitive). */
+type FinishesOfPolish = { finish?: string | null; finishes?: readonly string[] | null; detectedFinishes?: readonly string[] | null };
+
+/**
+ * The finishes to show for a polish: its own, or, when it has none, what the AI read from the photo
+ * (`guessed`). Forms use `resolvePolishFinishes`, so a guess is never saved as the polish's own.
+ */
+export function resolveShownFinishes(polish: FinishesOfPolish): { finishes: string[]; guessed: boolean } {
+  const own = resolvePolishFinishes(polish);
+  if (own.length > 0) return { finishes: own, guessed: false };
+  const guess = resolvePolishFinishes({ finishes: polish.detectedFinishes });
+  return { finishes: guess, guessed: guess.length > 0 };
+}
+
+/** True when the polish shows `finish` among its finishes, guessed ones included (case-insensitive). */
 export function polishHasFinish(
-  polish: { finish?: string | null; finishes?: readonly string[] | null },
+  polish: FinishesOfPolish,
   finish: string
 ): boolean {
   const target = finish.trim().toLowerCase();
   if (!target) return false;
-  return resolvePolishFinishes(polish).some((value) => value.toLowerCase() === target);
+  return resolveShownFinishes(polish).finishes.some((value) => value.toLowerCase() === target);
 }
 
 // Canonical entities (from schema)
@@ -208,6 +227,12 @@ export interface Shade {
 }
 
 export interface PolishCreateRequest {
+  /**
+   * The same add sent again after no answer came (a lost connection, a server error). Without a
+   * `captureId` it may already be saved, so a polish found on the user's list is not counted as another
+   * bottle. With one the server knows: a scan with nothing saved for it counts in full, as the first time.
+   */
+  retry?: boolean;
   /**
    * Rapid Add capture session this add came from; it must be the caller's own (404 otherwise,
    * nothing saved). The session's outcome is recorded from the status the polish has after the
@@ -256,14 +281,16 @@ export interface PolishCreateRequest {
   /** Decoder format of `barcode` (`ean_13`, `upc_a`, `upc_e`, `ean_8`), used to read 8-digit codes. */
   barcodeFormat?: string;
   /**
-   * Bottles. A create ignores it for a polish the caller has already (`owned` or `destash`), whose count
-   * only `addBottle` or an update changes.
+   * Bottles. A create never lowers the count of a polish the caller has already: by brand and name it is
+   * added to the count of an `owned` one, by `shadeId` (or for a `destash` one) it is ignored, and only
+   * `addBottle` or an update changes the count.
    */
   quantity?: number;
   /**
    * One bottle more than the user has at that moment (the first on a new, wishlist or archived row), for
    * a client whose own count may be old. Not together with `quantity` (400). PUT takes it only
-   * with `saveId`, whose repeat adds nothing, and ignores it otherwise.
+   * with `saveId`, whose repeat adds nothing, and ignores it otherwise. With `retry` and no
+   * `captureId`, a polish the user has keeps its count.
    */
   addBottle?: boolean;
   /**
@@ -312,6 +339,12 @@ export interface PolishSaved {
   as: "catalog" | "private";
   /** The polish was on the caller's list already: that row was changed, none was added. */
   alreadyHeld: boolean;
+  /**
+   * An owned polish was named again (a create by brand and name, not by id) and its count went up; what
+   * was written on it (notes, rating, size, tags, price) was kept. Left out when no bottle was added: a
+   * `retry`, or a create that asked for `wishlist` or `destash`, which leaves the polish owned.
+   */
+  anotherBottle?: true;
 }
 
 /** `201` body of `POST /api/polishes`: the polish, and what was saved. */
@@ -404,6 +437,21 @@ export interface CatalogSearchResult {
   buyPrice?: number;
   buyCurrency?: string;
   buyPriceSeenAt?: string;
+}
+
+/** One color of the catalog's color chart: a real polish's color and finishes, and nothing that names it. */
+export interface CatalogColor {
+  /** `#RRGGBB`, from the brand or from a product photo, never guessed from the name. */
+  hex: string;
+  finishes: string[];
+}
+
+/** `GET /api/catalog/stats`: totals of the shared catalog (active, accessories left out) and a sample of its colors. */
+export interface CatalogStatsResponse {
+  brands: number;
+  shades: number;
+  /** At most 150 different colors, spread evenly over hues and lightness; fewer in a small catalog. */
+  colors: CatalogColor[];
 }
 
 export interface CatalogSearchResponse {

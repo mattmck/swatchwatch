@@ -4,10 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle } from "lucide-react";
 import type { Polish, UserFeatures } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch } from "@/components/polish-tip";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
@@ -36,6 +35,7 @@ import {
   type PickResult,
 } from "@/lib/pick-for-me";
 import { trackEvent } from "@/lib/telemetry";
+import { loadErrorMessage } from "@/lib/offline";
 import { detailHref } from "@/lib/detail-href";
 import { useUserFeatures } from "@/lib/use-user-features";
 
@@ -126,7 +126,6 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
       features.maniLog ||
       (reason.kind !== "untried" && reason.kind !== "never-worn" && reason.kind !== "not-worn")
   );
-  const hex = resolveDisplayHex(polish);
   const companions = (pairings ?? []).map((p) => ({ id: p.polish.id, role: p.role }));
 
   function pickAgain() {
@@ -159,16 +158,12 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-4">
-        <span
-          aria-hidden
-          className="size-16 shrink-0 rounded-2xl border border-border shadow-inner"
-          style={{ backgroundColor: hex ?? "#ccc" }}
-        />
+        <PolishSwatch key={polish.id} polish={polish} size="xl" className="animate-paint" />
         <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
           <p className="sr-only">Your pick:</p>
           <Link
             href={detailHref(polish.id)}
-            className="block truncate text-lg font-semibold hover:underline pointer-coarse:-my-2 pointer-coarse:py-2"
+            className="heading-section block truncate hover:underline pointer-coarse:-my-2 pointer-coarse:py-2"
           >
             {polish.name}
           </Link>
@@ -178,7 +173,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
           <ul className="mt-2 flex flex-wrap gap-1.5" aria-hidden>
             {reasons.map((reason) => (
               <li key={reason.kind}>
-                <Badge variant="outline" className="border-brand-purple/30 text-xs font-normal">
+                <Badge variant="outline" className="text-xs font-normal">
                   {reason.label}
                 </Badge>
               </li>
@@ -188,7 +183,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
       </div>
 
       {pairings !== null && (
-        <section aria-label="Pairings" className="rounded-lg border border-dashed border-brand-purple/30 p-3">
+        <section aria-label="Pairings" className="rounded-lg border p-3">
           {pairings.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No close harmony in your collection for this one. Try it solo, or pick again.
@@ -197,7 +192,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
             <ul className="space-y-2">
               {pairings.map((pairing) => (
                 <li key={`${pairing.polish.id}:${pairing.harmony}`} className="flex items-center gap-3">
-                  <ColorDot hex={resolveDisplayHex(pairing.polish)} size="md" />
+                  <PolishSwatch polish={pairing.polish} />
                   <div className="min-w-0 flex-1">
                     <Link
                       href={detailHref(pairing.polish.id)}
@@ -247,34 +242,57 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
 /** The pages that help decide what to wear or get next, linked while their feature is on. */
 const IDEA_PAGES: readonly AppNavId[] = ["looks", "match", "gaps"];
 
-/** Dashboard "Pick for me" card; `polishes` is the owned list the dashboard already loaded. */
-export function PickForMeCard({ polishes, onOutdated }: { polishes: Polish[]; onOutdated?: () => void }) {
+/**
+ * Dashboard "Pick for me" card. A pick needs the whole owned list, which the dashboard does not load,
+ * so it is fetched when someone asks for one.
+ */
+export function PickForMeCard({ onOutdated }: { onOutdated?: () => void }) {
   const features = useUserFeatures();
   const ideas = appNavItems(false, features).filter(({ id }) => IDEA_PAGES.includes(id));
+  const [picking, setPicking] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  // The button goes away when it is used: what it brings takes the focus.
+  useEffect(() => {
+    if (picking) resultRef.current?.focus({ preventScroll: true });
+  }, [picking]);
   return (
     <Card className="gap-4">
-      <CardHeader className="px-5">
-        <CardTitle className="flex items-center gap-2">
-          <Dices className="size-5 text-brand-purple" aria-hidden />
-          Pick for me
-        </CardTitle>
-        <CardDescription>Can&apos;t decide? {pickDescription(features)}</CardDescription>
-      </CardHeader>
-      <CardContent className="px-5">
-        <PickForMePanel polishes={polishes} source="dashboard" onOutdated={onOutdated} />
-        {ideas.length > 0 && (
-          <nav aria-label="More ideas" className="mt-4 flex flex-wrap gap-x-1 gap-y-2 border-t pt-3">
-            {ideas.map((item) => (
-              <Button key={item.id} asChild size="sm" variant="ghost" className="has-[>svg]:px-2">
-                <Link href={item.href}>
-                  <NavIcon id={item.id} />
-                  {item.label}
-                </Link>
-              </Button>
-            ))}
-          </nav>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5">
+        <div className="min-w-0 flex-1 basis-56 space-y-1">
+          <CardTitle className="flex items-center gap-2">
+            <Dices className="size-5" aria-hidden />
+            Pick for me
+          </CardTitle>
+          <CardDescription>Can&apos;t decide? {pickDescription(features)}</CardDescription>
+        </div>
+        {!picking && (
+          <Button type="button" variant="outline" onClick={() => setPicking(true)}>
+            <Shuffle aria-hidden="true" />
+            Pick a polish
+          </Button>
         )}
-      </CardContent>
+      </div>
+      {picking && (
+        <CardContent ref={resultRef} tabIndex={-1} role="group" aria-label="Your pick" className="px-5 outline-none">
+          <OwnedPickLoader
+            source="dashboard"
+            onOutdated={onOutdated}
+            onRetry={() => resultRef.current?.focus({ preventScroll: true })}
+          />
+        </CardContent>
+      )}
+      {ideas.length > 0 && (
+        <nav aria-label="More ideas" className="mx-5 flex flex-wrap gap-x-1 gap-y-2 border-t pt-3">
+          {ideas.map((item) => (
+            <Button key={item.id} asChild size="sm" variant="ghost" className="has-[>svg]:px-2">
+              <Link href={item.href}>
+                <NavIcon id={item.id} />
+                {item.label}
+              </Link>
+            </Button>
+          ))}
+        </nav>
+      )}
     </Card>
   );
 }
@@ -294,35 +312,59 @@ export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <DialogDescription>{pickDescription(features)}</DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so the collection loads on demand. */}
-        {open && <OwnedPickLoader />}
+        {open && <OwnedPickLoader source="polishes" />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function OwnedPickLoader() {
+/** `onRetry` lets the owner take the focus, since "Try again" goes away when it is used. */
+function OwnedPickLoader({
+  source,
+  onRetry,
+  onOutdated,
+}: {
+  source: PickSource;
+  onRetry?: () => void;
+  onOutdated?: () => void;
+}) {
   const [owned, setOwned] = useState<Polish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    listAllPolishes({ availability: "owned", sortBy: "createdAt", sortOrder: "desc" })
+    listAllPolishes({ status: ["owned"], sortBy: "createdAt", sortOrder: "desc" })
       .then((rows) => {
         if (!cancelled) setOwned(rows.filter(isOwnedPolish));
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Couldn't load your collection");
+        if (!cancelled) setError(loadErrorMessage(err, "Your collection could not be loaded."));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   if (error) {
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setError(null);
+            setAttempt((value) => value + 1);
+            onRetry?.();
+          }}
+        >
+          Try again
+        </Button>
+      </div>
     );
   }
   if (!owned) {
@@ -333,5 +375,5 @@ function OwnedPickLoader() {
       </p>
     );
   }
-  return <PickForMePanel polishes={owned} source="polishes" />;
+  return <PickForMePanel polishes={owned} source={source} onOutdated={onOutdated} />;
 }

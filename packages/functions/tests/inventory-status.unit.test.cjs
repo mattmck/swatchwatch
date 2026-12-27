@@ -105,13 +105,14 @@ function mockPool(respond = () => ({ rows: [] })) {
 }
 
 /** Transaction client recording every statement; the inventory upsert returns an id. */
-function mockTransaction() {
+function mockTransaction({ held = true } = {}) {
   const calls = [];
   transactionMock = async (cb) =>
     cb({
       query: async (text, params) => {
         calls.push({ text: String(text), params });
         if (/INSERT INTO user_inventory_item/.test(text)) return { rows: [{ inventoryItemId: "42" }] };
+        if (/SELECT 1 FROM user_inventory_item/.test(text)) return { rows: held ? [{}] : [] };
         return { rows: [] };
       },
     });
@@ -398,9 +399,9 @@ describe("functions/polishes — create/update inventory fields", () => {
     });
   }
 
-  async function put(body) {
+  async function put(body, options) {
     visibleShadePool();
-    const tx = mockTransaction();
+    const tx = mockTransaction(options);
     const res = await registeredRoutes["polishes-mutate"].handler(
       fakeRequest({ method: "PUT", url: "http://localhost:7071/api/polishes/9", params: { id: "9" }, body }),
       fakeContext()
@@ -486,6 +487,19 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.equal(param(call, 3), 0);
     assert.equal(param(call, 10), null, "status not sent → existing status is kept on conflict");
     assert.deepEqual(param(call, 14), [], "no clearable field was sent");
+  });
+
+  it("PUT without status or quantity never adds a polish that is not in the collection", async () => {
+    for (const body of [{ notes: "x" }, { rating: 3 }, { triedAt: null }, {}]) {
+      const { res, tx } = await put(body, { held: false });
+      assert.equal(res.status, 404, JSON.stringify(body));
+      assert.match(res.jsonBody.error, /no longer in your collection/);
+      assert.ok(!tx.some((c) => /INSERT INTO user_inventory_item/.test(c.text)));
+      const check = tx.find((c) => /SELECT 1 FROM user_inventory_item/.test(c.text));
+      assert.deepEqual(check.params, [1, 9], "the caller's own row");
+    }
+    assert.equal((await put({ quantity: 1 }, { held: false })).res.status, 200);
+    assert.equal((await put({ status: "owned" }, { held: false })).res.status, 200);
   });
 
   it("PUT with null clears triedAt / purchase fields", async () => {

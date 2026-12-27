@@ -5,10 +5,13 @@ import { AuthLoading } from "@/components/auth-loading";
 import { NameForm } from "@/components/name-form";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { safeSessionStorage } from "@/lib/add-guard";
 import { getAccountProfile, saveDisplayName } from "@/lib/account-api";
 import { checkAccount, markAccountReady, readAccountReady, type AccountGate as Gate } from "@/lib/account-gate";
 import { accountProfileStore } from "@/lib/account-profile-store";
+import { isAuthOffline } from "@/lib/auth-token";
 import { configuredContactEmail } from "@/lib/legal";
+import { clearNameDraft, readNameDraft, writeNameDraft } from "@/lib/name-draft";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 
 /**
@@ -45,7 +48,12 @@ export function AccountGate({
 
   useEffect(() => {
     let cancelled = false;
-    checkAccount({ load: getAccountProfile, save: saveDisplayName, tokenName, readyBefore }).then((next) => {
+    // Startup has just waited for the sign-in host in vain: say so now, not after the same wait again.
+    const load =
+      attempt === 0 && !readyBefore && isAuthOffline()
+        ? () => Promise.reject(new TypeError("Failed to fetch"))
+        : getAccountProfile;
+    checkAccount({ load, save: saveDisplayName, tokenName, readyBefore }).then((next) => {
       if (!cancelled) apply(next);
     });
     return () => {
@@ -70,7 +78,15 @@ export function AccountGate({
   if (gate.state === "needs-name") {
     return (
       <Screen title="What should we call you?" body="Your name is shown on your account. You can change it later.">
-        <NameForm submitLabel="Continue" onSaved={(profile) => apply({ state: "ready", profile })} />
+        <NameForm
+          initialName={readNameDraft(safeSessionStorage(), accountId)}
+          submitLabel="Continue"
+          onChange={(name) => writeNameDraft(safeSessionStorage(), accountId, name)}
+          onSaved={(profile) => {
+            clearNameDraft(safeSessionStorage());
+            apply({ state: "ready", profile });
+          }}
+        />
         <Button variant="link" onClick={logout}>
           Sign out
         </Button>
@@ -97,10 +113,10 @@ export function AccountGate({
       body={
         gate.state === "rejected"
           ? "Your sign-in wasn't accepted. Sign out, then sign in again. If it keeps happening, contact the person who invited you."
-          : "Check your connection, then try again."
+          : "Your connection may be down, or our server may still be starting. Wait a moment, then try again."
       }
     >
-      <Button variant="brand" size="lg" onClick={retry}>
+      <Button size="lg" onClick={retry}>
         Try again
       </Button>
       {signOut}
@@ -111,9 +127,9 @@ export function AccountGate({
 function Screen({ title, body, children }: { title: string; body: string; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="flex w-full max-w-sm flex-col items-stretch gap-3 text-center">
-        <h1 className="text-2xl font-bold text-balance">{title}</h1>
-        <p className="text-muted-foreground">{body}</p>
+      <div className="flex w-full max-w-md flex-col items-stretch gap-3 text-center">
+        <h1 className="heading-page text-balance">{title}</h1>
+        <p className="mb-3 text-balance text-muted-foreground">{body}</p>
         {children}
       </div>
     </main>

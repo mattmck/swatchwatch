@@ -366,6 +366,15 @@ function revoke(userId, lookKey) {
     url: `http://localhost:7071/api/look-share?key=${encodeURIComponent(lookKey)}`,
   });
 }
+/** As the beta's web app reads it: the token in the header, the same address for every link. */
+function viewByHeader(authorization) {
+  return invoke("look-public-by-header", {
+    method: "GET",
+    headers: { "x-forwarded-for": freshIp(), ...(authorization ? { authorization } : {}) },
+    url: "http://localhost:7071/api/look/shared",
+  });
+}
+
 function viewPublic(token, ip = freshIp()) {
   return invoke("look-public", {
     method: "POST",
@@ -643,9 +652,20 @@ describe("access control", () => {
 
 const ALLOWED_TOP_LEVEL_KEYS = ["displayName", "steps", "templateId", "vibe"];
 const ALLOWED_VIBE_KEYS = ["finish", "mood", "occasion"];
-const ALLOWED_STEP_KEYS = ["brand", "finishes", "hex", "imageUrl", "name", "role"];
+const ALLOWED_STEP_KEYS = ["brand", "estimated", "finishes", "hex", "imageUrl", "name", "role", "topper"];
 
 describe("public look payload", () => {
+  it("reads the token from the header, at one address no cache may keep", async () => {
+    const token = (await share(OWNER, KEY_A, { displayName: "Sam" })).jsonBody.token;
+    const response = await viewByHeader(`Share ${token}`);
+    assert.equal(response.status, 200);
+    assert.equal(headerOf(response, "cache-control"), "no-store");
+    assert.deepEqual(response.jsonBody.displayName, (await viewPublic(token)).jsonBody.displayName);
+    for (const authorization of [undefined, "Share", `Bearer ${token}`, `Share ${token.slice(0, -1)}`, "Share shared"]) {
+      assert.equal((await viewByHeader(authorization)).status, 404, String(authorization).slice(0, 8));
+    }
+  });
+
   it("contains only allowlisted fields", async () => {
     for (const key of [KEY_A, KEY_B]) {
       const token = (await share(OWNER, key, { displayName: "Sam" })).jsonBody.token;
@@ -699,10 +719,12 @@ describe("public look payload", () => {
         name: "Scattered Holo",
         finishes: ["holo", "glitter"],
         hex: "#AA0000",
+        estimated: false,
+        topper: false,
         imageUrl: jsonBody.steps[0].imageUrl,
       },
-      { role: "accent", brand: null, name: null, finishes: [], hex: "#123456", imageUrl: null },
-      { role: "topper", brand: null, name: null, finishes: [], hex: "#EEEEEE", imageUrl: null },
+      { role: "accent", brand: null, name: null, finishes: [], hex: "#123456", estimated: false, topper: false, imageUrl: null },
+      { role: "topper", brand: null, name: null, finishes: [], hex: "#EEEEEE", estimated: false, topper: false, imageUrl: null },
     ]);
     assert.match(jsonBody.steps[0].imageUrl, /^http:\/\/localhost:7071\/api\/images\/v2\./);
   });
@@ -718,7 +740,29 @@ describe("public look payload", () => {
     assert.deepEqual(base.finishes, ["matte"], "falls back to the legacy finish");
     assert.equal(base.imageUrl, null, "private user media is never exposed");
     for (const [step, hex] of [[excluded, "#020202"], [merged, "#030303"], [accessory, "#040404"]]) {
-      assert.deepEqual(step, { role: step.role, brand: null, name: null, finishes: [], hex, imageUrl: null });
+      assert.deepEqual(step, { role: step.role, brand: null, name: null, finishes: [], hex, estimated: false, topper: false, imageUrl: null });
+    }
+  });
+
+  it("says when a step's color is only a guess, and when its polish is a topper", async () => {
+    const before = { ...SHADES[701] };
+    const step = async (changes) => {
+      Object.assign(SHADES[701], before, { productCategory: "color" }, changes);
+      const token = (await share(OWNER, KEY_A)).jsonBody.token;
+      const { hex, estimated, topper } = (await viewPublic(token)).jsonBody.steps[0];
+      return { hex, estimated, topper };
+    };
+    try {
+      sqlCalls = [];
+      const guessed = { vendorHex: null, detectedHex: null, nameHex: "#708090" };
+      assert.deepEqual(await step(guessed), { hex: "#708090", estimated: true, topper: false });
+      assert.deepEqual(await step({ productCategory: "topper" }), { hex: "#AA0000", estimated: false, topper: true });
+      // Without a usable color of its own the step shows the saved one, which is no guess from the name.
+      assert.deepEqual(await step({ ...guessed, nameHex: "grey" }), { hex: "#111111", estimated: false, topper: false });
+      assert.ok(sqlCalls.some(({ sql }) => /s\.product_category\s+AS "productCategory"/.test(sql)), "the category is read");
+    } finally {
+      Object.assign(SHADES[701], before);
+      delete SHADES[701].productCategory;
     }
   });
 

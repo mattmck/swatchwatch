@@ -23,6 +23,7 @@ import {
   ImageProxyTokenError,
 } from "../lib/image-proxy";
 import { appendVary, withCors } from "../lib/http";
+import { internalServerError } from "../lib/errors";
 import {
   type ImageVariantSize,
   imageVariantStorageUrl,
@@ -475,11 +476,7 @@ async function serveImage(
     }
 
     if (error instanceof ImageProxyConfigError) {
-      context.error(`[images] Image proxy is misconfigured: ${error.message}`);
-      return {
-        status: 500,
-        jsonBody: { error: "Failed to serve image" },
-      };
+      return internalServerError(context, error, "Failed to serve image", "images.config");
     }
 
     if (error instanceof BlobReadError && error.status === 404) {
@@ -489,10 +486,6 @@ async function serveImage(
       };
     }
 
-    context.error(`[images] Error serving image:`, error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to serve image" },
-    };
+    return internalServerError(context, error, "Failed to serve image", "images.serve");
   }
 }

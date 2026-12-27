@@ -153,25 +153,46 @@ test("a new shade read off the bottle is added with one tap", async ({ page }) =
   await uploadFrontPhoto(page);
   const form = page.getByRole("region", { name: "Add it as new" });
   await expect(form.getByText("Read from the bottle, check it.")).toBeVisible();
-  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await form.getByRole("button", { name: "Add to collection", exact: true }).click();
   await expect(page.getByText("Added to your collection:")).toBeVisible();
   expect(api.sent.find((c) => c.call === "create")?.body).toMatchObject({ brand: "Tiny Brand", name: "Night", addBottle: true });
 });
 
 test("a bottle added as new that the user had three of is the fourth, and can be taken back (#1017)", async ({ page }) => {
   const answers = newShade(SUGGESTED);
-  const create = { ...answers.create, quantity: 4, saved: { as: "catalog", alreadyHeld: true } };
-  // Another tab has added a fifth meanwhile: Undo takes back this one only.
-  const api = await mockRapidAddApi(page, { answers: { ...answers, create, "GET 9": { ...create, quantity: 5 }, "9": { ...create, quantity: 4 } } });
+  const create = { ...answers.create, quantity: 4, saved: { as: "catalog", alreadyHeld: true, anotherBottle: true } };
+  const undo = { captureId: CAPTURE_ID, shadeId: "9", restored: { status: "owned", quantity: 3 }, shadeDeleted: false };
+  const api = await mockRapidAddApi(page, { answers: { ...answers, create, undo } });
   await page.goto("/rapid-add/");
   await uploadFrontPhoto(page);
-  await page.getByRole("region", { name: "Add it as new" }).getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "You already had this" })).toBeVisible();
-  await expect(page.getByText("You now have 4 bottles.")).toBeVisible();
+  await page.getByRole("region", { name: "Add it as new" }).getByRole("button", { name: "Add to collection", exact: true }).click();
+  await expect(page.getByText("Another bottle added, you now have 4")).toBeVisible();
   await expect(page.getByText(/You didn't own this yet|Added to your collection/)).toHaveCount(0);
-  await page.getByRole("button", { name: "I didn't buy another" }).click();
-  await expect(page.getByText("you still have 4")).toBeVisible();
-  expect(api.sent.filter((c) => c.call === "9").at(-1)?.body).toEqual({ quantity: 4 });
+  // The server takes this bottle back from the count as it is by then; the page sends no number.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText(/^Undone/)).toBeVisible();
+  expect(api.count("undo")).toBe(1);
+  expect(api.count("9")).toBe(0);
+});
+
+test("Wishlist after an add as new whose answer was lost can still be undone", async ({ page }) => {
+  const answers = newShade(SUGGESTED);
+  // The scan's Add is saved, so its Wishlist is answered with that polish, owned.
+  const create = { ...answers.create, saved: { as: "private", alreadyHeld: true } };
+  const undo = { captureId: CAPTURE_ID, shadeId: "9", restored: null, shadeDeleted: true };
+  const api = await mockRapidAddApi(page, { answers: { ...answers, create, undo } });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  const form = page.getByRole("region", { name: "Add it as new" });
+  api.offline.add("create");
+  await form.getByRole("button", { name: "Add to collection", exact: true }).click();
+  await expect(page.getByText(/Couldn't add it to your collection/).first()).toBeVisible();
+  api.offline.delete("create");
+  await form.getByRole("button", { name: "Wishlist" }).click();
+  await expect(page.getByText("Already in your collection:")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Undone, not saved:")).toBeVisible();
+  expect(api.count("undo")).toBe(1);
 });
 
 test("a new shade whose name was not read says what Add waits for", async ({ page }) => {
@@ -181,10 +202,10 @@ test("a new shade whose name was not read says what Add waits for", async ({ pag
   const form = page.getByRole("region", { name: "Add it as new" });
   const why = form.getByText("We couldn't read the name. Type it to add the bottle.");
   await expect(why).toBeVisible();
-  await expect(form.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Add to collection", exact: true })).toBeDisabled();
   await form.getByLabel("Shade name").fill("Night");
   await expect(why).toHaveCount(0);
-  await expect(form.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+  await expect(form.getByRole("button", { name: "Add to collection", exact: true })).toBeEnabled();
 });
 
 test.describe("the bottle's barcode in view", () => {

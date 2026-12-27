@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FinishType, Polish } from "swatchwatch-shared";
 import { isEstimatedDisplayHex, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
-import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch } from "@/components/polish-tip";
 import { RetryNotice } from "@/components/retry-notice";
 import { Button } from "@/components/ui/button";
 import { getPolish, suggestCatalogPolishes, type CatalogSuggestion, type CatalogSuggestions } from "@/lib/api";
@@ -296,7 +296,7 @@ function SuggestionOption({
         active && "bg-accent ring-2 ring-ring"
       )}
     >
-      {hex && <ColorDot hex={hex} size="md" className="shrink-0" />}
+      {polish && hex && <PolishSwatch polish={polish} size="sm" decorative />}
       <span className="min-w-0 flex-1">
         <span className="block break-words text-sm font-medium">
           {suggestion.brand} {suggestion.name}

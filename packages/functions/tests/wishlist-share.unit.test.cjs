@@ -40,6 +40,8 @@ const SHADES = {
   503: { brand: "OPI", name: "Destash Blue", finish: "creme", finishes: ["creme"], vendorHex: "#0000FF", detectedHex: null, nameHex: null, status: "active", imageUrl: null },
   504: { brand: "My Brand", name: "My Private Submission", finish: "creme", finishes: [], vendorHex: null, detectedHex: null, nameHex: "#123456", status: "user_submitted", imageUrl: null },
   505: { brand: "Essie", name: "Detected Only", finish: "creme", finishes: [], vendorHex: null, detectedHex: "#00AA00", nameHex: "#00FF00", status: "active", imageUrl: PRIVATE_IMAGE },
+  506: { brand: "Revlon", name: "Guessed Mirage", finish: "creme", finishes: ["creme"], vendorHex: null, detectedHex: null, nameHex: "#708090", status: "active", imageUrl: null },
+  507: { brand: "Seche", name: "Clear Sparks", finish: "glitter", finishes: ["glitter"], vendorHex: null, detectedHex: "#EEEEEE", nameHex: null, productCategory: "topper", status: "active", imageUrl: null },
   601: { brand: "Zoya", name: "Attacker Wish", finish: "creme", finishes: ["creme"], vendorHex: "#ABCDEF", detectedHex: null, nameHex: null, status: "active", imageUrl: null },
 };
 
@@ -50,6 +52,8 @@ const INVENTORY = [
   { userId: OWNER, shadeId: 503, status: "destash", quantity: 1, notes: null, purchasePrice: null, purchaseCurrency: null, rating: null },
   { userId: OWNER, shadeId: 504, status: "wishlist", quantity: 0, notes: OWNER_SECRET_NOTES, purchasePrice: null, purchaseCurrency: null, rating: null },
   { userId: OWNER, shadeId: 505, status: "wishlist", quantity: 0, notes: null, purchasePrice: 3.25, purchaseCurrency: "EUR", rating: 2 },
+  { userId: OWNER, shadeId: 506, status: "wishlist", quantity: 0, notes: null, purchasePrice: null, purchaseCurrency: null, rating: null },
+  { userId: OWNER, shadeId: 507, status: "wishlist", quantity: 0, notes: null, purchasePrice: null, purchaseCurrency: null, rating: null },
   { userId: ATTACKER, shadeId: 601, status: "wishlist", quantity: 0, notes: "attacker-notes", purchasePrice: null, purchaseCurrency: null, rating: null },
 ];
 
@@ -304,6 +308,15 @@ const owner = {
   rename: (displayName) => invoke("wishlist-share", { method: "PATCH", userId: OWNER, body: { displayName } }),
 };
 
+/** As the beta's web app reads it: the token in the header, the same address for every link. */
+function viewByHeader(authorization) {
+  return invoke("wishlist-public-by-header", {
+    method: "GET",
+    headers: { "x-forwarded-for": freshIp(), ...(authorization ? { authorization } : {}) },
+    url: "http://localhost:7071/api/wishlist/shared",
+  });
+}
+
 function viewPublic(token, ip = freshIp()) {
   return invoke("wishlist-public", {
     method: "POST",
@@ -464,7 +477,7 @@ describe("owner share lifecycle", () => {
       token: null,
       path: null,
       displayName: null,
-      wishlistCount: 2,
+      wishlistCount: 4,
       hiddenCount: 1,
       createdAt: null,
       rotatedAt: null,
@@ -600,9 +613,20 @@ describe("access control", () => {
 // ---------------------------------------------------------------------------
 
 const ALLOWED_TOP_LEVEL_KEYS = ["displayName", "items", "totalCount"];
-const ALLOWED_ITEM_KEYS = ["brand", "finishes", "hex", "imageUrl", "name"];
+const ALLOWED_ITEM_KEYS = ["brand", "estimated", "finishes", "hex", "imageUrl", "name", "topper"];
 
 describe("public wishlist payload", () => {
+  it("reads the token from the header, at one address no cache may keep", async () => {
+    const token = (await owner.enable({ displayName: "Sam" })).jsonBody.token;
+    const response = await viewByHeader(`Share ${token}`);
+    assert.equal(response.status, 200);
+    assert.equal(headerOf(response, "cache-control"), "no-store");
+    assert.deepEqual(response.jsonBody.displayName, (await viewPublic(token)).jsonBody.displayName);
+    for (const authorization of [undefined, "Share", `Bearer ${token}`, `Share ${token.slice(0, -1)}`, "Share shared"]) {
+      assert.equal((await viewByHeader(authorization)).status, 404, String(authorization).slice(0, 8));
+    }
+  });
+
   it("contains only allowlisted fields and no PII or private inventory data", async () => {
     const token = (await owner.enable({ displayName: "Sam" })).jsonBody.token;
     const response = await viewPublic(token);
@@ -657,7 +681,7 @@ describe("public wishlist payload", () => {
     const { jsonBody } = await viewPublic(token);
     assert.deepEqual(
       jsonBody.items.map((i) => i.name),
-      ["Scattered Holo", "Detected Only"],
+      ["Scattered Holo", "Detected Only", "Guessed Mirage", "Clear Sparks"],
       "no owned/destash items, no private user_submitted shade, no other user's items"
     );
   });
@@ -677,9 +701,33 @@ describe("public wishlist payload", () => {
     assert.equal(detected.imageUrl, null, "private user media is never exposed");
   });
 
+  it("says when a color is only guessed from the name, and when a polish is a topper", async () => {
+    const token = (await owner.enable()).jsonBody.token;
+    sqlCalls = [];
+    const { jsonBody } = await viewPublic(token);
+    assert.deepEqual(
+      jsonBody.items.map(({ name, hex, estimated, topper }) => ({ name, hex, estimated, topper })),
+      [
+        { name: "Scattered Holo", hex: "#AA0000", estimated: false, topper: false },
+        { name: "Detected Only", hex: "#00AA00", estimated: false, topper: false },
+        { name: "Guessed Mirage", hex: "#708090", estimated: true, topper: false },
+        { name: "Clear Sparks", hex: "#EEEEEE", estimated: false, topper: true },
+      ]
+    );
+    const before = { ...SHADES[506] };
+    try {
+      SHADES[506].nameHex = "grey";
+      const item = (await viewPublic(token)).jsonBody.items.find(({ name }) => name === "Guessed Mirage");
+      assert.deepEqual([item.hex, item.estimated], [null, false], "a color that cannot be drawn is no color, and no guess");
+    } finally {
+      Object.assign(SHADES[506], before);
+    }
+    assert.ok(sqlCalls.some(({ sql }) => /s\.product_category\s+AS "productCategory"/.test(sql)), "the category is read");
+  });
+
   it("tells how many polishes there are, before the cut", async () => {
     const token = (await owner.enable()).jsonBody.token;
-    assert.equal((await viewPublic(token)).jsonBody.totalCount, 2);
+    assert.equal((await viewPublic(token)).jsonBody.totalCount, 4);
     const itemsSql = sqlCalls.find((c) => /COUNT\(\*\) OVER/i.test(c.sql));
     assert.match(itemsSql.sql, /LIMIT 500\s*$/);
   });

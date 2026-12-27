@@ -4,7 +4,8 @@ import { newClientRequestId } from "./mani-log";
 /**
  * The manis logged with one tap today, kept outside the buttons (#990): a polish can have several
  * "Log today's mani" buttons, on one page or on others, and each has to mean the same mani. Kept in
- * `sessionStorage` too, so a reload does not forget them.
+ * `sessionStorage` too, so a reload does not forget them. They are one person's: `clear` when somebody
+ * else signs in or the account is deleted.
  */
 export interface QuickLogAttempt {
   wornOn: string;
@@ -19,7 +20,7 @@ export interface QuickLogAttempt {
 
 const STORAGE_KEY = "swatchwatch:quick-log-attempts";
 
-type AttemptStorage = Pick<Storage, "getItem" | "setItem">;
+type AttemptStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const shadeIdsOf = (request: ManicureCreateRequest) => request.polishes.map((polish) => String(polish.shadeId));
 
@@ -74,6 +75,15 @@ export function createQuickLogAttempts(storage: () => AttemptStorage | null) {
     /** A deleted one-tap mani was put back as a new one with an id of its own: the buttons mean that one now. */
     replace(deletedId: string, requestId: string, manicureId: string) {
       save(all().map((attempt) => (attempt.manicureId === deletedId ? { ...attempt, requestId, manicureId } : attempt)));
+    },
+    /** Forget them all, in this page and in the browser. */
+    clear() {
+      attempts = [];
+      try {
+        storage()?.removeItem(STORAGE_KEY);
+      } catch {
+        // Blocked storage holds nothing to clear.
+      }
     },
   };
 }

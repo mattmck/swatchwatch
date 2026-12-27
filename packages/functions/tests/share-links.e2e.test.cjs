@@ -181,7 +181,7 @@ test("a wishlist link: share, view, rename, replace, turn off, and nobody else's
   assert.deepEqual(Object.keys(seen.json).sort(), ["displayName", "items", "totalCount"]);
   assert.deepEqual([seen.json.displayName, seen.json.totalCount], ["Ada", 2]);
   assert.deepEqual(seen.json.items.map((item) => item.name), ["Wished One", "Wished Two"]);
-  for (const item of seen.json.items) assert.deepEqual(Object.keys(item).sort(), ["brand", "finishes", "hex", "imageUrl", "name"]);
+  for (const item of seen.json.items) assert.deepEqual(Object.keys(item).sort(), ["brand", "estimated", "finishes", "hex", "imageUrl", "name", "topper"]);
   for (const secret of [SECRET, PRIVATE_NAME, "Owned One", "example.test", "98.76", "CHF", `e2e-share-${RUN_ID}`]) {
     assert.ok(!seen.text.includes(secret), `a stranger must not see ${secret}`);
   }
@@ -326,6 +326,13 @@ test("a link's token goes in the body: the old address with the token in it is g
   assert.equal((await api(`/look/${lookToken}`)).status, 404);
   assert.equal((await visit("look", lookToken)).status, 200);
   assert.equal((await api("/shared-wishlist", { method: "POST", body: {}, headers: { "X-Forwarded-For": freshIp() } })).status, 404);
+  // The site of the first beta releases sends it in a header, to one address for every link.
+  for (const [route, shared] of [["/wishlist/shared", token], ["/look/shared", lookToken]]) {
+    const byHeader = (authorization) => api(route, { headers: { "X-Forwarded-For": freshIp(), ...(authorization ? { Authorization: authorization } : {}) } });
+    const answer = await byHeader(`Share ${shared}`);
+    assert.deepEqual([answer.status, answer.headers.get("cache-control")], [200, "no-store"], route);
+    for (const wrong of [undefined, `Bearer ${shared}`]) assert.equal((await byHeader(wrong)).status, 404, `${route} ${String(wrong).slice(0, 6)}`);
+  }
   assert.equal((await visit("wishlist", token)).status, 200);
 });
 

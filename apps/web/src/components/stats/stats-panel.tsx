@@ -5,10 +5,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { cn } from "@/lib/utils";
 
 /**
- * Shared chrome for the dashboard's collection stats panels (#271): a card with the brand
- * accent stripe, a title and description, and either the panel body, a loading skeleton or an
- * empty state. The bars of a chart are decorative (`aria-hidden`): its names and amounts are list
- * items a screen reader can read, so nothing is conveyed by color, shape or hovering alone.
+ * Shared chrome for the dashboard's collection stats panels (#271): a card with a title and
+ * description, and either the panel body, a loading skeleton or an empty state. The bars of a
+ * chart are decorative (`aria-hidden`): its names and amounts are list items a screen reader can
+ * read, so nothing is conveyed by color, shape or hovering alone.
  */
 export function StatsPanel({
   title,
@@ -25,11 +25,7 @@ export function StatsPanel({
   children?: ReactNode;
 }) {
   return (
-    <Card className={cn("relative overflow-hidden", className)} aria-busy={loading || undefined}>
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
-      />
+    <Card className={className} aria-busy={loading || undefined}>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>

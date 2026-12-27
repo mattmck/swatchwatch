@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Heart, History, ListChecks, Plus, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
+import { PolishTip } from "@/components/polish-tip";
+import { Badge } from "@/components/ui/badge";
 import { manualAddHref } from "@/lib/capture-verdict";
 import { detailHref } from "@/lib/detail-href";
 import { HOLD_COPY } from "@/lib/inventory-mode";
@@ -17,9 +18,7 @@ import {
   shelfStatus,
   type ShelfEntry,
   type ShelfQuickAction,
-  type ShelfVerdict,
 } from "@/lib/rapid-add-shelf";
-import { cn } from "@/lib/utils";
 
 export interface ShelfListProps {
   entries: readonly ShelfEntry[];
@@ -39,16 +38,6 @@ export interface ShelfListProps {
   /** What Clear takes away: everything, only the finished bottles (the rest wait or can be undone), or nothing. */
   clear: "all" | "finished" | null;
 }
-
-const CHIP_CLASSES: Record<ShelfVerdict, string> = {
-  owned: "bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-100",
-  wishlist: "bg-rose-100 text-rose-900 dark:bg-rose-950/50 dark:text-rose-100",
-  near_dupe: "bg-orange-100 text-orange-900 dark:bg-orange-950/50 dark:text-orange-100",
-  new: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100",
-  not_found: "bg-muted text-muted-foreground",
-  pick: "bg-violet-100 text-violet-900 dark:bg-violet-950/50 dark:text-violet-100",
-  create: "bg-muted text-muted-foreground",
-};
 
 const ACTED_COPY = {
   added: "Added",
@@ -82,14 +71,6 @@ function useNow(intervalMs = 30_000): number {
   return now;
 }
 
-function CountPill({ label, value, verdict }: { label: string; value: number; verdict: ShelfVerdict }) {
-  return (
-    <li className={cn("rounded-full px-2.5 py-1 text-xs font-medium tabular-nums", CHIP_CLASSES[verdict])}>
-      {value} {label}
-    </li>
-  );
-}
-
 /**
  * Shelf mode: every scan of this session, newest first, with the verdict it got and the quick
  * actions it still offers, so a shelf of bottles can be checked in one go and acted on after.
@@ -101,9 +82,9 @@ export function ShelfList(props: ShelfListProps) {
   const counts = shelfCounts(entries);
 
   return (
-    <section aria-labelledby="rapid-add-shelf-title" className="space-y-3 rounded-xl border border-border/60 p-4">
+    <section aria-labelledby="rapid-add-shelf-title" className="space-y-3 rounded-2xl border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="rapid-add-shelf-title" className="flex items-center gap-2 text-base font-semibold">
+        <h2 id="rapid-add-shelf-title" className="heading-section flex items-center gap-2">
           <History className="size-4 text-muted-foreground" aria-hidden />
           This shelf <span className="text-sm font-normal text-muted-foreground">({counts.total})</span>
         </h2>
@@ -119,14 +100,20 @@ export function ShelfList(props: ShelfListProps) {
         )}
       </div>
 
-      <ul aria-label="Shelf counts" className="flex flex-wrap gap-1.5">
-        <CountPill label="own" value={counts.owned} verdict="owned" />
-        <CountPill label="wishlist" value={counts.wishlist} verdict="wishlist" />
-        <CountPill label="new" value={counts.new} verdict="new" />
-        {counts.nearDupe > 0 && <CountPill label="near-dupe" value={counts.nearDupe} verdict="near_dupe" />}
-        {counts.pick > 0 && <CountPill label="to pick" value={counts.pick} verdict="pick" />}
-        <CountPill label="not found" value={counts.notFound} verdict="not_found" />
-      </ul>
+      <p className="text-sm text-muted-foreground tabular-nums">
+        <span className="sr-only">On this shelf: </span>
+        {[
+          [counts.owned, "owned"],
+          [counts.wishlist, "wishlist"],
+          [counts.new, "new"],
+          [counts.nearDupe, "near-dupe"],
+          [counts.pick, "to pick"],
+          [counts.notFound, "not found"],
+        ]
+          .filter(([count]) => count !== 0)
+          .map(([count, label]) => `${count} ${label}`)
+          .join(" · ")}
+      </p>
 
       <ul className="divide-y divide-border/60">
         {entries.map((entry) => {
@@ -140,38 +127,27 @@ export function ShelfList(props: ShelfListProps) {
             <li
               key={entry.key}
               data-shelf-entry={entry.key}
-              className={cn("flex flex-col gap-2 py-3 sm:flex-row sm:items-center", isCurrent && "opacity-80")}
+              className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center"
             >
               <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="mt-0.5 shrink-0">
-                  {entry.hex ? (
-                    <ColorDot hex={entry.hex} size="md" />
-                  ) : (
-                    <span
-                      aria-hidden
-                      className="inline-block size-6 rounded-full border border-dashed border-border bg-muted"
-                    />
-                  )}
-                </span>
+                <PolishTip hex={entry.hex} finishes={entry.finishes} className="mt-0.5" />
                 <div className="min-w-0 flex-1 space-y-1">
                   {entry.shadeId ? (
-                    <Link href={detailHref(entry.shadeId)} className="block truncate text-sm font-medium hover:underline">
+                    <Link href={detailHref(entry.shadeId)} className="block truncate font-semibold hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5">
                       {name}
                     </Link>
                   ) : (
-                    <p className="truncate text-sm font-medium">{name}</p>
+                    <p className="truncate font-semibold">{name}</p>
                   )}
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                    <span className={cn("rounded-full px-2 py-0.5 font-medium", CHIP_CLASSES[entry.verdict])}>
-                      {SHELF_VERDICT_LABELS[entry.verdict]}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                    <Badge variant="secondary">{SHELF_VERDICT_LABELS[entry.verdict]}</Badge>
                     {saving && <span>Adding…</span>}
                     {entry.auto === "undone" && <span>Taken back</span>}
                     {entry.acted && (
-                      <span className={cn("rounded-full px-2 py-0.5 font-medium", CHIP_CLASSES[status])}>
+                      <Badge variant="outline">
                         {ACTED_COPY[entry.acted]}
                         {typeof entry.quantity === "number" && entry.acted !== "wishlisted" ? ` · ${entry.quantity}` : ""}
-                      </span>
+                      </Badge>
                     )}
                     <time dateTime={new Date(entry.lastScannedAt).toISOString()}>
                       {formatShelfAge(entry.lastScannedAt, now)}
@@ -179,24 +155,24 @@ export function ShelfList(props: ShelfListProps) {
                     {isCurrent && <span>· showing above</span>}
                   </div>
                   {entry.hold && entry.hold.state !== "done" && !saving && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       {entry.hold.state === "waiting" ? "Waiting for you" : "Skipped"}: {HOLD_COPY[entry.hold.reason]}
                     </p>
                   )}
                   {entry.verdict === "near_dupe" && entry.dupe && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       {entry.dupe.grade === "high" ? "Close dupe of" : "Like"} your {entry.dupe.name}
                     </p>
                   )}
                   {repeatKey === entry.key && entry.scanCount > 1 && (
-                    <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                    <p role="status" className="text-sm font-medium">
                       Scanned already, {formatShelfAge(entry.firstScannedAt, now)}
                     </p>
                   )}
                 </div>
               </div>
               {actions.length > 0 && (
-                <div className="flex flex-wrap gap-2 pl-9 sm:pl-0">
+                <div className="flex flex-wrap gap-2 pl-11 sm:pl-0">
                   {actions.map((action) => {
                     if (action === "manual") {
                       return (

@@ -9,6 +9,8 @@ CREATE EXTENSION IF NOT EXISTS vector;
 -- ── Color helpers (migration 20261017024958000_shade-detected-hex-provenance) ───────────────────────────────────────────
 -- OKLAB math mirroring packages/shared/src/color/oklab.ts so shade.hex_agreement
 -- (a generated column) agrees with colorDistance() in the web app and API.
+-- A function that calls another names its schema: pg_restore runs with an empty search_path, and a bare
+-- name makes every shade row fail to load (migration restorable-color-functions).
 
 -- sRGB #RRGGBB → OKLAB {L, a, b}. NULL for anything that is not a 6-digit hex.
 CREATE OR REPLACE FUNCTION hex_to_oklab(hex text)
@@ -46,8 +48,8 @@ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
 DECLARE
   a double precision[]; b double precision[];
 BEGIN
-  a := hex_to_oklab(hex_a);
-  b := hex_to_oklab(hex_b);
+  a := public.hex_to_oklab(hex_a);
+  b := public.hex_to_oklab(hex_b);
   IF a IS NULL OR b IS NULL THEN RETURN NULL; END IF;
   RETURN round(sqrt(power(a[1] - b[1], 2) + power(a[2] - b[2], 2) + power(a[3] - b[3], 2))::numeric, 4);
 END;
@@ -126,7 +128,7 @@ DECLARE
   c double precision;
   h double precision;
 BEGIN
-  lab := hex_to_oklab(shade_color_family_trim(hex));
+  lab := public.hex_to_oklab(public.shade_color_family_trim(hex));
   IF lab IS NULL THEN
     RETURN NULL;
   END IF;
@@ -204,11 +206,11 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM unnest(array_append(COALESCE(p_finishes, ARRAY[]::text[]), p_finish)) AS f(value)
-    WHERE lower(shade_color_family_trim(f.value)) = ANY (ARRAY['multichrome', 'chameleon', 'colorshift', 'color shift', 'color-shift'])
+    WHERE lower(public.shade_color_family_trim(f.value)) = ANY (ARRAY['multichrome', 'chameleon', 'colorshift', 'color shift', 'color-shift'])
   ) THEN
     RETURN 'multichrome';
   END IF;
-  RETURN shade_color_family_from_hex(
+  RETURN public.shade_color_family_from_hex(
     COALESCE(NULLIF(p_vendor_hex, ''), NULLIF(p_detected_hex, ''), NULLIF(p_name_hex, ''))
   );
 END;
@@ -385,12 +387,13 @@ CREATE TABLE shade (
   merged_into_shade_id BIGINT REFERENCES shade(shade_id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (brand_id, product_line_id, shade_name_canonical, COALESCE(finish,'')),
   CONSTRAINT shade_merged_into_check CHECK (
     merged_into_shade_id IS NULL OR (review_status = 'merged' AND merged_into_shade_id <> shade_id)
   )
 );
 
+-- product_line_id is usually NULL, and NULLs never conflict: this does not stop two same-name shades.
+CREATE UNIQUE INDEX idx_shade_unique ON shade (brand_id, product_line_id, shade_name_canonical, COALESCE(finish, ''));
 CREATE INDEX idx_shade_finishes ON shade USING GIN (finishes);
 -- Same-name lookups inside a brand (ingestion shade lookup, name-duplicates job)
 CREATE INDEX idx_shade_brand_name_key ON shade (brand_id, name_key);
@@ -1142,7 +1145,7 @@ CREATE TABLE click_event (
   click_id BIGSERIAL PRIMARY KEY,
   offer_id BIGINT NOT NULL REFERENCES retailer_offer(offer_id) ON DELETE CASCADE,
   user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
-  inventory_item_id BIGINT REFERENCES user_inventory_item(user_inventory_item_id) ON DELETE SET NULL,
+  inventory_item_id BIGINT REFERENCES user_inventory_item(inventory_item_id) ON DELETE SET NULL,
   platform TEXT,                              -- ios|android|web
   session_uuid UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1203,6 +1206,10 @@ CREATE TABLE external_product (
   normalized_json JSONB,                       -- normalized fields extracted
   etag TEXT,
   missing_since TIMESTAMPTZ,                   -- set when absent from a complete catalog fetch of the source; NULL = currently listed (migration 20261106120000000)
+  hex_unread_key TEXT,                         -- picture checksum | prompt version the vision model answered without a color: not asked again (lib/hex-questions.ts)
+  hex_asked_key TEXT,                          -- the same for a picture in a batch that has not come back
+  hex_asked_at TIMESTAMPTZ,
+  hex_asked_job_id BIGINT,                     -- the job of that batch; once it has ended the picture may be asked again
   UNIQUE(data_source_id, external_id),
   UNIQUE(data_source_id, gtin, external_id)
 );
@@ -1396,19 +1403,28 @@ CREATE TABLE IF NOT EXISTS bottle_eval_frame (
 CREATE INDEX IF NOT EXISTS idx_bottle_eval_frame_sample ON bottle_eval_frame (sample_id, position);
 CREATE INDEX IF NOT EXISTS idx_bottle_eval_sample_created ON bottle_eval_sample (created_at DESC, sample_id DESC);
 
--- Track which samples have been used for model training
-CREATE TABLE color_model_version (
-  model_version_id BIGSERIAL PRIMARY KEY,
-  model_name TEXT NOT NULL,
-  version TEXT NOT NULL,
-  training_samples_used INT NOT NULL,
-  azure_deployment_name TEXT,                -- if deployed to Azure
-  training_started_at TIMESTAMPTZ NOT NULL,
-  training_completed_at TIMESTAMPTZ,
-  metrics_json JSONB,
-  status TEXT NOT NULL DEFAULT 'training',  -- training|deployed|failed|retired
+CREATE INDEX idx_app_user_email_lower ON app_user (lower(email)) WHERE email IS NOT NULL;
+
+-- Finish aliases: what a store or user writes -> the finish_type it means (admin Reference data)
+CREATE TABLE finish_normalization (
+  finish_normalization_id BIGSERIAL PRIMARY KEY,
+  source_value TEXT NOT NULL UNIQUE,
+  normalized_finish_name TEXT NOT NULL REFERENCES finish_type(name) ON DELETE RESTRICT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE(model_name, version)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL
 );
 
-CREATE INDEX idx_color_model_status ON color_model_version(status, created_at DESC);
+-- Raw connector pages kept in the connector-raw container
+CREATE TABLE connector_raw_snapshots (
+  id BIGSERIAL PRIMARY KEY,
+  job_id BIGINT NOT NULL REFERENCES ingestion_job(ingestion_job_id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  page INTEGER NOT NULL DEFAULT 1,
+  blob_path TEXT NOT NULL,
+  record_count INTEGER NOT NULL DEFAULT 0,
+  captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_connector_raw_snapshots_job_id ON connector_raw_snapshots (job_id);
+CREATE UNIQUE INDEX idx_connector_raw_snapshots_job_source_page ON connector_raw_snapshots (job_id, source, page);
+CREATE INDEX idx_connector_raw_snapshots_source ON connector_raw_snapshots (source);

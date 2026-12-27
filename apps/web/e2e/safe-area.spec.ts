@@ -40,7 +40,7 @@ async function expectClear(controls: Locator, screen: Screen, ...checks: ("top" 
 const everyFeature = (page: Page) =>
   page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
 const toEnd = (page: Page) => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-const IN_PAGE = "header :is(a, button), main :is(h1, h2, p, a, button), footer :is(p, a)";
+const IN_PAGE = "header :is(a, button), main :is(h1, h2, p, a, button), :is(footer, aside) :is(p, a)";
 
 test("every page asks for the whole screen, without which iOS reports no insets", async ({ page }) => {
   for (const path of ["/", "/w/", "/l/", "/dashboard/", "/polishes/looks/", "/rapid-add/", "/admin/"]) {
@@ -89,11 +89,11 @@ for (const [name, screen] of Object.entries({ upright: UPRIGHT, sideways: SIDEWA
     for (const path of ["/", "/privacy/", "/w/", "/l/"]) {
       test(`${path} header, content and footer`, async ({ page }) => {
         await open(page, path, screen);
-        await expect(page.getByRole("link", { name: /SwatchWatch|See how it works/ }).first()).toBeVisible();
+        await expect(page.getByRole("link", { name: /SwatchWatch|See what it does/ }).first()).toBeVisible();
         await expectClear(page.locator("header :is(a, button)"), screen, "top");
         await expectClear(page.locator(IN_PAGE), screen);
         await toEnd(page);
-        await expectClear(page.locator("footer :is(p, a)").last(), screen, "bottom");
+        await expectClear(page.locator(":is(footer, aside) :is(p, a)").last(), screen, "bottom");
       });
     }
 

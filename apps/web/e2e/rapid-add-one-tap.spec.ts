@@ -62,30 +62,32 @@ test("a double tap on a pick row does not add the bottle", async ({ page }) => {
         outcome: "needs_question",
         questionKey: "candidate_select",
         confidence: 0.6,
-        // The owned one is last: its row is where the next card puts "Add another bottle".
         candidates: [shade("8", "One"), shade("9", "Two"), { ...MATCH, ownership: { relationship: "owned", quantity: 1 } }],
         nextFrame: null,
       },
     },
   });
+  await page.clock.install();
   await page.goto("/rapid-add/");
   await uploadFrontPhoto(page);
   const row = page.getByRole("list", { name: "Possible shades" }).getByRole("button", { name: /Test Coral/ });
   await row.click({ trial: true });
-  const box = (await row.boundingBox())!;
-  // Low on the row: that is where the button comes up.
-  const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.75];
-  await page.touchscreen.tap(x, y);
-  await page.waitForTimeout(120);
-  await page.touchscreen.tap(x, y);
-
+  // The second tap lands where the next card puts its add button, at the start of its first line of buttons.
+  const { width, height } = page.viewportSize()!;
+  const [x, y] = [width * 0.25, height - 84];
+  // The page's clock stands still, so the second tap is always within the card's first half second.
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await row.tap();
   const another = page.getByRole("button", { name: "Add another bottle" });
   await expect(another).toBeVisible();
+  await page.touchscreen.tap(x, y);
   const target = (await another.boundingBox())!;
+  expect(x > target.x && x < target.x + target.width, "the second tap was on the button").toBe(true);
   expect(y > target.y && y < target.y + target.height, "the second tap was on the button").toBe(true);
   await page.waitForTimeout(500);
   expect(api.sent.filter((c) => c.method === "PUT")).toHaveLength(0);
 
+  await page.clock.runFor(600);
   await another.click();
   await expect(page.getByRole("button", { name: "I didn't buy another" })).toBeVisible();
 });

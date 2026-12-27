@@ -73,7 +73,8 @@ export function createAccessTokenProvider(deps: AccessTokenProviderDeps): Access
     } catch (error) {
       deps.onError?.(error);
       const offline = deps.isOfflineFailure?.(error) ?? false;
-      if (offline) deps.onOffline?.(true);
+      // When the host answered: still "offline", the app would blame the connection when a sign-in is needed.
+      deps.onOffline?.(offline);
       return { token: null, needsSignIn: !offline };
     }
   };

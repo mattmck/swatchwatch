@@ -7,6 +7,7 @@ import {
   describeHexColor,
   resolveDisplayHex,
   resolvePolishFinishes,
+  resolveShownFinishes,
   type Polish,
   type PolishUpdateRequest,
   type PolishDupesResponse,
@@ -130,6 +131,7 @@ export default function PolishDetailScreen() {
   if (!polish) return <CenteredState loading />;
 
   const finishes = resolvePolishFinishes(polish);
+  const shown = resolveShownFinishes(polish);
   const buyPriceLine = formatBuyPriceLine(polish);
   const purchaseLine = formatPurchaseLine(polish);
   const displayHex = resolveDisplayHex(polish);
@@ -384,15 +386,20 @@ export default function PolishDetailScreen() {
           <AppText variant="label" muted>
             Finishes
           </AppText>
-          {finishes.length ? (
+          {shown.finishes.length ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
-              {finishes.map((finish) => (
+              {shown.finishes.map((finish) => (
                 <Chip key={finish} label={finishLabel(finish)} />
               ))}
             </View>
           ) : (
             <AppText variant="small" muted>
               No finish recorded.
+            </AppText>
+          )}
+          {shown.guessed && (
+            <AppText variant="tiny" muted>
+              Guessed from the photo
             </AppText>
           )}
           <AppText variant="label" muted>

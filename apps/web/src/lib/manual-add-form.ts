@@ -150,9 +150,18 @@ const WHERE: Record<PolishStatus, string> = {
 export function savedMessage(
   polish: Pick<Polish, "brand" | "name" | "status" | "quantity">,
   saved: PolishSaved,
-  options: { typedByHand: boolean }
+  options: { typedByHand: boolean; asked?: PolishStatus | null }
 ): { title: string; text: string } {
   const label = `${polish.brand} ${polish.name}`;
+  if (saved.alreadyHeld && polish.status === "owned" && (options.asked === "wishlist" || options.asked === "destash")) {
+    // The API never takes a polish out of the collection because it was named again.
+    const count = polish.quantity ? ` with ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"}` : "";
+    const list = options.asked === "wishlist" ? "wishlist" : "destash list";
+    return {
+      title: "Already in your collection",
+      text: `${label} stays in your collection${count}: it was not moved to your ${list}, and no bottle was added. To move it, open the polish.`,
+    };
+  }
   const where = `${label} ${WHERE[polish.status ?? "owned"]}.`;
   const source =
     saved.as === "private"
@@ -160,8 +169,14 @@ export function savedMessage(
       : options.typedByHand
         ? "The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed."
         : "Its name, color and finish come from the catalog.";
+  if (saved.anotherBottle) {
+    return {
+      title: "You had this polish already",
+      text: `${where} You now have ${polish.quantity === 1 ? "1 bottle" : `${polish.quantity} bottles`} of it. What you had written on it was kept. ${source}`,
+    };
+  }
   if (saved.alreadyHeld) {
-    // A typed quantity is for a new polish: the API keeps the count of one that is owned (#1017).
+    // A typed quantity is for a new polish: the API keeps the count of one picked by its id (#1017).
     const bottles =
       polish.status === "owned" && polish.quantity
         ? ` You have ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"} of it.`

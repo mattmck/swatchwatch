@@ -179,7 +179,7 @@ test("wishing for and owning a polish from the list changes the map", async ({ p
   expect(mock.requests).toContain("GET /polishes/11/dupes");
   await expect(square(page, "Blues/Teals, light: 0 owned, none yet")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add OPI Sky High to your collection" }).click();
+  await page.getByRole("button", { name: "Add to collection: OPI Sky High" }).click();
   await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
   await expect(page.getByRole("heading", { name: "In your collection (1)" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "You could add (369)" })).toBeVisible();
@@ -197,7 +197,7 @@ test("a save that lands after another square was chosen leaves that square's num
   });
   await page.goto("/polishes/gaps/");
   await square(page, LIGHT_BLUES).click();
-  await page.getByRole("button", { name: "Add OPI Sky High to your collection" }).click();
+  await page.getByRole("button", { name: "Add to collection: OPI Sky High" }).click();
   await square(page, /^Reds, dark:/).click();
   await expect(page.getByRole("heading", { name: "You could add (0)" })).toBeVisible();
   await square(page, /^Reds, dark:/).focus();
@@ -212,8 +212,8 @@ test("Show more, after every listed polish was added, says when it is loading an
   await page.goto("/polishes/gaps/");
   await square(page, LIGHT_BLUES).click();
   for (const name of ["Sky High", "Cloud Nine", "Maybe Blue"]) {
-    await page.getByRole("button", { name: `Add OPI ${name} to your collection` }).click();
-    await expect(page.getByRole("button", { name: `Add OPI ${name} to your collection` })).toHaveCount(0);
+    await page.getByRole("button", { name: `Add to collection: OPI ${name}` }).click();
+    await expect(page.getByRole("button", { name: `Add to collection: OPI ${name}` })).toHaveCount(0);
   }
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -291,7 +291,7 @@ test("Undo takes an added polish off the map again and puts it back in the list"
   const mock = await mockApi(page);
   await page.goto("/polishes/gaps/");
   await square(page, LIGHT_BLUES).click();
-  const add = page.getByRole("button", { name: "Add OPI Sky High to your collection" });
+  const add = page.getByRole("button", { name: "Add to collection: OPI Sky High" });
   await add.click();
   await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
   await expect(add).toHaveCount(0);
@@ -309,7 +309,7 @@ test("Undo on a later visit takes the polish off the new map (#1016)", async ({ 
   });
   await page.goto("/polishes/gaps/");
   await square(page, LIGHT_BLUES).click();
-  const add = page.getByRole("button", { name: "Add OPI Sky High to your collection" });
+  const add = page.getByRole("button", { name: "Add to collection: OPI Sky High" });
   await add.click();
   await page.getByRole("link", { name: /Sky High/ }).click();
   await expect(page).toHaveURL(/\/polishes\/detail/);

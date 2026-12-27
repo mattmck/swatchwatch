@@ -40,6 +40,8 @@ import { generateShareTokenSalt, normalizeShareDisplayName, parseShareToken, rea
  *   POST   /api/shared-look             body `{ token }`: display name, template, vibe and steps (explicit
  *                                       allowlist, `toPublicLook` in lib/look-share.ts). A POST because the
  *                                       host logs request URLs.
+ *   GET    /api/look/shared            the same, token in `Authorization: Share <token>`: what the beta's site sends.
+ *                                       Can go once that site has been replaced.
  *
  * While the flag is off every route answers 404 `{ code: "feature_disabled" }`, before auth.
  */
@@ -326,6 +328,7 @@ const PUBLIC_SHADES_SQL = `
     s.vendor_hex                          AS "vendorHex",
     s.detected_hex                        AS "detectedHex",
     s.name_hex                            AS "nameHex",
+    s.product_category                    AS "productCategory",
     swatch_img.storage_url                AS "imageUrl"
   FROM shade s
   JOIN brand b ON b.brand_id = s.brand_id
@@ -454,5 +457,12 @@ app.http("look-public", {
   methods: ["POST", "OPTIONS"],
   authLevel: "anonymous",
   route: "shared-look",
+  handler: withCors(requireShareableLooks(getPublicLook)),
+});
+
+app.http("look-public-by-header", {
+  methods: ["GET", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "look/shared",
   handler: withCors(requireShareableLooks(getPublicLook)),
 });

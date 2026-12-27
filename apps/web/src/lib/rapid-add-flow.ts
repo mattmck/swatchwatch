@@ -57,6 +57,8 @@ export type FramesAction =
       type: "added";
       frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">;
     }
+  /** Photos of a scan that was brought back: on the server already, with no picture here. */
+  | { type: "restored"; frames: CaptureFrameEntry[] }
   | { type: "upload_started"; localId: string }
   | { type: "upload_succeeded"; localId: string; frameId: string }
   | { type: "upload_failed"; localId: string; error: string; retake?: boolean }
@@ -80,6 +82,8 @@ export function framesReducer(
         return [...state];
       }
       return [...state, { ...action.frame, status: "uploading", attempts: 1 }];
+    case "restored":
+      return action.frames.slice(0, MAX_CAPTURE_FRAMES);
     case "upload_started":
       return state.map((frame) =>
         frame.localId === action.localId && frame.status === "failed"
@@ -698,7 +702,9 @@ export function frameUploadFailureMessage(error: unknown): string {
   const failure = error as { status?: unknown; body?: unknown } | null;
   if (failure?.status === 429) {
     const code = (failure.body as { code?: unknown } | null | undefined)?.code;
-    return code === CAPTURE_RATE_LIMITED_CODE && reason ? reason : FRAME_LIMIT_FALLBACK_MESSAGE;
+    return code === CAPTURE_RATE_LIMITED_CODE && reason
+      ? `${reason} Your photo is kept and goes by itself then.`
+      : FRAME_LIMIT_FALLBACK_MESSAGE;
   }
   return `Couldn't send that photo: ${failureReason(error)}. Tap Try again.`;
 }

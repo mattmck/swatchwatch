@@ -19,6 +19,7 @@ import {
   mergeShadeReview,
   rejectShadeReview,
 } from "@/lib/api";
+import { useConfirm } from "@/components/confirm-dialog";
 import { FinishBadges } from "@/components/finish-badges";
 import { ProductCategorySelect } from "./product-category-panel";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
@@ -126,7 +127,7 @@ export function mergeConfirmationMessage(
 ): string {
   const users = item.submitterCount === 1 ? "1 user's" : `${item.submitterCount} users'`;
   return (
-    `Merge "${item.brand} — ${item.name}" (#${item.shadeId}) into "${candidate.brand} — ${candidate.name}" (#${candidate.shadeId})?\n\n` +
+    `"${item.brand} — ${item.name}" (#${item.shadeId}) goes into "${candidate.brand} — ${candidate.name}" (#${candidate.shadeId}). ` +
     `${users} inventory will move to the catalog shade (duplicates are combined) and the submission is retired. ` +
     "This cannot be undone."
   );
@@ -154,7 +155,7 @@ export async function mergeAskingAgain(
   target: MergeTarget,
   seen: readonly PrivateMatchDifference[],
   merge: typeof mergeShadeReview,
-  confirm: (question: string) => boolean
+  confirm: (question: string) => boolean | Promise<boolean>
 ): Promise<{ message: string }> {
   for (;;) {
     try {
@@ -165,7 +166,7 @@ export async function mergeAskingAgain(
     } catch (error) {
       const body = error instanceof ApiError ? (error.body as Partial<ShadeReviewUnseenDifferencesResponse> | null) : null;
       if (body?.code !== UNSEEN_DIFFERENCES_CODE || !body.differences?.length) throw error;
-      if (!confirm(planMerge(item, target, body.differences).question)) throw error;
+      if (!(await confirm(planMerge(item, target, body.differences).question))) throw error;
       seen = body.differences;
     }
   }
@@ -272,14 +273,14 @@ export function shownCandidates(
  * Returns true when the action ran and succeeded.
  */
 export async function runReviewAction(params: {
-  confirm?: () => boolean;
+  confirm?: () => boolean | Promise<boolean>;
   action: () => Promise<{ message: string }>;
   setPending: (pending: boolean) => void;
   setError: (message: string | null) => void;
   setNotice: (message: string | null) => void;
   refresh: () => Promise<void>;
 }): Promise<boolean> {
-  if (params.confirm && !params.confirm()) return false;
+  if (params.confirm && !(await params.confirm())) return false;
   try {
     params.setPending(true);
     params.setError(null);
@@ -331,6 +332,7 @@ export function ReviewQueueTab() {
   const mountedRef = useRef(true);
   const latestLoadRef = useRef(0);
   const detailRef = useRef<HTMLDivElement>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const { finishTypes } = useReferenceData();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
 
@@ -457,7 +459,11 @@ export function ReviewQueueTab() {
     const payload = form ? buildApprovePayload(selected, form) : {};
     await runReviewAction({
       confirm: () =>
-        window.confirm(`Approve "${form?.brand.trim() || selected.brand} — ${form?.name.trim() || selected.name}" into the shared catalog?`),
+        confirm({
+          title: `Approve "${form?.brand.trim() || selected.brand} — ${form?.name.trim() || selected.name}"?`,
+          description: "It joins the shared catalog, where every user can find and add it.",
+          confirmLabel: "Approve",
+        }),
       action: () => approveShadeReview(selected.shadeId, payload),
       setPending: setActionPending,
       setError: setActionError,
@@ -466,12 +472,20 @@ export function ReviewQueueTab() {
     });
   }
 
+  const askMerge = (question: string) =>
+    confirm({
+      title: "Merge into the catalog shade?",
+      description: question,
+      confirmLabel: "Merge",
+      destructive: true,
+    });
+
   async function handleMerge() {
     if (!selected || !selectedCandidate) return;
     const plan = planMerge(selected, selectedCandidate);
     await runReviewAction({
-      confirm: () => window.confirm(plan.question),
-      action: () => mergeAskingAgain(selected, selectedCandidate, plan.differences, mergeShadeReview, (text) => window.confirm(text)),
+      confirm: () => askMerge(plan.question),
+      action: () => mergeAskingAgain(selected, selectedCandidate, plan.differences, mergeShadeReview, askMerge),
       setPending: setActionPending,
       setError: setActionError,
       setNotice,
@@ -487,8 +501,8 @@ export function ReviewQueueTab() {
     if (item.shadeId !== selected?.shadeId) selectItem(item);
     const plan = planMerge(item, match);
     await runReviewAction({
-      confirm: plan.differences.length > 0 ? () => window.confirm(plan.question) : undefined,
-      action: () => mergeAskingAgain(item, match, plan.differences, mergeShadeReview, (text) => window.confirm(text)),
+      confirm: plan.differences.length > 0 ? () => askMerge(plan.question) : undefined,
+      action: () => mergeAskingAgain(item, match, plan.differences, mergeShadeReview, askMerge),
       setPending: setActionPending,
       setError: setActionError,
       setNotice,
@@ -500,7 +514,12 @@ export function ReviewQueueTab() {
     if (!selected) return;
     await runReviewAction({
       confirm: () =>
-        window.confirm(`Reject "${selected.brand} — ${selected.name}"? It stays private to its submitter; no data is deleted.`),
+        confirm({
+          title: `Reject "${selected.brand} — ${selected.name}"?`,
+          description: "It stays private to the people who have it. Nothing is deleted, and you can still approve it later under Rejected.",
+          confirmLabel: "Reject",
+          destructive: true,
+        }),
       action: () => rejectShadeReview(selected.shadeId, rejectNote.trim() ? { note: rejectNote.trim() } : {}),
       setPending: setActionPending,
       setError: setActionError,
@@ -518,6 +537,7 @@ export function ReviewQueueTab() {
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <p className="text-sm text-muted-foreground">
         Shades users added that are not in the catalog yet. They stay private to the people who own them until you
         approve them, merge them into an existing catalog shade (their inventory moves), or reject them (they stay
@@ -540,6 +560,7 @@ export function ReviewQueueTab() {
           }}
         >
           <Input
+            aria-label="Filter submissions by brand or name"
             placeholder="Filter by brand or name"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
@@ -554,7 +575,7 @@ export function ReviewQueueTab() {
         </Button>
       </div>
 
-      {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+      {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
       {notice && (
         <p className="rounded-md border bg-muted/30 p-2 text-sm" role="status">
           {notice}
@@ -684,7 +705,7 @@ export function ReviewQueueTab() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2 rounded-md border bg-muted/20 p-3">
                 <p className="text-xs font-semibold uppercase text-muted-foreground">Submission</p>
-                <Swatch hex={selected.displayHex} size="lg" />
+                <Swatch hex={selected.displayHex} size="lg" className="block" />
                 <FinishBadges polish={selected} finishTypes={finishTypes} empty={<span className="text-xs text-muted-foreground">No finish</span>} />
                 <ProductCategorySelect
                   key={selected.shadeId}
@@ -764,6 +785,7 @@ export function ReviewQueueTab() {
                 >
                   <Input
                     className="h-8 w-48"
+                    aria-label="Search the catalog for a merge candidate"
                     placeholder="Search catalog by name"
                     value={candidateQuery}
                     onChange={(event) => setCandidateQuery(event.target.value)}
@@ -875,7 +897,7 @@ export function ReviewQueueTab() {
               </div>
             )}
 
-            {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+            {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
 
             {/* Actions */}
             {!editForm && (
@@ -908,6 +930,7 @@ export function ReviewQueueTab() {
                 {selected.reviewStatus !== "rejected" && (
                   <Input
                     className="h-8"
+                    aria-label="Rejection note (optional)"
                     placeholder="Rejection note (optional)"
                     value={rejectNote}
                     onChange={(event) => {
@@ -921,7 +944,7 @@ export function ReviewQueueTab() {
           </div>
         ) : (
           <div className="flex min-h-[200px] items-center justify-center rounded-md border text-sm text-muted-foreground">
-            {isLoading ? "Loading…" : "Select a submission to review."}
+            {isLoading ? "Loading…" : loadError ? "Could not load the submissions." : "Nothing to review here."}
           </div>
         )}
       </div>

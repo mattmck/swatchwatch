@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Heart, Undo2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { PolishTip } from "@/components/polish-tip";
 import { CreateShadeCard } from "@/components/rapid-add/create-shade-card";
 import { RunNoticeLine } from "@/components/rapid-add/inventory-mode";
 import { TapShield } from "@/components/rapid-add/verdict-card";
@@ -130,7 +131,7 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
                   onClick={() => void review.pick(entry, candidate)}
                   className="flex min-h-11 w-full items-center gap-3 rounded-lg border bg-background/60 px-3 py-2 text-left transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-60"
                 >
-                  <ColorDot hex={candidate.hex} size="lg" />
+                  <PolishTip hex={candidate.hex} />
                   <span className="line-clamp-2 min-w-0 flex-1 text-sm font-medium">{candidate.display}</span>
                   {candidate.relationship === "owned" && <span className="shrink-0 text-xs text-muted-foreground">Owned</span>}
                   {candidate.relationship === "wishlisted" && (
@@ -308,7 +309,7 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
                 const name = entryName(entry);
                 return (
                   <li key={entry.key} className="flex items-center gap-3 py-2">
-                    <ColorDot hex={entry.hex} size="md" />
+                    <PolishTip hex={entry.hex} size="sm" />
                     <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
                     <Button
                       type="button"
@@ -358,7 +359,7 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
             </h2>
             {current.display && (
               <p className="flex items-center gap-2 text-sm font-medium">
-                {current.hex && <ColorDot hex={current.hex} size="sm" />}
+                {current.hex && <PolishTip hex={current.hex} size="sm" />}
                 <span className="line-clamp-2 min-w-0">{current.display}</span>
               </p>
             )}

@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  averageRating,
   archiveReasonUpdate,
   canRebuy,
   formStatusForSave,
@@ -9,7 +8,6 @@ import {
   isOwnedPolish,
   quantityChangeUpdate,
   rebuyUpdate,
-  summarizeCollection,
   undoArchiveUpdate,
 } from "./inventory-status";
 
@@ -75,57 +73,5 @@ describe("archive flow (D5c)", () => {
     for (const status of ["owned", "wishlist", "destash", null] as const) {
       assert.equal(canRebuy({ status }), false);
     }
-  });
-});
-
-describe("summarizeCollection", () => {
-  it("computes untried % of owned and passes the wishlist total through", () => {
-    const summary = summarizeCollection(
-      [
-        { status: "owned" },
-        { status: "owned", triedAt: "2026-01-01T00:00:00.000Z" },
-        { status: "owned", productCategory: "topper" },
-      ],
-      7
-    );
-    assert.deepEqual(summary, { owned: 3, untried: 2, untriedPercent: 67, wishlist: 7 });
-  });
-
-  it("ignores rows that are not owned", () => {
-    const summary = summarizeCollection(
-      [
-        { status: "owned", triedAt: "2026-01-01T00:00:00.000Z" },
-        { status: "wishlist" },
-        { status: "destash" },
-      ],
-      0
-    );
-    assert.deepEqual(summary, { owned: 1, untried: 0, untriedPercent: 0, wishlist: 0 });
-  });
-
-  it("counts coats, treatments and tools as owned, but neither as untried nor in the share (#1003)", () => {
-    const coats = (["base_coat", "top_coat", "treatment", "accessory"] as const).map((productCategory) => ({
-      status: "owned" as const,
-      productCategory,
-    }));
-    const summary = summarizeCollection([{ status: "owned" }, { status: "owned", triedAt: "2026-01-01" }, ...coats], 0);
-    assert.deepEqual(summary, { owned: 6, untried: 1, untriedPercent: 50, wishlist: 0 });
-    assert.equal(summarizeCollection(coats, 0).untriedPercent, null);
-  });
-
-  it("has no percentage when nothing is owned and clamps bad totals", () => {
-    assert.deepEqual(summarizeCollection([], Number.NaN), { owned: 0, untried: 0, untriedPercent: null, wishlist: 0 });
-    assert.equal(summarizeCollection([], -3).wishlist, 0);
-  });
-});
-
-describe("averageRating", () => {
-  it("averages only the polishes that have a rating", () => {
-    assert.deepEqual(averageRating([{ rating: 5 }, { rating: 4 }, {}]), { average: 4.5, count: 2 });
-  });
-
-  it("is null when nothing is rated", () => {
-    assert.equal(averageRating([]), null);
-    assert.equal(averageRating([{}]), null);
   });
 });

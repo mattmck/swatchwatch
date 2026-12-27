@@ -192,14 +192,14 @@ for (const viewport of [
       // The page scrolls smoothly: look once it has come to rest.
       await page.waitForTimeout(1_000);
       await page.screenshot({ path: info.outputPath("create.png") });
-      for (const name of ["Add", "Wishlist", "Scan next"]) {
+      for (const name of ["Add to collection", "Wishlist", "Scan next"]) {
         await expect(form.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1, timeout: 2_000 });
       }
       const finish = form.getByRole("combobox", { name: "Finish" });
       await finish.evaluate((field) => field.scrollIntoView({ block: "end" }));
       await page.waitForTimeout(500);
       const field = (await finish.boundingBox())!;
-      const add = (await form.getByRole("button", { name: "Add", exact: true }).boundingBox())!;
+      const add = (await form.getByRole("button", { name: "Add to collection", exact: true }).boundingBox())!;
       expect(field.y + field.height).toBeLessThanOrEqual(add.y);
     });
   });

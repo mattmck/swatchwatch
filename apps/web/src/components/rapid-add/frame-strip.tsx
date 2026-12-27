@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Loader2, RotateCw, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ImageIcon, Loader2, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { photoLabel } from "@/lib/bottle-rapid-add";
 import type { CaptureFrameEntry } from "@/lib/rapid-add-flow";
 import { cn } from "@/lib/utils";
 
@@ -28,17 +29,24 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
             frame.status === "failed" ? "border-destructive" : "border-border/60",
           )}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- local data URL preview */}
-          <img src={frame.dataUrl} alt={`${frame.frameType} photo`} className="aspect-square w-full object-cover" />
-          <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium uppercase text-white">
-            {frame.frameType}
+          {frame.dataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
+            <img src={frame.dataUrl} alt={`${photoLabel(frame)} photo`} className="aspect-square w-full object-cover" />
+          ) : (
+            // A photo from before a reload: it is on the server, not here.
+            <div role="img" aria-label={`${photoLabel(frame)} photo`} className="flex aspect-square w-full items-center justify-center bg-muted">
+              <ImageIcon className="size-6 text-muted-foreground" aria-hidden />
+            </div>
+          )}
+          <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white">
+            {photoLabel(frame)}
           </span>
           <span className="absolute right-1 top-1 rounded-full bg-background/90 p-0.5">
             {frame.status === "uploading" && (
               <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Uploading" />
             )}
             {frame.status === "uploaded" && (
-              <CheckCircle2 className="size-4 text-emerald-600" aria-label="Uploaded" />
+              <CheckCircle2 className="size-4 text-primary" aria-label="Uploaded" />
             )}
             {frame.status === "failed" && <AlertCircle className="size-4 text-destructive" aria-label="Upload failed" />}
           </span>

@@ -8,6 +8,7 @@ import { StatsPanel } from "./stats-panel";
 
 interface NextStepsCardProps {
   steps: readonly StatsStep[];
+  /** The newest owned polishes. */
   owned: readonly Polish[];
   /** `currencyKey` of the selected currency. */
   currency: string;
@@ -30,11 +31,14 @@ export function NextStepsCard({ steps, owned, currency, maniLog, hasPrices }: Ne
         action: { label: "Open your collection", href: COLLECTION_HREF },
       };
     }
-    if (step === "mani" && toLog) {
+    if (step === "mani") {
       return {
         title: "Log a mani",
         text: `Write down what you wear to see what you reach for most${hasPrices ? " and what each wear costs" : ""}.`,
-        action: { label: `Log a mani with ${toLog.name}`, href: logManiHref(toLog) },
+        // None among the newest polishes the dashboard has here: the log itself finds one.
+        action: toLog
+          ? { label: `Log a mani with ${toLog.name}`, href: logManiHref(toLog) }
+          : { label: "Open the mani log", href: "/manis" },
       };
     }
     return {

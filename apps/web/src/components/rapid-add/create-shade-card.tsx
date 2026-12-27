@@ -9,7 +9,8 @@ import {
   type CreateCardModel,
 } from "swatchwatch-shared";
 import { Heart } from "lucide-react";
-import { ColorDot } from "@/components/color-dot";
+import { FieldNote } from "@/components/rapid-add/field-note";
+import { PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -26,7 +27,7 @@ const FALLBACK_HEX = "#cccccc";
  * Upright the whole form fits, and pinned buttons would sit over it when the keyboard is up.
  */
 const SIDEWAYS_STICKY_FOOTER_CLASS =
-  "phone:landscape:sticky phone:landscape:bottom-0 phone:landscape:z-[1] phone:landscape:-mx-4 phone:landscape:-mb-4 phone:landscape:rounded-b-[10px] phone:landscape:border-t phone:landscape:bg-background phone:landscape:px-4 phone:landscape:pt-2 phone:landscape:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:phone:landscape:-mx-5 md:phone:landscape:-mb-5 md:phone:landscape:px-5";
+  "phone:landscape:sticky phone:landscape:bottom-0 phone:landscape:z-[1] phone:landscape:-mx-4 phone:landscape:-mb-4 phone:landscape:rounded-b-2xl phone:landscape:border-t phone:landscape:bg-card phone:landscape:px-4 phone:landscape:pt-2 phone:landscape:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:phone:landscape:-mx-5 md:phone:landscape:-mb-5 md:phone:landscape:px-5";
 
 export interface CreateShadeCardProps {
   card: CreateCardModel;
@@ -62,7 +63,8 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
   });
   const submittable = canSubmitCreateCard(card, edits);
   const brandToCheck = card.brandNeedsConfirm && edits.brand.trim() !== "" && edits.brand.trim() === card.brand;
-  /** Add stays off without a name, so the card says why. */
+  /** Add stays off without a brand and a name, so the card says why. */
+  const brandMissing = card.brand === "" && edits.brand.trim() === "";
   const nameMissing = card.shadeName === "" && edits.shadeName.trim() === "";
   const read = brandConflict?.read;
   const canSwitch = Boolean(read && edits.brand.trim() !== read.name);
@@ -76,7 +78,7 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
     // Sideways a field reached with the keyboard stops above the pinned buttons, not behind them.
     <div className="space-y-3 text-foreground phone:landscape:[&_:is(input,button)]:scroll-mb-20">
       <div className="space-y-1">
-        <label htmlFor="create-card-brand" className="text-xs font-medium text-muted-foreground">
+        <label htmlFor="create-card-brand" className="text-sm font-medium">
           Brand
         </label>
         <Input
@@ -84,12 +86,16 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
           value={edits.brand}
           onChange={(e) => setEdits({ ...edits, brand: e.target.value })}
           placeholder="Brand"
+          aria-describedby={brandMissing ? "create-card-brand-missing" : undefined}
         />
+        {brandMissing && (
+          <FieldNote id="create-card-brand-missing">We couldn&apos;t read the brand. Type it to add the bottle.</FieldNote>
+        )}
         {brandToCheck && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">Read from the bottle, check it.</p>
+          <FieldNote>Read from the bottle, check it.</FieldNote>
         )}
         {read && canSwitch && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>
               You said {brandConflict?.hinted.name}, but this bottle reads {read.name}.
             </span>
@@ -101,7 +107,7 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
       </div>
 
       <div className="space-y-1">
-        <label htmlFor="create-card-name" className="text-xs font-medium text-muted-foreground">
+        <label htmlFor="create-card-name" className="text-sm font-medium">
           Shade name
         </label>
         <Input
@@ -112,55 +118,56 @@ export function CreateShadeCard({ card, brandConflict, creating, onCreate, onNex
           aria-describedby={nameMissing ? "create-card-name-missing" : undefined}
         />
         {nameMissing && (
-          <p id="create-card-name-missing" className="text-xs text-amber-700 dark:text-amber-400">
-            We couldn&apos;t read the name. Type it to add the bottle.
-          </p>
+          <FieldNote id="create-card-name-missing">We couldn&apos;t read the name. Type it to add the bottle.</FieldNote>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <label htmlFor="create-card-hex" className="text-xs font-medium text-muted-foreground">
-            Color
-          </label>
-          <div className="flex items-center gap-2">
-            <ColorDot hex={edits.hex ?? undefined} size="lg" />
-            <input
-              id="create-card-hex"
-              type="color"
-              value={edits.hex ?? FALLBACK_HEX}
-              onChange={(e) => setEdits({ ...edits, hex: e.target.value })}
-              className="h-9 w-14 cursor-pointer rounded-md border border-border bg-transparent p-1"
-            />
-            <span className="font-mono text-xs text-muted-foreground">{edits.hex ?? "not set"}</span>
+      <div className="flex items-start gap-4">
+        {/* The polish as it is being described: its color, with the finish on top. */}
+        <PolishTip hex={edits.hex} finishes={edits.finish ? [edits.finish] : []} size="xl" className="mt-6" />
+        <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="create-card-hex" className="text-sm font-medium">
+              Color
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="create-card-hex"
+                type="color"
+                value={edits.hex ?? FALLBACK_HEX}
+                onChange={(e) => setEdits({ ...edits, hex: e.target.value })}
+                className="h-11 w-16 cursor-pointer rounded-lg border border-input bg-transparent p-1"
+              />
+              <span className="font-mono text-sm text-muted-foreground">{edits.hex ?? "not set"}</span>
+            </div>
           </div>
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="create-card-finish" className="text-xs font-medium text-muted-foreground">
-            Finish
-          </label>
-          <Select
-            value={edits.finish ?? NO_FINISH}
-            onValueChange={(value) => setEdits({ ...edits, finish: value === NO_FINISH ? null : value })}
-          >
-            <SelectTrigger id="create-card-finish" aria-label="Finish">
-              <SelectValue placeholder="Finish" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_FINISH}>No finish</SelectItem>
-              {finishOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-1">
+            <label htmlFor="create-card-finish" className="text-sm font-medium">
+              Finish
+            </label>
+            <Select
+              value={edits.finish ?? NO_FINISH}
+              onValueChange={(value) => setEdits({ ...edits, finish: value === NO_FINISH ? null : value })}
+            >
+              <SelectTrigger id="create-card-finish" aria-label="Finish">
+                <SelectValue placeholder="Finish" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_FINISH}>No finish</SelectItem>
+                {finishOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
-      <div className={cn("flex flex-wrap gap-2", SIDEWAYS_STICKY_FOOTER_CLASS)}>
-        <Button type="button" variant="brand" disabled={!submittable || creating} onClick={() => onCreate(edits, "owned")}>
-          {creating ? "Adding…" : "Add"}
+      <div className={cn("flex flex-wrap gap-2 max-md:[&>*]:grow", SIDEWAYS_STICKY_FOOTER_CLASS)}>
+        <Button type="button" disabled={!submittable || creating} onClick={() => onCreate(edits, "owned")}>
+          {creating ? "Adding…" : "Add to collection"}
         </Button>
         <Button
           type="button"

@@ -1,7 +1,7 @@
 /**
  * Collection stats (issue #271) behind `GET /api/stats/collection`.
  *
- * Six queries, every one bound to the caller (`ui.user_id = $1`) and joined only to the shared
+ * Seven queries, every one bound to the caller (`ui.user_id = $1`) and joined only to the shared
  * catalog (`sku` / `shade` / `brand`), plus the buy-link lookup for the wishlist's shades
  * (`lib/buy-link.ts`), then assembled by the pure `buildCollectionStats` (unit-tested without a
  * database).
@@ -35,8 +35,10 @@ import {
   POLISH_STATUSES,
   SPEND_STATUSES,
   isPolishStatus,
+  summarizeOwned,
   sumListPrices,
   type CollectionStatsResponse,
+  type OwnedSummaryRow,
   type CostPerWearCurrency,
   type CostPerWearEntry,
   type CurrencySpend,
@@ -236,6 +238,23 @@ WHERE ui.user_id = $1
   AND ui.status = 'wishlist'
   AND s.merged_into_shade_id IS NULL`;
 
+/** `$1` user. Every owned polish the polishes list shows, as little of each as the dashboard needs. */
+export const STATS_OWNED_SQL = `
+SELECT s.brand_id::text                                    AS brand,
+       ui.rating,
+       s.finish,
+       s.finishes,
+       s.color_family                                      AS family,
+       s.product_category                                  AS category,
+       COALESCE(NULLIF(s.vendor_hex, ''), NULLIF(s.detected_hex, ''), NULLIF(s.name_hex, '')) AS hex,
+       (COALESCE(NULLIF(s.vendor_hex, ''), NULLIF(s.detected_hex, '')) IS NULL)  AS estimated
+FROM user_inventory_item ui
+JOIN shade s ON s.shade_id = ui.shade_id
+WHERE ui.user_id = $1
+  AND ui.status = 'owned'
+  AND s.merged_into_shade_id IS NULL
+ORDER BY s.shade_id`;
+
 // ---------------------------------------------------------------------------
 // Row shapes (as returned by `pg`; numerics arrive as text)
 // ---------------------------------------------------------------------------
@@ -308,6 +327,7 @@ export interface CollectionStatsRows {
   costPerWear: CostPerWearRow[];
   /** One entry per wishlist row: its selected buy link's list price (empty when none). */
   wishlistPrices: ListPriceFields[];
+  owned: OwnedSummaryRow[];
 }
 
 // ---------------------------------------------------------------------------
@@ -555,13 +575,14 @@ export function buildCollectionStats(rows: CollectionStatsRows, now: Date): Coll
     mostWorn,
     costPerWear: { currencies: cpwCurrencies, pricedUnwornCount },
     wishlist: { count: rows.wishlistPrices.length, listPrices: sumListPrices(rows.wishlistPrices) },
+    owned: summarizeOwned(rows.owned),
   };
 }
 
 type QueryFn = <T extends object>(text: string, params: unknown[]) => Promise<{ rows: T[] }>;
 
 /**
- * Run the six queries for `userId` (in parallel) and assemble the response. Every statement
+ * Run the seven queries for `userId` (in parallel) and assemble the response. Every statement
  * binds `userId` as `$1` and filters `ui.user_id = $1`; the buy-link lookup that follows reads
  * only the shared catalog for the caller's own wishlist shade ids.
  */
@@ -572,13 +593,14 @@ export async function loadCollectionStats(
 ): Promise<CollectionStatsResponse> {
   const window = monthWindow(now);
   const spendStatuses = [...SPEND_STATUSES];
-  const [counts, spendByBrand, spendByMonth, mostWorn, costPerWear, wishlistShades] = await Promise.all([
+  const [counts, spendByBrand, spendByMonth, mostWorn, costPerWear, wishlistShades, owned] = await Promise.all([
     runQuery<StatsCountsRow>(STATS_COUNTS_SQL, [userId]),
     runQuery<SpendByBrandRow>(STATS_SPEND_BY_BRAND_SQL, [userId, spendStatuses, COLLECTION_STATS_TOP_BRANDS]),
     runQuery<SpendByMonthRow>(STATS_SPEND_BY_MONTH_SQL, [userId, spendStatuses, window.start, window.end]),
     runQuery<MostWornRow>(STATS_MOST_WORN_SQL, [userId, COLLECTION_STATS_MOST_WORN]),
     runQuery<CostPerWearRow>(STATS_COST_PER_WEAR_SQL, [userId, COLLECTION_STATS_COST_PER_WEAR_LIST]),
     runQuery<WishlistShadeRow>(STATS_WISHLIST_SHADES_SQL, [userId]),
+    runQuery<OwnedSummaryRow>(STATS_OWNED_SQL, [userId]),
   ]);
   const wishlistShadeIds = wishlistShades.rows.map((row) => String(row.shadeId));
   // `loadBuyLinksForShades` always binds its params; its query type only differs in generics.
@@ -595,6 +617,7 @@ export async function loadCollectionStats(
       mostWorn: mostWorn.rows,
       costPerWear: costPerWear.rows,
       wishlistPrices,
+      owned: owned.rows,
     },
     now
   );

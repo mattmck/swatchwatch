@@ -50,6 +50,7 @@ import {
 } from "@/lib/source-groups";
 import { LastJob } from "@/app/(admin)/admin/reference-data/components/sources/sites-table";
 import { SourceSelectGroups } from "@/components/admin-source-select";
+import { useConfirm } from "@/components/confirm-dialog";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { bulkRunErrorMessage, bulkRunSuccessMessage } from "@/lib/bulk-ingestion-message";
 import { ErrorState } from "@/components/error-state";
@@ -163,13 +164,13 @@ function formatDuration({ startedAt, finishedAt, status }: IngestionJobRecord): 
 function statusClassName(status: IngestionJobRecord["status"]): string {
   switch (status) {
     case "queued":
-      return "border-sky-500/40 bg-sky-500/10 text-sky-700";
+      return "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300";
     case "running":
-      return "border-amber-500/40 bg-amber-500/10 text-amber-700";
+      return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
     case "succeeded":
-      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700";
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
     case "failed":
-      return "border-destructive/40 bg-destructive/10 text-destructive";
+      return "border-destructive/40 bg-destructive/10 text-red-800 dark:text-red-300";
     case "cancelled":
       return "border-border bg-muted text-muted-foreground";
     default:
@@ -180,15 +181,15 @@ function statusClassName(status: IngestionJobRecord["status"]): string {
 function logLevelClassName(level: IngestionLogLevel): string {
   switch (level) {
     case "error":
-      return "text-red-600";
+      return "text-red-400";
     case "warn":
-      return "text-amber-600";
+      return "text-amber-400";
     case "info":
-      return "text-sky-600";
+      return "text-sky-400";
     case "debug":
-      return "text-gray-500";
+      return "text-gray-400";
     default:
-      return "text-gray-600";
+      return "text-gray-400";
   }
 }
 
@@ -287,13 +288,13 @@ function JobLogPanel({
             </div>
           ) : (
           <div key={idx} className="flex min-w-max gap-2 whitespace-nowrap py-0.5 leading-relaxed">
-            <span className="flex-shrink-0 text-gray-500">
+            <span className="flex-shrink-0 text-gray-400">
               {formatLogTime(entry.ts)}
             </span>
             <LogLevelIcon level={entry.level} />
             <span className={logLevelClassName(entry.level)}>{entry.msg}</span>
             {entry.data && (
-              <span className="text-gray-500">
+              <span className="text-gray-400">
                 {JSON.stringify(entry.data)}
               </span>
             )}
@@ -306,6 +307,7 @@ function JobLogPanel({
 }
 
 export function AdminJobsContent() {
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [jobs, setJobs] = useState<IngestionJobRecord[]>([]);
   const [totalJobs, setTotalJobs] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -478,7 +480,9 @@ export function AdminJobsContent() {
       detectHex: runDetectHex === "true",
       overwriteHex: runOverwriteHex === "true",
     });
-    if (question && !window.confirm(question)) return;
+    if (question && !(await confirm({ title: "Run this job?", description: question, confirmLabel: "Run job", destructive: true }))) {
+      return;
+    }
     try {
       setRunBusy(true);
       setRunMessage(null);
@@ -519,6 +523,14 @@ export function AdminJobsContent() {
   }
 
   async function handleCancelJob(jobId: string) {
+    const confirmed = await confirm({
+      title: `Cancel job #${jobId}?`,
+      description: "It stops where it is and cannot be resumed. What it has already saved stays; colors still being read by AI are lost.",
+      confirmLabel: "Cancel job",
+      cancelLabel: "Keep running",
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       setCancellingJobId(jobId);
       setCancelError(null);
@@ -557,7 +569,7 @@ export function AdminJobsContent() {
       detectHex: bulkDetectHex === "true",
       overwriteHex: bulkOverwriteHex === "true",
     });
-    if (question && !window.confirm(question)) return;
+    if (question && !(await confirm({ title: "Start the bulk run?", description: question, confirmLabel: "Start bulk run" }))) return;
     try {
       setBulkBusy(true);
       setBulkMessage(null);
@@ -589,17 +601,12 @@ export function AdminJobsContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="heading-page">Admin Jobs</h1>
-          <p className="text-muted-foreground">
-            Run ingestion jobs, track status, and inspect per-run logs and metrics.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-start justify-end gap-3">
+        {confirmDialog}
         <div className="flex items-center gap-2">
           <Badge
             variant="outline"
-            className={`tabular-nums ${hasActiveJobs ? "text-amber-700" : "text-muted-foreground"}`}
+            className={`tabular-nums ${hasActiveJobs ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}
           >
             {lastRefreshedAt ? `Updated ${lastRefreshedAt.toLocaleTimeString()}` : "Not updated yet"}
           </Badge>
@@ -613,7 +620,7 @@ export function AdminJobsContent() {
       </div>
 
       {refreshError && (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-300">
           Could not refresh the job list: {refreshError}. The statuses below may be out of date.
         </p>
       )}
@@ -623,15 +630,15 @@ export function AdminJobsContent() {
           <div>
             <CardTitle>Queue Status</CardTitle>
             <CardDescription>
-              Monitor Azure Storage Queue messages and purge stuck jobs.
+              Jobs waiting for their turn. Purging cancels them all.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
             {queueStatsLoading ? (
               <Badge variant="outline">Loading…</Badge>
             ) : queueStats ? (
-              <Badge variant="outline" className={queueStats.messageCount > 0 ? "text-amber-700" : "text-muted-foreground"}>
-                {queueStats.messageCount} messages
+              <Badge variant="outline" className={queueStats.messageCount > 0 ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}>
+                {queueStats.messageCount} waiting
               </Badge>
             ) : (
               <Badge variant="outline" className="text-destructive">Error</Badge>
@@ -663,7 +670,7 @@ export function AdminJobsContent() {
               {purging ? "Purging…" : "Purge Queue"}
             </Button>
             {purgeMessage && (
-              <p role="status" className="text-sm text-emerald-700">{purgeMessage}</p>
+              <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{purgeMessage}</p>
             )}
             {purgeError && (
               <p role="alert" className="text-sm text-destructive">{purgeError}</p>
@@ -676,7 +683,7 @@ export function AdminJobsContent() {
         <CardHeader>
           <CardTitle>Run Ingestion Job</CardTitle>
           <CardDescription>
-            Trigger an on-demand connector pull and materialization job.
+            Fetch products from one source and add them to the catalog.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -806,12 +813,14 @@ export function AdminJobsContent() {
               onClick={() => {
                 setRunDetectHex("true");
                 setRunOverwriteHex("true");
+                setRunError(null);
+                setRunMessage("This run will read the colors of the products it fetches again and replace the old ones. Nothing has started: press Run Job.");
               }}
               disabled={runBusy}
             >
-              Force AI Detection
+              Set up a color re-read
             </Button>
-            {runMessage && <p role="status" className="text-sm text-emerald-700">{runMessage}</p>}
+            {runMessage && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{runMessage}</p>}
             {runError && <p role="alert" className="text-sm text-destructive">{runError}</p>}
           </div>
         </CardContent>
@@ -947,7 +956,7 @@ export function AdminJobsContent() {
                           {changeSummary(job)}
                         </p>
                         {problems && (
-                          <p className="truncate text-xs text-amber-700" title={problems}>
+                          <p className="truncate text-xs text-amber-800 dark:text-amber-300" title={problems}>
                             {problems}
                           </p>
                         )}
@@ -1015,7 +1024,7 @@ export function AdminJobsContent() {
                                 Error: {job.error}
                               </p>
                             )}
-                            {problems && <p className="break-words text-sm text-amber-700">{problems}</p>}
+                            {problems && <p className="break-words text-sm text-amber-800 dark:text-amber-300">{problems}</p>}
                             {cancelError?.jobId === job.jobId && (
                               <p role="alert" className="break-words text-sm text-destructive">
                                 Cancel failed: {cancelError.message}
@@ -1137,7 +1146,7 @@ function BulkRunCard({
       <CardHeader>
         <CardTitle>Bulk Ingestion Run</CardTitle>
         <CardDescription>
-          Queue exhaustive full-catalog pulls for multiple sources. Each selected source gets its own job.
+          Fetch the whole catalog of several sources. Each one gets its own job.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -1255,7 +1264,7 @@ function BulkRunCard({
           <Button onClick={onRun} disabled={busy || selected.size === 0}>
             {busy ? "Queueing…" : `Run Bulk (${selected.size} source${selected.size !== 1 ? "s" : ""})`}
           </Button>
-          {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+          {message && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{message}</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
       </CardContent>

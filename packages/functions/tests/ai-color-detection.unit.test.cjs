@@ -109,3 +109,14 @@ describe("lib/ai-color-detection — request errors keep the undici cause", () =
     assert.equal(retry.data.error, "TypeError: fetch failed (UND_ERR_CONNECT_TIMEOUT: Connect Timeout Error)");
   });
 });
+
+describe("lib/ai-color-detection — an answer without a color", () => {
+  const { parseHexDetectionContent } = require("../dist/lib/ai-color-detection");
+  it("is one only when the model said so, never a cut or odd reply", async () => {
+    const foundNone = async (content) => (await parseHexDetectionContent(content, "x", { finishCatalog: [] })).foundNone === true;
+    assert.equal(await foundNone('{"hex":null,"confidence":0,"finishes":[],"error":"no polish"}'), true);
+    for (const content of ['{"hex":"#A1', "{}", "sorry", '{"hex":"#F5E"}', '{"hex":"rgb(1,2,3)"}', '{"hex":"#A1B2C3","confidence":1,"finishes":[]}']) {
+      assert.equal(await foundNone(content), false, content);
+    }
+  });
+});

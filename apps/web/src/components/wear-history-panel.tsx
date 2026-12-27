@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback } from "react";
+import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { CalendarHeart } from "lucide-react";
-import { WEAR_HISTORY_PREVIEW_COUNT, buildWearHistory, wearHistoryTitle } from "swatchwatch-shared";
+import { WEAR_HISTORY_PREVIEW_COUNT, buildWearHistory, isEstimatedDisplayHex, wearHistoryTitle } from "swatchwatch-shared";
 import { listManicures } from "@/lib/api";
 import { MANICURE_ROLE_LABELS, formatWornOn, manicurePolishHex, toLocalIsoDate } from "@/lib/mani-log";
-import { ColorDot } from "@/components/color-dot";
 import { ManiPhoto } from "@/components/mani-photo";
 import { RetryNotice } from "@/components/retry-notice";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -74,7 +74,7 @@ export function WearHistoryPanel({ shadeId, wearCount, logButton }: WearHistoryP
                     <ul className="space-y-1" aria-label="Other polishes in this mani">
                       {entry.others.map((other) => (
                         <li key={`${other.shadeId}-${other.role}`} className="flex items-start gap-1.5">
-                          <ColorDot hex={manicurePolishHex(other)} size="sm" className="mt-0.5 shrink-0" />
+                          <PolishTip hex={manicurePolishHex(other)} estimated={isEstimatedDisplayHex(other)} size="xs" className="mt-0.5" />
                           <span className="min-w-0 break-words">
                             {other.brand} {other.name}
                             <span className="text-muted-foreground"> · {MANICURE_ROLE_LABELS[other.role]}</span>

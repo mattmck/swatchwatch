@@ -407,7 +407,10 @@ describe("lib/sticker-read — readStickerWithVision", () => {
       throw new Error("boom");
     };
     const logs = [];
-    assert.equal(await readStickerWithVision(baseInput(), { onLog: (level, message) => logs.push([level, message]) }), null);
+    let failures = 0;
+    const options = { onLog: (level, message) => logs.push([level, message]), onFailure: () => (failures += 1) };
+    assert.equal(await readStickerWithVision(baseInput(), options), null);
+    assert.equal(failures, 1);
     assert.ok(logs.some(([level, message]) => level === "warn" && /boom/.test(message)));
   });
 
