@@ -1,4 +1,4 @@
-import type { Polish, SavedLook } from "swatchwatch-shared";
+import { describeLook, type Polish, type SavedLook } from "swatchwatch-shared";
 import { applicationOrder, type ApplicationStep } from "./looks-detail";
 import { templateOfLook, type Look, type LookStep } from "./looks";
 
@@ -24,11 +24,12 @@ export function openSavedLook(saved: SavedLook, polishes: ReadonlyMap<string, Po
   const template = templateOfLook(saved.templateId, saved.steps);
   const steps = saved.steps.map((step): OpenedLookStep => {
     const polish = (step.shadeId && polishes.get(step.shadeId)) || null;
-    const target = template?.steps.find((s) => s.role === step.role && s.label === step.label)?.hex ?? step.hex;
+    const wanted = template?.steps.find((s) => s.role === step.role && s.label === step.label);
     return {
       role: step.role,
       label: step.label,
-      targetHex: target,
+      targetHex: wanted?.hex ?? step.hex,
+      ...(wanted?.colorName ? { targetName: wanted.colorName } : {}),
       hex: step.hex,
       polish,
       source: polish ? (polish.status === "owned" ? "owned" : "catalog") : "template",
@@ -41,7 +42,8 @@ export function openSavedLook(saved: SavedLook, polishes: ReadonlyMap<string, Po
   return {
     templateId: saved.templateId,
     name: saved.name,
-    description: template?.description ?? "",
+    // From the colors that were saved, so it is as true as on that day.
+    description: describeLook(steps),
     difficulty: template?.difficulty ?? "easy",
     minutes: template?.minutes ?? 0,
     steps,

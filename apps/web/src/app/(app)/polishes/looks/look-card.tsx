@@ -101,7 +101,7 @@ export function EstimatedColorNote({ polish, className }: { polish: Polish; clas
 }
 
 /** "a pale pink shade", "an off-white topper". */
-function aWantedShade(step: Pick<LookStep, "role" | "targetHex">): string {
+function aWantedShade(step: Pick<LookStep, "role" | "targetHex" | "targetName">): string {
   const wanted = wantedShade(step);
   return `${/^[aeiou]/.test(wanted) ? "an" : "a"} ${wanted}`;
 }
@@ -118,8 +118,8 @@ export function LookColorSearchLink({ href, onClick }: { href: string; onClick: 
   );
 }
 
-/** "Find a … shade": color search for a step with no polish, by the color's name. */
-export function FindShadeLink({ step, returnTo }: { step: Pick<LookStep, "role" | "targetHex">; returnTo: string }) {
+/** "Find a … shade": color search for a step with no polish, by the look's own name for the color, else in words. */
+export function FindShadeLink({ step, returnTo }: { step: Pick<LookStep, "role" | "targetHex" | "targetName">; returnTo: string }) {
   return (
     <Link
       href={colorSearchHrefFor(step.targetHex, returnTo)}

@@ -110,7 +110,9 @@ function SavedLookBody({
     <>
       <DialogHeader>
         <DialogTitle>{look.name}</DialogTitle>
-        <DialogDescription>{facts.join(" · ")}</DialogDescription>
+        <DialogDescription>
+          {opened.description} {facts.join(" · ")}
+        </DialogDescription>
       </DialogHeader>
       <div className="space-y-6">
         <LookSwatchStrip steps={opened.steps} className="h-10" />

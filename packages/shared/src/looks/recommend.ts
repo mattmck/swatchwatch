@@ -13,7 +13,8 @@
  * 1. **Templates.** `LOOK_TEMPLATES` holds 18 named looks (Glazed Donut, Office Neutral, …). Each
  *    has target hexes per step (Base, two accents such as Accent nail + Tip so every look has three
  *    colors, optional Topper), the occasions/moods/finishes
- *    it suits, and a difficulty/time. `rankTemplatesForVibe` scores them: +3 occasion match, +3
+ *    it suits, and a difficulty/time. No text about its colors: an accent may be any harmony of the
+ *    base, so the description is written from the polishes chosen (`describeLook`). `rankTemplatesForVibe` scores them: +3 occasion match, +3
  *    mood match, +2 finish match, plus a seeded jitter (`TEMPLATE_JITTER`) so Shuffle varies.
  * 2. **Base.** Owned polishes ranked by OKLAB distance to the template's base hex plus a finish
  *    penalty (`finishPenalty`: 0 when the polish has a preferred finish, then by the shared
@@ -74,6 +75,7 @@ import { resolveProductCategory } from "../constants/product-categories";
 import type { LookFinish, LookMood, LookOccasion, LookStepRole, LookStepSource, LookVibe } from "../types/looks";
 import type { SkinTone } from "../types/looks";
 import { colorsCountedAs } from "./counts-as";
+import { describeLook } from "./describe";
 import { SKIN_TIE_BAND, skinToneAdjustment } from "./skin-tone";
 import { createSeededRandom, type RandomSource } from "./seeded-random";
 
@@ -135,6 +137,8 @@ export interface LookTemplateStep {
   label: string;
   /** Target color (`#RRGGBB`, uppercase). */
   hex: string;
+  /** What a trend set calls this color, e.g. "midnight black". */
+  colorName?: string;
   /** Preferred polish finishes (lowercase); empty/omitted = any. */
   finishes?: readonly string[];
   /** Accent steps only (default `fixed`). */
@@ -146,7 +150,8 @@ export interface LookTemplateStep {
 export interface LookTemplate {
   id: string;
   name: string;
-  description: string;
+  /** Title of the trend set it belongs to. */
+  setTitle?: string;
   occasions: readonly LookOccasion[];
   moods: readonly LookMood[];
   finishes: readonly LookFinish[];
@@ -172,7 +177,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "glazed-donut",
     name: "Glazed Donut",
-    description: "Milky sheer base, a rosy pearl accent nail and a lilac tip, under a pearly chrome glaze.",
     occasions: ["everyday", "date", "formal"],
     moods: ["soft"],
     finishes: ["sheer", "chrome"],
@@ -188,7 +192,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "office-neutral",
     name: "Office Neutral",
-    description: "Polished nude with a tonal accent nail and a soft cream tip.",
     occasions: ["work", "everyday"],
     moods: ["soft"],
     finishes: ["gloss", "matte"],
@@ -203,7 +206,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "soft-chrome",
     name: "Soft Chrome",
-    description: "Blush base, a dusty rose accent nail and a silver tip, buffed with chrome.",
     occasions: ["date", "party", "formal"],
     moods: ["soft", "edgy"],
     finishes: ["chrome"],
@@ -219,7 +221,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "galaxy-fade",
     name: "Galaxy Fade",
-    description: "Midnight navy fading into violet and magenta, scattered with sparkle.",
     occasions: ["party"],
     moods: ["bold", "playful"],
     finishes: ["holo", "flake"],
@@ -235,7 +236,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "cyber-violet",
     name: "Cyber Violet",
-    description: "Electric violet with a neon cyan accent and a hot pink tip.",
     occasions: ["party"],
     moods: ["edgy", "bold"],
     finishes: ["chrome", "holo"],
@@ -250,7 +250,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "berry-gradient",
     name: "Berry Gradient",
-    description: "Deep berry melting into a brighter raspberry, with a pink accent nail.",
     occasions: ["date", "formal", "everyday"],
     moods: ["bold"],
     finishes: ["gloss", "sheer"],
@@ -265,7 +264,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "french-modern",
     name: "French Modern",
-    description: "Sheer pink base with a crisp white tip and a rose accent nail.",
     occasions: ["work", "formal", "date", "everyday"],
     moods: ["soft"],
     finishes: ["gloss", "sheer"],
@@ -280,7 +278,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "monochrome-slick",
     name: "Monochrome Slick",
-    description: "Glossy black with a charcoal accent nail and a dove-grey tip.",
     occasions: ["formal", "party", "work"],
     moods: ["edgy"],
     finishes: ["gloss", "matte"],
@@ -295,7 +292,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "classic-red",
     name: "Classic Red",
-    description: "True red with a gold accent nail and a deep wine tip.",
     occasions: ["date", "formal"],
     moods: ["bold"],
     finishes: ["gloss"],
@@ -310,7 +306,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "milk-bath",
     name: "Milk Bath",
-    description: "Milky white with a blush accent nail, a sage tip and floating pink flakes.",
     occasions: ["everyday", "work"],
     moods: ["soft", "playful"],
     finishes: ["sheer", "flake"],
@@ -326,7 +321,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "coral-pop",
     name: "Coral Pop",
-    description: "Juicy coral with a tropical teal accent and a sunny yellow tip.",
     occasions: ["everyday", "party"],
     moods: ["playful", "bold"],
     finishes: ["gloss"],
@@ -341,7 +335,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "matte-mauve",
     name: "Matte Mauve",
-    description: "Velvety mauve with a soft rose accent nail and a deep plum tip.",
     occasions: ["work", "everyday"],
     moods: ["soft"],
     finishes: ["matte"],
@@ -356,7 +349,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "golden-hour",
     name: "Golden Hour",
-    description: "Warm bronze with a gold-leaf accent nail and a deep copper tip.",
     occasions: ["date", "party"],
     moods: ["soft", "bold"],
     finishes: ["chrome"],
@@ -371,7 +363,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "holo-dream",
     name: "Holo Dream",
-    description: "Silvery holo with a lilac accent nail and a baby blue tip.",
     occasions: ["party", "date"],
     moods: ["playful"],
     finishes: ["holo"],
@@ -386,7 +377,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "forest-velvet",
     name: "Forest Velvet",
-    description: "Deep forest green with a gold accent nail and a sage tip.",
     occasions: ["formal", "date"],
     moods: ["edgy", "bold"],
     finishes: ["gloss", "matte"],
@@ -401,7 +391,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "ocean-jelly",
     name: "Ocean Jelly",
-    description: "See-through teal jelly with a deep blue accent nail and a seafoam tip.",
     occasions: ["everyday", "party"],
     moods: ["playful"],
     finishes: ["sheer", "gloss"],
@@ -416,7 +405,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "pink-sparkle",
     name: "Pink Sparkle",
-    description: "Sweet pink with a deeper pink accent nail and a lilac tip, under a sparkly glitter topper.",
     occasions: ["party", "date", "everyday"],
     moods: ["playful", "soft"],
     finishes: ["flake"],
@@ -432,7 +420,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "oxblood-matte",
     name: "Oxblood Matte",
-    description: "Matte oxblood with a glossy black accent nail and an antique gold tip.",
     occasions: ["formal", "party", "date"],
     moods: ["edgy"],
     finishes: ["matte"],
@@ -493,6 +480,8 @@ export interface LookStep {
   label: string;
   /** The template's target color for this step. */
   targetHex: string;
+  /** What the look calls that color, e.g. "midnight black"; without it the words come from the hex. */
+  targetName?: string;
   /** The color to show: the polish's display hex, or the target when there is no polish. */
   hex: string;
   /** null when no polish matched (a template swatch to "Add"). */
@@ -510,6 +499,7 @@ export interface LookStep {
 export interface Look {
   templateId: string;
   name: string;
+  /** Its colors in words, from the polishes in it now (`describeLook`). */
   description: string;
   difficulty: LookDifficulty;
   minutes: number;
@@ -772,6 +762,7 @@ function emptyStep(step: LookTemplateStep, alternatives: Polish[]): LookStep {
     role: step.role,
     label: step.label,
     targetHex: step.hex,
+    ...(step.colorName ? { targetName: step.colorName } : {}),
     hex: step.hex,
     polish: null,
     source: "template",
@@ -785,6 +776,7 @@ function filledStep(step: LookTemplateStep, scored: Scored, source: LookStepSour
     role: step.role,
     label: step.label,
     targetHex: step.hex,
+    ...(step.colorName ? { targetName: step.colorName } : {}),
     hex: scored.candidate.hex,
     polish: scored.candidate.polish,
     source,
@@ -926,7 +918,7 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   return {
     templateId: template.id,
     name: template.name,
-    description: template.description,
+    description: describeLook(finalSteps),
     difficulty: template.difficulty,
     minutes: template.minutes,
     steps: finalSteps,
@@ -1091,7 +1083,7 @@ export function applyStepSwap(look: Look, index: number, polish: Polish): Look {
   };
   const steps = look.steps.map((s, i) => (i === index ? nextStep : s));
   const ownedSteps = steps.filter((s) => s.source === "owned").length;
-  return { ...look, steps, ownedSteps, missingSteps: steps.length - ownedSteps };
+  return { ...look, description: describeLook(steps), steps, ownedSteps, missingSteps: steps.length - ownedSteps };
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { PublicLookResponse, PublicLookStep } from "swatchwatch-shared";
+import { describeLook, stepColorWord, type PublicLookResponse, type PublicLookStep } from "swatchwatch-shared";
 import { templateOfLook, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "./looks";
 import type { DetailStep } from "./looks-detail";
 
@@ -9,20 +9,25 @@ import type { DetailStep } from "./looks-detail";
  *
  * The public payload carries no free text from the saved look: the page names the look and its
  * steps from its template (`templateOfLook`: built in, a trend set's, or told from the look's own style
- * and colors), and the brand/shade names come from the catalog.
+ * and colors), describes it from the colors shown (`describeLook`), and the brand/shade names come from the catalog.
  */
 const ROLE_LABELS: Record<PublicLookStep["role"], string> = { base: "Base", accent: "Accent", topper: "Topper" };
 
 type ShownSteps = readonly Pick<PublicLookStep, "role" | "hex">[];
+
+/** The template's `nth` step of a role, or undefined. */
+function templateStep(templateId: string, role: PublicLookStep["role"], nth: number, steps: ShownSteps) {
+  return templateOfLook(templateId, steps)?.steps.filter((s) => s.role === role)[nth];
+}
 
 /** The look's name from its template, or a generic one for an unknown template. */
 export function publicLookName(templateId: string, steps: ShownSteps = []): string {
   return templateOfLook(templateId, steps)?.name ?? "A nail look";
 }
 
-/** The template's description for the look, or null. */
-export function publicLookDescription(templateId: string, steps: ShownSteps = []): string | null {
-  return templateOfLook(templateId, steps)?.description ?? null;
+/** The look in words, from the colors on the page; empty without a base. */
+export function publicLookDescription(templateId: string, steps: ShownSteps): string {
+  return describeLook(publicSteps(templateId, steps));
 }
 
 /** "Sam's look" / "A SwatchWatch look": the line above the look's name. */
@@ -43,31 +48,32 @@ export function publicLookVibeLine(vibe: PublicLookResponse["vibe"]): string {
  * for a look's second accent), else the role.
  */
 export function publicStepLabel(templateId: string, role: PublicLookStep["role"], nth = 0, steps: ShownSteps = []): string {
-  const template = templateOfLook(templateId, steps);
-  return template?.steps.filter((s) => s.role === role)[nth]?.label ?? ROLE_LABELS[role];
+  return templateStep(templateId, role, nth, steps)?.label ?? ROLE_LABELS[role];
 }
 
-/** Each step's label, counting repeated roles in order (a look can have two accents). */
-export function publicStepLabels(templateId: string, steps: ShownSteps): string[] {
+/** Each step with its label and its set's name for the color, counting repeated roles in order (a look can have two accents). */
+function publicSteps(templateId: string, steps: ShownSteps) {
   const seen: Partial<Record<PublicLookStep["role"], number>> = {};
-  return steps.map((step) => {
-    const nth = seen[step.role] ?? 0;
-    seen[step.role] = nth + 1;
-    return publicStepLabel(templateId, step.role, nth, steps);
+  return steps.map(({ role, hex }) => {
+    const nth = seen[role] ?? 0;
+    seen[role] = nth + 1;
+    const wanted = templateStep(templateId, role, nth, steps);
+    return { role, hex, label: wanted?.label ?? ROLE_LABELS[role], targetHex: wanted?.hex, targetName: wanted?.colorName };
   });
 }
 
 /**
  * The public steps as the Details drawer's step shape, so the page shows the same application
  * order and finish notes (`applicationOrder`, `finishNotes`). A color-chip step (no catalog polish)
- * reads as "any pale pink shade".
+ * reads as "any pale pink shade", or by its set's name for the color.
  */
 export function publicLookDetailSteps(look: PublicLookResponse): DetailStep[] {
-  const labels = publicStepLabels(look.templateId, look.steps);
+  const known = publicSteps(look.templateId, look.steps);
   return look.steps.map((step, index) => ({
     role: step.role,
-    label: labels[index],
+    label: known[index].label,
     targetHex: step.hex,
+    targetName: stepColorWord(known[index]),
     polish: step.brand && step.name ? { brand: step.brand, name: step.name, finishes: step.finishes } : null,
   }));
 }

@@ -18,6 +18,8 @@ export interface ShoppingItem {
   label: string;
   /** The template color for this step (what to look for when there is no specific polish). */
   targetHex: string;
+  /** What the look calls that color (`LookStep.targetName`). */
+  targetName?: string;
   /** The color to show: the polish's display hex, or the target color. */
   hex: string;
   /** The catalog polish to buy, or null when only the target color is known. */
@@ -41,6 +43,7 @@ export function shoppingItemsForLook(look: Pick<Look, "steps">): ShoppingItem[] 
       role: step.role,
       label: step.label,
       targetHex: step.targetHex,
+      ...(step.targetName ? { targetName: step.targetName } : {}),
       hex: step.hex,
       polish: step.polish,
       shadeId: step.polish?.id ?? null,
@@ -121,7 +124,7 @@ export type ApplicationKind = "base-coat" | "base" | "accent" | "topper" | "top-
  * What the drawer helpers read from a step: a recommended look's `LookStep`, or a step rebuilt from
  * a shared look's public payload (`/l/`, `lib/look-share.ts`).
  */
-export type DetailStep = Pick<LookStep, "role" | "label" | "targetHex"> & {
+export type DetailStep = Pick<LookStep, "role" | "label" | "targetHex" | "targetName"> & {
   polish: { brand: string; name: string; finish?: string | null; finishes?: readonly string[] | null } | null;
 };
 
