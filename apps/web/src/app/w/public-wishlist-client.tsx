@@ -9,7 +9,9 @@ import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
+import { PolishTip } from "@/components/polish-tip";
 import { SharePageFooter } from "@/components/share-page-footer";
+import { colorWord } from "@/lib/catalog-chart";
 import { ApiError, getPublicWishlist } from "@/lib/api";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { publicWishlistErrorMessage, publicWishlistTitle, readShareToken } from "@/lib/wishlist-share";
@@ -57,7 +59,7 @@ export function PublicWishlistClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 pt-8 pb-14">
         {!token ? (
           <ErrorState title="Wishlist unavailable" message={publicWishlistErrorMessage(404)} />
         ) : state.kind === "loading" ? (
@@ -71,8 +73,8 @@ export function PublicWishlistClient() {
         ) : (
           <WishlistGrid data={state.data} />
         )}
-        {(!token || state.kind !== "loading") && <SharePageFooter />}
       </main>
+      {(!token || state.kind !== "loading") && <SharePageFooter />}
     </div>
   );
 }
@@ -91,35 +93,28 @@ function WishlistGrid({ data }: { data: PublicWishlistResponse }) {
       {data.items.length === 0 ? (
         <EmptyState title="Nothing here yet" description="This wishlist is empty right now. Check back later." />
       ) : (
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
           {data.items.map((item, index) => (
-            <li
-              key={`${item.brand}|${item.name}|${index}`}
-              className="overflow-hidden rounded-xl border bg-card shadow-sm"
-            >
-              <div
-                className="relative aspect-square w-full"
-                style={{ backgroundColor: item.hex ?? undefined }}
-              >
-                {!item.hex && <div className="absolute inset-0 bg-muted" aria-hidden />}
+            <li key={`${item.brand}|${item.name}|${index}`} className="min-w-0">
+              <div className="flex items-end gap-2">
+                <PolishTip hex={item.hex} finishes={item.finishes} size="fill" className="max-w-28 shrink" />
                 {item.imageUrl && (
                   <SwatchThumbnail
                     src={item.imageUrl}
                     displaySize={56}
                     alt=""
+                    hideWhenMissing
                     referrerPolicy="no-referrer"
-                    className="absolute bottom-2 right-2 size-14 rounded-lg border-2 border-white/80 object-cover shadow"
+                    className="size-14 shrink-0 rounded-lg object-cover"
                   />
                 )}
               </div>
-              <div className="space-y-1.5 p-3">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">{item.brand}</p>
-                <p className="font-medium leading-tight">{item.name}</p>
-                <div className="flex items-center justify-between gap-2">
-                  <FinishBadges polish={{ finishes: item.finishes }} max={2} />
-                  {item.hex && <span className="font-mono text-[11px] text-muted-foreground">{item.hex}</span>}
-                </div>
-              </div>
+              <p className="mt-3 font-semibold leading-tight">
+                {item.name}
+                <span className="sr-only">, {item.hex ? colorWord(item.hex) : "color not known"}</span>
+              </p>
+              <p className="mt-0.5 text-sm text-muted-foreground">{item.brand}</p>
+              <FinishBadges polish={{ finishes: item.finishes }} max={2} className="mt-2" />
             </li>
           ))}
         </ul>

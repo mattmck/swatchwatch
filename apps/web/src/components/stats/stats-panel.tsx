@@ -4,8 +4,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { cn } from "@/lib/utils";
 
 /**
- * Shared chrome for the dashboard's collection stats panels (#271): a card with the brand
- * accent stripe, a title and description, and either the panel body, a loading skeleton or an
+ * Shared chrome for the dashboard's collection stats panels (#271): a card with a
+ * title and description, and either the panel body, a loading skeleton or an
  * empty state. Every chart in a panel is decorative (`aria-hidden`) and paired with a table
  * view (`StatsTable`), so nothing is conveyed by color or shape alone.
  */
@@ -24,11 +24,7 @@ export function StatsPanel({
   children?: ReactNode;
 }) {
   return (
-    <Card className={cn("relative overflow-hidden", className)} aria-busy={loading || undefined}>
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-purple via-brand-lilac to-brand-pink-soft"
-      />
+    <Card className={className} aria-busy={loading || undefined}>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>

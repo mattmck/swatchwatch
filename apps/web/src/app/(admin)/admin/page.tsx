@@ -120,7 +120,7 @@ function AdminTabs() {
             className={cn(
               "inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-colors",
               "outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              "data-[state=active]:bg-accent data-[state=active]:text-accent-foreground"
             )}
           >
             {ADMIN_TAB_INFO[tab].label}

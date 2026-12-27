@@ -31,7 +31,8 @@ The package is automatically linked via npm workspaces — no publishing require
 | `Brand` | Canonical brand entity (`brand_id`, `name_canonical`) |
 | `Shade` | Canonical shade entity (`shade_id`, `brand_id`, `shade_name_canonical`, `finish`, `finishes`, `collection`, hex columns, `detected_hex_*` provenance, `hex_agreement`, etc.) |
 | `CatalogSearchResult` | Single search hit: shade with brand name, `finish`/`finishes`, `colorFamily`, similarity score, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
-| `CatalogStatsResponse` | Catalog totals for the landing page: `{ brands, shades }` |
+| `CatalogColor` | One color of the catalog's chart: `{ hex, finishes }`, nothing that names the polish |
+| `CatalogStatsResponse` | Catalog totals and color sample for the landing page: `{ brands, shades, colors }` |
 | `CatalogSearchResponse` | Search response: `{ results, query, total }` |
 | `CatalogShadeDetail` | Full shade detail with brand info, aliases, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
 

@@ -9,6 +9,7 @@ Covers how the web app looks: the idea, the tokens and the shared pieces. Read i
 - **Nothing rests on seeing color:** `PolishSwatch` says its color family in words to a screen reader ("Pink, guessed from the name"); inside a link or a button it is `decorative` and `SwatchWords` adds them after the name. The rack is one image whose label counts the families.
 - **The tip leads, a photo follows.** A row without a product photo, or with one that cannot be loaded (`SwatchThumbnail hideWhenMissing`), shows no empty square. Polish names are underlined: they are links, and their color no longer says so.
 - **The dashboard by collection size:** up to 10 polishes are shown one by one with their names ("Your polishes"); more make the rack (`components/collection-rack.tsx`, `rackOf()`): the owned colors by hue along the columns, light to dark down each, greys last, at most 120 tips on a phone and 250 on wide screens, taken evenly. It is plain CSS, no images. "Pick for me" follows it directly, so the next step is on the first phone screen, and loads the collection only when asked for a pick.
+- **The landing page and the share pages** show the catalog the same way: `components/catalog-chart.tsx`, a sample the API spreads evenly over hues and lightness. Its tips are painted once, column by column, when the colors arrive.
 - **The polish page** opens in the polish's own color (`.polish-flood`). Its words are black or white by `inkOn()`, at least 4.5:1 on every color (tested); the finish shines in a strip of its own, above the words on a phone and beside them on wide screens, so nothing lightens the color under them.
 - **Finish labels are grey.** The tip shows the finish; colored labels competed with the polishes.
 
@@ -18,4 +19,4 @@ Covers how the web app looks: the idea, the tokens and the shared pieces. Read i
 
 **Type:** Mona Sans, one variable file, served from our own site by `next/font` with `font-display: swap` and preloaded; its licence (SIL OFL 1.1) ships at `/licenses/mona-sans-OFL.txt`. Headings use its wide cut through `heading-page`, `heading-section`, `heading-card`. `tabular-nums` is switched off globally because the font's fixed-width zero is slashed. `font-mono` is the system's.
 
-**Motion:** the light on a polish sweeps in once when it opens (`animate-paint`); the loading tips are painted in turn (`BrandSpinner`). Buttons change color, they do not move. "Reduce motion" turns all of it off.
+**Motion:** the light on a polish sweeps in once when it opens (`animate-paint`); the loading tips are painted in turn (`BrandSpinner`), and so is the catalog's chart, once. Buttons change color, they do not move. "Reduce motion" turns all of it off.
