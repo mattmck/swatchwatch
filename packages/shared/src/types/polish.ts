@@ -320,8 +320,11 @@ export interface PolishFilters {
   search?: string;
   /** `collection` = only rows with `status === "owned"`. */
   scope?: "all" | "collection";
-  /** Legacy alias: `owned` ≡ `status=owned`, `wishlist` ≡ `status=wishlist`. Prefer `status`. */
-  availability?: "all" | "owned" | "wishlist";
+  /**
+   * Legacy alias: `owned` ≡ `status=owned`, `wishlist` ≡ `status=wishlist` (prefer `status`), and
+   * `not-owned`: everything the caller could add, catalog-only shades included, which `status` cannot say.
+   */
+  availability?: "all" | "owned" | "wishlist" | "not-owned";
   /** Only inventory rows with one of these statuses (sent as `status=owned,destash`). */
   status?: PolishStatus[];
   /** Only owned rows that were never tried (`untried=true`). */
@@ -329,6 +332,8 @@ export interface PolishFilters {
   tone?: "warm" | "cool" | "neutral";
   /** Matches shades in ANY of these color families (`?family=red,pink`). */
   families?: ColorFamily[];
+  /** Only shades whose display hex lies in this gap map cell (`gapCellKey`, `?gap=reds:dark`). */
+  gap?: string;
   /** Matches shades in ANY of these product categories (`?category=color,topper`). */
   categories?: ProductCategory[];
   /**

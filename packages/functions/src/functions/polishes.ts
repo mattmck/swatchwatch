@@ -81,6 +81,7 @@ import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
 import { catalogBrandName, findCatalogShadeByName } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
+import { GAP_SQUARE_SQL, parseGapSquareFilter } from "../lib/gap-square";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
@@ -183,7 +184,10 @@ async function applyShadeFinishUpdate(
  * Accessories (`product_category = 'accessory'`, #347) and `excluded` shades are shown only to
  * users who hold them (an inventory row), the same way: they never appear in discovery.
  */
-const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
+export const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
+
+/** Everything the caller could add: any shade that is not `owned`, catalog-only shades included. */
+export const NOT_OWNED_SQL = `ui.status IS DISTINCT FROM 'owned'`;
 
 /** Thrown inside the rename transaction (rolling it back) when the new identity is taken. */
 class ShadeIdentityTakenError extends Error {
@@ -1082,6 +1086,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (!toneFilter.ok) {
       return { status: 400, jsonBody: { error: toneFilter.error } };
     }
+    const gapFilter = parseGapSquareFilter(url.searchParams);
+    if (!gapFilter.ok) {
+      return { status: 400, jsonBody: { error: gapFilter.error } };
+    }
     const nearHexFilter = parseNearHexFilter(url.searchParams);
     if (!nearHexFilter.ok) {
       return { status: 400, jsonBody: { error: nearHexFilter.error } };
@@ -1100,6 +1108,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       ...(familyFilter.families.length > 0 ? { family: familyFilter.families.join(",") } : {}),
       ...(categoryFilter.categories.length > 0 ? { category: categoryFilter.categories.join(",") } : {}),
       ...(toneFilter.tone ? { tone: toneFilter.tone } : {}),
+      ...(gapFilter.square ? { gap: gapFilter.square } : {}),
       ...(nearHexFilter.targets.length > 0 ? { nearHex: nearHexFilter.targets.join(",") } : {}),
       sortBy,
       sortOrder,
@@ -1167,6 +1176,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       conditions.push(`ui.status = 'owned'`);
     } else if (normalizedAvailability === "wishlist") {
       conditions.push(`ui.status = 'wishlist'`);
+    } else if (normalizedAvailability === "not-owned") {
+      conditions.push(NOT_OWNED_SQL);
     }
 
     if (statusFilter.length > 0) {
@@ -1203,6 +1214,13 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
 
     if (toneFilter.tone) {
       conditions.push(TONE_SQL[toneFilter.tone]);
+    }
+
+    // One square of the Gap Map (hue family and lightness band of the display hex).
+    if (gapFilter.square) {
+      conditions.push(`${GAP_SQUARE_SQL} = $${paramIndex}`);
+      params.push(gapFilter.square);
+      paramIndex++;
     }
 
     const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
