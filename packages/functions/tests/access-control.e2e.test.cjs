@@ -355,6 +355,39 @@ test("access control e2e: users cannot access or modify each other's data", asyn
     }
   });
 
+  await t.test("the Gap Map never counts or lists another user's private polish (#993)", async () => {
+    // No other suite puts a polish on this square: they run at the same time on this database.
+    const square = "purples-violets:medium-light";
+    const count = async (headers) => {
+      const res = await api("/catalog/gap-squares", { headers });
+      assert.equal(res.status, 200, res.text);
+      return res.body.squares[square];
+    };
+    const list = async (headers) => {
+      const ids = [];
+      for (let page = 1; ; page++) {
+        const res = await api(`/polishes?gap=${square}&availability=not-owned&pageSize=250&page=${page}`, { headers });
+        assert.equal(res.status, 200, res.text);
+        ids.push(...res.body.polishes.map((p) => p.id));
+        if (ids.length >= res.body.total || res.body.polishes.length === 0) return ids;
+      }
+    };
+
+    const before = { owner: await count(OWNER), attacker: await count(ATTACKER) };
+    const created = await api("/polishes", {
+      method: "POST",
+      headers: OWNER,
+      body: { brand: TEST_BRAND, name: `ACL Gap ${RUN_ID}`, vendorHex: "#AB90CC", status: "wishlist" },
+    });
+    assert.equal(created.status, 201, created.text);
+
+    assert.deepEqual(await count(ATTACKER), before.attacker, "the attacker's count does not move");
+    assert.ok(!(await list(ATTACKER)).includes(created.body.id), "the attacker's list does not have it");
+    const { available, measured } = before.owner;
+    assert.deepEqual(await count(OWNER), { available: available + 1, measured: measured + 1 }, "positive control: the owner's count does");
+    assert.ok((await list(OWNER)).includes(created.body.id), "positive control: the owner's list does");
+  });
+
   // ── Collection export (#264) ───────────────────────────────────────────
   await t.test("owner export contains the owner's row; attacker export never does", async () => {
     const ownerCsv = await api("/polishes/export?format=csv", { headers: OWNER });
