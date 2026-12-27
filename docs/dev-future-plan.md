@@ -5,7 +5,7 @@ harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-pl
 This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
 own. Tracking issue: #963.
 
-**Status: approved by the owner on 2026-12-26. Waves 0, 1 and most of 2 are merged; manual add, inventory mode and a re-audit are running (section 10).**
+**Status: approved by the owner on 2026-12-26. Waves 0 to 3 and the third pass are merged (section 10). Next: merge `origin/dev` into this line (66 files conflict, because `dev` gave the web app a new look), then pass 4.**
 
 ## 1. Rules of this track
 
@@ -251,7 +251,22 @@ the PR what changes for those callers.
 3. **Two mobile defects are on the beta path** (from code, not a device): the Collection tab is not
    refreshed after an add or a status change, and nail and mani photos stay in the app cache after
    sign-out. This track will fix them on `dev-future`; whether `dev` gets them sooner is yours.
-4. Okay this plan, with any change of order.
+4. Okay this plan, with any change of order. (Done: approved 2026-12-26.)
+5. **Brand sources, from reading public pages on 2026-12-27** (`docs/designs/brand-source-research.md`;
+   read through a summarising tool, so read the terms yourself before acting; no source record was
+   changed): Beyond Polish, the largest source, showed a maintenance and password page; OPI's footer
+   links to Wella's terms, which bar data-gathering robots, while our source note says no terms were
+   found; ILNP's terms (changed 2026-05-20) need written permission for automated reading, and our
+   note records a yes without who or when; Picture Polish's terms do not permit links to its site,
+   and our buy link is one; Clionadh's shop is open again, our note says password-locked.
+6. **`dev` and this line have moved far apart.** `dev` is 22 commits ahead (a new look for the whole
+   web app, an undo for a Rapid Add save, a rule for adding an owned polish again by name). A trial
+   merge on 2026-12-27 conflicts in 66 files. The merge is this track's next job; its result will
+   need your eyes more than any lane so far.
+7. **The commit-message hook can call the Anthropic API** (`.husky/generate-commit-msg.sh`) when a
+   commit is made with no message and `ANTHROPIC_API_KEY` is set, as it is on this machine. This
+   track commits with `-m` or `-F`, which skips it; no call is believed made. The hook names a 2024
+   model id.
 
 **Decisions the work will reach** (each lane goes ahead with the default in brackets and marks it in
 its PR; say so to change one)
@@ -281,6 +296,25 @@ its PR; say so to change one)
 | 21 | Share links (#1007): the page address with `?token=` still reaches the static host when a link is opened. Putting the token after a `#` would keep it from the host's logs | Left as is |
 | 22 | Share links (#1007): OPI Big Apple Red is stored in the pink color family (hue 18, the red family starts at 20). Public pages and looks now call it red in words; the family and the Pink filter chip still say pink, and changing that needs a migration | Left as is |
 | 23 | Mobile (#1002): the nail photo follows the `maniLog` flag (on the web it always shows); "Search → Add it manually" goes when `manualAdd` is off; with the bottle sequence off the first photo type is Label, not Barcode | As built |
+| 24 | Manual add (#1010): the add form suggests catalog polishes as you type; a user's private polish that the catalog now has is offered once, and "No thanks" is remembered per polish; an admin or batch merge does not rewrite users' saved looks (changed by #1021: it now does, for manis and saved looks together) | As built |
+| 25 | Manual add (#1010): merging a private polish into its exact catalog match follows the batch job's rules; merging into any other shade adds the counts and keeps the typed name as an alias | As built |
+| 26 | Inventory mode (#1018): shades with no measured color are added without a near-duplicate check; the near-duplicate check is made by the browser, the server checks only the match; take-back and undo are not behind the feature flag (they only do what edit and delete already allow on the user's own rows); the shutter treats a bottle as gone after about one second, an estimate never measured on a phone | As built; flag seeded **off** |
+| 27 | Web shell (#1020): phones get a bottom bar (Dashboard, Polishes, Rapid Add, then the fourth place and "More"); this changes the beta path too. `PHONE_NAV_PLACE = "header"` in `components/phone-nav.tsx` puts the places back in the header | Bottom bar |
+| 28 | Web shell (#1020): with Looks on, Color Search moves behind "More" (order in `app-nav.ts`); the brand gradient starts from a deeper pink so white text reaches 4.5:1; toasts sit bottom right on desktop too; the title separator is "·" everywhere | As built |
+| 29 | Web shell (#1020): `viewport-fit=cover` on every page, so the bar clears the iPhone home indicator. Tested only with made-up insets in Chromium | **Needs a real iPhone** (upright and sideways, Safari and installed) before release |
+| 30 | Mobile (#1019): brand buttons keep the pink with dark ink (5.8:1) rather than white on a darker pink; "may already be in your log" is said both offline and after a lost answer | As built |
+| 31 | Looks (#1021): a trend stop the app calls black counts any owned polish within 0.055 OKLAB of it or of a darker step down to #000000; descriptions are written from the chosen polishes, so "Pink Sparkle" can read as lilac (rename such templates, or hold them to their color?) | As built |
+| 32 | Looks (#1021): a saved look can be renamed; the public page and the share sheet never show that name, only the look's own title (a typed public title would need a new field); a mani carries the name its look had when it was logged; saving the same look again keeps its name | As built |
+| 33 | Photo Match (#1022): between pale colors, tint counts up to three times (ramping from lightness 0.68 to 0.82, fading out by chroma 0.12), so a pale pink is "Loose" against pale grey. The grade also changes in the Expo app, through the API; Color Search keeps plain OKLAB, so the two can show different percentages for a pale polish | As built |
+| 34 | Gap Map (#1022): "Not for me" hides a color family from suggestions, stored per browser and account, not on the account (that needs a table) | As built |
+| 35 | Photo Match (#1022): "Open these colors in Color Search" lists the closest polishes to the photo's first color only; all colors at once ranked badly in one request (pale grey took 116 of 120 rows) | As built |
+| 36 | Barcodes (#1025): share a code that several users learned for the same polish? Built behind `BARCODE_PROMOTION_MIN_USERS`, **off** (0) in Terraform and the workflow; manual per candidate; counts only, never who. The privacy page lists scanned barcodes as the person's own data, so its text changes first. Agreement is weak proof: one matcher mistake can teach three people the same wrong polish | Off |
+| 37 | Barcodes (#1025): a shared code beats a user's own learned code on a scan (unchanged); adding a code by hand is not possible, because new barcode data is yours | As built |
+| 38 | Voice (#1025): on-device speech, Azure Speech (paid), or parked. `docs/voice-rapid-add-design.md` recommends on-device in the Expo app after a listening test with 50 names, which needs an iOS build | Parked; the route answers 501 |
+| 39 | Designs (#1027): thermals first for multi-color shades; "start from the pile" before places for bins; "New from your brands" with no following and no notifications for the launch radar; ask the eleven brands we already read without a full OK, leave OPI's, essie's and Sally Hansen's own sites alone, apply to Impact | Yours: build or not, send or not |
+| 40 | CI: the API E2E job reached 21 of 25 minutes (about 16 to 19 of it browser tests); the limit is now 40 (#1029). Splitting the browser suite across runners is the lasting fix and changes how many runners a PR uses | Limit raised; split not done |
+| 41 | Rapid Add (#1024): Add on the ordinary create card counts one more bottle when the polish turns out to be owned (as inventory mode's review does), and says so with a way to take it back. Before, the count was left alone and the card said the polish was new | Counts one more |
+| 42 | Mani log (#1024): Undo of a first log still leaves the polish "tried" (row 19), and the page explains why; should it become untried again? | Stays tried |
 
 **Blocked on you**
 
@@ -288,13 +322,15 @@ its PR; say so to change one)
   to create the store and its role (about $0 to $73 a month, section 5.1).
 - Trend-aware Looks: nothing for the default. Yours if wanted: applying for the Google Trends API
   alpha; whether the app may name Pantone's color of the year; reading each season's palette PR.
-- Voice: on-device speech or Azure Speech (paid).
-- Barcode data: affiliate feed accounts, store permission.
+- Voice: on-device speech or Azure Speech (paid); the design is written (row 38).
+- Barcode data: affiliate feed accounts, store permission. Sharing learned codes: the GitHub variable
+  `BARCODE_PROMOTION_MIN_USERS` in `dev` and `prod`, then an apply (row 36).
 - New brand sources: sending permission emails, recording an OK, enabling a source.
 - Inventory mode: turning its flag on anywhere; raising `CAPTURE_FRAMES_PER_HOUR` for a bin run.
 - Share tokens in logs: one Application Insights record needs reading.
 - Any iOS simulator build (three mobile tasks), and every real-phone check.
-- Multi-color shades, bins, launch radar: build or not, after the designs.
+- Multi-color shades, bins, launch radar: build or not; the designs are in `docs/designs/` (row 39).
+- A real iPhone for the bottom bar and safe areas (row 29), and for inventory mode's camera.
 - Joining `dev-future` back into `dev`: when, and which switches are on.
 
 ## 8. Migrations on this line
@@ -302,15 +338,22 @@ its PR; say so to change one)
 | Migration | PR | What | At the join with `dev` |
 |---|---|---|---|
 | `20261226232106956_feature-flags.sql` | #973 | `feature_flag` table, a seed with every feature **on**, the audit action `feature_flag.update` | Re-stamp if `dev` has later migrations. The seed cannot be edited, so the beta needs a new migration (or the admin page, before any tester signs in) that turns off what it should not show |
-
 | `20261227052801523_manicure-client-request-id.sql` | #998 | `manicure.client_request_id` (nullable UUID) and a partial unique index on `(user_id, client_request_id)` | Re-stamp if `dev` has later migrations |
-
 | `20261227063434526_trending-looks-feature.sql` | #1001 | The `trendingLooks` row in `feature_flag`, enabled | As the first row: off for the beta unless you want it |
+| `20261227082244000_catalog-offer-declined.sql` | #1010 | A remembered "No thanks" for the offer to swap a private polish for the catalog's | Re-stamp if `dev` has later migrations |
+| `20261227093626000_catalog-offer-declined-shade.sql` | #1010 | The catalog shade that was declined, beside it (a second file, because the first was already committed) | With the row above |
+| `20261227104919633_inventory-mode.sql` | #1018 | The `inventoryMode` row in `feature_flag`, **disabled**; five `capture_session` columns (`matched_shade_id`, three for the automatic add and its undo, `review_save`) | Keep the flag off |
+| `20261227111026000_manicure-look.sql` | #1021 | `manicure.look_key` and `look_name` (nullable) | Re-stamp if `dev` has later migrations |
+| `20261227140504028_barcode-corrections.sql` | #1025 | Who retired or moved a shared barcode and when; a table of dismissed promotion candidates; `barcode.*` audit actions. Down deletes retired rows | Re-stamp if `dev` has later migrations |
 
-Still expected: an `inventoryMode` flag row, disabled (#533); a remembered "No thanks" for the private-shade offer (#1008); hemisphere on the account, if chosen
-(5.2); mani client request id (A-T4); remembered "No" for the private-shade offer
-(D2c); share link expiry if wanted (C-T6); an automatic-add marker on capture sessions (D1e,
-optional); store registrations (D3d). Each is listed here with its file name when it merges, and
+**Order at the join (seen 2026-12-27).** `dev` has four migrations stamped `20261227002300000` to
+`20261227021700000`. They sort after this line's first (`20261226232106956_feature-flags`) and before
+the rest. A database that already ran `dev`'s will refuse the feature-flags migration as out of
+order unless the run allows it; CI builds a fresh database and will not show this. Re-stamping means
+new files, never an edit of a committed one, and the merge lane must settle it before any deploy.
+
+Still expected, only if chosen: hemisphere on the account (5.2); share link expiry (C-T6); store
+registrations (D3d); "Not for me" on the account (row 34). Each is listed here with its file name when it merges, and
 re-stamped in a new migration if `dev` has gained later ones by the time the lines are joined.
 
 ## 9. Risks
@@ -412,3 +455,66 @@ mobile is not built; `web` still has its own copies of two helpers that are now 
 
 Push runs of CI on `dev-future` were green after the mobile, stats and untried merges. `origin/dev`
 has not been merged into `dev-future` since the branch was cut; that is the next housekeeping step.
+
+### Wave 2, the rest, and inventory mode (2026-12-27)
+
+| Lane | PR | What changed | Verified by the coordinator | Found by review, fixed before merge |
+|---|---|---|---|---|
+| Manual add and private shades | #1010 | The add form suggests catalog polishes as you type and saves the catalog's polish when one is picked; a private polish the catalog now has is offered once, with a remembered "No thanks"; an admin review queue for private polishes, with a merge that lists the differences the admin has seen and is refused (409) for any it has not | Real API on the first ready commit: suggestions for "Holo Taco" + "One Co" (rows 44 px or more), the close-dupe dialog, "Added from the catalog". After the fix rounds: CI, 13 of 13 CodeRabbit threads resolved, the quantity fix read in the upsert | Fourteen points from three reviews, among them a count reset on re-adding an owned polish, and an admin override that was a plain yes/no; a failed API E2E that was the lane's own regression (the form crashed on an answer without `saved`); a deadlock between accepting the offer and logging a mani (10 of 150, then 0 of 450). CodeRabbit: 13, all resolved |
+| Inventory mode | #1018 | Rapid Add with a switch: point at a bottle, a confident match is added without a tap, with Undo that takes back exactly that bottle; a pick list or create card for the rest; a review pass at the end; the match is stored by the server and `auto-add` accepts only that shade; `POST /api/capture/{id}/take-back` | Never driven by the coordinator (it needs a camera). Reviews (code, access control twice), 157 functions e2e, 149 browser specs, CI. The agent's bottle replay on the untouched tip: 161 bottles, 68 matched, 14 asked with the right shade listed, 78 refused, 1 unmatched, 0 wrong | Sixteen points, among them a match chosen by the browser, an Undo that undid itself, "Don't add" losing data, an account merge that left `updated_at` alone. Two races in take-back from the second access review. An API E2E failure that was a real weakness: an empty light table looked like the sticker just photographed |
+
+Open after these two: the mani request can still be the one Postgres ends in the accept/log
+deadlock (a 500); a mani on a retired shade is possible only if the log's transaction is paused
+between its check and its write.
+
+### Pass 3 (2026-12-27): a second audit, then five lanes
+
+A fresh-user audit of the merged line (`audit2-dev-future.md` in the shared notes folder: 1 blocker,
+14 important, 23 minor, 15 ideas) confirmed the earlier fix rounds held, then found what follows.
+Each lane reproduced its items first; none was already gone.
+
+| Lane | PR | What changed | Verified by the coordinator | Found by review, fixed before merge |
+|---|---|---|---|---|
+| Mobile | #1019 | **The blocker:** an old "♡" on a row moved a polish just added elsewhere from Owned to Wishlist. Every status change now reads the polish first (`changeStatus`) and sends nothing if it changed; the same on Looks, the Gap Map square, the polish page and the Rapid Add shelf. The mani sheet asks before discarding on Cancel, swipe and Android Back. Contrast fixed with a unit test on every token pair | Nothing on a screen. CI (464 tests), the review, 7 of 7 CodeRabbit threads | The Rapid Add verdict card and shelf still reset a count or moved a destashed polish; a late re-match overwrote a newer row; text search reloaded the wrong term; a swap survived its polish being archived. CodeRabbit added a retry that could add two bottles and a write that could land in another account after a sign-in change |
+| Web shell | #1020 | A bottom bar on phones with "More"; toasts above it, at the top on Rapid Add; dialog focus returns to the opener, once, for every dialog; a title on every signed-in page; one flags request per load; cross-links between Color Search, Looks, Photo Match and the Gap Map; eleven test suites share one `pgConfig()` that refuses an unnamed database; the brand gradient reaches 4.5:1 | 375 px on the first ready commit: five places of 69 × 48 px, "More" named with focus trapped and returned, Gap Map marking "More", Rapid Add with no bar and a 56 px header, one flags request, no overflow | **Safe-area padding did nothing without `viewport-fit=cover`**; the polish page kept the previous polish's name in its title; a second toast grew over the Rapid Add header; in Safari focus could return to a container; the header fallback moved desktop toasts |
+| Looks | #1021 | Black counts for a set's "midnight black"; descriptions written from the chosen polishes; application steps per style, naming polish and nails; the main button follows what is possible ("What to add (2)"); fills cached for the page's life; "Nothing else you own fits here"; a mani keeps its look and a saved look shows "Worn once, on …"; saved looks can be renamed; `/polishes/looks?with=<id>` | Real API at 375 px before the fix round: Pink Sparkle read "Light purple nails with coral tips…", New Year's Eve used One Coat Black and Black Out as owned, "You own 1 of 3. Still to add…", rename, "Worn once", "Look: French Modern" in the mani log | **Accepting a catalog match lost a look's wear history; admin and batch merges touched no looks at all**; a renamed look lost its name in three ways; a `?with=` polish could jump steps (2.4% of random looks); repeated color words. CodeRabbit: 9, one major (the share sheet could carry the owner's private name for a look) |
+| Photo Match and Gap Map | #1022 | A status line and "See 5 close and similar matches" under the photo; "Add" with Undo; pale colors graded by tint; "Coral"; Back lands where it left; a square in the address opens its list; "Not for me"; spoken names on squares; `lib/fresh-row.ts`, a read before every status or count write, with changes to one polish run one after another | Real API at 375 px before the fix round: 3 requests on load and 1 per tap, squares of 46 × 48 px named "Reds, medium dark: 0 owned, none yet", one upload per photo, nothing in browser storage. The final grading function read: continuous in lightness and chroma | **Quick taps in Color Search lost bottles** (a regression from the new read); **the grade jumped at one lightness value**; the rule was false for a vivid polish; an early "Added to wishlist"; Undo after leaving left the row wrong. CodeRabbit: 12, 11 fixed |
+| Mani log, stats, sharing | #1024 | Back asks before a changed mani is lost and closes what was open; sharing is a button with a dialog; the mani form offers the last worn and the newest polishes; deleting a mani has Undo (it asks first when a photo could not come back); tiles speak what they show; `lib/fresh-mani.ts` reads a mani before delete, undo or edit. **Server:** creating a polish never lowers the count of one already held (owned or destash); `addBottle` adds one there and ends at exactly 1 on a wishlist or archived row; the Rapid Add create card now sends `addBottle` and says "You already had this. You now have 4 bottles" | Real API before the fix round: an owned count of 3 stayed 3 after a create with 1 (read back from the database); tile names; the form's suggestions; Back closing the form; delete with Undo keeping "Look: French Modern". The last server change read in code | **The create card said "You didn't own this yet, so we added it" when nothing was added**; a create still reset a destash count; delete, Undo, then one tap logged a mani twice; a lost delete answer left no Undo; a dead Back press after a reload; a repeat one-tap Undo could delete a mani with its photo. CodeRabbit: 12, 11 fixed |
+
+Not verified in pass 3: a real phone, Safari, a screen reader, a real sign-in, anything in Azure,
+every mobile change on a device, and inventory mode's camera. The coordinator's runs were on each
+PR's head before its fix round; fix rounds were checked by CI, resolved threads and, where named
+above, by reading the changed code.
+
+Left open by pass 3: `/polishes` still writes from the row it shows, so an old button in another
+tab can reset a count (`fresh-row.ts` fits; small follow-up); a few milliseconds remain between
+the read and the write everywhere, and closing that needs a condition on the server's `PUT` and
+`DELETE`; sign-in renewal has no timeout on mobile, so a stalled renewal can hold any request open;
+the Expo app lacks the Looks main-button rule, rename, the worn facts and "Looks with this polish";
+Color Search ranks colors on the client against the rule (#1028, found while writing the designs,
+not reproduced); a possibly flaky focus test at `rapid-add-inventory.spec.ts:423`; the old
+`finalize` route in `capture.ts` still adds one to a count kept on a wishlist or archived row; a
+retried Undo on the create card can overwrite a count raised in between (it needs a named undo on
+the server); CSV import still sets counts, on purpose.
+
+### Wave 3 (2026-12-27)
+
+| Lane | PR | What changed | Verified by the coordinator | Found by review, fixed before merge |
+|---|---|---|---|---|
+| Barcodes admin, voice stub | #1025 | `/admin?tab=barcodes`: coverage by brand, a lookup of one code in any spelling a scan accepts, correction (move, retire, put back) with an audit record that a feed run or backfill cannot undo, promotion candidates and conflicts (off by default). `POST /api/voice` answers 501; `docs/voice-rapid-add-design.md` | Not driven. Two reviews (access control clean: admin-only routes, counts only, nothing reveals who learned a code), CI, the agent's browser run as admin and non-admin | Two admins at once got "not shared" where "changed" was true (reproduced with two connections); an emptied last page said nothing was left; a retired row could drift to another polish; `CLAUDE.md` contradicted itself on voice |
+| Designs to a decision | #1027 | `docs/designs/`: multi-color shades, bins and storage, launch radar, brand source research with three draft emails | The file list (documents only), the brand research's top section and all three emails read: honest about the app today, with a "check before sending" list | Nobody reviewed the other three documents' text: CodeRabbit was out of quota and CI skips documents |
+| CI time | #1029 | The API E2E job's limit raised from 25 to 40 minutes | Its own run: 20m15s | — |
+
+Not started from wave 3: the three mobile tasks that need a simulator (they wait for the owner's
+okay for an iOS build).
+
+Process notes for passes to come: a usage limit stopped all four agents mid-work once; each was
+resumed from its saved state by a message, and no uncommitted work was lost. A long-lived worktree
+needs `npm ci` after a lockfile change (`happy-dom` arrived twice) and `npm run build:shared` after
+every branch switch. A commit with no message can call a paid API through the hook; commit with
+`-m` or `-F`. Two agents' first test runs wrote to the shared `swatchwatch` database through test
+helpers that read `local.settings.json` (one compared counts and found them identical, one deleted
+exactly its six test shades); #1020 closed the hole, and every brief since names the database for
+hosts and tests alike. A documents-only lane still needs `node_modules`, because the commit hook
+runs every test. The coordinator's own test database took two migrations out of order while
+checking unmerged branches; a database used that way is rebuilt, never trusted.
