@@ -51,3 +51,16 @@ export interface CollectionGapAnalysis {
   missing: CollectionGapCell[];
   underrepresented: CollectionGapCell[];
 }
+
+/** Catalog shades the caller does not own in one gap cell. */
+export interface GapCellSupply {
+  /** All of them, the ones with a color guessed from the name included. */
+  available: number;
+  /** Only those with a measured color (vendor or detected hex). */
+  measured: number;
+}
+
+/** `GET /api/catalog/gap-squares`: every cell, keyed `hueFamily:lightnessBand` (`gapCellKey`). */
+export interface GapSquaresResponse {
+  squares: Record<string, GapCellSupply>;
+}

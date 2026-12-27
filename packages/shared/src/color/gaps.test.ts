@@ -9,6 +9,7 @@ import {
   HUE_FAMILY_ORDER,
   LIGHTNESS_BAND_ORDER,
   parseGapCellKey,
+  recommendFillableGapCells,
   recommendGapCells,
   sortGapCellsByGridOrder,
 } from "./gaps";
@@ -178,5 +179,30 @@ describe("keys, order and recommendations", () => {
     assert.ok(rec.every((c) => c.count === 0));
     const all = recommendGapCells(analyzeCollectionGaps(hexes), 100);
     assert.equal(all[all.length - 1].count, 1);
+  });
+});
+
+describe("recommendFillableGapCells", () => {
+  const RED = "#8B1A1A"; // reds, dark-medium
+  const NUDE = "#E8D5C4"; // neutrals, light
+  const supply = { "reds:dark-medium": 100, "neutrals:light": 300, "blues-teals:light": 200, "greens:medium": 50 };
+  const keys = (hexes: string[], limit?: number) =>
+    recommendFillableGapCells(analyzeCollectionGaps(hexes), supply, limit).map(gapCellKey);
+
+  it("names only cells the catalog can fill", () => {
+    assert.deepEqual(keys([RED]), ["neutrals:light", "blues-teals:light", "greens:medium", "reds:dark-medium"]);
+    assert.deepEqual(recommendFillableGapCells(analyzeCollectionGaps([RED]), {}), []);
+  });
+  it("follows the collection: what one person lacks another has", () => {
+    assert.equal(keys([NUDE, NUDE, NUDE])[0], "blues-teals:light");
+    assert.ok(!keys([NUDE, NUDE, NUDE]).includes("neutrals:light"));
+  });
+  it("puts a large collection's biggest hole before a rare empty cell", () => {
+    // 200 reds and one nude: nudes are far below their share, and medium greens are empty but rare.
+    const order = keys([...Array<string>(200).fill(RED), NUDE]);
+    assert.ok(order.indexOf("neutrals:light") < order.indexOf("greens:medium"), order.join(", "));
+  });
+  it("stops at the limit", () => {
+    assert.equal(keys([RED], 2).length, 2);
   });
 });
