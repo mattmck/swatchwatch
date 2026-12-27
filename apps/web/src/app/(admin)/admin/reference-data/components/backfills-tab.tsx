@@ -871,6 +871,56 @@ const BACKFILLS: BackfillDefinition[] = [
     destructive: true,
   },
   {
+    id: "split-brands",
+    title: "Brands under two spellings",
+    summary: "Merges polishes left under an old spelling of a brand (CG) into the same polish under the brand itself (China Glaze).",
+    description:
+      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, two shades that brand stores both list, and shades a user created or an admin edited stay and are listed. Run it last: import the brand's store first (an import corrects every shade it still lists), then same-name duplicate shades.",
+    command: "npm run dedupe:split-brands --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/split-brands/backfill",
+    cursorKey: "afterBrandId",
+    nextKey: "nextAfterBrandId",
+    dryRun: true,
+    defaultLimit: 10,
+    maxLimit: 50,
+    metrics: [
+      { key: "scannedBrands", label: "Old spellings", hint: "Brands that are another spelling of a brand and still have active shades." },
+      { key: "shadesScanned", label: "Shades under them", hint: "Active shades found under the old spellings before the run." },
+      { key: "merged", label: "Merged", hint: "Shades merged into the same polish under the brand. In a dry run: what Apply would merge." },
+      { key: "unpaired", label: "No single twin (kept)", hint: "Shades the brand has no shade of the same name for, or several. They are listed below." },
+      { key: "inventoryRowsMoved", label: "Inventory rows moved", hint: "Collection entries moved to the surviving shade, for users who did not have that one yet." },
+      { key: "inventoryRowsCombined", label: "Inventory rows combined", hint: "Collection entries folded into one because the user had both shades." },
+      { key: "listingsMoved", label: "Listings moved", hint: "Store product listings that now belong to the surviving shade." },
+    ],
+    lists: [
+      {
+        key: "merges",
+        label: "Merges",
+        format: (m) =>
+          `${m.fromBrand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} ${m.brand} "${m.targetName}"${Array.isArray(m.review) && m.review.length > 0 ? ` [${m.review.join(", ")}]` : ""}`,
+      },
+      { key: "keptShades", label: "Kept apart", format: (s) => `${s.fromBrand} "${s.name}" ${s.shadeId} beside ${s.targetShadeId}: ${s.reason}` },
+      {
+        key: "unpairedShades",
+        label: "No single twin",
+        format: (s) =>
+          `${s.fromBrand} "${s.name}" ${s.shadeId}: ${Array.isArray(s.twinShadeIds) && s.twinShadeIds.length > 0 ? `several under ${s.brand} (${s.twinShadeIds.join(", ")})` : `no active shade of that name under ${s.brand}`}`,
+      },
+      {
+        key: "skippedBrands",
+        label: "Skipped spellings",
+        format: (b) =>
+          Array.isArray(b.targets) && b.targets.length > 0
+            ? `${b.brand}: stores give it to ${b.targets.join(" and ")}`
+            : `${b.brand}: the brand its alias names does not exist`,
+      },
+    ],
+    uncappedLists: ["merges", "keptShades", "unpairedShades"],
+    applyConfirm:
+      "Merge the shades left under old brand spellings? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
+    destructive: true,
+  },
+  {
     id: "brand-store-rejected",
     title: "Products a brand store no longer accepts",
     summary: "Hides shades whose store listings are not nail polish (gel, stickers, merch). No admin screen brings one back, so read the dry run first.",
