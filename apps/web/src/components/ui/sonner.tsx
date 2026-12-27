@@ -29,7 +29,11 @@ const BASE_CLASSNAMES: NonNullable<ToasterProps["toastOptions"]>["classNames"] =
  * use the bottom of a phone themselves, so `globals.css` moves the toasts to the top meanwhile. That
  * is CSS and not the `position` prop, which would start a toast anew: its time and what is read out.
  */
-const OFFSET = { bottom: "calc(var(--phone-bar-height) + 1rem)", right: "1rem", left: "1rem" };
+const OFFSET = {
+  bottom: "calc(var(--bottom-covered) + 1rem)",
+  right: "calc(var(--safe-right) + 1rem)",
+  left: "calc(var(--safe-left) + 1rem)",
+};
 
 /** Sonner's own text colors on its tinted backgrounds are 3.1:1 to 4.4:1. */
 const TEXT_COLORS = {

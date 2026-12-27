@@ -18,6 +18,8 @@ const POLISH = {
   updatedAt: "2026-12-01T00:00:00.000Z",
 };
 
+const OTHER = { ...POLISH, id: "2", shadeId: "2", name: "Cajun Shrimp" };
+
 const toast = (page: Page) => page.locator("[data-sonner-toast]").filter({ hasText: "Logged today's mani" });
 const undo = (page: Page) => toast(page).getByRole("button", { name: "Undo" });
 const isOnTop = (element: Locator) =>
@@ -34,20 +36,23 @@ async function expectNavigationFree(page: Page) {
 }
 
 async function openDialog(page: Page) {
-  await page.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("button", { name: /^More actions for / }).first().click();
   await page.getByRole("menuitem", { name: "Mark tried on a date…" }).click();
 }
 
 /** Logs a mani with one tap, which answers with a toast, and counts the undo requests. */
 async function logMani(page: Page) {
   const calls = { undone: 0 };
+  let logged = 0;
   await page.route("**/api/config/flags", (route) =>
     route.fulfill({
       json: { flags: { shareableWishlist: false, shareableLooks: false, bottleCapture: true }, features: allUserFeatures(true) },
     })
   );
+  // The fake camera shows a barcode: its result, which would scroll the page, never comes.
+  await page.route("**/api/capture/**", () => {});
   await page.route("**/api/polishes?*", (route) =>
-    route.fulfill({ json: { polishes: [POLISH], total: 1, page: 1, pageSize: 25 } })
+    route.fulfill({ json: { polishes: [POLISH, OTHER], total: 2, page: 1, pageSize: 25 } })
   );
   await page.route(/\/api\/manicures(\/.*|\?.*)?$/, (route) => {
     const method = route.request().method();
@@ -57,7 +62,7 @@ async function logMani(page: Page) {
       calls.undone += 1;
       return route.fulfill({ json: { wearStats } });
     }
-    return route.fulfill({ status: 201, json: { id: "9", wornOn: "2026-12-27", polishes: [], wearStats } });
+    return route.fulfill({ status: 201, json: { id: String((logged += 1)), wornOn: "2026-12-27", polishes: [], wearStats } });
   });
   await page.goto("/polishes/?status=owned");
   await page.getByRole("button", { name: /^Log today's mani/ }).first().click();
@@ -101,6 +106,52 @@ test.describe("on a phone", () => {
     await undo(page).tap();
     await expect.poll(() => calls.undone).toBe(1);
   });
+});
+
+test.describe("two toasts", () => {
+  /** The "Update available" toast stays until it is answered, so a second one is common. */
+  async function logBoth(page: Page) {
+    await logMani(page);
+    await page.getByRole("button", { name: /^Log today's mani with OPI Cajun Shrimp/ }).click();
+    await expect(toast(page)).toHaveCount(2);
+    await expect(toast(page).filter({ hasText: "Cajun Shrimp" })).toHaveAttribute("data-mounted", "true");
+  }
+  const spread = (page: Page) => page.locator("[data-sonner-toaster]").dispatchEvent("mouseover");
+  /** How far from the top of the screen the toasts, and what catches the pointer around them, reach up. */
+  const topOf = (page: Page) =>
+    toast(page).evaluateAll((toasts) => Math.min(...toasts.map((element) => element.getBoundingClientRect().top)));
+
+  test("above the bar they stack upwards", async ({ page }) => {
+    await logBoth(page);
+    await expectNavigationFree(page);
+    await spread(page);
+    await expect(toast(page).first()).toHaveAttribute("data-expanded", "true");
+    await expectNavigationFree(page);
+  });
+
+  for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+    test(`on Rapid Add at ${viewport.width} px they stack downwards, away from the header`, async ({ page, context }) => {
+      await context.grantPermissions(["camera"]);
+      await page.setViewportSize(viewport);
+      await logBoth(page);
+      await page.locator('nav[aria-label="Main"]').getByRole("link", { name: "Rapid Add", exact: true }).filter({ visible: true }).click();
+      await expect(page.getByRole("button", { name: "Capture", exact: true })).toBeVisible();
+      for (const expanded of ["false", "true"]) {
+        if (expanded === "true") await spread(page);
+        await expect(toast(page).first()).toHaveAttribute("data-expanded", expanded);
+        // While they move, too.
+        for (let look = 0; look < 6; look += 1) {
+          expect(await topOf(page), `expanded ${expanded}`).toBeGreaterThanOrEqual(56);
+          await expectNavigationFree(page);
+          await page.waitForTimeout(80);
+        }
+      }
+      const [first, second] = await toast(page).evaluateAll((toasts) =>
+        toasts.map((element) => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom }))
+      );
+      expect(second.top).toBeGreaterThanOrEqual(first.bottom);
+    });
+  }
 });
 
 for (const [size, use] of Object.entries({

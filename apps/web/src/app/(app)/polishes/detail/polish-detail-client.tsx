@@ -98,7 +98,6 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
-  usePageTitle(polish && `${polish.brand} ${polish.name}`);
   // Nearest shades to this one, ranked over the whole catalog by the API (`?nearHex=`), keyed
   // by the hex so a stale response never shows for another color.
   const [nearbyState, setNearbyState] = useState<{ hex: string; polishes: Polish[] } | null>(null);
@@ -106,6 +105,8 @@ export default function PolishDetailClient({
   const [error, setError] = useState<string | null>(null);
   // The API has no such polish (or not for this user): trying again cannot help.
   const [notFound, setNotFound] = useState(false);
+  // From a similar color to the next page `polish` is the old one until the new one is here.
+  usePageTitle(polish && polish.id === id && !error ? `${polish.brand} ${polish.name}` : null);
   // Offline: the API is unreachable and an owned polish's saved copy is shown read-only.
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const offline = savedAt !== null;

@@ -16,9 +16,11 @@ import { cn } from "@/lib/utils";
  */
 export const PHONE_NAV_PLACE: "bottom" | "header" = "bottom";
 
+const isRapidAdd = (pathname: string) => pathname.startsWith(RAPID_ADD_HREF);
+
 /** Rapid Add puts the shutter and the result at the bottom of the screen, so nothing else goes there. */
 export function phoneNavPlace(pathname: string): "bottom" | "header" {
-  return pathname.startsWith(RAPID_ADD_HREF) ? "header" : PHONE_NAV_PLACE;
+  return isRapidAdd(pathname) ? "header" : PHONE_NAV_PLACE;
 }
 
 const PLACE_CLASS =
@@ -39,6 +41,7 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   if (openedOn !== null && openedOn !== pathname) setOpenedOn(null);
   const keyboardOpen = useKeyboardOpen();
+  const onRapidAdd = isRapidAdd(pathname);
   const atBottom = phoneNavPlace(pathname) === "bottom";
 
   const places = (
@@ -69,7 +72,7 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
           aria-label="Main"
           data-phone-bar
           className={cn(
-            "fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden",
+            "fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) md:hidden",
             keyboardOpen && "hidden"
           )}
         >
@@ -78,7 +81,7 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
       ) : (
         <nav
           aria-label="Main"
-          data-toasts-on-top
+          data-toasts-on-top={onRapidAdd ? "" : undefined}
           // Beside the account button there is just room for five names at 360 px.
           className="flex min-w-0 flex-1 items-center max-[359px]:overflow-x-auto md:hidden [&>*]:px-0.5"
         >
@@ -97,7 +100,7 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
             event.preventDefault();
             (event.currentTarget as HTMLElement).querySelector("a")?.focus();
           }}
-          className="top-auto bottom-0 left-0 max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-none"
+          className="top-auto bottom-0 left-(--safe-left) w-[calc(100%-var(--safe-left)-var(--safe-right))] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 scroll-pb-[calc(1rem+var(--safe-bottom))] p-4 pb-[calc(1rem+var(--safe-bottom))] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 sm:max-w-none"
         >
           <DialogHeader className="text-left">
             <DialogTitle className="py-1">More</DialogTitle>

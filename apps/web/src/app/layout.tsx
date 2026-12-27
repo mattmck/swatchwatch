@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
@@ -58,6 +58,12 @@ export const metadata: Metadata = {
     "theme-color": "#42107e",
   },
 };
+
+/**
+ * The page reaches the edges of the screen, and iOS reports how much of them the notch and the home bar
+ * take (`env(safe-area-inset-*)`, 0 without this). `globals.css` keeps the content out of there.
+ */
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export default function RootLayout({
   children,

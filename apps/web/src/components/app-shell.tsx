@@ -77,13 +77,13 @@ function AppShellLayout({
     <div className="flex min-h-screen">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg focus:ring-2 focus:ring-ring"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(1rem+var(--safe-top))] focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg focus:ring-2 focus:ring-ring"
       >
         Skip to main content
       </a>
       {/* Sidebar */}
       <aside aria-label="Sidebar" className="hidden w-56 shrink-0 border-r border-border bg-sidebar md:flex md:flex-col">
-        <div className="relative flex h-14 items-center justify-between border-b border-border/60 px-4">
+        <div className="relative flex h-[calc(3.5rem+var(--safe-top))] items-center justify-between border-b border-border/60 px-4 pt-(--safe-top)">
           <span
             aria-hidden
             className="pointer-events-none absolute inset-x-4 bottom-0 h-px bg-gradient-to-r from-brand-pink-soft via-brand-lilac to-brand-purple"
@@ -116,7 +116,7 @@ function AppShellLayout({
         </nav>
 
         {user && (
-          <div className="mt-auto border-t border-border/70 p-3">
+          <div className="mt-auto border-t border-border/70 p-3 pb-[calc(0.75rem+var(--safe-bottom))]">
             <UserCard name={user.name} email={user.email} onSignOut={onSignOut} />
           </div>
         )}
@@ -128,7 +128,7 @@ function AppShellLayout({
             the camera and the result against the top of the screen itself. */}
         <header
           className={cn(
-            "flex h-14 items-center gap-1 border-b border-border bg-background px-2 md:gap-2 md:px-6",
+            "flex h-[calc(3.5rem+var(--safe-top))] items-center gap-1 border-b border-border bg-background px-2 pt-(--safe-top) md:gap-2 md:px-6",
             !pathname.startsWith(RAPID_ADD_HREF) && "max-md:sticky max-md:top-0 max-md:z-30"
           )}
         >
@@ -141,11 +141,11 @@ function AppShellLayout({
           {user && <AccountMenu name={user.name} onSignOut={onSignOut} className="ml-auto" />}
         </header>
 
-        {/* The room under the content is what the phone's bar covers (`--phone-bar-height`, 0 without it). */}
+        {/* Room under the content for what covers the bottom of the screen: the home bar and the phone's bar. */}
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 p-4 pb-[calc(1rem+var(--phone-bar-height))] outline-none md:p-6"
+          className="flex-1 p-4 pb-[calc(1rem+var(--bottom-covered))] outline-none md:p-6 md:pb-[calc(1.5rem+var(--bottom-covered))]"
         >
           {children}
         </main>

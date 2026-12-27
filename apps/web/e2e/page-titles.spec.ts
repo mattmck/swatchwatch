@@ -86,6 +86,34 @@ test("a name with more spaces than the browser keeps is a title too", async ({ p
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
+test("the title is never the polish before: not while the next one loads, and not when it fails", async ({ page }) => {
+  await features(page, true);
+  const polish = (id: string, name: string) => ({ id, shadeId: id, brand: "OPI", name, vendorHex: "#C4113C", finishes: ["creme"], productCategory: "color" });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/polishes?*", (route) =>
+    route.fulfill({ json: { polishes: [{ ...polish("8", "Second"), colorDistance: 0.01 }], total: 1, page: 1, pageSize: 6 } })
+  );
+  await page.route(/\/api\/polishes\/7$/, (route) => route.fulfill({ json: polish("7", "First") }));
+  await page.route(/\/api\/polishes\/8$/, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { error: "none" } });
+  });
+  await page.goto("/polishes/detail/?id=7");
+  await expect(page).toHaveTitle("OPI First · SwatchWatch");
+  await page.getByRole("link", { name: /Second/ }).click();
+  await expect(page).toHaveURL(/id=8/);
+  await expect(page).toHaveTitle("Polish · SwatchWatch");
+  answer();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page).toHaveTitle("Polish · SwatchWatch");
+
+  await page.unroute(/\/api\/polishes\/8$/);
+  await page.route(/\/api\/polishes\/8$/, (route) => route.fulfill({ json: polish("8", "Second") }));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page).toHaveTitle("OPI Second · SwatchWatch");
+});
+
 test("editing is not adding, and a feature that is off is not named", async ({ page }) => {
   await features(page, false);
   await page.goto("/polishes/new/?id=1");
