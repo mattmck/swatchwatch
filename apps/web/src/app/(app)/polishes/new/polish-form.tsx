@@ -208,8 +208,6 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     onPick: (polish) => {
       flushSync(() => {
         setPicked(polish);
-        // Their own count, so the box never shows a number that is not theirs.
-        if (polish.status === "owned" && !quantityTyped) setForm((prev) => ({ ...prev, quantity: String(polish.quantity ?? 1) }));
         setFieldErrors({});
         setSubmitError(null);
       });
@@ -220,10 +218,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
 
   /** Back to the typed brand and name, which were kept. */
   function unpick() {
-    flushSync(() => {
-      setPicked(null);
-      if (!quantityTyped) setForm((prev) => ({ ...prev, quantity: "1" }));
-    });
+    flushSync(() => setPicked(null));
     document.getElementById("name")?.focus();
   }
 
@@ -287,7 +282,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     e?.preventDefault();
     if (alreadyOwned && !finishesScan) return;
     setSubmitError(null);
-    const errors = validateManualAdd(form, { catalogPolish: catalogPolish || picked !== null, minQuantity });
+    // An owned pick has no Quantity box, so nothing typed into it earlier counts.
+    const errors = validateManualAdd(alreadyOwned ? { ...form, quantity: "" } : form, { catalogPolish: catalogPolish || picked !== null, minQuantity });
     showFieldErrors(errors);
     if (firstInvalidField(errors)) return;
     const price = parsePrice(form.purchasePrice);
@@ -312,9 +308,10 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const payload: PolishUpdateRequest = {
       // A chosen catalog polish is named by its id; nothing about the shade itself is sent.
       ...(picked ? { shadeId: picked.id } : catalogPolish ? {} : shadeFields),
-      // Another bottle is added to the count the API has now, unless the user typed their own here.
-      quantity: quantityTyped ? quantity + (options.anotherBottle ? 1 : 0) : undefined,
-      addBottle: options.anotherBottle && !quantityTyped ? true : undefined,
+      // The count of a polish the user has is never sent from here, where it can be old: another bottle is
+      // added to what the API has. A count is only replaced by editing the polish.
+      quantity: quantityTyped && !alreadyOwned ? quantity : undefined,
+      addBottle: options.anotherBottle ? true : undefined,
       status,
       purchasePrice: price ?? emptyValue,
       purchaseCurrency: currency || emptyValue,
@@ -639,7 +636,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 <span>
                   More details
                   <span className="block text-xs font-normal text-muted-foreground">
-                    Quantity, status, rating, price, notes and tags
+                    {alreadyOwned ? "Status" : "Quantity, status"}, rating, price, notes and tags
                   </span>
                 </span>
                 <ChevronDown
@@ -664,6 +661,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             )}
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              {!alreadyOwned && (
               <FormField
                 id="quantity"
                 label="Quantity"
@@ -694,6 +692,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                   />
                 )}
               </FormField>
+              )}
               <FormField id="size" label="Size" error={fieldErrors.size}>
                 {(control) => (
                   <Input

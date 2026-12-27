@@ -468,7 +468,11 @@ test("a scan finished on a polish the user owns saves its barcode, with or witho
   const scan = "/polishes/new/?barcode=0036000291452&barcodeFormat=upc_a&capture=0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a&name=Big+Apple+Red&returnTo=%2Frapid-add";
   for (const [button, addBottle] of [["Save the barcode to it", undefined], ["Add another bottle", true]] as const) {
     await page.goto(scan);
+    // A count typed before the pick is about a new polish; it must not replace the one they have.
+    await page.getByText("More details").click();
+    await page.getByLabel("Quantity").fill("7");
     await page.getByRole("option", { name: /Big Apple Red.*Owned/ }).click();
+    await expect(page.getByLabel("Quantity")).toHaveCount(0);
     await expect(page.getByTestId("picked-polish")).toContainText("You already have this polish. Save the barcode to it");
     await page.getByRole("button", { name: button }).click();
     await expect(page).toHaveURL(/\/rapid-add/);
