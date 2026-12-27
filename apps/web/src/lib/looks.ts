@@ -50,6 +50,7 @@ export {
   catalogQueriesForLooks,
   applyStepSwap,
   shopCandidatesForStep,
+  isEstimatedStep,
   LOOK_FINISHES,
   LOOK_MOODS,
   LOOK_OCCASIONS,

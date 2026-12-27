@@ -1,5 +1,11 @@
-import type { SavedLook, SavedLookStep } from "swatchwatch-shared";
-import { MAX_SAVED_LOOKS, savedLookKey, validateSavedLookInput } from "swatchwatch-shared";
+import type { SavedLook, SavedLookReplaceOption, SavedLookStep } from "swatchwatch-shared";
+import {
+  MAX_SAVED_LOOKS,
+  SAVED_LOOK_SHARED_CODE,
+  SAVED_LOOKS_FULL_CODE,
+  savedLookKey,
+  validateSavedLookInput,
+} from "swatchwatch-shared";
 import type { Look, Vibe } from "./looks";
 
 /**
@@ -50,16 +56,11 @@ export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
 }
 
 /**
- * The most looks to keep when adding to `list`, as the API does it: one in, one out at the limit. An
- * account merge can bring a list over the limit; those looks are kept (#724).
+ * Newest first, deduped by id. Nothing is cut here: only the API knows whether the account is full,
+ * and it asks which look to replace.
  */
-function lookLimit(list: readonly SavedLook[]): number {
-  return Math.max(MAX_SAVED_LOOKS, list.length);
-}
-
-/** Newest first, deduped by id, capped (`lookLimit`). */
 export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
-  return [look, ...list.filter((l) => l.id !== look.id)].slice(0, lookLimit(list));
+  return [look, ...list.filter((l) => l.id !== look.id)];
 }
 
 export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLook[] {
@@ -93,11 +94,11 @@ export function looksToUpload(local: readonly SavedLook[], server: readonly Save
   return local.filter((l) => !onServer.has(l.id)).reverse();
 }
 
-/** Server looks merged with not-yet-uploaded local ones, newest first, capped. */
+/** Server looks merged with not-yet-uploaded local ones, newest first. */
 export function mergeSavedLooks(server: readonly SavedLook[], local: readonly SavedLook[]): SavedLook[] {
   const byId = new Map<string, SavedLook>();
   for (const look of [...server, ...local]) if (!byId.has(look.id)) byId.set(look.id, look);
-  return [...byId.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(0, lookLimit(server));
+  return [...byId.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }
 
 /** Read a stored list; empty when storage is blocked or unavailable. */
@@ -123,4 +124,28 @@ export function writeLookList(key: string, list: readonly SavedLook[]): boolean 
 /** What to show before the server answers: the cached server list plus pending saves. */
 export function readSavedLooksForDisplay(pendingKey: string): SavedLook[] {
   return mergeSavedLooks(readLookList(SAVED_LOOKS_CACHE_KEY), readLookList(pendingKey));
+}
+
+// ── Saves the API does not take as they are ──────────────────
+
+/**
+ * Why a save failed: the account is `full` (with what could be replaced), the API `rejected` the look
+ * and always will, or it could not be reached (`later`), so the look can wait on this device.
+ */
+export type SaveFailure = { kind: "full"; options: SavedLookReplaceOption[] } | { kind: "rejected" } | { kind: "later" };
+
+const REJECTED = new Set([400, 409, 413, 422]);
+
+/** `error` is what `saveLookToServer` threw (an `ApiError` when the server answered). */
+export function saveFailure(error: unknown): SaveFailure {
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown; looks?: unknown } };
+  if (status === 409 && (body?.code === SAVED_LOOKS_FULL_CODE || body?.code === SAVED_LOOK_SHARED_CODE) && Array.isArray(body.looks)) {
+    return { kind: "full", options: body.looks as SavedLookReplaceOption[] };
+  }
+  return typeof status === "number" && REJECTED.has(status) ? { kind: "rejected" } : { kind: "later" };
+}
+
+/** The look to offer first: the oldest without a share link. Null when every one is shared, so the user must choose. */
+export function suggestedReplacement(options: readonly SavedLookReplaceOption[]): string | null {
+  return options.find((o) => !o.shared)?.id ?? null;
 }

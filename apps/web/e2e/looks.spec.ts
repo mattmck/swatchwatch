@@ -1,0 +1,339 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Looks at phone width and on a desktop, with the API answered here: three owned polishes, and a
+ * catalog that fills the rest. Every test runs at both sizes.
+ */
+const DATE = "2026-12-01T00:00:00.000Z";
+
+function polish(id: number, name: string, hex: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: String(id),
+    shadeId: String(id),
+    brand: "Essie",
+    name,
+    color: name,
+    vendorHex: hex,
+    finishes: ["creme"],
+    productCategory: "color",
+    status: "owned",
+    quantity: 1,
+    createdAt: DATE,
+    updatedAt: DATE,
+    ...extra,
+  };
+}
+
+// Berry Gradient wants #8B1E3F, #C2185B and #F06292.
+const BERRY = polish(1, "Berry Nights", "#8B1E3F");
+const WINE = polish(2, "Wine Bar", "#A5385C");
+const RASPBERRY = polish(3, "Raspberry", "#C2185B");
+const OWNED = [BERRY, WINE, RASPBERRY];
+const PINK = polish(10, "Pink Pop", "#F06292", { brand: "OPI", status: null, quantity: null, buyUrl: "https://brand.example/pink-pop" });
+
+const URL_BERRY = "/polishes/looks/?occasion=date&mood=bold&toppers=0";
+
+interface SavedLook {
+  id: string;
+  name: string;
+  savedAt: string;
+  [key: string]: unknown;
+}
+
+function savedLook(index: number): SavedLook {
+  return {
+    id: `berry-gradient:${100 + index},3,10`,
+    templateId: "berry-gradient",
+    name: `Old look ${index}`,
+    vibe: { occasion: "date", mood: "bold", finish: null, ownedOnly: false },
+    savedAt: `2026-11-${String(index).padStart(2, "0")}T12:00:00.000Z`,
+    steps: [
+      { role: "base", label: "Base", hex: "#8B1E3F", source: "owned", shadeId: String(100 + index), brand: "Essie", name: "Sold It" },
+      { role: "accent", label: "Gradient", hex: "#C2185B", source: "catalog", shadeId: "3", brand: "Essie", name: "Raspberry" },
+      { role: "accent", label: "Accent nail", hex: "#F06292", source: "catalog", shadeId: "10", brand: "OPI", name: "Pink Pop" },
+    ],
+  };
+}
+
+/** What each part of the mocked API does right now; a test changes it as it goes. */
+class MockApi {
+  owned: "ok" | "fail" = "ok";
+  catalog: "ok" | "fail" = "ok";
+  looks: "ok" | "fail" = "ok";
+  shades: "ok" | "fail" = "ok";
+  collection = OWNED;
+  catalogRows = [PINK];
+  saved: SavedLook[] = [];
+  sharedKeys = new Set<string>();
+  /** Queries of every catalog request, and of every save. */
+  catalogQueries: URLSearchParams[] = [];
+  saves: URLSearchParams[] = [];
+  /** Held back until it resolves. */
+  catalogGate: Promise<void> = Promise.resolve();
+}
+
+const failure = { status: 500, json: { error: "relation user_look does not exist" } };
+
+async function mockApi(page: Page): Promise<MockApi> {
+  const api = new MockApi();
+  await page.route("**/api/config/flags", (route) =>
+    route.fulfill({ json: { flags: { shareableWishlist: false, shareableLooks: true, bottleCapture: false } } })
+  );
+  await page.route("**/api/polishes?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const answer = (polishes: unknown[]) => route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 250 } });
+    if (query.get("status") === "owned") return api.owned === "ok" ? answer(api.collection) : route.fulfill(failure);
+    api.catalogQueries.push(query);
+    await api.catalogGate;
+    if (api.catalog === "fail") return route.fulfill(failure);
+    return answer(query.get("category") === "color" ? api.catalogRows : []);
+  });
+  await page.route(/\/api\/polishes\/\d+$/, (route) => {
+    const id = route.request().url().split("/").pop();
+    if (api.shades === "fail") return route.fulfill(failure);
+    const row = [...OWNED, PINK].find((p) => p.id === id);
+    return row ? route.fulfill({ json: row }) : route.fulfill({ status: 404, json: { error: "Polish not found" } });
+  });
+  await page.route("**/api/look-share", (route) =>
+    route.fulfill({
+      json: {
+        shares: [...api.sharedKeys].map((lookKey) => ({ lookKey, enabled: true, token: "t", path: "/l/?token=t", displayName: null, createdAt: DATE, revokedAt: null })),
+      },
+    })
+  );
+  await page.route(/\/api\/looks(\?.*)?$/, (route) => {
+    const request = route.request();
+    const query = new URL(request.url()).searchParams;
+    if (api.looks === "fail") return route.fulfill(failure);
+    if (request.method() === "GET") return route.fulfill({ json: { looks: api.saved } });
+    if (request.method() === "DELETE") {
+      api.saved = api.saved.filter((l) => l.id !== query.get("key"));
+      return route.fulfill({ status: 204 });
+    }
+    api.saves.push(query);
+    const look = { ...(request.postDataJSON() as SavedLook), savedAt: new Date().toISOString() };
+    if (api.saved.length >= 30) {
+      const replace = query.get("replace");
+      if (!replace) {
+        const looks = [...api.saved].reverse().map(({ id, name, savedAt }) => ({ id, name, savedAt, shared: api.sharedKeys.has(id) }));
+        return route.fulfill({ status: 409, json: { error: "full", code: "saved_looks_full", looks } });
+      }
+      api.saved = api.saved.filter((l) => l.id !== replace);
+    }
+    api.saved = [look, ...api.saved];
+    return route.fulfill({ status: 201, json: look });
+  });
+  return api;
+}
+
+const card = (page: Page, name = "Berry Gradient") => page.getByRole("article", { name });
+const step = (page: Page, label: string) => card(page).getByRole("listitem").filter({ hasText: label }).first();
+const tab = (page: Page, name: RegExp) => page.getByRole("group", { name: "Show" }).getByRole("button", { name });
+
+/** Visible buttons and links in the page's main part that are smaller than 44 px either way. */
+async function smallTargets(page: Page, scope = "main") {
+  return page.evaluate(async (selector) => {
+    // A dialog zooms in: measure it at rest.
+    await Promise.all(document.querySelector(selector)!.getAnimations().map((animation) => animation.finished));
+    const found = [...document.querySelectorAll(`${selector} button, ${selector} a, ${selector} label`)];
+    return found
+      .map((el) => ({ text: el.textContent?.trim(), box: el.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && (box.width < 43.5 || box.height < 43.5))
+      .map(({ text, box }) => `${text} ${Math.round(box.width)}x${Math.round(box.height)}`);
+  }, scope);
+}
+
+const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+const SIZES = [
+  { name: "phone", phone: true, use: { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true } },
+  { name: "desktop", phone: false, use: { viewport: { width: 1280, height: 900 }, hasTouch: false, isMobile: false } },
+];
+
+for (const { name, phone, use } of SIZES) {
+  test.describe(name, () => {
+    test.use(use);
+
+    test("three looks from the collection, with the gaps asked for by color", async ({ page }) => {
+      const api = await mockApi(page);
+      await page.goto("/polishes/looks/?occasion=date&mood=bold&finish=flake");
+      await expect(page.getByRole("article")).toHaveCount(3);
+      await expect(step(page, "Base")).toContainText("Berry Nights");
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      await expect(step(page, "Accent nail")).toContainText("To add");
+
+      expect(api.catalogQueries.length).toBeGreaterThan(1);
+      for (const query of api.catalogQueries) expect(query.get("nearHex")).toMatch(/^[0-9A-F]{6}/);
+      const categories = api.catalogQueries.map((q) => q.get("category"));
+      expect(categories.filter((c) => c === "topper")).toHaveLength(1);
+      expect(new Set(categories)).toEqual(new Set(["color", "topper"]));
+
+      // Said once, in one short sentence.
+      await expect(page.getByRole("status").filter({ hasText: "3 looks:" })).toHaveCount(1);
+      expect(await page.locator("main [aria-live]").count()).toBe(0);
+      await expect(page.getByRole("main")).not.toContainText(/#[0-9A-Fa-f]{6}/);
+      expect(await pageWidth(page)).toBeLessThanOrEqual(0);
+      await expect(card(page).locator("[data-slot=button][data-variant=default]")).toHaveCount(1);
+      if (phone) expect(await smallTargets(page)).toEqual([]);
+    });
+
+    test("a swap keeps the focus and stays when the catalog arrives and after a trip to a polish", async ({ page }) => {
+      const api = await mockApi(page);
+      let release = () => {};
+      api.catalogGate = new Promise((resolve) => (release = resolve));
+      await page.goto(URL_BERRY);
+      const swap = step(page, "Base").getByRole("button", { name: "Swap Base" });
+      await swap.click();
+      if (phone) expect(await smallTargets(page)).toEqual([]);
+      await step(page, "Base").getByRole("button", { name: /Wine Bar/ }).click();
+      await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
+      await expect(swap).toBeFocused();
+      await expect(page.getByRole("status").filter({ hasText: "Berry Gradient, Base: now Wine Bar." })).toHaveCount(1);
+      await expect(step(page, "Accent nail")).toContainText("Looking for a light pink shade…");
+
+      release();
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
+
+      await step(page, "Base").getByRole("link", { name: /Wine Bar/ }).click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.goBack();
+      await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
+
+      // Back to the recommended polish, and Shuffle starts over.
+      await step(page, "Base").getByRole("button", { name: "Swap Base" }).click();
+      await step(page, "Base").getByRole("button", { name: /Berry Nights/ }).click();
+      await expect(step(page, "Base").getByRole("link", { name: /Berry Nights/ })).toBeVisible();
+      await expect(page).not.toHaveURL(/swap=/);
+    });
+
+    test("a saved look opens with its polishes, order and shopping list", async ({ page }) => {
+      const api = await mockApi(page);
+      await page.goto(URL_BERRY);
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      const save = card(page).getByRole("button", { name: "Save" });
+      await save.click();
+      await expect(card(page).getByRole("button", { name: "Saved", pressed: true })).toBeFocused();
+      expect(api.saved.map((l) => l.id)).toEqual(["berry-gradient:1,3,10"]);
+
+      await tab(page, /^Saved \(1\)$/).click();
+      await page.getByRole("button", { name: "Open Berry Gradient" }).click();
+      const dialog = page.getByRole("dialog", { name: "Berry Gradient" });
+      await expect(dialog.getByRole("link", { name: /Berry Nights/ })).toBeVisible();
+      await expect(dialog.getByRole("heading", { name: "How to apply it" })).toBeVisible();
+      await expect(dialog).toContainText("Two thin coats of Berry Nights");
+      await expect(dialog.getByRole("button", { name: "Wishlist: Pink Pop" })).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(0);
+      if (phone) expect(await smallTargets(page, "[role=dialog]")).toEqual([]);
+
+      // A trip to one of its polishes comes back to the open look.
+      await dialog.getByRole("link", { name: /Berry Nights/ }).click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.goBack();
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+
+      await page.getByRole("button", { name: "Remove Berry Gradient from saved looks" }).click();
+      await expect(page.getByText("No saved looks yet.")).toBeVisible();
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByRole("button", { name: "Open Berry Gradient" })).toBeVisible();
+    });
+
+    test("a full account asks which look to replace, and never suggests a shared one", async ({ page }) => {
+      const api = await mockApi(page);
+      api.saved = Array.from({ length: 30 }, (_, i) => savedLook(30 - i));
+      api.sharedKeys.add(savedLook(1).id);
+      await page.goto(URL_BERRY);
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      const save = card(page).getByRole("button", { name: "Save" });
+      await save.click();
+      const dialog = page.getByRole("dialog", { name: "Make room for Berry Gradient?" });
+      await expect(dialog.getByRole("radio", { name: /Old look 1 .*has a share link/ })).not.toBeChecked();
+      await expect(dialog.getByRole("radio", { name: /Old look 2 / })).toBeChecked();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(0);
+      if (phone) expect(await smallTargets(page, "[role=dialog]")).toEqual([]);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      expect(api.saved).toHaveLength(30);
+      await expect(save).toHaveAttribute("aria-pressed", "false");
+
+      await save.click();
+      await dialog.getByRole("radio", { name: /Old look 1 / }).check();
+      await dialog.getByRole("button", { name: "Replace and end its link" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(card(page).getByRole("button", { name: "Saved" })).toBeVisible();
+      expect(Object.fromEntries(api.saves.at(-1)!)).toEqual({ replace: savedLook(1).id, endShare: "1" });
+      expect(api.saved.some((l) => l.name === "Old look 1")).toBe(false);
+      expect(api.saved).toHaveLength(30);
+    });
+
+    test("a collection that does not load says so, also with Owned only, and tries again", async ({ page }) => {
+      const api = await mockApi(page);
+      api.owned = "fail";
+      await page.goto(`${URL_BERRY}&owned=1`);
+      const alert = page.getByRole("alert").filter({ hasText: "Couldn't load your collection" });
+      await expect(alert).toBeVisible();
+      await expect(page.getByRole("main")).not.toContainText("relation user_look");
+      await expect(page.getByRole("article")).toHaveCount(0);
+      api.owned = "ok";
+      await alert.getByRole("button", { name: "Try again" }).click();
+      await expect(alert).toBeHidden();
+      await expect(page.getByRole("main")).toContainText(/can be made/);
+    });
+
+    test("a catalog that does not load is not taken for an empty one", async ({ page }) => {
+      const api = await mockApi(page);
+      api.catalog = "fail";
+      await page.goto(URL_BERRY);
+      await expect(page.getByText("Couldn't load polishes to add, so some steps show only a color.")).toBeVisible();
+      await expect(step(page, "Accent nail").getByRole("link", { name: "Find a light pink shade" })).toBeVisible();
+      await card(page).getByRole("button", { name: "Details" }).click();
+      const dialog = page.getByRole("dialog", { name: "Berry Gradient" });
+      await expect(dialog).toContainText("Couldn't load polishes to buy.");
+      await expect(dialog).not.toContainText("Nothing else comes this close");
+      api.catalog = "ok";
+      await dialog.getByRole("button", { name: "Try again" }).click();
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+    });
+
+    test("saved looks that do not load are not called none", async ({ page }) => {
+      const api = await mockApi(page);
+      api.looks = "fail";
+      await page.goto("/polishes/looks/?view=saved");
+      await expect(page.getByText("Couldn't load your saved looks")).toBeVisible();
+      await expect(page.getByText("No saved looks yet.")).toHaveCount(0);
+      api.looks = "ok";
+      api.saved = [savedLook(1)];
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByRole("button", { name: "Open Old look 1" })).toBeVisible();
+
+      // Opened while the polishes cannot be looked up: what was saved shows, nothing is claimed.
+      api.shades = "fail";
+      await page.getByRole("button", { name: "Open Old look 1" }).click();
+      const dialog = page.getByRole("dialog", { name: "Old look 1" });
+      await expect(dialog).toContainText("Couldn't check what you still need for this look.");
+      await expect(dialog).toContainText("Sold It");
+      await expect(dialog).not.toContainText("no longer in the catalog");
+      api.shades = "ok";
+      await dialog.getByRole("button", { name: "Try again" }).click();
+      await expect(dialog).toContainText("no longer in the catalog");
+      // Raspberry was to buy when the look was saved, and is owned now.
+      await expect(dialog.getByRole("listitem").filter({ hasText: "Raspberry" }).first()).toContainText("Owned");
+    });
+
+    test("a color guessed from the name is used last, and says so", async ({ page }) => {
+      const api = await mockApi(page);
+      const guess = polish(4, "Mirage", "", { vendorHex: undefined, nameHex: "#8B1E3F" });
+      api.collection = [WINE, RASPBERRY, guess];
+      await page.goto(URL_BERRY);
+      await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
+      await step(page, "Base").getByRole("button", { name: "Swap Base" }).click();
+      const option = step(page, "Base").getByRole("button", { name: /Mirage/ });
+      await expect(option).toContainText("Estimated color");
+      await option.click();
+      await expect(step(page, "Base").getByRole("link", { name: /Mirage/ })).toContainText("Estimated color");
+    });
+  });
+}

@@ -485,9 +485,20 @@ export async function listSavedLooks(): Promise<SavedLook[]> {
   return (await handleResponse<SavedLookListResponse>(response)).looks;
 }
 
-/** Save (or re-save) a look (`POST /api/looks`); the server keeps the newest 30. */
-export async function saveLookToServer(look: SavedLookInput): Promise<SavedLook> {
-  const response = await fetch(`${API_BASE_URL}/looks`, {
+/**
+ * Save (or re-save) a look (`POST /api/looks`). When the account is full the API answers 409
+ * (`SavedLooksFullResponse`) unless `replace` names the look to remove for it; `endShare` agrees to
+ * end that look's share link.
+ */
+export async function saveLookToServer(
+  look: SavedLookInput,
+  options?: { replace?: string; endShare?: boolean }
+): Promise<SavedLook> {
+  const params = new URLSearchParams();
+  if (options?.replace) params.set("replace", options.replace);
+  if (options?.endShare) params.set("endShare", "1");
+  const qs = params.toString();
+  const response = await fetch(`${API_BASE_URL}/looks${qs ? `?${qs}` : ""}`, {
     method: "POST",
     headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ id: look.id, templateId: look.templateId, name: look.name, vibe: look.vibe, steps: look.steps }),
