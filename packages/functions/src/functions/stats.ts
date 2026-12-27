@@ -20,6 +20,7 @@ import { internalServerError } from "../lib/errors";
 import {
   COLLECTION_STATS_CACHE_TTL_SECONDS,
   collectionStatsCacheKey,
+  collectionStatsVersionKey,
   loadCollectionStats,
 } from "../lib/collection-stats";
 
@@ -32,7 +33,9 @@ export async function getCollectionStats(
 ): Promise<HttpResponseInit> {
   context.log(`GET /api/stats/collection (user ${userId})`);
   try {
-    const cacheKey = collectionStatsCacheKey(userId);
+    // Read before the database, so a write in between is not hidden by the answer cached below.
+    const version = await cacheGetJson<string>(collectionStatsVersionKey(userId));
+    const cacheKey = collectionStatsCacheKey(userId, version);
     const cached = await cacheGetJson<CollectionStatsResponse>(cacheKey);
     if (cached) {
       return { status: 200, headers: STATS_RESPONSE_HEADERS, jsonBody: cached };

@@ -1,5 +1,10 @@
-import { cacheDelete, cacheDeleteByPrefix } from "./cache";
-import { COLLECTION_STATS_CACHE_PREFIX, collectionStatsCacheKey } from "./collection-stats";
+import { randomUUID } from "node:crypto";
+import { cacheDelete, cacheDeleteByPrefix, cacheSetJson } from "./cache";
+import {
+  COLLECTION_STATS_CACHE_PREFIX,
+  COLLECTION_STATS_VERSION_TTL_SECONDS,
+  collectionStatsVersionKey,
+} from "./collection-stats";
 
 /**
  * Drop the caller's cached polish list pages, the detail entries of `shadeIds` (keys built in
@@ -11,7 +16,8 @@ export async function invalidatePolishCachesForUser(userId: number, shadeIds: nu
   await Promise.all([
     cacheDeleteByPrefix(`polishes:list:u:${userId}:`),
     ...shadeIds.map((shadeId) => cacheDeleteByPrefix(`polishes:detail:u:${userId}:id:${shadeId}:`)),
-    cacheDelete(collectionStatsCacheKey(userId)),
+    // A new version leaves the cached stats behind, one that a request is still computing included.
+    cacheSetJson(collectionStatsVersionKey(userId), randomUUID(), COLLECTION_STATS_VERSION_TTL_SECONDS),
   ]);
 }
 

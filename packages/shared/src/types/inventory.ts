@@ -1,9 +1,10 @@
+import { countsForWear } from "../constants/product-categories";
+
 /**
  * Inventory status model (issue #261).
  *
  * Each `user_inventory_item` row carries one status. "Untried" is not a status: it is derived
- * as `status === "owned"` with no `triedAt` (see `isUntriedInventory`), and the API returns it
- * as `Polish.isUntried`.
+ * (see `isUntriedInventory`), and the API returns it as `Polish.isUntried`.
  */
 export const POLISH_STATUSES = ["owned", "wishlist", "destash", "archived"] as const;
 
@@ -26,12 +27,17 @@ export function isOwnedStatus(status: PolishStatus | null | undefined): boolean 
   return status === "owned";
 }
 
-/** Derived "untried": owned and never tried. Mirrors the SQL behind `Polish.isUntried`. */
+/**
+ * Derived "untried": an owned color polish or topper that was never tried. Base coats, top coats,
+ * treatments and accessories are never untried (#1003, `WEAR_CATEGORIES`). The one rule behind the
+ * dashboard's numbers, the "Untried" list and badge; the API's SQL mirror is `UNTRIED_SQL`.
+ */
 export function isUntriedInventory(item: {
   status?: PolishStatus | null;
   triedAt?: string | null;
+  productCategory?: string | null;
 }): boolean {
-  return item.status === "owned" && !item.triedAt;
+  return item.status === "owned" && !item.triedAt && countsForWear(item.productCategory);
 }
 
 /**

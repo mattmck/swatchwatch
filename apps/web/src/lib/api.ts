@@ -538,21 +538,28 @@ export async function deleteSavedLook(key: string): Promise<void> {
   if (!response.ok && response.status !== 404) await handleResponse<unknown>(response);
 }
 
-/** The caller's dashboard aggregates (`GET /api/stats/collection`, cached server-side ≤60s). */
 let collectionStatsInFlight: Promise<CollectionStatsResponse> | null = null;
 
 /**
- * `GET /api/stats/collection`. Callers that ask while a request is in flight (the dashboard's
- * wishlist card and its stats section) share it; the next call after it settles fetches again.
+ * The caller's dashboard aggregates (`GET /api/stats/collection`, cached server-side ≤60s and dropped
+ * on every write). Callers that ask while a request is in flight (the dashboard's wishlist card and
+ * its stats) share it; the next call after it settles fetches again.
  */
 export function getCollectionStats(): Promise<CollectionStatsResponse> {
-  collectionStatsInFlight ??= (async () => {
+  if (collectionStatsInFlight) return collectionStatsInFlight;
+  const request = (async () => {
     const response = await fetch(`${API_BASE_URL}/stats/collection`, { headers: await getAuthHeaders() });
     return handleResponse<CollectionStatsResponse>(response);
   })().finally(() => {
-    collectionStatsInFlight = null;
+    if (collectionStatsInFlight === request) collectionStatsInFlight = null;
   });
-  return collectionStatsInFlight;
+  collectionStatsInFlight = request;
+  return request;
+}
+
+/** After a write: the next `getCollectionStats` asks again instead of sharing an answer from before it. */
+export function forgetCollectionStatsInFlight(): void {
+  collectionStatsInFlight = null;
 }
 
 /**

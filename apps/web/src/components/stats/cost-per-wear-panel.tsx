@@ -1,7 +1,16 @@
 import Link from "next/link";
-import type { CollectionStatsResponse, CostPerWearEntry } from "swatchwatch-shared";
+import type { CollectionStatsResponse, CostPerWearEntry, Polish } from "swatchwatch-shared";
 import { ColorDot } from "@/components/color-dot";
-import { currencyLabel, findCostPerWear, formatMoney, statsDisplayHex } from "@/lib/collection-stats";
+import { COLLECTION_HREF } from "@/lib/app-nav";
+import {
+  countPolishes,
+  currencyLabel,
+  findCostPerWear,
+  formatMoney,
+  logManiHref,
+  polishToLog,
+  statsDisplayHex,
+} from "@/lib/collection-stats";
 import { StatsEmpty, StatsPanel } from "./stats-panel";
 import { detailHref } from "@/lib/detail-href";
 
@@ -23,9 +32,9 @@ function CostList({
             <>
               <ColorDot hex={statsDisplayHex(entry)} size="sm" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{entry.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {formatMoney(entry.price, currency)} · {entry.wearCount} {entry.wearCount === 1 ? "wear" : "wears"}
+                <span className="block break-words text-sm font-medium">{entry.name}</span>
+                <span className="block break-words text-xs text-muted-foreground">
+                  {entry.brand} · {formatMoney(entry.price, currency)} · {entry.wearCount} {entry.wearCount === 1 ? "wear" : "wears"}
                 </span>
               </span>
               <span className="shrink-0 text-sm font-medium tabular-nums">
@@ -55,46 +64,57 @@ function CostList({
   );
 }
 
-/** Cost per wear for owned, priced, worn polishes in one currency: best and worst value. */
+/** Cost per wear for owned, priced, worn polishes in one currency: the lowest and the highest. */
 export function CostPerWearPanel({
   stats,
   currency,
+  owned,
+  className,
 }: {
   stats: CollectionStatsResponse | null;
   currency: string;
+  owned: readonly Polish[];
+  className?: string;
 }) {
   const group = stats ? findCostPerWear(stats, currency) : undefined;
   const label = group ? currencyLabel(group.currency) : null;
+  const waiting = group?.pricedUnwornCount ?? 0;
+  const start = waiting > 0 ? polishToLog(owned, currency) : undefined;
 
   return (
     <StatsPanel
       title="Cost per wear"
-      description={label ? `Price ÷ manis logged, ${label}` : "Price ÷ manis logged"}
+      description={`Price divided by the manis logged with it${label ? `, ${label}` : ""}`}
       loading={!stats}
+      className={className}
     >
       {stats && (!group || group.wornCount === 0) && (
         <StatsEmpty
           message={
-            group && group.pricedUnwornCount > 0
-              ? `${group.pricedUnwornCount} priced ${group.pricedUnwornCount === 1 ? "polish is" : "polishes are"} waiting for a first wear. Log a mani to see cost per wear.`
-              : "Add a purchase price and log a mani to see cost per wear."
+            waiting > 0
+              ? `${countPolishes(waiting)} with a price ${waiting === 1 ? "hasn't" : "haven't"} been worn yet. Log a mani to see what each wear costs.`
+              : stats.costPerWear.currencies.length > 0
+                ? "No color polish you own has a price in this currency."
+                : "Add what you paid for a color polish you own, then log a mani with it."
           }
-          actionLabel="Log a mani"
-          actionHref="/manis"
+          action={
+            waiting > 0
+              ? start && { label: `Log a mani with ${start.name}`, href: logManiHref(start) }
+              : { label: "Open your collection", href: COLLECTION_HREF }
+          }
         />
       )}
       {group && group.wornCount > 0 && (
         <>
-          <div className="flex flex-col gap-4 sm:flex-row">
-            <CostList title="Best value" entries={group.best} currency={group.currency} />
+          <div className="flex flex-col gap-4 sm:flex-row lg:gap-10">
+            <CostList title="Lowest per wear" entries={group.best} currency={group.currency} />
             {group.worst.length > 0 && (
-              <CostList title="Worst value" entries={group.worst} currency={group.currency} />
+              <CostList title="Highest per wear" entries={group.worst} currency={group.currency} />
             )}
           </div>
-          {group.pricedUnwornCount > 0 && (
+          {waiting > 0 && (
             <p className="mt-3 text-xs text-muted-foreground">
-              {group.pricedUnwornCount} priced {group.pricedUnwornCount === 1 ? "polish hasn't" : "polishes haven't"}{" "}
-              been worn yet.
+              {countPolishes(waiting)} with a price {waiting === 1 ? "hasn't" : "haven't"} been worn yet.
             </p>
           )}
         </>
