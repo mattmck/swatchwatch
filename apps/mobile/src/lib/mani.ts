@@ -18,7 +18,9 @@ import {
   type ManicureWearStat,
   type Polish,
 } from "swatchwatch-shared";
+import type { LostForGood, ManiDelete } from "./fresh-mani";
 import { localIsoDate } from "./status";
+import { placeNow } from "./status-change";
 
 export interface ManiEntry {
   shadeId: string;
@@ -171,6 +173,42 @@ export function maniLoggedText(wornOn: string, options: { withoutPhoto?: boolean
  */
 export function maniUndoneText(stat: Pick<ManicureWearStat, "wearCount" | "triedAt"> | undefined, category: Polish["productCategory"]): string {
   return stat?.triedAt && !stat.wearCount && countsForWear(category) ? "Mani log undone. This polish still counts as tried." : "Mani log undone.";
+}
+
+/** The question before a mani that could not come back as it was is deleted. */
+export function deleteManiQuestion(wornOn: string, why: LostForGood, today: string = localIsoDate()): string {
+  const reason =
+    why.kind === "photo"
+      ? "Its photo is deleted with it, so this can't be undone."
+      : why.kind === "polish"
+        ? `${notLoggableText(why.polish)} So this can't be undone.`
+        : "Whether it could be put back couldn't be checked, so you may not be able to undo this.";
+  return `${formatWornOn(wornOn, today)}. ${reason}`;
+}
+
+/** "OPI Big Apple Red is archived now, so it can't be logged as worn." An owned one that can't be is an accessory. */
+export function notLoggableText(polish: Pick<Polish, "brand" | "name" | "status">): string {
+  return `${polish.brand} ${polish.name} ${polish.status === "owned" ? "is marked as an accessory" : placeNow(polish.status)}, so it can't be logged as worn.`;
+}
+
+const reasonOf = (error: unknown) => (error instanceof Error && error.message) || "Try again.";
+
+/** What the log says when a mani was not (or maybe not) deleted. */
+export function maniNotDeletedText(result: Extract<ManiDelete, { kind: "changed" | "kept" | "unclear" }>): string {
+  switch (result.kind) {
+    case "changed":
+      return "The mani wasn't deleted: it was changed somewhere else. Look at how it is now, then delete it if you still want to.";
+    case "kept":
+      return `The mani wasn't deleted. ${reasonOf(result.error)}`;
+    case "unclear":
+      return `The mani may not be deleted. ${reasonOf(result.error)}`;
+  }
+}
+
+/** The same for the Undo of a one-tap log. */
+export function maniNotUndoneText(result: Extract<ManiDelete, { kind: "changed" | "kept" | "unclear" }>): string {
+  if (result.kind === "changed") return "That mani was changed since, so it wasn't undone. You can delete it in the mani log.";
+  return `The mani ${result.kind === "kept" ? "wasn't" : "may not be"} undone. ${reasonOf(result.error)}`;
 }
 
 /** The polish with the wear stats a mani write answered; without one for it, as it was. */

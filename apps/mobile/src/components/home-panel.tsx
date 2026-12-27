@@ -1,10 +1,10 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { Polish } from "swatchwatch-shared";
+import type { Manicure, Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
 import { cacheWriter, readCache } from "@/lib/api-cache";
-import { errorMessage, listAllPolishes, listPolishes, undoManicure } from "@/api/client";
+import { errorMessage, listAllPolishes, listPolishes } from "@/api/client";
 import { GettingStarted } from "./getting-started";
 import { isBrandNewCollection } from "@/lib/onboarding";
 import { summarizeCollection, type CollectionSummary } from "@/lib/collection-summary";
@@ -20,8 +20,8 @@ import {
   type RandomSource,
 } from "@/lib/pick-for-me";
 import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
-import { maniUndoneText, withWearStat } from "@/lib/mani";
-import { logWithOneTap } from "@/lib/quick-log";
+import { maniNotUndoneText, maniUndoneText, withWearStat } from "@/lib/mani";
+import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
@@ -60,7 +60,8 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   const [pick, setPick] = useState<PickResult | null>(null);
   const [noPick, setNoPick] = useState(false);
   const [logging, setLogging] = useState(false);
-  const [logged, setLogged] = useState<{ id: string; label: string } | null>(null);
+  const [logged, setLogged] = useState<{ mani: Manicure; label: string; undoable: boolean } | null>(null);
+  const [undoing, setUndoing] = useState(false);
   /** What an Undo came to, until the next pick or log. */
   const [undone, setUndone] = useState<string | null>(null);
   /** "Pair it": owned pairings for the current pick, and which of them to log with it. */
@@ -133,11 +134,12 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
     setUndone(null);
     try {
       const request = buildPickManicure(pick.polish, pairings, selectedPairs, localIsoDate());
-      const { logged: entry, isRepeat } = await logWithOneTap(request);
+      const { logged: entry, isRepeat, undoable } = await logWithOneTap(request);
       const stat = entry.wearStats.find((s) => s.shadeId === pick.polish.id);
       const extra = request.polishes.length - 1;
       setLogged({
-        id: entry.id,
+        mani: entry,
+        undoable,
         label: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${extra > 0 ? ` with ${extra} more` : ""}${stat ? ` · worn ${stat.wearCount}×` : ""}`,
       });
       // Reflect the new wear stats so the next pick respects the cooldown.
@@ -151,16 +153,21 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
     }
   }
 
-  async function undoLog() {
+  async function undoPick() {
     if (!logged) return;
-    try {
-      const answer = await undoManicure(logged.id);
+    setUndoing(true);
+    setActionError(null);
+    const result = await undoLog(logged.mani);
+    setUndoing(false);
+    if (result.kind === "deleted" || result.kind === "gone") {
+      const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
       // The server's stats, for the cooldown: an undo does not make a polish untried again.
-      if (answer) setData((prev) => withOwned(prev, (p) => withWearStat(p, answer.wearStats)));
+      setData((prev) => withOwned(prev, (p) => withWearStat(p, stats)));
       setLogged(null);
-      setUndone(maniUndoneText(answer?.wearStats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
-    } catch (err) {
-      setActionError(errorMessage(err, "Couldn't undo the log."));
+      setUndone(maniUndoneText(stats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
+    } else if (result.kind !== "cancelled") {
+      setActionError(maniNotUndoneText(result));
+      if (result.kind === "changed") setLogged({ ...logged, undoable: false });
     }
   }
 
@@ -244,7 +251,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
               <AppText variant="small" style={{ color: theme.colors.success, flex: 1 }}>
                 {logged.label}
               </AppText>
-              <Button title="Undo" variant="outline" compact onPress={() => void undoLog()} />
+              {logged.undoable && <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={undoing} onPress={() => void undoPick()} />}
             </View>
           ) : (
             <>

@@ -30,6 +30,7 @@ import {
   type FeatureFlagsResponse,
   type FinishTypeListResponse,
   type GapSquaresResponse,
+  type Manicure,
   type ManicureCreateRequest,
   type ManicureDeleteResponse,
   type ManicureFilters,
@@ -314,6 +315,11 @@ export function listManicures(filters: ManicureFilters = {}): Promise<ManicureLi
   );
 }
 
+/** One mani as it is now (`GET /api/manicures/{id}`). */
+export function getManicure(id: string | number): Promise<Manicure> {
+  return apiRequest<Manicure>(`/manicures/${encodeURIComponent(String(id))}`);
+}
+
 /** Log a mani. Screens go through `lib/log-mani.ts`, which keeps the `clientRequestId` across retries. */
 export function createManicure(data: ManicureCreateRequest): Promise<ManicureMutationResponse> {
   return collectionWrite(apiRequest<ManicureMutationResponse>("/manicures", { method: "POST", body: data }), { manis: true });
@@ -326,16 +332,7 @@ export function updateManicure(id: string | number, data: ManicureUpdateRequest)
   });
 }
 
-/** Delete a mani; one that is already gone (an earlier try whose answer was lost) resolves to null. */
-export async function undoManicure(id: string | number): Promise<ManicureDeleteResponse | null> {
-  try {
-    return await deleteManicure(id);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
-    throw error;
-  }
-}
-
+/** Delete a mani. Screens go through `lib/quick-log.ts`, which reads it first and says what can be undone. */
 export function deleteManicure(id: string | number): Promise<ManicureDeleteResponse> {
   return collectionWrite(apiRequest<ManicureDeleteResponse>(`/manicures/${encodeURIComponent(String(id))}`, { method: "DELETE" }), {
     manis: true,

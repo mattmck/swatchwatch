@@ -833,6 +833,7 @@ describe("undoing a mani", () => {
         ...BASE,
         "GET /polishes/1": color,
         "GET /manicures": { manicures: [], total: 0 },
+        "GET /manicures/5": mani("5", "2026-12-27", "Shade 1"),
         "GET /inventory/1/nail-photo": { photo: null },
         "GET /polishes?category=color": page([]),
         "POST /manicures": { ...mani("5", "2026-12-27", "Shade 1"), wearStats: [stat] },

@@ -14,6 +14,8 @@ interface QuickLogAttempt {
   wornOn: string;
   shadeIds: string[];
   requestId: string;
+  /** The mani, once an answer has named it. */
+  manicureId?: string;
   /** An answer has said that it is logged; until then a tap is a retry, not a repeat. */
   confirmed: boolean;
 }
@@ -34,12 +36,16 @@ export function createQuickLogAttempts(newId: () => string) {
       return attempt;
     },
     /** Take over what the server answered: the mani may have been edited in the log, or moved to another day. */
-    confirm(requestId: string, mani: Pick<Manicure, "wornOn" | "polishes">): void {
+    confirm(requestId: string, mani: Pick<Manicure, "id" | "wornOn" | "polishes">): void {
       const shadeIds = mani.polishes.map((polish) => polish.shadeId);
       attempts = attempts.flatMap((attempt) => {
         if (attempt.requestId !== requestId) return [attempt];
-        return attempt.wornOn === mani.wornOn ? [{ ...attempt, shadeIds, confirmed: true }] : [];
+        return attempt.wornOn === mani.wornOn ? [{ ...attempt, shadeIds, manicureId: mani.id, confirmed: true }] : [];
       });
+    },
+    /** A deleted one-tap mani was put back as a new one with an id of its own: the buttons mean that one now. */
+    replace(deletedId: string, requestId: string, manicureId: string): void {
+      attempts = attempts.map((attempt) => (attempt.manicureId === deletedId ? { ...attempt, requestId, manicureId } : attempt));
     },
     clear(): void {
       attempts = [];
@@ -53,22 +59,28 @@ function stillHolds(mani: Pick<Manicure, "wornOn" | "polishes">, request: Manicu
   return mani.wornOn === request.wornOn && shadeIdsOf(request).every((id) => mani.polishes.some((polish) => polish.shadeId === id));
 }
 
+/** Whether `mani` is only what `request` logs, with nothing added to it since: then an Undo loses nothing else. */
+export function isBareQuickLog(mani: Pick<Manicure, "wornOn" | "notes" | "photoImageId" | "polishes">, request: ManicureCreateRequest): boolean {
+  return !mani.photoImageId && !mani.notes && mani.polishes.length === request.polishes.length && stillHolds(mani, request);
+}
+
 /**
  * Log `request` with one tap: the mani an earlier tap logged, or a new one. An earlier one that no
  * longer has the polishes is passed over; `confirm` takes each such attempt out of the running, so
- * this ends. `isRepeat`: it was already in the log and the user had been told so.
+ * this ends. `isRepeat`: it was already in the log and the user had been told so. `undoable`: an Undo
+ * would take away nothing but what the tap logs.
  */
 export async function quickLog(
   request: ManicureCreateRequest,
   create: CreateMani,
   attempts: QuickLogAttempts,
-): Promise<{ logged: ManicureMutationResponse; isRepeat: boolean }> {
+): Promise<{ logged: ManicureMutationResponse; isRepeat: boolean; undoable: boolean }> {
   for (;;) {
     const { requestId, confirmed } = attempts.find(request);
     const logged = await create({ ...request, clientRequestId: requestId });
     attempts.confirm(requestId, logged);
-    if (!logged.alreadyLogged) return { logged, isRepeat: false };
-    if (stillHolds(logged, request)) return { logged, isRepeat: confirmed };
+    if (!logged.alreadyLogged) return { logged, isRepeat: false, undoable: true };
+    if (stillHolds(logged, request)) return { logged, isRepeat: confirmed, undoable: isBareQuickLog(logged, request) };
   }
 }
 

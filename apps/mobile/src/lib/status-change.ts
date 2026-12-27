@@ -38,9 +38,13 @@ const PLACES: Record<PolishStatus, string> = {
   archived: "is archived now",
 };
 
+/** Where a polish is now, after its name: "is archived now". */
+export function placeNow(status: PolishStatus | null | undefined): string {
+  return status ? PLACES[status] : "isn't in your collection or on your wishlist any more";
+}
+
 export function outdatedMessage(polish: Pick<Polish, "name" | "status">): string {
-  const place = polish.status ? PLACES[polish.status] : "isn't in your collection or on your wishlist any more";
-  return `${polish.name} ${place}, so nothing was changed.`;
+  return `${polish.name} ${placeNow(polish.status)}, so nothing was changed.`;
 }
 
 /** The answer to a write leaves out the store link and the photos: keep what was shown. */

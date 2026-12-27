@@ -14,7 +14,7 @@ import {
 import { createManicure, errorMessage, listPolishes, updateManicure, uploadManicurePhoto } from "@/api/client";
 import { newClientRequestId } from "@/lib/client-request-id";
 import { createFormLog, lookOfMani } from "@/lib/log-mani";
-import { lookForUnconfirmedMani, outcomeUnknown } from "@/lib/collection-writes";
+import { lookAtManisAgain, outcomeUnknown } from "@/lib/collection-writes";
 import { confirmDestructive, pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import {
   addEntry,
@@ -159,7 +159,7 @@ function SheetBody({
     const question = closeManiQuestion({ changed, unconfirmed, photoLost: photoFailure !== null });
     if (question && !(await confirmDestructive(question.title, question.message, question.confirm, "Keep editing"))) return;
     if (photoFailure) return finish(photoFailure.mani, true);
-    if (unconfirmed) lookForUnconfirmedMani();
+    if (unconfirmed) lookAtManisAgain();
     onClose();
   }
   useEffect(() => {

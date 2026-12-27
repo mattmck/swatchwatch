@@ -8,6 +8,7 @@ import {
   resolveDisplayHex,
   resolvePolishFinishes,
   resolveShownFinishes,
+  type Manicure,
   type Polish,
   type PolishUpdateRequest,
   type PolishDupesResponse,
@@ -17,7 +18,6 @@ import {
   errorMessage,
   getPolish,
   getPolishDupes,
-  undoManicure,
   updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
@@ -29,9 +29,9 @@ import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
-import { logWithOneTap } from "@/lib/quick-log";
+import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
-import { maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
+import { maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
   defaultCurrency,
@@ -72,7 +72,7 @@ export default function PolishDetailScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   /** The mani the button logged, while it can be undone here. */
-  const [loggedMani, setLoggedMani] = useState<{ id: string; text: string } | null>(null);
+  const [loggedMani, setLoggedMani] = useState<{ mani: Manicure; text: string; undoable: boolean } | null>(null);
   const [dupes, setDupes] = useState<PolishDupesResponse | null>(null);
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
@@ -216,7 +216,7 @@ export default function PolishDetailScreen() {
     setBusy("mani");
     setActionError(null);
     try {
-      const { logged, isRepeat } = await logWithOneTap({
+      const { logged, isRepeat, undoable } = await logWithOneTap({
         wornOn: localIsoDate(),
         polishes: [{ shadeId: polish.id, role: quickLogRole(finishes) }],
       });
@@ -224,7 +224,8 @@ export default function PolishDetailScreen() {
       replace(polish.id, withWearStat(polish, logged.wearStats));
       setNotice(null);
       setLoggedMani({
-        id: logged.id,
+        mani: logged,
+        undoable,
         text: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${stat ? ` · worn ${stat.wearCount}×` : ""}.`,
       });
     } catch (err) {
@@ -238,16 +239,17 @@ export default function PolishDetailScreen() {
     if (!loggedMani) return;
     setBusy("undo");
     setActionError(null);
-    try {
-      const undone = await undoManicure(loggedMani.id);
+    const result = await undoLog(loggedMani.mani);
+    if (result.kind === "deleted" || result.kind === "gone") {
+      const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
       setLoggedMani(null);
-      setNotice(maniUndoneText(undone?.wearStats.find((s) => s.shadeId === polish?.id), polish?.productCategory));
+      setNotice(maniUndoneText(stats.find((s) => s.shadeId === polish?.id), polish?.productCategory));
       await load();
-    } catch (err) {
-      setActionError(errorMessage(err, "Couldn't undo the log."));
-    } finally {
-      setBusy(null);
+    } else if (result.kind !== "cancelled") {
+      setActionError(maniNotUndoneText(result));
+      if (result.kind === "changed") setLoggedMani({ ...loggedMani, undoable: false });
     }
+    setBusy(null);
   }
 
   return (
@@ -294,7 +296,9 @@ export default function PolishDetailScreen() {
                 <View style={{ flex: 1 }}>
                   <Notice message={loggedMani.text} testID="mani-logged" />
                 </View>
-                <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={busy === "undo"} disabled={busy !== null} onPress={() => void undoTodaysMani()} />
+                {loggedMani.undoable && (
+                  <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={busy === "undo"} disabled={busy !== null} onPress={() => void undoTodaysMani()} />
+                )}
               </View>
             ) : (
               <Button title="Log today's mani" variant="brand" loading={busy === "mani"} disabled={busy !== null} onPress={() => void logTodaysMani()} />
