@@ -769,6 +769,16 @@ describe("functions/admin-users — merge guards", () => {
     assert.doesNotMatch(statements[at(/UPDATE user_inventory_item target/)].sql, /wear_count|last_worn_at/);
   });
 
+  it("drops the request ids of the manis it moves, so none can clash with the target's (#990)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 200);
+    const [moved, ...others] = statements.filter((s) => /UPDATE manicure\s/.test(s.sql));
+    assert.deepEqual(others, []);
+    assert.match(moved.sql, /SET user_id = \$1,\s+client_request_id = NULL\s+WHERE user_id = \$2/);
+    assert.deepEqual(moved.params, [20, 10]);
+  });
+
   it("leaves the target's state alone when the source is active", async () => {
     queryMock = adminQueryMock(async () => ({ rows: [] }));
     const statements = mergeTx(false);

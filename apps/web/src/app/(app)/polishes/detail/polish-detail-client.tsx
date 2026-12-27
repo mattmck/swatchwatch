@@ -373,7 +373,7 @@ export default function PolishDetailClient({
   }
 
   const purchasePrice = formatPurchasePrice(polish.purchasePrice, polish.purchaseCurrency);
-  // Only panels that always render a card: WearHistoryPanel hides itself while loading or on error.
+  // Only panels that always render a card.
   const hasSidePanels = Boolean(polish.inventoryItemId || (dupes && dupeCallout) || dupesUnchecked);
 
   return (
@@ -531,7 +531,7 @@ export default function PolishDetailClient({
         />
       )}
 
-      {features.maniLog && canLogPolish(polish) && (
+      {features.maniLog && polish.status && (
         <WearHistoryPanel
           key={`wear-history-${polish.id}`}
           shadeId={polish.id}
@@ -649,7 +649,7 @@ export default function PolishDetailClient({
                 )}
               </DetailField>
             )}
-            {features.maniLog && canLogPolish(polish) && (
+            {features.maniLog && polish.status && (
               <DetailField label="Worn">
                 {polish.wearCount
                   ? `${polish.wearCount}× · last ${formatWornOn(
@@ -657,9 +657,14 @@ export default function PolishDetailClient({
                       toLocalIsoDate(new Date())
                     )}`
                   : "Not logged yet"}
-                <Link href={`/manis?log=${polish.id}`} className="block text-xs font-normal text-primary hover:underline">
-                  Log a mani with this polish
-                </Link>
+                {canLogPolish(polish) && (
+                  <Link
+                    href={`/manis?log=${polish.id}`}
+                    className="flex items-center text-xs font-normal text-primary hover:underline pointer-coarse:min-h-11"
+                  >
+                    Log a mani with this polish
+                  </Link>
+                )}
               </DetailField>
             )}
           </dl>

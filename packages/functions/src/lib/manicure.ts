@@ -16,15 +16,18 @@ import {
   MANICURE_POLISH_ROLES,
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
+  canLogAsWorn,
   isManicurePolishRole,
   type ManicurePolishRole,
   type ManicureWearStat,
+  type PolishStatus,
+  type ProductCategory,
 } from "swatchwatch-shared";
 
-/** Invalid client input (400) or a reference the caller may not use (404). */
+/** Invalid client input (400), a reference the caller may not use (404) or a request to send again (409). */
 export class ManicureRequestError extends Error {
   constructor(
-    public readonly status: 400 | 404,
+    public readonly status: 400 | 404 | 409,
     message: string
   ) {
     super(message);
@@ -36,9 +39,11 @@ const badRequest = (message: string) => new ManicureRequestError(400, message);
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DIGITS_RE = /^\d+$/;
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Earliest accepted `worn_on`. */
 export const MIN_WORN_ON = "1900-01-01";
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** The earliest timezone is UTC+14: no place on Earth has a later date than the UTC date 14 hours from now. */
+const EARLIEST_TIMEZONE_MS = 14 * 60 * 60 * 1000;
 export const DEFAULT_MANICURE_PAGE_SIZE = 50;
 export const MAX_MANICURE_PAGE_SIZE = 200;
 
@@ -68,7 +73,7 @@ export function parsePositiveId(value: unknown, name: string): number {
 
 /**
  * Validate a calendar date `YYYY-MM-DD` (rejects impossible dates such as 2026-02-30).
- * `latest` (inclusive) caps future dates; a day of slack over UTC "today" covers every timezone.
+ * `latest` (inclusive) caps future dates.
  */
 export function parseIsoDate(value: unknown, name: string, latest?: string): string {
   if (typeof value !== "string" || !ISO_DATE_RE.test(value.trim())) {
@@ -88,9 +93,13 @@ export function parseIsoDate(value: unknown, name: string, latest?: string): str
   return trimmed;
 }
 
-/** Latest accepted `wornOn`: tomorrow in UTC (the user's local "today" in any timezone). */
+/**
+ * Latest accepted `wornOn`: today in the timezone that is furthest ahead, so a date that is still in
+ * the future everywhere is refused. The server does not know the user's timezone; the web form
+ * holds the user to their own local date.
+ */
 export function latestWornOn(now: Date = new Date()): string {
-  return todayUtcIsoDate(new Date(now.getTime() + DAY_MS));
+  return todayUtcIsoDate(new Date(now.getTime() + EARLIEST_TIMEZONE_MS));
 }
 
 /** One validated polish reference (exactly one of `shadeId` / `inventoryItemId`). */
@@ -108,6 +117,14 @@ export interface ParsedManicureBody {
   photoImageId: number | null | undefined;
   /** `undefined` = not sent (keep the list on update). */
   polishes: ManicurePolishRef[] | undefined;
+  /** Create only: the client's id for this mani, lower-cased; null when not sent. */
+  clientRequestId: string | null;
+}
+
+function parseClientRequestId(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || !UUID_RE.test(value)) throw badRequest("clientRequestId must be a UUID");
+  return value.toLowerCase();
 }
 
 function parseNotes(value: unknown): string | null | undefined {
@@ -187,6 +204,7 @@ export function parseManicureBody(
     notes: parseNotes(source.notes),
     photoImageId,
     polishes,
+    clientRequestId: mode === "create" ? parseClientRequestId(source.clientRequestId) : null,
   };
   if (
     mode === "update" &&
@@ -246,12 +264,14 @@ export interface ResolvedManicurePolish {
 
 /**
  * Resolve request polish refs against the caller's inventory (`user_inventory_item` rows of
- * `userId` only). `keepShadeIds` are shades already on the manicure being edited: they stay
- * referenceable by `shadeId` even if the caller has since removed them from the collection.
+ * `userId` only). A polish can be added only when it passes `canLogAsWorn` (owned, not an
+ * accessory). `keepShadeIds` are shades already on the manicure being edited: they stay, even if
+ * the caller has since archived them or removed them from the collection.
  *
  * @throws ManicureRequestError 404 when a ref is not in the caller's inventory (another user's
  *   item, an unknown id, or a catalog shade the caller does not hold — the same answer for all,
- *   so other users' data never leaks), 400 on a duplicate shade + role pair.
+ *   so other users' data never leaks), 400 when it is there but cannot be logged as worn, 400 on a
+ *   duplicate shade + role pair.
  */
 export async function resolveManicurePolishes(
   client: PoolClient,
@@ -262,22 +282,28 @@ export async function resolveManicurePolishes(
   const shadeIds = refs.flatMap((ref) => (ref.shadeId !== undefined ? [ref.shadeId] : []));
   const itemIds = refs.flatMap((ref) => (ref.inventoryItemId !== undefined ? [ref.inventoryItemId] : []));
 
-  const owned = await client.query<{ inventoryItemId: string; shadeId: string }>(
-    `SELECT inventory_item_id::text AS "inventoryItemId", shade_id::text AS "shadeId"
-     FROM user_inventory_item
-     WHERE user_id = $1
-       AND shade_id IS NOT NULL
-       AND (shade_id = ANY($2::bigint[]) OR inventory_item_id = ANY($3::bigint[]))`,
+  const held = await client.query<{
+    inventoryItemId: string;
+    shadeId: string;
+    status: PolishStatus;
+    productCategory: ProductCategory;
+  }>(
+    `SELECT ui.inventory_item_id::text AS "inventoryItemId", ui.shade_id::text AS "shadeId",
+            ui.status, s.product_category AS "productCategory"
+     FROM user_inventory_item ui
+     JOIN shade s ON s.shade_id = ui.shade_id
+     WHERE ui.user_id = $1
+       AND (ui.shade_id = ANY($2::bigint[]) OR ui.inventory_item_id = ANY($3::bigint[]))`,
     [userId, shadeIds, itemIds]
   );
-  const ownedShades = new Set(owned.rows.map((row) => Number(row.shadeId)));
-  const shadeByItem = new Map(owned.rows.map((row) => [Number(row.inventoryItemId), Number(row.shadeId)]));
+  const heldByShade = new Map(held.rows.map((row) => [Number(row.shadeId), row]));
+  const shadeByItem = new Map(held.rows.map((row) => [Number(row.inventoryItemId), Number(row.shadeId)]));
 
   const seen = new Set<string>();
   return refs.map((ref, position) => {
     let shadeId: number | undefined;
     if (ref.shadeId !== undefined) {
-      if (ownedShades.has(ref.shadeId) || keepShadeIds.has(ref.shadeId)) shadeId = ref.shadeId;
+      if (heldByShade.has(ref.shadeId) || keepShadeIds.has(ref.shadeId)) shadeId = ref.shadeId;
     } else if (ref.inventoryItemId !== undefined) {
       shadeId = shadeByItem.get(ref.inventoryItemId);
     }
@@ -286,6 +312,16 @@ export async function resolveManicurePolishes(
         404,
         `polishes[${position}] is not in your collection`
       );
+    }
+    if (!keepShadeIds.has(shadeId)) {
+      const polish = heldByShade.get(shadeId)!;
+      if (!canLogAsWorn(polish)) {
+        throw badRequest(
+          polish.productCategory === "accessory"
+            ? "An accessory can't be logged as worn."
+            : "Only polishes you own can be logged as worn."
+        );
+      }
     }
     const key = `${shadeId}:${ref.role}`;
     if (seen.has(key)) {
@@ -336,12 +372,59 @@ export async function replaceManicurePolishes(
   );
 }
 
+/** Id of the caller's manicure logged with `clientRequestId`, or null. */
+export async function findManicureByRequestId(
+  client: PoolClient,
+  userId: number,
+  clientRequestId: string
+): Promise<number | null> {
+  const found = await client.query<{ manicureId: string }>(
+    `SELECT manicure_id::text AS "manicureId" FROM manicure WHERE user_id = $1 AND client_request_id = $2::uuid`,
+    [userId, clientRequestId]
+  );
+  return found.rows.length > 0 ? Number(found.rows[0].manicureId) : null;
+}
+
 interface WearStatRow {
   shadeId: string;
   inventoryItemId: string;
   wearCount: number | string;
   lastWornAt: Date | string | null;
   triedAt: Date | string | null;
+}
+
+function toWearStats(rows: WearStatRow[]): ManicureWearStat[] {
+  return rows
+    .map((row) => ({
+      shadeId: row.shadeId,
+      inventoryItemId: row.inventoryItemId,
+      wearCount: Number(row.wearCount),
+      lastWornAt: toIso(row.lastWornAt),
+      triedAt: toIso(row.triedAt),
+    }))
+    .sort((a, b) => Number(a.shadeId) - Number(b.shadeId));
+}
+
+/** Current wear stats of the caller's inventory rows for a manicure's polishes; reads only. */
+export async function readManicureWearStats(
+  client: PoolClient,
+  userId: number,
+  manicureId: number
+): Promise<ManicureWearStat[]> {
+  const result = await client.query<WearStatRow>(
+    `SELECT ui.shade_id::text AS "shadeId",
+            ui.inventory_item_id::text AS "inventoryItemId",
+            ui.wear_count AS "wearCount",
+            ui.last_worn_at AS "lastWornAt",
+            ui.tried_at AS "triedAt"
+     FROM user_inventory_item ui
+     WHERE ui.user_id = $1
+       AND ui.shade_id IN (SELECT mp.shade_id FROM manicure_polish mp
+                           JOIN manicure m ON m.manicure_id = mp.manicure_id
+                           WHERE m.manicure_id = $2 AND m.user_id = $1)`,
+    [userId, manicureId]
+  );
+  return toWearStats(result.rows);
 }
 
 function toIso(value: Date | string | null): string | null {
@@ -420,15 +503,7 @@ export async function recomputeWearStats(
                ui.tried_at AS "triedAt"`,
     [userId, unique, fillTriedAt]
   );
-  return result.rows
-    .map((row) => ({
-      shadeId: row.shadeId,
-      inventoryItemId: row.inventoryItemId,
-      wearCount: Number(row.wearCount),
-      lastWornAt: toIso(row.lastWornAt),
-      triedAt: toIso(row.triedAt),
-    }))
-    .sort((a, b) => Number(a.shadeId) - Number(b.shadeId));
+  return toWearStats(result.rows);
 }
 
 /**
