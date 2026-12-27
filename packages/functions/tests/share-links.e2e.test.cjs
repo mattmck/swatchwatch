@@ -13,9 +13,8 @@
  */
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { templateOfLook } = require("swatchwatch-shared");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -28,25 +27,6 @@ let db = null;
 let unavailable = null;
 let brandId = null;
 const people = [];
-
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
-}
 
 async function api(route, { method = "GET", userId, body, headers = {} } = {}) {
   const response = await fetch(`${BASE}${route}`, {
