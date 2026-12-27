@@ -146,7 +146,7 @@ export function Row({
             type="button"
             title={cellView.title}
             onClick={() => onSelect(cellView.key)}
-            className={`group relative h-20 rounded-lg border p-2 text-left transition hover:scale-[1.02] hover:shadow-glow-brand ${cellView.className}`}
+            className={`group relative h-20 rounded-lg border p-2 text-left transition hover:scale-[1.02] ${cellView.className}`}
             style={cellView.style}
           >
             <p className="text-[10px] font-medium uppercase tracking-[0.08em] opacity-75">
