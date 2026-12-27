@@ -8,6 +8,7 @@ import { BrandSpinner } from "@/components/brand-spinner";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { refreshUserFeatures, useUserFeaturesState } from "@/lib/use-user-features";
 import { featureGateView, manualFormAlwaysOpen } from "@/lib/user-features-store";
 
@@ -17,6 +18,8 @@ import { featureGateView, manualFormAlwaysOpen } from "@/lib/user-features-store
  */
 export function FeatureGate({ name, children }: { name: UserFeatureName; children: ReactNode }) {
   const view = featureGateView(useUserFeaturesState(), name);
+  // A feature that is off is not named anywhere, so not in the title either.
+  usePageTitle(view === "closed" ? "Not available" : null);
   switch (view) {
     case "open":
       return children;
@@ -57,6 +60,19 @@ export function ManualAddGate({ children }: { children: ReactNode }) {
 }
 
 function ManualAddGateContent({ children }: { children: ReactNode }) {
-  const alwaysOpen = manualFormAlwaysOpen(useSearchParams());
-  return alwaysOpen ? children : <FeatureGate name="manualAdd">{children}</FeatureGate>;
+  const searchParams = useSearchParams();
+  const alwaysOpen = manualFormAlwaysOpen(searchParams);
+  const page = (
+    <>
+      <PageTitle name={searchParams.has("id") ? "Edit Polish" : "Add Polish"} />
+      {children}
+    </>
+  );
+  return alwaysOpen ? page : <FeatureGate name="manualAdd">{page}</FeatureGate>;
+}
+
+/** Only one title at a time: this one is on the page while the gate is open, and the gate's while it is closed. */
+function PageTitle({ name }: { name: string }) {
+  usePageTitle(name);
+  return null;
 }

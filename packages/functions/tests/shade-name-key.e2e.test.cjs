@@ -10,8 +10,8 @@
  * The third test runs the bottle resolver's global candidate query (#582) on seeded rows: a name
  * with the same letters and digits is found first, whatever its trigram score.
  *
- * Needs a migrated Postgres, read from DATABASE_URL, else PG* from the environment, else
- * local.settings.json (the database of the local Functions host). The first test is one SELECT
+ * Needs a migrated Postgres, named in PGDATABASE or
+ * DATABASE_URL. The first test is one SELECT
  * over unnest(); the others seed a throwaway brand inside a transaction they roll back. No row is
  * left behind. Skips when the database cannot be reached, unless E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job), where that fails instead.
@@ -20,8 +20,6 @@
  */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { SHADE_NAME_KEY_EXAMPLES, SHADE_NAME_KEY_PAIRS, shadeNameKey } = require("swatchwatch-shared");
 const {
   aiBatchIdentityTargetSql,
@@ -31,31 +29,13 @@ const {
 } = require("../dist/lib/ingestion-repo");
 const { loadBottleGlobalCandidates } = require("../dist/lib/bottle-resolver");
 const { recordVendorCodeKey } = require("../dist/lib/same-name-candidates");
+const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 
 function skipOrFail(t, reason) {
   if (REQUIRE_HOST) assert.fail(`E2E_REQUIRE_HOST=true, but ${reason}`);
   t.skip(reason);
-}
-
-function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 };
-  let values = {};
-  try {
-    values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
-  } catch {
-    values = {};
-  }
-  const pick = (key) => process.env[key] || values[key] || undefined;
-  return {
-    host: pick("PGHOST"),
-    port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
-    user: pick("PGUSER"),
-    password: pick("PGPASSWORD"),
-    connectionTimeoutMillis: 5000,
-  };
 }
 
 /**

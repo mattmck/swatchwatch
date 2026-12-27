@@ -5,8 +5,8 @@ import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "
 import { isApiUnreachable, loadErrorMessage } from "./offline";
 import { trackEvent } from "./telemetry";
 
-/** Long enough to read and reach Undo, with a finger-sized button. */
-const UNDO_TOAST = { duration: 8000, classNames: { actionButton: "pointer-coarse:min-h-11 pointer-coarse:!px-4" } };
+/** Long enough to read and reach Undo. */
+const UNDO_TOAST = { duration: 8000 };
 
 /**
  * "Added to your collection", with Undo: one tap on a row adds a bottle, so one tap takes it back.

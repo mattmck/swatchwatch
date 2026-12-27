@@ -11,22 +11,30 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 /**
- * Postgres connection settings: PG* / DATABASE_URL from the environment, missing PG* values
- * filled from local.settings.json (what the local host itself reads).
+ * Postgres connection settings for a suite that writes to the database itself. The database has to be
+ * named in the environment, by `DATABASE_URL` or `PGDATABASE`, and be the one the tested Functions
+ * host uses: the name in local.settings.json is usually the shared one, which a run against another
+ * host must never write to (#1014). The other missing PG* values do come from that file.
  */
 function pgConfig() {
-  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL };
+  if (process.env.DATABASE_URL) return { connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 };
+  if (!process.env.PGDATABASE) {
+    throw new Error(
+      "These tests write to Postgres and no database is named. Set PGDATABASE (or DATABASE_URL) to the database of " +
+        "the Functions host under test, e.g. PGDATABASE=swatchwatch_e2e. local.settings.json is not used for this."
+    );
+  }
   let values = {};
   try {
     values = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "local.settings.json"), "utf8")).Values ?? {};
   } catch {
-    values = {};
+    // CI has only the environment.
   }
   const pick = (key) => process.env[key] || values[key] || undefined;
   return {
     host: pick("PGHOST"),
     port: pick("PGPORT") ? Number(pick("PGPORT")) : undefined,
-    database: pick("PGDATABASE"),
+    database: process.env.PGDATABASE,
     user: pick("PGUSER"),
     password: pick("PGPASSWORD"),
     connectionTimeoutMillis: 5000,

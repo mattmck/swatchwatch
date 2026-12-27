@@ -21,7 +21,7 @@
  *   list has it, and a second scan says "owned". There is no API that writes a catalog `barcode`
  *   row (only ingestion and the backfill, from connector products), so the test links the GTIN
  *   itself through the production `upsertShadeBarcodes` (dist/lib/barcodes.js) on a direct
- *   Postgres connection: PG* from the environment, else from local.settings.json.
+ *   Postgres connection: the database named in PGDATABASE or DATABASE_URL.
  * - Rapid Add, create card: user 1 scans an unknown GTIN, skips every photo the bottle flow asks
  *   for ("Can't see it"), the check is `unmatched` with a create card, `POST /api/polishes` with
  *   `captureId` creates the shade, the session is `matched` with it, and the learned GTIN finds

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { pageTitle } from "@/lib/page-title";
 import { trackException } from "@/lib/telemetry";
 
 /**
@@ -34,7 +35,7 @@ export default function GlobalError({
           padding: "1rem",
         }}
       >
-        <title>Something went wrong | SwatchWatch</title>
+        <title>{pageTitle("Something went wrong")}</title>
         <main style={{ maxWidth: "28rem" }}>
           <h1 style={{ fontSize: "1.25rem", marginBottom: "0.5rem" }}>Something went wrong</h1>
           <p style={{ opacity: 0.75, marginTop: 0 }}>

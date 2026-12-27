@@ -4,10 +4,11 @@ import { expect, test } from "@playwright/test";
 
 const PAGES = ["/dashboard/", "/polishes/", "/polishes/new/", "/polishes/import/", "/polishes/search/"];
 
-test("the phone navigation names every page and has 44 px targets", async ({ page }) => {
+// Which places there are, and those behind "More": `phone-nav.spec.ts`.
+test("the phone navigation names its pages and has 44 px targets", async ({ page }) => {
   await page.goto("/polishes/");
   const nav = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
-  for (const name of ["Dashboard", "Polishes", "Color Search", "Rapid Add"]) {
+  for (const name of ["Dashboard", "Polishes", "Rapid Add"]) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toBeInViewport({ ratio: 1 });
     const box = await link.boundingBox();
@@ -17,11 +18,12 @@ test("the phone navigation names every page and has 44 px targets", async ({ pag
   await expect(nav.getByRole("link", { name: "Polishes", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
-test("the header stays in view on a long page", async ({ page }) => {
+test("the header and the navigation stay in view on a long page", async ({ page }) => {
   await page.goto("/polishes/");
   await expect(page.getByTestId("polish-card").first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(page.getByRole("link", { name: "Rapid Add", exact: true }).filter({ visible: true })).toBeInViewport();
+  await expect(page.getByRole("button", { name: /^Account menu/ })).toBeInViewport();
 });
 
 for (const path of PAGES) {

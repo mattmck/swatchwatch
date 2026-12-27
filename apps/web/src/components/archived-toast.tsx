@@ -77,7 +77,7 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
           <button
             type="button"
             className={cn(
-              "rounded px-1 underline-offset-2 hover:underline disabled:opacity-60",
+              "rounded px-1 underline-offset-2 hover:underline disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:px-2",
               reason === value && "font-semibold underline"
             )}
             aria-pressed={reason === value}
