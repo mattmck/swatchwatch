@@ -35,9 +35,7 @@ import {
   dismissCapture,
   errorMessage,
   finalizeCapture,
-  getPolish,
   startCapture,
-  updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { BatchBrandBar, BottlePrompt } from "@/components/bottle-prompt";
@@ -47,7 +45,7 @@ import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/co
 import { ShelfList } from "@/components/shelf-list";
 import { VerdictCard, type VerdictBusy } from "@/components/verdict-card";
 import { fetchOwnedDupes } from "@/lib/add-guard";
-import { currentSession, readCache, writeCache } from "@/lib/api-cache";
+import { readCache, writeCache } from "@/lib/api-cache";
 import { outcomeUnknown } from "@/lib/collection-writes";
 import { useFeatureFlags } from "@/lib/feature-flags";
 import { guideOutlineRect, nativeGuideRegion } from "@/lib/guide-outline";
@@ -90,8 +88,10 @@ import {
   type ShelfActed,
   type ShelfEntry,
   type ShelfQuickAction,
+  type ShelfWrite,
 } from "@/lib/shelf";
-import { outdatedMessage, SIGNED_OUT } from "@/lib/status-change";
+import { outdatedMessage } from "@/lib/status-change";
+import { changePolish } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -588,20 +588,22 @@ export default function RapidAddScreen() {
    * owned although ♡ was tapped, or nothing had to be added.
    */
   async function writeNow(shadeId: string, action: ShelfQuickAction, captureId?: string) {
-    const sameSession = currentSession();
-    const now = await getPolish(shadeId);
-    if (!sameSession()) throw new Error(SIGNED_OUT);
-    const plan = shelfWrite(action, now, unansweredCounts.current.get(shadeId));
+    const planned: { write?: ShelfWrite } = {};
     let updated: Polish | null = null;
-    if (plan.patch) {
-      try {
-        updated = await updatePolish(shadeId, { ...plan.patch, captureId });
-      } catch (err) {
-        if (action === "bought_another" && outcomeUnknown(err)) unansweredCounts.current.set(shadeId, plan.patch.quantity ?? 1);
-        throw err;
-      }
+    try {
+      const { polish, wrote } = await changePolish(shadeId, (now) => {
+        const write = shelfWrite(action, now, unansweredCounts.current.get(shadeId));
+        planned.write = write;
+        return write.patch ? { kind: "write", patch: { ...write.patch, captureId } } : { kind: "nothing" };
+      });
+      if (wrote) updated = polish;
+    } catch (err) {
+      const count = planned.write?.patch?.quantity;
+      if (action === "bought_another" && count && outcomeUnknown(err)) unansweredCounts.current.set(shadeId, count);
+      throw err;
     }
     unansweredCounts.current.delete(shadeId);
+    const plan = planned.write!;
     // The API answers a scan's ♡ with the owned polish when an Add got there in between.
     if (action === "wishlist" && updated?.status === "owned") {
       return { acted: "added" as const, quantity: updated.quantity ?? 1, message: outdatedMessage(updated), alreadyOwned: true };

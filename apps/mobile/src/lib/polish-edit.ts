@@ -13,6 +13,8 @@
 import { resolvePolishFinishes, type FinishName, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexParam } from "./color-search";
 import { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity, colorNameFor } from "./manual-add";
+import { bottlesText } from "./saved-message";
+import { outdatedMessage } from "./status-change";
 
 export { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity };
 
@@ -283,6 +285,13 @@ function buildCatalogPatch(form: PolishEditForm, polish: Polish): PolishUpdateRe
     if (form.finishes.length > 0) patch.finish = form.finishes[0];
   }
   return patch;
+}
+
+/** When the count was changed on another device since the sheet was opened: nothing was saved. */
+export function bottlesChangedMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
+  return now.status === "owned"
+    ? `You have ${bottlesText(now.quantity ?? 1)} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`
+    : outdatedMessage(now);
 }
 
 /** The polish as it will look once `patch` is saved (optimistic update). */

@@ -35,6 +35,7 @@ import { finishLabel } from "@/lib/finishes";
 import { maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
+  bottlesChangedMessage,
   defaultCurrency,
   formatPurchaseLine,
   initialEditForm,
@@ -51,10 +52,11 @@ import {
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
+import { confirmDestructive } from "@/lib/pick-photo";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
-import { changeStatus } from "@/lib/use-polish-status";
+import { changePolish, changeStatus } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -80,6 +82,8 @@ export default function PolishDetailScreen() {
   const show = useEntryPoints();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
+  /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
+  const [editFailure, setEditFailure] = useState<string | null>(null);
 
   const { replace, load: loadRow } = useRowChanges(
     useCallback((changedId: string, next: Polish) => setPolish((now) => (now?.id === changedId ? keepShownExtras(next, now) : now)), []),
@@ -142,6 +146,10 @@ export default function PolishDetailScreen() {
 
   async function runStatusAction(action: StatusAction) {
     if (!polish) return;
+    // Taking it off the wishlist deletes the row, and with it what the user wrote on it (web: "Remove" asks too).
+    if (action.kind === "remove" && (polish.notes || polish.rating || polish.purchasePrice != null || polish.tags?.length)) {
+      if (!(await confirmDestructive(`Remove ${polish.name}?`, "Your notes, rating and other details for it go too.", "Remove"))) return;
+    }
     setBusy("status");
     setActionError(null);
     setNotice(null);
@@ -163,6 +171,8 @@ export default function PolishDetailScreen() {
     if (!polish) return;
     const lastUsed = scope ? (await readCache<string>(scope, LAST_CURRENCY_KEY))?.data : null;
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    setEditErrors(undefined);
+    setEditFailure(null);
     setEditForm(initialEditForm(polish, defaultCurrency({ existing: polish.purchaseCurrency, lastUsed, locale })));
   }
 
@@ -174,11 +184,21 @@ export default function PolishDetailScreen() {
     setBusy("edit");
     setEditForm(null);
     setEditErrors(undefined);
+    setEditFailure(null);
     setPolish(applyEditPatch(before, patch));
     setActionError(null);
     setNotice(null);
-    updatePolish(before.id, patch)
-      .then((updated) => {
+    changePolish(before.id, (now) =>
+      // The count typed here was meant to replace the one on screen, not one set elsewhere since.
+      patch.quantity !== undefined && (now.status !== before.status || (now.quantity ?? 1) !== (before.quantity ?? 1)) ? { kind: "nothing" } : { kind: "write", patch },
+    )
+      .then(({ polish: updated, wrote }) => {
+        if (!wrote) {
+          setPolish(keepShownExtras(updated, before));
+          setEditFailure(bottlesChangedMessage(updated));
+          setEditForm(form);
+          return;
+        }
         setPolish(updated.id === before.id ? keepShownExtras(updated, before) : updated);
         setNotice("Details saved.");
         // Renaming a private shade resolves it by its new identity, which can be another shade.
@@ -191,7 +211,7 @@ export default function PolishDetailScreen() {
           // The rename collides with another shade: keep the draft and flag the name.
           setEditErrors({ name: SHADE_IDENTITY_TAKEN_MESSAGE });
         } else {
-          setActionError(errorMessage(err, "Couldn't save your changes."));
+          setEditFailure(errorMessage(err, "Couldn't save your changes."));
         }
         setEditForm(form);
       })
@@ -430,7 +450,7 @@ export default function PolishDetailScreen() {
           </View>
         )}
       </ScrollView>
-      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} initialErrors={editErrors} onClose={() => setEditForm(null)} onSave={saveEdit} />}
+      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} initialErrors={editErrors} failure={editFailure} onClose={() => setEditForm(null)} onSave={saveEdit} />}
     </>
   );
 }

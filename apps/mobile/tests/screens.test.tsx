@@ -513,7 +513,7 @@ describe("Rapid Add", () => {
     await screen.type("Shade hint", "shade 50");
     await screen.press("Check my collection");
     assert.match(screen.text(), /You don't own this yet/);
-    return { screen, sent, become: (next: Partial<Polish>) => void (stored = { ...stored, ...next }) };
+    return { screen, sent, now: () => stored, become: (next: Partial<Polish>) => void (stored = { ...stored, ...next }) };
   }
   afterEach(() => mock.restoreAll());
 
@@ -537,11 +537,24 @@ describe("Rapid Add", () => {
     assert.match(screen.text(), /You now have 5 bottles/);
   });
 
-  it("another bottle, tried again after its answer was lost, is one bottle", async () => {
+  it("another bottle whose answer was lost is looked up, and said as it is", async () => {
     const { screen, sent, become } = await scan();
     become({ status: "owned", quantity: 1 });
     await screen.press("Add to collection");
     answerWith({ "PUT /polishes/50": offline });
+    await screen.press("I bought another");
+    assert.deepEqual(sent.map((body) => body.quantity), [2]);
+    assert.match(screen.text(), /You now have 2 bottles/);
+    assert.doesNotMatch(screen.text(), /Can't reach/);
+  });
+
+  it("another bottle, tried again after its answer was lost, is one bottle", async () => {
+    const { screen, sent, become, now } = await scan();
+    become({ status: "owned", quantity: 1 });
+    await screen.press("Add to collection");
+    // Neither the write nor the look after it is answered.
+    let reads = 0;
+    answerWith({ "PUT /polishes/50": offline, "GET /polishes/50": () => (++reads === 2 ? offline() : now()) });
     await screen.press("I bought another");
     assert.match(screen.text(), /Can't reach SwatchWatch/);
     await screen.press("I bought another");

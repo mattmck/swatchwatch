@@ -6,7 +6,7 @@
  */
 import { canLogAsWorn, type Manicure, type ManicureCreateRequest, type ManicureWearStat, type Polish } from "swatchwatch-shared";
 import { outcomeUnknown } from "./collection-writes";
-import { SIGNED_OUT } from "./status-change";
+import { SIGNED_OUT } from "./polish-write";
 
 export interface ManiDeleteApi {
   read: (id: string) => Promise<Manicure>;

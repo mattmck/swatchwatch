@@ -6,7 +6,7 @@ import { outcomeUnknown } from "./collection-writes";
 import { inNameOrder, lookNamesOnTheWay, lookNameStore } from "./look-name-store";
 import { namesToSend, withName, withNames, withoutName } from "./look-names";
 import { addSavedLook } from "./looks";
-import { SIGNED_OUT } from "./status-change";
+import { SIGNED_OUT } from "./polish-write";
 import { useIsMounted } from "./use-is-mounted";
 
 export type RenameOutcome =
