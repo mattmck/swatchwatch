@@ -181,7 +181,7 @@ function PhoneNavLink({ item, active, pinned = false }: { item: AppNavItem; acti
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-12 min-w-14 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium leading-none tracking-tight whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex h-12 min-w-max flex-col items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium leading-none tracking-tight whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         pinned
           ? "shrink-0 bg-primary px-2 text-primary-foreground focus-visible:ring-primary-foreground"
           : active

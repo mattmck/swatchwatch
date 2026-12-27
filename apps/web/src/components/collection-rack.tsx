@@ -8,12 +8,15 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { rackOf } from "@/lib/polish-paint";
 import { cn } from "@/lib/utils";
 
-const FAMILIES_ON_PHONE = 6;
+/** One line of them, so the chart leaves room for what to do next. */
+const FAMILIES_ON_PHONE = 3;
 
-/** Rows of the chart, and the most tips it shows, so a tip never gets too small to be one. */
+/**
+ * Rows of the chart, and the most tips it shows, so a tip never gets too small to be one. Fewer than
+ * about a dozen polishes make no chart: the dashboard shows those one by one, with their names.
+ */
 function rackShape(count: number, wide: boolean): { rows: number; limit: number } {
-  if (count <= 10) return { rows: 1, limit: 10 };
-  if (count <= 45) return { rows: 3, limit: 45 };
+  if (count <= 45) return { rows: wide ? 2 : 3, limit: 45 };
   return wide ? { rows: 5, limit: 250 } : { rows: 6, limit: 120 };
 }
 
@@ -32,9 +35,16 @@ export function CollectionRack({ owned: { colors, families } }: { owned: OwnedSu
 
   return (
     <section aria-label="Your colors" className="space-y-3">
-      <div aria-hidden="true" className={cn(RACK_CLASS, rows === 1 && "gap-x-3")} style={{ gridTemplateRows: `repeat(${rows}, auto)` }}>
+      <div
+        role="img"
+        aria-label={`${colors.length.toLocaleString()} polishes by color: ${families
+          .map(({ family, count }) => `${count} ${COLOR_FAMILY_LABELS[family].toLowerCase()}`)
+          .join(", ")}`}
+        className={cn("polish-rack", RACK_CLASS)}
+        style={{ gridTemplateRows: `repeat(${rows}, auto)` }}
+      >
         {tips.map((tip, index) => (
-          <PolishTip key={index} hex={tip.hex} paint={tip.paint} size="fill" />
+          <PolishTip key={index} hex={tip.hex} paint={tip.paint} estimated={tip.estimated} size="fill" />
         ))}
       </div>
       {families.length > 1 && (

@@ -270,7 +270,7 @@ function handle(rawSql, params = []) {
     return {
       rows: mine
         .filter((r) => r.status === "owned")
-        .map((r) => ({ brand: String(SHADES[r.shadeId]?.brandId), rating: null, finish: "creme", finishes: [], family: "red", category: "color", hex: "#AA0000" })),
+        .map((r) => ({ brand: String(SHADES[r.shadeId]?.brandId), rating: null, finish: "creme", finishes: [], family: "red", category: "color", hex: "#AA0000", estimated: false })),
     };
   }
   if (sql === sqlOf(lib.STATS_MOST_WORN_SQL)) {
@@ -362,10 +362,10 @@ const NOW = new Date("2026-10-17T12:00:00Z");
 describe("summarizeOwned", () => {
   it("counts brands, finishes and families, averages the ratings given, and leaves toppers out of the colors", () => {
     const { summarizeOwned } = require("swatchwatch-shared");
-    const row = (brand, fields = {}) => ({ brand, rating: null, finish: "", finishes: ["creme"], family: "red", category: "color", hex: "#AA0000", ...fields });
+    const row = (brand, fields = {}) => ({ brand, rating: null, finish: "", finishes: ["creme"], family: "red", category: "color", hex: "#AA0000", estimated: false, ...fields });
     const owned = summarizeOwned([
       row("1", { rating: 5 }),
-      row("1", { rating: 4, finishes: ["glitter", "creme"], family: "pink", hex: "#F06BA8" }),
+      row("1", { rating: 4, finishes: ["glitter", "creme"], family: "pink", hex: "#F06BA8", estimated: true }),
       row("2", { category: "topper", finishes: ["glitter"], family: null }),
       row("3", { hex: null, family: null, finishes: [], finish: "creme" }),
     ]);
@@ -377,7 +377,7 @@ describe("summarizeOwned", () => {
       families: [{ family: "red", count: 1 }, { family: "pink", count: 1 }],
       colors: [
         { hex: "#AA0000", finishes: ["creme"], family: "red" },
-        { hex: "#F06BA8", finishes: ["glitter", "creme"], family: "pink" },
+        { hex: "#F06BA8", finishes: ["glitter", "creme"], family: "pink", estimated: true },
       ],
     });
   });

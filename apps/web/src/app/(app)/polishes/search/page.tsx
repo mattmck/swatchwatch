@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef, Suspense, type Dispatch, type SetStateAction } from "react";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishUpdateRequest } from "swatchwatch-shared";
-import { resolvePolishFinishes, compareColorSearchRank, isEstimatedDisplayHex, polishHasFinish, resolveDisplayHex } from "swatchwatch-shared";
+import { compareColorSearchRank, isEstimatedDisplayHex, polishHasFinish, resolveDisplayHex } from "swatchwatch-shared";
 import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
@@ -1078,7 +1078,7 @@ function ColorSearchPageContent() {
                     className="w-full justify-start xl:hidden"
                     onClick={() => resultsRef.current?.scrollIntoView()}
                   >
-                    <PolishTip hex={closest.colorHex} finishes={resolvePolishFinishes(closest)} size="sm" />
+                    <PolishSwatch polish={closest} size="sm" decorative />
                     <span className="min-w-0 truncate">
                       {isSimilarMode ? "Closest" : "Best match"}: {closest.name}
                     </span>

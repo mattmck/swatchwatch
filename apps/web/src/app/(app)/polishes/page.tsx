@@ -4,7 +4,7 @@ import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from "rea
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { resolveDisplayHex } from "swatchwatch-shared";
 import { deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import { LogManiButton } from "@/components/log-mani-button";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { WishlistShareCard } from "@/components/wishlist-share-card";
@@ -877,12 +877,12 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   <li key={polish.id} className="space-y-2 py-3 pl-4 pr-3" data-testid="polish-card">
                     {/* Tapping anywhere up here opens the polish: the name's link covers it. */}
                     <div className="relative flex items-start gap-3">
-                      <PolishTip hex={displayHex} finishes={resolvePolishFinishes(polish)} topper={isTopper} size="lg" />
+                      <PolishSwatch polish={polish} size="lg" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
                         <Link
                           href={`/polishes/detail?id=${polish.id}&returnTo=${encodeURIComponent(returnToHref)}`}
-                          className="break-words text-base font-semibold outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                          className="break-words text-base font-semibold underline decoration-foreground/30 underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
                         >
                           {polish.name}
                         </Link>
@@ -921,7 +921,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           src={polish.swatchImageUrl}
                           displaySize={56}
                           alt=""
-                          fallbackHex="transparent"
+                          hideWhenMissing
                           className="size-14 shrink-0 rounded-lg object-cover"
                         />
                       )}
@@ -984,7 +984,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("status")}
                 </button>
               </TableHead>
-              <TableHead className="w-12 text-xs">Image</TableHead>
+              <TableHead className="w-14 text-xs">Color</TableHead>
+              <TableHead className="w-14 text-xs">Picture</TableHead>
               <TableHead aria-sort={getAriaSort("brand")}>
                 <button
                   type="button"
@@ -1007,7 +1008,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("name")}
                 </button>
               </TableHead>
-              <TableHead className="w-14 text-xs">Color</TableHead>
               <TableHead className="w-12 text-xs">Similar</TableHead>
               <TableHead aria-sort={getAriaSort("finish")}>
                 <button
@@ -1055,7 +1055,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         {SHOW_NON_BETA_FEATURES && polish.isUntried && <UntriedBadge />}
                       </div>
                     </TableCell>
-                    <TableCell>
+                          <TableCell>
+                      <PolishSwatch polish={polish} />
+                    </TableCell>
+              <TableCell>
                       {polish.swatchImageUrl ? (
                         <Link href={detailHref(polish.id, returnToHref)} tabIndex={-1} aria-hidden="true" className="inline-block">
                           {/* The name beside it is the same link, so this one is for the mouse only. */}
@@ -1063,7 +1066,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                             src={polish.swatchImageUrl}
                             displaySize={40}
                             alt=""
-                            fallbackHex={showsTopperSwatch(polish.productCategory) ? null : resolveDisplayHex(polish)}
+                            hideWhenMissing
                             className="h-10 w-10 rounded-md border object-cover transition-opacity hover:opacity-85"
                           />
                         </Link>
@@ -1074,11 +1077,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                     <TableCell className="text-muted-foreground">{polish.brand}</TableCell>
                     <TableCell className="whitespace-normal">
                       {/* Name block (name + buy link), then the pills: right-aligned beside it where there is room (#350), below it otherwise, so a name is not broken word by word. */}
-                      <div className="flex min-w-44 flex-col gap-1 2xl:flex-row 2xl:items-start 2xl:gap-2">
+                      <div className={cn("flex flex-col gap-1 2xl:flex-row 2xl:items-start 2xl:gap-2", isAdmin ? "min-w-24" : "min-w-44")}>
                         <div className="min-w-0 flex-1">
                           <Link
                             href={detailHref(polish.id, returnToHref)}
-                            className="break-words font-semibold hover:underline"
+                            className="break-words font-semibold underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
                           >
                             {polish.name}
                           </Link>
@@ -1105,13 +1108,6 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           </div>
                         )}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      <PolishTip
-                        hex={resolveDisplayHex(polish)}
-                        finishes={resolvePolishFinishes(polish)}
-                        topper={showsTopperSwatch(polish.productCategory)}
-                      />
                     </TableCell>
                     <TableCell className="text-center">
                       {resolveDisplayHex(polish) && !showsTopperSwatch(polish.productCategory) && (

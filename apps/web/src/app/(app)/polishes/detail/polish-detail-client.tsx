@@ -35,7 +35,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
@@ -768,7 +768,7 @@ export default function PolishDetailClient({
                   href={detailHref(related.id)}
                   className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <PolishTip hex={resolveDisplayHex(related)} finishes={resolvePolishFinishes(related)} />
+                  <PolishSwatch polish={related} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{related.name}</p>
                     <p className="truncate text-sm text-muted-foreground">

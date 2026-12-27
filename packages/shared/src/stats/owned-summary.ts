@@ -14,6 +14,8 @@ export interface OwnedSummaryRow {
   category: string | null;
   /** Display hex. */
   hex: string | null;
+  /** The hex is only a guess from the name. */
+  estimated: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ export function summarizeOwned(rows: readonly OwnedSummaryRow[]): OwnedSummarySt
     if (row.family) families.set(row.family, (families.get(row.family) ?? 0) + 1);
     if (row.rating !== null) ratings.push(Number(row.rating));
     if (row.hex && resolveProductCategory(row.category) !== "topper") {
-      colors.push({ hex: row.hex, finishes: own, family: row.family });
+      colors.push({ hex: row.hex, finishes: own, family: row.family, ...(row.estimated ? { estimated: true } : {}) });
     }
   }
   return {

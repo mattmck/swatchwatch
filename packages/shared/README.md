@@ -186,7 +186,7 @@ Collection stats (#271): the `GET /api/stats/collection` payload behind the dash
 
 ### `constants/design-tokens.ts` (generated)
 
-Generated from `apps/web/src/app/globals.css` by `npm run sync:design-tokens` (don't edit; CI checks it with `--check`). Hex values for clients that can't use the web's `oklch()` CSS variables (the Expo app).
+Generated from `scripts/mobile-theme.css` (the mobile app's pinned colors) by `npm run sync:design-tokens` (don't edit; CI checks it with `--check`). Hex values for clients that can't use the web's `oklch()` CSS variables (the Expo app).
 
 | Export | Description |
 |--------|-------------|

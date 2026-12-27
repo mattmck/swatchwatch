@@ -53,7 +53,7 @@ test("a long brand and shade name do not widen the page", async ({ page }) => {
   };
   await mockCollection(page, [long]);
   await page.goto("/dashboard/");
-  await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
@@ -70,7 +70,7 @@ test("the page shows as soon as the collection is in, whatever the stats and the
   await page.route("**/api/account", () => {});
 
   await page.goto("/dashboard/");
-  await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Wishlist: loading. View wishlist" })).toBeVisible();
 
   answerStats();
@@ -82,7 +82,7 @@ test("a wishlist that cannot be counted leaves the rest of the page up (#878)", 
   await page.route("**/api/polishes?*status=wishlist*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.goto("/dashboard/");
   await expect(page.getByRole("link", { name: "Wishlist: could not be loaded. View wishlist" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
 });
 
 test("a new user's page waits until it knows the wishlist is empty too (#878)", async ({ page }) => {
@@ -136,8 +136,10 @@ test("a large collection is shown from the stats, without loading every polish",
   await expect(page.getByRole("link", { name: /Red\s*400/ })).toHaveAttribute("href", /status=owned&family=red/);
   expect(asked.map((query) => query.get("pageSize"))).toEqual(["20"]);
 
-  // Pick for me needs them all, so it asks once it comes near the screen.
-  await page.getByRole("heading", { name: "Pick for me" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("img", { name: /^2 polishes by color: 400 red, 300 blue$/ })).toBeVisible();
+  // What to do next is on the first screen, and a pick, which needs them all, loads them when asked.
+  await expect(page.getByRole("button", { name: "Pick a polish" })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Pick a polish" }).click();
   await expect.poll(() => asked.length).toBeGreaterThan(1);
 });
 
@@ -149,4 +151,19 @@ test("without the stats the newest polishes still show, and the rest says so", a
   await page.goto("/dashboard/");
   await expect(page.getByRole("heading", { name: "Recently added" })).toBeVisible();
   await expect(page.getByText("Could not be loaded").first()).toBeVisible();
+});
+
+test("a small collection is shown by name, and every size has its next step on the first screen", async ({ page }) => {
+  for (const count of [1, 5, 10]) {
+    await page.unrouteAll();
+    await mockCollection(page, Array.from({ length: count }, (_, i) => ({ ...polish((i % 9) + 1), id: String(i + 1) })));
+    await page.goto("/dashboard/");
+    await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recently added" })).toHaveCount(0);
+    // The checklist, once started, stays until 20.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    const next = count < 5 ? page.getByRole("link", { name: /Scan a bottle/ }) : page.getByRole("button", { name: "Pick a polish" });
+    await expect(next, `${count} polishes`).toBeInViewport({ ratio: 1 });
+  }
 });

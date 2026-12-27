@@ -1,9 +1,8 @@
 "use client";
 
 import { Repeat } from "lucide-react";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import type { Polish } from "swatchwatch-shared";
-import { resolvePolishFinishes, resolveDisplayHex } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +35,7 @@ interface LookDrawerProps {
 function Candidate({ polish, action }: { polish: Polish; action?: React.ReactNode }) {
   return (
     <li className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-      <PolishTip hex={resolveDisplayHex(polish)} finishes={resolvePolishFinishes(polish)} size="sm" />
+      <PolishSwatch polish={polish} size="sm" />
       <span className="min-w-0 flex-1 truncate">
         {polish.name} <span className="text-muted-foreground">· {polish.brand}</span>
       </span>

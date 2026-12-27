@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
-import { resolvePolishFinishes, resolveDisplayHex } from "swatchwatch-shared";
+import { resolveDisplayHex } from "swatchwatch-shared";
 import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuantityControls } from "@/components/quantity-controls";
@@ -158,7 +158,7 @@ export function ColorSearchResults({
                   onColorSelect?.(h);
                 }}
               >
-                <PolishTip hex={resolveDisplayHex(polish)} finishes={resolvePolishFinishes(polish)} />
+                <PolishSwatch polish={polish} />
               </span>
               {showMatchDot && (
                 <span
@@ -187,7 +187,7 @@ export function ColorSearchResults({
                   src={polish.swatchImageUrl}
                   displaySize={40}
                   alt=""
-                  fallbackHex="transparent"
+                  hideWhenMissing
                   className="hidden size-10 shrink-0 rounded-md object-cover sm:block"
                 />
               )}

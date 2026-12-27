@@ -3,21 +3,16 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import type { CollectionStatsResponse, OwnedSummaryStats, Polish } from "swatchwatch-shared";
-import { resolveDisplayHex, resolvePolishFinishes, summarizeOwned } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, resolveDisplayHex, summarizeOwned } from "swatchwatch-shared";
 import { getCollectionStats, getCurrentUserId, listPolishes } from "@/lib/api";
 import { wishlistValueViewFromTotals, type WishlistValueView } from "@/lib/wishlist-value";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { loadErrorMessage } from "@/lib/offline";
+import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/telemetry";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useReferenceData } from "@/hooks/use-reference-data";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import { CollectionRack, CollectionRackSkeleton } from "@/components/collection-rack";
 import { ErrorState } from "@/components/error-state";
 import { AddPolishMenu } from "@/components/add-polish-menu";
@@ -25,7 +20,6 @@ import { PickForMeCard } from "@/components/pick-for-me";
 import { InstallPrompt } from "@/components/install-prompt";
 import { GettingStarted } from "@/components/getting-started";
 import { CollectionStatsSection } from "@/components/stats/collection-stats-section";
-import { showsTopperSwatch } from "@/components/product-category";
 import { detailHref } from "@/lib/detail-href";
 import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
 import { ONBOARDING_SHOW_BELOW } from "@/lib/onboarding";
@@ -48,6 +42,10 @@ interface Wishlist {
   /** Brand list-price totals of every wishlist row (per currency, unpriced counted). */
   value: WishlistValueView | null;
 }
+
+/** Up to this many are shown one by one with their names; more make a color chart. */
+const SHOWN_BY_NAME = 10;
+const BY_NAME_ON_PHONE = 6;
 
 /** The newest polishes the page loads itself; a collection no larger than this needs no stats to show. */
 const NEWEST_LOADED = 20;
@@ -72,6 +70,7 @@ function summaryOf(polishes: readonly Polish[]): OwnedSummaryStats {
       family: polish.colorFamily ?? null,
       category: polish.productCategory ?? null,
       hex: resolveDisplayHex(polish) ?? null,
+      estimated: isEstimatedDisplayHex(polish),
     }))
   );
 }
@@ -239,7 +238,18 @@ export default function DashboardPage() {
 
       {userId !== undefined && <GettingStarted ownedPolishes={newest} ownedCount={totalPolishes} userId={userId} />}
 
-      {summary ? <CollectionRack owned={summary} /> : owned === "loading" && <CollectionRackSkeleton label="Loading your colors…" />}
+      {totalPolishes > SHOWN_BY_NAME &&
+        (summary ? (
+          <CollectionRack owned={summary} />
+        ) : (
+          owned === "loading" && <CollectionRackSkeleton label="Loading your colors…" />
+        ))}
+
+      {totalPolishes > 0 && totalPolishes <= SHOWN_BY_NAME && (
+        <PolishShelf title="Your polishes" polishes={newest} phoneLimit={BY_NAME_ON_PHONE} />
+      )}
+
+      {totalPolishes > 1 && <PickForMeCard />}
 
       {!hasNothing && (
         <div className="grid grid-cols-2 gap-x-6 border-y border-border sm:grid-cols-4">
@@ -249,72 +259,58 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {totalPolishes > 0 && (
-        <>
-          <section aria-labelledby="recently-added" className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="recently-added" className="heading-section">
-                Recently added
-              </h2>
-              <Button variant="link" size="sm" className="-mr-3" asChild>
-                <Link href={COLLECTION_HREF}>View my collection</Link>
-              </Button>
+      {totalPolishes > SHOWN_BY_NAME && <PolishShelf title="Recently added" polishes={newest.slice(0, 5)} phoneLimit={3} />}
+
+      {totalPolishes > SHOWN_BY_NAME && topFinishes.length > 0 && (
+        <section aria-labelledby="top-finishes" className="space-y-3 lg:max-w-xl">
+          <h2 id="top-finishes" className="heading-section">
+            Your top finishes
+          </h2>
+          {topFinishes.map(({ finish, count }) => (
+            <div key={finish} className="flex items-center gap-3 text-sm">
+              <span className="w-24 truncate">{resolveFinishLabel(finish, finishTypes)}</span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                <div className="h-full rounded-full bg-foreground/70" style={{ width: `${(count / totalPolishes) * 100}%` }} />
+              </div>
+              <span className="w-10 text-right text-muted-foreground">{count.toLocaleString()}</span>
             </div>
-            <ul className="-mx-2 sm:grid sm:grid-cols-5 sm:gap-2">
-              {recentPolishes.map((polish) => (
-                <li key={polish.id} className="min-w-0">
-                  <Link
-                    href={detailHref(polish.id)}
-                    className="flex min-h-14 items-center gap-3 rounded-xl p-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:h-full sm:flex-col sm:items-start"
-                  >
-                    <PolishTip
-                      hex={resolveDisplayHex(polish)}
-                      finishes={resolvePolishFinishes(polish)}
-                      topper={showsTopperSwatch(polish.productCategory)}
-                      size="lg"
-                      className="sm:w-20"
-                    />
-                    <span className="min-w-0 max-w-full">
-                      <span className="block truncate font-semibold sm:line-clamp-2 sm:whitespace-normal">{polish.name}</span>
-                      <span className="block truncate text-sm text-muted-foreground">{polish.brand}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-            <PickForMeCard />
-
-            {topFinishes.length > 0 && (
-              <Card className="gap-4">
-                <CardHeader className="px-5">
-                  <CardTitle>Your top finishes</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3 px-5">
-                  {topFinishes.map(({ finish, count }) => (
-                    <div key={finish} className="flex items-center gap-3 text-sm">
-                      <span className="w-24 truncate">{resolveFinishLabel(finish, finishTypes)}</span>
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                        <div
-                          className="h-full rounded-full bg-foreground/70"
-                          style={{ width: `${(count / totalPolishes) * 100}%` }}
-                        />
-                      </div>
-                      <span className="w-10 text-right tabular-nums text-muted-foreground">{count.toLocaleString()}</span>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-        </div>
-        </>
+          ))}
+        </section>
       )}
 
       {/* Spend, wear and cost-per-wear panels (#271); loads its own data. Hidden for the beta. */}
       {SHOW_NON_BETA_FEATURES && <CollectionStatsSection />}
     </div>
+  );
+}
+
+/** Polishes side by side, each with its name: a small collection, or the newest of a large one. */
+function PolishShelf({ title, polishes, phoneLimit }: { title: string; polishes: Polish[]; phoneLimit: number }) {
+  return (
+    <section aria-label={title} className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="heading-section">{title}</h2>
+        <Button variant="link" size="sm" className="-mr-3" asChild>
+          <Link href={COLLECTION_HREF}>View my collection</Link>
+        </Button>
+      </div>
+      <ul className="-mx-2 grid grid-cols-3 gap-y-1 sm:grid-cols-5 sm:gap-2">
+        {polishes.map((polish, index) => (
+          <li key={polish.id} className={cn("min-w-0", index >= phoneLimit && "max-sm:hidden")}>
+            <Link
+              href={detailHref(polish.id)}
+              className="flex h-full flex-col gap-2 rounded-xl p-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <PolishSwatch polish={polish} size="xl" className="sm:w-20" />
+              <span className="min-w-0">
+                <span className="line-clamp-3 break-words font-semibold leading-snug">{polish.name}</span>
+                <span className="block truncate text-sm text-muted-foreground">{polish.brand}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

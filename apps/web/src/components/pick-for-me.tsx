@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle, WandSparkles } from "lucide-react";
 import type { ManicureWearStat, Polish } from "swatchwatch-shared";
-import { resolvePolishFinishes, resolveDisplayHex } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
@@ -126,7 +125,6 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
       SHOW_NON_BETA_FEATURES ||
       (reason.kind !== "untried" && reason.kind !== "never-worn" && reason.kind !== "not-worn")
   );
-  const hex = resolveDisplayHex(polish);
   const companions = (pairings ?? []).map((p) => ({ id: p.polish.id, role: p.role }));
 
   function pickAgain() {
@@ -144,7 +142,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-4">
-        <PolishTip key={polish.id} hex={hex} finishes={resolvePolishFinishes(polish)} size="xl" className="animate-paint" />
+        <PolishSwatch key={polish.id} polish={polish} size="xl" className="animate-paint" />
         <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
           <p className="sr-only">Your pick:</p>
           <Link
@@ -178,7 +176,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
             <ul className="space-y-2">
               {pairings.map((pairing) => (
                 <li key={`${pairing.polish.id}:${pairing.harmony}`} className="flex items-center gap-3">
-                  <PolishTip hex={resolveDisplayHex(pairing.polish)} finishes={resolvePolishFinishes(pairing.polish)} topper={pairing.harmony === "topper"} />
+                  <PolishSwatch polish={pairing.polish} />
                   <div className="min-w-0 flex-1">
                     <Link
                       href={detailHref(pairing.polish.id)}
@@ -226,47 +224,40 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
 
 /**
  * Dashboard "Pick for me" card. A pick needs the whole owned list, which the dashboard does not load,
- * so it is fetched when the card comes near the screen.
+ * so it is fetched when someone asks for one.
  */
 export function PickForMeCard() {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    if (!cardRef.current) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setNear(true);
-        observer.disconnect();
-      },
-      { rootMargin: "100px" }
-    );
-    observer.observe(cardRef.current);
-    return () => observer.disconnect();
-  }, []);
+  const [picking, setPicking] = useState(false);
   return (
-    <Card ref={cardRef} className="gap-4">
-      <CardHeader className="px-5">
-        <CardTitle className="flex items-center gap-2">
-          <Dices className="size-5 text-brand-purple" aria-hidden />
-          Pick for me
-        </CardTitle>
-        <CardDescription>Can&apos;t decide? {PICK_DESCRIPTION}</CardDescription>
-        {SHOW_NON_BETA_FEATURES && (
-          <CardAction>
-            <Button asChild size="sm" variant="ghost">
-              <Link href="/polishes/looks">
-                <WandSparkles className="size-4" aria-hidden />
-                Looks
-              </Link>
-            </Button>
-          </CardAction>
+    <Card className="gap-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5">
+        <div className="min-w-0 flex-1 basis-56 space-y-1">
+          <CardTitle className="flex items-center gap-2">
+            <Dices className="size-5" aria-hidden />
+            Pick for me
+          </CardTitle>
+          <CardDescription>Can&apos;t decide? {PICK_DESCRIPTION}</CardDescription>
+        </div>
+        {!picking && (
+          <Button type="button" variant="outline" onClick={() => setPicking(true)}>
+            <Shuffle aria-hidden="true" />
+            Pick a polish
+          </Button>
         )}
-      </CardHeader>
-      <CardContent className="px-5">
-        {/* The panel's height is kept, so the page does not jump when the pick arrives. */}
-        <div className="min-h-36">{near && <OwnedPickLoader source="dashboard" />}</div>
-      </CardContent>
+        {SHOW_NON_BETA_FEATURES && (
+          <Button asChild size="sm" variant="ghost">
+            <Link href="/polishes/looks">
+              <WandSparkles className="size-4" aria-hidden />
+              Looks
+            </Link>
+          </Button>
+        )}
+      </div>
+      {picking && (
+        <CardContent className="px-5">
+          <OwnedPickLoader source="dashboard" />
+        </CardContent>
+      )}
     </Card>
   );
 }

@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch } from "@/components/polish-tip";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
-import { resolvePolishFinishes, isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
 import { Camera, Crop, EyeOff, ImageUp, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -376,7 +376,7 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
                 className="hidden shrink-0 items-center gap-1 @sm:flex"
                 title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
               >
-                <PolishTip hex={polishHex} finishes={resolvePolishFinishes(polish)} />
+                <PolishSwatch polish={polish} />
                 {!hideMatchedColor && (
                   <>
                     <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>

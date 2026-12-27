@@ -20,7 +20,7 @@ npm run lint             # ESLint across all workspaces
 npm run typecheck        # tsc --noEmit across all workspaces
 npm run migrate          # Run Postgres migrations (local.settings.json values override the shell env; then DATABASE_URL if set, else PG*)
 npm run migrate:down     # Roll back last migration
-npm run sync:design-tokens  # Regenerate packages/shared/src/constants/design-tokens.ts (hex light/dark palettes for mobile) from apps/web/src/app/globals.css; `-- --check` fails on drift (CI)
+npm run sync:design-tokens  # Regenerate packages/shared/src/constants/design-tokens.ts (hex light/dark palettes for mobile) from scripts/mobile-theme.css; `-- --check` fails on drift (CI)
 npm run generate:pwa-icons  # Regenerate PWA/apple-touch PNG icons in apps/web/public from the brand SVG (sharp; commit the PNGs)
 npm run generate:types   # Regenerate the SupportedConnectorSource type from docs/seed_data_sources.sql
 npm run lint --workspace=apps/mobile                 # Mobile ESLint (eslint-config-expo); typecheck: npm run typecheck --workspace=apps/mobile

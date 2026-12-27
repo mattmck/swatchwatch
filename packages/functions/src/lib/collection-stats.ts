@@ -230,7 +230,8 @@ SELECT s.brand_id::text                                    AS brand,
        s.finishes,
        s.color_family                                      AS family,
        s.product_category                                  AS category,
-       COALESCE(NULLIF(s.vendor_hex, ''), NULLIF(s.detected_hex, ''), NULLIF(s.name_hex, '')) AS hex
+       COALESCE(NULLIF(s.vendor_hex, ''), NULLIF(s.detected_hex, ''), NULLIF(s.name_hex, '')) AS hex,
+       (COALESCE(NULLIF(s.vendor_hex, ''), NULLIF(s.detected_hex, '')) IS NULL)  AS estimated
 FROM user_inventory_item ui
 JOIN shade s ON s.shade_id = ui.shade_id
 WHERE ui.user_id = $1

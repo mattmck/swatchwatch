@@ -129,7 +129,7 @@ export interface OwnedSummaryStats {
   /** Polishes per color family. */
   families: Array<{ family: ColorFamily; count: number }>;
   /** Display color, finishes and family of each polish that has a color of its own (no toppers). */
-  colors: Array<{ hex: string; finishes: string[]; family: ColorFamily | null }>;
+  colors: Array<{ hex: string; finishes: string[]; family: ColorFamily | null; estimated?: true }>;
 }
 
 export interface CollectionStatsResponse {

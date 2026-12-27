@@ -74,6 +74,7 @@ export function inkOn(hex: string): string {
 export interface RackTip {
   hex: string;
   paint: Paint;
+  estimated: boolean;
 }
 
 /** Greys, black and white have no hue to sort by: they close the rack. */
@@ -86,16 +87,16 @@ const LAST: readonly ColorFamily[] = ["white", "grey", "black"];
 export function rackOf(colors: OwnedSummaryStats["colors"], rows: number, limit: number): RackTip[] {
   const tips = colors
     .filter(({ hex }) => /^#[0-9a-f]{6}$/i.test(hex))
-    .map(({ hex, finishes, family }) => {
+    .map(({ hex, finishes, family, estimated = false }) => {
       const { L, a, b } = hexToOklab(hex);
       const neutral = family ? LAST.indexOf(family) : -1;
       // Red opens the chart: hues just below 360 are pinks, which close it.
       const hue = (Math.atan2(b, a) * 180) / Math.PI;
-      return { hex, paint: paintFor(finishes), L, order: neutral >= 0 ? 1000 + neutral : (hue + 345) % 360 };
+      return { hex, paint: paintFor(finishes), estimated, L, order: neutral >= 0 ? 1000 + neutral : (hue + 345) % 360 };
     });
   tips.sort((x, y) => x.order - y.order || y.L - x.L);
   const shown = tips.length <= limit ? tips : Array.from({ length: limit }, (_, i) => tips[Math.floor((i * tips.length) / limit)]);
   const chart: typeof shown = [];
   for (let at = 0; at < shown.length; at += rows) chart.push(...shown.slice(at, at + rows).sort((x, y) => y.L - x.L));
-  return chart.map(({ hex, paint }) => ({ hex, paint }));
+  return chart.map(({ hex, paint, estimated }) => ({ hex, paint, estimated }));
 }
