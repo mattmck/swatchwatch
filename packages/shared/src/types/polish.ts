@@ -291,6 +291,19 @@ export interface PolishCreateRequest {
 
 export type PolishUpdateRequest = Partial<PolishCreateRequest>;
 
+/** What `POST /api/polishes` did, so a client never has to guess it from the polish. */
+export interface PolishSaved {
+  /** `catalog`: the shared catalog's polish. `private`: a polish only its holder can see. */
+  as: "catalog" | "private";
+  /** The polish was on the caller's list already: that row was changed, none was added. */
+  alreadyHeld: boolean;
+}
+
+/** `201` body of `POST /api/polishes`: the polish, and what was saved. */
+export interface PolishCreateResponse extends Polish {
+  saved: PolishSaved;
+}
+
 /**
  * `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private `user_submitted`
  * shade (`Polish.ownSubmitted`) to a brand + name another shade the caller can see already has.

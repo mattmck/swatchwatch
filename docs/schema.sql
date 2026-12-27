@@ -725,6 +725,9 @@ CREATE TABLE user_inventory_item (
   last_worn_at TIMESTAMPTZ,
   wear_count INT NOT NULL DEFAULT 0
     CONSTRAINT chk_user_inventory_item_wear_count CHECK (wear_count >= 0),
+  -- When the owner declined "This polish is in the catalog now. Use it?" on their private shade
+  -- (migration 20261227082244000_catalog-offer-declined, #1008); NULL = never asked or not declined.
+  catalog_offer_declined_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT uq_user_inventory_shade UNIQUE (user_id, shade_id)

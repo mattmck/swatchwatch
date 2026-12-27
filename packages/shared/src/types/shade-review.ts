@@ -47,6 +47,22 @@ export interface ShadeReviewMergeCandidate extends ShadeReviewHexes {
   swatchImageUrl: string | null;
 }
 
+/**
+ * What speaks against a private shade and its exact catalog match being one polish. `finish`,
+ * `collection` and `vendor_code`: both sides have one and they disagree. `holder_declined`: someone
+ * who holds the private shade answered "No thanks" to the catalog's polish.
+ */
+export type PrivateMatchDifference = "finish" | "collection" | "vendor_code" | "holder_declined";
+
+/** The one active catalog shade with a submission's brand and name (`shade.name_key`). */
+export interface ShadeReviewExactMatch {
+  shadeId: string;
+  brand: string;
+  name: string;
+  /** Empty when nothing contradicts the merge. */
+  differences: PrivateMatchDifference[];
+}
+
 /** One `user_submitted` shade awaiting (or after) admin review. */
 export interface ShadeReviewItem extends ShadeReviewHexes {
   shadeId: string;
@@ -68,6 +84,11 @@ export interface ShadeReviewItem extends ShadeReviewHexes {
   reviewNote: string | null;
   /** Product category (#349); set it with `PUT /api/shades-admin/{id}/product-category`. */
   productCategory?: ProductCategory;
+  /**
+   * Set when exactly one active catalog shade of the brand has this name (the exact-match rule,
+   * #1008): such submissions come first in the pending queue. Null for any other.
+   */
+  exactMatch?: ShadeReviewExactMatch | null;
   /** Best fuzzy (pg_trgm) matches among active catalog shades, best first. */
   candidates: ShadeReviewMergeCandidate[];
 }
@@ -141,4 +162,38 @@ export interface ShadeReviewMergeResponse extends ShadeReviewActionResponse {
   copiedAliasRows: number;
   movedSkuRows: number;
   movedSwatchRows: number;
+}
+
+/** The catalog's polish offered for a private one the user holds. */
+export interface CatalogMatchOffer {
+  shadeId: string;
+  brand: string;
+  name: string;
+  finishes: string[];
+  collection: string | null;
+  colorName: string | null;
+  /** Hex the app displays for it (vendor > detected > name), or null. */
+  displayHex: string | null;
+}
+
+/**
+ * `GET /api/polishes/{id}/catalog-match`: `offer` is null when there is nothing to ask (not a private
+ * polish the caller holds, no exact match or several, already declined, or the caller already has the
+ * catalog's polish).
+ */
+export interface CatalogMatchResponse {
+  offer: CatalogMatchOffer | null;
+}
+
+/** `POST /api/polishes/{id}/catalog-match` */
+export interface CatalogMatchAnswerRequest {
+  answer: "accept" | "decline";
+  /** The `offer.shadeId` the user was shown; the move is refused when it is no longer the match. */
+  catalogShadeId: string;
+}
+
+/** Answer of `POST /api/polishes/{id}/catalog-match`: the shade the user's polish is on now. */
+export interface CatalogMatchAnswerResponse {
+  answer: "accept" | "decline";
+  shadeId: string;
 }

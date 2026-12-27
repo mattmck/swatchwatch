@@ -317,6 +317,51 @@ describe("materializeHoloTacoRecords — a mini of a polish the store also sells
 });
 
 // ---------------------------------------------------------------------------
+// A user's private shade (docs/agents/ingestion-sources.md, "Private shades"). These pin what happens
+// today; whether a private shade may become public without a review is an open owner decision (#1008).
+// ---------------------------------------------------------------------------
+
+describe("materializeHoloTacoRecords — a user's private shade of the same name", () => {
+  const typed = {
+    shadeId: 41, name: "velvet dreams", finish: "creme", collection: "Fall 2025", finishes: ["creme", "glitter"],
+    status: "user_submitted", vendorHex: "#AA0000",
+  };
+  const listed = () => record({ finishes: ["creme"], collection: "Fall 2025", vendorHex: "#BB0000" });
+
+  it("a brand store with the same identity attaches to it and makes it public, with the user's own text", async () => {
+    shades = [{ ...typed }];
+
+    const metrics = await materialize(listed(), BRAND);
+
+    assert.equal(shadeInserts().length, 0, "no second shade");
+    assert.equal(metrics.shadesCreated, 0);
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [41], "the store's listing is on the private shade");
+    const [update] = catalogUpdates();
+    assert.equal(update.params[0], 41);
+    assert.match(update.sql, /status = CASE WHEN status = 'user_submitted' AND merged_into_shade_id IS NULL THEN 'active' ELSE status END/);
+    // What the user typed is what everybody sees from now on: the name as spelled, the finishes, the
+    // color (`vendor_hex`) and the color's name (only filled when empty: $17 is the takeover switch).
+    assert.ok(!calls.some((c) => c.sql.startsWith("UPDATE shade SET shade_name_canonical")), "not renamed");
+    assert.deepEqual(update.params[7], ["creme", "glitter"]);
+    assert.equal(update.params[2], "#AA0000");
+    assert.match(update.sql, /color_name = CASE WHEN \$17::boolean AND \$2::text IS NOT NULL THEN \$2::text ELSE COALESCE\(color_name, \$2\) END/);
+    assert.equal(update.params[16], false);
+    // Notes, rating and the rest are on the user's own row, which ingestion never touches.
+    assert.ok(!calls.some((c) => /user_inventory_item/.test(c.sql)));
+  });
+
+  it("a retailer with the same listing makes its own shade and leaves the private one private", async () => {
+    shades = [{ ...typed }];
+
+    await materialize(listed(), RETAILER);
+
+    assert.equal(shadeInserts().length, 1);
+    assert.deepEqual(sourceProductInserts().map((c) => c.params[0]), [100]);
+    assert.ok(catalogUpdates().every((c) => c.params[0] !== 41), "nothing is written to the private shade");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Retailer / feed sources
 // ---------------------------------------------------------------------------
 

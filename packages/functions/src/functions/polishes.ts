@@ -2,6 +2,8 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import {
   Polish,
   PolishCreateRequest,
+  PolishCreateResponse,
+  PolishSaved,
   PolishUpdateRequest,
   PolishListResponse,
   PolishImageMatchResponse,
@@ -1332,6 +1334,11 @@ async function releaseCreatedCaptureFrames(
   }
 }
 
+async function isPrivateShade(shadeId: number): Promise<boolean> {
+  const result = await query<{ status: string }>(`SELECT status FROM shade WHERE shade_id = $1`, [shadeId]);
+  return result.rows[0]?.status === "user_submitted";
+}
+
 async function createPolish(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   context.log("POST /api/polishes");
 
@@ -1397,7 +1404,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
     let endedScan: EndedCaptureSession | null = null;
-    const { shadeId, alreadySaved } = await transaction(async (client) => {
+    const { shadeId, alreadySaved, alreadyHeld } = await transaction(async (client) => {
       let session: LockedCaptureSession | null = null;
       if (captureId) {
         // First, before any other row (`lockCaptureSession`): a create that finds the scan
@@ -1407,7 +1414,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
         const savedShadeId = await findSavedShade(client, session, userId);
-        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: false };
       }
 
       const resolvedShadeId =
@@ -1461,7 +1468,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       capturedGtin = learnedGtin;
 
-      return { shadeId: resolvedShadeId, alreadySaved: false };
+      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false };
     });
 
     reportScanEnded(endedScan);
@@ -1481,6 +1488,11 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     if (created.rows.length === 0) {
       return { status: 500, jsonBody: { error: "Created polish not found" } };
     }
+    // Asked of the shade itself: a private polish can also be held by someone who did not create it.
+    const saved: PolishSaved = {
+      as: (await isPrivateShade(shadeId)) ? "private" : "catalog",
+      alreadyHeld,
+    };
 
     await Promise.all([
       invalidatePolishCachesForUser(userId, [shadeId]),
@@ -1500,7 +1512,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
 
     return {
       status: 201,
-      jsonBody: withReadableSwatchUrl(created.rows[0], request.url),
+      jsonBody: { ...withReadableSwatchUrl(created.rows[0], request.url), saved } satisfies PolishCreateResponse,
     };
   } catch (error: any) {
     if (error instanceof CaptureSessionNotFoundError) {
