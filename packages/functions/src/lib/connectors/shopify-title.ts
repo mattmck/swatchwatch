@@ -8,6 +8,7 @@ import {
 } from "./store-filters/brand-store-titles.js";
 import { parseChinaGlazeTitle } from "./store-filters/china-glaze.js";
 import { parseCrackedPolishTitle } from "./store-filters/cracked-polish.js";
+import { parseGlamPolishTitle } from "./store-filters/glam-polish.js";
 import { parseLeMiniMacaronTitle, parseLeMiniMacaronTitleParts } from "./store-filters/le-mini-macaron.js";
 import { parseOrlyMiniTitle, parseOrlyTitle } from "./store-filters/orly.js";
 import { parsePaintedPolishTitle } from "./store-filters/painted-polish.js";
@@ -16,6 +17,7 @@ import { parsePolishPickupTitle } from "./store-filters/polish-pickup-title.js";
 import { parsePotionPolishTitle } from "./store-filters/potion-polish.js";
 import { parseStarrilyTitle } from "./store-filters/starrily.js";
 import { parseSwampGlossTitle } from "./store-filters/swamp-gloss.js";
+import { UNTYPED_SHOP_TITLE_PARSERS } from "./store-filters/untyped-shops.js";
 import type { LineAndShadeTitle } from "./store-filters/brand-store-titles.js";
 import type { OtherSizeTitle, StoreFilterProduct, StoreTitleParser } from "./store-filters/types.js";
 
@@ -25,6 +27,7 @@ export {
   parseChinaGlazeTitle,
   parseCoteTitle,
   parseCrackedPolishTitle,
+  parseGlamPolishTitle,
   parseLeMiniMacaronTitle,
   parseOrlyTitle,
   parsePaintedPolishTitle,
@@ -68,6 +71,9 @@ export const SHOPIFY_STORE_TITLE_PARSERS: Readonly<Record<string, StoreTitlePars
   SwampGlossShopify: parseSwampGlossTitle,
   // FX Magnetic, Harry Potter and Kwame titles carry the line next to the shade name.
   OrlyShopify: parseOrlyTitle,
+  // Limited edition, doorbuster and group custom notes after the shade name.
+  GlamPolishShopify: parseGlamPolishTitle,
+  ...UNTYPED_SHOP_TITLE_PARSERS,
 };
 
 /**
