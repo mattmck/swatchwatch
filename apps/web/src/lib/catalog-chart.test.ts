@@ -30,6 +30,15 @@ describe("the chart's colors", () => {
     }
   });
 
+  it("stays full when the answer has bad, repeated or too many colors", () => {
+    const red = { hex: "#FF0000", finishes: [] };
+    for (const live of [[{ hex: "nope", finishes: [] }, { hex: "#FFF", finishes: [] }], [red, red], [...FULL, red]]) {
+      const tips = hexes(chartTips(withLiveColors(live)));
+      assert.equal(tips.length, 150);
+      assert.equal(new Set(tips).size, 150);
+    }
+  });
+
   it("puts a live color in the place of the one closest to it", () => {
     const red = { hex: "#FF0000", finishes: [] };
     const colors = withLiveColors([red]);

@@ -71,3 +71,27 @@ test("a shared wishlist paints each polish and says its color in words", async (
   await expect(page.getByRole("main").locator("[data-estimated]")).toHaveCount(1);
   expect(await items.nth(2).locator("[data-paint]").getAttribute("style")).toBeNull();
 });
+
+test("a shared look paints a guessed color and a topper as the app does, and a loose color as a dot", async ({ page }) => {
+  const step = { finishes: ["creme"], estimated: false, topper: false, imageUrl: null };
+  await page.route("**/api/look/*", (route) =>
+    route.fulfill({
+      json: {
+        displayName: "Sam",
+        templateId: "glazed-donut",
+        vibe: { occasion: "date", mood: "soft", finish: null },
+        steps: [
+          { ...step, role: "base", brand: "Revlon", name: "Mirage", hex: "#708090", estimated: true },
+          { ...step, role: "topper", brand: "Seche", name: "Clear Sparks", hex: "#EEEEEE", topper: true },
+          { ...step, role: "accent", brand: null, name: null, hex: "#C40D24", finishes: [] },
+        ],
+      },
+    }),
+  );
+  await page.goto(`/l/?token=${TOKEN}`);
+  const items = page.getByRole("region", { name: "Polishes" }).getByRole("listitem");
+  await expect(items).toHaveText([/Mirage, .*guessed from the name/, /Clear Sparks, Topper, no color of its own/, /Any shade close to this color, Red/]);
+  await expect(items.nth(0).locator("[data-estimated]")).toHaveCount(1);
+  expect(await items.nth(1).locator("[data-paint]").getAttribute("style")).toBeNull();
+  await expect(items.nth(2).locator(".polish-tip")).toHaveCount(0);
+});

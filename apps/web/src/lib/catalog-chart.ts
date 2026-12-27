@@ -13,7 +13,7 @@ import sample from "./catalog-sample.json";
 
 export const CHART_ROWS = 5;
 /** On a computer; a tablet shows two of every three columns and a phone one (`catalog-chart.tsx`). */
-export const CHART_COLUMNS = 30;
+const CHART_COLUMNS = 30;
 const CELLS = CHART_ROWS * CHART_COLUMNS;
 
 /**
@@ -36,7 +36,8 @@ export function chartTips(colors: readonly CatalogColor[]): RackTip[] {
 export function withLiveColors(live: readonly CatalogColor[]): CatalogColor[] {
   const colors = [...BUILT_IN_COLORS];
   const builtIn = colors.map(({ hex }, index) => ({ index, lab: hexToOklab(hex) }));
-  for (const color of live.slice(0, colors.length)) {
+  const usable = new Map(live.filter(({ hex }) => /^#[0-9a-f]{6}$/i.test(hex)).map((color) => [color.hex, color]));
+  for (const color of [...usable.values()].slice(0, colors.length)) {
     const lab = hexToOklab(color.hex);
     let nearest = 0;
     builtIn.forEach((candidate, at) => {

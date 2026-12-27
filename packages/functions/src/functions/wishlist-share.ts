@@ -333,12 +333,14 @@ export function toPublicWishlistItem(row: PublicItemRow, requestUrl: string): Pu
     detectedHex: row.detectedHex ?? undefined,
     nameHex: row.nameHex ?? undefined,
   };
+  const hex = resolveDisplayHex(hexes);
+  const hasHex = hex !== undefined && /^#[0-9A-Fa-f]{6}$/.test(hex);
   return {
     brand: row.brand ?? "",
     name: row.name ?? "",
     finishes,
-    hex: resolveDisplayHex(hexes) ?? null,
-    estimated: isEstimatedDisplayHex(hexes),
+    hex: hasHex ? hex : null,
+    estimated: hasHex && isEstimatedDisplayHex(hexes),
     topper: resolveProductCategory(row.productCategory) === "topper",
     imageUrl: publicCatalogImageUrl(row.imageUrl, requestUrl),
   };

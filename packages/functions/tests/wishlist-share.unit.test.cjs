@@ -684,6 +684,14 @@ describe("public wishlist payload", () => {
         { name: "Clear Sparks", hex: "#EEEEEE", estimated: false, topper: true },
       ]
     );
+    const before = { ...SHADES[506] };
+    try {
+      SHADES[506].nameHex = "grey";
+      const item = (await viewPublic(token)).jsonBody.items.find(({ name }) => name === "Guessed Mirage");
+      assert.deepEqual([item.hex, item.estimated], [null, false], "a color that cannot be drawn is no color, and no guess");
+    } finally {
+      Object.assign(SHADES[506], before);
+    }
     assert.ok(sqlCalls.some(({ sql }) => /s\.product_category\s+AS "productCategory"/.test(sql)), "the category is read");
   });
 
