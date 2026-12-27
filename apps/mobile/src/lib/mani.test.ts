@@ -1,7 +1,26 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Polish } from "swatchwatch-shared";
-import { addEntry, buildManiRequest, cycleRole, defaultRoleFor, entryFromPolish, formatWornOn, isValidWornOn, maniLoggedText, removeEntry, shiftDate, validateManiForm, wearLine, withWearStat, type ManiEntry } from "./mani";
+import {
+  addEntry,
+  buildManiRequest,
+  closeManiQuestion,
+  cycleRole,
+  defaultRoleFor,
+  entryFromPolish,
+  formatWornOn,
+  isManiDraftChanged,
+  isValidWornOn,
+  maniUndoneText,
+  maniLoggedText,
+  removeEntry,
+  shiftDate,
+  type ManiDraft,
+  type ManiEntry,
+  validateManiForm,
+  wearLine,
+  withWearStat,
+} from "./mani";
 
 const entry = (shadeId: string, role: ManiEntry["role"] = "color"): ManiEntry => ({ shadeId, role, brand: "B", name: `P${shadeId}` });
 
@@ -99,5 +118,31 @@ describe("wear stats on a polish", () => {
     assert.equal(wearLine(color), "Not worn yet · untried");
     assert.equal(wearLine(coat), "Not worn yet");
     assert.equal(wearLine({ ...coat, wearCount: 2, lastWornAt: "2026-10-18", triedAt: "2026-10-01T00:00:00Z" }, "2026-10-18"), "Worn 2× · last worn Today · tried 2026-10-01");
+  });
+});
+
+describe("closing the sheet", () => {
+  const start: ManiDraft = { entries: [{ shadeId: "1", role: "color", brand: "B", name: "N" }], wornOn: "2026-12-27", notes: "", photo: null };
+
+  it("knows a changed draft by its polishes, roles, day, notes and photo", () => {
+    assert.equal(isManiDraftChanged({ ...start, notes: "  " }, start), false);
+    for (const change of [{ entries: [] }, { entries: [{ ...start.entries[0], role: "accent" as const }] }, { wornOn: "2026-12-26" }, { notes: "chip" }, { photo: "data:" }]) {
+      assert.equal(isManiDraftChanged({ ...start, ...change }, start), true, JSON.stringify(change));
+    }
+  });
+
+  it("asks what fits: nothing, a draft, a lost answer, a lost photo", () => {
+    const ask = (state: Partial<Parameters<typeof closeManiQuestion>[0]>) => closeManiQuestion({ changed: false, unconfirmed: false, photoLost: false, ...state })?.confirm ?? null;
+    assert.deepEqual([ask({}), ask({ changed: true }), ask({ changed: true, unconfirmed: true }), ask({ photoLost: true })], [null, "Discard", "Leave", "Leave"]);
+  });
+});
+
+describe("maniUndoneText", () => {
+  it("speaks of tried only where a polish can be untried", () => {
+    const stat = { wearCount: 0, triedAt: "2026-12-27" };
+    assert.match(maniUndoneText(stat, "color"), /still counts as tried/);
+    assert.match(maniUndoneText(stat, "topper"), /still counts as tried/);
+    assert.equal(maniUndoneText(stat, "base_coat"), "Mani log undone.");
+    assert.equal(maniUndoneText({ ...stat, wearCount: 1 }, "color"), "Mani log undone.");
   });
 });

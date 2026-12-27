@@ -46,4 +46,7 @@ export function createCollectionWrite(steps: {
   };
 }
 
+/** The user gives up on a mani whose answer was lost: whether it is in the log is worth another look. */
+export const lookForUnconfirmedMani = (): void => notifyCollectionChanged({ manis: true });
+
 export const collectionWrite = createCollectionWrite({ invalidate: invalidateInventoryCaches, notify: notifyCollectionChanged });

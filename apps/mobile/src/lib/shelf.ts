@@ -8,7 +8,9 @@
  * The shelf is persisted per user through `api-cache` (`readCache` / `writeCache`, wiped on
  * sign-out with the rest of the cache). No React or network here.
  */
+import type { Polish } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
+import { outdatedMessage } from "./status-change";
 
 export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found";
 
@@ -227,6 +229,43 @@ export function shelfQuickActions(entry: Pick<ShelfEntry, "verdict" | "acted" | 
   if (status === "owned") return ["bought_another"];
   if (status === "wishlist") return ["add"];
   return ["add", "wishlist"];
+}
+
+export interface ShelfWrite {
+  /** What to send, or null when there is nothing to send. */
+  patch: { status: "owned" | "wishlist"; quantity?: number } | null;
+  /** What the shelf entry says from now on; null leaves it as it is. */
+  acted: ShelfActed | null;
+  quantity?: number;
+  /** Why the tap did not do what its button said. */
+  message?: string;
+}
+
+/**
+ * What a quick action does given what the polish is `now`, read right before (#1013); for the shelf,
+ * which is kept across days, and the verdict card, which stays while the shelf below it is used. A
+ * polish the shopper has or had is never moved to the wishlist, and a count is never set back.
+ * `unanswered`: the count an earlier "I bought another" asked for without getting an answer. When it is
+ * there now, that try went through, and trying again must not add one more.
+ */
+export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | "status" | "quantity">, unanswered?: number): ShelfWrite {
+  /** A polish marked for destash is still there. */
+  const bottles = now.status === "owned" || now.status === "destash" ? Math.max(1, now.quantity ?? 1) : 0;
+  if (action === "bought_another") {
+    if (now.status === "owned" && bottles === unanswered) return { patch: null, acted: "bought_another", quantity: bottles };
+    const quantity = bottles + 1;
+    return { patch: { status: "owned", quantity }, acted: "bought_another", quantity };
+  }
+  if (now.status === "owned") {
+    return { patch: null, acted: "added", quantity: bottles, message: action === "wishlist" ? outdatedMessage(now) : undefined };
+  }
+  if (action === "add") {
+    const quantity = Math.max(1, bottles);
+    return { patch: { status: "owned", quantity }, acted: "added", quantity };
+  }
+  if (now.status === "wishlist") return { patch: null, acted: "wishlisted" };
+  if (now.status) return { patch: null, acted: null, message: outdatedMessage(now) };
+  return { patch: { status: "wishlist" }, acted: "wishlisted" };
 }
 
 /** "just now", "2 min ago", "1 h ago". */

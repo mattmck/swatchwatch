@@ -4,7 +4,7 @@
  * Import this first in a screen test. It says nothing about layout, native controls or a real phone.
  */
 import { Window } from "happy-dom";
-import { createElement, useEffect, type ReactNode } from "react";
+import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
 
 process.env.EXPO_PUBLIC_API_URL = "http://api.test/api";
 process.env.EXPO_PUBLIC_AUTH_DEV_BYPASS = "true";
@@ -21,6 +21,24 @@ Object.defineProperty(globalThis, "navigator", { value: window.navigator, config
 export const route = { params: {} as Record<string, string | undefined>, visited: [] as unknown[] };
 const go = (to: unknown) => void route.visited.push(to);
 
+/** Whether the screen under test is in front, or behind another one (it stays mounted). */
+export const focus = {
+  inFront: true,
+  listeners: new Set<() => void>(),
+  set(inFront: boolean) {
+    focus.inFront = inFront;
+    for (const listener of [...focus.listeners]) listener();
+  },
+};
+const watchFocus = (listener: () => void) => {
+  focus.listeners.add(listener);
+  return () => void focus.listeners.delete(listener);
+};
+function useFocusEffect(effect: () => void | (() => void)) {
+  const inFront = useSyncExternalStore(watchFocus, () => focus.inFront);
+  useEffect(() => (inFront ? effect() : undefined), [effect, inFront]);
+}
+
 const nothing = () => null;
 const Screen = ({ options }: { options?: { headerRight?: () => ReactNode } }) => options?.headerRight?.() ?? null;
 const Stack = Object.assign(({ children }: { children?: ReactNode }) => children, { Screen });
@@ -29,7 +47,7 @@ const STAND_INS: Record<string, unknown> = {
   "expo-router": {
     router: { push: go, navigate: go, replace: go, dismissTo: go, back: nothing, setParams: (params: object) => Object.assign(route.params, params) },
     useLocalSearchParams: () => route.params,
-    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
+    useFocusEffect,
     Stack,
   },
   "expo-image": { Image: ({ accessibilityLabel }: { accessibilityLabel?: string }) => createElement("img", { alt: accessibilityLabel ?? "" }) },
@@ -39,6 +57,9 @@ const STAND_INS: Record<string, unknown> = {
   "expo-auth-session": { TokenError: class extends Error {} },
   "expo-secure-store": {},
   "expo-clipboard": { setStringAsync: async () => true },
+  // Rapid Add on the web preview: no camera, a hint or a chosen photo starts a scan.
+  "expo-camera": { CameraView: nothing, useCameraPermissions: () => [{ granted: false, canAskAgain: true }, nothing] },
+  "expo-haptics": { notificationAsync: async () => undefined, impactAsync: async () => undefined, NotificationFeedbackType: {}, ImpactFeedbackStyle: {} },
   "expo-crypto": { randomUUID: () => crypto.randomUUID() },
   "expo-file-system": { Directory: class {}, File: class {}, Paths: { cache: { uri: "" } } },
   "expo-sharing": {},

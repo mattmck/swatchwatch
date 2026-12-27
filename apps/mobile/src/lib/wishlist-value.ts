@@ -4,7 +4,9 @@ import {
   formatWishlistValueLine,
   sumListPrices,
   type ListPriceFields,
+  type ListPriceTotals,
   type Polish,
+  type WishlistValueStats,
 } from "swatchwatch-shared";
 
 /**
@@ -23,9 +25,17 @@ export interface WishlistValueView {
 }
 
 export function wishlistValueView(rows: readonly ListPriceFields[], locale?: string): WishlistValueView {
-  const totals = sumListPrices(rows);
+  return viewOf(rows.length, sumListPrices(rows), locale);
+}
+
+/** The same from the collection stats, where the server has added it up. */
+export function wishlistStatsView(stats: WishlistValueStats, locale?: string): WishlistValueView {
+  return viewOf(stats.count, stats.listPrices, locale);
+}
+
+function viewOf(count: number, totals: ListPriceTotals, locale?: string): WishlistValueView {
   return {
-    line: formatWishlistValueLine(rows.length, totals, locale),
+    line: formatWishlistValueLine(count, totals, locale),
     summary: formatListPriceSummary(totals, locale),
     asOf: formatListPriceAsOf(totals.latestSeenAt, locale),
     hasPrices: totals.byCurrency.length > 0,

@@ -12,7 +12,9 @@ import {
   savedLookKey,
   skinToneFrom,
   type Look,
+  type LookStep,
   type Polish,
+  type PolishStatus,
   type ShoppingItem,
   type SavedLook,
   type SavedLookStep,
@@ -22,7 +24,7 @@ import {
   type Vibe,
 } from "swatchwatch-shared";
 import { formatBuyPriceLine } from "./buy-price";
-import { entryFromPolish, type ManiEntry } from "./mani";
+import { addEntry, entryFromPolish, type ManiEntry } from "./mani";
 
 /**
  * `api-cache` key for the remembered skin tone (scope = user id; same rule as the web's
@@ -60,24 +62,55 @@ export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
   };
 }
 
+/** What to ask before deleting a saved look, whose share link goes with it. `sharedKeys` null = could not be loaded. */
+export function deleteLookQuestion(look: Pick<SavedLook, "id" | "name">, sharedKeys: ReadonlySet<string> | null): string {
+  const link = sharedKeys === null ? " If it has a share link, that link will stop working." : sharedKeys.has(look.id) ? " Its share link will stop working." : "";
+  return `${look.name} is removed here and on the web.${link}`;
+}
+
 /** Newest first, deduped by id, capped at `MAX_SAVED_LOOKS`. */
 export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
   return [look, ...list.filter((l) => l.id !== look.id)].slice(0, MAX_SAVED_LOOKS);
 }
 
+/** What polishes were moved to since their rows were fetched, by shade id; null = off every list. */
+export type MovedStatuses = Readonly<Record<string, PolishStatus | null>>;
+
+export function statusNow(polish: Pick<Polish, "id" | "status">, moved: MovedStatuses): PolishStatus | null {
+  return polish.id in moved ? moved[polish.id] : (polish.status ?? null);
+}
+
+/**
+ * The steps by what is owned now: a look keeps on screen (or in the account) while bottles are added
+ * and used up. `ownedIds` null = not known yet, then the look's own word stands.
+ */
+export function stepsOwnedNow<S extends LookStep | SavedLookStep>(steps: readonly S[], ownedIds: ReadonlySet<string> | null, moved: MovedStatuses): S[] {
+  return steps.map((step) => {
+    const id = "polish" in step ? step.polish?.id : "shadeId" in step ? step.shadeId : undefined;
+    if (!id || (!(id in moved) && !ownedIds)) return step;
+    const owned = id in moved ? moved[id] === "owned" : Boolean(ownedIds?.has(id));
+    return owned === (step.source === "owned") ? step : { ...step, source: owned ? "owned" : "catalog" };
+  });
+}
+
+/** Each polish once per role: two accents can end up the same, and the API takes a pair only once. */
+const uniqueEntries = (entries: readonly ManiEntry[]) => entries.reduce<ManiEntry[]>((list, entry) => addEntry(list, entry), []);
+
 /** Owned steps of a look as mani-sheet entries ("Wear this"); steps still to add are skipped. */
 export function maniEntriesFromLook(look: Pick<Look, "steps">): ManiEntry[] {
-  return look.steps.flatMap((step) =>
-    step.source === "owned" && step.polish ? [entryFromPolish(step.polish, maniRoleForStep(step.role))] : [],
+  return uniqueEntries(
+    look.steps.flatMap((step) => (step.source === "owned" && step.polish ? [entryFromPolish(step.polish, maniRoleForStep(step.role))] : [])),
   );
 }
 
 /** Owned steps of a saved look (shade ids, no polish rows) as mani-sheet entries. */
 export function maniEntriesFromSavedLook(look: Pick<SavedLook, "steps">): ManiEntry[] {
-  return look.steps.flatMap((step) =>
-    step.source === "owned" && step.shadeId
-      ? [{ shadeId: step.shadeId, role: maniRoleForStep(step.role), brand: step.brand ?? "", name: step.name ?? step.label, hex: step.hex }]
-      : [],
+  return uniqueEntries(
+    look.steps.flatMap((step) =>
+      step.source === "owned" && step.shadeId
+        ? [{ shadeId: step.shadeId, role: maniRoleForStep(step.role), brand: step.brand ?? "", name: step.name ?? step.label, hex: step.hex }]
+        : [],
+    ),
   );
 }
 
@@ -88,29 +121,38 @@ export function nextSeed(current: number, random: () => number = Math.random): n
 }
 
 /**
- * Swapped looks by template id, valid only for the recommendation they were swapped in (`key`:
- * vibe, seed, toppers, catalog readiness, owned count). A Shuffle or vibe change drops them, as
- * on the web page.
+ * The polishes the user chose for steps, valid only for the recommendation they were chosen in (`key`:
+ * vibe, seed, toppers; a Shuffle or vibe change drops them). They say what was chosen, not the finished
+ * look, so they are put on again when catalog rows arrive (web: `lib/looks-swaps.ts`).
  */
 export interface SwapOverrides {
   key: string;
-  looks: Readonly<Record<string, Look>>;
+  swaps: readonly { templateId: string; stepIndex: number; polish: Polish }[];
 }
 
-export const NO_SWAPS: SwapOverrides = { key: "", looks: {} };
+export const NO_SWAPS: SwapOverrides = { key: "", swaps: [] };
 
-/** Swap `polish` (one of the step's alternatives) into the step at `stepIndex` (a look can have two accents). */
-export function withSwap(overrides: SwapOverrides, key: string, look: Look, stepIndex: number, polish: Polish): SwapOverrides {
-  return {
-    key,
-    looks: { ...(overrides.key === key ? overrides.looks : {}), [look.templateId]: applyStepSwap(look, stepIndex, polish) },
-  };
+/** Choose `polish` for the step at `stepIndex` (a look can have two accents). */
+export function withSwap(overrides: SwapOverrides, key: string, templateId: string, stepIndex: number, polish: Polish): SwapOverrides {
+  const others = overrides.key === key ? overrides.swaps.filter((s) => s.templateId !== templateId || s.stepIndex !== stepIndex) : [];
+  return { key, swaps: [...others, { templateId, stepIndex, polish }] };
 }
 
-/** The recommended looks with this recommendation's swaps applied. */
-export function applySwaps(looks: readonly Look[], overrides: SwapOverrides, key: string): Look[] {
-  const swapped = overrides.key === key ? overrides.looks : {};
-  return looks.map((look) => swapped[look.templateId] ?? look);
+/**
+ * The recommended looks with this recommendation's swaps on; the recommended polish stays the first
+ * alternative. A swap whose polish is no longer among `owned` (by shade id) changes nothing.
+ */
+export function applySwaps(looks: readonly Look[], overrides: SwapOverrides, key: string, owned: ReadonlyMap<string, Polish>): Look[] {
+  const swaps = overrides.key === key ? overrides.swaps : [];
+  return looks.map((look) =>
+    swaps.reduce((current, { templateId, stepIndex, polish: chosen }) => {
+      const polish = owned.get(chosen.id);
+      const recommended = look.steps[stepIndex];
+      // Its own polish again takes the swap off.
+      if (templateId !== look.templateId || !recommended || !polish || recommended.polish?.id === polish.id) return current;
+      return applyStepSwap(current, stepIndex, polish);
+    }, look),
+  );
 }
 
 /** Price line for a shopping item ("$14.00 · as of Oct 21, 2026"); null without a safe link and a price. */
