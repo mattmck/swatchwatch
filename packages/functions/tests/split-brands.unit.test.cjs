@@ -27,14 +27,14 @@ function row(shadeId, brandId, name, extra = {}) {
   };
 }
 
-function plan(oldRows, brandRows, listedElsewhere) {
-  const paired = pairSplitBrandShades(oldRows, brandRows, listedElsewhere);
+function plan(oldRows, brandRows, listings) {
+  const paired = pairSplitBrandShades(oldRows, brandRows, listings);
   const planned = planNameDuplicateMerges(paired.rows);
   return {
     merges: planned.merges.map((merge) => [merge.sourceShadeId, merge.targetShadeId]),
     kept: planned.kept.map((shade) => [shade.shadeId, shade.reason]),
     skipped: planned.skipped,
-    listed: paired.listed.map(({ row: shade, twin }) => [shade.shadeId, twin.shadeId]),
+    listed: [...paired.listed],
     unpaired: paired.unpaired.map(({ row: shade, twinShadeIds }) => [shade.shadeId, twinShadeIds]),
   };
 }
@@ -54,12 +54,23 @@ describe("split brand pairs", () => {
 
   it("keeps two shades apart that the store lists both, and one another brand's store lists", () => {
     const result = plan(
-      [row(1, OLD, "Rerelease", { hasBrandListing: true }), row(2, OLD, "Midnight", { hasBrandListing: true }), row(3, OLD, "Gone", { hasBrandListing: true })],
-      [row(31, BRAND, "Rerelease", { hasBrandListing: true }), row(32, BRAND, "Midnight"), row(33, BRAND, "Gone")],
-      new Set([2])
+      [row(1, OLD, "Rerelease"), row(2, OLD, "Midnight"), row(3, OLD, "Dropped", { hasBrandListing: true })],
+      [row(31, BRAND, "Rerelease"), row(32, BRAND, "Midnight"), row(33, BRAND, "Dropped", { hasBrandListing: true })],
+      { live: new Set([1, 31, 33]), otherBrand: new Set([2]) }
     );
-    assert.deepEqual(result.listed, [[1, 31], [2, 32]]);
+    assert.deepEqual(result.listed, [1, 2]);
+    assert.deepEqual(result.kept.map(([id]) => id), [1, 2]);
     assert.deepEqual(result.merges, [[3, 33]]);
+  });
+
+  it("still compares the other copies with one that stays", () => {
+    const result = plan(
+      [row(1, OLD, "Foo", { detectedHex: "#ff0000" }), row(2, 105, "Foo", { detectedHex: "#0000ff" })],
+      [row(30, BRAND, "Foo")],
+      { live: new Set(), otherBrand: new Set([1]) }
+    );
+    assert.deepEqual(result.merges, []);
+    assert.deepEqual(result.kept.map(([id]) => id), [1, 2]);
   });
 
   it("keeps copies from two spellings that disagree when the survivor cannot decide", () => {
