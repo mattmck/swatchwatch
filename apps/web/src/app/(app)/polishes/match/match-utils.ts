@@ -1,4 +1,5 @@
-import type { MatchConfidence } from "swatchwatch-shared";
+import { classifyHexColorFamily, describeHexColor, type MatchConfidence } from "swatchwatch-shared";
+import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 
 /**
  * OKLAB distance treated as "0% match" for the percentage readout. Same
@@ -20,13 +21,13 @@ export const CONFIDENCE_META: Record<
     label: "Similar",
     badgeClassName:
       "border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
-    description: "Same family, different shade",
+    description: "Close, but you can see the difference",
   },
   low: {
     label: "Loose",
     badgeClassName:
       "border border-neutral-300 bg-neutral-50 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300",
-    description: "Nearest you own, but noticeably different",
+    description: "The nearest there is, but a different color",
   },
 };
 
@@ -40,4 +41,33 @@ export function matchPercent(distance: number): number {
 export function formatFraction(fraction: number): string {
   const pct = Math.round(fraction * 100);
   return pct < 1 ? "<1%" : `${pct}%`;
+}
+
+/** A color in words, as Looks says it (`describeHexColor`), with a capital: "Dark red", "Pale pink". */
+export function colorName(hex: string | null | undefined): string {
+  if (!hex || !classifyHexColorFamily(hex)) return "Unknown color";
+  const words = describeHexColor(hex);
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/** A different name for each color of a photo, by uppercase hex: "Red", "Dark red", "Red 2". */
+export function nameColors(hexes: readonly string[]): Map<string, string> {
+  const seen = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const hex of hexes) {
+    const name = colorName(hex);
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    names.set(hex.toUpperCase(), count === 1 ? name : `${name} ${count}`);
+  }
+  return names;
+}
+
+/** What to tell the user when matching a photo failed; never the server's own words. */
+export function matchErrorMessage(error: unknown, offline?: boolean): string {
+  if (isApiUnreachable(error, offline)) return loadErrorMessage(error, "", offline);
+  const status = (error as { status?: number } | null)?.status;
+  if (status === 401) return "You’ve been signed out. Sign in and choose your photo again.";
+  if (status === 400 || status === 413 || status === 415) return "This photo couldn’t be read. Choose another one.";
+  return "Your photo couldn’t be matched just now. Try again in a moment.";
 }

@@ -1,6 +1,7 @@
 import type { ColorFamily, MatchScope, PolishImageMatchRequest } from "swatchwatch-shared";
 import { isMatchScope } from "swatchwatch-shared";
 import { parseColorFamilyParam } from "@/lib/color-family-filter";
+import { colorSearchHref, DEFAULT_COLOR_SEARCH_STATE, MAX_PALETTE_ANCHORS } from "@/lib/color-search-url";
 import { normalizePaletteHex, type PaletteSelection } from "@/lib/photo-match";
 import type { ReadableParams } from "@/lib/polish-list-url";
 
@@ -92,6 +93,33 @@ export function buildPhotoMatchQueryString(state: PhotoMatchUrlState): string {
   const keep = serializeHexList(state.palette.keep);
   if (keep) params.set("keep", keep);
   return params.toString();
+}
+
+/** The page with these choices, for links that come back to it. */
+export function photoMatchHref(state: PhotoMatchUrlState): string {
+  const query = buildPhotoMatchQueryString(state);
+  return query ? `/polishes/match?${query}` : "/polishes/match";
+}
+
+/**
+ * Color Search with colors of the photo (#989), looking where the match looked, with a "Back to
+ * Photo Match" link to `returnTo`. One color lists its closest polishes. Several open as a palette
+ * on the harmonies, as a look does: phones fold that panel away otherwise.
+ */
+export function photoColorSearchHref(hexes: readonly string[], scope: MatchScope, returnTo: string): string {
+  const palette = hexes
+    .map(normalizePaletteHex)
+    .filter((hex): hex is string => hex !== null)
+    .slice(0, MAX_PALETTE_ANCHORS);
+  return colorSearchHref({
+    ...DEFAULT_COLOR_SEARCH_STATE,
+    color: palette[0] ?? null,
+    harmony: palette.length > 1 ? "all" : "similar",
+    paletteAnchors: palette,
+    resultsScope: scope === "owned" ? "collection" : "all",
+    availabilityFilter: scope === "wishlist" ? "wishlist" : "all",
+    returnTo,
+  });
 }
 
 /** Request options for the server-side filters (scope, finish, family). */
