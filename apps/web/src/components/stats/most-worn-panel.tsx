@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import { ColorDot } from "@/components/color-dot";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { Badge } from "@/components/ui/badge";
 import { formatWornDate, logManiHref, polishToLog, statsDisplayHex } from "@/lib/collection-stats";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
@@ -21,8 +22,12 @@ export function MostWornPanel({
     <StatsPanel title="Most worn" description="Your top 10 by manis logged" loading={!stats}>
       {stats && entries.length === 0 && (
         <StatsEmpty
-          message="No manis logged yet. Log what you wear, and the polishes you reach for most show up here."
-          action={start && { label: `Log a mani with ${start.name}`, href: logManiHref(start) }}
+          message="No color polish in your mani log yet. Log what you wear, and the ones you reach for most show up here."
+          action={
+            start
+              ? { label: `Log a mani with ${start.name}`, href: logManiHref(start) }
+              : { label: PRIMARY_ADD_POLISH_OPTION.title, href: PRIMARY_ADD_POLISH_OPTION.href }
+          }
         />
       )}
       {entries.length > 0 && (

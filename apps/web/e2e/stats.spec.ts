@@ -163,7 +163,7 @@ for (const [size, use] of Object.entries({
 
     test("a mani logged and undone here changes the numbers, with one request each and no reload", async ({ page }) => {
       await openDashboard(page);
-      await expect(panel(page, "Most worn").getByText(/No manis logged yet/)).toBeVisible();
+      await expect(panel(page, "Most worn").getByText(/No color polish in your mani log yet/)).toBeVisible();
       let requests = 0;
       page.on("request", (request) => (requests += Number(request.url().endsWith("/api/stats/collection"))));
       // Gone after a reload.
@@ -176,7 +176,7 @@ for (const [size, use] of Object.entries({
       expect(requests).toBe(1);
 
       await page.getByRole("button", { name: "Undo" }).click();
-      await expect(panel(page, "Most worn").getByText(/No manis logged yet/)).toBeVisible();
+      await expect(panel(page, "Most worn").getByText(/No color polish in your mani log yet/)).toBeVisible();
       await expect(panel(page, "Worn vs waiting").getByRole("img", { name: /^0 of 5 color polishes worn/ })).toBeVisible();
       expect(requests).toBe(2);
       expect(await page.evaluate(() => (window as { sameVisit?: boolean }).sameVisit)).toBe(true);
