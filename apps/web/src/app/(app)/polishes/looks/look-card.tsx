@@ -230,8 +230,8 @@ interface LookCardProps {
   look: Look;
   /** `returnTo` for the links on the card, so Back returns to the same vibe, seed and swaps. */
   returnTo: string;
-  /** Catalog polishes for the looks' gaps are still loading. */
-  filling: boolean;
+  /** Where the catalog polishes for the looks' gaps stand. */
+  fill: "loading" | "ready" | "failed";
   saved: boolean;
   /** Log a mani with this look; omitted while the mani log is off. */
   onWear?: () => void;
@@ -264,7 +264,7 @@ interface LookCardProps {
 export function LookCard({
   look,
   returnTo,
-  filling,
+  fill,
   saved,
   onWear,
   onSave,
@@ -279,6 +279,15 @@ export function LookCard({
   backdrop,
 }: LookCardProps) {
   const titleId = useId();
+  const saveNoteId = useId();
+  const emptySteps = look.steps.filter((step) => !step.polish).length;
+  // Not yet the look it will be in a moment: saving it would keep the holes.
+  const unfinished = !saved && fill === "loading" && emptySteps > 0;
+  const saveNote = unfinished
+    ? "You can save this look once its polishes have loaded."
+    : !saved && fill === "failed" && emptySteps > 0
+      ? `If you save it now, the saved look will have ${emptySteps} step${emptySteps === 1 ? "" : "s"} without a polish.`
+      : null;
   const main = onWear && look.ownedSteps > 0 ? "wear" : look.missingSteps > 0 ? "shop" : "details";
   const shopLabel = (
     <>
@@ -307,7 +316,7 @@ export function LookCard({
             <StepRow
               key={`${step.role}-${index}`}
               step={step}
-              filling={filling}
+              filling={fill === "loading"}
               returnTo={returnTo}
               onSwap={(polish) => onSwap(index, polish)}
             />
@@ -318,6 +327,11 @@ export function LookCard({
             {look.ownedSteps === 0
               ? "You'd need every polish for this one."
               : `Add ${look.missingSteps} polish${look.missingSteps === 1 ? "" : "es"} to finish this look.`}
+          </p>
+        )}
+        {saveNote && (
+          <p id={saveNoteId} className={unfinished ? "sr-only" : "text-xs"}>
+            {saveNote}
           </p>
         )}
       </CardContent>
@@ -337,7 +351,16 @@ export function LookCard({
             How to do it
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={onSave} aria-pressed={saved}>
+        {/* Not `disabled`: it keeps its place in the tab order, so the reason is heard. */}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => !unfinished && onSave()}
+          aria-pressed={saved}
+          aria-disabled={unfinished}
+          aria-describedby={saveNote ? saveNoteId : undefined}
+          className={cn(unfinished && "opacity-60")}
+        >
           {saved ? <BookmarkCheck className="size-4" aria-hidden /> : <Bookmark className="size-4" aria-hidden />}
           {saved ? "Saved" : "Save"}
         </Button>
@@ -365,7 +388,8 @@ export function LookCard({
                 Copy look
               </DropdownMenuItem>
               {onShareLink && (
-                <DropdownMenuItem onSelect={onShareLink}>
+                // A link saves the look first.
+                <DropdownMenuItem onSelect={onShareLink} disabled={unfinished}>
                   <Share2 className={cn(shared && "text-brand-purple")} aria-hidden />
                   {shared ? "Manage share link" : "Share link"}
                 </DropdownMenuItem>

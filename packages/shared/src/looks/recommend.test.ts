@@ -13,6 +13,7 @@ import {
   MAX_STEP_ALTERNATIVES,
   applyStepSwap,
   catalogQueriesForLooks,
+  fillLooks,
   isEstimatedStep,
   maniEntriesForLook,
   rankTemplatesForVibe,
@@ -362,6 +363,19 @@ describe("applyStepSwap", () => {
     assert.deepEqual(swapped.steps[first], look.steps[first]);
   });
 
+  it("keeps a polish to buy as the first alternative, so the swap can be undone", () => {
+    const { looks } = recommendLooks({ polishes: [], catalog: [polish("#8B1E3F", { status: undefined })], vibe: vibe(), seed: 1, templateIds: ["berry-gradient"] });
+    const [base] = looks[0].steps;
+    assert.equal(base.source, "catalog");
+    const mine = polish("#93284A");
+    const swapped = applyStepSwap(looks[0], 0, mine);
+    assert.deepEqual(swapped.steps[0].alternatives.map((p) => p.id), [base.polish!.id]);
+    assert.deepEqual(shopCandidatesForStep(swapped, 0, [base.polish!], vibe()), [], "not offered twice");
+    const back = applyStepSwap(swapped, 0, base.polish!);
+    assert.equal(back.steps[0].source, "catalog");
+    assert.equal(back.ownedSteps, looks[0].ownedSteps);
+  });
+
   it("returns the look unchanged for an out-of-range step", () => {
     const look = recommendLooks({ polishes: collection(), vibe: vibe(), seed: 1 }).looks[0];
     assert.equal(applyStepSwap(look, look.steps.length, collection()[0]), look);
@@ -684,6 +698,25 @@ describe("guessed colors", () => {
   });
 });
 
+describe("fillLooks", () => {
+  it("fills the looks on screen and never turns one into another, also with guessed colors", () => {
+    const guessed = (p: Polish) => ({ ...p, vendorHex: undefined, nameHex: p.vendorHex }) as Polish;
+    const catalog = collection().map((p) => ({ ...p, status: undefined }) as Polish);
+    let ranked = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const input = { polishes: collection().map((p, i) => (i % 3 === seed % 3 ? guessed(p) : p)), vibe: vibe({ mood: "bold" }), seed };
+      const first = recommendLooks(input);
+      const ids = first.looks.map((l) => l.templateId);
+      const filled = fillLooks(first, { ...input, catalog });
+      assert.deepEqual(filled.looks.map((l) => l.templateId), ids, `seed ${seed}`);
+      if (recommendLooks({ ...input, catalog }).looks.some((l, i) => l.templateId !== ids[i])) ranked++;
+    }
+    assert.ok(ranked > 0, "setup: ranking again would have changed some");
+    const first = recommendLooks({ polishes: [], vibe: vibe(), seed: 1 });
+    assert.equal(fillLooks(first, { polishes: [], catalog: [], vibe: vibe(), seed: 1 }), first);
+  });
+});
+
 describe("templateIds", () => {
   it("builds those looks in that order, so a second pass never replaces what is on screen", () => {
     const owned = collection().slice(0, 4);
@@ -691,8 +724,7 @@ describe("templateIds", () => {
     const ids = first.looks.map((l) => l.templateId);
     const catalog = collection().map((p) => ({ ...p, status: undefined }));
     const second = recommendLooks({ polishes: owned, catalog, vibe: vibe({ mood: "bold" }), seed: 3, templateIds: ids });
-    const kept = second.looks.map((l) => l.templateId);
-    assert.deepEqual(kept, ids.filter((id) => kept.includes(id)));
+    assert.deepEqual(second.looks.map((l) => l.templateId), ids);
     const reversed = recommendLooks({ polishes: owned, vibe: vibe(), seed: 3, templateIds: ["coral-pop", "classic-red"] });
     assert.deepEqual(reversed.looks.map((l) => l.templateId), ["coral-pop", "classic-red"]);
     assert.deepEqual(recommendLooks({ polishes: [], vibe: vibe(), seed: 1, templateIds: ["gone"] }).looks, []);

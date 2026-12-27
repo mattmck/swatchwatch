@@ -494,7 +494,10 @@ export interface LookStep {
   source: LookStepSource;
   /** OKLAB distance from the polish to the step target (null without a polish). */
   distance: number | null;
-  /** Next-best owned polishes for "Swap" (never the chosen one), measured colors first. */
+  /**
+   * Polishes for "Swap" (never the chosen one): the next-best owned ones, measured colors first. After
+   * a swap (`applyStepSwap`) also the polish it replaced, which may be one to buy.
+   */
   alternatives: Polish[];
 }
 
@@ -972,6 +975,19 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
   return { looks, shortfall: looks.length < count, ownedCount: owned.length };
 }
 
+/**
+ * The second pass of a two-pass client: the looks of `first` (built from the collection alone) with
+ * their gaps filled from `input.catalog`. The same looks in the same order: with catalog rows the
+ * ranking can differ, and a look must not turn into another one on screen. One that the new rows
+ * leave no room for stays as it was.
+ */
+export function fillLooks(first: LooksResult, input: Omit<RecommendLooksInput, "templateIds" | "count">): LooksResult {
+  if (!input.catalog?.length) return first;
+  const { looks } = recommendLooks({ ...input, count: first.looks.length, templateIds: first.looks.map((l) => l.templateId) });
+  const filled = new Map(looks.map((l) => [l.templateId, l]));
+  return { ...first, looks: first.looks.map((l) => filled.get(l.templateId) ?? l) };
+}
+
 /** Manicure role for a look step ("base" in a look is the color coat, not a base coat). */
 export function maniRoleForStep(role: LookStepRole): ManicurePolishRole {
   return role === "base" ? "color" : role;
@@ -1031,19 +1047,19 @@ export function catalogQueriesForLooks(
 
 /**
  * "Swap": replace the polish of the step at `index` (a look can have two accents, so steps are
- * addressed by position, not role) with one of its owned alternatives. The previous polish, when
- * owned, becomes the first alternative so the user can swap back. Returns a new look.
+ * addressed by position, not role) with one of its alternatives. The previous polish becomes the
+ * first alternative, also when it is one to buy, so every swap can be undone. Returns a new look.
  */
 export function applyStepSwap(look: Look, index: number, polish: Polish): Look {
   const step = look.steps[index];
   if (!step) return look;
   const hex = resolveDisplayHex(polish);
-  const previous = step.source === "owned" && step.polish ? [step.polish] : [];
+  const previous = step.polish ? [step.polish] : [];
   const alternatives = [...previous, ...step.alternatives.filter((a) => a.id !== polish.id)].slice(0, MAX_STEP_ALTERNATIVES);
   const nextStep: LookStep = {
     ...step,
     polish,
-    source: "owned",
+    source: isOwnedPolish(polish) ? "owned" : "catalog",
     hex: hex && HEX_RE.test(hex) ? hex.toUpperCase() : step.targetHex,
     distance: hex && HEX_RE.test(hex) ? Math.round(colorDistance(hex, step.targetHex) * 10_000) / 10_000 : null,
     alternatives,
@@ -1057,7 +1073,7 @@ export function applyStepSwap(look: Look, index: number, polish: Polish): Look {
  * Catalog shades to buy for the step at `index` of a look, for the detail drawer's substitutions: up to
  * `MAX_STEP_ALTERNATIVES` non-owned polishes from `pool` nearest the step's target (scored like the
  * recommender: color distance plus finish penalty), within `CATALOG_MAX_DISTANCE`. Never a polish
- * the look already uses, one the user owns, or (for color steps) a topper/flakie. Separate from
+ * the look already uses or the step already offers, one the user owns, or (for color steps) a topper/flakie. Separate from
  * `recommendLooks` on purpose: loading these never changes which looks are shown.
  */
 export function shopCandidatesForStep(
@@ -1075,7 +1091,7 @@ export function shopCandidatesForStep(
     ? templateSteps(template, vibe).find((s) => s.role === role && s.label === current.label)
     : undefined;
   if (!templateStep) return [];
-  const used = new Set(look.steps.flatMap((s) => (s.polish ? [s.polish.id] : [])));
+  const used = new Set([...look.steps.flatMap((s) => (s.polish ? [s.polish.id] : [])), ...current.alternatives.map((a) => a.id)]);
   const baseHex = look.steps.find((s) => s.role === "base")?.hex ?? templateStep.hex;
   const hasTopper = look.steps.some((s) => s.role === "topper");
 

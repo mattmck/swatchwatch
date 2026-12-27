@@ -47,6 +47,7 @@ function ReplaceLookBody({ request, looks, onCancel, onReplace }: ReplaceLookDia
   const { look, options } = request;
   const [chosenId, setChosenId] = useState(() => suggestedReplacement(options));
   const [busy, setBusy] = useState(false);
+  const emptySteps = look.steps.filter((step) => !step.shadeId).length;
   const chosen = options.find((o) => o.id === chosenId) ?? null;
 
   return (
@@ -56,6 +57,7 @@ function ReplaceLookBody({ request, looks, onCancel, onReplace }: ReplaceLookDia
         <DialogDescription>
           You have {options.length} saved looks, and your account keeps {MAX_SAVED_LOOKS}. Choose the one to replace. Nothing is
           removed until you tap Replace.
+          {emptySteps > 0 && ` ${look.name} has ${emptySteps} step${emptySteps === 1 ? "" : "s"} without a polish.`}
         </DialogDescription>
       </DialogHeader>
       <fieldset className="min-w-0">

@@ -45,6 +45,7 @@ export {
   vibeScore,
   rankTemplatesForVibe,
   recommendLooks,
+  fillLooks,
   maniRoleForStep,
   maniEntriesForLook,
   catalogQueriesForLooks,

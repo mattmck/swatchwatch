@@ -119,7 +119,9 @@ export function useSavedLooks() {
       } catch (error) {
         const failure = saveFailure(error);
         if (failure.kind === "full") return failure;
-        if (failure.kind === "rejected") return { kind: "failed" };
+        // A look waiting on this device goes up without the choice of what to replace, which a full
+        // account refuses every time: a replace works now or not at all.
+        if (failure.kind === "rejected" || options?.replace) return { kind: "failed" };
         if (!writeLookList(pendingKey, addSavedLook(readLookList(pendingKey), look))) return { kind: "failed" };
         setLists((current) => ({ ...current, pending: addSavedLook(current.pending, look) }));
         return { kind: "device" };

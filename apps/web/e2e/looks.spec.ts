@@ -61,6 +61,8 @@ class MockApi {
   owned: "ok" | "fail" = "ok";
   catalog: "ok" | "fail" = "ok";
   looks: "ok" | "fail" = "ok";
+  /** Fails saving only, as a lost connection would. */
+  saving: "ok" | "fail" = "ok";
   shades: "ok" | "fail" = "ok";
   /** The mani log feature, which "Wear this" writes to. */
   maniLog = true;
@@ -119,6 +121,7 @@ async function mockApi(page: Page): Promise<MockApi> {
       return route.fulfill({ status: 204 });
     }
     api.saves.push(query);
+    if (api.saving === "fail") return route.abort();
     const look = { ...(request.postDataJSON() as SavedLook), savedAt: new Date().toISOString() };
     if (api.saved.length >= 30) {
       const replace = query.get("replace");
@@ -127,6 +130,7 @@ async function mockApi(page: Page): Promise<MockApi> {
         return route.fulfill({ status: 409, json: { error: "full", code: "saved_looks_full", looks } });
       }
       api.saved = api.saved.filter((l) => l.id !== replace);
+      api.sharedKeys.delete(replace);
     }
     api.saved = [look, ...api.saved];
     return route.fulfill({ status: 201, json: look });
@@ -198,9 +202,17 @@ for (const { name, phone, use } of SIZES) {
       await expect(page.getByRole("status").filter({ hasText: "Berry Gradient, Base: now Wine Bar." })).toHaveCount(1);
       await expect(step(page, "Accent nail")).toContainText("Looking for a light pink shade…");
 
+      // Saving now would keep the hole, so it waits, and says why.
+      const save = card(page).getByRole("button", { name: "Save" });
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await expect(save).toHaveAccessibleDescription("You can save this look once its polishes have loaded.");
+      await save.click({ force: true });
+      expect(api.saves).toHaveLength(0);
+
       release();
       await expect(step(page, "Accent nail")).toContainText("Pink Pop");
       await expect(step(page, "Base").getByRole("link", { name: /Wine Bar/ })).toBeVisible();
+      await expect(save).toHaveAttribute("aria-disabled", "false");
 
       await step(page, "Base").getByRole("link", { name: /Wine Bar/ }).click();
       await expect(page).toHaveURL(/\/polishes\/detail/);
@@ -274,6 +286,43 @@ for (const { name, phone, use } of SIZES) {
       expect(api.saved).toHaveLength(30);
     });
 
+    test("a replace that fails promises nothing and can be sent again", async ({ page }) => {
+      const api = await mockApi(page);
+      api.saved = Array.from({ length: 30 }, (_, i) => savedLook(30 - i));
+      await page.goto(URL_BERRY);
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      await card(page).getByRole("button", { name: "Save" }).click();
+      const dialog = page.getByRole("dialog", { name: "Make room for Berry Gradient?" });
+      api.saving = "fail";
+      await dialog.getByRole("button", { name: "Replace" }).click();
+      await expect(page.getByText("Couldn't save this look")).toBeVisible();
+      await expect(page.getByText(/sync to your account/)).toHaveCount(0);
+      expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("looks.saved")))).toEqual([]);
+      api.saving = "ok";
+      await dialog.getByRole("button", { name: "Replace" }).click();
+      await expect(dialog).toBeHidden();
+      expect(api.saved.some((l) => l.name === "Old look 1")).toBe(false);
+      expect(api.saved).toHaveLength(30);
+    });
+
+    test("a share link is not forgotten when the replacement was not needed", async ({ page }) => {
+      const api = await mockApi(page);
+      api.saved = Array.from({ length: 30 }, (_, i) => savedLook(30 - i));
+      api.sharedKeys.add(savedLook(1).id);
+      await page.goto(URL_BERRY);
+      await expect(step(page, "Accent nail")).toContainText("Pink Pop");
+      await card(page).getByRole("button", { name: "Save" }).click();
+      const dialog = page.getByRole("dialog", { name: "Make room for Berry Gradient?" });
+      await dialog.getByRole("radio", { name: /Old look 1 / }).check();
+      // Another tab makes room meanwhile, so the API removes nothing.
+      api.saved = api.saved.filter((l) => l.name !== "Old look 7");
+      await dialog.getByRole("button", { name: "Replace and end its link" }).click();
+      await expect(dialog).toBeHidden();
+      await tab(page, /^Saved \(30\)$/).click();
+      const kept = page.getByRole("region", { name: "Saved looks" }).getByRole("listitem").filter({ has: page.getByRole("button", { name: "Open Old look 1", exact: true }) });
+      await expect(kept).toContainText("Has a share link");
+    });
+
     test("a collection that does not load says so, also with Owned only, and tries again", async ({ page }) => {
       const api = await mockApi(page);
       api.owned = "fail";
@@ -295,6 +344,9 @@ for (const { name, phone, use } of SIZES) {
       await page.goto(URL_BERRY);
       await expect(page.getByText("Couldn't load polishes to add, so some steps show only a color.")).toBeVisible();
       await expect(step(page, "Accent nail").getByRole("link", { name: "Find a light pink shade" })).toBeVisible();
+      await expect(card(page).getByRole("button", { name: "Save" })).toHaveAccessibleDescription(
+        "If you save it now, the saved look will have 1 step without a polish."
+      );
       await card(page).getByRole("button", { name: "Details" }).click();
       const dialog = page.getByRole("dialog", { name: "Berry Gradient" });
       await expect(dialog).toContainText("Couldn't load polishes to buy.");
@@ -373,6 +425,14 @@ for (const { name, phone, use } of SIZES) {
       await expect(option).toContainText("Estimated color");
       await option.click();
       await expect(step(page, "Base").getByRole("link", { name: /Mirage/ })).toContainText("Estimated color");
+
+      // Every step has a polish; the catalog could only have offered a closer one than the guess.
+      const accents = [RASPBERRY, polish(12, "Mine Pink", "#F06292"), polish(13, "Brown", "#B07A4F"), polish(14, "Gold", "#E8C27A"), polish(15, "Copper", "#7A3E2B")];
+      api.collection = [guess, ...accents, polish(16, "Navy", "#1B1F4B"), polish(17, "Violet", "#5B2A86"), polish(18, "Magenta", "#A8307A")];
+      api.catalog = "fail";
+      await page.goto(URL_BERRY);
+      await expect(page.getByText("Couldn't check the catalog for a closer match to the polishes marked Estimated color.")).toBeVisible();
+      await expect(page.getByText(/show only a color/)).toHaveCount(0);
     });
   });
 }

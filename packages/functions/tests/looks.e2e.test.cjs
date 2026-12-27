@@ -4,7 +4,8 @@
  * loses nothing unless its owner names the look to replace.
  *
  * Creates the two people directly (as a first sign-in does; their tokens are `dev:<user_id>`) and
- * removes them at the end. Share links are written as rows, since sharing is off on CI's host.
+ * removes them at the end. Share links are written as rows, since sharing is off on CI's host; the
+ * public page's side is checked only where the host has sharing on.
  *
  * Skips when the host or Postgres (PG* / DATABASE_URL, missing values filled from
  * local.settings.json) cannot be reached, unless E2E_REQUIRE_HOST=true (CI's "API E2E" job).
@@ -183,6 +184,27 @@ test("a full account loses nothing unless its owner names the look, and its shar
   assert.ok(!now.includes("Look 1"));
   const links = await db.query(`SELECT count(*)::int AS n FROM look_share WHERE user_id = $1`, [ada]);
   assert.equal(links.rows[0].n, 0);
+});
+
+test("a link ended by a replacement stops answering", async (t) => {
+  if (!ready(t)) return;
+  const { flags } = await (await fetch(`${BASE}/config/flags`)).json();
+  if (!flags.shareableLooks) return t.skip("SHAREABLE_LOOKS_ENABLED is off on this host");
+  const ada = await person("link");
+  for (let n = 1; n <= LIMIT; n++) await save(ada, n);
+  const shared = await fetch(`${BASE}/look-share`, {
+    method: "POST",
+    headers: { Authorization: `Bearer dev:${ada}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ lookKey: keyOf(1) }),
+  });
+  assert.equal(shared.status, 200);
+  const { token } = await shared.json();
+  const visit = async () => (await fetch(`${BASE}/look/${token}`)).status;
+  assert.equal(await visit(), 200);
+  assert.equal((await looksApi(ada, { method: "POST", query: param(1), body: look(99) })).status, 409);
+  assert.equal(await visit(), 200, "refused, so the link still works");
+  assert.equal((await looksApi(ada, { method: "POST", query: param(1, "&endShare=1"), body: look(99) })).status, 201);
+  assert.equal(await visit(), 404);
 });
 
 test("two saves at once cannot both take the last place", async (t) => {

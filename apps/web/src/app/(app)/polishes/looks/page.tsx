@@ -26,6 +26,7 @@ import {
   LOOK_MOOD_LABELS,
   LOOK_OCCASION_LABELS,
   isEstimatedStep,
+  fillLooks,
   recommendLooks,
   type Look,
   type Vibe,
@@ -131,6 +132,8 @@ function LooksPageContent() {
   const [shareTarget, setShareTarget] = useState<LookShareTarget | null>(null);
   const [fullAccount, setFullAccount] = useState<FullAccount | null>(null);
   const { shareableLooks } = useFeatureFlags();
+  /** Goes up to load the share links again. */
+  const [sharesAsked, setSharesAsked] = useState(0);
   // "Wear this" writes to the mani log, so it goes when that feature does (#969).
   const { maniLog } = useUserFeatures();
   const [shoppingId, setShoppingId] = useState<string | null>(null);
@@ -160,12 +163,12 @@ function LooksPageContent() {
         if (!cancelled && list) setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
       })
       .catch(() => {
-        // Sharing stays hidden when the status can't be loaded.
+        // Sharing stays hidden when the status can't be loaded; a list from before stays.
       });
     return () => {
       cancelled = true;
     };
-  }, [shareableLooks]);
+  }, [shareableLooks, sharesAsked]);
 
   // Remember the skin tone per user: apply the saved choice when the URL doesn't carry one.
   useEffect(() => {
@@ -234,18 +237,7 @@ function LooksPageContent() {
   // Pass 2: the same looks, with catalog rows for the gaps.
   const result = useMemo(() => {
     if (!owned || !ownedResult) return null;
-    if (gaps.rows.length === 0) return ownedResult;
-    const filled = recommendLooks({
-      polishes: owned,
-      catalog: gaps.rows,
-      vibe,
-      seed,
-      includeToppers: toppers,
-      templateIds: ownedResult.looks.map((l) => l.templateId),
-    });
-    // A look that the new rows leave no room for stays as it was.
-    const byId = new Map(filled.looks.map((l) => [l.templateId, l]));
-    return { ...ownedResult, looks: ownedResult.looks.map((l) => byId.get(l.templateId) ?? l) };
+    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers });
   }, [owned, ownedResult, gaps.rows, vibe, seed, toppers]);
 
   const looks = useMemo(
@@ -365,9 +357,15 @@ function LooksPageContent() {
       setFullAccount({ look: entry, options: outcome.options, thenShare });
       return;
     }
+    if (outcome.kind === "failed" && options?.replace) {
+      // The question stays open, so the choice can be sent again.
+      toast.error("Couldn't save this look", { description: "Check your connection and try again." });
+      return;
+    }
     setFullAccount(null);
     if (outcome.kind === "saved") {
-      if (options?.replace && shares?.has(options.replace)) forgetShare(options.replace);
+      // The API may not have needed the replacement, and then its link still works: ask, don't assume.
+      if (options?.replace) setSharesAsked((n) => n + 1);
       if (thenShare) setShareTarget({ lookKey: outcome.look.id, name: outcome.look.name });
       else toast.success(`Saved ${entry.name}`);
     } else if (outcome.kind === "device" && !thenShare) {
@@ -449,8 +447,14 @@ function LooksPageContent() {
   const ownedCount = result?.ownedCount ?? 0;
   const vibeSummary = `${LOOK_OCCASION_LABELS[vibe.occasion]} · ${LOOK_MOOD_LABELS[vibe.mood]}`;
   const settled = result !== null && gaps.settled;
-  // A gap the catalog could still fill: what a failed catalog request leaves open.
-  const openGaps = looks.some((look) => look.steps.some((step) => step.source === "template" || isEstimatedStep(step)));
+  // What a failed catalog request leaves in these looks, if anything.
+  const failedFill = !(settled && gaps.failed)
+    ? null
+    : looks.some((look) => look.steps.some((step) => !step.polish))
+      ? "Couldn't load polishes to add, so some steps show only a color."
+      : looks.some((look) => look.steps.some(isEstimatedStep))
+        ? "Couldn't check the catalog for a closer match to the polishes marked Estimated color."
+        : null;
   const looksSaid = settled && looks.length > 0 ? `${looks.length} look${looks.length === 1 ? "" : "s"}: ${looks.map((l) => l.name).join(", ")}.` : "";
   const list = {
     returnTo: looksReturnTo,
@@ -553,9 +557,9 @@ function LooksPageContent() {
                     : `Only ${looks.length} of ${LOOK_COUNT} looks can be made from polishes you own for this vibe.`}
                 </Notice>
               )}
-              {settled && gaps.failed && openGaps && (
+              {failedFill && (
                 <Notice alert actions={<TryAgainButton onClick={() => tryAgain(retryFill)} />}>
-                  Couldn&apos;t load polishes to add, so some steps show only a color.
+                  {failedFill}
                 </Notice>
               )}
 
@@ -577,7 +581,7 @@ function LooksPageContent() {
                         key={look.templateId}
                         look={look}
                         returnTo={looksReturnTo}
-                        filling={!gaps.settled}
+                        fill={!gaps.settled ? "loading" : gaps.failed ? "failed" : "ready"}
                         saved={saved.ids.has(entry.id)}
                         onWear={maniLog ? () => wearLook(look, index) : undefined}
                         onSave={() => toggleSave(look)}
