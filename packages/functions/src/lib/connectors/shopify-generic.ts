@@ -1114,12 +1114,7 @@ export function gateShopifyProduct(
   const gate = classifyIngestedProduct({ title: asNonEmptyString(product.title), productType, tags });
   const storeVerdict = shopifyStoreProductVerdict(source, product, settings);
   const isPolish = storeVerdict ?? gate.accept;
-  // Set wording that the store's title parser drops was a note about one bottle ("Fang-tastic! - 2025
-  // Limited Edition Halloween Trio"); such a store filter has already told sets from bottles.
-  const storeName = storeVerdict === true && gate.evidence === "set" ? shopifyStoreShadeName(source, product) : null;
-  const storeNameGate = storeName ? classifyIngestedProduct({ title: storeName, productType, tags }) : null;
-  const isSet = gate.evidence === "set" && (storeNameGate === null || storeNameGate.evidence === "set");
-  if (!isPolish || isBundle(tags) || isSet || namesNoShade(asNonEmptyString(product.title), productType)) {
+  if (!isPolish || isBundle(tags) || gate.evidence === "set" || namesNoShade(asNonEmptyString(product.title), productType)) {
     return reject;
   }
   // A store filter that keeps a product the June tag blocklist rejected (Cirque tags shades and
@@ -1131,7 +1126,7 @@ export function gateShopifyProduct(
           shadeName: asNonEmptyString(product.title),
           products: [{ productType, tags }],
         }).category
-      : (storeNameGate ?? gate).category;
+      : gate.category;
   if (!retailerMode) {
     return { accept: true, category };
   }

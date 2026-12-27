@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { gateShopifyProduct } = require("../dist/lib/connectors/shopify-generic");
 const { shopifyStoreShadeName } = require("../dist/lib/connectors/shopify-title");
 const { parseFinishesFromText } = require("../dist/lib/finish-text");
+const { classifyProductCategory } = require("../dist/lib/product-category");
 const { shopifyProductText } = require("../dist/lib/product-text");
 
 const SOURCE = "GlamPolishShopify";
@@ -82,6 +83,19 @@ describe("Glam Polish shade names", () => {
   it("keep everything that is part of the name", () => {
     for (const title of ["Me Before You", "Clock Is Ticking, Twilight", "Salt - Pepper", "Ki Ki Ki, Ma Ma Ma"]) {
       assert.equal(name(title), title);
+    }
+  });
+});
+
+describe("the category stored with the shade", () => {
+  const stored = (title) => classifyProductCategory({ shadeName: name(title), products: [{ title, tags: ["Narnia"] }] }).category;
+  it("is color for one bottle of a trio and a name that ends in My Collection", () => {
+    assert.equal(stored("Fang-tastic! - 2025 Limited Edition Halloween Trio"), "color");
+    assert.equal(stored("A Fine Addition To My Collection - Limited Edition"), "color");
+  });
+  it("still reads the trio and the collection as sets", () => {
+    for (const title of ["Never Trust The Living - 2022 Limited Edition Halloween Trio Set", "Delia Deetz - Limited Edition Trio", "Buffyverse Collection"]) {
+      assert.equal(stored(title), "accessory", title);
     }
   });
 });

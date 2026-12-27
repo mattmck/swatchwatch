@@ -28,6 +28,7 @@ describe("stores that leave the product type empty", () => {
       "Holodaze Bundle", "Secret Santa Set", "Office Party Quad", "Mystery Shade", "Gift Card", "Loud Bottle Sticker",
       "Goliath + October's Art Print", "Red Ink Nail Tattoos", "Paddle Brush 43mm", "Linen Spray", "Awesome Sauce | Smudge Fixer",
       "Soothe Criminal Acetone Additive", "LOUD-not-perfect",
+      "PG13 Coloring Book", "Glitter Tamer", "LE Overpours", "Collab Da Balm-er Overpour",
     ]) {
       for (const source of SHOPS) assert.equal(gate(source, product(title)).accept, false, `${source}: ${title}`);
     }
@@ -43,6 +44,22 @@ describe("stores that leave the product type empty", () => {
     assert.equal(gate("RedEyedLacquerShopify", product("Emerald Boa", silent)).accept, true);
     assert.equal(gate("RedEyedLacquerShopify", product("Emerald Boa", { ...silent, ...priced("11.00") })).accept, false);
     assert.equal(gate("PrismParadeShopify", product("Y2K", silent)).accept, false, "no such price is set for this store");
+  });
+
+  it("do not let the price alone speak for merch", () => {
+    const silent = { body_html: "" };
+    for (const title of ["Nail Charms", "Dotting Pen", "Swatch Sticks", "Lip Gloss", "Dead Lit Bookmark"]) {
+      assert.equal(gate("RedEyedLacquerShopify", product(title, silent)).accept, false, title);
+    }
+    assert.equal(gate("PrismParadeShopify", product("Candle Flickers Out")).accept, true, "a described shade may be called that");
+  });
+
+  it("drop care products that carry a coat's tag", () => {
+    const tags = ["bundles", "Let's Go! Quick Dry Top Coat"];
+    for (const title of ["Rehydrating Hand Cream 4oz", "Moisturizing Sugar Scrub", "4oz Refill Let's Go! Quick Dry Top Coat"]) {
+      assert.equal(gate("MoonShineManiShopify", product(title, { tags })).accept, false, title);
+    }
+    assert.equal(gate("MoonShineManiShopify", product("Let's Go! Quick Dry Top Coat", { tags })).category, "top_coat");
   });
 
   it("leave typed products to the generic gate", () => {
@@ -78,6 +95,11 @@ describe("their shade names", () => {
     ]) {
       assert.equal(name(source, title), expected);
     }
+  });
+  it("tell a remade polish from the first one by the handle", () => {
+    const remade = product("Crimson Claus | Red Jelly Nail Polish with an Aurora Shimmer", { handle: "crimson-claus-v2-holo-daze" });
+    assert.equal(shopifyStoreShadeName("DrunkFairyPolishShopify", remade), "Crimson Claus v2");
+    assert.equal(shopifyStoreShadeName("DrunkFairyPolishShopify", { ...remade, handle: "crimson-claus" }), "Crimson Claus");
   });
   it("keep the rest", () => {
     for (const [source, title] of [

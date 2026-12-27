@@ -112,15 +112,17 @@ const STOCK_NOTE_REGEX =
  * ... Bundle".
  */
 const SINGLE_SHADE_RELEASE_NOTE_REGEX = /(\b(?:nail|holographic) polish\b[^-–]*) [-–] .*$/;
+/** Glam Polish's single bottles of a trio ("Fang-tastic! - 2025 Limited Edition Halloween Trio"); the trio is a "... Trio Set". */
+const TRIO_RELEASE_NOTE_REGEX = / [-–] (?:20\d{2} )?limited edition halloween trio$/;
 /**
  * "Set(s)" or "collection" as the LAST word of one name, title or product type, optionally followed
  * by a year or a plural finish word ("Rain Collection 2026", "Light & Bright Collection Cremes") and
  * a bracketed note ("Declassified Tacos Set [003]"). Mid-title they name single shades ("Set On
- * Fire"), "Jet Set" / "Sun Set" are polish names, and a title with " - " parts is a single shade
+ * Fire"), "Jet Set" / "Sun Set" / "... To My Collection" are polish names, and a title with " - " parts is a single shade
  * annotated with its collection ("Ox - Brown Shimmer Nail Polish - Chinese Zodiac Collection").
  */
 const SET_SUFFIX_REGEX =
-  /^(?!.* [-–|] ).*(?<!jet )(?<!sun )\b(?:sets?|collection)(?:\s+(?:(?:19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(?:\[[^\]]*\]|\([^)]*\))?\s*$/;
+  /^(?!.* [-–|] ).*(?<!jet )(?<!sun )(?<!\bmy )\b(?:sets?|collection)(?:\s+(?:(?:19|20)\d{2}|cremes|crèmes|shimmers|glitters|jellies|holos|toppers|polishes|lacquers))?\s*(?:\[[^\]]*\]|\([^)]*\))?\s*$/;
 const NAIL_ART_TYPE_REGEX = /\bnail art\b/;
 /** Whole tags (after lower-casing) that mark a set or bundle. */
 const SET_TAG_REGEX = /^(?:bundles?|sets?|(?:gift|collection|bundles?)[-_ &]*sets?)$/;
@@ -198,7 +200,9 @@ export function classifyProductCategory(input: ProductCategoryInput): ProductCat
 
   const segments = [input.shadeName, input.colorName, ...products.flatMap((product) => [product.title, product.productType])];
   const setText = joinText(
-    segments.map((segment) => segment?.toLowerCase().replace(SINGLE_SHADE_RELEASE_NOTE_REGEX, "$1"))
+    segments.map((segment) =>
+      segment?.toLowerCase().trim().replace(SINGLE_SHADE_RELEASE_NOTE_REGEX, "$1").replace(TRIO_RELEASE_NOTE_REGEX, "")
+    )
   ).replace(STOCK_NOTE_REGEX, " ");
   // Sets first, so a set that also names an accessory ("Sticker Gift Set") carries set evidence
   // and the connector skips it even when a store filter keeps it.
