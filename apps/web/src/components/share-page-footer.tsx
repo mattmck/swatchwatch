@@ -1,18 +1,26 @@
 import Link from "next/link";
+import { CatalogChart } from "@/components/catalog-chart";
 import { Button } from "@/components/ui/button";
 
-/** What SwatchWatch is, for someone who opened a share link without an account. */
+/** What SwatchWatch is, for someone who opened a share link without an account. Stands outside `<main>`. */
 export function SharePageFooter() {
   return (
-    <aside aria-label="About SwatchWatch" className="mt-10 rounded-xl border bg-card p-5 text-center">
-      <p className="font-medium">What is SwatchWatch?</p>
-      <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-        It keeps track of the nail polish you own, so you know what you have before you buy. It is an invited beta: to
-        try it, you need an invitation.
-      </p>
-      <Button asChild variant="outline" className="mt-4">
-        <Link href="/">See what it does</Link>
-      </Button>
+    <aside aria-label="About SwatchWatch" className="border-t">
+      <div className="mx-auto max-w-5xl px-4 py-10 sm:py-14">
+        <div className="gap-10 sm:flex sm:items-end sm:justify-between">
+          <div>
+            <h2 className="heading-page">Know every polish you own</h2>
+            <p className="mt-3 max-w-prose text-muted-foreground">
+              SwatchWatch keeps track of your nail polish, so you know what you have before you buy. It is an invited
+              beta: to try it, you need an invitation.
+            </p>
+          </div>
+          <Button asChild size="lg" className="mt-5 max-sm:w-full sm:mt-0">
+            <Link href="/">See what it does</Link>
+          </Button>
+        </div>
+        <CatalogChart className="mt-8" />
+      </div>
     </aside>
   );
 }

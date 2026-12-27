@@ -43,3 +43,21 @@ for (const [path, title] of [
     expect(values.filter((value) => value?.includes(TOKEN))).toEqual([]);
   });
 }
+
+test("a shared wishlist paints each polish and says its color in words", async ({ page }) => {
+  await page.route("**/api/wishlist/*", (route) =>
+    route.fulfill({
+      json: {
+        displayName: "Sam",
+        items: [
+          { brand: "OPI", name: "Big Apple Red", hex: "#C40D24", finishes: ["glitter"], imageUrl: null },
+          { brand: "Zoya", name: "Unlisted", hex: null, finishes: [], imageUrl: null },
+        ],
+      },
+    }),
+  );
+  await page.goto(`/w/?token=${TOKEN}`);
+  const items = page.getByRole("main").getByRole("listitem");
+  await expect(items).toHaveText([/Big Apple Red, Red.*OPI/, /Unlisted, color not known.*Zoya/]);
+  await expect(items.first().locator('[data-paint="glitter"]')).toBeVisible();
+});

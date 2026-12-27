@@ -26,7 +26,7 @@ export function MarketingAuthButton() {
 function DevButton() {
   useDevAuth(); // consistent hook call
   return (
-    <Button asChild variant="brand">
+    <Button asChild variant="outline">
       <Link href="/dashboard">Open App</Link>
     </Button>
   );
@@ -35,7 +35,7 @@ function DevButton() {
 function UnconfiguredButton() {
   useUnconfiguredAuth(); // consistent hook call
   return (
-    <Button asChild variant="brand">
+    <Button asChild variant="outline">
       <Link href="/dashboard">Open App</Link>
     </Button>
   );
@@ -65,14 +65,14 @@ function B2CButton() {
 
   if (isAuthenticated) {
     return (
-      <Button asChild variant="brand" className="min-w-26">
+      <Button asChild variant="outline" className="min-w-26">
         <Link href="/dashboard">Open App</Link>
       </Button>
     );
   }
 
   return (
-    <Button variant="brand" className="min-w-26" onClick={open} aria-busy={opening}>
+    <Button variant="outline" className="min-w-26" onClick={open} aria-busy={opening}>
       {opening ? "Opening sign-in…" : "Sign In"}
     </Button>
   );

@@ -78,6 +78,23 @@ describe("GET /api/catalog/search", () => {
   });
 });
 
+describe("GET /api/catalog/stats", () => {
+  it("answers anyone with totals and different colors, and names nothing", async () => {
+    const res = await fetch(`${BASE}/catalog/stats`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.deepEqual(Object.keys(data).sort(), ["brands", "colors", "shades"]);
+    assert.ok(data.brands > 0 && data.shades > 0);
+    assert.ok(data.colors.length > 0 && data.colors.length <= 150);
+    for (const color of data.colors) {
+      assert.deepEqual(Object.keys(color).sort(), ["finishes", "hex"]);
+      assert.match(color.hex, /^#[0-9A-F]{6}$/);
+      assert.ok(Array.isArray(color.finishes));
+    }
+    assert.equal(new Set(data.colors.map((color) => color.hex)).size, data.colors.length);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Polishes CRUD — pagination and quantity controls
 // ---------------------------------------------------------------------------

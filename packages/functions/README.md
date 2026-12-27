@@ -208,7 +208,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `POST` | `/api/polishes/dupes` | `batchPolishDupes` | `dupes.ts` | ✅ Live |
 | `GET` | `/api/stats/collection` | `getCollectionStats` | `stats.ts` | ✅ Live (dashboard collection stats, per-user 60s cache) |
 | `GET` | `/api/catalog/search` | `searchCatalog` | `catalog.ts` | ✅ Working (compares the first 100 characters of `q`; 429 with `Retry-After` past a burst of 60 searches, then 5 a second, per client IP and instance) |
-| `GET` | `/api/catalog/stats` | `getCatalogStats` | `catalog-stats.ts` | ✅ Working (anonymous; `{ brands, shades }` of the active catalog without accessories; counted at most once an hour per instance, `Cache-Control: public, max-age=3600`) |
+| `GET` | `/api/catalog/stats` | `getCatalogStats` | `catalog-stats.ts` | ✅ Working (anonymous; `{ brands, shades, colors }` of the active catalog without accessories; `colors` is at most 150 `{ hex, finishes }`, spread evenly over hues and lightness, from brand or photo hexes only; counted at most once an hour per instance, `Cache-Control: public, max-age=3600`) |
 | `GET` | `/api/catalog/shade/{id}` | `getShade` | `catalog.ts` | ✅ Working |
 | `POST` | `/api/auth/validate` | `validateToken` | `auth.ts` | ✅ Working (403 `account_suspended` for suspended accounts, #45) |
 | `GET` | `/api/account` | `account` | `account.ts` | ✅ The caller's own profile (#701; auth required): `AccountProfile` `{ userId, email, displayName }`. `displayName` is null until one is stored; `email` only ever comes from a proven sign-in claim. `Cache-Control: no-store` |

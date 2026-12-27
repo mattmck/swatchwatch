@@ -376,10 +376,19 @@ export interface CatalogSearchResult {
   buyPriceSeenAt?: string;
 }
 
-/** `GET /api/catalog/stats`: totals of the shared catalog (active, accessories left out). */
+/** One color of the catalog's color chart: a real polish's color and finishes, and nothing that names it. */
+export interface CatalogColor {
+  /** `#RRGGBB`, from the brand or from a product photo, never guessed from the name. */
+  hex: string;
+  finishes: string[];
+}
+
+/** `GET /api/catalog/stats`: totals of the shared catalog (active, accessories left out) and a sample of its colors. */
 export interface CatalogStatsResponse {
   brands: number;
   shades: number;
+  /** At most 150 different colors, spread evenly over hues and lightness; fewer in a small catalog. */
+  colors: CatalogColor[];
 }
 
 export interface CatalogSearchResponse {

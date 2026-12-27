@@ -1,4 +1,4 @@
-/** GET /api/catalog/stats: anonymous totals for the landing page, counted at most once an hour per instance. */
+/** GET /api/catalog/stats: anonymous totals and a color sample for the landing page, counted at most once an hour per instance. */
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -10,6 +10,11 @@ delete process.env.REDIS_KEY;
 const FILE = path.join(__dirname, "../dist/functions/catalog-stats.js");
 const originalLoad = Module._load;
 const originalNow = Date.now;
+// The second row has more than the page may have, as a careless SELECT would return it.
+const SAMPLE = [
+  { hex: "#C8102E", finishes: ["creme"] },
+  { hex: "#1B1B1B", finishes: null, shade_id: 7, name: "Secret" },
+];
 let route;
 let queries;
 let answer;
@@ -22,14 +27,14 @@ const call = (method = "GET") =>
 
 beforeEach(() => {
   queries = [];
-  answer = async () => ({ rows: [{ brands: 129, shades: 14487 }] });
+  answer = async (sql) => ({ rows: /COUNT\(DISTINCT s.brand_id\)/.test(sql) ? [{ brands: 129, shades: 14487 }] : SAMPLE });
   Module._load = function (request, parent, isMain) {
     if (request === "@azure/functions") return { app: { http: (name, options) => (route = { name, ...options }) } };
     if (request === "../lib/db") {
       return {
         query: (sql, params) => {
           queries.push({ sql, params });
-          return answer();
+          return answer(sql);
         },
       };
     }
@@ -52,10 +57,17 @@ describe("GET /api/catalog/stats", () => {
     assert.equal(queries.length, 0);
   });
 
-  it("answers the two totals and nothing else, cacheable for an hour", async () => {
+  it("answers two totals and the colors with their finishes, nothing else, cacheable for an hour", async () => {
     const response = await call();
     assert.equal(response.status, 200);
-    assert.deepEqual(response.jsonBody, { brands: 129, shades: 14487 });
+    assert.deepEqual(response.jsonBody, {
+      brands: 129,
+      shades: 14487,
+      colors: [
+        { hex: "#C8102E", finishes: ["creme"] },
+        { hex: "#1B1B1B", finishes: [] },
+      ],
+    });
     assert.match(JSON.stringify(response.headers), /public, max-age=3600/);
   });
 
@@ -63,17 +75,24 @@ describe("GET /api/catalog/stats", () => {
     await call();
     assert.match(queries[0].sql, /status = 'active'/);
     assert.match(queries[0].sql, /product_category <> 'accessory'/);
-    assert.doesNotMatch(queries[0].sql, /user_|app_user|inventory/);
+    for (const { sql } of queries) assert.doesNotMatch(sql, /user_|app_user|inventory/);
   });
 
-  it("runs one query for many visitors at once, and counts again after an hour", async () => {
+  it("samples colors of active color polishes, and none guessed from a name", async () => {
+    await call();
+    assert.match(queries[1].sql, /status = 'active'/);
+    assert.match(queries[1].sql, /product_category = 'color'/);
+    assert.doesNotMatch(queries[1].sql, /name_hex|shade_name/);
+  });
+
+  it("counts once for many visitors at once, and counts again after an hour", async () => {
     await Promise.all([call(), call(), call()]);
     await call();
-    assert.equal(queries.length, 1);
+    assert.equal(queries.length, 2);
     const later = originalNow() + 61 * 60 * 1000;
     Date.now = () => later;
     await call();
-    assert.equal(queries.length, 2);
+    assert.equal(queries.length, 4);
   });
 
   it("does not keep a failure", async () => {
@@ -81,7 +100,7 @@ describe("GET /api/catalog/stats", () => {
       throw new Error("down");
     };
     assert.equal((await call()).status, 500);
-    answer = async () => ({ rows: [{ brands: 1, shades: 2 }] });
-    assert.deepEqual((await call()).jsonBody, { brands: 1, shades: 2 });
+    answer = async (sql) => ({ rows: /COUNT\(DISTINCT s.brand_id\)/.test(sql) ? [{ brands: 1, shades: 2 }] : [] });
+    assert.deepEqual((await call()).jsonBody, { brands: 1, shades: 2, colors: [] });
   });
 });

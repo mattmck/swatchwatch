@@ -8,8 +8,10 @@ import { BrandSpinner } from "@/components/brand-spinner";
 import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { ErrorState } from "@/components/error-state";
 import { FinishBadges } from "@/components/finish-badges";
+import { PolishTip } from "@/components/polish-tip";
 import { SharePageFooter } from "@/components/share-page-footer";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
+import { colorWord } from "@/lib/catalog-chart";
 import { ApiError, getPublicLook } from "@/lib/api";
 import {
   publicLookDescription,
@@ -21,7 +23,6 @@ import {
   readShareToken,
 } from "@/lib/look-share";
 import { applicationOrder, finishNotes } from "@/lib/looks-detail";
-import { LookSwatchStrip } from "../(app)/polishes/looks/look-card";
 
 type LoadResult = { ok: true; look: PublicLookResponse } | { ok: false; status?: number };
 
@@ -56,7 +57,7 @@ export function PublicLookClient() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <Link href="/" className="flex items-center gap-2 font-semibold">
             <SwatchWatchIcon name="monogram" size={24} title="SwatchWatch" />
             SwatchWatch
@@ -65,7 +66,7 @@ export function PublicLookClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 pt-8 pb-14">
         {view.kind === "loading" ? (
           <BrandSpinner label="Loading look…" className="min-h-[320px]" />
         ) : view.kind === "unavailable" ? (
@@ -77,8 +78,8 @@ export function PublicLookClient() {
         ) : (
           <SharedLook look={view.look} />
         )}
-        {view.kind !== "loading" && <SharePageFooter />}
       </main>
+      {view.kind !== "loading" && <SharePageFooter />}
     </div>
   );
 }
@@ -90,59 +91,59 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
   const notes = finishNotes({ steps: detailSteps });
 
   return (
-    <article className="space-y-8">
+    <article className="space-y-10">
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">{publicLookOwnerLine(look.displayName)}</p>
         <h1 className="heading-page">{publicLookName(look.templateId)}</h1>
         <p className="text-sm text-muted-foreground">{publicLookVibeLine(look.vibe)}</p>
-        {description && <p>{description}</p>}
+        {description && <p className="max-w-prose">{description}</p>}
       </div>
-
-      <LookSwatchStrip steps={look.steps} className="h-20" />
 
       <section aria-labelledby="shared-look-polishes" className="space-y-3">
         <h2 id="shared-look-polishes" className="heading-section">Polishes</h2>
-        <ul className="divide-y divide-border rounded-xl border">
-          {look.steps.map((step, index) => (
-            <li key={`${step.role}-${index}`} className="flex items-center gap-3 p-3">
-              <span
-                aria-hidden
-                className="size-12 shrink-0 rounded-lg border shadow-inner"
-                style={{ backgroundColor: step.hex }}
-              />
-              {step.imageUrl && (
-                <SwatchThumbnail
-                  src={step.imageUrl}
-                  displaySize={48}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="size-12 shrink-0 rounded-lg border object-cover"
-                />
-              )}
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {detailSteps[index].label}
-                </p>
-                {step.brand && step.name ? (
-                  <p className="font-medium leading-tight">
-                    {step.name} <span className="font-normal text-muted-foreground">· {step.brand}</span>
-                  </p>
-                ) : (
-                  <p className="font-medium leading-tight">Any shade close to this color</p>
-                )}
-                <div className="flex items-center gap-2">
-                  {step.finishes.length > 0 && <FinishBadges polish={{ finishes: step.finishes }} max={2} />}
-                  <span className="font-mono text-[11px] text-muted-foreground">{step.hex}</span>
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-6">
+          {look.steps.map((step, index) => {
+            const isPolish = Boolean(step.brand && step.name);
+            return (
+              <li key={`${step.role}-${index}`} className="min-w-0">
+                <div className="flex items-end gap-2">
+                  {isPolish ? (
+                    <PolishTip hex={step.hex} finishes={step.finishes} size="fill" className="max-w-36 shrink" />
+                  ) : (
+                    // The nail tip is for polishes; a color of its own is a dot.
+                    <span
+                      aria-hidden
+                      className="aspect-square w-full max-w-36 rounded-full border"
+                      style={{ backgroundColor: step.hex }}
+                    />
+                  )}
+                  {step.imageUrl && (
+                    <SwatchThumbnail
+                      src={step.imageUrl}
+                      displaySize={48}
+                      alt=""
+                      hideWhenMissing
+                      referrerPolicy="no-referrer"
+                      className="size-12 shrink-0 rounded-lg object-cover"
+                    />
+                  )}
                 </div>
-              </div>
-            </li>
-          ))}
+                <p className="mt-3 text-sm text-muted-foreground">{detailSteps[index].label}</p>
+                <p className="font-semibold leading-tight">
+                  {isPolish ? step.name : "Any shade close to this color"}
+                  <span className="sr-only">, {colorWord(step.hex)}</span>
+                </p>
+                <p className="mt-0.5 text-sm text-muted-foreground">{isPolish ? step.brand : step.hex}</p>
+                {step.finishes.length > 0 && <FinishBadges polish={{ finishes: step.finishes }} max={2} className="mt-2" />}
+              </li>
+            );
+          })}
         </ul>
       </section>
 
       <section aria-labelledby="shared-look-order" className="space-y-3">
         <h2 id="shared-look-order" className="heading-section">How to apply</h2>
-        <ol className="list-decimal space-y-2 pl-5">
+        <ol className="max-w-prose list-decimal space-y-2 pl-5">
           {order.map((step, index) => (
             <li key={`${step.kind}-${index}`}>
               <span className="font-medium">{step.title}:</span> {step.text}
