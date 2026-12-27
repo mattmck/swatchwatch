@@ -13,7 +13,7 @@ const path = require("node:path");
 process.env.REDIS_URL = "";
 const { undertone } = require("swatchwatch-shared");
 const { findOrCreateShade } = require("../dist/functions/polishes");
-const { asAnotherBottle, catalogBrandName, findHeldShadeByName } = require("../dist/lib/manual-add");
+const { asAnotherBottle, catalogBrandName, findHeldShadeByName, lockPolishCreates } = require("../dist/lib/manual-add");
 const { TONE_SQL } = require("../dist/lib/tone-filter");
 
 async function connect(t) {
@@ -154,6 +154,32 @@ test("a manual add takes the catalog's polish instead of making a private copy",
   } finally {
     await client.query("ROLLBACK").catch(() => {});
     await client.end();
+  }
+});
+
+test("the same polish added from two tabs at once waits its turn; another user does not", async (t) => {
+  const first = await connect(t);
+  if (!first) return;
+  const second = await connect(t);
+  try {
+    await first.query("BEGIN");
+    const tag = `Pass6 lock ${process.pid}-${Date.now()}`;
+    const { rows } = await first.query(`INSERT INTO app_user (handle) VALUES ($1) RETURNING user_id AS id`, [tag]);
+    const me = Number(rows[0].id);
+    await findOrCreateShade(first, me, tag, "Twice");
+
+    await second.query("BEGIN");
+    await second.query("SET LOCAL lock_timeout = '300ms'");
+    await lockPolishCreates(second, me + 1);
+    await assert.rejects(lockPolishCreates(second, me), { code: "55P03" });
+    await second.query("ROLLBACK");
+
+    await first.query("ROLLBACK");
+    await second.query("BEGIN");
+    await lockPolishCreates(second, me);
+  } finally {
+    await first.end();
+    await second?.end();
   }
 });
 
