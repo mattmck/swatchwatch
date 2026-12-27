@@ -137,7 +137,12 @@ function SheetBody({
     };
   }, [query, searchAttempt]);
 
-  const finish = (mani: Manicure, withoutPhoto: boolean) => (features.maniLog ? onLogged(mani, { withoutPhoto }) : setFarewell({ mani, withoutPhoto }));
+  /** Read when a save ends, not when it began: the switch can come in between. */
+  const logIsOn = useRef(features.maniLog);
+  useEffect(() => {
+    logIsOn.current = features.maniLog;
+  }, [features.maniLog]);
+  const finish = (mani: Manicure, withoutPhoto: boolean) => (logIsOn.current ? onLogged(mani, { withoutPhoto }) : setFarewell({ mani, withoutPhoto }));
 
   async function close() {
     // Closing while it saves would lose sight of the outcome.

@@ -519,6 +519,16 @@ describe("the log sheet", () => {
     assert.match(screen.text(), /This isn't available yet/);
   });
 
+  it("switched off while the mani is being saved: still confirmed before the screen goes", async () => {
+    const slow = later(saved);
+    const screen = await open({ "POST /manicures": slow.answer });
+    await screen.press("Log mani");
+    await switchFeatures({ maniLog: false });
+    await slow.arrive();
+    assert.match(screen.text(), /Your mani is saved/);
+    assert.doesNotMatch(screen.text(), /This isn't available yet/);
+  });
+
   /** What the user was asked, and how they answered. */
   function answerQuestions(yes: boolean): string[] {
     const asked: string[] = [];
