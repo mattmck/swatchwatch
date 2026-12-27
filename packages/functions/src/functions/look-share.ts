@@ -23,6 +23,7 @@ import {
 import { clientIpFromHeaders, TokenBucketLimiter } from "../lib/rate-limit";
 import { trackEvent } from "../lib/telemetry";
 import { generateShareTokenSalt, normalizeShareDisplayName, parseShareToken } from "../lib/wishlist-share";
+import { readShareToken } from "../lib/share-link-request";
 
 /**
  * Shareable looks: one public, read-only link per saved look, behind `SHAREABLE_LOOKS_ENABLED`
@@ -334,7 +335,7 @@ export async function getPublicLook(request: HttpRequest, context: InvocationCon
     return tooManyRequests(ipDecision.retryAfterSeconds);
   }
 
-  const rawToken = request.params.token ?? "";
+  const { token: rawToken, inHeader } = readShareToken(request);
   if (rawToken.length > MAX_TOKEN_PARAM_LENGTH) return notFound();
   const tokenDecision = publicLookTokenLimiter.take(`token:${hashLookShareToken(rawToken)}`);
   if (!tokenDecision.allowed) {
@@ -376,7 +377,7 @@ export async function getPublicLook(request: HttpRequest, context: InvocationCon
     trackEvent("look_share.viewed", { stepCount: body.steps.length });
     return {
       status: 200,
-      headers: { "Cache-Control": PUBLIC_CACHE_CONTROL, ...PUBLIC_HEADERS },
+      headers: inHeader ? NO_STORE_HEADERS : { "Cache-Control": PUBLIC_CACHE_CONTROL, ...PUBLIC_HEADERS },
       jsonBody: body,
     };
   } catch (error) {

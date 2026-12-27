@@ -14,7 +14,7 @@ npm run dev:functions    # Functions TypeScript watch + func host
 npm run dev:shared       # Watch-build packages/shared only
 npm run build            # Build all workspaces (shared → web → functions)
 npm run build:shared     # Build shared types only
-npm run build:web        # Build shared types + Next.js production build + out/sw.js (PWA service worker precache, apps/web/scripts/build-sw.mjs)
+npm run build:web        # Build shared types + Next.js production build + out/sw.js (PWA service worker precache, apps/web/scripts/build-sw.mjs) + the report-only CSP (scripts/build-csp.mjs)
 npm run build:functions  # Build shared types + TypeScript compile for functions
 npm run lint             # ESLint across all workspaces
 npm run typecheck        # tsc --noEmit across all workspaces

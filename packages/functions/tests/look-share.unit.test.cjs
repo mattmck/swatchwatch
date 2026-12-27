@@ -352,6 +352,16 @@ function revoke(userId, lookKey) {
     url: `http://localhost:7071/api/look-share?key=${encodeURIComponent(lookKey)}`,
   });
 }
+/** As the web app reads it: the token in the header, the same address for every link. */
+function viewByHeader(authorization) {
+  return invoke("look-public", {
+    method: "GET",
+    params: { token: "shared" },
+    headers: { "x-forwarded-for": freshIp(), ...(authorization ? { authorization } : {}) },
+    url: "http://localhost:7071/api/look/shared",
+  });
+}
+
 function viewPublic(token, ip = freshIp()) {
   return invoke("look-public", {
     method: "GET",
@@ -603,6 +613,17 @@ const ALLOWED_VIBE_KEYS = ["finish", "mood", "occasion"];
 const ALLOWED_STEP_KEYS = ["brand", "finishes", "hex", "imageUrl", "name", "role"];
 
 describe("public look payload", () => {
+  it("reads the token from the header, at one address no cache may keep", async () => {
+    const token = (await share(OWNER, KEY_A, { displayName: "Sam" })).jsonBody.token;
+    const response = await viewByHeader(`Share ${token}`);
+    assert.equal(response.status, 200);
+    assert.equal(headerOf(response, "cache-control"), "no-store");
+    assert.deepEqual(response.jsonBody.displayName, (await viewPublic(token)).jsonBody.displayName);
+    for (const authorization of [undefined, "Share", `Bearer ${token}`, `Share ${token.slice(0, -1)}`, "Share shared"]) {
+      assert.equal((await viewByHeader(authorization)).status, 404, String(authorization).slice(0, 8));
+    }
+  });
+
   it("contains only allowlisted fields", async () => {
     for (const key of [KEY_A, KEY_B]) {
       const token = (await share(OWNER, key, { displayName: "Sam" })).jsonBody.token;
