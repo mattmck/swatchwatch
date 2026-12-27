@@ -116,15 +116,22 @@ async function updateFeature(
   }
 }
 
-async function missingAccounts(client: Pick<PoolClient, "query">, userIds: number[]): Promise<number[]> {
-  if (userIds.length === 0) return [];
-  const missing = await client.query<{ id: string }>(
-    `SELECT listed.id::text AS id
-     FROM unnest($1::bigint[]) AS listed(id)
-     WHERE NOT EXISTS (SELECT 1 FROM app_user u WHERE u.user_id = listed.id)`,
-    [userIds]
+/**
+ * Which of `userIds` have no account. The others, and the admin, are locked until the save commits,
+ * so an account deletion or merge runs before or after it, never in between. Call this before the
+ * feature's row is locked: they lock the accounts first too, so nothing can deadlock.
+ */
+async function lockAccounts(
+  client: Pick<PoolClient, "query">,
+  userIds: number[],
+  adminUserId: number
+): Promise<{ missing: number[] }> {
+  const accounts = await client.query<{ id: string }>(
+    `SELECT user_id::text AS id FROM app_user WHERE user_id = ANY($1::bigint[]) ORDER BY user_id FOR KEY SHARE`,
+    [[...userIds, adminUserId]]
   );
-  return missing.rows.map((row) => Number(row.id));
+  const existing = new Set(accounts.rows.map((row) => Number(row.id)));
+  return { missing: userIds.filter((id) => !existing.has(id)) };
 }
 
 async function saveFeature(
@@ -133,6 +140,7 @@ async function saveFeature(
   adminUserId: number
 ): Promise<{ changed: boolean; missingUserIds: number[] }> {
   return transaction(async (client) => {
+    const { missing } = await lockAccounts(client, update.userIds ?? [], adminUserId);
     // A feature whose row is missing counts as off; create the row so there is one to lock.
     await client.query(`INSERT INTO feature_flag (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, [name]);
     const current = await client.query<Omit<StoredFeature, "userIds"> & { userIds: string[] }>(
@@ -148,7 +156,6 @@ async function saveFeature(
       audience: row.audience,
       userIds: row.userIds.map(Number).sort((a, b) => a - b),
     };
-    const missing = await missingAccounts(client, update.userIds ?? []);
     // Someone on the saved list whose account is gone drops out; the page sends the whole list, so
     // refusing it would leave the list impossible to change.
     const unknown = missing.filter((id) => !before.userIds.includes(id));
