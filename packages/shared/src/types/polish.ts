@@ -342,6 +342,8 @@ export interface PolishFilters {
    * `Polish.colorDistance`. Combines with every other filter and paging.
    */
   nearHex?: string[];
+  /** With `nearHex`: only polishes at most this far (OKLAB, 0 to 1) from a target. */
+  within?: number;
   sortBy?:
     | "name"
     | "brand"

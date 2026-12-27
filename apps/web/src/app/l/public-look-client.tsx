@@ -27,7 +27,7 @@ export function PublicLookClient() {
 }
 
 function SharedLook({ look }: { look: PublicLookResponse }) {
-  const description = publicLookDescription(look.templateId);
+  const description = publicLookDescription(look.templateId, look.steps);
   const detailSteps = publicLookDetailSteps(look);
   const order = applicationOrder({ steps: detailSteps });
   const notes = finishNotes({ steps: detailSteps });
@@ -36,7 +36,7 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
     <article className="space-y-8">
       <div className="space-y-2">
         <p className="break-words text-sm text-muted-foreground">{publicLookOwnerLine(look.displayName)}</p>
-        <h1 className="heading-page">{publicLookName(look.templateId)}</h1>
+        <h1 className="heading-page">{publicLookName(look.templateId, look.steps)}</h1>
         <p className="text-sm text-muted-foreground">{publicLookVibeLine(look.vibe)}</p>
         {description && <p>{description}</p>}
       </div>

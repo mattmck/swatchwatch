@@ -52,6 +52,25 @@ export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilter
 }
 
 /**
+ * Parse `within`, the largest OKLAB distance from a `nearHex` target a row may have (0 to 1). With it
+ * the list ends where the colors stop matching, so a guessed color close by is not lost behind every
+ * measured shade of the catalog. Null when absent; it means nothing without `nearHex`, so that is a 400.
+ */
+export function parseWithinFilter(
+  searchParams: URLSearchParams,
+  hasTargets: boolean
+): { ok: true; within: number | null } | { ok: false; error: string } {
+  const raw = searchParams.get("within")?.trim();
+  if (!raw) return { ok: true, within: null };
+  if (!hasTargets) return { ok: false, error: "within needs nearHex" };
+  const within = Number(raw);
+  if (!Number.isFinite(within) || within <= 0 || within > 1) {
+    return { ok: false, error: `Invalid within: ${raw}. Expected a distance above 0 and up to 1, such as 0.055` };
+  }
+  return { ok: true, within };
+}
+
+/**
  * SQL rank tier of shade `s` for `?nearHex=` ordering: 0 = display hex from a vendor or detected
  * hex, 1 = estimated (only `name_hex`, a guess from the color name; `isEstimatedDisplayHex` in
  * packages/shared), 2 = no usable display hex. Ordered before the distance so every measured

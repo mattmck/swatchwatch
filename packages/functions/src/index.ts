@@ -52,5 +52,6 @@ export * from './functions/stats';
 export * from './functions/voice';
 export * from './functions/wishlist-share';
 export * from './functions/looks';
+export * from './functions/look-trends';
 export * from './functions/look-share';
 export * from './functions/account';

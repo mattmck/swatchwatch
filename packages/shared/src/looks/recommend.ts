@@ -153,6 +153,11 @@ export interface LookTemplate {
   /** Rough application time, minutes. */
   minutes: number;
   steps: readonly LookTemplateStep[];
+  /**
+   * How far (OKLAB) a base or accent may be from its target, when the look promises its colors (a
+   * trend set). Omitted: the wider limits of a vibe, where the whole look matters more than each color.
+   */
+  maxDistance?: number;
 }
 
 const SOLID = ["creme", "crelly", "jelly"] as const;
@@ -534,6 +539,11 @@ export interface RecommendLooksInput {
   /** Optional skin tone (default: `vibe.skinTone`, else none = today's looks). */
   skinTone?: SkinTone | null;
   /**
+   * Looks to choose from instead of `LOOK_TEMPLATES`: a trend set's (`trendLookTemplates`). They are
+   * ways to wear one palette, so rule 6 does not apply: one owned gold serves every look that wants it.
+   */
+  templates?: readonly LookTemplate[];
+  /**
    * Build exactly these templates, in this order, instead of ranking them all. For a client that
    * recommends once from the collection and again with catalog rows: the second pass fills the gaps
    * of the looks already on screen and never replaces them. One that cannot be built is left out.
@@ -786,6 +796,9 @@ const asSwaps = (list: readonly Scored[]): Polish[] =>
   // Extra headroom: alternatives used by other steps are filtered out at the end.
   list.slice(0, MAX_STEP_ALTERNATIVES * 2).map((s) => s.candidate.polish);
 
+/** Whether a base or accent is close enough for this template; toppers are picked by finish. */
+const closeEnough = (template: LookTemplate) => (scored: Scored) => scored.distance <= (template.maxDistance ?? Infinity);
+
 /** Build one look from a template, or null when it can't be built (owned-only, or no diverse base). */
 function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   const { vibe } = ctx;
@@ -796,13 +809,14 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   const hasTopper = steps.some((s) => s.role === "topper");
   const used = new Set<string>();
   const out: LookStep[] = [];
+  const close = closeEnough(template);
 
   // Base.
   const baseRanked = sortScored(
     ctx.owned
       .filter((c) => !isTopOnly(c) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
       .map((c) => scoreBase(c, baseStep, vibe))
-      .filter((s) => s.score <= BASE_MAX_DISTANCE)
+      .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s))
       .map((s) => withSkinTone(s, ctx.skinTone))
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
   );
@@ -815,7 +829,7 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
           ctx.catalog
             .filter((c) => !isTopOnly(c) && !(hasTopper && c.family === "glitter"))
             .map((c) => scoreBase(c, baseStep, vibe))
-            .filter((s) => s.score <= CATALOG_MAX_DISTANCE)
+            .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s))
             .map((s) => withSkinTone(s, ctx.skinTone))
             .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
         );
@@ -860,7 +874,7 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
       rank = (c) => {
         const scored =
           isTopOnly(c) || ctx.usedIds.has(c.polish.id) ? null : scoreAccent(c, step, targets, baseHex, otherAccents);
-        return scored && withSkinTone(scored, ctx.skinTone);
+        return scored && close(scored) ? withSkinTone(scored, ctx.skinTone) : null;
       };
     } else {
       rank = (c) => scoreTopper(c, step);
@@ -923,8 +937,9 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     .filter((p) => !isOwnedPolish(p) && !ownedIds.has(p.id))
     .flatMap((p) => toCandidate(p) ?? []);
 
+  const templates = input.templates ?? LOOK_TEMPLATES;
   const random = seededRandom(input.seed, "templates");
-  const jitter = new Map(LOOK_TEMPLATES.map((t) => [t.id, random() * TEMPLATE_JITTER]));
+  const jitter = new Map(templates.map((t) => [t.id, random() * TEMPLATE_JITTER]));
 
   const ctx: BuildContext = {
     vibe: input.vibe,
@@ -938,8 +953,8 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
   };
   const fixed = input.templateIds;
   const remaining = fixed
-    ? fixed.flatMap((id) => LOOK_TEMPLATES.find((t) => t.id === id) ?? [])
-    : [...LOOK_TEMPLATES];
+    ? fixed.flatMap((id) => templates.find((t) => t.id === id) ?? [])
+    : [...templates];
   const looks: Look[] = [];
 
   while (looks.length < count && remaining.length > 0) {
@@ -962,6 +977,7 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     }
     looks.push(best.look);
     remaining.splice(remaining.indexOf(best.template), 1);
+    if (input.templates) continue;
     for (const step of best.look.steps) if (step.polish) ctx.usedIds.add(step.polish.id);
     const base = best.look.steps.find((s) => s.role === "base")!;
     const baseFinishes = base.polish ? resolvePolishFinishes(base.polish).map((f) => f.toLowerCase()) : [];
@@ -1080,12 +1096,13 @@ export function shopCandidatesForStep(
   look: Pick<Look, "templateId" | "steps">,
   index: number,
   pool: readonly Polish[],
-  vibe: Vibe
+  vibe: Vibe,
+  templates: readonly LookTemplate[] = LOOK_TEMPLATES
 ): Polish[] {
   const current = look.steps[index];
   if (!current) return [];
   const { role } = current;
-  const template = LOOK_TEMPLATES.find((t) => t.id === look.templateId);
+  const template = templates.find((t) => t.id === look.templateId);
   // Role + label is unique within a template (a look may have dropped optional steps, so not the index).
   const templateStep = template
     ? templateSteps(template, vibe).find((s) => s.role === role && s.label === current.label)
@@ -1114,7 +1131,7 @@ export function shopCandidatesForStep(
       const otherAccents = look.steps.filter((st, i) => i !== index && st.role === "accent").map((st) => st.hex);
       s = scoreAccent(c, templateStep, [templateStep.hex], baseHex, otherAccents);
     }
-    if (s && within(s)) scored.push(s);
+    if (s && within(s) && (role === "topper" || closeEnough(template!)(s))) scored.push(s);
   }
   return sortScored(scored)
     .slice(0, MAX_STEP_ALTERNATIVES)

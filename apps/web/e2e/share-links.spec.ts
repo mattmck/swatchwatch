@@ -22,6 +22,34 @@ const LOOK = {
   ],
 };
 
+/** A look of a set the API computes: its page is named from the id and the colors. */
+const TREND_LOOK = {
+  ...LOOK,
+  templateId: "arriving-now-0a1b2c3d-french",
+  steps: [
+    { ...LOOK.steps[1], role: "base", hex: "#1F4D2E" },
+    LOOK.steps[1],
+    { ...LOOK.steps[1], hex: "#1F3A93" },
+  ],
+};
+const TREND_SET = {
+  id: "arriving-now",
+  title: "Arriving now",
+  whyNow: "Dark green stands out.",
+  kind: "arrivals",
+  window: null,
+  stops: [
+    { name: "dark green", lab: { L: 0.38, a: -0.06, b: 0.02 } },
+    { name: "pale pink", lab: { L: 0.86, a: 0.05, b: 0.02 } },
+    { name: "dark blue", lab: { L: 0.39, a: 0, b: -0.15 } },
+  ],
+  finishes: [],
+  looks: [{ style: "french", base: 0, accents: [1, 2] }],
+  vibe: { occasion: "everyday", mood: "bold" },
+  source: "computed",
+  reviewedOn: "2026-12-27",
+};
+
 type Answer = { status?: number; json?: unknown } | "abort";
 const PAGES = {
   wishlist: { url: `/w/?token=${TOKEN}`, api: "**/api/shared-wishlist", ready: WISHLIST, title: "Sam's wishlist" },
@@ -127,6 +155,46 @@ for (const { name, phone, use } of [
       await page.reload();
       await expect(page.getByRole("heading", { level: 1, name: "A SwatchWatch wishlist" })).toBeVisible();
       await expect(main(page)).toContainText("This wishlist is empty right now");
+    });
+
+    test("a shared look from Trending now has its own name, description and labels", async ({ page }) => {
+      await page.route(PAGES.look.api, (route) => fulfill(route, { json: TREND_LOOK }));
+      await page.goto(PAGES.look.url);
+      await expect(page.getByRole("heading", { level: 1, name: "Arriving now: French tips" })).toBeVisible();
+      await expect(main(page)).toContainText("Dark green nails with pale pink tips and one dark blue accent nail.");
+      const polishes = page.getByRole("region", { name: "Polishes" }).getByRole("listitem");
+      await expect(polishes.nth(1)).toContainText("Tip");
+      await expect(polishes.nth(2)).toContainText("Accent nail");
+    });
+
+    test("Share link works from Trending now while the links load and after they fail", async ({ page }) => {
+      let failing = true;
+      let fail: () => void = () => {};
+      const held = new Promise<void>((resolve) => (fail = resolve));
+      await mockApp(page, { shareableLooks: true });
+      await page.route("**/api/looks/trends", (route) => route.fulfill({ json: { sets: [TREND_SET] } }));
+      await page.route("**/api/look-share", async (route) => {
+        const request = route.request();
+        if (request.method() === "POST") {
+          const { lookKey } = request.postDataJSON();
+          return route.fulfill({ json: { lookKey, enabled: true, token: TOKEN, path: `/l/?token=${TOKEN}`, displayName: null, createdAt: DATE, revokedAt: null } });
+        }
+        await held;
+        return failing ? route.fulfill({ status: 500, json: { error: "x" } }) : route.fulfill({ json: { shares: [] } });
+      });
+      await page.goto("/polishes/looks/?view=trending");
+      await page.getByRole("button", { name: "Show looks for Arriving now" }).click();
+      const card = page.getByRole("article", { name: "Arriving now: French tips" });
+      await card.getByRole("button", { name: /^More for/ }).click();
+      await page.getByRole("menuitem", { name: "Share link" }).click();
+      const dialog = page.getByRole("dialog", { name: "Share Arriving now: French tips" });
+      await expect(dialog).toContainText("Checking this look’s link");
+      fail();
+      await expect(dialog.getByRole("alert")).toContainText("We couldn't check whether this look is shared.");
+      failing = false;
+      await dialog.getByRole("button", { name: "Try again" }).click();
+      await dialog.getByRole("button", { name: "Create share link" }).click();
+      await expect(dialog.getByRole("link", { name: /See what others see/ })).toBeVisible();
     });
 
     test("the owner shares, checks, replaces and turns off the wishlist link", async ({ page }) => {
@@ -351,8 +419,11 @@ async function mockApp(page: Page, flags: { shareableWishlist?: boolean; shareab
     })
   );
   await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 250 } }));
-  await page.route(/\/api\/looks(\?.*)?$/, (route) =>
-    route.fulfill({
+  await page.route(/\/api\/looks(\?.*)?$/, (route) => {
+    if (route.request().method() === "POST") {
+      return route.fulfill({ status: 201, json: { ...route.request().postDataJSON(), savedAt: DATE } });
+    }
+    return route.fulfill({
       json: {
         looks: [
           {
@@ -365,6 +436,6 @@ async function mockApp(page: Page, flags: { shareableWishlist?: boolean; shareab
           },
         ],
       },
-    })
-  );
+    });
+  });
 }

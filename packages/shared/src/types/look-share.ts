@@ -87,7 +87,7 @@ export interface PublicLookVibe {
 export interface PublicLookResponse {
   /** Owner-chosen display name, or null. Never an email, handle or user id. */
   displayName: string | null;
-  /** Built-in template slug (e.g. `glazed-donut`); the page names the look from it. */
+  /** Template slug (`glazed-donut`, or a trend set's); the page names the look from it and the steps (`templateOfLook`). */
   templateId: string;
   vibe: PublicLookVibe;
   steps: PublicLookStep[];

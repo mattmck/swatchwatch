@@ -15,6 +15,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { templateOfLook } = require("swatchwatch-shared");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -111,13 +112,13 @@ const hold = (userId, shadeIds, status) =>
     [userId, shadeIds, status, SECRET]
   );
 
-const saveLook = (userId, id, steps) =>
+const saveLook = (userId, id, steps, templateId = "office-neutral") =>
   api("/looks", {
     method: "POST",
     userId,
     body: {
       id,
-      templateId: "office-neutral",
+      templateId,
       name: `Look name ${SECRET}`,
       vibe: { occasion: "work", mood: "soft", finish: null, ownedOnly: true },
       steps,
@@ -314,6 +315,23 @@ test("two people who saved the same look each share their own", async (t) => {
   await endLook(bea, key);
   assert.equal((await visit("look", beas)).status, 410);
   assert.deepEqual(await seen(adas), ["Ada", ["#AA0000"]]);
+});
+
+test("a shared look from Trending now carries what its page is named from", async (t) => {
+  if (!ready(t)) return;
+  const ada = await person("trend");
+  const templateId = "arriving-now-0a1b2c3d-french";
+  const steps = [
+    { role: "base", label: "Base", hex: "#1F4D2E", source: "template" },
+    { role: "accent", label: "Tip", hex: "#F7D6E0", source: "template" },
+    { role: "accent", label: "Accent nail", hex: "#1F3A93", source: "template" },
+  ];
+  assert.equal((await saveLook(ada, `${templateId}:-,-,-`, steps, templateId)).status, 201);
+  const { token } = (await lookShare(ada, "POST", { lookKey: `${templateId}:-,-,-` })).json;
+  const { status, json } = await visit("look", token);
+  assert.equal(status, 200);
+  assert.equal(templateOfLook(json.templateId, json.steps).name, "Arriving now: French tips");
+  assert.match(templateOfLook(json.templateId, json.steps).description, /^Dark green nails with pale pink tips/);
 });
 
 test("a link's token goes in the body: the old address with the token in it is gone", async (t) => {
