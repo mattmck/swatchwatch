@@ -20,6 +20,7 @@ import {
   type RandomSource,
 } from "@/lib/pick-for-me";
 import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
+import { withWearStat } from "@/lib/mani";
 import { logWithOneTap } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
@@ -59,7 +60,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   const [pick, setPick] = useState<PickResult | null>(null);
   const [noPick, setNoPick] = useState(false);
   const [logging, setLogging] = useState(false);
-  const [logged, setLogged] = useState<{ id: string; label: string; before: Polish[] } | null>(null);
+  const [logged, setLogged] = useState<{ id: string; label: string } | null>(null);
   /** "Pair it": owned pairings for the current pick, and which of them to log with it. */
   const [pairings, setPairings] = useState<PairSuggestion<Polish>[]>([]);
   const [selectedPairs, setSelectedPairs] = useState<Set<string>>(new Set());
@@ -126,20 +127,14 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
       const request = buildPickManicure(pick.polish, pairings, selectedPairs, localIsoDate());
       const { logged: entry, isRepeat } = await logWithOneTap(request);
       const stat = entry.wearStats.find((s) => s.shadeId === pick.polish.id);
-      const loggedIds = new Set(request.polishes.map((p) => p.shadeId));
       const extra = request.polishes.length - 1;
       setLogged({
         id: entry.id,
         label: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${extra > 0 ? ` with ${extra} more` : ""}${stat ? ` · worn ${stat.wearCount}×` : ""}`,
-        before: data.owned.filter((p) => loggedIds.has(p.id)),
       });
       // Reflect the new wear stats so the next pick respects the cooldown.
-      const stats = new Map(entry.wearStats.map((s) => [s.shadeId, s]));
       setData((prev) =>
-        withOwned(prev, (p) => {
-          const s = stats.get(p.id);
-          return s ? { ...p, wearCount: s.wearCount, lastWornAt: s.lastWornAt, triedAt: s.triedAt, isUntried: !s.triedAt } : p;
-        }),
+        withOwned(prev, (p) => withWearStat(p, entry.wearStats)),
       );
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't log the mani."));
@@ -151,10 +146,9 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   async function undoLog() {
     if (!logged) return;
     try {
-      await undoManicure(logged.id);
-      // Put the pre-log row back so the cooldown and tried state match the server again.
-      const before = new Map(logged.before.map((p) => [p.id, p]));
-      setData((prev) => withOwned(prev, (p) => before.get(p.id) ?? p));
+      const undone = await undoManicure(logged.id);
+      // The server's stats, for the cooldown: an undo does not make a polish untried again.
+      if (undone) setData((prev) => withOwned(prev, (p) => withWearStat(p, undone.wearStats)));
       setLogged(null);
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't undo the log."));

@@ -9,6 +9,7 @@ import LooksRoute from "@/app/(app)/looks";
 import MatchRoute from "@/app/(app)/match";
 import CollectionScreen from "@/app/(app)/(tabs)/index";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
+import PolishDetailScreen from "@/app/(app)/polishes/[id]";
 import { useUserFeaturesLifecycle } from "@/lib/use-user-features";
 
 /** The screen inside what `(app)/_layout` does: nothing is drawn before the features are known. */
@@ -315,4 +316,50 @@ describe("the log sheet", () => {
     await switchFeatures({ maniLog: false });
     assert.match(screen.text(), /This isn't available yet/);
   });
+});
+
+describe("untried is about color polishes and toppers (#1003)", () => {
+  const coats = (["base_coat", "top_coat", "treatment", "accessory"] as const).map((productCategory, i) => polish(`9${i}`, "#FFFFFF", { productCategory }));
+
+  it("Home divides by them: three untried colors beside four other products are 100%", async () => {
+    const screen = await render(inApp(CollectionScreen), {
+      api: { ...BASE, "GET /polishes?status=owned": page([...OWNED.slice(0, 3), ...coats]), "GET /polishes?status=wishlist": page([]) },
+    });
+    assert.equal(document.querySelector('[data-testid="stat-owned"]')?.textContent, "7");
+    assert.equal(document.querySelector('[data-testid="stat-untried"]')?.textContent, "3");
+    assert.match(screen.text(), /Untried · 100%/);
+  });
+
+  it("Insights says what it counts, beside the totals that count every product", async () => {
+    const stats = {
+      totals: { byStatus: { owned: 7, wishlist: 0, destash: 0, archived: 0 } },
+      spend: { currencies: [], unpricedCount: 7 },
+      costPerWear: { currencies: [] },
+      wornVsWaiting: { worn: 0, waiting: 3 },
+      untried: { owned: 3, untried: 3, percent: 100 },
+      mostWorn: [],
+    } as unknown as CollectionStatsResponse;
+    const screen = await render(inApp(InsightsRoute), { api: { ...BASE, "GET /stats/collection": stats, "GET /polishes?status=wishlist": page([]) } });
+    assert.match(screen.text(), /7 owned/);
+    assert.match(screen.text(), /3 of 3 color polishes untried \(100%\)/);
+    assert.match(screen.text(), /Color polishes you own and have worn at least once/);
+  });
+
+  for (const [what, item, said] of [["a color polish", OWNED[0], /Not worn yet · untried/], ["a top coat", coats[1], /Not worn yet(?! · untried)/]] as const) {
+    it(`the screen of ${what}`, async () => {
+      const screen = await render(inApp(PolishDetailScreen), {
+        api: {
+          ...BASE,
+          [`GET /polishes/${item.id}`]: { ...item, inventoryItemId: "1", isUntried: item === OWNED[0] },
+          "GET /manicures": { manicures: [], total: 0 },
+          "GET /inventory/1/nail-photo": { photo: null },
+          "GET /polishes?category=color": page([]),
+        },
+        params: { id: item.id },
+      });
+      const line = document.querySelector('[data-testid="wear-stats"]')?.textContent ?? "";
+      assert.match(line, said);
+      assert.equal(screen.button("Mark tried today") !== undefined, item === OWNED[0]);
+    });
+  }
 });

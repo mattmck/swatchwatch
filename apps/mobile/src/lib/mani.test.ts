@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Polish } from "swatchwatch-shared";
-import { addEntry, buildManiRequest, cycleRole, defaultRoleFor, entryFromPolish, formatWornOn, isValidWornOn, maniLoggedText, removeEntry, shiftDate, validateManiForm, type ManiEntry } from "./mani";
+import { addEntry, buildManiRequest, cycleRole, defaultRoleFor, entryFromPolish, formatWornOn, isValidWornOn, maniLoggedText, removeEntry, shiftDate, validateManiForm, wearLine, withWearStat, type ManiEntry } from "./mani";
 
 const entry = (shadeId: string, role: ManiEntry["role"] = "color"): ManiEntry => ({ shadeId, role, brand: "B", name: `P${shadeId}` });
 
@@ -80,5 +80,24 @@ describe("maniLoggedText", () => {
     assert.equal(maniLoggedText("2026-10-18", { today }), "Logged today's mani.");
     assert.equal(maniLoggedText("2026-10-17", { today, withoutPhoto: true }), "Logged yesterday's mani, without its photo.");
     assert.equal(maniLoggedText("2026-10-10", { today }), "Logged the mani from Sat, Oct 10.");
+  });
+});
+
+describe("wear stats on a polish", () => {
+  const coat = { id: "9", status: "owned", productCategory: "top_coat", triedAt: null, wearCount: 0 } as Polish;
+  const color = { ...coat, id: "1", productCategory: "color", isUntried: true } as Polish;
+  const stat = (shadeId: string, triedAt: string | null) => ({ shadeId, inventoryItemId: "1", wearCount: 1, lastWornAt: "2026-10-18", triedAt });
+
+  it("a log makes a color polish tried; a coat was never untried", () => {
+    assert.equal(withWearStat(color, [stat("1", "2026-10-18")]).isUntried, false);
+    assert.equal(withWearStat(color, [stat("1", null)]).isUntried, true);
+    assert.equal(withWearStat(coat, [stat("9", null)]).isUntried, false);
+    assert.equal(withWearStat(color, [stat("2", "2026-10-18")]), color);
+  });
+
+  it("the line says untried for a color polish, and nothing about it for a coat", () => {
+    assert.equal(wearLine(color), "Not worn yet · untried");
+    assert.equal(wearLine(coat), "Not worn yet");
+    assert.equal(wearLine({ ...coat, wearCount: 2, lastWornAt: "2026-10-18", triedAt: "2026-10-01T00:00:00Z" }, "2026-10-18"), "Worn 2× · last worn Today · tried 2026-10-01");
   });
 });
