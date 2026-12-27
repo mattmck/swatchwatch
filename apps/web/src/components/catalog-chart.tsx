@@ -26,7 +26,7 @@ export function CatalogChart({ className }: { className?: string }) {
     <figure className={className}>
       <div
         {...(painted
-          ? { role: "img", "aria-label": "A color chart of nail polishes, from reds through every hue to pinks, then greys" }
+          ? { role: "img", "aria-label": "A color chart of nail polishes, arranged by hue with the greys last" }
           : { "aria-hidden": true })}
         data-painted={painted || undefined}
         className="grid grid-flow-col auto-cols-fr grid-rows-5 gap-1 gap-y-1.5 sm:gap-1.5 lg:gap-x-1 lg:gap-y-2"

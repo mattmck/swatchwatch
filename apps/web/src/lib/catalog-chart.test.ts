@@ -26,6 +26,7 @@ describe("chartCells", () => {
     assert.equal(cells.length, 150);
     assert.equal(painted.length, few.length);
     assert.ok(painted.at(-1)! > 130, "the last hues are not left bare");
+    assert.ok(painted.every((index) => Math.floor(index / 5) % 3 === 2), "only in columns a phone shows too");
   });
 
   it("stays bare without colors", () => {
@@ -35,6 +36,15 @@ describe("chartCells", () => {
 
 describe("matchesFor", () => {
   const tips = chartTips(FULL);
+
+  it("never offers a grey, even when one is the closest", () => {
+    const navy = { hex: "#173788", paint: "creme", estimated: false } as const;
+    const yellow = { hex: "#F5D90A", paint: "creme", estimated: false } as const;
+    const target = generateHarmonyColors(navy.hex, "complementary")[0]!;
+    const grey = { hex: "#4B4445", paint: "creme", estimated: false } as const;
+    assert.ok(colorDistance(grey.hex, target) < colorDistance(yellow.hex, target));
+    assert.deepEqual(matchesFor(navy, "complementary", [navy, grey, yellow], 1), [yellow]);
+  });
 
   it("gives the closest real colors to each harmony color, none twice and never the pick itself", () => {
     for (const from of startingTips(tips, 10)) {

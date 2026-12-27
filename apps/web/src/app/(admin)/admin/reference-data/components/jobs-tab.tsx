@@ -38,13 +38,13 @@ function formatDateTime(value?: string): string {
 function statusBadgeClass(status: IngestionJob["status"]): string {
   switch (status) {
     case "queued":
-      return "border-sky-500/40 bg-sky-500/10 text-sky-700";
+      return "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300";
     case "running":
-      return "border-amber-500/40 bg-amber-500/10 text-amber-700";
+      return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
     case "succeeded":
-      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700";
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
     case "failed":
-      return "border-destructive/40 bg-destructive/10 text-destructive";
+      return "border-destructive/40 bg-destructive/10 text-red-800 dark:text-red-300";
     case "cancelled":
       return "border-border bg-muted text-muted-foreground";
     default:

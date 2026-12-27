@@ -164,13 +164,13 @@ function formatDuration({ startedAt, finishedAt, status }: IngestionJobRecord): 
 function statusClassName(status: IngestionJobRecord["status"]): string {
   switch (status) {
     case "queued":
-      return "border-sky-500/40 bg-sky-500/10 text-sky-700";
+      return "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300";
     case "running":
-      return "border-amber-500/40 bg-amber-500/10 text-amber-700";
+      return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
     case "succeeded":
-      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700";
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
     case "failed":
-      return "border-destructive/40 bg-destructive/10 text-destructive";
+      return "border-destructive/40 bg-destructive/10 text-red-800 dark:text-red-300";
     case "cancelled":
       return "border-border bg-muted text-muted-foreground";
     default:
@@ -181,15 +181,15 @@ function statusClassName(status: IngestionJobRecord["status"]): string {
 function logLevelClassName(level: IngestionLogLevel): string {
   switch (level) {
     case "error":
-      return "text-red-600";
+      return "text-red-400";
     case "warn":
-      return "text-amber-600";
+      return "text-amber-400";
     case "info":
-      return "text-sky-600";
+      return "text-sky-400";
     case "debug":
-      return "text-gray-500";
+      return "text-gray-400";
     default:
-      return "text-gray-600";
+      return "text-gray-400";
   }
 }
 
@@ -288,13 +288,13 @@ function JobLogPanel({
             </div>
           ) : (
           <div key={idx} className="flex min-w-max gap-2 whitespace-nowrap py-0.5 leading-relaxed">
-            <span className="flex-shrink-0 text-gray-500">
+            <span className="flex-shrink-0 text-gray-400">
               {formatLogTime(entry.ts)}
             </span>
             <LogLevelIcon level={entry.level} />
             <span className={logLevelClassName(entry.level)}>{entry.msg}</span>
             {entry.data && (
-              <span className="text-gray-500">
+              <span className="text-gray-400">
                 {JSON.stringify(entry.data)}
               </span>
             )}
@@ -606,7 +606,7 @@ export function AdminJobsContent() {
         <div className="flex items-center gap-2">
           <Badge
             variant="outline"
-            className={`tabular-nums ${hasActiveJobs ? "text-amber-700" : "text-muted-foreground"}`}
+            className={`tabular-nums ${hasActiveJobs ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}
           >
             {lastRefreshedAt ? `Updated ${lastRefreshedAt.toLocaleTimeString()}` : "Not updated yet"}
           </Badge>
@@ -620,7 +620,7 @@ export function AdminJobsContent() {
       </div>
 
       {refreshError && (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-300">
           Could not refresh the job list: {refreshError}. The statuses below may be out of date.
         </p>
       )}
@@ -637,7 +637,7 @@ export function AdminJobsContent() {
             {queueStatsLoading ? (
               <Badge variant="outline">Loading…</Badge>
             ) : queueStats ? (
-              <Badge variant="outline" className={queueStats.messageCount > 0 ? "text-amber-700" : "text-muted-foreground"}>
+              <Badge variant="outline" className={queueStats.messageCount > 0 ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}>
                 {queueStats.messageCount} waiting
               </Badge>
             ) : (
@@ -670,7 +670,7 @@ export function AdminJobsContent() {
               {purging ? "Purging…" : "Purge Queue"}
             </Button>
             {purgeMessage && (
-              <p role="status" className="text-sm text-emerald-700">{purgeMessage}</p>
+              <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{purgeMessage}</p>
             )}
             {purgeError && (
               <p role="alert" className="text-sm text-destructive">{purgeError}</p>
@@ -820,7 +820,7 @@ export function AdminJobsContent() {
             >
               Set up a color re-read
             </Button>
-            {runMessage && <p role="status" className="text-sm text-emerald-700">{runMessage}</p>}
+            {runMessage && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{runMessage}</p>}
             {runError && <p role="alert" className="text-sm text-destructive">{runError}</p>}
           </div>
         </CardContent>
@@ -956,7 +956,7 @@ export function AdminJobsContent() {
                           {changeSummary(job)}
                         </p>
                         {problems && (
-                          <p className="truncate text-xs text-amber-700" title={problems}>
+                          <p className="truncate text-xs text-amber-800 dark:text-amber-300" title={problems}>
                             {problems}
                           </p>
                         )}
@@ -1024,7 +1024,7 @@ export function AdminJobsContent() {
                                 Error: {job.error}
                               </p>
                             )}
-                            {problems && <p className="break-words text-sm text-amber-700">{problems}</p>}
+                            {problems && <p className="break-words text-sm text-amber-800 dark:text-amber-300">{problems}</p>}
                             {cancelError?.jobId === job.jobId && (
                               <p role="alert" className="break-words text-sm text-destructive">
                                 Cancel failed: {cancelError.message}
@@ -1264,7 +1264,7 @@ function BulkRunCard({
           <Button onClick={onRun} disabled={busy || selected.size === 0}>
             {busy ? "Queueing…" : `Run Bulk (${selected.size} source${selected.size !== 1 ? "s" : ""})`}
           </Button>
-          {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+          {message && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{message}</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
       </CardContent>
