@@ -278,7 +278,9 @@ describe("functions/polishes — create with a captureId", () => {
     for (const body of [NEW_SHADE, { ...NEW_SHADE, name: "X edited" }]) {
       const first = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: { id: SESSION_ID, status: "processing", metadata: {} } });
       const { res, tx, queries } = await post({ ...body, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: 9 });
-      assert.deepEqual([res.status, res.jsonBody], [first.res.status, first.res.jsonBody]);
+      // The same polish; by now it is on the caller's list already.
+      const saved = { ...first.res.jsonBody.saved, alreadyHeld: true };
+      assert.deepEqual([res.status, res.jsonBody], [first.res.status, { ...first.res.jsonBody, saved }]);
       assert.deepEqual(tx.find((c) => c.text === SELECT_SAVED_SHADE_SQL).params, ["9", 1, "shade"]);
       assert.deepEqual(tx.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text)), []);
       assert.deepEqual(queries.find((c) => /WHERE s\.shade_id = \$2/.test(c.text)).params, [1, 9]);

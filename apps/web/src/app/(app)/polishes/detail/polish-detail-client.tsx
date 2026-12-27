@@ -42,6 +42,7 @@ import { statusChangeEvent } from "@/lib/collection-actions";
 import { trackEvent } from "@/lib/telemetry";
 import { cn } from "@/lib/utils";
 import { BrandSpinner } from "@/components/brand-spinner";
+import { CatalogMatchBanner } from "@/components/catalog-match-banner";
 import { ErrorState } from "@/components/error-state";
 import { NailPhotoPanel } from "@/components/nail-photo-panel";
 import { LogManiButton } from "@/components/log-mani-button";
@@ -390,6 +391,11 @@ export default function PolishDetailClient({
         <ChevronLeft className="size-4" aria-hidden="true" />
         {returnToLabel(listHref)}
       </Link>
+
+      {/* A private polish the catalog has by now (#1008). */}
+      {features.manualAdd && polish.ownSubmitted && polish.inventoryItemId && !offline && (
+        <CatalogMatchBanner key={`catalog-match-${polish.id}`} polish={polish} listHref={listHref} />
+      )}
 
       <div
         className="relative overflow-hidden rounded-2xl border border-border/60 p-5 sm:p-8"

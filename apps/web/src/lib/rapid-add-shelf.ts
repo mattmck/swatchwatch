@@ -562,6 +562,8 @@ export interface ManualSave {
   hex?: string;
   status?: string;
   quantity?: number;
+  /** The user owned it already: the scan was saved to it, or it got another bottle. */
+  alreadyHeld?: boolean;
 }
 
 const MANUAL_SAVE_KEY = "swatchwatch.rapid-add.manual-save";
@@ -591,7 +593,9 @@ export function takeManualSave(storage: Pick<Storage, "getItem" | "setItem"> | n
 /** The line above the camera for it, as after any other save. */
 export function manualSaveNotice(save: ManualSave): SavedNotice {
   const text =
-    save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
+    save.alreadyHeld
+      ? "Saved to a polish you have"
+      : save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
   return { text, display: save.display, shadeId: save.shadeId };
 }
 

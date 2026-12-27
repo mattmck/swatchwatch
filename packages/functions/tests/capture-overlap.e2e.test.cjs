@@ -334,7 +334,10 @@ dbTest("two creates make one private shade, and the second answers with the firs
   const made = await submittedShades(name);
   assert.equal(made.length, 1, `shades made: ${made}`);
   assert.equal(first.status, 201, JSON.stringify(first));
-  assert.deepEqual(second, first);
+  // The same answer, except that by then the polish is on the list already.
+  assert.deepEqual([first, second].map((r) => r.body.saved.alreadyHeld).sort(), [false, true]);
+  const withoutHeld = (r) => ({ ...r, body: { ...r.body, saved: { ...r.body.saved, alreadyHeld: null } } });
+  assert.deepEqual(withoutHeld(second), withoutHeld(first));
   assert.deepEqual(await inventory(made), [{ shadeId: made[0], quantity: 1, status: "owned" }]);
 
   // A retry after the card was edited is still this scan: it shows what was saved.
