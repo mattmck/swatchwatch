@@ -144,3 +144,54 @@ test("an old Add does not reset the bottles of a polish added in another tab (#1
   await expect(page.getByRole("main").getByText("3 bottles")).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+test("two quick taps on + are two bottles, and + waits while one is saved (#1016)", async ({ page }) => {
+  await mockShades(page);
+  let row = { ...GREEN };
+  let hold: Promise<void> | null = null;
+  await page.route(/\/api\/polishes\/2$/, async (route) => {
+    if (route.request().method() === "PUT") {
+      await hold;
+      row = { ...row, ...route.request().postDataJSON() };
+    }
+    return route.fulfill({ json: row });
+  });
+  await page.goto("/polishes/search/?color=18c280");
+  const plus = page.getByRole("button", { name: "Increase quantity" });
+  // Both before the page can draw again.
+  await plus.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(page.getByRole("main").getByText("3 bottles")).toBeVisible();
+  expect(row.quantity).toBe(3);
+
+  let save = () => {};
+  hold = new Promise((resolve) => (save = resolve));
+  await expect(plus).toBeEnabled();
+  await plus.click();
+  await expect(plus).toBeDisabled();
+  save();
+  await expect(plus).toBeEnabled();
+  expect(row.quantity).toBe(4);
+});
+
+test("a wishlist choice is confirmed only once it is saved (#1016)", async ({ page }) => {
+  await mockShades(page);
+  const dupe = {
+    shadeId: "2", brand: "OPI", name: "Deep Green", finishes: ["creme"], displayHex: "#C42060", displayHexSource: "vendor",
+    distance: 0.01, colorGrade: "high", grade: "high", finishCompatibility: "same",
+  };
+  await page.route(/\/api\/polishes\/1(\/dupes)?$/, (route) =>
+    route.fulfill({
+      json: route.request().url().endsWith("/dupes")
+        ? { target: { displayHex: "#C42060", finishes: [] }, dupes: [dupe], dupeCount: 1, highCount: 1, candidateCount: 1 }
+        : { ...PINK, status: "owned", quantity: 1 },
+    })
+  );
+  await page.goto("/polishes/search/?color=c2185b");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByTestId("add-guard-dialog").getByRole("button", { name: /wishlist/i }).click();
+  await expect(page.getByText("OPI Hot Pink is already in your collection")).toBeVisible();
+  await expect(page.getByText("Added to wishlist")).toHaveCount(0);
+});

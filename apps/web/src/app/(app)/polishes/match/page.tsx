@@ -21,6 +21,7 @@ import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "
 import { DEFAULT_REGION, type ImageRegion } from "@/lib/image-region";
 import { prepareMatchPhoto } from "@/lib/match-photo";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   activeColorGroups,
   activePaletteColors,
@@ -102,7 +103,7 @@ import {
   PhotoPreview,
   type ImageSource,
 } from "./match-components";
-import { colorName, formatFraction, matchErrorMessage, matchSummary, nameColors } from "./match-utils";
+import { colorName, formatFraction, matchErrorMessage, matchStatus, matchSummary, nameColors } from "./match-utils";
 
 /** Palette and result sizes asked of the API: 8 colors so hiding background/skin still leaves enough. */
 const MATCH_REQUEST = { maxColors: 8, perColorLimit: 8, limit: 20 } as const;
@@ -229,6 +230,9 @@ function PolishImageMatchContent() {
   const progressRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<MatchImageTrigger>("filters");
 
+  /** Polishes changed from a toast while a match is on its way, whose answer may be from before that. */
+  const changedRef = useRef(new Map<string, Polish>());
+
   /** `trigger` is null when a result from before is only brought up to date (nothing to report). */
   const runMatch = useCallback(async (prepared: DownscaledImage, trigger: MatchImageTrigger | null) => {
     const state = urlStateRef.current;
@@ -268,10 +272,15 @@ function PolishImageMatchContent() {
 
     setFailure(null);
     const started = performance.now();
+    changedRef.current.clear();
     try {
       const raw = await matchPolishesToImage(prepared.dataUrl, { ...MATCH_REQUEST, ...toMatchRequestOptions(state) });
       if (requestId !== requestIdRef.current) return;
-      const response = shareResponsePolishes(raw);
+      let response = shareResponsePolishes(raw);
+      for (const changed of changedRef.current.values()) {
+        const row = findPolishInResponse(response, changed.id);
+        if (row) response = replacePolishInResponse(response, changed.id, keepRowExtras(changed, row));
+      }
       rememberPhotoMatchResponse(prepared, key, response);
       setResult({ key, response });
       setStale(false);
@@ -486,6 +495,7 @@ function PolishImageMatchContent() {
   /** A toast's own button (Undo, an archive reason) changed the polish. */
   const onToastUpdate = useCallback(
     (updated: Polish) => {
+      changedRef.current.set(updated.id, updated);
       // The list on screen may be another one by now; those kept from before show the polish as it was.
       forgetOtherPhotoMatchResponses(matchRequestKey(urlStateRef.current));
       applyResponse((prev) => {
@@ -495,6 +505,8 @@ function PolishImageMatchContent() {
     },
     [applyResponse]
   );
+  // Undo of an add, also one made on an earlier visit to this page.
+  useEffect(() => onPolishChanged(onToastUpdate), [onToastUpdate]);
 
   const runAction = useCallback(
     (original: Polish, action: CollectionAction, source: QuickActionSource) => {
@@ -513,7 +525,7 @@ function PolishImageMatchContent() {
           if (action.kind === "set-status" && action.status === "wishlist") {
             toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
           } else if (action.kind === "set-status" && action.status === "owned") {
-            showAddedToast(original, updated, onToastUpdate);
+            showAddedToast(original, updated);
           } else if (isOwnedPolish(original) && updated.status === "archived") {
             showArchivedToast({ polish: updated, onUpdated: onToastUpdate });
           }
@@ -625,7 +637,6 @@ function PolishImageMatchContent() {
   const placeHref = (list: string, polishId?: string) => `${pageHref}#${matchPlaceId(list, polishId)}`;
   const colorSearch = photoColorSearchHref(active.map((color) => color.hex), urlState.scope, placeHref("palette"));
   const shownImage = region ? (fullImage ?? image) : image;
-  const closeCount = flat.filter((match) => match.confidence === "high").length;
 
   return (
     <div className="space-y-6">
@@ -759,9 +770,7 @@ function PolishImageMatchContent() {
             </CardHeader>
             <CardContent className="space-y-4 px-4 sm:px-6">
               <p className="sr-only" role="status">
-                {response
-                  ? `${flat.length} ${flat.length === 1 ? "match" : "matches"}, ${closeCount} of them close.`
-                  : ""}
+                {response ? matchStatus(flat) : ""}
               </p>
 
               {!response && !failed && <BrandSpinner label="Finding matching polishes…" className="min-h-[240px]" />}

@@ -11,6 +11,7 @@ import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   DUPE_GRADE_META,
   FINISH_COMPATIBILITY_LABELS,
@@ -98,6 +99,10 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
+  useEffect(
+    () => onPolishChanged((changed) => setPolish((current) => (current?.id === changed.id ? { ...current, ...changed } : current))),
+    []
+  );
   // Nearest shades to this one, ranked over the whole catalog by the API (`?nearHex=`), keyed
   // by the hex so a stale response never shows for another color.
   const [nearbyState, setNearbyState] = useState<{ hex: string; polishes: Polish[] } | null>(null);

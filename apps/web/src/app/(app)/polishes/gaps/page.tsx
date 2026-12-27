@@ -43,6 +43,7 @@ import { isOwnedPolish } from "@/lib/inventory-status";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 import { CATALOG_SEARCH_HREF, GETTING_STARTED_STEPS } from "@/lib/onboarding";
+import { onPolishChanged } from "@/lib/polish-changes";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { trackEvent } from "@/lib/telemetry";
 import { LIST_ROWS, NotForMeList, OwnedList, PolishRow, SquareGrid, SquareLegend, SuggestionList } from "./gaps-components";
@@ -85,13 +86,23 @@ function GapMapPage() {
   const [polishes, setPolishes] = useState<Polish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** Polishes changed from a toast: the collection may still be loading then, and arrive as it was before. */
+  const changedRef = useRef(new Map<string, Polish>());
+  useEffect(
+    () =>
+      onPolishChanged((changed) => {
+        changedRef.current.set(changed.id, changed);
+        setPolishes((prev) => prev && withChanged(prev, changed));
+      }),
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
     // Color polishes only: toppers and coats have no color of their own (#349).
     listAllPolishes({ availability: "owned", categories: ["color"], sortBy: "createdAt", sortOrder: "desc" })
       .then((rows) => {
-        if (!cancelled) setPolishes(rows);
+        if (!cancelled) setPolishes([...changedRef.current.values()].reduce(withChanged, rows));
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(loadErrorMessage(err, "Your collection didn’t load. Try again in a moment."));
@@ -142,6 +153,13 @@ function GapMapPage() {
       )}
     </div>
   );
+}
+
+/** The owned polishes after one was changed: in, out, or as it is now. */
+function withChanged(owned: Polish[], changed: Polish): Polish[] {
+  const others = owned.filter((polish) => polish.id !== changed.id);
+  const isColor = (changed.productCategory ?? "color") === "color";
+  return isOwnedPolish(changed) && isColor ? [changed, ...others] : others;
 }
 
 /** The catalog counts after `row` left what the user could add (-1) or came back to it (+1). */
@@ -275,18 +293,16 @@ function GapMapView({
     [setPolishes]
   );
 
-  /** Undo of an add: off the map again, and the list asked for as it now is. */
-  const undoRow = useCallback(
-    (row: Polish) => {
-      setPolishes((prev) => {
-        const others = (prev ?? []).filter((p) => p.id !== row.id);
-        return isOwnedPolish(row) ? [row, ...others] : others;
-      });
-      if (isOwnedPolish(row)) return;
-      setMatchesAttempt((n) => n + 1);
-      setSupply((prev) => supplyWith(prev, row, 1));
-    },
-    [setPolishes]
+  // Undo of an add, also one made on an earlier visit: the page above takes it off the map, and the
+  // list is asked for as it now is.
+  useEffect(
+    () =>
+      onPolishChanged((row) => {
+        if (isOwnedPolish(row)) return;
+        setMatchesAttempt((n) => n + 1);
+        if (ownedIdsRef.current.has(row.id)) setSupply((prev) => supplyWith(prev, row, 1));
+      }),
+    []
   );
 
   const saveAction = useCallback(
@@ -304,7 +320,7 @@ function GapMapView({
           return;
         }
         trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
-        if (saved.status === "owned") showAddedToast(polish, saved, (row) => undoRow({ ...saved, ...row }));
+        if (saved.status === "owned") showAddedToast(polish, saved);
         else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
         else if (action.kind === "remove-from-wishlist") toast.success("Removed from wishlist", { description: label });
       } catch (err: unknown) {
@@ -325,7 +341,7 @@ function GapMapView({
         });
       }
     },
-    [applyRow, undoRow]
+    [applyRow]
   );
 
   const handleAction = useCallback(

@@ -453,6 +453,25 @@ for (const device of [
       expect(mock.updates).toEqual(["11 owned", "11 deleted"]);
     });
 
+    test("Undo after a look at the polish and back changes the row on the new page too (#1016)", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+      await add.click();
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      await result(page, /Catalog Pink/).click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.goBack();
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(add).toBeEnabled();
+      // The next tap is not refused as "changed somewhere else".
+      await add.click();
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      expect(mock.updates).toEqual(["11 owned", "11 deleted", "11 owned"]);
+    });
+
     test("a polish added in Color Search is owned on the way back, before it can be tapped", async ({ page }) => {
       const mock = await mockApi(page);
       await page.goto("/polishes/match/?scope=catalog");
@@ -652,7 +671,7 @@ for (const height of [812, 667]) {
     await expect(page.getByText("Finding matches…")).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("img", { name: "Your photo" })).toBeInViewport();
     answer();
-    const see = page.getByRole("button", { name: "See 2 matches" });
+    const see = page.getByRole("button", { name: "See 2 close matches" });
     await expect(see).toBeInViewport({ ratio: 1 });
     await see.click();
     await expect(result(page, /Hot Pink/)).toBeInViewport({ ratio: 1 });

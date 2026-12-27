@@ -15,6 +15,7 @@ import { isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
 import { applyInventoryPatch } from "@/lib/collection-actions";
 import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   colorDistance,
   hexToHsl,
@@ -894,11 +895,22 @@ function ColorSearchPageContent() {
     });
   }, []);
 
+  useEffect(() => onPolishChanged(upsertPolish), [upsertPolish]);
+
+  /** Polishes with a change on its way: their stepper waits for it. */
+  const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const isSaving = useCallback((polishId: string) => savingIds.has(polishId), [savingIds]);
+
   // Optimistic inventory update (rolled back on failure). `changeOf` is asked again about the polish as
   // it is now, which may not be what this list shows (#1016).
   const applyInventoryChange = useCallback(
-    (original: Polish, changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">) => {
+    (
+      original: Polish,
+      changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">,
+      onSaved?: () => void
+    ) => {
       upsertPolish(applyInventoryPatch(original, changeOf(original)));
+      setSavingIds((prev) => new Set(prev).add(original.id));
 
       changeFreshPolish(original, (current) => ({ method: "update", body: changeOf(current) }))
         .then((updated) => {
@@ -906,6 +918,7 @@ function ColorSearchPageContent() {
           if (isOwnedPolish(original) && updated.status === "archived") {
             showArchivedToast({ polish: updated, onUpdated: upsertPolish });
           }
+          onSaved?.();
         })
         .catch((err: unknown) => {
           if (err instanceof PolishChangedError) {
@@ -916,7 +929,14 @@ function ColorSearchPageContent() {
           }
           upsertPolish(original);
           toast.error(`Couldn’t update ${original.brand} ${original.name}`);
-        });
+        })
+        .finally(() =>
+          setSavingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(original.id);
+            return next;
+          })
+        );
     },
     [upsertPolish]
   );
@@ -936,10 +956,11 @@ function ColorSearchPageContent() {
           loadDupes: () => getPolishDupes(original.id),
           proceed: (intent) => {
             if (intent === "wishlist") {
-              applyInventoryChange(original, wishlistInsteadUpdate);
-              toast.success("Added to wishlist", {
-                description: `${original.brand} ${original.name} is on your wishlist.`,
-              });
+              applyInventoryChange(original, wishlistInsteadUpdate, () =>
+                toast.success("Added to wishlist", {
+                  description: `${original.brand} ${original.name} is on your wishlist.`,
+                })
+              );
               return;
             }
             applyInventoryChange(original, (polish) => quantityChangeUpdate(polish, delta));
@@ -1596,6 +1617,7 @@ function ColorSearchPageContent() {
                 focusedTargetHex={focusedTargetHex}
                 onQuantityChange={handleQuantityChange}
                 isAddPending={isAddPending}
+                isSaving={isSaving}
                 onAddFocus={(hex) => {
                   handleExternalColorSelect(hex);
                   addPaletteAnchorHex(hex);

@@ -301,6 +301,25 @@ test("Undo takes an added polish off the map again and puts it back in the list"
   expect(writes(mock)).toEqual(["PUT /polishes/11", "DELETE /polishes/11"]);
 });
 
+test("Undo on a later visit takes the polish off the new map (#1016)", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.route("**/api/polishes?*availability=owned*", (route) => {
+    const polishes = [...OWNED, ...mock.catalog.filter((polish) => polish.status === "owned")];
+    return route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 250 } });
+  });
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  const add = page.getByRole("button", { name: "Add OPI Sky High to your collection" });
+  await add.click();
+  await page.getByRole("link", { name: /Sky High/ }).click();
+  await expect(page).toHaveURL(/\/polishes\/detail/);
+  await page.goBack();
+  await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(square(page, "Blues/Teals, light: 0 owned, none yet")).toBeVisible();
+  await expect(add).toBeEnabled();
+});
+
 test("an old row cannot take a polish added in another tab out of the collection", async ({ page }) => {
   const mock = await mockApi(page);
   await page.goto("/polishes/gaps/");

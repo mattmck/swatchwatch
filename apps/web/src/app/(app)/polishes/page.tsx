@@ -46,6 +46,7 @@ import {
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   buildPolishesListQueryString,
   clampPageAfterLoad,
@@ -491,6 +492,17 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     pendingWritesRef.current += 1;
     settleWrite("archived", updated.status);
   }, [settleWrite]);
+
+  // An add in Photo Match or on the Gap Map, undone from its toast while this list is open.
+  useEffect(
+    () =>
+      onPolishChanged((changed) => {
+        setPolishes((prev) => prev.map((p) => (p.id === changed.id ? keepBuyUrl(changed, p) : p)));
+        pendingWritesRef.current += 1;
+        settleWrite("owned", changed.status);
+      }),
+    [settleWrite]
+  );
 
   // Optimistic inventory update (stepper, add guard). Rollback only touches the row if no newer
   // change replaced it (see lib/collection-actions.ts).

@@ -74,6 +74,49 @@ describe("changeFreshPolish", () => {
     assert.deepEqual(writes, ['PUT {"quantity":5,"status":"owned"}']);
   });
 
+  it("runs changes of one polish one after another, each from what the last one wrote", async () => {
+    let row = polish({ status: null, quantity: undefined });
+    const log: string[] = [];
+    const api = {
+      getPolish: async () => {
+        log.push(`read ${row.quantity ?? 0}`);
+        return row;
+      },
+      updatePolish: async (_id: string | number, body: object) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        row = { ...row, ...body };
+        log.push(`wrote ${row.quantity}`);
+        return row;
+      },
+      deletePolish: async () => ({ message: "", id: 7 }),
+      getNailPhoto: async () => ({ photo: null }),
+    };
+    const more = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, 1) });
+    const shown = polish({ status: "owned", quantity: 1 });
+    const results = await Promise.all([
+      changeFreshPolish(LISTED, add, { api }),
+      // Tapped on the row as it looked after the add, before the add was saved.
+      changeFreshPolish(shown, more, { api }),
+      changeFreshPolish(shown, more, { api }),
+    ]);
+    assert.deepEqual(results.map(({ quantity }) => quantity), [1, 2, 3]);
+    assert.deepEqual(log, ["read 0", "wrote 1", "read 1", "wrote 2", "read 2", "wrote 3"]);
+  });
+
+  it("does not hold up a change after one that failed, nor another polish", async () => {
+    const failing = server(polish({ status: "owned", quantity: 1 }));
+    const down = { ...failing.api, getPolish: () => Promise.reject(new Error("offline")) };
+    const more = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, 1) });
+    const owned = polish({ status: "owned", quantity: 1 });
+    const failed = changeFreshPolish(owned, more, { api: down });
+    const next = changeFreshPolish(owned, more, { api: failing.api });
+    await assert.rejects(failed, /offline/);
+    assert.equal((await next).quantity, 2);
+    const never = { ...failing.api, getPolish: () => new Promise<Polish>(() => {}) };
+    void changeFreshPolish(polish({ id: "stuck", status: "owned" }), more, { api: never });
+    assert.equal((await changeFreshPolish(owned, more, { api: failing.api })).quantity, 2);
+  });
+
   it("undoes an add only while nothing was added to the polish since", async () => {
     const added = polish({ status: "owned", quantity: 1, inventoryItemId: "70" });
     const undo = ({ api }: ReturnType<typeof server>) =>

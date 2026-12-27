@@ -16,6 +16,23 @@ export class PolishChangedError extends Error {
   }
 }
 
+/** The last change of each polish that is still on its way. */
+const lastChange = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `change` after the changes of the same polish before it, whether they worked or not. Two quick
+ * taps on + would else both read one bottle, and both write two.
+ */
+function inTurn<T>(id: string, change: () => Promise<T>): Promise<T> {
+  const run = (lastChange.get(id) ?? Promise.resolve()).then(change, change);
+  lastChange.set(id, run);
+  const done = () => {
+    if (lastChange.get(id) === run) lastChange.delete(id);
+  };
+  run.then(done, done);
+  return run;
+}
+
 const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
 
 /**
@@ -23,13 +40,24 @@ const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
  * when its status is not the one in `shown`: the button that was tapped belongs to another state.
  * Another bottle count is no reason to stop, because the request is made from the current one.
  *
+ * Changes of one polish run one after another, each reading what the one before it wrote.
+ *
  * `untouched` is for Undo, which deletes what is there: it stops when anything about the polish was
  * changed since `shown` (notes, rating, bottles, a wear), or a nail photo was added to it.
  */
-export async function changeFreshPolish(
+export function changeFreshPolish(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
   { untouched = false, api = API }: { untouched?: boolean; api?: typeof API } = {}
+): Promise<Polish> {
+  return inTurn(shown.id, () => readAndChange(shown, request, untouched, api));
+}
+
+async function readAndChange(
+  shown: Polish,
+  request: (current: Polish) => CollectionActionRequest | null,
+  untouched: boolean,
+  api: typeof API
 ): Promise<Polish> {
   const current = await api.getPolish(shown.id);
   if (

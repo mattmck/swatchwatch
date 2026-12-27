@@ -9,8 +9,8 @@ import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 
 /**
  * Distance treated as "0% match" for the percentage readout. Same normalization as the
- * /polishes/search results list, so the numbers agree, except between pale colors of different tints,
- * which count as further apart here (`photoMatchDistance`, #1016).
+ * /polishes/search results list, so the numbers agree, except between two pale shades of different
+ * tints, which count as further apart here (`photoMatchDistance`, #1016).
  */
 export const MATCH_PERCENT_MAX_DISTANCE = 0.5;
 
@@ -87,9 +87,24 @@ export function nameColors(hexes: readonly string[]): Map<string, string> {
  */
 export function matchSummary(matches: readonly Pick<PolishMatch, "confidence">[]): string {
   if (matches.length === 0) return "Nothing to show yet. See why";
-  const good = matches.filter((match) => match.confidence !== "low").length;
-  if (good === 0) return "No close matches. See the nearest";
-  return `See ${good} ${good === 1 ? "match" : "matches"}`;
+  const { high, medium } = countGrades(matches);
+  if (high + medium === 0) return "No close matches. See the nearest";
+  const grades = [high > 0 && "close", medium > 0 && "similar"].filter(Boolean).join(" and ");
+  return `See ${high + medium} ${grades} ${high + medium === 1 ? "match" : "matches"}`;
+}
+
+/** The same numbers for a screen reader, in the words of the grades: "19 matches: 1 close, 4 similar, 14 loose." */
+export function matchStatus(matches: readonly Pick<PolishMatch, "confidence">[]): string {
+  if (matches.length === 0) return "No matches.";
+  const { high, medium, low } = countGrades(matches);
+  const grades = [[high, "close"], [medium, "similar"], [low, "loose"]].flatMap(([n, word]) => (n ? [`${n} ${word}`] : []));
+  return `${matches.length} ${matches.length === 1 ? "match" : "matches"}: ${grades.join(", ")}.`;
+}
+
+function countGrades(matches: readonly Pick<PolishMatch, "confidence">[]): Record<MatchConfidence, number> {
+  const counts = { high: 0, medium: 0, low: 0 };
+  for (const { confidence } of matches) counts[confidence] += 1;
+  return counts;
 }
 
 /** What to tell the user when matching a photo failed; never the server's own words. */
