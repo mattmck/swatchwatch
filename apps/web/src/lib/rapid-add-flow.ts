@@ -434,7 +434,8 @@ export function pendingSurfaces(frames: readonly Pick<CaptureFrameEntry, "status
 
 /**
  * What the auto-shutter waits for before the next bottle photo (`AutoShutterArrival`):
- * - the first photo waits for the bottle to be brought into the outline (`empty`);
+ * - the first photo waits for the bottle to be brought into the outline (`empty`), or, when nobody
+ *   tapped to go on, for the last bottle to have left it (`next`);
  * - the same side again (the server asked for a retry), or a side asked for right after a live
  *   barcode read that was not also used as that side's photo: the bottle is already there (`none`);
  * - any other later photo waits until the outline looks different from the last photo, i.e. the
@@ -444,9 +445,11 @@ export function pendingSurfaces(frames: readonly Pick<CaptureFrameEntry, "status
 export function autoShutterArrival(input: {
   frames: readonly Pick<CaptureFrameEntry, "frameType" | "quality">[];
   surface: BottleSurface | null;
+  /** Inventory mode went on by itself, so the last bottle may still be in the hand (#533). */
+  nextBottle?: boolean;
 }): AutoShutterArrival {
   const last = input.frames[input.frames.length - 1];
-  if (!last) return "empty";
+  if (!last) return input.nextBottle ? "next" : "empty";
   const lastSurface = parseBottleSurface(last.quality.surface);
   if (!lastSurface) return last.frameType === "barcode" ? "none" : "changed";
   return input.surface !== null && lastSurface === input.surface ? "none" : "changed";

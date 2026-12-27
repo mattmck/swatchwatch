@@ -7,19 +7,20 @@ import {
   type CreateCardEdits,
 } from "swatchwatch-shared";
 import {
+  autoAddCapture,
   checkCapture,
   createPolish,
-  deletePolish,
   dismissCapture,
+  getCaptureStatus,
   getPolish,
   getPolishDupeHints,
+  takeBackCaptureSave,
   undoAutoAddCapture,
-  updatePolish,
 } from "@/lib/api";
 import { bottleEvidence } from "@/lib/bottle-rapid-add";
 import { verdictFromBottleCheck } from "@/lib/capture-verdict";
-import { planInventoryMode } from "@/lib/inventory-mode";
-import { attemptLanded, noneOfTheseEntry, pickedEntry, runEntry, runSummary, unpickedEntry } from "@/lib/inventory-run";
+import { holdReasonForExisting, planInventoryMode } from "@/lib/inventory-mode";
+import { noneOfTheseEntry, pickedEntry, runEntry, runSummary, unpickedEntry } from "@/lib/inventory-run";
 import { failureReason, MATCH_REQUEST_TIMEOUT_MS, QUICK_REQUEST_TIMEOUT_MS, withTimeout } from "@/lib/rapid-add-flow";
 import { shelfDupeFromHint, type ShelfCandidate, type ShelfEntry } from "@/lib/rapid-add-shelf";
 import { trackEvent } from "@/lib/telemetry";
@@ -104,21 +105,35 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
     next();
   }
 
-  /** A save whose answer was lost may have landed: a different answer puts the polish back as it was. */
-  async function takeBackAttempt({ attempt, shadeId }: ShelfEntry) {
-    if (!attempt || !shadeId) return;
-    const current = await withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
-    if (!attemptLanded(attempt, current)) return;
-    await withTimeout<unknown>(
-      attempt.before ? updatePolish(shadeId, attempt.before) : deletePolish(shadeId),
-      QUICK_REQUEST_TIMEOUT_MS,
-    );
+  /**
+   * A save whose answer was lost may have landed. A different answer puts the polish back as it was;
+   * the server does that only while nothing else has changed it. False when it stays: the entry then
+   * shows what was saved.
+   */
+  async function takeBackAttempt({ key, attempt, shadeId, captureId }: ShelfEntry): Promise<boolean> {
+    if (!attempt || !captureId) return true;
+    let stays: boolean;
+    if (shadeId) {
+      stays = (await withTimeout(takeBackCaptureSave(captureId, attempt.id), QUICK_REQUEST_TIMEOUT_MS)).result === "kept";
+    } else {
+      // A barcode product without a shade is saved by its scan, which cannot be taken back.
+      stays = (await withTimeout(getCaptureStatus(captureId), QUICK_REQUEST_TIMEOUT_MS)).status === "matched";
+    }
+    if (stays) {
+      dispatchShelf({ type: "acted", key, acted: attempt.status === "owned" ? "added" : "wishlisted" });
+      setShelfError(
+        shadeId
+          ? "Your last answer was saved after all, and the polish has changed since, so it stays as it is."
+          : "Your last answer was saved after all. You can change it in your collection.",
+      );
+    }
+    return !stays;
   }
 
   /** Not another bottle, not bought, not wanted. */
   const decline = (entry: ShelfEntry) =>
     answer(async () => {
-      await takeBackAttempt(entry);
+      if (!(await takeBackAttempt(entry))) return false;
       if (entry.captureId) {
         // Its automatic add may have gone through after all, or still be on its way.
         if (entry.hold?.reason === "save_failed") {
@@ -131,13 +146,44 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
         }
         void dismissCapture(entry.captureId).catch(() => undefined);
       }
+      if (entry.hold?.reason !== "owned" && entry.hold?.reason !== "wishlist") inventory.neverAdd(entry.shadeId);
       dispatchShelf({ type: "hold_state", key: entry.key, state: "done" });
       return true;
     }, "Couldn't save that");
 
+  /**
+   * The automatic add that did not go through, asked for again: the server says whether this scan
+   * added the polish. Null when it cannot (the feature is off, or the match is gone): a tap adds it.
+   */
+  async function addAgain(entry: ShelfEntry): Promise<boolean | null> {
+    if (!entry.captureId || !entry.shadeId) return null;
+    try {
+      const answer = await withTimeout(autoAddCapture(entry.captureId, { shadeId: entry.shadeId }), QUICK_REQUEST_TIMEOUT_MS);
+      if (answer.result === "added") {
+        dispatchShelf({ type: "auto_added", key: entry.key });
+        return true;
+      }
+      const reason = answer.result === "exists" ? holdReasonForExisting(answer.status) : "save_failed";
+      if (reason === "save_failed") return null;
+      // It came onto the list some other way: that is another question.
+      dispatchShelf({ type: "held", key: entry.key, reason, quantity: answer.quantity });
+      return false;
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
+      if (status === 403 || status === 409) return null;
+      throw error;
+    }
+  }
+
   /** `handleShelfAction` saves it, marks the entry answered and says what went wrong. */
   const save = (entry: ShelfEntry, action: "add" | "wishlist" | "bought_another") =>
-    answer(() => handleShelfAction(entry, action), "Couldn't save it");
+    answer(async () => {
+      if (action === "add" && entry.hold?.reason === "save_failed" && !entry.attempt) {
+        const added = await addAgain(entry);
+        if (added !== null) return added;
+      }
+      return handleShelfAction(entry, action);
+    }, "Couldn't save it");
 
   const pick = (entry: ShelfEntry, candidate: ShelfCandidate) =>
     answer(async () => {
@@ -156,8 +202,8 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
 
   const backToList = (entry: ShelfEntry) =>
     answer(async () => {
-      await takeBackAttempt(entry);
-      dispatchShelf({ type: "replaced", key: entry.key, entry: unpickedEntry(entry) });
+      // What stays is on the shelf as saved, and this bottle is settled with it.
+      if (await takeBackAttempt(entry)) dispatchShelf({ type: "replaced", key: entry.key, entry: unpickedEntry(entry) });
       return false;
     }, "Couldn't go back");
 
@@ -198,6 +244,7 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
         now: entry.lastScannedAt,
         reason: plan.action === "add" ? "confirm" : plan.reason,
         readSoFar: check.readSoFar,
+        brandConflict: check.brandConflict,
       });
       if (plan.action === "add") {
         const hints = await withTimeout(getPolishDupeHints([plan.shadeId]), QUICK_REQUEST_TIMEOUT_MS).catch(() => null);

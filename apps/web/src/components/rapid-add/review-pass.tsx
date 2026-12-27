@@ -11,6 +11,7 @@ import { ShelfError } from "@/components/rapid-add/scan-messages";
 import { Button } from "@/components/ui/button";
 import type { InventoryRun } from "@/hooks/rapid-add/use-inventory-run";
 import type { ShelfReview } from "@/hooks/rapid-add/use-shelf-review";
+import { focusNext } from "@/lib/focus-next";
 import { manualAddHref } from "@/lib/capture-verdict";
 import type { HoldReason } from "@/lib/inventory-mode";
 import { entryName, runSummaryText } from "@/lib/inventory-run";
@@ -49,6 +50,13 @@ const YES_NO: Record<YesNoReason, YesNoCopy> = {
     ask: () => "Your list says it was used up or given away. Do you have it again?",
     yes: "Yes, add it",
     no: "No",
+  },
+  undone: {
+    title: "You took this one back",
+    ask: () => "The photos say it is this one again. Is it?",
+    yes: "Yes, add it",
+    no: "No, don't add",
+    noFirst: true,
   },
   near_dupe: {
     title: "New to you, but close",
@@ -108,6 +116,11 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
       return (
         <>
           <WhatWasRead entry={entry} />
+          {entry.conflict && (
+            <p className="text-amber-800 dark:text-amber-300">
+              You typed {entry.conflict.hinted.name}, but this bottle reads {entry.conflict.read.name}.
+            </p>
+          )}
           <ul className="space-y-2" aria-label="Possible shades">
             {(entry.candidates ?? []).map((candidate) => (
               <li key={candidate.shadeId}>
@@ -138,7 +151,7 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
         <CreateShadeCard
           key={entry.key}
           card={entry.card}
-          brandConflict={null}
+          brandConflict={entry.conflict ?? null}
           creating={busy}
           onCreate={(edits, status) => void review.create(entry, edits, status)}
           onNext={() => review.skip(entry)}
@@ -203,7 +216,7 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
           </p>
           <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
             {copy.noFirst ? [no, yes] : [yes, no]}
-            {copy.wishlist && (
+            {copy.wishlist && entry.shadeId && (
               <Button type="button" variant="outline" disabled={busy} onClick={() => void review.save(entry, "wishlist")}>
                 <Heart aria-hidden /> Wishlist
               </Button>
@@ -280,7 +293,7 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
           onUndo={() => undefined}
         />
         <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
-          <Button type="button" variant="brand" onClick={review.done}>
+          <Button type="button" variant="brand" data-run-done onClick={review.done}>
             Done
           </Button>
           <Button type="button" variant="outline" onClick={review.close}>
@@ -303,7 +316,10 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
                       size="sm"
                       disabled={inventory.undoingKey !== null}
                       aria-label={`Undo: ${name}`}
-                      onClick={() => void inventory.undo(entry, "summary")}
+                      data-run-undo
+                      onClick={() => {
+                        void inventory.undo(entry, "summary").then(() => focusNext("[data-run-undo]", "[data-run-done]"));
+                      }}
                     >
                       <Undo2 aria-hidden /> {inventory.undoingKey === entry.key ? "Undoing…" : "Undo"}
                     </Button>

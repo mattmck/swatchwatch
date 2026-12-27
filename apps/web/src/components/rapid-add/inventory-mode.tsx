@@ -58,7 +58,10 @@ export function RunNoticeLine({ notice, undoing, onUndo }: {
     <div className={cn("flex items-center gap-2 rounded-lg text-sm", tone && "py-1 pr-1 pl-3", tone?.className)}>
       <p role="status" className="flex min-w-0 flex-1 items-center gap-2">
         {tone?.icon}
-        <span className="line-clamp-2 min-w-0">{notice?.text}</span>
+        {/* A new node for each result: the same words again are then announced again. */}
+        <span key={notice?.seq} className="line-clamp-2 min-w-0">
+          {notice?.text}
+        </span>
       </p>
       {undoKey && (
         <Button type="button" variant="outline" size="sm" disabled={undoing} onClick={() => onUndo(undoKey)}>
@@ -97,12 +100,12 @@ export function InventoryRunBar({ inventory, onReview, onUndo }: {
           </Button>
         )}
         {waiting.length > 0 ? (
-          <Button type="button" variant={inventory.paused || !on ? "brand" : "outline"} size="sm" onClick={onReview}>
+          <Button type="button" variant={inventory.paused || !on ? "brand" : "outline"} size="sm" data-run-next onClick={onReview}>
             <ListChecks aria-hidden /> Review {waiting.length} waiting
           </Button>
         ) : (
           started && (
-            <Button type="button" variant="outline" size="sm" onClick={onReview}>
+            <Button type="button" variant="outline" size="sm" data-run-next onClick={onReview}>
               Finish
             </Button>
           )

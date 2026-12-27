@@ -135,7 +135,12 @@ describe("planInventoryMode", () => {
     const [verdict] = byKind.checked;
     assert.deepEqual(planInventoryMode(verdict, { ...clear, dupesChecked: false }), hold("dupe_unchecked"));
     assert.deepEqual(planInventoryMode(verdict, { ...clear, brandConflict: true }), hold("brand_conflict"));
-    assert.deepEqual(planInventoryMode({ ...verdict, shadeId: undefined } as CaptureVerdict, clear), hold("no_shade"));
+    assert.deepEqual(planInventoryMode(verdict, { ...clear, undoneShades: ["7"] }), hold("undone"));
+    assert.deepEqual(planInventoryMode(verdict, { ...clear, undoneShades: ["8"] }), add);
+    // Without a shade there is nothing to compare or to wishlist, whatever the brands say.
+    const bare = { ...verdict, shadeId: undefined } as CaptureVerdict;
+    assert.deepEqual(planInventoryMode(bare, clear), hold("no_shade"));
+    assert.deepEqual(planInventoryMode(bare, { ...clear, brandConflict: true }), hold("no_shade"));
   });
 
   it("owned and wishlisted stay that, whatever else is uncertain", () => {

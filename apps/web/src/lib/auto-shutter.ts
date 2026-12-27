@@ -55,7 +55,9 @@ export const AUTO_SHUTTER_SETTINGS = {
    * The earliest a photo may follow the prompt. For a later side (`changed`, `none`) that is
    * time to see the last photo confirmed, read the prompt and turn the bottle.
    */
-  armDelayMs: { empty: 600, changed: 1500, none: 1500 },
+  armDelayMs: { empty: 600, changed: 1500, none: 1500, next: 600 },
+  /** `next`: how long the view must be unlike the last bottle for it to count as gone. */
+  leftMs: 1000,
   /** Thumbnail pixels per coarse cell: motion is compared on cell means, so jitter of a pixel or two is ignored. */
   motionCell: 6,
   /** Largest coarse-cell change (0–1) of the whole view between two samples that still counts as still. */
@@ -109,10 +111,14 @@ export type AutoShutterBlocker = "unchanged" | "moving" | "too-dark" | "too-brig
  * - `changed`: a later photo. The bottle must have been turned: the whole view moved since the
  *   prompt armed, and now differs from the last photo. It waits as long as that takes: a photo
  *   of the side already taken, sent as the next side, is worse than waiting.
+ * - `next`: the first photo of a bottle after inventory mode dealt with the last one by itself (#533).
+ *   The last bottle is probably still in view, and must not be scanned again however it moves: the
+ *   view must differ from every photo taken of it, or have differed for `leftMs` (it was put down;
+ *   the next bottle may look just like it).
  * - `none`: the same side is asked for again, or a barcode was just read off the bottle: only
  *   the arm delay and the hold apply.
  */
-export type AutoShutterArrival = "empty" | "changed" | "none";
+export type AutoShutterArrival = "empty" | "changed" | "none" | "next";
 
 /** The outline the preview shows; each has the region the shutter measures. */
 export type AutoShutterGuide = "barcode" | "label" | BottleSurface;
@@ -181,6 +187,11 @@ export interface AutoShutterState {
   /** Coarse cells of the whole view and of the outline's region an arrival is compared with (null: nothing to compare). */
   reference: ArrayLike<number> | null;
   referenceRegion: ArrayLike<number> | null;
+  /** `next`: the photos of the last bottle, as coarse cells. Empty until the first sample, which then stands for it. */
+  lastBottle: readonly { scene: ArrayLike<number>; region: ArrayLike<number> }[];
+  /** `next`: since when the view has been unlike all of them, or null; and whether the bottle has left. */
+  unlikeSince: number | null;
+  left: boolean;
   /** Coarse cells of the previous sample's guide region and whole view. */
   previousRegion: ArrayLike<number> | null;
   previousScene: ArrayLike<number> | null;
@@ -301,6 +312,8 @@ export function armAutoShutter(
     arrival?: AutoShutterArrival;
     /** The last photo, for a `changed` arrival: the whole view and the part the current outline covers. */
     reference?: { scene: LuminanceArea; region: LuminanceArea } | null;
+    /** The photos of the last bottle, for a `next` arrival. */
+    lastBottle?: readonly { scene: LuminanceArea; region: LuminanceArea }[];
   } = {},
 ): AutoShutterState {
   const arrival = opts.arrival ?? "empty";
@@ -314,6 +327,15 @@ export function armAutoShutter(
     // With nothing to compare (the last photo was an upload), a `changed` arrival goes by movement alone.
     reference: cells(opts.reference?.scene),
     referenceRegion: cells(opts.reference?.region),
+    lastBottle:
+      arrival === "next"
+        ? (opts.lastBottle ?? []).map(({ scene, region }) => ({
+            scene: coarsenLuminance(scene.luminance, scene.width, scene.height),
+            region: coarsenLuminance(region.luminance, region.width, region.height),
+          }))
+        : [],
+    unlikeSince: null,
+    left: arrival !== "next",
     previousRegion: null,
     previousScene: null,
     moved: false,
@@ -370,6 +392,7 @@ export function stepAutoShutter(
         previousScene: scene,
         reference: state.arrival === "empty" ? scene : state.reference,
         referenceRegion: state.arrival === "empty" ? region : state.referenceRegion,
+        lastBottle: state.arrival === "next" && state.lastBottle.length === 0 ? [{ scene, region }] : state.lastBottle,
       },
       status: { phase: "waiting", progress: 0, blocker: state.arrival === "none" ? null : "unchanged", ...IDLE },
     };
@@ -380,15 +403,30 @@ export function stepAutoShutter(
   const moved = state.moved || sceneMotion >= S.turnMotion.scene || motion >= S.turnMotion.region;
   // The view differs from the reference when the whole view or the outline's region does.
   const release = state.differs ? S.arrivalRelease : 1;
-  const sceneNeeded = state.arrival === "none" ? 0 : S.minArrivalChange.scene[state.arrival];
+  const sceneNeeded = state.arrival === "empty" || state.arrival === "changed" ? S.minArrivalChange.scene[state.arrival] : 0;
   const sceneChange = state.reference ? luminanceMotion(state.reference, scene) : 1;
   const regionChange = state.referenceRegion ? luminanceMotion(state.referenceRegion, region) : 0;
   const differs = sceneChange >= sceneNeeded * release || regionChange >= S.minArrivalChange.region * release;
   // A first photo: something moved or the view changed. A later side: the bottle was turned
   // (it moved) and the view is no longer the last photo's.
+  const unlike =
+    state.arrival === "next" &&
+    state.lastBottle.every(
+      (photo) =>
+        luminanceMotion(photo.scene, scene) >= S.minArrivalChange.scene.changed ||
+        luminanceMotion(photo.region, region) >= S.minArrivalChange.region,
+    );
+  const unlikeSince = unlike ? (state.unlikeSince ?? now) : null;
+  const left = state.left || (unlikeSince !== null && now - unlikeSince >= S.leftMs);
   const arrived =
-    state.arrival === "none" ? true : state.arrival === "empty" ? moved || differs : moved && differs;
-  const base = { ...state, previousRegion: region, previousScene: scene, moved, differs };
+    state.arrival === "none"
+      ? true
+      : state.arrival === "next"
+        ? left || unlike
+        : state.arrival === "empty"
+          ? moved || differs
+          : moved && differs;
+  const base = { ...state, previousRegion: region, previousScene: scene, moved, differs, unlikeSince, left };
 
   if (!arrived) {
     return {
@@ -449,4 +487,5 @@ export const AUTO_SHUTTER_BLOCKER_COPY: Record<AutoShutterBlocker, string> = {
 export const AUTO_SHUTTER_STALLED_COPY: Record<Exclude<AutoShutterArrival, "none">, string> = {
   empty: "Move the bottle into the outline, or tap the picture.",
   changed: "Turn the bottle to the next side, or tap the picture.",
+  next: "Show the next bottle, or tap the picture.",
 };

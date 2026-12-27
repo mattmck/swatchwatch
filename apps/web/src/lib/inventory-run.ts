@@ -3,7 +3,7 @@
  * device, what each result becomes on the shelf, the shelf's room, and what the run came to. Pure
  * apart from the storage passed in.
  */
-import type { CaptureReadSummary, Polish, PolishDupeHint } from "swatchwatch-shared";
+import type { CaptureBrandConflict, CaptureReadSummary, Polish, PolishDupeHint } from "swatchwatch-shared";
 import type { CaptureVerdict } from "./capture-verdict";
 import { HOLD_COPY, spokenName, type HoldReason } from "./inventory-mode";
 import {
@@ -12,7 +12,6 @@ import {
   SHELF_STORAGE_PREFIX,
   shelfDupeFromHint,
   shelfEntryFromVerdict,
-  type ShelfAttempt,
   type ShelfCandidate,
   type ShelfEntry,
 } from "./rapid-add-shelf";
@@ -27,9 +26,11 @@ export interface InventoryModeRecord {
   run: string | null;
   /** Says each result out loud with the device's own voice. */
   aloud: boolean;
+  /** Shades whose automatic add this run took back: they are never added by themselves again in it. */
+  undone: readonly string[];
 }
 
-export const INVENTORY_MODE_OFF: InventoryModeRecord = { on: false, run: null, aloud: false };
+export const INVENTORY_MODE_OFF: InventoryModeRecord = { on: false, run: null, aloud: false, undone: [] };
 
 type RecordStore = Pick<Storage, "getItem" | "setItem">;
 
@@ -43,13 +44,17 @@ export function inventoryModeKeyOfShelf(shelfKey: string): string {
   return INVENTORY_MODE_STORAGE_PREFIX + shelfKey.slice(SHELF_STORAGE_PREFIX.length);
 }
 
+/** More than anyone takes back in one run. */
+const MAX_UNDONE = 100;
+
 /** Off for anything but a well-formed record. */
 export function readInventoryMode(storage: RecordStore | null | undefined, key: string): InventoryModeRecord {
   try {
     const raw = JSON.parse(storage?.getItem(key) ?? "null") as Record<string, unknown> | null;
     if (!raw || typeof raw !== "object") return INVENTORY_MODE_OFF;
     const run = typeof raw.run === "string" && raw.run.length > 0 && raw.run.length <= 64 ? raw.run : null;
-    return { on: raw.on === true && run !== null, run, aloud: raw.aloud === true };
+    const undone = Array.isArray(raw.undone) ? raw.undone.filter((id): id is string => typeof id === "string") : [];
+    return { on: raw.on === true, run, aloud: raw.aloud === true, undone: run ? undone.slice(-MAX_UNDONE) : [] };
   } catch {
     return INVENTORY_MODE_OFF;
   }
@@ -68,6 +73,19 @@ export function writeInventoryMode(
   }
 }
 
+/**
+ * Sign-out ends every run on this device: the shelf it belonged to is wiped too. The switch itself
+ * stays under its user's id, like their other settings.
+ */
+export function endInventoryRuns(storage: (RecordStore & Pick<Storage, "key" | "length">) | null | undefined): void {
+  if (!storage) return;
+  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+  for (const key of keys) {
+    if (!key?.startsWith(`${INVENTORY_MODE_STORAGE_PREFIX}:`)) continue;
+    writeInventoryMode(storage, key, { ...readInventoryMode(storage, key), run: null, undone: [] });
+  }
+}
+
 // ── Shelf entries of a run ──────────────────────────────────────────────────────────────────
 
 export interface RunEntryInput {
@@ -76,6 +94,7 @@ export interface RunEntryInput {
   now: number;
   reason: HoldReason;
   readSoFar?: CaptureReadSummary | null;
+  brandConflict?: CaptureBrandConflict | null;
 }
 
 /**
@@ -93,6 +112,7 @@ export function runEntry(verdict: CaptureVerdict, input: RunEntryInput): ShelfEn
     run,
     hold: { reason, state: "waiting" },
   };
+  if (input.brandConflict) entry.conflict = input.brandConflict;
   const { brand, shadeName, gtin, hex } = readSoFar ?? {};
   if (!entry.brand && brand) entry.brand = brand.name;
   if (!entry.shadeName && shadeName) entry.shadeName = shadeName;
@@ -153,17 +173,6 @@ export function noneOfTheseEntry(entry: ShelfEntry): ShelfEntry {
   next.hold = { reason: entry.card ? "create" : "unknown", state: entry.hold?.state ?? "waiting" };
   delete next.candidates;
   return next;
-}
-
-/** Whether an unconfirmed save got there after all: the polish is as the save left it, and was not before. */
-export function attemptLanded(
-  attempt: ShelfAttempt,
-  current: Pick<Polish, "status" | "quantity" | "inventoryItemId">,
-): boolean {
-  if (!current.inventoryItemId || current.status !== attempt.status) return false;
-  const { before } = attempt;
-  if (attempt.status === "wishlist") return before?.status !== "wishlist";
-  return current.quantity === attempt.quantity && (before?.status !== "owned" || before.quantity !== attempt.quantity);
 }
 
 // ── What waits, and the shelf's room ────────────────────────────────────────────────────────
@@ -264,6 +273,8 @@ export interface RunNotice {
   text: string;
   /** The entry its Undo takes back. */
   undoKey?: string;
+  /** Its own number, so that the same words twice are announced twice. */
+  seq?: number;
 }
 
 export function addedNotice(entry: ShelfEntry): RunNotice {

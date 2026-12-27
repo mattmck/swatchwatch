@@ -552,6 +552,8 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `CaptureStatusResponse` | Session status payload with confidence/accepted entity/question, and `nextFrame?` (bottle flow; `null` on a terminal session) |
 | `CaptureSessionOutcome` / `CAPTURE_SESSION_OUTCOMES` | How a session ended, weakest first: `abandoned`, `dismissed`, `wishlisted`, `added` (a stronger one replaces a weaker one) |
 | `CaptureAutoAddRequest` / `CaptureAutoAddResponse` / `CaptureAutoAddUndoResponse` | Inventory mode's add without a tap (`added` / `exists` / `undone`) and taking it back (`removed` / `one_less` / `kept` / `nothing`), #533 |
+| `CAPTURE_AUTO_ADD_REFUSED_CODES` / `CaptureAutoAddRefusedCode` | `code` of the 409 that refuses an automatic add: `no_confident_match`, `shade_not_addable` |
+| `CaptureTakeBackResponse` | Taking back one save of the inventory review: `restored` / `kept` / `nothing` |
 | `CaptureDismissResponse` | `POST /api/capture/{captureId}/dismiss`: `captureId` and the stored `outcome` |
 | `CaptureAnswerRequest` / `CaptureAnswerResponse` | Answer question payloads for adaptive loop: `answer` is optional (required unless `skipSurface?` is sent; `skipSurface` skips a bottle photo of that surface); the response's `nextFrame?` is returned for a `skipSurface` answer |
 | `CaptureOwnershipRelationship` | Caller's relationship to a matched shade: `owned \| wishlisted \| notOwned` |

@@ -36,6 +36,7 @@ import {
 } from "../lib/blob-storage";
 import { releaseCaptureFrames } from "../lib/capture-frame-store";
 import { reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
+import { prepareReviewSave, recordReviewSave, ReviewSaveRefusedError } from "../lib/capture-review-save";
 import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
@@ -267,7 +268,7 @@ async function renameOwnShade(
  * user's private `user_submitted` shade, or retired by an admin merge (callers answer 404 for
  * all of them, so existence never leaks).
  */
-export async function getVisibleShade(
+async function getVisibleShade(
   shadeId: number,
   userId: number
 ): Promise<{ ownSubmitted: boolean; brand: string | null; shadeName: string | null } | null> {
@@ -1549,6 +1550,11 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     if (captureId !== null && (typeof captureId !== "string" || !isValidUuid(captureId))) {
       return { status: 400, jsonBody: { error: "captureId must be a valid UUID" } };
     }
+    // The review pass of inventory mode names each save, so a lost one can be sent again or taken back (#533).
+    const saveId = (body.saveId || null) as unknown;
+    if (saveId !== null && (typeof saveId !== "string" || !isValidUuid(saveId) || captureId === null)) {
+      return { status: 400, jsonBody: { error: "saveId must be a valid UUID, sent with captureId" } };
+    }
 
     const finishUpdate = requestCarriesFinishData(body)
       ? resolveRequestedFinishes(body, await loadFinishCatalog())
@@ -1618,6 +1624,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         await applyShadeCollectionUpdate(client, targetShadeId, body.collection, targetShade!.ownSubmitted);
       }
 
+      const review =
+        captureId && saveId ? await prepareReviewSave(client, { userId, captureId, saveId, shadeId: targetShadeId }) : null;
+      if (review?.repeat) return targetShadeId;
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
@@ -1635,6 +1644,10 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         endedScan = recorded?.ended ?? null;
         if (endsScan && saved.status === "owned") {
           await client.query(RECORD_ADDED_SHADE_SQL, [captureId, userId, targetShadeId]);
+        }
+        if (review && saveId) {
+          const { before } = review;
+          await recordReviewSave(client, { userId, captureId, saveId, before, inventoryItemId: saved.inventoryItemId });
         }
       }
 
@@ -1673,6 +1686,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
   } catch (error: any) {
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    if (error instanceof ReviewSaveRefusedError) {
+      return { status: 409, jsonBody: { error: error.message, code: "save_taken_back" } };
     }
     if (error instanceof RequestBodyError) {
       return { status: error.status, jsonBody: { error: error.message } };

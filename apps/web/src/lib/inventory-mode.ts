@@ -15,6 +15,8 @@ export const HOLD_REASONS = [
   "wishlist",
   /** On their list as used up or given away. */
   "had_before",
+  /** This run took it back: the reader is likely to say the same wrong thing again. */
+  "undone",
   "near_dupe",
   /** The near-duplicate lookup did not answer. */
   "dupe_unchecked",
@@ -37,6 +39,8 @@ export interface InventoryModeContext {
   /** Whether the lookup for near-duplicates they own answered. A match is not added without it. */
   dupesChecked: boolean;
   brandConflict: boolean;
+  /** Shades whose automatic add this run has taken back. */
+  undoneShades?: readonly string[];
 }
 
 export type InventoryModePlan = { action: "add"; shadeId: string } | { action: "hold"; reason: HoldReason };
@@ -56,8 +60,9 @@ export function planInventoryMode(verdict: CaptureVerdict, context: InventoryMod
         case "wishlisted":
           return hold("wishlist");
         case "notOwned":
-          if (context.brandConflict) return hold("brand_conflict");
           if (!verdict.shadeId) return hold("no_shade");
+          if (context.undoneShades?.includes(verdict.shadeId)) return hold("undone");
+          if (context.brandConflict) return hold("brand_conflict");
           if (!context.dupesChecked) return hold("dupe_unchecked");
           return { action: "add", shadeId: verdict.shadeId };
         default:
@@ -94,6 +99,7 @@ export const HOLD_COPY: Record<HoldReason, string> = {
   owned: "already in your collection",
   wishlist: "on your wishlist",
   had_before: "you had this one before",
+  undone: "you took this one back",
   near_dupe: "close to one you own",
   dupe_unchecked: "couldn't compare it with what you own",
   brand_conflict: "not the brand you typed",

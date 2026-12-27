@@ -244,7 +244,7 @@ export interface CaptureDismissResponse {
 
 /** Body of `POST /api/capture/{captureId}/auto-add` (inventory mode, #533). */
 export interface CaptureAutoAddRequest {
-  /** The shade the read-only check matched. */
+  /** The shade the check matched; any other is refused. */
   shadeId: string;
 }
 
@@ -265,17 +265,37 @@ export interface CaptureAutoAddResponse {
 }
 
 /**
+ * `code` of the 409 that refuses an automatic add: the session's last check did not match that shade
+ * with confidence, or the shade is no polish to add (excluded, an accessory, merged).
+ */
+export const CAPTURE_AUTO_ADD_REFUSED_CODES = ["no_confident_match", "shade_not_addable"] as const;
+export type CaptureAutoAddRefusedCode = (typeof CAPTURE_AUTO_ADD_REFUSED_CODES)[number];
+
+/**
  * Response of `DELETE /api/capture/{captureId}/auto-add`, which takes that add back:
  * - `removed`: the polish is off the list again;
  * - `one_less`: a bottle was counted on top of it since, so only the automatic one is taken off;
- * - `kept`: the polish was changed since (rated, worn, moved, photographed), so it is left alone;
- * - `nothing`: there was nothing to take back; an add still on its way is refused.
+ * - `kept`: the polish on the list is not as that add left it (rated, worn, moved, photographed, or
+ *   removed and added again), so it is left alone;
+ * - `nothing`: this scan added nothing by itself; an add still on its way is refused.
  */
 export interface CaptureAutoAddUndoResponse {
   captureId: string;
   result: "removed" | "one_less" | "kept" | "nothing";
   /** Bottles owned after `one_less`. */
   quantity?: number;
+}
+
+/**
+ * Response of `POST /api/capture/{captureId}/take-back` (body `{ saveId }`), for a save of the review
+ * pass whose answer was lost and that the user then answered differently:
+ * - `restored`: it had landed, and the polish is as it was before it;
+ * - `kept`: it had landed and the polish was changed since, so it is left alone;
+ * - `nothing`: it had not landed; if it still arrives it is refused.
+ */
+export interface CaptureTakeBackResponse {
+  captureId: string;
+  result: "restored" | "kept" | "nothing";
 }
 
 /**

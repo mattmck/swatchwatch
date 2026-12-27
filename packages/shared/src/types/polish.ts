@@ -216,6 +216,11 @@ export interface PolishCreateRequest {
    */
   captureId?: string;
   /**
+   * Update only, with `captureId`: names this one save (a UUID), so that sending it again changes
+   * nothing more and `POST /api/capture/{captureId}/take-back` can put the polish back as it was.
+   */
+  saveId?: string;
+  /**
    * Optional shade id when attaching an existing catalog entry to a user's collection.
    * When omitted, a new shade (brand/name) will be created or matched by name.
    */

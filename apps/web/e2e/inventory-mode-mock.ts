@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 import { allUserFeatures } from "swatchwatch-shared";
-import { FRONT } from "./rapid-add-mock-api";
+import { BOTTOM, FRONT } from "./rapid-add-mock-api";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -25,9 +25,21 @@ export interface MockRow {
 
 /** What the check says about a bottle. A shade's ownership comes from the collection at that moment. */
 export type Bottle =
-  | { shade: string; dupe?: boolean; /** The save lands, and its answer is lost this many times. */ lostAnswers?: number }
-  | { pick: string[] }
-  | { create: { brand: string; name: string } }
+  | {
+      shade: string;
+      dupe?: boolean;
+      /** The add lands, and its answer is lost this many times. */
+      lostAnswers?: number;
+      /** The add fails this many times before it reaches anything. */
+      neverArrives?: number;
+      /** Two: the server asks for the bottom after the front. */
+      photos?: 1 | 2;
+      conflict?: boolean;
+    }
+  /** A barcode product no shade belongs to. */
+  | { sku: string; owned?: boolean; conflict?: boolean }
+  | { pick: string[]; conflict?: boolean }
+  | { create: { brand: string; name: string }; conflict?: boolean }
   | { unknown: true }
   /** The lookup fails until it is asked again after the run. */
   | { checkFails: string }
@@ -42,10 +54,23 @@ export async function mockInventoryApi(
   options: { bottles: Bottle[]; rows?: Record<string, MockRow>; feature?: boolean },
 ) {
   const inventory = new Map(Object.entries(options.rows ?? {}));
-  const scans: { id: string; bottle: Bottle; added?: string; undone?: boolean; failedOnce?: boolean; lost: number }[] = [];
+  const scans: { id: string; bottle: Bottle; added?: { shade: string; rev: number }; undone?: boolean; failedOnce?: boolean; lost: number; frames: number; review?: { id: string; shade: string; rev: number; before?: MockRow }; refused?: string }[] = [];
   const sent: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
   /** Photos the server still takes this hour; the next one is refused with `retryAfterSeconds`. */
   const cap = { left: Infinity, retryAfterSeconds: 1200 };
+  /** This many of the next `PUT /api/polishes/{id}` land with their answer lost. */
+  const losing = { saves: 0 };
+
+  /** Each write of a row gives it a new number, as `updated_at` does on the server. */
+  const revs = new Map<string, number>();
+  let rev = 0;
+  const write = (id: string, row: MockRow | undefined) => {
+    rev += 1;
+    revs.set(id, rev);
+    if (row) inventory.set(id, { ...row });
+    else inventory.delete(id);
+    return rev;
+  };
 
   const polish = (id: string) => ({
     id,
@@ -79,7 +104,26 @@ export async function mockInventoryApi(
   function check(scan: (typeof scans)[number]) {
     const base = { captureId: scan.id, status: "processing", confidence: 0.9, candidates: [] as unknown[], nextFrame: null };
     const { bottle } = scan;
-    const matched = (id: string) => ({ ...base, outcome: "matched", match: candidate(id), candidates: [candidate(id)] });
+    const conflict =
+      "conflict" in bottle && bottle.conflict
+        ? {
+            brandConflict: {
+              hinted: { brandId: "1", name: "Typed Brand", source: "hint" },
+              read: { brandId: null, name: "Read Brand", source: "read" },
+            },
+          }
+        : {};
+    if ("sku" in bottle) {
+      const match = {
+        ...candidate("sku"),
+        entityType: "sku",
+        shadeId: null,
+        display: bottle.sku,
+        ownership: inventory.has("sku") ? { relationship: "owned", quantity: inventory.get("sku")!.quantity } : { relationship: "notOwned" },
+      };
+      return { ...base, ...conflict, outcome: "matched", match, candidates: [match] };
+    }
+    const matched = (id: string) => ({ ...base, outcome: "matched", match: candidate(id), candidates: [candidate(id)], ...conflict });
     if ("shade" in bottle) return matched(bottle.shade);
     if ("checkFails" in bottle) return scan.failedOnce ? matched(bottle.checkFails) : null;
     const suggestedShade = { brandId: null, brandName: "Tiny Brand", brandSource: "read", hex: null, finish: null, gtin: null };
@@ -89,6 +133,7 @@ export async function mockInventoryApi(
         outcome: "needs_question",
         questionKey: "candidate_select",
         candidates: bottle.pick.map(candidate),
+        ...conflict,
         suggestedShade: { ...suggestedShade, shadeName: "Read name" },
         readSoFar: read("E2E", "Read name"),
       };
@@ -97,6 +142,7 @@ export async function mockInventoryApi(
       return {
         ...base,
         outcome: "unmatched",
+        ...conflict,
         suggestedShade: { ...suggestedShade, brandName: bottle.create.brand, shadeName: bottle.create.name },
         readSoFar: read(bottle.create.brand, bottle.create.name),
       };
@@ -109,7 +155,7 @@ export async function mockInventoryApi(
     const capture = /^\/capture\/([^/]+)\/(\w[\w-]*)$/.exec(path);
     if (path === "/capture/start") {
       const id = randomUUID();
-      scans.push({ id, bottle: options.bottles[scans.length] ?? { unknown: true }, lost: 0 });
+      scans.push({ id, bottle: options.bottles[scans.length] ?? { unknown: true }, lost: 0, frames: 0 });
       return ok({ captureId: id, status: "processing", uploadUrls: [], nextFrame: FRONT });
     }
     if (capture) {
@@ -128,7 +174,14 @@ export async function mockInventoryApi(
             return route.fulfill({ status: 429, headers: CORS, json });
           }
           cap.left -= 1;
-          return ok({ received: true, captureId: scan.id, frameId: "1", status: "processing", nextFrame: null });
+          scan.frames += 1;
+          return ok({
+            received: true,
+            captureId: scan.id,
+            frameId: String(scan.frames),
+            status: "processing",
+            nextFrame: "photos" in bottle && scan.frames < (bottle.photos ?? 1) ? BOTTOM : null,
+          });
         case "check": {
           const json = check(scan);
           if (json) return ok(json);
@@ -138,27 +191,59 @@ export async function mockInventoryApi(
         case "auto-add": {
           if (method === "DELETE") {
             const { added } = scan;
-            const row = added ? inventory.get(added) : undefined;
-            if (added && !scan.undone && row) {
-              if (row.quantity > 1) row.quantity -= 1;
-              else inventory.delete(added);
+            if (!added) return ok({ captureId: scan.id, result: "nothing" });
+            const row = inventory.get(added.shade);
+            if (scan.undone || !row) return ok({ captureId: scan.id, result: "removed" });
+            if (revs.get(added.shade) === added.rev) {
+              scan.undone = true;
+              write(added.shade, undefined);
+              return ok({ captureId: scan.id, result: "removed" });
             }
+            if (row.quantity < 2) return ok({ captureId: scan.id, result: "kept", quantity: row.quantity });
             scan.undone = true;
-            return ok({ captureId: scan.id, result: added ? "removed" : "nothing" });
+            write(added.shade, { ...row, quantity: row.quantity - 1 });
+            return ok({ captureId: scan.id, result: "one_less", quantity: row.quantity - 1 });
+          }
+          if ("neverArrives" in bottle && scan.lost < (bottle.neverArrives ?? 0)) {
+            scan.lost += 1;
+            return route.abort("connectionreset");
           }
           const shade = String(body?.shadeId);
-          if ("appears" in bottle) inventory.set(shade, { ...bottle.appears });
+          const match = (check(scan) as { match?: { shadeId: string } } | null)?.match;
+          if (match?.shadeId !== shade) {
+            return route.fulfill({ status: 409, headers: CORS, json: { error: "No", code: "no_confident_match" } });
+          }
+          if ("appears" in bottle) write(shade, bottle.appears);
           const row = inventory.get(shade);
           if (scan.undone) return ok({ captureId: scan.id, result: "undone" });
           if (!scan.added && row) return ok({ captureId: scan.id, result: "exists", ...row });
-          if (!scan.added) inventory.set(shade, { status: "owned", quantity: 1 });
-          scan.added = shade;
+          scan.added ??= { shade, rev: write(shade, { status: "owned", quantity: 1 }) };
           if ("lostAnswers" in bottle && scan.lost < (bottle.lostAnswers ?? 0)) {
             scan.lost += 1;
             return route.abort("connectionreset");
           }
           return ok({ captureId: scan.id, result: "added", status: "owned", quantity: 1 });
         }
+        case "take-back": {
+          const { review } = scan;
+          const saveId = String(body?.saveId);
+          if (review?.id !== saveId) {
+            scan.refused = saveId;
+            return ok({ captureId: scan.id, result: "nothing" });
+          }
+          if (revs.get(review.shade) !== review.rev) return ok({ captureId: scan.id, result: "kept" });
+          write(review.shade, review.before);
+          scan.review = undefined;
+          return ok({ captureId: scan.id, result: "restored" });
+        }
+        case "finalize":
+          if ("sku" in bottle && !scan.added) {
+            const quantity = (inventory.get("sku")?.quantity ?? 0) + 1;
+            scan.added = { shade: "sku", rev: write("sku", { status: "owned", quantity }) };
+          }
+          return ok({ captureId: scan.id, status: "sku" in bottle ? "matched" : "unmatched" });
+        case "status":
+          return ok({ captureId: scan.id, status: scan.added ? "matched" : "processing" });
         default:
           return ok({ captureId: scan.id, outcome: "dismissed" });
       }
@@ -183,15 +268,25 @@ export async function mockInventoryApi(
     }
     const one = /^\/polishes\/(\d+)$/.exec(path)?.[1];
     if (one) {
-      if (method === "DELETE") inventory.delete(one);
       if (method === "PUT") {
-        const status = (body?.status as MockRow["status"]) ?? inventory.get(one)?.status ?? "owned";
-        inventory.set(one, { status, quantity: Number(body?.quantity ?? inventory.get(one)?.quantity ?? 0) });
+        const before = inventory.get(one);
+        const scan = scans.find((s) => s.id === body?.captureId);
+        const id = body?.saveId as string | undefined;
+        // A save of the review is known by its name: a repeat writes nothing.
+        if (!id || scan?.review?.id !== id) {
+          const status = (body?.status as MockRow["status"]) ?? before?.status ?? "owned";
+          const next = write(one, { status, quantity: Number(body?.quantity ?? before?.quantity ?? 0) });
+          if (scan && id) scan.review = { id, shade: one, rev: next, before };
+        }
+        if (losing.saves > 0) {
+          losing.saves -= 1;
+          return route.abort("connectionreset");
+        }
       }
       return ok(polish(one));
     }
     if (path === "/polishes" && method === "POST") {
-      inventory.set("500", { status: body?.status as MockRow["status"], quantity: 1 });
+      write("500", { status: body?.status as MockRow["status"], quantity: 1 });
       return ok({ ...polish("500"), brand: body?.brand, name: body?.name });
     }
     const last = path.split("/").pop() ?? "";
@@ -218,6 +313,9 @@ export async function mockInventoryApi(
 
   return {
     inventory,
+    /** The user changes a polish somewhere else in the app. */
+    write,
+    losing,
     scans,
     sent,
     cap,
@@ -234,13 +332,17 @@ export async function installFakeCamera(page: Page) {
     const context = canvas.getContext("2d")!;
     let bottle = 0;
     let shownAt = 0;
+    let nudgedAt = -Infinity;
     const draw = () => {
       context.fillStyle = "#d5d8dc";
       context.fillRect(0, 0, 1280, 720);
       if (bottle > 0) {
-        // It comes in from the side for half a second, then is held still in the outline.
-        const away = Math.max(0, 1 - (performance.now() - shownAt) / 500);
-        const x = 640 + away * 700;
+        // The last bottle is put down; a second later this one comes in from the side, and is held
+        // still in the outline.
+        const away = Math.max(0, 1 - (performance.now() - shownAt - 1000) / 500);
+        // A hand that moves: out of the outline and back within a moment.
+        const swing = Math.max(0, 1 - Math.abs((performance.now() - nudgedAt) / 300 - 1));
+        const x = 640 + Math.min(1, away) * 900 + swing * 260;
         // Greens to blues: a reddish one is taken for a hand and never photographed.
         context.fillStyle = `hsl(${140 + ((bottle * 47) % 110)} 30% 25%)`;
         context.fillRect(x - 130, 100, 260, 520);
@@ -252,7 +354,10 @@ export async function installFakeCamera(page: Page) {
     };
     setInterval(draw, 40);
     draw();
-    const camera = window as unknown as { showBottle: (n: number) => void };
+    const camera = window as unknown as { showBottle: (n: number) => void; nudgeBottle: () => void };
+    camera.nudgeBottle = () => {
+      nudgedAt = performance.now();
+    };
     camera.showBottle = (n) => {
       bottle = n;
       shownAt = performance.now();
@@ -263,8 +368,12 @@ export async function installFakeCamera(page: Page) {
   });
 }
 
-/** Holds bottle `n` up. The shutter wants to see it arrive, so it waits a moment for the empty view (or the last bottle) first. */
+/** Puts the last bottle down and holds bottle `n` up. The first one waits a moment for the empty view. */
 export async function showBottle(page: Page, n: number) {
   await page.waitForTimeout(700);
   await page.evaluate((bottle) => (window as unknown as { showBottle: (n: number) => void }).showBottle(bottle), n);
 }
+
+/** The bottle in view moves in the hand and is held still again. */
+export const nudgeBottle = (page: Page) =>
+  page.evaluate(() => (window as unknown as { nudgeBottle: () => void }).nudgeBottle());

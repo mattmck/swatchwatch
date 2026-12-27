@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { useServerWarmUp } from "@/hooks/use-server-warm-up";
+import { focusNext } from "@/lib/focus-next";
+import { isKeptEntry } from "@/lib/rapid-add-shelf";
 import { trackEvent } from "@/lib/telemetry";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { manualAddHref, verdictHeadline } from "@/lib/capture-verdict";
@@ -156,6 +158,16 @@ export default function RapidAddPage() {
   useEffect(() => {
     if (inRun) cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [inRun, cameraSectionRef]);
+  // Out of the review: its buttons are gone, so the focus goes to where the run goes on.
+  const reviewing = review.step.at !== "closed";
+  const wasReviewingRef = useRef(false);
+  useEffect(() => {
+    if (wasReviewingRef.current && !reviewing) {
+      focusNext("[data-run-next]", "#inventory-mode");
+      if (inRun) cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    wasReviewingRef.current = reviewing;
+  }, [reviewing, inRun, cameraSectionRef]);
   const showAddFrames = bottleSequence && session.verdict?.kind === "add";
   const batchBrandConfirmed = batchHeaderLabel(sticky) !== null;
   const batchBrandField = bottleSequence ? (
@@ -204,8 +216,16 @@ export default function RapidAddPage() {
     ) : null;
   const undoAdd = (key: string, via: "notice" | "shelf") => {
     const entry = shelf.entries.find((candidate) => candidate.key === key);
-    if (entry) void inventory.undo(entry, via);
+    if (!entry) return;
+    void inventory.undo(entry, via).then(() =>
+      via === "shelf"
+        ? focusNext(`[data-shelf-entry="${CSS.escape(key)}"] button`, "[data-run-next]")
+        : focusNext("[data-run-next]", "#inventory-mode"),
+    );
   };
+  /** Clear leaves what waits, and what this run can still undo. */
+  const keptRun = inventory.on ? inventory.run : null;
+  const keptCount = shelf.entries.filter((entry) => isKeptEntry(entry, keptRun)).length;
   const frameStrip = (
     <FrameStrip frames={frames} onRetry={handleRetryFrame} onRemove={(localId) => removeFailedFrames([localId])} />
   );
@@ -227,7 +247,7 @@ export default function RapidAddPage() {
   );
 
   // The review takes the camera's place; the scan in progress is kept and goes on after it.
-  if (review.step.at !== "closed") {
+  if (reviewing) {
     return (
       <div className="mx-auto max-w-3xl space-y-3 pb-16 md:space-y-5 pointer-coarse:[&_button]:min-h-11">
         {header}
@@ -324,7 +344,9 @@ export default function RapidAddPage() {
             scanKey={bottleKey}
             autoCaptureKey={inventory.paused ? null : autoCaptureKey}
             autoCaptureArrival={
-              bottleSequence ? autoShutterArrival({ frames, surface: activeView?.surface ?? null }) : "empty"
+              bottleSequence
+                ? autoShutterArrival({ frames, surface: activeView?.surface ?? null, nextBottle: inventory.nextBottle })
+                : "empty"
             }
             onAutoShutter={(report) => trackEvent("rapid_add.auto_shutter", { ...report, blockers: JSON.stringify(report.blockers) })}
             guide={cameraGuide}
@@ -391,7 +413,8 @@ export default function RapidAddPage() {
           else void handleShelfAction(entry, action);
         }}
         onManualAdd={(entry) => trackShelf("manual", entry)}
-        onClear={() => handleClearShelf(inventory.on ? inventory.run : null)}
+        clear={keptCount === 0 ? "all" : keptCount < shelf.entries.length ? "finished" : null}
+        onClear={() => handleClearShelf(keptRun)}
       />
       {shelfError && <ShelfError message={shelfError} />}
 

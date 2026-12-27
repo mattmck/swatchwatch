@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { finalizeCapture, getCurrentUserId, getPolishDupeHints, getPolish, updatePolish } from "@/lib/api";
+import { finalizeCapture, getCurrentUserId, getPolishDupeHints, getPolish, takeBackCaptureSave, updatePolish } from "@/lib/api";
 import { trackEvent } from "@/lib/telemetry";
 import { readStickyHints, safeLocalStorage } from "@/lib/sticky-hints-store";
 import { safeSessionStorage } from "@/lib/add-guard";
@@ -135,7 +135,7 @@ export function useScanShelf(scan: BottleScan) {
 
   /**
    * Saves what a quick action says. False when it did not; the shelf's error line says why. An entry
-   * of an inventory run keeps the save with it until it is confirmed (`ShelfAttempt`, #533).
+   * of an inventory run names its save and keeps the name (`ShelfAttempt`, #533).
    */
   async function handleShelfAction(entry: ShelfEntry, action: "add" | "wishlist" | "bought_another"): Promise<boolean> {
     setShelfPendingKey(entry.key);
@@ -144,42 +144,47 @@ export function useScanShelf(scan: BottleScan) {
     setLateFailure(null);
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
-    const inRun = entry.run !== undefined;
+    const inRun = entry.run !== undefined && captureId !== undefined;
+    const status = action === "wishlist" ? "wishlist" : "owned";
     try {
+      const tried = inRun && entry.attempt?.status === status ? entry.attempt : undefined;
+      if (inRun && entry.attempt && !tried) {
+        const { result } = await withTimeout(takeBackCaptureSave(captureId, entry.attempt.id), QUICK_REQUEST_TIMEOUT_MS);
+        if (result === "kept") {
+          dispatchShelf({ type: "acted", key: entry.key, acted: entry.attempt.status === "owned" ? "added" : "wishlisted" });
+          setShelfError("Your last answer was saved after all, and the polish has changed since, so it stays as it is.");
+          return false;
+        }
+      }
+      /** The name of this save, on the shelf before it is sent. */
+      const nameSave = (quantity: number): string | undefined => {
+        if (!inRun) return undefined;
+        const attempt = { id: tried?.id ?? crypto.randomUUID(), status, quantity } as const;
+        dispatchShelf({ type: "attempt", key: entry.key, attempt });
+        return attempt.id;
+      };
       if (entry.shadeId) {
         // The entry can be days old: act on the polish as it is now.
         const current = await withTimeout(getPolish(entry.shadeId), QUICK_REQUEST_TIMEOUT_MS);
-        const before = current.inventoryItemId
-          ? { status: current.status ?? "owned", quantity: current.quantity ?? 0 }
-          : null;
-        const attempting = (status: "owned" | "wishlist", quantity: number) => {
-          if (!inRun) return;
-          const attempt = { status, quantity, before: entry.attempt ? entry.attempt.before : before };
-          dispatchShelf({ type: "attempt", key: entry.key, attempt });
-        };
         if (action === "wishlist") {
           if (current.status === "owned") {
             setShelfError("You own this one now, so it stays in your collection.");
             return false;
           }
-          attempting("wishlist", before?.quantity ?? 0);
-          await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
+          const saveId = nameSave(0);
+          await withTimeout(
+            updatePolish(entry.shadeId, { status, captureId, ...(saveId ? { saveId } : {}) }),
+            QUICK_REQUEST_TIMEOUT_MS,
+          );
           dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
-        } else if (entry.hold?.reason === "save_failed" && !entry.attempt && current.status === "owned") {
-          // The automatic add went through after all, so it can be undone as one.
-          dispatchShelf({ type: "auto_added", key: entry.key });
         } else {
-          const tried = inRun
-            ? entry.attempt?.status === "owned"
-              ? entry.attempt.quantity
-              : undefined
-            : shelfTargetRef.current.get(entry.key);
+          const target = tried?.quantity ?? shelfTargetRef.current.get(entry.key);
           const quantity =
-            tried === undefined ? shelfQuantity(current, action) : Math.max(tried, shelfQuantity(current, "add"));
-          if (inRun) attempting("owned", quantity);
-          else shelfTargetRef.current.set(entry.key, quantity);
+            target === undefined ? shelfQuantity(current, action) : Math.max(target, shelfQuantity(current, "add"));
+          const saveId = nameSave(quantity);
+          if (!inRun) shelfTargetRef.current.set(entry.key, quantity);
           const updated = await withTimeout(
-            updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
+            updatePolish(entry.shadeId, { status, quantity, captureId, ...(saveId ? { saveId } : {}) }),
             QUICK_REQUEST_TIMEOUT_MS,
           );
           shelfTargetRef.current.delete(entry.key);
@@ -190,11 +195,15 @@ export function useScanShelf(scan: BottleScan) {
             quantity: updated.quantity ?? quantity,
           });
         }
-      } else if (action === "add" && entry.captureId) {
-        // A barcode SKU without a shade: only its capture session can add it.
-        const res = await withTimeout(finalizeCapture(entry.captureId), MATCH_REQUEST_TIMEOUT_MS);
+      } else if (action !== "wishlist" && captureId) {
+        // A barcode SKU without a shade: only its capture session can add it, once however often it is asked.
+        nameSave(1);
+        const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
         if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
-        dispatchShelf({ type: "acted", key: entry.key, acted: "added" });
+        dispatchShelf({ type: "acted", key: entry.key, acted: action === "add" ? "added" : "bought_another" });
+      } else {
+        setShelfError("This one can't be saved from here. Scan it again, or type it in.");
+        return false;
       }
       // Keep the ownership snapshot right for the next label scan.
       void loadSnapshot();

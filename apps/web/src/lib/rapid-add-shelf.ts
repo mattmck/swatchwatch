@@ -17,11 +17,11 @@
  */
 import {
   deriveCreateCard,
+  type CaptureBrandConflict,
+  type CaptureBrandRef,
   type CaptureOwnershipRelationship,
   type CreateCardModel,
-  isPolishStatus,
   type PolishDupeHint,
-  type PolishStatus,
 } from "swatchwatch-shared";
 import type { SavedNotice } from "./bottle-rapid-add";
 import type { CaptureVerdict } from "./capture-verdict";
@@ -56,13 +56,13 @@ export interface ShelfHold {
 }
 
 /**
- * What an answer is setting, and the polish as it was before (null: not on the list). Tried again,
- * also after a reload, the answer sets the same count; a different answer puts `before` back.
+ * The save an answer sent. The server knows it by `id` (`saveId`): the same answer sent again, also
+ * after a reload, changes nothing more, and a different one takes it back first.
  */
 export interface ShelfAttempt {
+  id: string;
   status: "owned" | "wishlist";
   quantity: number;
-  before: { status: PolishStatus; quantity: number } | null;
 }
 
 export interface ShelfEntry {
@@ -91,6 +91,8 @@ export interface ShelfEntry {
   candidates?: ShelfCandidate[];
   /** The new shade the photos suggest, for the create card. */
   card?: CreateCardModel;
+  /** The typed brand and the one read off the bottle disagree: said before a shade is made under either. */
+  conflict?: CaptureBrandConflict;
   /** A save that was sent and has not been confirmed; it may have landed. */
   attempt?: ShelfAttempt;
   firstScannedAt: number;
@@ -294,6 +296,8 @@ export type ShelfAction =
   | { type: "auto_added"; key: string }
   /** `quantity`: bottles left when one was counted on top since; absent when the polish is off the list. */
   | { type: "auto_undone"; key: string; quantity?: number }
+  /** The server says this scan did not add the polish: it is the user's own, and stays. */
+  | { type: "auto_disowned"; key: string }
   /** The add found the polish on the list, or did not go through. */
   | { type: "held"; key: string; reason: HoldReason; quantity?: number }
   | { type: "hold_state"; key: string; state: ShelfHold["state"] }
@@ -459,6 +463,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         }
         return next;
       });
+    case "auto_disowned":
+      return replaceEntry(state, action.key, (entry) => ({ ...entry, auto: undefined }));
     case "held":
       return replaceEntry(state, action.key, (entry) => {
         const { reason, quantity } = action;
@@ -657,13 +663,25 @@ function parseCard(value: unknown): CreateCardModel | undefined {
 
 function parseAttempt(value: unknown): ShelfAttempt | undefined {
   const raw = value as Record<string, unknown> | null | undefined;
+  const id = optionalString(raw?.id, 64);
   const quantity = finiteNumber(raw?.quantity);
-  if (!raw || quantity === undefined || (raw.status !== "owned" && raw.status !== "wishlist")) return undefined;
-  const before = raw.before as Record<string, unknown> | null;
-  if (before === null) return { status: raw.status, quantity, before };
-  const had = finiteNumber(before?.quantity);
-  if (had === undefined || !isPolishStatus(before?.status)) return undefined;
-  return { status: raw.status, quantity, before: { status: before.status, quantity: had } };
+  if (!raw || !id || quantity === undefined || (raw.status !== "owned" && raw.status !== "wishlist")) return undefined;
+  return { id, status: raw.status, quantity };
+}
+
+function parseBrand(value: unknown): CaptureBrandRef | undefined {
+  const raw = value as Record<string, unknown> | null | undefined;
+  const name = optionalString(raw?.name);
+  const source = raw?.source;
+  if (!name || (source !== "hint" && source !== "barcode" && source !== "read")) return undefined;
+  return { brandId: optionalString(raw?.brandId) ?? null, name, source };
+}
+
+function parseConflict(value: unknown): CaptureBrandConflict | undefined {
+  const raw = value as Record<string, unknown> | null | undefined;
+  const hinted = parseBrand(raw?.hinted);
+  const read = parseBrand(raw?.read);
+  return hinted && read ? { hinted, read } : undefined;
 }
 
 /**
@@ -676,6 +694,8 @@ function parseRunFields(raw: Record<string, unknown>, entry: ShelfEntry): void {
   if (raw.auto === "added" || raw.auto === "undone") entry.auto = raw.auto;
   const attempt = parseAttempt(raw.attempt);
   if (attempt) entry.attempt = attempt;
+  const conflict = parseConflict(raw.conflict);
+  if (conflict) entry.conflict = conflict;
   const candidates = parseCandidates(raw.candidates);
   if (candidates.length > 0) entry.candidates = candidates;
   const card = parseCard(raw.card);

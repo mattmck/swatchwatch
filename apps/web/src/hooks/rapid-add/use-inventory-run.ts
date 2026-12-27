@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CaptureAutoAddResponse } from "swatchwatch-shared";
 import { autoAddCapture, undoAutoAddCapture } from "@/lib/api";
 import { holdReasonForExisting, planInventoryMode, spokenName } from "@/lib/inventory-mode";
@@ -73,6 +73,14 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
   const { run, aloud } = record;
 
   const [notice, setNotice] = useState<RunNotice | null>(null);
+  const noticeSeqRef = useRef(0);
+  /** Numbered, so that a screen reader is told again when two bottles come to the same words. */
+  function showNotice(next: RunNotice | null) {
+    noticeSeqRef.current += 1;
+    setNotice(next && { ...next, seq: noticeSeqRef.current });
+  }
+  /** The bottle just dealt with may still be in the hand: the next photo waits until it has left. */
+  const [nextBottle, setNextBottle] = useState(false);
   const [undoingKey, setUndoingKey] = useState<string | null>(null);
   /** Bottles whose add is on its way: not waiting for anybody yet. */
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
@@ -88,19 +96,39 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
     return () => clearTimeout(timer);
   }, [frameLimit]);
 
-  function change(next: InventoryModeRecord) {
+  /** Ahead of the render: a result can follow an Undo in the same moment. */
+  const recordRef = useRef(record);
+  useEffect(() => {
+    recordRef.current = record;
+  });
+  function change(part: Partial<InventoryModeRecord>) {
+    const next = { ...recordRef.current, ...part };
+    recordRef.current = next;
     setChanged(next);
     if (storageKey) writeInventoryMode(safeLocalStorage(), storageKey, next);
   }
 
   function switchMode(next: boolean) {
-    setNotice(null);
+    showNotice(null);
     scan.setNotice(null);
-    change({ ...record, on: next, run: record.run ?? crypto.randomUUID() });
+    change({ on: next, run: recordRef.current.run ?? crypto.randomUUID() });
+  }
+
+  /** The run a result belongs to; one that was ended by a sign-out starts again here. */
+  function currentRun(): string {
+    const next = recordRef.current.run ?? crypto.randomUUID();
+    if (!recordRef.current.run) change({ run: next, undone: [] });
+    return next;
+  }
+
+  /** The user said no to this shade: whatever the reader says, this run does not add it by itself again. */
+  function neverAdd(shadeId: string | undefined) {
+    const { undone } = recordRef.current;
+    if (shadeId && !undone.includes(shadeId)) change({ undone: [...undone, shadeId] });
   }
 
   function announce(next: RunNotice) {
-    setNotice(next);
+    showNotice(next);
     setCameraFlash({ tone: FLASH_TONE[next.tone], text: next.text, quiet: true });
     if (aloud) speak(next.text);
   }
@@ -153,15 +181,27 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
 
   useEffect(() => {
     runRef.current =
-      on && run
+      on
         ? {
             result: (verdict, check, { dupesChecked }) => {
               const { captureId, barcode } = sessionRef.current;
               if (!captureId) return;
               const facts = scanFacts();
-              const plan = planInventoryMode(verdict, { dupesChecked, brandConflict: Boolean(check.brandConflict) });
+              const plan = planInventoryMode(verdict, {
+                dupesChecked,
+                brandConflict: Boolean(check.brandConflict),
+                undoneShades: recordRef.current.undone,
+              });
               const reason = plan.action === "add" ? "save_failed" : plan.reason;
-              const entry = runEntry(verdict, { captureId, run, now: Date.now(), reason, readSoFar: check.readSoFar });
+              const entry = runEntry(verdict, {
+                captureId,
+                run: currentRun(),
+                now: Date.now(),
+                reason,
+                readSoFar: check.readSoFar,
+                brandConflict: check.brandConflict,
+              });
+              setNextBottle(true);
               actions.leaveBottle(barcode);
               if (plan.action === "add") void addAutomatically(entry, plan.shadeId, facts);
               else hold(entry, facts);
@@ -170,7 +210,8 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
               const { captureId, barcode } = sessionRef.current;
               if (!captureId) return;
               const facts = scanFacts();
-              const entry = checkFailedEntry({ captureId, run, now: Date.now(), readSoFar: scan.readSoFar });
+              const entry = checkFailedEntry({ captureId, run: currentRun(), now: Date.now(), readSoFar: scan.readSoFar });
+              setNextBottle(true);
               actions.leaveBottle(barcode);
               hold(entry, facts);
             },
@@ -178,25 +219,34 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
         : null;
   });
 
-  /** Takes an automatic add back. The server removes the row that add made and nothing else. */
-  async function undo(entry: ShelfEntry, via: UndoVia) {
-    if (!entry.captureId || undoingKey === entry.key) return;
+  /** Takes an automatic add back. The server removes the row that add made and nothing else. True when it did. */
+  async function undo(entry: ShelfEntry, via: UndoVia): Promise<boolean> {
+    if (!entry.captureId || undoingKey === entry.key) return false;
+    // At once, not when it is done: the same bottle can be scanned again meanwhile.
+    neverAdd(entry.shadeId);
     const name = spokenName(entryName(entry));
     // Said where the button is: the shelf can be far below the camera.
-    const say = (next: RunNotice) => (via === "shelf" && next.tone === "error" ? setShelfError(next.text) : setNotice(next));
+    const say = (next: RunNotice) => (via === "shelf" && next.tone === "error" ? setShelfError(next.text) : showNotice(next));
     setUndoingKey(entry.key);
     setShelfError(null);
     try {
       const { result, quantity } = await withTimeout(undoAutoAddCapture(entry.captureId), QUICK_REQUEST_TIMEOUT_MS);
       if (result === "kept") {
         say({ tone: "error", text: `You've changed ${name} since, so it stays in your collection.` });
-        return;
+        return false;
+      }
+      if (result === "nothing") {
+        dispatchShelf({ type: "auto_disowned", key: entry.key });
+        say({ tone: "error", text: `This scan didn't add ${name}, so it stays as it is.` });
+        return false;
       }
       dispatchShelf({ type: "auto_undone", key: entry.key, quantity });
-      say({ tone: "held", text: `Took back ${name}` });
+      say({ tone: "held", text: quantity ? `Took back one ${name}. You still have ${quantity}.` : `Took back ${name}` });
       trackEvent("rapid_add.inventory_undone", { via, result });
+      return true;
     } catch (error) {
       say({ tone: "error", text: `Couldn't take back ${name}: ${failureReason(error)}. Try Undo again.`, undoKey: entry.key });
+      return false;
     } finally {
       setUndoingKey((current) => (current === entry.key ? null : current));
     }
@@ -210,8 +260,8 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
 
   /** The run is over; the next bottle starts another. */
   function finishRun() {
-    setNotice(null);
-    change({ ...record, run: crypto.randomUUID() });
+    showNotice(null);
+    change({ run: crypto.randomUUID(), undone: [] });
   }
 
   return {
@@ -219,18 +269,20 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
     on,
     switchMode,
     aloud,
-    setAloud: (next: boolean) => change({ ...record, aloud: next }),
+    setAloud: (next: boolean) => change({ aloud: next }),
     run,
     summary: runSummary(shelf.entries, run),
     waiting,
     saving,
     notice,
     undo,
+    neverAdd,
     undoingKey,
     room,
     /** No photo is taken: the hour's photos are used up, or the shelf has no room for another bottle. */
     paused: limited || room === "full",
     limit: limited ? { until: frameLimit.until, passed: limitPassed === frameLimit.until } : null,
+    nextBottle: on && nextBottle,
     carryOn,
     finishRun,
   };

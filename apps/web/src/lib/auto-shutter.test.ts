@@ -369,3 +369,47 @@ describe("stepAutoShutter: the same side again (arrival none)", () => {
     assert.equal(f.fires(), 1);
   });
 });
+
+describe("next: the first photo after inventory mode dealt with a bottle by itself (#533)", () => {
+  const photo = (picture: Uint8ClampedArray) => ({ scene: area(picture), region: area(picture) });
+  const gate = (...photos: Uint8ClampedArray[]) => feeder("label", { arrival: "next", lastBottle: photos.map(photo) });
+
+  it("does not scan a bottle that stays in view, however it is moved and held again", () => {
+    const g = gate(SIDE_A);
+    g.feed(view(SIDE_A_TREMOR), HOLD);
+    for (let i = 0; i < 3; i += 1) {
+      g.feed(view(TURNING), 3);
+      g.feed(view(SIDE_A), HOLD * 2);
+    }
+    assert.equal(g.fires(), 0);
+  });
+
+  it("knows every side that was photographed", () => {
+    const g = gate(SIDE_B, SIDE_A);
+    g.feed(view(SIDE_A), HOLD);
+    g.feed(view(TURNING), 3);
+    g.feed(view(SIDE_B), HOLD * 2);
+    assert.equal(g.fires(), 0);
+  });
+
+  it("takes the next bottle when it looks different, also one held up before the result was in", () => {
+    const g = gate(SIDE_A);
+    g.feed(view(SIDE_B), HOLD);
+    assert.equal(g.fires(), 1);
+  });
+
+  it("takes a bottle that looks the same once the last one was gone for a moment", () => {
+    const g = gate(SIDE_A);
+    g.feed(view(EMPTY, { metrics: { ...GOOD, sharpness: 0 } }), samplesFor(S.leftMs) + 2);
+    g.feed(view(SIDE_A), HOLD + 1);
+    assert.equal(g.fires(), 1);
+  });
+
+  it("without a photo to compare, what is in view when it starts must leave", () => {
+    const g = gate();
+    g.feed(view(SIDE_A), HOLD * 2);
+    assert.equal(g.fires(), 0);
+    g.feed(view(SIDE_B), HOLD);
+    assert.equal(g.fires(), 1);
+  });
+});

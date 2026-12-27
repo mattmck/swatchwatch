@@ -36,6 +36,8 @@ export interface ShelfListProps {
   savingKeys?: ReadonlySet<string>;
   onManualAdd: (entry: ShelfEntry) => void;
   onClear: () => void;
+  /** What Clear takes away: everything, only the finished bottles (the rest wait or can be undone), or nothing. */
+  clear: "all" | "finished" | null;
 }
 
 const CHIP_CLASSES: Record<ShelfVerdict, string> = {
@@ -105,9 +107,11 @@ export function ShelfList(props: ShelfListProps) {
           <History className="size-4 text-muted-foreground" aria-hidden />
           This shelf <span className="text-sm font-normal text-muted-foreground">({counts.total})</span>
         </h2>
-        <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={props.onClear}>
-          <Trash2 aria-hidden /> {props.review ? "Clear finished" : "Clear shelf"}
-        </Button>
+        {props.clear !== null && (
+          <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={props.onClear}>
+            <Trash2 aria-hidden /> {props.clear === "finished" ? "Clear finished" : "Clear shelf"}
+          </Button>
+        )}
         {props.review && (
           <Button type="button" variant="brand" size="sm" className="pointer-coarse:h-11" onClick={props.review.onReview}>
             <ListChecks aria-hidden /> Review {props.review.count} waiting
@@ -135,6 +139,7 @@ export function ShelfList(props: ShelfListProps) {
           return (
             <li
               key={entry.key}
+              data-shelf-entry={entry.key}
               className={cn("flex flex-col gap-2 py-3 sm:flex-row sm:items-center", isCurrent && "opacity-80")}
             >
               <div className="flex min-w-0 flex-1 items-start gap-3">

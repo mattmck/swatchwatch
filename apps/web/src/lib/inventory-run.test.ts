@@ -5,8 +5,8 @@ import type { CaptureVerdict } from "./capture-verdict";
 import type { HoldReason } from "./inventory-mode";
 import {
   addedNotice,
-  attemptLanded,
   checkFailedEntry,
+  endInventoryRuns,
   entryName,
   heldNotice,
   INVENTORY_MODE_OFF,
@@ -153,6 +153,18 @@ describe("a question on the shelf", () => {
     assert.deepEqual(odd.hold, { reason: "unknown", state: "waiting" });
   });
 
+  it("keeps a brand that disagrees, also for a new shade after None of these", () => {
+    const conflict = {
+      hinted: { brandId: "1", name: "OPI", source: "hint" as const },
+      read: { brandId: null, name: "ILNP", source: "read" as const },
+    };
+    const entry = runEntry(pick, { ...input, reason: "pick", brandConflict: conflict });
+    assert.deepEqual(reload([entry])[0].conflict, conflict);
+    assert.deepEqual(noneOfTheseEntry(entry).conflict, conflict);
+    const [broken] = parseShelfEntries(JSON.stringify([{ ...entry, conflict: { hinted: conflict.hinted } }]));
+    assert.equal(broken.conflict, undefined);
+  });
+
   it("a shelf stored before inventory mode reads back as it was", () => {
     const old = {
       key: "gtin:111",
@@ -180,26 +192,7 @@ describe("a question on the shelf", () => {
   });
 });
 
-const attempt: ShelfAttempt = { status: "owned", quantity: 3, before: { status: "owned", quantity: 2 } };
-
-describe("attemptLanded", () => {
-  const polish = (status?: "owned" | "wishlist" | "archived", quantity = 0) =>
-    status ? { status, quantity, inventoryItemId: "5" } : { quantity };
-  it("tells a save that got there from one that did not", () => {
-    assert.equal(attemptLanded(attempt, polish("owned", 3)), true);
-    assert.equal(attemptLanded(attempt, polish("owned", 2)), false);
-    // Changed again since: not this save's work any more.
-    assert.equal(attemptLanded(attempt, polish("owned", 4)), false);
-    const fresh: ShelfAttempt = { status: "owned", quantity: 1, before: null };
-    assert.equal(attemptLanded(fresh, polish("owned", 1)), true);
-    assert.equal(attemptLanded(fresh, polish()), false);
-    const wish: ShelfAttempt = { status: "wishlist", quantity: 0, before: null };
-    assert.equal(attemptLanded(wish, polish("wishlist")), true);
-    assert.equal(attemptLanded({ ...wish, before: { status: "wishlist", quantity: 0 } }, polish("wishlist")), false);
-    // It was so before: there is nothing to put back.
-    assert.equal(attemptLanded({ ...fresh, before: { status: "owned", quantity: 1 } }, polish("owned", 1)), false);
-  });
-});
+const attempt: ShelfAttempt = { id: "s1", status: "owned", quantity: 3 };
 
 describe("the shelf in a run", () => {
   it("a bottle typed in answers its own scan, not another with the same barcode", () => {
@@ -243,6 +236,12 @@ describe("the shelf in a run", () => {
     assert.deepEqual([oneLess.acted, oneLess.quantity], ["added", 1]);
   });
 
+  it("an add the server says was not this scan's loses its Undo and keeps the bottle", () => {
+    const [entry] = reduce({ ...EMPTY_SHELF, entries: [auto("a")] }, { type: "auto_disowned", key: "capture:a" }).entries;
+    assert.deepEqual([entry.auto, entry.acted], [undefined, "added"]);
+    assert.equal(shelfQuickActions(entry).includes("undo"), false);
+  });
+
   it("an add that found the polish on the list asks about it", () => {
     const adding = owned("a", { verdict: "new", hold: { reason: "save_failed", state: "waiting" } });
     const [entry] = reduce(
@@ -282,9 +281,6 @@ describe("the shelf in a run", () => {
       { type: "attempt", key: "capture:a", attempt },
     );
     assert.deepEqual(reload(state.entries)[0].attempt, attempt);
-    const isNew = { ...attempt, quantity: 1, before: null };
-    const again = reduce(state, { type: "attempt", key: "capture:a", attempt: isNew });
-    assert.deepEqual(reload(again.entries)[0].attempt, isNew);
     const other = reduce(state, { type: "replaced", key: "capture:a", entry: unpickedEntry(state.entries[0]) });
     assert.equal(other.entries[0].attempt, undefined);
     const declined = reduce(state, { type: "hold_state", key: "capture:a", state: "done" });
@@ -423,12 +419,21 @@ describe("the switch", () => {
     assert.equal(key, inventoryModeStorageKey("7"));
     assert.equal(inventoryModeKeyOfShelf(shelfStorageKey(null)), inventoryModeStorageKey(null));
     assert.deepEqual(readInventoryMode(storage, key), INVENTORY_MODE_OFF);
-    writeInventoryMode(storage, key, { on: true, run: "r1", aloud: false });
-    assert.deepEqual(readInventoryMode(storage, key), { on: true, run: "r1", aloud: false });
+    writeInventoryMode(storage, key, { on: true, run: "r1", aloud: false, undone: ["7"] });
+    assert.deepEqual(readInventoryMode(storage, key), { on: true, run: "r1", aloud: false, undone: ["7"] });
     assert.deepEqual(readInventoryMode(storage, inventoryModeStorageKey("8")), INVENTORY_MODE_OFF);
-    for (const raw of ["{", "null", "[]", '{"on":"true","run":"r"}', '{"on":true}']) {
+    for (const raw of ["{", "null", "[]", '{"on":"true","run":"r"}']) {
       storage.setItem(key, raw);
       assert.equal(readInventoryMode(storage, key).on, false, raw);
     }
+  });
+
+  it("a sign-out ends the run and what it took back, and keeps the switch as the user left it", () => {
+    const storage = memoryStorage();
+    writeInventoryMode(storage, inventoryModeStorageKey("7"), { on: true, run: "r1", aloud: true, undone: ["7"] });
+    storage.setItem("other", "x");
+    endInventoryRuns(storage);
+    assert.deepEqual(readInventoryMode(storage, inventoryModeStorageKey("7")), { on: true, run: null, aloud: true, undone: [] });
+    assert.equal(storage.getItem("other"), "x");
   });
 });

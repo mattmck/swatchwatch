@@ -13,6 +13,7 @@ const CORS = {
   "Access-Control-Allow-Methods": "*",
 };
 export const FRONT = { surface: "front", frameType: "label", prompt: "Show the front of the bottle", reason: "brand", optional: false };
+export const BOTTOM = { surface: "bottom", frameType: "label", prompt: "Now the bottom", reason: "need_name", optional: false };
 export const MATCH = {
   entityType: "shade",
   entityId: "7",

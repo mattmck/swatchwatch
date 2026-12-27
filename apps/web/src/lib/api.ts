@@ -12,6 +12,7 @@ import type {
   CaptureAutoAddResponse,
   CaptureAutoAddUndoResponse,
   CaptureCheckResponse,
+  CaptureTakeBackResponse,
   CaptureDismissResponse,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
@@ -968,6 +969,16 @@ export async function undoAutoAddCapture(captureId: string): Promise<CaptureAuto
     headers: await getAuthHeaders(),
   });
   return handleResponse<CaptureAutoAddUndoResponse>(response);
+}
+
+/** Puts a polish back as it was before one save of the review pass (`saveId` of `updatePolish`), if that is what it still holds. */
+export async function takeBackCaptureSave(captureId: string, saveId: string): Promise<CaptureTakeBackResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/take-back`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify({ saveId }),
+  });
+  return handleResponse<CaptureTakeBackResponse>(response);
 }
 
 export async function getCaptureStatus(captureId: string): Promise<CaptureStatusResponse> {
