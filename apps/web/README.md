@@ -131,24 +131,6 @@ Shared heading scale utilities are defined in `src/app/globals.css` and reused a
 - `heading-section` → section headings (20 px, bold, slightly wide)
 - `heading-card` → card titles (18 px, bold, slightly wide)
 
-### Brand Utility Classes
-
-| Class | Effect |
-|-------|--------|
-| `bg-gradient-brand` | 135deg pink → purple gradient |
-| `bg-gradient-brand-soft` | 135deg pink-soft → lilac gradient |
-| `bg-gradient-hero` | Hero section gradient (light/dark aware) |
-| `text-gradient-brand` | Gradient text (pink → purple) |
-| `text-gradient-brand-vertical` | Vertical gradient text |
-| `shadow-glow-pink` | Pink glow box-shadow |
-| `shadow-glow-purple` | Purple glow box-shadow |
-| `shadow-glow-brand` | Combined pink/purple glow |
-| `glass` | Frosted glass effect (backdrop-blur, semi-transparent) |
-| `marketing-surface` | Shared marketing panel surface (rounded border, card tint, soft brand shadow) |
-| `marketing-surface-soft` | Softer accent panel for highlight blocks and active marketing states |
-| `marketing-kicker` | Uppercase section label styling for marketing headings |
-| `shimmer` | Animated shimmer sweep overlay |
-
 ### Brand Components (`src/components/brand/`)
 
 | Component | Purpose |
