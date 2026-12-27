@@ -214,7 +214,8 @@
  * stack downwards there, away from the header, and they fade in and out in their place.
  */
 html:has([data-toasts-on-top]) [data-sonner-toaster] {
-  top: calc(4rem + var(--safe-top));
+  /* Set while an inventory run's bar is in that place (`use-toasts-clear-of.ts`). */
+  top: var(--toasts-top, calc(4rem + var(--safe-top)));
   bottom: auto;
 
   [data-sonner-toast] {
