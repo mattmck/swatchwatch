@@ -5,10 +5,12 @@ import { resolveAzureOpenAiConfig } from "../lib/azure-openai-config";
 import { runBatchFileCleanupBatch, type BatchFileCleanupOptions } from "../lib/batch-file-cleanup";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
+import { listIngestionBatchFilesInUse } from "../lib/ingestion-repo";
 import { trackEvent } from "../lib/telemetry";
 
 const DEFAULT_BATCH_SIZE = 50;
-const MAX_BATCH_SIZE = 200;
+/** With the 10 s delete limit, a batch of this size always ends inside the 230 s HTTP limit. */
+const MAX_BATCH_SIZE = 100;
 
 export function parseBatchFileCleanupBody(raw: unknown): BatchFileCleanupOptions | string {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -57,7 +59,7 @@ export async function cleanupBatchFiles(
   let result: Awaited<ReturnType<typeof runBatchFileCleanupBatch>>;
   try {
     result = await runBatchFileCleanupBatch(
-      { now: Date.now, listFiles: listBatchInputFiles, deleteFile: deleteBatchFile },
+      { now: Date.now, listFiles: listBatchInputFiles, fileIdsInUse: listIngestionBatchFilesInUse, deleteFile: deleteBatchFile },
       parsed
     );
   } catch (error) {
@@ -65,7 +67,7 @@ export async function cleanupBatchFiles(
   }
 
   context.log(
-    `[batch-files-admin] after=${parsed.afterCreatedAt} dryRun=${parsed.dryRun} scanned=${result.scanned} deleted=${result.deleted} failed=${result.failed}`
+    `[batch-files-admin] after=${parsed.afterCreatedAt} dryRun=${parsed.dryRun} scanned=${result.scanned} inUse=${result.keptInUse} deleted=${result.deleted} failed=${result.failed}`
   );
   trackEvent("batch_file_cleanup.batch", {
     dryRun: String(parsed.dryRun),

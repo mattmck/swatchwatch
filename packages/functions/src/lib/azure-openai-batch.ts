@@ -16,9 +16,10 @@ import type { FinishCatalog } from "./finishes";
 const DEFAULT_BATCH_API_VERSION = "2025-03-01-preview";
 const DEFAULT_BATCH_COMPLETION_WINDOW = "24h";
 const REQUEST_TIMEOUT_MS = 30000;
+const DELETE_TIMEOUT_MS = 10000;
 /**
  * Azure keeps at most 500 files without an expiry and refuses every batch after that. 14 days is the
- * shortest expiry it accepts; a batch is finished and applied within its 24 h window.
+ * shortest expiry it accepts and far longer than a batch normally takes (24 h window).
  */
 const BATCH_FILE_EXPIRY = { anchor: "created_at", seconds: 1_209_600 } as const;
 /** The most files one list request returns. */
@@ -147,9 +148,9 @@ function parseErrorBody(bodyText: string): string {
   return bodyText.length > 500 ? `${bodyText.slice(0, 500)}…` : bodyText;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     return await fetch(url, {
@@ -399,7 +400,8 @@ export async function deleteBatchFile(fileId: string): Promise<void> {
   const cfg = getBatchConfig();
   const response = await fetchWithTimeout(
     `${cfg.endpoint}/openai/files/${encodeURIComponent(fileId)}?api-version=${cfg.apiVersion}`,
-    { method: "DELETE", headers: buildAuthHeaders(cfg) }
+    { method: "DELETE", headers: buildAuthHeaders(cfg) },
+    DELETE_TIMEOUT_MS
   );
   if (response.ok || response.status === 404) return;
   throw new Error(

@@ -7,10 +7,13 @@ import type { AzureBatchFile } from "./azure-openai-batch";
  * refused and detection falls back to the dearer direct calls.
  */
 
-/** A batch ends within its 24 h completion window and is applied within minutes; this leaves room. */
+/**
+ * Batches normally end within their 24 h completion window, but Azure may let one run longer, so age
+ * alone proves nothing: files of running jobs (`fileIdsInUse`) are kept whatever their age.
+ */
 export const BATCH_FILE_MIN_AGE_DAYS = 3;
 const DAY_SECONDS = 86_400;
-const DELETE_CONCURRENCY = 4;
+const DELETE_CONCURRENCY = 5;
 /** The name `submitVisionHexBatch` gives its uploads. */
 const OUR_FILE_NAME = /^hex-detection-.+\.jsonl$/;
 
@@ -25,6 +28,8 @@ export interface BatchFileCleanupDeps {
   /** Epoch milliseconds. */
   now: () => number;
   listFiles: () => Promise<AzureBatchFile[]>;
+  /** Input files of batches a running ingestion job still waits for. */
+  fileIdsInUse: () => Promise<ReadonlySet<string>>;
   deleteFile: (fileId: string) => Promise<void>;
 }
 
@@ -34,6 +39,7 @@ export interface BatchFileCleanupReport {
   /** Deleted, or in a dry run what would be. */
   deleted: number;
   keptRecent: number;
+  keptInUse: number;
   keptExpiring: number;
   keptNotOurs: number;
   failed: number;
@@ -57,6 +63,7 @@ export async function runBatchFileCleanupBatch(
   options: BatchFileCleanupOptions
 ): Promise<BatchFileCleanupReport> {
   const nowSeconds = deps.now() / 1000;
+  const inUse = await deps.fileIdsInUse();
   const files = (await deps.listFiles())
     .filter((file) => file.createdAt > options.afterCreatedAt)
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
@@ -69,6 +76,7 @@ export async function runBatchFileCleanupBatch(
     scanned: batch.length,
     deleted: 0,
     keptRecent: 0,
+    keptInUse: 0,
     keptExpiring: 0,
     keptNotOurs: 0,
     failed: 0,
@@ -82,6 +90,7 @@ export async function runBatchFileCleanupBatch(
   for (const file of batch) {
     if (file.purpose !== "batch" || !OUR_FILE_NAME.test(file.filename)) report.keptNotOurs += 1;
     else if (file.expiresAt !== null) report.keptExpiring += 1;
+    else if (inUse.has(file.id)) report.keptInUse += 1;
     else if (nowSeconds - file.createdAt < BATCH_FILE_MIN_AGE_DAYS * DAY_SECONDS) report.keptRecent += 1;
     else doomed.push(file);
   }

@@ -544,14 +544,14 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Old Azure batch files",
     summary: "Deletes the upload files old AI color batches left on the Azure OpenAI account.",
     description:
-      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted: every batch has ended by then and its colors are stored in the database. The cursor is a creation time in Unix seconds.",
+      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted, never one a running job still waits for. The colors themselves are in the database. The cursor is a creation time in Unix seconds.",
     command: "npm run cleanup:batch-files --workspace=swatchwatch-functions -- --write",
     path: "ingestion-admin/batch-files/cleanup",
     cursorKey: "afterCreatedAt",
     nextKey: "nextAfterCreatedAt",
     dryRun: true,
     defaultLimit: 50,
-    maxLimit: 200,
+    maxLimit: 100,
     metrics: [
       { key: "scanned", label: "Files read", hint: "Batch upload files found on the Azure OpenAI account." },
       {
@@ -564,6 +564,7 @@ const BACKFILLS: BackfillDefinition[] = [
         label: "Too recent (kept)",
         hint: "Files less than 3 days old, which a batch may still be reading.",
       },
+      { key: "keptInUse", label: "In use (kept)", hint: "Files of batches a running ingestion job still waits for." },
       {
         key: "keptExpiring",
         label: "Expire by themselves (kept)",
@@ -574,13 +575,19 @@ const BACKFILLS: BackfillDefinition[] = [
         label: "Not from this app (kept)",
         hint: "Files whose name is not the one this app gives its color batches.",
       },
-      { key: "failed", label: "Failed", hint: "Files Azure would not delete. They are listed below; run the job again for them." },
+      {
+        key: "failed",
+        label: "Failed",
+        hint: "Files Azure would not delete. They are listed below; run the job again for them. Always 0 in a dry run.",
+        applyOnly: true,
+      },
     ],
     maps: [{ key: "byAge", label: "Age of the files deleted" }],
     lists: [
       { key: "files", label: "Files", format: (f) => `${f.filename}: ${f.ageDays} days old` },
       { key: "failures", label: "Failures", format: (f) => `${f.id}: ${f.error}` },
     ],
+    uncappedLists: ["files", "failures"],
     applyConfirm: "Delete the old batch files from the Azure OpenAI account? They cannot be brought back.",
     destructive: true,
   },

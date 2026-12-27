@@ -6,7 +6,7 @@
  *
  *   API_BASE_URL=https://<function-app>.azurewebsites.net/api \
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
- *   npm run cleanup:batch-files --workspace=swatchwatch-functions -- [--write] [--after <unix seconds>] [--limit <1-200>]
+ *   npm run cleanup:batch-files --workspace=swatchwatch-functions -- [--write] [--after <unix seconds>] [--limit <1-100>]
  *
  * Safe to repeat. On an error it prints the --after value to resume from.
  */
@@ -38,7 +38,7 @@ let afterCreatedAt = intOption("after", 0);
 const limit = intOption("limit", 50);
 
 async function main() {
-  const totals = { scanned: 0, deleted: 0, keptRecent: 0, keptExpiring: 0, keptNotOurs: 0, failed: 0 };
+  const totals = { scanned: 0, deleted: 0, keptRecent: 0, keptInUse: 0, keptExpiring: 0, keptNotOurs: 0, failed: 0 };
   console.log(write ? "Deleting old batch files." : "Dry run (pass --write to delete them).");
 
   for (;;) {
@@ -61,7 +61,7 @@ async function main() {
 
   console.log(
     `Done${write ? "" : " (dry run)"}: ${totals.scanned} batch files, ${totals.deleted} ${write ? "deleted" : "to delete"}; kept ` +
-      `${totals.keptRecent} recent, ${totals.keptExpiring} that expire by themselves, ${totals.keptNotOurs} not from this app; ${totals.failed} failed.`
+      `${totals.keptRecent} recent, ${totals.keptInUse} in use, ${totals.keptExpiring} that expire by themselves, ${totals.keptNotOurs} not from this app; ${totals.failed} failed.`
   );
   if (totals.failed > 0) process.exitCode = 1;
 }

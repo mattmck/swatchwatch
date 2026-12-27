@@ -1,8 +1,8 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { runBatchFileCleanupBatch, BATCH_FILE_MIN_AGE_DAYS } = require("../dist/lib/batch-file-cleanup");
-const { parseBatchFileCleanupBody } = require("../dist/functions/batch-files-admin");
+const { runBatchFileCleanupBatch } = require("../dist/lib/batch-file-cleanup");
+const { cleanupBatchFiles, parseBatchFileCleanupBody } = require("../dist/functions/batch-files-admin");
 const { listBatchInputFiles, deleteBatchFile } = require("../dist/lib/azure-openai-batch");
 
 const DAY = 86_400;
@@ -20,12 +20,13 @@ function file(id, ageDays, overrides = {}) {
   };
 }
 
-function deps(files, onDelete = () => {}) {
+function deps(files, onDelete = () => {}, inUse = []) {
   const deleted = [];
   return {
     deleted,
     now: () => NOW * 1000,
     listFiles: async () => files,
+    fileIdsInUse: async () => new Set(inUse),
     deleteFile: async (id) => {
       onDelete(id);
       deleted.push(id);
@@ -52,12 +53,15 @@ describe("lib/batch-file-cleanup", () => {
       file("expiring", 10, { expiresAt: NOW + DAY }),
       file("theirs", 10, { filename: "training.jsonl" }),
       file("wrong-purpose", 10, { purpose: "fine-tune" }),
-      file("recent", BATCH_FILE_MIN_AGE_DAYS - 0.1),
-    ]);
+      file("recent", 2.9),
+      file("just-old-enough", 3.1),
+      file("in-use", 20),
+    ], () => {}, ["in-use"]);
     const report = await runBatchFileCleanupBatch(d, { afterCreatedAt: 0, limit: 50, dryRun: false });
-    assert.deepEqual(d.deleted, ["old"]);
-    assert.equal(report.scanned, 5);
-    assert.equal(report.deleted, 1);
+    assert.deepEqual(d.deleted.sort(), ["just-old-enough", "old"]);
+    assert.equal(report.scanned, 7);
+    assert.equal(report.deleted, 2);
+    assert.equal(report.keptInUse, 1);
     assert.equal(report.keptExpiring, 1);
     assert.equal(report.keptNotOurs, 2);
     assert.equal(report.keptRecent, 1);
@@ -94,7 +98,7 @@ describe("batch-files-admin body", () => {
     assert.deepEqual(parseBatchFileCleanupBody({}), { afterCreatedAt: 0, limit: 50, dryRun: true });
   });
   it("rejects anything but whole numbers in range and a boolean dryRun", () => {
-    for (const body of [{ limit: 0 }, { limit: 201 }, { limit: "5" }, { afterCreatedAt: -1 }, { afterCreatedAt: 1.5 }, { dryRun: "false" }]) {
+    for (const body of [{ limit: 0 }, { limit: 101 }, { limit: "5" }, { afterCreatedAt: -1 }, { afterCreatedAt: 1.5 }, { dryRun: "false" }]) {
       assert.equal(typeof parseBatchFileCleanupBody(body), "string", JSON.stringify(body));
     }
   });
@@ -152,5 +156,53 @@ describe("lib/azure-openai-batch files", () => {
     status = 500;
     await assert.rejects(deleteBatchFile("file-1"), /boom: no/);
     assert.deepEqual(calls[0], ["DELETE", "/openai/files/file-1"]);
+  });
+
+  describe("cleanupBatchFiles", () => {
+    const db = require("../dist/lib/db");
+    const context = { log() {}, error() {}, warn() {} };
+    const call = (body) => cleanupBatchFiles({ text: async () => (body === undefined ? "" : body) }, context);
+    let savedQuery;
+    let deletes;
+    beforeEach(() => {
+      savedQuery = db.query;
+      deletes = [];
+      const pending = { batchId: "b1", status: "in_progress", overwriteDetectedHex: false, inputFileId: "file-busy" };
+      const applied = { batchId: "b2", status: "completed", overwriteDetectedHex: false, inputFileId: "file-done" };
+      db.query = async (sql) => {
+        assert.match(sql, /status = 'running'/);
+        return { rows: [{ metrics: { aiBatches: [pending, applied] } }, { metrics: null }] };
+      };
+      global.fetch = async (url, init) => {
+        if (init.method === "DELETE") {
+          deletes.push(new URL(url).pathname.split("/").pop());
+          return reply(200, {});
+        }
+        const row = (id) => ({ id, filename: "hex-detection-1.jsonl", purpose: "batch", created_at: 1000 });
+        return reply(200, { data: [row("file-busy"), row("file-done")] });
+      };
+    });
+    afterEach(() => {
+      db.query = savedQuery;
+    });
+
+    it("an empty body is a dry run", async () => {
+      const response = await call();
+      assert.equal(response.status, 200, JSON.stringify(response.jsonBody));
+      assert.deepEqual([response.jsonBody.dryRun, response.jsonBody.deleted, response.jsonBody.keptInUse], [true, 1, 1]);
+      assert.deepEqual(deletes, []);
+    });
+
+    it("never deletes the file of a batch a running job still waits for", async () => {
+      assert.equal((await call('{"dryRun":false}')).jsonBody.deleted, 1);
+      assert.deepEqual(deletes, ["file-done"]);
+    });
+
+    it("answers 400 for bad input and 503 without Azure OpenAI", async () => {
+      assert.equal((await call("{")).status, 400);
+      assert.equal((await call('{"limit":0}')).status, 400);
+      delete process.env.AZURE_OPENAI_ENDPOINT;
+      assert.equal((await call()).status, 503);
+    });
   });
 });

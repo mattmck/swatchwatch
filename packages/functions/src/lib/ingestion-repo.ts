@@ -1,5 +1,5 @@
 import { query, transaction } from "./db";
-import { CONTINUATION_QUEUED_STAGE } from "./ingestion-continuation";
+import { CONTINUATION_QUEUED_STAGE, isAiBatchPending, readJobAiBatches } from "./ingestion-continuation";
 import { ConnectorProductRecord, type StoredNameColor } from "./connectors/types";
 import { SUPPORTED_SOURCES } from "./connectors/types";
 import { isShopifyProductsSource } from "./connectors/registry";
@@ -2981,6 +2981,19 @@ export interface AwaitingAiBatchJobRecord {
  * `pipeline.updatedAt`), so with more waiting jobs than one poll takes, each still gets its turn.
  * A job without batch metadata is returned too: the poller fails it instead of never seeing it.
  */
+/** Azure input files of the AI batches that running jobs have not applied yet. */
+export async function listIngestionBatchFilesInUse(): Promise<Set<string>> {
+  const result = await query<{ metrics: Record<string, unknown> | null }>(
+    `SELECT metrics_json AS metrics FROM ingestion_job WHERE status = 'running'`
+  );
+  return new Set(
+    result.rows
+      .flatMap((row) => readJobAiBatches(row.metrics ?? {}).entries)
+      .filter(isAiBatchPending)
+      .flatMap((entry) => (typeof entry.inputFileId === "string" ? [entry.inputFileId] : []))
+  );
+}
+
 export async function listIngestionJobsAwaitingAiBatch(
   limit = 20
 ): Promise<AwaitingAiBatchJobRecord[]> {
