@@ -4,6 +4,7 @@
  * recomputes `wearCount` / `lastWornAt` after every write); the client only builds requests.
  */
 import {
+  countsForWear,
   DEFAULT_MANICURE_POLISH_ROLE,
   isUntriedInventory,
   MANICURE_POLISH_ROLES,
@@ -166,10 +167,10 @@ export function maniLoggedText(wornOn: string, options: { withoutPhoto?: boolean
 
 /**
  * What the screens say after an Undo. The log marks a polish as tried and an undo leaves that
- * (`docs/agents/inventory-and-wear.md`), so one that was untried before does not look it again.
+ * (`docs/agents/inventory-and-wear.md`), so one that was untried before does not look it again. Only for a polish that can be untried.
  */
-export function maniUndoneText(stat: Pick<ManicureWearStat, "wearCount" | "triedAt"> | undefined): string {
-  return stat?.triedAt && !stat.wearCount ? "Mani log undone. This polish still counts as tried." : "Mani log undone.";
+export function maniUndoneText(stat: Pick<ManicureWearStat, "wearCount" | "triedAt"> | undefined, category: Polish["productCategory"]): string {
+  return stat?.triedAt && !stat.wearCount && countsForWear(category) ? "Mani log undone. This polish still counts as tried." : "Mani log undone.";
 }
 
 /** The polish with the wear stats a mani write answered; without one for it, as it was. */

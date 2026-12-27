@@ -88,6 +88,7 @@ import {
   type ShelfEntry,
   type ShelfQuickAction,
 } from "@/lib/shelf";
+import { outdatedMessage } from "@/lib/status-change";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -574,15 +575,28 @@ export default function RapidAddScreen() {
     if (shelfKeyRef.current) dispatchShelf({ type: "acted", key: shelfKeyRef.current, acted, quantity });
   }
 
+  /**
+   * Add, ♡ or another bottle, by what the polish is now (`shelfWrite`). `owned`: it was or became
+   * owned although ♡ was tapped, or nothing had to be added.
+   */
+  async function writeNow(shadeId: string, action: ShelfQuickAction, captureId?: string) {
+    const plan = shelfWrite(action, await getPolish(shadeId));
+    const updated = plan.patch && (await updatePolish(shadeId, { ...plan.patch, captureId }));
+    // The API answers a scan's ♡ with the owned polish when an Add got there in between.
+    if (action === "wishlist" && updated?.status === "owned") {
+      return { acted: "added" as const, quantity: updated.quantity ?? 1, message: outdatedMessage(updated), alreadyOwned: true };
+    }
+    return { ...plan, quantity: updated?.quantity ?? plan.quantity, alreadyOwned: !plan.patch && plan.acted === "added" };
+  }
+
   /** A shelf entry's quick action, by what the polish is now (`shelfWrite`); nothing without a tap. */
   async function shelfAction(entry: ShelfEntry, action: ShelfQuickAction) {
     if (!entry.shadeId) return;
     setShelfBusyKey(entry.key);
     setError(null);
     try {
-      const { patch, acted, quantity, message } = shelfWrite(action, await getPolish(entry.shadeId));
-      const updated = patch && (await updatePolish(entry.shadeId, patch));
-      dispatchShelf({ type: "acted", key: entry.key, acted, quantity: acted === "wishlisted" ? undefined : (updated?.quantity ?? quantity) });
+      const { acted, quantity, message } = await writeNow(entry.shadeId, action);
+      if (acted) dispatchShelf({ type: "acted", key: entry.key, acted, quantity: acted === "wishlisted" ? undefined : quantity });
       if (message) {
         setError(message);
         return;
@@ -604,14 +618,16 @@ export default function RapidAddScreen() {
     setError(null);
     try {
       if (candidate.shadeId) {
-        const updated = await updatePolish(candidate.shadeId, {
-          status,
-          ...(status === "owned" ? { quantity: 1 } : {}),
-          captureId: captureIdRef.current ?? undefined,
-        });
+        const done = await writeNow(candidate.shadeId, status === "owned" ? "add" : "wishlist", captureIdRef.current ?? undefined);
         if (!current()) return;
-        setVerdict({ kind: "added", candidate, status, quantity: updated.quantity });
-        markActed(status === "owned" ? "added" : "wishlisted", updated.quantity);
+        if (!done.acted) {
+          setError(done.message ?? null);
+          return;
+        }
+        // "You own this … Nothing was added" is what happened when the bottle was there already.
+        if (done.alreadyOwned) setVerdict({ kind: "owned", candidate, quantity: done.quantity ?? 1 });
+        else setVerdict({ kind: "added", candidate, status, quantity: done.quantity });
+        markActed(done.acted, done.acted === "wishlisted" ? undefined : done.quantity);
       } else if (status === "owned" && captureIdRef.current) {
         // A barcode (SKU) match without a catalog shade (only reached for the resolver's own
         // match, never a picked candidate): finalize adds what the resolver matched. Report
@@ -635,20 +651,17 @@ export default function RapidAddScreen() {
     }
   }
 
-  async function addBottle(candidate: CaptureCheckCandidate, quantity: number) {
+  async function addBottle(candidate: CaptureCheckCandidate) {
     if (!candidate.shadeId) return;
     const generation = scanGeneration.current;
     const current = () => generation === scanGeneration.current;
     setVerdictBusy("bottle");
+    setError(null);
     try {
-      const updated = await updatePolish(candidate.shadeId, {
-        status: "owned",
-        quantity,
-        captureId: captureIdRef.current ?? undefined,
-      });
+      const { quantity } = await writeNow(candidate.shadeId, "bought_another", captureIdRef.current ?? undefined);
       if (current()) {
-        setVerdict({ kind: "added", candidate, status: "owned", quantity: updated.quantity ?? quantity });
-        markActed("bought_another", updated.quantity ?? quantity);
+        setVerdict({ kind: "added", candidate, status: "owned", quantity });
+        markActed("bought_another", quantity);
       }
     } catch (err) {
       if (current()) setError(errorMessage(err, "Couldn't update the bottle count."));
@@ -723,7 +736,7 @@ export default function RapidAddScreen() {
           verdict={verdict}
           busy={verdictBusy}
           onAdd={(c, s) => void addCandidate(c, s)}
-          onAddBottle={(c, q) => void addBottle(c, q)}
+          onAddBottle={(c) => void addBottle(c)}
           onPick={(c) => void pickCandidate(c)}
           onNoneOfThese={noneOfThese}
           onScanLabel={scanLabel}

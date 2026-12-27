@@ -10,6 +10,7 @@
  */
 import type { Polish } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
+import { outdatedMessage } from "./status-change";
 
 export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found";
 
@@ -231,31 +232,37 @@ export function shelfQuickActions(entry: Pick<ShelfEntry, "verdict" | "acted" | 
 }
 
 export interface ShelfWrite {
-  /** What to send, or null when the polish is already there. */
+  /** What to send, or null when there is nothing to send. */
   patch: { status: "owned" | "wishlist"; quantity?: number } | null;
-  acted: ShelfActed;
+  /** What the shelf entry says from now on; null leaves it as it is. */
+  acted: ShelfActed | null;
   quantity?: number;
   /** Why the tap did not do what its button said. */
   message?: string;
 }
 
 /**
- * What a quick action does given what the polish is `now`, read right before (#1013). The shelf is kept
- * across days, so the bottle may have been added since: it is then never moved to the wishlist, and
- * its count is never set back to one.
+ * What a quick action does given what the polish is `now`, read right before (#1013); for the shelf,
+ * which is kept across days, and the verdict card, which stays while the shelf below it is used. A
+ * polish the shopper has or had is never moved to the wishlist, and a count is never set back.
  */
 export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | "status" | "quantity">): ShelfWrite {
-  const owned = now.status === "owned";
-  const bottles = Math.max(1, now.quantity ?? 1);
+  /** A polish marked for destash is still there. */
+  const bottles = now.status === "owned" || now.status === "destash" ? Math.max(1, now.quantity ?? 1) : 0;
   if (action === "bought_another") {
-    const quantity = owned ? bottles + 1 : 1;
+    const quantity = bottles + 1;
     return { patch: { status: "owned", quantity }, acted: "bought_another", quantity };
   }
-  if (owned) {
-    const message = action === "wishlist" ? `${now.name} is already in your collection, so it was not put on your wishlist.` : undefined;
-    return { patch: null, acted: "added", quantity: bottles, message };
+  if (now.status === "owned") {
+    return { patch: null, acted: "added", quantity: bottles, message: action === "wishlist" ? outdatedMessage(now) : undefined };
   }
-  return action === "add" ? { patch: { status: "owned", quantity: 1 }, acted: "added", quantity: 1 } : { patch: { status: "wishlist" }, acted: "wishlisted" };
+  if (action === "add") {
+    const quantity = Math.max(1, bottles);
+    return { patch: { status: "owned", quantity }, acted: "added", quantity };
+  }
+  if (now.status === "wishlist") return { patch: null, acted: "wishlisted" };
+  if (now.status) return { patch: null, acted: null, message: outdatedMessage(now) };
+  return { patch: { status: "wishlist" }, acted: "wishlisted" };
 }
 
 /** "just now", "2 min ago", "1 h ago". */

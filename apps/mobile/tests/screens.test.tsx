@@ -8,6 +8,7 @@ import InsightsRoute from "@/app/(app)/insights";
 import LooksRoute from "@/app/(app)/looks";
 import MatchRoute from "@/app/(app)/match";
 import CollectionScreen from "@/app/(app)/(tabs)/index";
+import RapidAddScreen from "@/app/(app)/(tabs)/add";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
 import SearchScreen from "@/app/(app)/(tabs)/search";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
@@ -443,6 +444,134 @@ describe("a polish that changed while its row was behind another screen", () => 
   });
 });
 
+/** Coming back to a list asks for it again; Add can be tapped before that older answer is in (#1013). */
+describe("an answer from before the last tap", () => {
+  const NONE = polish("50", "#1D3B8F", { status: null, quantity: 0 });
+  const answers = {
+    "Photo Match": {
+      screen: MatchRoute,
+      asks: "POST /polishes/match-image",
+      rows: { extractedColors: [{ hex: "#1D3B8F", fraction: 0.6, kind: "color" }], matches: [], candidateCount: 9, colorMatches: [{ hex: "#1D3B8F", matches: [{ polish: NONE, distance: 0.01, confidence: "high", matchedColor: "#1D3B8F" }] }] },
+      open: (s: Rendered) => s.press("Choose photo"),
+      add: "Add Brand Shade 50 to your collection",
+    },
+    "Search by text": {
+      screen: SearchScreen,
+      asks: "GET /polishes?search=shade",
+      rows: page([NONE]),
+      open: async (s: Rendered) => {
+        await s.type("Search the catalog", "shade");
+        await settle(400);
+      },
+      add: "Add Shade 50 to collection",
+    },
+  };
+  for (const [name, { screen: Screen, asks, rows, open, add }] of Object.entries(answers)) {
+    it(`${name}: does not take the Add back`, async () => {
+      const screen = await render(inApp(Screen), {
+        api: { ...BASE, [asks]: rows, "GET /polishes/50": NONE, "GET /polishes/50/dupes": { dupeCount: 0, dupes: [] }, "PUT /polishes/50": { ...NONE, status: "owned", quantity: 1 }, "DELETE /polishes/9": {} },
+      });
+      await open(screen);
+      const slow = later(rows);
+      answerWith({ [asks]: slow.answer });
+      await behindAnotherScreen(() => deletePolish("9"));
+      await screen.press(add);
+      assert.equal(screen.button(add) === undefined, true);
+      await slow.arrive();
+      assert.equal(screen.button(add) === undefined, true, "still owned after the older answer");
+      assert.match(screen.text(), /Owned/);
+    });
+  }
+
+  it("Search asks again for what is in the field, also when that search had failed", async () => {
+    const screen = await render(inApp(SearchScreen), { api: { ...BASE, "GET /polishes?search=red": page([polish("60", "#C0392B", { name: "Red One", status: null })]), "GET /polishes?search=blue": offline, "DELETE /polishes/9": {} } });
+    await screen.type("Search the catalog", "red");
+    await settle(400);
+    await screen.type("Search the catalog", "blue");
+    await settle(400);
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    answerWith({ "GET /polishes?search=blue": page([polish("61", "#1D3B8F", { name: "Blue One", status: null })]) });
+    await behindAnotherScreen(() => deletePolish("9"));
+    assert.match(screen.text(), /Blue One/);
+    assert.doesNotMatch(screen.text(), /Red One|Can't reach/);
+  });
+});
+
+/** The card stays while the shelf below it is used, and the shelf is kept for days (#1013). */
+describe("Rapid Add", () => {
+  const candidate = { entityType: "shade", entityId: "50", shadeId: "50", display: "Brand — Shade 50", confidence: 0.95, hex: "#1D3B8F", ownership: { relationship: "notOwned" } };
+  const NONE = polish("50", "#1D3B8F", { status: null, quantity: 0 });
+
+  /** The scanned polish on a server that keeps what is written; the bodies sent are in `sent`. */
+  async function scan(now: Polish = NONE) {
+    let stored = now;
+    const sent: Record<string, unknown>[] = [];
+    const realFetch = globalThis.fetch;
+    mock.method(globalThis, "fetch", (input: string | URL, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        sent.push(body);
+        stored = { ...stored, ...body } as Polish;
+      }
+      return realFetch(input, init);
+    });
+    const screen = await render(inApp(RapidAddScreen), {
+      api: {
+        ...BASE,
+        "POST /capture/start": { captureId: "cap-1", status: "processing" },
+        "POST /capture/cap-1/check": { captureId: "cap-1", status: "processing", outcome: "matched", confidence: 0.95, match: candidate, candidates: [candidate] },
+        "GET /polishes/50/dupes": { dupeCount: 0, dupes: [] },
+        "GET /polishes/50": () => stored,
+        "PUT /polishes/50": () => stored,
+      },
+    });
+    await screen.press("Know the name? Add hints");
+    await screen.type("Shade hint", "shade 50");
+    await screen.press("Check my collection");
+    assert.match(screen.text(), /You don't own this yet/);
+    return { screen, sent, become: (next: Partial<Polish>) => void (stored = { ...stored, ...next }) };
+  }
+  afterEach(() => mock.restoreAll());
+
+  it("Add on the card, after Add and another bottle on its shelf entry, keeps the two bottles", async () => {
+    const { screen, sent } = await scan();
+    await screen.press("Add: Brand — Shade 50");
+    await screen.press("I bought another: Brand — Shade 50");
+    assert.deepEqual(sent.map((body) => body.quantity), [1, 2]);
+    await screen.press("Add to collection");
+    assert.equal(sent.length, 2, "nothing more was sent");
+    assert.match(screen.text(), /You have 2 bottles\. Nothing was added\./);
+  });
+
+  it("another bottle on the card counts from what is there now", async () => {
+    const { screen, sent, become } = await scan();
+    become({ status: "owned", quantity: 1 });
+    await screen.press("Add to collection");
+    become({ quantity: 4 });
+    await screen.press("I bought another");
+    assert.deepEqual(sent, [{ status: "owned", quantity: 5, captureId: "cap-1" }]);
+    assert.match(screen.text(), /You now have 5 bottles/);
+  });
+
+  it("a plain Add still says which scan it came from", async () => {
+    const { screen, sent } = await scan();
+    await screen.press("Add to collection");
+    assert.deepEqual(sent, [{ status: "owned", quantity: 1, captureId: "cap-1" }]);
+    assert.match(screen.text(), /Added to your collection/);
+  });
+
+  for (const where of ["Wishlist", "Wishlist: Brand — Shade 50"]) {
+    it(`${where}: a polish marked for destash stays there, and that is said`, async () => {
+      const { screen, sent, become } = await scan();
+      become({ status: "destash", quantity: 2 });
+      await screen.press(where);
+      assert.deepEqual(sent, []);
+      assert.match(screen.text(), /Shade 50 is marked for destash now, so nothing was changed\./);
+      assert.doesNotMatch(screen.text(), /Added to your wishlist|Wishlisted/);
+    });
+  }
+});
+
 describe("signing out while a request is on its way", () => {
   const owned = page(OWNED);
   const cases: { name: string; screen: ComponentType; asks: string; answers: unknown; rest: Api }[] = [
@@ -671,6 +800,31 @@ describe("untried is about color polishes and toppers (#1003)", () => {
       assert.equal(screen.button("Mark tried today") !== undefined, item === OWNED[0]);
     });
   }
+});
+
+describe("the polish screen", () => {
+  const open = (item: Polish, more: Api = {}) =>
+    render(inApp(PolishDetailScreen), {
+      api: { ...BASE, [`GET /polishes/${item.id}`]: item, "GET /manicures": { manicures: [], total: 0 }, "GET /inventory/1/nail-photo": { photo: null }, "GET /polishes?category=color": page([]), ...more },
+      params: { id: item.id },
+    });
+
+  it("a base coat is never untried, so it is not offered to mark it so", async () => {
+    const tried = { inventoryItemId: "1", triedAt: "2026-12-01T00:00:00.000Z", wearCount: 0, isUntried: false };
+    const offered = async (item: Polish) => (await open(item)).button("Mark as untried") !== undefined;
+    assert.equal(await offered({ ...OWNED[0], ...tried }), true);
+    assert.equal(await offered(polish("8", "#FFFFFF", { productCategory: "base_coat", ...tried })), false);
+  });
+
+  it("keeps the store link when details are saved: the answer leaves it out", async () => {
+    const item = { ...OWNED[0], inventoryItemId: "1", buyUrl: "https://brand.test/p", buyPrice: 12, buyCurrency: "USD" };
+    const screen = await open(item, { "PUT /polishes/1": { ...OWNED[0], inventoryItemId: "1", rating: 4 } });
+    await screen.press("Edit details");
+    await screen.press("4 stars");
+    await screen.press("Save");
+    assert.match(screen.text(), /Details saved/);
+    assert.match(screen.text(), /Buy from Brand/);
+  });
 });
 
 describe("undoing a mani", () => {

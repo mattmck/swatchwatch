@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { CaptureCheckCandidate, PolishDupesResponse } from "swatchwatch-shared";
+import type { CaptureCheckCandidate, PolishDupesResponse, PolishStatus } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
 import {
   EMPTY_SHELF,
@@ -178,7 +178,7 @@ describe("formatShelfAge", () => {
 });
 
 describe("shelfWrite", () => {
-  const now = (status: "owned" | "wishlist" | null, quantity = 0) => ({ name: "Coral", status, quantity });
+  const now = (status: PolishStatus | null, quantity = 0) => ({ name: "Coral", status, quantity });
 
   it("does what the button says when the shelf is right", () => {
     assert.deepEqual(shelfWrite("add", now(null)), { patch: { status: "owned", quantity: 1 }, acted: "added", quantity: 1 });
@@ -195,6 +195,16 @@ describe("shelfWrite", () => {
 
   it("never sets the count of a bottle that was added since back to one", () => {
     assert.deepEqual(shelfWrite("add", now("owned", 3)), { patch: null, acted: "added", quantity: 3, message: undefined });
+  });
+
+  it("♡ leaves a polish marked for destash or archived where it is, and says why", () => {
+    assert.deepEqual(shelfWrite("wishlist", now("destash", 2)), { patch: null, acted: null, message: "Coral is marked for destash now, so nothing was changed." });
+    assert.deepEqual(shelfWrite("wishlist", now("archived")), { patch: null, acted: null, message: "Coral is archived now, so nothing was changed." });
+  });
+
+  it("counts from the bottles of a polish marked for destash", () => {
+    assert.deepEqual(shelfWrite("bought_another", now("destash", 2)).patch, { status: "owned", quantity: 3 });
+    assert.deepEqual(shelfWrite("add", now("destash", 2)).patch, { status: "owned", quantity: 2 });
   });
 
   it("another bottle of one that is no longer owned is the first again", () => {

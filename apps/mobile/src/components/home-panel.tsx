@@ -158,7 +158,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
       // The server's stats, for the cooldown: an undo does not make a polish untried again.
       if (answer) setData((prev) => withOwned(prev, (p) => withWearStat(p, answer.wearStats)));
       setLogged(null);
-      setUndone(maniUndoneText(answer?.wearStats.find((s) => s.shadeId === pick?.polish.id)));
+      setUndone(maniUndoneText(answer?.wearStats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't undo the log."));
     }

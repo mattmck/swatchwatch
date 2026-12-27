@@ -14,6 +14,7 @@ import {
   toggleFamily,
   type ColorMatch,
 } from "@/lib/color-search";
+import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras, replaceRow } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useSetPolishStatus } from "@/lib/use-polish-status";
@@ -79,18 +80,28 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
 
   const pickedName = describeHexColor(pickedHex);
 
+  const applyChange = useCallback((id: string, next: Polish) => {
+    setCatalog((rows) => rows && replaceRow(rows, id, next));
+    setOwned((rows) => {
+      if (!rows) return rows;
+      const shown = rows.find((r) => r.id === id);
+      const without = rows.filter((r) => r.id !== id);
+      return next.status === "owned" ? [...without, shown ? keepShownExtras(next, shown) : next] : without;
+    });
+  }, []);
+  const { replace, load } = useRowChanges(applyChange);
+
   // Owned color polishes (refetched when the family chips change).
   const familyKey = families.join(",");
   const ownedRequestKey = `${familyKey}#${reloadToken}`;
   useEffect(() => {
     let cancelled = false;
     const fams = familyKey ? (familyKey.split(",") as ColorFamily[]) : [];
-    listOwnedColorPolishes(fams)
-      .then((rows) => {
-        if (cancelled) return;
-        setOwned(rows);
-        setLoadError(null);
-      })
+    load(listOwnedColorPolishes(fams), (rows) => {
+      if (cancelled) return;
+      setOwned(rows);
+      setLoadError(null);
+    })
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(errorMessage(err, "Couldn't load your collection."));
       })
@@ -100,7 +111,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     return () => {
       cancelled = true;
     };
-  }, [familyKey, ownedRequestKey]);
+  }, [familyKey, ownedRequestKey, load]);
 
   const ownedFallback = owned !== null && owned.length < COLLECTION_FALLBACK_MIN;
   const wantCatalog = scope === "catalog" || ownedFallback;
@@ -113,12 +124,11 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     let cancelled = false;
     const timer = setTimeout(() => {
       const fams = familyKey ? (familyKey.split(",") as ColorFamily[]) : [];
-      listColorPolishes(catalogColorQuery(pickedHex, fams))
-        .then((res) => {
-          if (cancelled) return;
-          setCatalog(res.polishes);
-          setLoadError(null);
-        })
+      load(listColorPolishes(catalogColorQuery(pickedHex, fams)), (res) => {
+        if (cancelled) return;
+        setCatalog(res.polishes);
+        setLoadError(null);
+      })
         .catch((err: unknown) => {
           if (!cancelled) setLoadError(errorMessage(err, "Couldn't load catalog shades."));
         })
@@ -130,21 +140,12 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [wantCatalog, pickedHex, familyKey, catalogRequestKey]);
+  }, [wantCatalog, pickedHex, familyKey, catalogRequestKey, load]);
 
   const loadingOwned = ownedSettledKey !== ownedRequestKey;
   const loadingCatalog = catalogSettledKey !== catalogRequestKey;
   const error = actionError ?? loadError;
 
-  const replace = useCallback((id: string, next: Polish) => {
-    setCatalog((rows) => rows && replaceRow(rows, id, next));
-    setOwned((rows) => {
-      if (!rows) return rows;
-      const shown = rows.find((r) => r.id === id);
-      const without = rows.filter((r) => r.id !== id);
-      return next.status === "owned" ? [...without, shown ? keepShownExtras(next, shown) : next] : without;
-    });
-  }, []);
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
   useRowsOnCollectionChange({ replace, reload: useCallback(() => setReloadToken((t) => t + 1), []) });
 

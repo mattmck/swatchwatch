@@ -138,14 +138,18 @@ export function withSwap(overrides: SwapOverrides, key: string, templateId: stri
   return { key, swaps: [...others, { templateId, stepIndex, polish }] };
 }
 
-/** The recommended looks with this recommendation's swaps on; the recommended polish stays the first alternative. */
-export function applySwaps(looks: readonly Look[], overrides: SwapOverrides, key: string): Look[] {
+/**
+ * The recommended looks with this recommendation's swaps on; the recommended polish stays the first
+ * alternative. A swap whose polish is no longer among `owned` (by shade id) changes nothing.
+ */
+export function applySwaps(looks: readonly Look[], overrides: SwapOverrides, key: string, owned: ReadonlyMap<string, Polish>): Look[] {
   const swaps = overrides.key === key ? overrides.swaps : [];
   return looks.map((look) =>
-    swaps.reduce((current, { templateId, stepIndex, polish }) => {
+    swaps.reduce((current, { templateId, stepIndex, polish: chosen }) => {
+      const polish = owned.get(chosen.id);
       const recommended = look.steps[stepIndex];
       // Its own polish again takes the swap off.
-      if (templateId !== look.templateId || !recommended || recommended.polish?.id === polish.id) return current;
+      if (templateId !== look.templateId || !recommended || !polish || recommended.polish?.id === polish.id) return current;
       return applyStepSwap(current, stepIndex, polish);
     }, look),
   );

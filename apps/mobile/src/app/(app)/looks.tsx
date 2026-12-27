@@ -185,7 +185,9 @@ function LooksScreen() {
 
   // Swaps belong to one recommendation: Shuffle or a vibe change starts over, arriving catalog rows do not.
   const resultKey = `${JSON.stringify(vibe)}|${seed}|${toppers}`;
-  const looks = useMemo(() => (result ? applySwaps(result.looks, overrides, resultKey) : []), [result, overrides, resultKey]);
+  /** What is owned now: the list, without what was used up or sold since it was fetched. */
+  const ownedNow = useMemo(() => new Map(owned?.filter((p) => statusNow(p, moved) === "owned").map((p) => [p.id, p])), [owned, moved]);
+  const looks = useMemo(() => (result ? applySwaps(result.looks, overrides, resultKey, ownedNow) : []), [result, overrides, resultKey, ownedNow]);
 
   // Swap / Details sheets: catalog rows near the open look's colors (owned steps too) for "to buy"
   // substitutes. They feed only the sheets (`sheetPool`), never `recommendLooks`, so opening one

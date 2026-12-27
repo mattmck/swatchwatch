@@ -57,6 +57,9 @@ const STAND_INS: Record<string, unknown> = {
   "expo-auth-session": { TokenError: class extends Error {} },
   "expo-secure-store": {},
   "expo-clipboard": { setStringAsync: async () => true },
+  // Rapid Add on the web preview: no camera, a hint or a chosen photo starts a scan.
+  "expo-camera": { CameraView: nothing, useCameraPermissions: () => [{ granted: false, canAskAgain: true }, nothing] },
+  "expo-haptics": { notificationAsync: async () => undefined, impactAsync: async () => undefined, NotificationFeedbackType: {}, ImpactFeedbackStyle: {} },
   "expo-crypto": { randomUUID: () => crypto.randomUUID() },
   "expo-file-system": { Directory: class {}, File: class {}, Paths: { cache: { uri: "" } } },
   "expo-sharing": {},

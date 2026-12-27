@@ -30,6 +30,7 @@ import {
 import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import { isOwnedPolish, POLISH_STATUS_LABELS } from "@/lib/status";
 import { hexRouteParam } from "@/lib/goes-with";
+import { useRowChanges } from "@/lib/row-changes";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
@@ -68,6 +69,10 @@ function MatchScreen() {
   /** The matches on screen are from before a change that did not say what it changed. */
   const [outdated, setOutdated] = useState(false);
 
+  const { replace, load } = useRowChanges(
+    useCallback((_id: string, next: Polish) => setResult((r) => r && { ...r, colorMatches: replaceMatchedPolish(r.colorMatches ?? [], next) }), []),
+  );
+
   const runMatch = useCallback(async (dataUrl: string, nextScope: MatchScope, options: { again?: boolean } = {}) => {
     const gen = ++generation.current;
     setError(null);
@@ -78,10 +83,11 @@ function MatchScreen() {
       setResult(null);
     }
     try {
-      const res = await matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope });
-      if (gen !== generation.current) return;
-      setResult(res);
-      setOutdated(false);
+      await load(matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope }), (res) => {
+        if (gen !== generation.current) return;
+        setResult(res);
+        setOutdated(false);
+      });
     } catch (err) {
       if (gen !== generation.current) return;
       setOutdated(options.again ?? false);
@@ -89,7 +95,7 @@ function MatchScreen() {
     } finally {
       if (gen === generation.current) setLoading(false);
     }
-  }, []);
+  }, [load]);
 
   async function choose(from: PhotoSource) {
     setError(null);
@@ -123,10 +129,6 @@ function MatchScreen() {
     setLoading(false);
   }
 
-  const replace = useCallback(
-    (_id: string, next: Polish) => setResult((r) => r && { ...r, colorMatches: replaceMatchedPolish(r.colorMatches ?? [], next) }),
-    [],
-  );
   const { pending, setStatus } = useSetPolishStatus(
     replace,
     useCallback((message: string, polish: Polish) => setRowError({ id: polish.id, message }), []),

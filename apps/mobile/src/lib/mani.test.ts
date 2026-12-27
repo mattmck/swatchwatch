@@ -11,6 +11,7 @@ import {
   formatWornOn,
   isManiDraftChanged,
   isValidWornOn,
+  maniUndoneText,
   maniLoggedText,
   removeEntry,
   shiftDate,
@@ -133,5 +134,15 @@ describe("closing the sheet", () => {
   it("asks what fits: nothing, a draft, a lost answer, a lost photo", () => {
     const ask = (state: Partial<Parameters<typeof closeManiQuestion>[0]>) => closeManiQuestion({ changed: false, unconfirmed: false, photoLost: false, ...state })?.confirm ?? null;
     assert.deepEqual([ask({}), ask({ changed: true }), ask({ changed: true, unconfirmed: true }), ask({ photoLost: true })], [null, "Discard", "Leave", "Leave"]);
+  });
+});
+
+describe("maniUndoneText", () => {
+  it("speaks of tried only where a polish can be untried", () => {
+    const stat = { wearCount: 0, triedAt: "2026-12-27" };
+    assert.match(maniUndoneText(stat, "color"), /still counts as tried/);
+    assert.match(maniUndoneText(stat, "topper"), /still counts as tried/);
+    assert.equal(maniUndoneText(stat, "base_coat"), "Mani log undone.");
+    assert.equal(maniUndoneText({ ...stat, wearCount: 1 }, "color"), "Mani log undone.");
   });
 });

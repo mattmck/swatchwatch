@@ -8,6 +8,7 @@ import { SearchRow } from "@/components/search-row";
 import { AppText, Button, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import { normalizeHexParam } from "@/lib/color-search";
 import { manualAddRoute } from "@/lib/manual-add";
+import { useRowChanges } from "@/lib/row-changes";
 import { replaceRow } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useSetPolishStatus } from "@/lib/use-polish-status";
@@ -79,6 +80,8 @@ function TextSearch() {
   const [searched, setSearched] = useState("");
   const generation = useRef(0);
 
+  const { replace, load } = useRowChanges(useCallback((id: string, next: Polish) => setResults((rows) => replaceRow(rows, id, next)), []));
+
   const run = useCallback(async (q: string) => {
     const gen = ++generation.current;
     if (!q) {
@@ -90,13 +93,17 @@ function TextSearch() {
     }
     setLoading(true);
     try {
-      const res = await listPolishes({ search: q, pageSize: PAGE_SIZE, sortBy: "name", sortOrder: "asc" });
+      let found = 0;
+      await load(listPolishes({ search: q, pageSize: PAGE_SIZE, sortBy: "name", sortOrder: "asc" }), (res) => {
+        if (gen !== generation.current) return;
+        found = res.polishes.length;
+        setResults(res.polishes);
+        setTotal(res.total);
+        setSearched(q);
+        setError(null);
+      });
       if (gen !== generation.current) return;
-      setResults(res.polishes);
-      setTotal(res.total);
-      setSearched(q);
-      setError(null);
-      if (res.polishes.length === 0) {
+      if (found === 0) {
         const fuzzy = await searchCatalog(q, { limit: 10 }).catch(() => null);
         if (gen === generation.current) setSuggestions(fuzzy?.results ?? []);
       } else {
@@ -107,19 +114,16 @@ function TextSearch() {
     } finally {
       if (gen === generation.current) setLoading(false);
     }
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     const timer = setTimeout(() => void run(query.trim()), 350);
     return () => clearTimeout(timer);
   }, [query, run]);
 
-  const replace = useCallback((id: string, next: Polish) => {
-    setResults((rows) => replaceRow(rows, id, next));
-  }, []);
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
   // A polish added or changed on another screen (its detail, Rapid Add) says so here too.
-  useRowsOnCollectionChange({ replace, reload: useCallback(() => void run(searched), [run, searched]) });
+  useRowsOnCollectionChange({ replace, reload: useCallback(() => void run(query.trim()), [run, query]) });
 
   return (
     <View style={{ flex: 1 }}>

@@ -25,6 +25,7 @@ import {
   type SquareState,
 } from "@/lib/gaps";
 import { hexRouteParam } from "@/lib/goes-with";
+import { useRowChanges } from "@/lib/row-changes";
 import { replaceRow } from "@/lib/status-change";
 import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useSetPolishStatus } from "@/lib/use-polish-status";
@@ -328,25 +329,22 @@ function SquarePanel({ square, owned, onClose }: { square: GapSquare; owned: Pla
   const [attempt, setAttempt] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const { key, seedHex } = square;
+  const { replace, load } = useRowChanges(
+    useCallback((id: string, next: Polish) => setCatalog((now) => now && { ...now, rows: replaceRow(now.rows, id, next) }), []),
+  );
 
   useEffect(() => {
     let cancelled = false;
-    listPolishes({ gap: key, availability: "not-owned", nearHex: [seedHex], pageSize: SQUARE_CATALOG_ROWS })
-      .then((res) => {
-        if (cancelled) return;
-        setCatalog({ rows: res.polishes, total: res.total });
-        setError(null);
-      })
-      .catch((err: unknown) => !cancelled && setError(errorMessage(err, "Couldn't load polishes to add.")));
+    load(listPolishes({ gap: key, availability: "not-owned", nearHex: [seedHex], pageSize: SQUARE_CATALOG_ROWS }), (res) => {
+      if (cancelled) return;
+      setCatalog({ rows: res.polishes, total: res.total });
+      setError(null);
+    }).catch((err: unknown) => !cancelled && setError(errorMessage(err, "Couldn't load polishes to add.")));
     return () => {
       cancelled = true;
     };
-  }, [key, seedHex, attempt]);
+  }, [key, seedHex, attempt, load]);
 
-  const replace = useCallback(
-    (id: string, next: Polish) => setCatalog((now) => now && { ...now, rows: replaceRow(now.rows, id, next) }),
-    [],
-  );
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
   useRowsOnCollectionChange({ replace, reload: useCallback(() => setAttempt((n) => n + 1), []) });
 
