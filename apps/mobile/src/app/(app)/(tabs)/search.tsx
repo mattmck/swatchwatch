@@ -8,6 +8,7 @@ import { SearchRow, useSetPolishStatus } from "@/components/search-row";
 import { AppText, Button, CenteredState, Chip, ErrorBanner } from "@/components/ui";
 import { normalizeHexParam } from "@/lib/color-search";
 import { manualAddRoute } from "@/lib/manual-add";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 const PAGE_SIZE = 25;
@@ -62,6 +63,7 @@ export default function SearchScreen() {
  */
 function TextSearch() {
   const theme = useTheme();
+  const show = useEntryPoints();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Polish[]>([]);
   const [total, setTotal] = useState(0);
@@ -136,7 +138,9 @@ function TextSearch() {
             fontSize: theme.font.body,
           }}
         />
-        <Button title="Match a photo to my collection" variant="outline" compact onPress={() => router.push("/match")} />
+        {show.searchPhotoMatch && (
+          <Button title="Match a photo to my collection" variant="outline" compact onPress={() => router.push("/match")} testID="open-match" />
+        )}
         {error && <ErrorBanner message={error} onRetry={() => void run(query.trim())} />}
         {loading && <ActivityIndicator color={theme.colors.primary} />}
         {!loading && Boolean(searched) && results.length > 0 && (
@@ -158,13 +162,16 @@ function TextSearch() {
           loading ? undefined : searched ? (
             <View style={{ padding: theme.spacing(4), gap: theme.spacing(3) }}>
               <AppText muted>No shades match “{searched}”.</AppText>
-              <Button
-                title="Can't find it? Add it manually"
-                variant="outline"
-                compact
-                onPress={() => router.push(manualAddRoute({ name: searched }))}
-                style={{ alignSelf: "flex-start" }}
-              />
+              {show.searchManualAdd && (
+                <Button
+                  title="Can't find it? Add it manually"
+                  variant="outline"
+                  compact
+                  onPress={() => router.push(manualAddRoute({ name: searched }))}
+                  style={{ alignSelf: "flex-start" }}
+                  testID="search-add-manually"
+                />
+              )}
               {suggestions.length > 0 && (
                 <>
                   <AppText variant="label" muted>

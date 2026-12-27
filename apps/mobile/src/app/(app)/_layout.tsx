@@ -1,9 +1,18 @@
 import { Stack } from "expo-router";
+import { useAuth } from "@/auth/auth-provider";
+import { CenteredState } from "@/components/ui";
+import { useUserFeaturesLifecycle } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
-/** Signed-in area: the tab bar plus screens pushed over it (polish detail, Add a polish, Match). */
+/**
+ * Signed-in area: the tab bar plus screens pushed over it (polish detail, Add a polish, Match).
+ * Drawn once the kept features were read (a few ms), so the tab bar does not change under a thumb.
+ */
 export default function AppLayout() {
   const theme = useTheme();
+  const { user } = useAuth();
+  const featuresRestored = useUserFeaturesLifecycle(user ? String(user.userId) : null);
+  if (!featuresRestored) return <CenteredState loading message="Opening your collection…" />;
   return (
     <Stack
       screenOptions={{

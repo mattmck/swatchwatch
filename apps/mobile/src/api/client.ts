@@ -235,6 +235,16 @@ export function getFeatureFlags(): Promise<FeatureFlagsResponse> {
   return apiRequest<FeatureFlagsResponse>("/config/flags", { auth: false });
 }
 
+/**
+ * The user-facing features as the signed-in person sees them (#969, #991). Read them with
+ * `useUserFeatures`. Without a token the server would answer for a stranger, and that would be kept.
+ */
+export async function getUserFeatures(): Promise<Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">> {
+  const authorization = await getAuthorizationHeader();
+  if (!authorization) throw new ApiError(0, "Not signed in.");
+  return apiRequest<FeatureFlagsResponse>("/config/flags", { authorization });
+}
+
 /** Public finish reference rows (`GET /api/reference/finishes`, no auth). */
 export function listReferenceFinishTypes(): Promise<FinishTypeListResponse> {
   return apiRequest<FinishTypeListResponse>("/reference/finishes", { auth: false });

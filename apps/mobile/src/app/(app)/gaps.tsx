@@ -6,6 +6,7 @@ import { HUE_FAMILY_ORDER } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
 import { errorMessage, listOwnedColorPolishes } from "@/api/client";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
+import { FeatureGate } from "@/components/feature-gate";
 import { AppText, Button, Card, CenteredState, ErrorBanner } from "@/components/ui";
 import { readCache, writeCache } from "@/lib/api-cache";
 import {
@@ -35,7 +36,15 @@ const HUE_SHORT: Record<HueFamily, string> = {
  * search seeded with a cell's representative hex. The owned hexes are cached per user
  * (stale-while-revalidate), so the map opens offline.
  */
-export default function GapsScreen() {
+export default function GapsScreenRoute() {
+  return (
+    <FeatureGate name="gapMap">
+      <GapsScreen />
+    </FeatureGate>
+  );
+}
+
+function GapsScreen() {
   const theme = useTheme();
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;

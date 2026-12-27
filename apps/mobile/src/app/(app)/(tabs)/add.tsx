@@ -87,6 +87,7 @@ import {
   type ShelfEntry,
   type ShelfQuickAction,
 } from "@/lib/shelf";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 const FRAME_TYPES: { type: CaptureFrameType; label: string }[] = [
@@ -129,6 +130,7 @@ export default function RapidAddScreen() {
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
   const bottle = useFeatureFlags().bottleCapture;
+  const show = useEntryPoints();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [focused, setFocused] = useState(false);
@@ -893,7 +895,9 @@ export default function RapidAddScreen() {
 
           <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>
             <Button title="Choose a photo" variant="outline" compact onPress={() => void pickFromLibrary()} style={{ flex: 1 }} />
-            <Button title="Match a look" variant="outline" compact onPress={() => router.push("/match")} style={{ flex: 1 }} />
+            {show.addPhotoMatch && (
+              <Button title="Match a look" variant="outline" compact onPress={() => router.push("/match")} style={{ flex: 1 }} testID="add-match" />
+            )}
           </View>
 
           <Card>

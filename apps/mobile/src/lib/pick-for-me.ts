@@ -180,6 +180,11 @@ export function pickForMe(
   return null;
 }
 
+/** The reasons to show: those about wearing only make sense with the mani log on (web: the same rule). */
+export function visiblePickReasons(reasons: readonly PickReason[], showWear: boolean): PickReason[] {
+  return reasons.filter((r) => showWear || (r.kind !== "untried" && r.kind !== "never-worn" && r.kind !== "not-worn"));
+}
+
 export function pushPickHistory(history: readonly string[], id: string): string[] {
   return [...history.filter((h) => h !== id), id].slice(-PICK_HISTORY_SIZE);
 }

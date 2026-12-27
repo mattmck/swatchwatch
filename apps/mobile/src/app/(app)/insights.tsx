@@ -12,6 +12,7 @@ import { useAuth } from "@/auth/auth-provider";
 import { promptCollectionExport, useCollectionExport } from "@/components/export-collection";
 import { Swatch } from "@/components/swatch";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
+import { FeatureGate } from "@/components/feature-gate";
 import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
 import { readCache, writeCache } from "@/lib/api-cache";
 import {
@@ -32,6 +33,8 @@ import {
   statsDisplayHex,
 } from "@/lib/insights";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
+import { insightsEmptyText } from "@/lib/entry-points";
+import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useWishlistValue } from "@/lib/use-wishlist-value";
 import type { WishlistValueView } from "@/lib/wishlist-value";
 import { useTheme } from "@/theme/theme";
@@ -47,9 +50,19 @@ const STATS_CACHE_KEY = "collection-stats";
  * mani-log changes made elsewhere show up when the user comes back. The header exports the
  * collection through the share sheet.
  */
-export default function InsightsScreen() {
+export default function InsightsScreenRoute() {
+  return (
+    <FeatureGate name="stats">
+      <InsightsScreen />
+    </FeatureGate>
+  );
+}
+
+function InsightsScreen() {
   const theme = useTheme();
   const { user } = useAuth();
+  const features = useUserFeatures();
+  const { insightsWear } = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const [stats, setStats] = useState<CollectionStatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +156,7 @@ export default function InsightsScreen() {
           <EmptyState
             testID="insights-empty"
             title="Stats fill in as you go"
-            message="Spend by brand and month, what you wear most and cost per wear appear here once you add polishes you own."
+            message={insightsEmptyText(features)}
             actions={startCollectionActions()}
           />
         ) : (
@@ -162,9 +175,13 @@ export default function InsightsScreen() {
             )}
             <SpendByBrandPanel stats={stats} currency={currency} />
             <SpendByMonthPanel stats={stats} currency={currency} />
-            <WornVsWaitingPanel stats={stats} />
-            <CostPerWearPanel stats={stats} currency={currency} />
-            <MostWornPanel stats={stats} />
+            {insightsWear && (
+              <>
+                <WornVsWaitingPanel stats={stats} />
+                <CostPerWearPanel stats={stats} currency={currency} />
+                <MostWornPanel stats={stats} />
+              </>
+            )}
           </>
         )}
         {/* Independent of purchase stats: a wishlist-only user sees it too. */}

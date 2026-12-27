@@ -14,11 +14,14 @@ import {
   pickForMe,
   pushPickHistory,
   suggestPairings,
+  visiblePickReasons,
   type PairSuggestion,
   type PickResult,
   type RandomSource,
 } from "@/lib/pick-for-me";
+import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
 import { localIsoDate } from "@/lib/status";
+import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
 import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
@@ -30,12 +33,15 @@ interface HomeData {
 
 /**
  * Top of the Collection tab: owned / wishlist / untried counts, "Pick for me" (the web's
- * weighting) and a one-tap "Log today's mani" for the pick. `refreshToken` reloads it
+ * weighting) and a one-tap "Log today's mani" for the pick, each with the features it belongs to
+ * (`lib/entry-points.ts`). `refreshToken` reloads it
  * (pull-to-refresh); the previous numbers stay on screen while it does.
  */
 export function HomePanel({ refreshToken }: { refreshToken: number }) {
   const theme = useTheme();
   const { user } = useAuth();
+  const features = useUserFeatures();
+  const show = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const [data, setData] = useState<HomeData | null>(null);
   /** Saved counts shown until the fresh ones arrive (stale-while-revalidate). */
@@ -159,7 +165,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       <View style={{ padding: theme.spacing(4), gap: theme.spacing(3) }} testID="home-new-user">
         {checklist}
         <AppText variant="small" muted style={{ textAlign: "center" }}>
-          Your counts, picks and insights show up here as soon as you add a polish.
+          {homeNewUserText(features)}
         </AppText>
       </View>
     );
@@ -170,16 +176,20 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>
         <Stat label="Owned" value={summary?.owned} />
         <Stat label="Wishlist" value={summary?.wishlist} />
-        <Stat label="Untried" value={summary?.untried} hint={summary?.untriedPercent != null ? `${summary.untriedPercent}%` : undefined} />
+        {show.homeUntried && (
+          <Stat label="Untried" value={summary?.untried} hint={summary?.untriedPercent != null ? `${summary.untriedPercent}%` : undefined} />
+        )}
       </View>
 
-      <Button
-        title="Insights: spend, most worn, cost per wear"
-        variant="outline"
-        compact
-        onPress={() => router.push("/insights")}
-        testID="home-insights"
-      />
+      {show.homeInsights && (
+        <Button
+          title={insightsButtonTitle(features)}
+          variant="outline"
+          compact
+          onPress={() => router.push("/insights")}
+          testID="home-insights"
+        />
+      )}
 
       {/* A failed refresh with saved counts on screen is already explained by the list's banner. */}
       {error && !summary && <ErrorBanner message={error} />}
@@ -202,7 +212,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
             </View>
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
-            {pick.reasons.map((reason) => (
+            {visiblePickReasons(pick.reasons, show.triedState).map((reason) => (
               <Chip key={reason.kind} label={reason.label} tone={reason.kind === "untried" ? "brand" : "default"} />
             ))}
           </View>
@@ -217,12 +227,12 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
                   pairing={pairing}
                   selected={selectedPairs.has(pairing.polish.id)}
                   disabled={Boolean(logged)}
-                  onToggle={() => togglePair(pairing.polish.id)}
+                  onToggle={show.homeLogMani ? () => togglePair(pairing.polish.id) : null}
                 />
               ))}
             </View>
           )}
-          {logged ? (
+          {!show.homeLogMani ? null : logged ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
               <AppText variant="small" style={{ color: theme.colors.success, flex: 1 }}>
                 {logged.label}
@@ -252,13 +262,13 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
           testID="pick-for-me"
         />
       )}
-      <Button title="Looks for today" variant="outline" onPress={() => router.push("/looks")} testID="open-looks" />
-      <Button title="Collection gaps" variant="outline" onPress={() => router.push("/gaps")} testID="home-gaps" />
+      {show.homeLooks && <Button title="Looks for today" variant="outline" onPress={() => router.push("/looks")} testID="open-looks" />}
+      {show.homeGaps && <Button title="Collection gaps" variant="outline" onPress={() => router.push("/gaps")} testID="home-gaps" />}
     </View>
   );
 }
 
-/** One "Pair it" suggestion: tap to include / leave it out of the logged mani. */
+/** One "Pair it" suggestion: tap to include / leave it out of the logged mani, or to open it when there is no log. */
 function PairRow({
   pairing,
   selected,
@@ -268,19 +278,21 @@ function PairRow({
   pairing: PairSuggestion<Polish>;
   selected: boolean;
   disabled: boolean;
-  onToggle: () => void;
+  onToggle: (() => void) | null;
 }) {
   const theme = useTheme();
   const { polish } = pairing;
+  const open = () => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } });
+  const highlighted = selected && onToggle !== null;
   return (
     <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected, disabled }}
+      accessibilityRole={onToggle ? "checkbox" : "button"}
+      accessibilityState={onToggle ? { checked: selected, disabled } : undefined}
       accessibilityLabel={`${pairing.label}: ${polish.brand} ${polish.name}`}
-      accessibilityHint="Include it in today's mani"
-      disabled={disabled}
-      onPress={onToggle}
-      onLongPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
+      accessibilityHint={onToggle ? "Include it in today's mani" : undefined}
+      disabled={disabled && onToggle !== null}
+      onPress={onToggle ?? open}
+      onLongPress={open}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
@@ -288,8 +300,8 @@ function PairRow({
         padding: theme.spacing(2),
         borderRadius: theme.radius.lg,
         borderWidth: 1,
-        borderColor: selected ? theme.colors.primary : theme.colors.border,
-        opacity: pressed ? 0.7 : selected ? 1 : 0.65,
+        borderColor: highlighted ? theme.colors.primary : theme.colors.border,
+        opacity: pressed ? 0.7 : selected || !onToggle ? 1 : 0.65,
       })}
     >
       <Swatch polish={polish} size={36} />
@@ -301,9 +313,11 @@ function PairRow({
           {polish.brand} · {pairing.label}
         </AppText>
       </View>
-      <AppText style={{ color: selected ? theme.colors.primary : theme.colors.mutedForeground, fontWeight: "700" }}>
-        {selected ? "✓" : "+"}
-      </AppText>
+      {onToggle && (
+        <AppText style={{ color: selected ? theme.colors.primary : theme.colors.mutedForeground, fontWeight: "700" }}>
+          {selected ? "✓" : "+"}
+        </AppText>
+      )}
     </Pressable>
   );
 }

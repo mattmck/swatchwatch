@@ -26,9 +26,12 @@ import { AppText, Chip } from "./ui";
 export function CollectionFilterBar({
   view,
   onChange,
+  showUntried,
 }: {
   view: CollectionView;
   onChange: (next: CollectionView) => void;
+  /** The "Untried only" switch, while the mani log is on. */
+  showUntried: boolean;
 }) {
   const theme = useTheme();
   const count = activeFilterCount(view);
@@ -127,7 +130,7 @@ export function CollectionFilterBar({
             ))}
           </ScrollView>
 
-          {view.preset === "owned" && (
+          {showUntried && view.preset === "owned" && (
             <View
               style={{
                 flexDirection: "row",

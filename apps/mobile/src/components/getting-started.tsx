@@ -4,6 +4,7 @@ import { View } from "react-native";
 import {
   GETTING_STARTED_STEPS,
   ONBOARDING_GOAL,
+  collectionReadyText,
   dismissGettingStarted,
   gettingStartedView,
   markGettingStartedStarted,
@@ -17,6 +18,7 @@ import {
 } from "swatchwatch-shared";
 import { cacheStorageKey } from "@/lib/api-cache";
 import { GETTING_STARTED_CACHE_KEY, ONBOARDING_ROUTES, swatchStripHexes } from "@/lib/onboarding";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { goTo } from "./empty-state";
 import { AppText, Button, Card } from "./ui";
@@ -44,6 +46,7 @@ export function GettingStarted({
   owned: readonly Polish[];
 }) {
   const theme = useTheme();
+  const features = useUserFeatures();
   const [state, setState] = useState<GettingStartedState | null>(null);
   const storageKey = scope ? cacheStorageKey(scope, GETTING_STARTED_CACHE_KEY) : null;
 
@@ -90,7 +93,7 @@ export function GettingStarted({
       <AppText variant="heading">{complete ? "Your collection is set up" : "Build your collection"}</AppText>
       <AppText variant="small" muted>
         {complete
-          ? "Insights, the gap map and Pick for me now have enough to work with."
+          ? collectionReadyText(features)
           : `Add your first ${ONBOARDING_GOAL} polishes and the rest of SwatchWatch comes alive.`}
       </AppText>
 

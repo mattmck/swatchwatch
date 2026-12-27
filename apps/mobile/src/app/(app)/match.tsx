@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import type { ColorMatchGroup, MatchScope, Polish, PolishImageMatchResponse, PolishMatch, PolishStatus } from "swatchwatch-shared";
 import { errorMessage, matchPolishesToImage, updatePolish } from "@/api/client";
+import { FeatureGate } from "@/components/feature-gate";
 import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
 import { confirmAddWithDupes } from "@/lib/add-guard";
@@ -37,7 +38,15 @@ const MATCH_REQUEST = { maxColors: 8, perColorLimit: 8, limit: 20 } as const;
  * then show the matches grouped by photo color. Palette chips choose which colors take part
  * (client-side, no re-upload); not-owned matches get Add / ♡ Wishlist behind the add guard.
  */
-export default function MatchScreen() {
+export default function MatchScreenRoute() {
+  return (
+    <FeatureGate name="photoMatch">
+      <MatchScreen />
+    </FeatureGate>
+  );
+}
+
+function MatchScreen() {
   const theme = useTheme();
   const [preview, setPreview] = useState<string | null>(null);
   const [scope, setScope] = useState<MatchScope>("owned");

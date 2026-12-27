@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import type { FinishType, Polish } from "swatchwatch-shared";
 import { createPolish, errorMessage, listAllPolishes, listReferenceFinishTypes } from "@/api/client";
+import { FeatureGate } from "@/components/feature-gate";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "@/components/polish-form-fields";
 import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
 import { confirmAlreadyOwned, confirmDupes } from "@/lib/add-guard";
 import { notifyCollectionChanged } from "@/lib/collection-events";
+import { manualFormAlwaysOpen } from "@/lib/entry-points";
 import {
   MAX_QUANTITY,
   asWishlistRequest,
@@ -41,17 +43,31 @@ function loadOwnedForGuard(): Promise<Polish[] | null> {
  * the new polish so the API remembers it for this user (`user_shade_barcode`) and the next scan
  * matches. Before saving, owned near-dupes of the entered color are shown (add guard, computed
  * on device like the web form), and a polish already owned under the same brand + name is
- * opened instead of saved over. Nothing is saved until the user taps Add.
+ * opened instead of saved over. Nothing is saved until the user taps Add. As a plain form (no scan or
+ * name to start from) it depends on the "Add by hand" feature.
  */
-export default function NewPolishScreen() {
+export default function NewPolishRoute() {
+  const params = useLocalSearchParams<FormParams>();
+  return manualFormAlwaysOpen(params) ? (
+    <NewPolishScreen />
+  ) : (
+    <FeatureGate name="manualAdd">
+      <NewPolishScreen />
+    </FeatureGate>
+  );
+}
+
+type FormParams = {
+  barcode?: string;
+  barcodeFormat?: string;
+  brand?: string;
+  name?: string;
+  capture?: string;
+};
+
+function NewPolishScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{
-    barcode?: string;
-    barcodeFormat?: string;
-    brand?: string;
-    name?: string;
-    capture?: string;
-  }>();
+  const params = useLocalSearchParams<FormParams>();
   const [prefill] = useState(() => manualAddPrefillFromParams(params));
   const [form, setForm] = useState<ManualAddForm>(() => initialManualAddForm(prefill));
   const [errors, setErrors] = useState<ManualAddErrors>({});

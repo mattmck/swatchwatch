@@ -19,13 +19,14 @@ export interface CacheEntry<T> {
   savedAt: number;
 }
 
-const PREFIX = "swatchwatch.cache.v1:";
+/** Every key the app keeps per user starts with this; sign-out removes them all. */
+export const CACHE_PREFIX = "swatchwatch.cache.v1:";
 
 /** Entries older than this are ignored (and removed on read). */
 export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function cacheStorageKey(scope: string, key: string): string {
-  return `${PREFIX}${scope}:${key}`;
+  return `${CACHE_PREFIX}${scope}:${key}`;
 }
 
 export function isExpired(savedAt: number, now: number, maxAgeMs: number = MAX_AGE_MS): boolean {
@@ -72,7 +73,7 @@ export function createApiCache(store: KeyValueStore, clock: () => number = Date.
     /** Remove every cached entry (all users), e.g. on sign-out. */
     async clear(): Promise<void> {
       try {
-        const keys = (await store.getAllKeys()).filter((k) => k.startsWith(PREFIX));
+        const keys = (await store.getAllKeys()).filter((k) => k.startsWith(CACHE_PREFIX));
         await Promise.all(keys.map((k) => store.removeItem(k)));
       } catch {
         // Nothing to clear.

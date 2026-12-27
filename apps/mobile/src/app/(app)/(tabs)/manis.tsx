@@ -5,20 +5,31 @@ import type { Manicure, ManicureListResponse, Polish } from "swatchwatch-shared"
 import { useAuth } from "@/auth/auth-provider";
 import { readCache, writeCache } from "@/lib/api-cache";
 import { deleteManicure, errorMessage, getPolish, listManicures } from "@/api/client";
+import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
 import { PrivateImage } from "@/components/private-image";
 import { ColorDot } from "@/components/swatch";
 import { EmptyState } from "@/components/empty-state";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
 import { entryFromManicurePolish, formatWornOn, ROLE_LABELS } from "@/lib/mani";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 const PAGE_SIZE = 20;
 
 /** Manis tab (web: `/manis`): the mani log, newest first, with a "Log a mani" sheet. */
-export default function ManisScreen() {
+export default function ManisScreenRoute() {
+  return (
+    <FeatureGate name="maniLog">
+      <ManisScreen />
+    </FeatureGate>
+  );
+}
+
+function ManisScreen() {
   const theme = useTheme();
   const { user } = useAuth();
+  const show = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const { log, shade } = useLocalSearchParams<{ log?: string; shade?: string }>();
   /** `/manis?shade=<id>` (from a polish's wear history) limits the list to manis with that polish. */
@@ -211,7 +222,7 @@ export default function ManisScreen() {
               <EmptyState
                 testID="manis-empty"
                 title="Log your first mani"
-                message="Tap Log a mani above and each polish's wear count, last worn date and cost per wear fill in."
+                message={`Tap Log a mani above and each polish's wear count${show.manisCostPerWear ? ", last worn date and cost per wear" : " and last worn date"} fill in.`}
                 actions={[{ title: "Pick from your collection", onPress: () => router.navigate("/") }]}
               />
             )

@@ -49,6 +49,7 @@ import {
   statusChangePatch,
   type StatusAction,
 } from "@/lib/status";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 type Busy = "status" | "tried" | "mani" | "edit" | null;
@@ -68,6 +69,7 @@ export default function PolishDetailScreen() {
   const [dupes, setDupes] = useState<PolishDupesResponse | null>(null);
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
+  const show = useEntryPoints();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
 
@@ -250,7 +252,7 @@ export default function PolishDetailScreen() {
             ) : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5), marginTop: theme.spacing(1) }}>
               <Chip label={polish.status ? POLISH_STATUS_LABELS[polish.status] : "Not in your collection"} tone={polish.status === "owned" ? "success" : "default"} />
-              {polish.isUntried && <Chip label="Untried" tone="brand" />}
+              {show.polishWear && polish.isUntried && <Chip label="Untried" tone="brand" />}
               {isOwnedPolish(polish) && <Chip label={`${polish.quantity ?? 1} ${(polish.quantity ?? 1) === 1 ? "bottle" : "bottles"}`} />}
             </View>
           </View>
@@ -271,7 +273,7 @@ export default function PolishDetailScreen() {
         )}
         {actionError && <ErrorBanner message={actionError} />}
 
-        {isOwnedPolish(polish) && (
+        {show.polishWear && isOwnedPolish(polish) && (
           <Card>
             <Button title="Log today's mani" variant="brand" loading={busy === "mani"} disabled={busy !== null} onPress={() => void logTodaysMani()} />
             {polish.isUntried && (
@@ -291,9 +293,9 @@ export default function PolishDetailScreen() {
           </Card>
         )}
 
-        {isOwnedPolish(polish) && <WearHistory shadeId={polish.id} wearCount={polish.wearCount ?? 0} />}
+        {show.polishWear && isOwnedPolish(polish) && <WearHistory shadeId={polish.id} wearCount={polish.wearCount ?? 0} />}
 
-        <NailPhotoSection polish={polish} />
+        {show.polishNailPhoto && <NailPhotoSection polish={polish} />}
 
         <Card>
           <AppText variant="label" muted>

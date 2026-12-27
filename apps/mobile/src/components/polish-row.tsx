@@ -2,13 +2,15 @@ import { Pressable, View } from "react-native";
 import { PRODUCT_CATEGORY_LABELS, resolvePolishFinishes, resolveProductCategory, type Polish } from "swatchwatch-shared";
 import { finishLabel } from "@/lib/finishes";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
 import { AppText, Chip } from "./ui";
 
-/** One collection row: swatch, brand + shade, finishes, status chip and the untried badge. */
+/** One collection row: swatch, brand + shade, finishes, status chip and (with the mani log on) the untried badge. */
 export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => void }) {
   const theme = useTheme();
+  const show = useEntryPoints();
   const finishes = resolvePolishFinishes(polish);
   return (
     <Pressable
@@ -43,7 +45,7 @@ export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => 
         {resolveProductCategory(polish.productCategory) !== "color" && (
           <Chip label={PRODUCT_CATEGORY_LABELS[resolveProductCategory(polish.productCategory)]} />
         )}
-        {polish.isUntried && <Chip label="Untried" tone="brand" />}
+        {show.triedState && polish.isUntried && <Chip label="Untried" tone="brand" />}
         {polish.status === "owned" && (polish.quantity ?? 1) > 1 && <Chip label={`×${polish.quantity}`} />}
       </View>
     </Pressable>

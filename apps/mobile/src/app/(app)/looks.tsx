@@ -29,6 +29,7 @@ import {
 } from "swatchwatch-shared";
 import { deleteSavedLook, errorMessage, listAllPolishes, listPolishes, listSavedLooks, saveLook, updatePolish } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
+import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
 import { LookDetailsSheet, ShoppingListSheet, SwapSheet } from "@/components/look-sheets";
 import { Swatch } from "@/components/swatch";
@@ -52,6 +53,7 @@ import {
 } from "@/lib/looks";
 import type { ManiEntry } from "@/lib/mani";
 import { statusChangePatch } from "@/lib/status";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 /**
@@ -66,9 +68,18 @@ import { useTheme } from "@/theme/theme";
 
 type LookSheet = { kind: "swap" | "details" | "shop"; templateId: string; stepIndex?: number };
 
-export default function LooksScreen() {
+export default function LooksScreenRoute() {
+  return (
+    <FeatureGate name="looks">
+      <LooksScreen />
+    </FeatureGate>
+  );
+}
+
+function LooksScreen() {
   const theme = useTheme();
   const { user } = useAuth();
+  const show = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const [vibe, setVibe] = useState<Vibe>(DEFAULT_VIBE);
   const [toppers, setToppers] = useState(true);
@@ -367,14 +378,16 @@ export default function LooksScreen() {
                         onPress={() => void save(look)}
                         style={{ flex: 1 }}
                       />
-                      <Button
-                        title="Wear this"
-                        variant="brand"
-                        compact
-                        disabled={wearEntries(look).length === 0}
-                        onPress={() => setWear(wearEntries(look))}
-                        style={{ flex: 1 }}
-                      />
+                      {show.looksWear && (
+                        <Button
+                          title="Wear this"
+                          variant="brand"
+                          compact
+                          disabled={wearEntries(look).length === 0}
+                          onPress={() => setWear(wearEntries(look))}
+                          style={{ flex: 1 }}
+                        />
+                      )}
                     </>
                   }
                 />
@@ -398,14 +411,16 @@ export default function LooksScreen() {
                 actions={
                   <>
                     <Button title="Delete" variant="outline" compact onPress={() => void remove(look.id)} style={{ flex: 1 }} />
-                    <Button
-                      title="Wear this"
-                      variant="brand"
-                      compact
-                      disabled={maniEntriesFromSavedLook(look).length === 0}
-                      onPress={() => setWear(maniEntriesFromSavedLook(look))}
-                      style={{ flex: 1 }}
-                    />
+                    {show.looksWear && (
+                      <Button
+                        title="Wear this"
+                        variant="brand"
+                        compact
+                        disabled={maniEntriesFromSavedLook(look).length === 0}
+                        onPress={() => setWear(maniEntriesFromSavedLook(look))}
+                        style={{ flex: 1 }}
+                      />
+                    )}
                   </>
                 }
               />
