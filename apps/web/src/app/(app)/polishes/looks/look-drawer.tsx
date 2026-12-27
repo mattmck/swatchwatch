@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { Look, Vibe } from "@/lib/looks";
+import type { Look, LookTemplate, Vibe } from "@/lib/looks";
 import { shopCandidatesForStep } from "@/lib/looks";
 import { applicationOrder, finishNotes, type ApplicationStep, type FinishNote } from "@/lib/looks-detail";
 import { EstimatedColorNote, LookColorSearchLink, LookSwatchStrip, PolishLink } from "./look-card";
@@ -23,6 +23,8 @@ import { TryAgainButton } from "./notice";
 interface LookDrawerProps {
   look: Look | null;
   vibe: Vibe;
+  /** The templates the look was built from; the built-in ones when omitted. */
+  templates?: readonly LookTemplate[];
   /** Catalog rows loaded so far, the pool for "to buy" substitutions. */
   catalogPool: readonly Polish[];
   /** Where the catalog rows for this look's colors stand. */
@@ -79,6 +81,7 @@ export function LookInstructions({ order, notes }: { order: readonly Application
 export function LookDrawer({
   look,
   vibe,
+  templates,
   catalogPool,
   catalogStatus,
   onRetryCatalog,
@@ -127,7 +130,7 @@ export function LookDrawer({
                 </div>
               )}
               {look.steps.map((step, index) => {
-                const shop = shopCandidatesForStep(look, index, catalogPool, vibe);
+                const shop = shopCandidatesForStep(look, index, catalogPool, vibe, templates);
                 const mine = step.alternatives.filter((alt) => alt.status === "owned");
                 // The recommended polish of a swapped step, when it is one to buy.
                 const undo = step.alternatives.filter((alt) => alt.status !== "owned");

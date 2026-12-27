@@ -9,13 +9,17 @@ export type PublicFeatureFlagName = (typeof FEATURE_FLAG_NAMES)[number];
  * `USER_FEATURES`, a migration that inserts its row, and its override in the Functions registry
  * (`lib/feature-flags.ts`).
  */
-export const USER_FEATURE_NAMES = ["looks", "photoMatch", "gapMap", "maniLog", "stats", "manualAdd"] as const;
+export const USER_FEATURE_NAMES = ["looks", "trendingLooks", "photoMatch", "gapMap", "maniLog", "stats", "manualAdd"] as const;
 
 export type UserFeatureName = (typeof USER_FEATURE_NAMES)[number];
 
 /** What an admin reads next to each switch. */
 export const USER_FEATURES: Record<UserFeatureName, { label: string; description: string }> = {
   looks: { label: "Looks", description: "Complete looks built from the polishes someone owns." },
+  trendingLooks: {
+    label: "Trending now",
+    description: "The tab in Looks with sets for the season, holidays and new arrivals. Needs Looks.",
+  },
   photoMatch: { label: "Photo Match", description: "Finds polishes that match a color in a photo." },
   gapMap: { label: "Gap Map", description: "Shows which colors a collection has few or none of." },
   maniLog: {

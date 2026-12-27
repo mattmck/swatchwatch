@@ -1,6 +1,6 @@
 import type { Polish, SavedLook } from "swatchwatch-shared";
 import { applicationOrder, type ApplicationStep } from "./looks-detail";
-import { LOOK_TEMPLATES, type Look, type LookStep } from "./looks";
+import { lookTemplateById, type Look, type LookStep } from "./looks";
 
 /** A saved look's step: today's polish row when it is known, plus the names kept when it was saved. */
 export interface OpenedLookStep extends LookStep {
@@ -21,7 +21,7 @@ export function unknownShadeIds(look: Pick<SavedLook, "steps">, known: ReadonlyM
  * stays, since that is what the user saved.
  */
 export function openSavedLook(saved: SavedLook, polishes: ReadonlyMap<string, Polish>): OpenedLook {
-  const template = LOOK_TEMPLATES.find((t) => t.id === saved.templateId);
+  const template = lookTemplateById(saved.templateId);
   const steps = saved.steps.map((step): OpenedLookStep => {
     const polish = (step.shadeId && polishes.get(step.shadeId)) || null;
     const target = template?.steps.find((s) => s.role === step.role && s.label === step.label)?.hex ?? step.hex;

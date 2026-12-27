@@ -663,8 +663,8 @@ CREATE TABLE app_settings (
 );
 
 -- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
--- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migration seeds every
--- feature on. user_ids counts only for the 'users' audience, and has no foreign key.
+-- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migrations seed every
+-- feature on (trendingLooks: 20261227063434526). user_ids counts only for the 'users' audience, and has no foreign key.
 CREATE TABLE feature_flag (
   name TEXT PRIMARY KEY,
   enabled BOOLEAN NOT NULL DEFAULT false,

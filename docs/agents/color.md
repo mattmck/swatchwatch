@@ -18,6 +18,11 @@ Covers color families (#103), the server-side color-distance sort, estimated-hex
 
 Generate hexes from OKLCH with `clampOklchToSrgb` (`color/gamut.ts`, chroma clamp at fixed L and h), not by letting `oklabToHex` clip channels, which shifts hue (gap-cell seed hexes use it).
 
+**Trends in Looks (#999).** "Trending now" builds looks for a dated palette (`TrendSet`, `packages/shared/src/looks/trends/`): colors are OKLAB stops, each with its name in words. `trendLookTemplates(set)` turns a set into recommender templates and `recommendLooks({ templates })` / `fillLooks` / `lookFillQueries` do the rest, so the catalog is still ranked by the API. Two rules differ from a vibe. A base or accent must be within `TREND_MAX_DISTANCE` (0.055) of its stop, owned or to buy, because the tab says which of these colors you own; and one owned polish serves every look of the set that wants its color. The colors of a look must stand `TREND_LOOK_CONTRAST` apart (held by a test for the written sets, by `composeTrendLooks` for computed ones).
+
+- Written sets: `editorial.ts` (four seasons, northern dates; the south sees them half a year later, `currentTrendSets`) and `holidays.ts` (the same dates everywhere). How to add next season's sets is at the top of `editorial.ts`. When the newest seasonal `reviewedOn` is more than four months old (`areSeasonsStale`), the seasons are not shown.
+- Computed sets: `GET /api/looks/trends` (`packages/functions/src/lib/look-arrivals.ts`) compares shades first seen in the last 60 days with the older ones, by Gap Map square and finish: measured colors, shared active color shades only, and only brands whose older shades outnumber their new ones (a listing being imported is no trend). "First seen" is when SwatchWatch saw a shade, not when it launched; the texts say no more than that.
+
 ## Gap Map
 
 **Squares.** The Gap Map (web `/polishes/gaps`, mobile `/gaps`) files a color on one of 40 squares (8 hue families × 5 OKLCH lightness bands, `classifyHexToGapCell` in `packages/shared/src/color/gaps.ts`; limits `COLOR_FAMILY_THRESHOLDS`, `GAP_NEUTRAL_MAX_CHROMA`, `GAP_LIGHTNESS_LIMITS`). `GAP_SQUARE_SQL` (`packages/functions/src/lib/gap-square.ts`) is the same decision in SQL, built from the same constants, and `tests/gap-square.e2e.test.cjs` compares the two. A change to the order of the decisions changes both.

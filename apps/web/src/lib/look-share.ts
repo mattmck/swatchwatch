@@ -1,5 +1,5 @@
 import type { PublicLookResponse, PublicLookStep } from "swatchwatch-shared";
-import { LOOK_TEMPLATES, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "./looks";
+import { lookTemplateById, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "./looks";
 import type { DetailStep } from "./looks-detail";
 
 /**
@@ -8,7 +8,7 @@ import type { DetailStep } from "./looks-detail";
  * static export, so the token travels as a query parameter (read with `readShareToken`).
  *
  * The public payload carries no free text from the saved look: the page names the look and its
- * steps from the built-in template (`LOOK_TEMPLATES`), and the brand/shade names come from the
+ * steps from the built-in template (`lookTemplateById`, trend sets included), and the brand/shade names come from the
  * catalog.
  */
 export { readShareToken } from "./wishlist-share";
@@ -22,12 +22,12 @@ export function buildLookShareUrl(origin: string, path: string): string {
 
 /** The look's name from its built-in template, or a generic one for an unknown template. */
 export function publicLookName(templateId: string): string {
-  return LOOK_TEMPLATES.find((t) => t.id === templateId)?.name ?? "A nail look";
+  return lookTemplateById(templateId)?.name ?? "A nail look";
 }
 
 /** The template's description for the look, or null. */
 export function publicLookDescription(templateId: string): string | null {
-  return LOOK_TEMPLATES.find((t) => t.id === templateId)?.description ?? null;
+  return lookTemplateById(templateId)?.description ?? null;
 }
 
 /** "Sam's look" / "A SwatchWatch look": the line above the look's name. */
@@ -48,7 +48,7 @@ export function publicLookVibeLine(vibe: PublicLookResponse["vibe"]): string {
  * for a look's second accent), else the role.
  */
 export function publicStepLabel(templateId: string, role: PublicLookStep["role"], nth = 0): string {
-  const template = LOOK_TEMPLATES.find((t) => t.id === templateId);
+  const template = lookTemplateById(templateId);
   return template?.steps.filter((s) => s.role === role)[nth]?.label ?? ROLE_LABELS[role];
 }
 
