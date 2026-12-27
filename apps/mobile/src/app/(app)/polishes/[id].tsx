@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import {
+  canBeInLook,
   canLogAsWorn,
   countsForWear,
   describeHexColor,
@@ -385,6 +386,10 @@ export default function PolishDetailScreen() {
         )}
 
         <GoesWith polish={polish} />
+
+        {show.polishLooks && canBeInLook(polish) && (
+          <Button title="Looks with this polish" variant="outline" onPress={() => router.push({ pathname: "/looks", params: { with: polish.id } })} testID="polish-looks" />
+        )}
 
         <Card>
           <AppText variant="label" muted>

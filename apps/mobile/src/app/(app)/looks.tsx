@@ -1,4 +1,5 @@
 import * as Clipboard from "expo-clipboard";
+import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ScrollView, View } from "react-native";
 import {
@@ -66,6 +67,7 @@ import { openSavedLook, savedLookFacts } from "@/lib/saved-look-view";
 import { maniLoggedText, type ManiEntry } from "@/lib/mani";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { includedPolishId, useIncludedPolish } from "@/lib/use-included-polish";
 import { useLookPolishes } from "@/lib/use-look-polishes";
 import { changeStatus } from "@/lib/use-polish-status";
 import { useSavedLooks } from "@/lib/use-saved-looks";
@@ -160,10 +162,20 @@ function LooksScreen() {
     [scope, vibe.skinTone],
   );
 
+  /** What is owned now: the list, without what was used up or sold since it was fetched. */
+  const ownedNow = useMemo(() => new Map(owned?.filter((p) => statusNow(p, moved) === "owned").map((p) => [p.id, p])), [owned, moved]);
+  // "Looks with this polish" (`/looks?with=<id>`, from its screen): every look has it, and its place in
+  // the second pass is the one of the first. Without it they would be other looks, so they wait for it.
+  const { with: withPolish } = useLocalSearchParams<{ with?: string }>();
+  const includeId = includedPolishId(withPolish);
+  const included = useIncludedPolish(includeId, owned ? ownedNow : null);
+  const include = included.polish ?? undefined;
+  const waitsForPolish = included.status === "loading" || included.status === "error";
+
   // Pass 1: owned polishes only. Its gaps decide which catalog rows to fetch.
   const ownedResult = useMemo(
-    () => (owned ? recommendLooks({ polishes: owned, vibe, seed, includeToppers: toppers }) : null),
-    [owned, vibe, seed, toppers],
+    () => (owned && !waitsForPolish ? recommendLooks({ polishes: owned, vibe, seed, includeToppers: toppers, include }) : null),
+    [owned, waitsForPolish, vibe, seed, toppers, include],
   );
   const gapQueries = useMemo(
     () => (ownedResult && !vibe.ownedOnly ? lookFillQueries(ownedResult.looks) : []),
@@ -177,13 +189,11 @@ function LooksScreen() {
   // Pass 2: the same looks, with catalog rows for the gaps.
   const result = useMemo(() => {
     if (!owned || !ownedResult) return null;
-    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers });
-  }, [owned, ownedResult, gaps.rows, vibe, seed, toppers]);
+    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers, include });
+  }, [owned, ownedResult, gaps.rows, vibe, seed, toppers, include]);
 
   // Swaps belong to one recommendation: Shuffle or a vibe change starts over, arriving catalog rows do not.
-  const resultKey = `${JSON.stringify(vibe)}|${seed}|${toppers}`;
-  /** What is owned now: the list, without what was used up or sold since it was fetched. */
-  const ownedNow = useMemo(() => new Map(owned?.filter((p) => statusNow(p, moved) === "owned").map((p) => [p.id, p])), [owned, moved]);
+  const resultKey = `${JSON.stringify(vibe)}|${seed}|${toppers}|${includeId}`;
   const looks = useMemo(() => (result ? applySwaps(result.looks, overrides, resultKey, ownedNow) : []), [result, overrides, resultKey, ownedNow]);
 
   // Swap / Details sheets: catalog rows near the open look's colors (owned steps too) for "to buy"
@@ -352,7 +362,7 @@ function LooksScreen() {
           ) : (
             <CenteredState loading title="Mixing your looks…" />
           )
-        ) : tab === "looks" && colorPolishes === 0 ? (
+        ) : tab === "looks" && colorPolishes === 0 && !includeId ? (
           <EmptyState
             testID="looks-empty"
             title="Looks need polishes to work with"
@@ -376,13 +386,15 @@ function LooksScreen() {
                 testID="looks-catalog-error"
               />
             )}
-            {result?.shortfall && (
+            {includeId && <IncludeNotice included={included} found={!result || looks.length > 0} ownedOnly={vibe.ownedOnly} />}
+            {included.status === "loading" && <CenteredState loading title="Mixing your looks…" />}
+            {result?.shortfall && !include && (
               <AppText variant="small" muted>
                 Only {looks.length} look{looks.length === 1 ? "" : "s"} fit{looks.length === 1 ? "s" : ""} this vibe from what you own
                 {vibe.ownedOnly ? ". Turn off Owned only to fill the gaps from the catalog." : "."}
               </AppText>
             )}
-            {looks.length === 0 && (
+            {result && looks.length === 0 && !include && (
               <CenteredState title="No looks yet" message="Try another vibe, or turn off Owned only." />
             )}
             {looks.map((look) => {
@@ -577,6 +589,37 @@ function LooksScreen() {
         }}
       />
     </>
+  );
+}
+
+/** What "Looks with this polish" is showing, or why it cannot, and the way back to looks with any polish. */
+function IncludeNotice({ included, found, ownedOnly }: { included: ReturnType<typeof useIncludedPolish>; found: boolean; ownedOnly: boolean }) {
+  const theme = useTheme();
+  const anyPolish = <Button title="Show looks with any polish" variant="outline" compact onPress={() => router.setParams({ with: undefined })} />;
+  if (included.status === "loading" || included.status === "none") return null;
+  if (included.status === "error") {
+    return (
+      <View style={{ gap: theme.spacing(2) }}>
+        <ErrorBanner message="Couldn't load the polish these looks are for." onRetry={included.retry} testID="looks-with-error" />
+        {anyPolish}
+      </View>
+    );
+  }
+  const { polish } = included;
+  const text = !polish
+    ? "That polish isn't here any more, so these are looks with any polish."
+    : found
+      ? `Looks with ${polish.name} by ${polish.brand}.`
+      : ownedOnly && polish.status !== "owned"
+        ? `You don't own ${polish.name} by ${polish.brand}, and Owned only is on.`
+        : `None of our looks has a place for ${polish.name} by ${polish.brand}${ownedOnly ? " with only polishes you own" : ""}.`;
+  return (
+    <Card testID="looks-with">
+      <AppText variant="small" accessibilityLiveRegion="polite">
+        {text}
+      </AppText>
+      {anyPolish}
+    </Card>
   );
 }
 

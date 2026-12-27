@@ -1,11 +1,12 @@
 /** Looks against the web's (#1043): the look a mani keeps, the main button, worn facts, names. */
-import { answerWith, behindAnotherScreen, clipboard, flags, kept, later, offline, refusal, render, settle, signOut, type Api, type Rendered } from "./render";
+import { answerWith, behindAnotherScreen, clipboard, flags, kept, later, offline, refusal, render, route, settle, signOut, type Api, type Rendered } from "./render";
 import { BASE, inApp, mani, OWNED, page, polish } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import type { SavedLook, SavedLookStep } from "swatchwatch-shared";
+import type { Polish, SavedLook, SavedLookStep } from "swatchwatch-shared";
 import LooksRoute from "@/app/(app)/looks";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
+import PolishDetailScreen from "@/app/(app)/polishes/[id]";
 import { deleteManicure } from "@/api/client";
 
 // Looks deals from a random seed: always the same ones here.
@@ -325,5 +326,63 @@ describe("renaming a saved look", () => {
     assert.notEqual(sent!.name, "For Sam's wedding");
     await screen.press(/^Saved, /);
     assert.match(card(), /For Sam's wedding/, "the owner sees it");
+  });
+});
+
+describe("Looks with this polish", () => {
+  /** A clear red: French Modern and the other soft everyday looks would not choose it by themselves. */
+  const red = polish("3", "#C0392B");
+  const inEveryLook = () => [...document.querySelectorAll('[data-testid="look-card"]')].map((c) => (c.textContent ?? "").includes("Shade 3"));
+  const openWith = (id: string, more: Api = {}) => render(inApp(LooksRoute), { api: { ...api, ...more }, params: { with: id } });
+
+  it("the polish screen leads there, only for a polish that can be in a look, and only while Looks is on", async () => {
+    const at = (item: Polish, features = {}) =>
+      render(inApp(PolishDetailScreen), {
+        api: { ...BASE, "GET /config/flags": flags(features), [`GET /polishes/${item.id}`]: item, "GET /manicures": { manicures: [], total: 0 }, "GET /polishes?category=color": page([]) },
+        params: { id: item.id },
+      });
+    const screen = await at(red);
+    await screen.press("Looks with this polish");
+    assert.deepEqual(route.visited, [{ pathname: "/looks", params: { with: "3" } }]);
+    assert.equal(offers(await at(red, { looks: false }), "Looks with this polish"), false);
+    assert.equal(offers(await at(polish("3", "#FFFFFF", { productCategory: "base_coat" })), "Looks with this polish"), false);
+  });
+
+  it("puts an owned polish in every look, also once catalog shades arrive, and any polish is one tap away", async () => {
+    const screen = await openWith("3");
+    assert.match(screen.text(), /Looks with Shade 3 by Brand\./);
+    assert.ok(inEveryLook().length > 0 && inEveryLook().every(Boolean));
+    await screen.press("Shuffle");
+    assert.ok(inEveryLook().length > 0 && inEveryLook().every(Boolean));
+    await screen.press("Show looks with any polish");
+    assert.doesNotMatch(screen.text(), /Looks with Shade 3/);
+    assert.equal(inEveryLook().length, 3);
+  });
+
+  it("asks for one the user does not own, and waits for it instead of showing other looks", async () => {
+    const slow = later(polish("88", "#C0392B", { status: null, quantity: 0, name: "Shade 3 from the shop" }));
+    const screen = await openWith("88", { "GET /polishes/88": slow.answer });
+    assert.equal(inEveryLook().length, 0);
+    assert.match(screen.text(), /Mixing your looks/);
+    assert.doesNotMatch(screen.text(), /No looks yet/);
+    await slow.arrive();
+    assert.ok(inEveryLook().length > 0 && inEveryLook().every(Boolean));
+    await screen.press("Owned only");
+    assert.match(screen.text(), /You don't own Shade 3 from the shop by Brand, and Owned only is on\./);
+  });
+
+  it("says when the polish could not be loaded, with Retry, and when there is none", async () => {
+    const screen = await openWith("88", { "GET /polishes/88": offline });
+    assert.match(screen.text(), /Couldn't load the polish these looks are for\./);
+    answerWith({ "GET /polishes/88": refusal(404, { error: "Polish not found" }) });
+    await screen.press("Retry");
+    assert.match(screen.text(), /That polish isn't here any more, so these are looks with any polish\./);
+    assert.equal(inEveryLook().length, 3);
+  });
+
+  it("an address that is no polish is ignored", async () => {
+    const screen = await openWith("abc");
+    assert.equal(inEveryLook().length, 3);
+    assert.equal(screen.requests.some((r) => r.includes("abc")), false);
   });
 });
