@@ -114,7 +114,8 @@ export type AutoShutterBlocker = "unchanged" | "moving" | "too-dark" | "too-brig
  * - `next`: the first photo of a bottle after inventory mode dealt with the last one by itself (#533).
  *   The last bottle is probably still in view, and must not be scanned again however it moves: the
  *   view must differ from every photo taken of it, or have differed for `leftMs` (it was put down;
- *   the next bottle may look just like it).
+ *   the next bottle may look just like it). An outline with no print in it differs from every photo
+ *   that had some, however alike a light sticker and a light table are.
  * - `none`: the same side is asked for again, or a barcode was just read off the bottle: only
  *   the arm delay and the hold apply.
  */
@@ -188,7 +189,7 @@ export interface AutoShutterState {
   reference: ArrayLike<number> | null;
   referenceRegion: ArrayLike<number> | null;
   /** `next`: the photos of the last bottle, as coarse cells. Empty until the first sample, which then stands for it. */
-  lastBottle: readonly { scene: ArrayLike<number>; region: ArrayLike<number> }[];
+  lastBottle: readonly { scene: ArrayLike<number>; region: ArrayLike<number>; blank: boolean }[];
   /** `next`: since when the view has been unlike all of them, or null; and whether the bottle has left. */
   unlikeSince: number | null;
   left: boolean;
@@ -306,6 +307,11 @@ export function skinFraction(
   return skin / ((right - left) * (bottom - top));
 }
 
+/** No print in the outline: an empty table, plain lacquer, or a bottle moving too fast to read. */
+function isBlank(metrics: FrameQualityMetrics): boolean {
+  return metrics.contrast < LABEL_RULES.minContrast || metrics.sharpness < LABEL_RULES.minSharpness;
+}
+
 export function armAutoShutter(
   now: number,
   opts: {
@@ -313,7 +319,7 @@ export function armAutoShutter(
     /** The last photo, for a `changed` arrival: the whole view and the part the current outline covers. */
     reference?: { scene: LuminanceArea; region: LuminanceArea } | null;
     /** The photos of the last bottle, for a `next` arrival. */
-    lastBottle?: readonly { scene: LuminanceArea; region: LuminanceArea }[];
+    lastBottle?: readonly { scene: LuminanceArea; region: LuminanceArea; metrics: FrameQualityMetrics }[];
   } = {},
 ): AutoShutterState {
   const arrival = opts.arrival ?? "empty";
@@ -329,9 +335,10 @@ export function armAutoShutter(
     referenceRegion: cells(opts.reference?.region),
     lastBottle:
       arrival === "next"
-        ? (opts.lastBottle ?? []).map(({ scene, region }) => ({
+        ? (opts.lastBottle ?? []).map(({ scene, region, metrics }) => ({
             scene: coarsenLuminance(scene.luminance, scene.width, scene.height),
             region: coarsenLuminance(region.luminance, region.width, region.height),
+            blank: isBlank(metrics),
           }))
         : [],
     unlikeSince: null,
@@ -392,7 +399,7 @@ export function stepAutoShutter(
         previousScene: scene,
         reference: state.arrival === "empty" ? scene : state.reference,
         referenceRegion: state.arrival === "empty" ? region : state.referenceRegion,
-        lastBottle: state.arrival === "next" && state.lastBottle.length === 0 ? [{ scene, region }] : state.lastBottle,
+        lastBottle: state.arrival === "next" && state.lastBottle.length === 0 ? [{ scene, region, blank: isBlank(sample.metrics) }] : state.lastBottle,
       },
       status: { phase: "waiting", progress: 0, blocker: state.arrival === "none" ? null : "unchanged", ...IDLE },
     };
@@ -413,6 +420,7 @@ export function stepAutoShutter(
     state.arrival === "next" &&
     state.lastBottle.every(
       (photo) =>
+        (isBlank(sample.metrics) && !photo.blank) ||
         luminanceMotion(photo.scene, scene) >= S.minArrivalChange.scene.changed ||
         luminanceMotion(photo.region, region) >= S.minArrivalChange.region,
     );

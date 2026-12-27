@@ -371,8 +371,8 @@ describe("stepAutoShutter: the same side again (arrival none)", () => {
 });
 
 describe("next: the first photo after inventory mode dealt with a bottle by itself (#533)", () => {
-  const photo = (picture: Uint8ClampedArray) => ({ scene: area(picture), region: area(picture) });
-  const gate = (...photos: Uint8ClampedArray[]) => feeder("label", { arrival: "next", lastBottle: photos.map(photo) });
+  const photo = (picture: Uint8ClampedArray, metrics = GOOD) => ({ scene: area(picture), region: area(picture), metrics });
+  const gate = (...photos: Uint8ClampedArray[]) => feeder("label", { arrival: "next", lastBottle: photos.map((picture) => photo(picture)) });
 
   it("does not scan a bottle that stays in view, however it is moved and held again", () => {
     const g = gate(SIDE_A);
@@ -403,6 +403,20 @@ describe("next: the first photo after inventory mode dealt with a bottle by itse
     g.feed(view(EMPTY, { metrics: { ...GOOD, sharpness: 0 } }), samplesFor(S.leftMs) + 2);
     g.feed(view(SIDE_A), HOLD + 1);
     assert.equal(g.fires(), 1);
+  });
+
+  it("an empty table counts as gone although a photographed sticker is as light", () => {
+    const blank = { ...GOOD, contrast: 0, sharpness: 0 };
+    const g = gate(SIDE_A, EMPTY);
+    g.feed(view(EMPTY, { metrics: blank }), samplesFor(S.leftMs) + 2);
+    g.feed(view(SIDE_A), HOLD + 1);
+    assert.equal(g.fires(), 1);
+
+    // Plain lacquer that was photographed is no empty table: turned back to its label, it is still that bottle.
+    const glass = feeder("label", { arrival: "next", lastBottle: [photo(SIDE_A), photo(EMPTY, blank)] });
+    glass.feed(view(EMPTY, { metrics: blank }), samplesFor(S.leftMs) * 2);
+    glass.feed(view(SIDE_A), HOLD * 2);
+    assert.equal(glass.fires(), 0);
   });
 
   it("without a photo to compare, what is in view when it starts must leave", () => {

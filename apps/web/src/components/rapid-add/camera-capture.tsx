@@ -477,7 +477,11 @@ export function CameraCapture({
         });
         gate = armAutoShutter(now, {
           arrival: autoCaptureArrival,
-          lastBottle: bottleShotsRef.current.shots.map(cut),
+          lastBottle: bottleShotsRef.current.shots.map((shot) => {
+            const views = cut(shot);
+            const { luminance, width, height } = views.region;
+            return { ...views, metrics: computeFrameQuality(luminance, width, height) };
+          }),
           reference: last ? cut(last) : null,
         });
       }
