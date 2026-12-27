@@ -70,7 +70,7 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `PolishStatus` | `(typeof POLISH_STATUSES)[number]` |
 | `isPolishStatus(value)` | Exact (case-sensitive) type guard |
 | `isOwnedStatus(status)` | `status === "owned"` — the single definition of "in the collection" (filters, dashboard, gaps, photo matching) |
-| `isUntriedInventory({ status, triedAt })` | Owned and never tried; mirrors the SQL behind `Polish.isUntried` |
+| `isUntriedInventory({ status, triedAt, productCategory })` | The one "untried" rule (#1003): an owned color polish or topper that was never tried; the SQL behind `Polish.isUntried` mirrors it |
 | `ARCHIVE_REASONS` / `ArchiveReason` / `ARCHIVE_REASON_LABELS` / `isArchiveReason(value)` | Why a polish was archived (D5c): `used_up` ("Used up") or `decluttered` ("Gave away"); sent as `archiveReason` and stored as the `inventory_event.event_type` |
 
 ### `types/manicure.ts`
@@ -147,7 +147,7 @@ Collection stats (#271): the `GET /api/stats/collection` payload behind the dash
 |--------|-------------|
 | `COLLECTION_STATS_TOP_BRANDS` (8), `COLLECTION_STATS_MONTHS` (12), `COLLECTION_STATS_MOST_WORN` (10), `COLLECTION_STATS_COST_PER_WEAR_LIST` (5) | List sizes used by the API |
 | `SPEND_STATUSES` | `["owned", "destash", "archived"]` — statuses whose purchase price counts as spend (a wishlist price is a target, not money spent) |
-| `CollectionStatsResponse` | `{ generatedAt, totals: { byStatus, total }, untried: { owned, untried, percent \| null }, wornVsWaiting: { worn, waiting }, spend, mostWorn, costPerWear: { currencies, pricedUnwornCount }, wishlist }` |
+| `CollectionStatsResponse` | `{ generatedAt, totals: { byStatus, total }, untried: { owned, untried, percent \| null }, wornVsWaiting: { worn, waiting }, spend, mostWorn, costPerWear: { currencies, pricedUnwornCount }, wishlist }`. `totals` count every row; `untried` and everything about wear count color polishes and toppers |
 | `WishlistValueStats` | `{ count, listPrices: ListPriceTotals }` — every wishlist row the polishes list shows and its brand list prices summed per currency (`sumListPrices`, unpriced counted) |
 | `CollectionSpendStats` | `{ currencies: CurrencySpend[], months (YYYY-MM, oldest first), pricedCount, unpricedCount }` |
 | `CurrencySpend` | One currency: `currency`, all-time `total` / `itemCount`, `byBrand` (top N + one "Other"), `byMonth` (zero-filled) |
@@ -214,6 +214,7 @@ Retail barcode validation for Rapid Add scanners (same rules as the web's `lib/b
 | `PRODUCT_CATEGORY_SOURCES`, `ProductCategorySource` | `rule` (classifier) or `admin` (sticky override) |
 | `PRODUCT_CATEGORY_LABELS` | Display labels |
 | `resolveProductCategory(value)` | The category, or `color` for a missing/unknown value (older API responses) |
+| `WEAR_CATEGORIES`, `countsForWear(category)` | `color` and `topper`: the categories the untried and wear numbers count (#1003) |
 | `isCoatOrTreatment(category)` | True for top/base coats and treatments (spend-only in stats) |
 | `areDupeComparableCategories(a, b)` | Dupe rule: color ↔ color and topper ↔ topper only |
 | `manicureRoleForCategory(category)` | Mani-log role prefill: color → `color`, topper/top coat → `topper`, base coat/treatment → `base`, accessory → null |
