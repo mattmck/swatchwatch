@@ -60,6 +60,7 @@ import type {
   PolishUpdateRequest,
   PolishListResponse,
   PolishFilters,
+  GapSquaresResponse,
   PolishImageMatchRequest,
   PolishImageMatchResponse,
   PolishImportCreateRequest,
@@ -288,6 +289,7 @@ export async function listPolishes(
   if (filters?.status?.length) params.set("status", filters.status.join(","));
   if (filters?.untried) params.set("untried", "true");
   if (filters?.tone) params.set("tone", filters.tone);
+  if (filters?.gap) params.set("gap", filters.gap);
   if (filters?.families?.length) params.set("family", filters.families.join(","));
   if (filters?.categories?.length) params.set("category", filters.categories.join(","));
   if (filters?.tags?.length) params.set("tags", filters.tags.join(","));
@@ -318,6 +320,15 @@ export async function listPolishes(
     );
   }
   return listPolishesInFlight.get(cacheKey) as Promise<PolishListResponse>;
+}
+
+/** How many polishes the user could add per square of the Gap Map (`GET /api/catalog/gap-squares`). */
+export async function getGapSquares(options?: { signal?: AbortSignal }): Promise<GapSquaresResponse> {
+  const response = await fetch(`${API_BASE_URL}/catalog/gap-squares`, {
+    headers: await getAuthHeaders(),
+    signal: options?.signal,
+  });
+  return handleResponse<GapSquaresResponse>(response);
 }
 
 /**

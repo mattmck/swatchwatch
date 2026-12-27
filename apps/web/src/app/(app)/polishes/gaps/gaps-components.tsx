@@ -1,162 +1,234 @@
+import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
-import type { CollectionGapCell, HueFamily, LightnessBand, Polish } from "swatchwatch-shared";
-import { HUE_FAMILY_ORDER } from "@/lib/color-utils";
-import { ColorDot } from "@/components/color-dot";
-import { Badge } from "@/components/ui/badge";
-import { detailHref } from "@/lib/detail-href";
 import {
-  getVisibleItems,
-  LIGHTNESS_META,
-  shouldShowTruncationSummary,
-  type RowCellPresentation,
-  getRowCellPresentation,
+  GAP_HUE_META,
+  gapCellKey,
+  gapCellToSeedHex,
+  HUE_FAMILY_ORDER,
+  LIGHTNESS_BAND_ORDER,
+  type CollectionGapCell,
+  type GapCellSupply,
+  type Polish,
+} from "swatchwatch-shared";
+import { ColorDot } from "@/components/color-dot";
+import { StatusChip } from "@/components/status-chip";
+import { Button } from "@/components/ui/button";
+import { detailHref } from "@/lib/detail-href";
+import { cn } from "@/lib/utils";
+import {
+  BAND_LABELS,
+  SQUARE_STATE_META,
+  squareLabel,
+  squareName,
+  squareStyle,
+  type GapMap,
+  type SquareState,
 } from "./gaps-utils";
 
-export type CellBoundPolish = {
-  polish: Polish;
-  colorHex: string;
-  hueFamily: HueFamily;
-  lightnessBand: LightnessBand;
-  owned: boolean;
+/** Rows of a list before "Show all". */
+export const LIST_ROWS = 6;
+
+const SQUARE_CLASS: Record<SquareState, string> = {
+  none: "border-2 border-dashed border-muted-foreground/70",
+  few: "border-2 border-foreground/70",
+  covered: "border border-foreground/40",
 };
 
-/**
- * Compact list of polishes assigned to a selected heatmap cell.
- * @param title Section title.
- * @param items Matched polishes.
- * @param emptyLabel Message shown when `items` is empty.
- * @param resolveVisibleItems Optional override for computing visible rows (used by tests).
- * @param returnTo `returnTo` for the detail links (#348); defaults to the current page.
- * @returns A card-like list with count badge, up to six links, and optional truncation summary.
- */
-export function CellMatchesList({
-  title,
-  items,
-  emptyLabel,
-  resolveVisibleItems = getVisibleItems,
-  returnTo,
-}: {
-  title: string;
-  items: CellBoundPolish[];
-  emptyLabel: string;
-  resolveVisibleItems?: (items: CellBoundPolish[], maxVisible?: number) => CellBoundPolish[];
-  returnTo?: string;
-}) {
-  const visible = resolveVisibleItems(items, 6);
-
-  return (
-    <div className="rounded-md border bg-muted/30 p-2">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-          {title}
-        </p>
-        <Badge variant="outline" className="h-5 px-2 text-[10px]">
-          {items.length}
-        </Badge>
-      </div>
-      {visible.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{emptyLabel}</p>
-      ) : (
-        <div className="space-y-1.5">
-          {visible.map((item) => (
-            <Link
-              key={item.polish.id}
-              href={detailHref(item.polish.id, returnTo)}
-              className="flex items-center gap-2 rounded-md border bg-background/85 px-2 py-1.5 text-xs transition hover:bg-background"
-            >
-              <ColorDot hex={item.colorHex} size="sm" />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {item.polish.brand} · {item.polish.name}
-              </span>
-            </Link>
-          ))}
-          {shouldShowTruncationSummary(items.length, visible.length) && (
-            <p className="text-[11px] text-muted-foreground">
-              Showing {visible.length} of {items.length}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
+/** The color of a square that is not filled with it: a dot when there is none, a strip when there are a few. */
+function SquareColor({ cell, state }: { cell: Pick<CollectionGapCell, "hueFamily" | "lightnessBand">; state: SquareState }) {
+  if (state === "covered") return null;
+  const backgroundColor = gapCellToSeedHex(cell.hueFamily, cell.lightnessBand);
+  return state === "few" ? (
+    <span aria-hidden className="absolute inset-x-0 bottom-0 h-3 border-t border-foreground/40" style={{ backgroundColor }} />
+  ) : (
+    <span
+      aria-hidden
+      className="absolute bottom-1.5 left-1/2 size-2.5 -translate-x-1/2 rounded-full border border-foreground/40"
+      style={{ backgroundColor }}
+    />
   );
 }
 
 /**
- * Render one lightness row of heatmap cells across all hue families.
- * @param lightnessBand Row lightness band.
- * @param cellsByKey Precomputed cell lookup map.
- * @param maxCellCount Maximum cell count in analysis.
- * @param missingKeys Set of missing cell keys.
- * @param thinKeys Set of thin cell keys.
- * @param selectedCellKey Currently selected key.
- * @param onSelect Called with a cell key when user clicks a cell.
- * @param resolveCellPresentation Optional override for row cell derivation (used by tests).
- * @returns Row label plus one button per hue family; missing cell entries render as empty placeholders.
+ * The map: a row per hue family, a column per lightness band. Five columns, so all of it fits a
+ * phone without scrolling sideways. The labels are for the eye: every square says its own name.
  */
-export function Row({
-  lightnessBand,
-  cellsByKey,
-  maxCellCount,
-  missingKeys,
-  thinKeys,
-  selectedCellKey,
+export function SquareGrid({
+  map,
+  selectedKey,
   onSelect,
-  resolveCellPresentation = getRowCellPresentation,
 }: {
-  lightnessBand: LightnessBand;
-  cellsByKey: Map<string, CollectionGapCell>;
-  maxCellCount: number;
-  missingKeys: Set<string>;
-  thinKeys: Set<string>;
-  selectedCellKey: string | null;
+  map: GapMap;
+  selectedKey: string | null;
   onSelect: (key: string) => void;
-  resolveCellPresentation?: (params: {
-    hueFamily: HueFamily;
-    lightnessBand: LightnessBand;
-    cellsByKey: Map<string, CollectionGapCell>;
-    maxCellCount: number;
-    missingKeys: Set<string>;
-    thinKeys: Set<string>;
-    selectedCellKey: string | null;
-  }) => RowCellPresentation | null;
+}) {
+  const cells = new Map(map.analysis.cells.map((cell) => [gapCellKey(cell), cell]));
+  return (
+    <div
+      role="group"
+      aria-label="Your colors, by color family and from dark to light"
+      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
+    >
+      <span aria-hidden />
+      {LIGHTNESS_BAND_ORDER.map((band) => (
+        <span
+          key={band}
+          aria-hidden
+          className="self-end pb-1 text-center text-[11px] font-medium leading-tight text-muted-foreground sm:text-xs"
+        >
+          {BAND_LABELS[band]}
+        </span>
+      ))}
+      {HUE_FAMILY_ORDER.map((hueFamily) => (
+        <Fragment key={hueFamily}>
+          <span aria-hidden className="self-center pr-1 text-xs font-medium leading-tight sm:text-sm">
+            {/* A zero-width space: "Oranges/Corals" breaks after the slash, not in a word. */}
+            {GAP_HUE_META[hueFamily].label.replace("/", "/\u200B")}
+          </span>
+          {LIGHTNESS_BAND_ORDER.map((lightnessBand) => {
+            const key = gapCellKey({ hueFamily, lightnessBand });
+            const cell = cells.get(key) ?? { hueFamily, lightnessBand, count: 0 };
+            const state = map.states.get(key) ?? "none";
+            const selected = key === selectedKey;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-label={squareLabel(cell, state)}
+                aria-pressed={selected}
+                onClick={() => onSelect(key)}
+                style={squareStyle(cell, state)}
+                className={cn(
+                  "relative h-12 overflow-hidden rounded-lg text-center text-base font-bold tabular-nums outline-none",
+                  "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  state !== "covered" && "pb-3",
+                  SQUARE_CLASS[state],
+                  selected && "z-10 ring-3 ring-foreground ring-offset-2 ring-offset-card"
+                )}
+              >
+                {cell.count}
+                <SquareColor cell={cell} state={state} />
+              </button>
+            );
+          })}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** What the three looks of a square mean. */
+export function SquareLegend() {
+  const example = { hueFamily: "purples-violets", lightnessBand: "medium" } as const;
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+      {(["none", "few", "covered"] as const).map((state) => (
+        <li key={state} className="flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className={cn("relative inline-block size-6 overflow-hidden rounded", SQUARE_CLASS[state])}
+            style={squareStyle(example, state)}
+          >
+            <SquareColor cell={example} state={state} />
+          </span>
+          {SQUARE_STATE_META[state].label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One polish: its color and name, linking to its page, with `actions` under or beside it. */
+export function PolishRow({
+  polish,
+  hex,
+  estimated,
+  returnTo,
+  actions,
+}: {
+  polish: Polish;
+  hex: string | undefined;
+  estimated: boolean;
+  /** `returnTo` of the detail link (#348). */
+  returnTo: string;
+  actions?: ReactNode;
 }) {
   return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 @sm:flex-nowrap">
+      <Link
+        href={detailHref(polish.id, returnTo)}
+        className="flex min-h-11 min-w-0 flex-1 basis-full items-center gap-3 rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring @sm:basis-auto"
+      >
+        <ColorDot hex={hex} size="lg" className="shrink-0" />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium leading-snug">{polish.name}</span>
+          <span className="block text-xs text-muted-foreground">{polish.brand}</span>
+          {estimated && (
+            <span
+              className="block text-xs italic text-muted-foreground"
+              title="Guessed from the polish’s name, not measured from the bottle"
+            >
+              Estimated color
+            </span>
+          )}
+        </span>
+        {polish.status && polish.status !== "owned" && <StatusChip status={polish.status} className="ml-auto shrink-0" />}
+      </Link>
+      {actions && <div className="ml-auto shrink-0">{actions}</div>}
+    </li>
+  );
+}
+
+/** The user's own polishes on a square, the first few until "Show all". */
+export function OwnedList({ children }: { children: ReactNode[] }) {
+  const [all, setAll] = useState(false);
+  return (
     <>
-      <div className="flex items-center rounded-md border border-brand-lilac/45 bg-muted/40 px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground sm:px-3 sm:text-xs sm:tracking-[0.12em]">
-        {LIGHTNESS_META[lightnessBand].label}
-      </div>
-      {HUE_FAMILY_ORDER.map((hueFamily) => {
-        const cellView = resolveCellPresentation({
-          hueFamily,
-          lightnessBand,
-          cellsByKey,
-          maxCellCount,
-          missingKeys,
-          thinKeys,
-          selectedCellKey,
-        });
+      <ul className="divide-y divide-border/70">{all ? children : children.slice(0, LIST_ROWS)}</ul>
+      {!all && children.length > LIST_ROWS && (
+        <Button type="button" size="sm" variant="outline" onClick={() => setAll(true)}>
+          Show all {children.length}
+        </Button>
+      )}
+    </>
+  );
+}
 
-        if (!cellView) {
-          return <div key={`${hueFamily}:${lightnessBand}`} />;
-        }
-
+/** The squares worth filling, each with why: what the user has there and what the catalog has. */
+export function SuggestionList({
+  cells,
+  map,
+  supply,
+  onSelect,
+}: {
+  cells: readonly CollectionGapCell[];
+  map: GapMap;
+  supply: Readonly<Record<string, GapCellSupply>>;
+  onSelect: (key: string) => void;
+}) {
+  return (
+    <ul className="grid gap-2 sm:grid-cols-2">
+      {cells.map((cell) => {
+        const key = gapCellKey(cell);
         return (
-          <button
-            key={cellView.key}
-            type="button"
-            title={cellView.title}
-            onClick={() => onSelect(cellView.key)}
-            className={`group relative h-20 rounded-lg border p-2 text-left transition hover:scale-[1.02] hover:shadow-glow-brand ${cellView.className}`}
-            style={cellView.style}
-          >
-            <p className="text-[10px] font-medium uppercase tracking-[0.08em] opacity-75">
-              {cellView.lightnessShort}
-            </p>
-            <p className="mt-1 text-2xl font-black leading-none">{cellView.count}</p>
-            <p className="mt-1 text-[10px] font-medium opacity-80">{cellView.severityLabel}</p>
-          </button>
+          <li key={key}>
+            <button
+              type="button"
+              onClick={() => onSelect(key)}
+              className="flex min-h-14 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ColorDot hex={gapCellToSeedHex(cell.hueFamily, cell.lightnessBand)} size="lg" className="shrink-0" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium leading-snug">{squareName(cell)}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {map.states.get(key) === "none" ? "None yet" : `You have ${cell.count}`} ·{" "}
+                  {(supply[key]?.available ?? 0).toLocaleString("en-US")} in the catalog
+                </span>
+              </span>
+            </button>
+          </li>
         );
       })}
-    </>
+    </ul>
   );
 }

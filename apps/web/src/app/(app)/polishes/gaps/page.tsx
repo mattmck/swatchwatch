@@ -1,451 +1,564 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { resolveDisplayHex, type Polish } from "swatchwatch-shared";
-import { listAllPolishes } from "@/lib/api";
-import { isOwnedPolish } from "@/lib/inventory-status";
+import { useSearchParams } from "next/navigation";
 import {
-  analyzeCollectionGaps,
-  classifyHexToGapCell,
-  HUE_FAMILY_ORDER,
-  LIGHTNESS_BAND_ORDER,
-} from "@/lib/color-utils";
+  gapCellKey,
+  gapCellToSeedHex,
+  isEstimatedDisplayHex,
+  parseGapCellKey,
+  resolveDisplayHex,
+  type GapCellSupply,
+  type Polish,
+} from "swatchwatch-shared";
+import { ArrowRight, ArrowUp, LayoutGrid } from "lucide-react";
+import { toast } from "sonner";
+import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { BrandSpinner } from "@/components/brand-spinner";
+import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
+import { ColorDot } from "@/components/color-dot";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { trackOnboardingStepClicked } from "@/lib/metrics-events";
-import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
-import { LayoutGrid } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CellMatchesList, type CellBoundPolish, Row } from "./gaps-components";
+import { useAddGuard } from "@/hooks/use-add-guard";
+import { shadeGuardKey, type AddGuardIntent } from "@/lib/add-guard";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
+import { deletePolish, getGapSquares, getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
+import { bringIntoView } from "@/lib/bring-into-view";
 import {
-  cellKey,
+  collectionActionRequest,
+  optimisticPolish,
+  statusChangeEvent,
+  type CollectionAction,
+} from "@/lib/collection-actions";
+import { DEFAULT_RETURN_TO } from "@/lib/detail-href";
+import { isOwnedPolish } from "@/lib/inventory-status";
+import { trackOnboardingStepClicked } from "@/lib/metrics-events";
+import { loadErrorMessage } from "@/lib/offline";
+import { CATALOG_SEARCH_HREF, GETTING_STARTED_STEPS } from "@/lib/onboarding";
+import { trackEvent } from "@/lib/telemetry";
+import { LIST_ROWS, OwnedList, PolishRow, SquareGrid, SquareLegend, SuggestionList } from "./gaps-components";
+import {
+  buildGapMap,
+  gapSearchHref,
   gapsHref,
-  getGapSearchHref,
-  getSeverity,
-  HUE_META,
-  LIGHTNESS_META,
   parseGapCellParam,
-  SEVERITY_META,
-  sortCellsByGridOrder,
+  polishCount,
+  SQUARE_STATE_META,
+  squareLabel,
+  squareName,
+  squaresToFill,
 } from "./gaps-utils";
 
+const IMPORT_HREF = GETTING_STARTED_STEPS.find((step) => step.id === "import")?.href ?? "/polishes/import";
+
+/** What the catalog has on one square: the closest few to its color, and how many there are. */
+interface Matches {
+  key: string;
+  rows: Polish[];
+  total: number;
+}
+
 /**
- * Render the collection gap heatmap and selected-cell recommendations.
- *
- * Handles loading/error/empty states and derives cell severity + candidate
- * matches from the current polish catalog. The selected cell lives in the URL (`?cell=`, #348),
- * so browser back from a polish detail page restores it.
+ * The Gap Map: which colors of the collection are missing, thin or covered, and what would fill
+ * them. Loads the user's own polishes and one small table of catalog counts; the catalog itself
+ * stays on the server, which answers one square at a time, closest color first. The selected
+ * square lives in the URL (`?cell=`, #348), so browser back from another page restores it.
  */
 export default function PolishCollectionGapsPage() {
   return (
-    <Suspense fallback={<BrandSpinner label="Analyzing collection gaps…" />}>
-      <PolishCollectionGapsContent />
+    <Suspense fallback={<BrandSpinner label="Loading your collection…" />}>
+      <GapMapPage />
     </Suspense>
   );
 }
 
-function PolishCollectionGapsContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const urlCellKey = parseGapCellParam(searchParams.get("cell"));
-  const [polishes, setPolishes] = useState<Polish[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState(false);
+function GapMapPage() {
+  const [polishes, setPolishes] = useState<Polish[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    async function loadPolishes() {
-      try {
-        setLoading(true);
-        setError(null);
-        // Phase 1: the heatmap only needs owned shades, which is a small fast query.
-        // Color polishes only: toppers and coats have no meaningful hex (#349).
-        const ownedRows = await listAllPolishes({
-          availability: "owned",
-          categories: ["color"],
-          sortBy: "createdAt",
-          sortOrder: "desc",
-        });
-        if (cancelled) return;
-        setPolishes(ownedRows);
-        setLoading(false);
-
-        // An empty collection renders the "no collection yet" state, which never shows
-        // catalog suggestions, so skip the large catalog request entirely.
-        if (ownedRows.length === 0) {
-          setCatalogLoading(false);
-          return;
-        }
-
-        // Phase 2: the shared catalog feeds "Available To Add" suggestions. It is much
-        // larger, so it loads in the background after the map is already interactive.
-        try {
-          const allRows = await listAllPolishes({ categories: ["color"], sortBy: "createdAt", sortOrder: "desc" });
-          if (cancelled) return;
-          const merged = new Map(allRows.map((polish) => [polish.id, polish]));
-          for (const owned of ownedRows) merged.set(owned.id, owned);
-          setPolishes(Array.from(merged.values()));
-        } catch {
-          // Suggestions are optional; the owned-only map stays usable, but say so.
-          if (!cancelled) setCatalogError(true);
-        } finally {
-          if (!cancelled) setCatalogLoading(false);
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load collection");
-          setLoading(false);
-          setCatalogLoading(false);
-        }
-      }
-    }
-    loadPolishes();
+    // Color polishes only: toppers and coats have no color of their own (#349).
+    listAllPolishes({ availability: "owned", categories: ["color"], sortBy: "createdAt", sortOrder: "desc" })
+      .then((rows) => {
+        if (!cancelled) setPolishes(rows);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(loadErrorMessage(err, "Your collection didn’t load. Try again in a moment."));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
-  const ownedPolishes = useMemo(
-    () => polishes.filter(isOwnedPolish),
-    [polishes],
-  );
-  const cellBoundPolishes = useMemo<CellBoundPolish[]>(() => {
-    const rows: CellBoundPolish[] = [];
-    for (const polish of polishes) {
-      const hex = resolveDisplayHex(polish);
-      if (!hex) continue;
-      const normalizedHex = hex.toUpperCase();
-      const cell = classifyHexToGapCell(normalizedHex);
-      if (!cell) continue;
-      rows.push({
-        polish,
-        colorHex: normalizedHex,
-        hueFamily: cell.hueFamily,
-        lightnessBand: cell.lightnessBand,
-        owned: isOwnedPolish(polish),
-      });
-    }
-    return rows.sort((a, b) => {
-      const byBrand = a.polish.brand.localeCompare(b.polish.brand);
-      if (byBrand !== 0) return byBrand;
-      return a.polish.name.localeCompare(b.polish.name);
-    });
-  }, [polishes]);
+  if (polishes && polishes.length > 0) return <GapMapView polishes={polishes} setPolishes={setPolishes} />;
 
-  const ownedHexes = useMemo(() => {
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const polish of ownedPolishes) {
-      const hex = resolveDisplayHex(polish);
-      if (!hex) continue;
-      const canonical = hex.toUpperCase();
-      if (!/^#[0-9A-F]{6}$/.test(canonical)) continue;
-      if (seen.has(canonical)) continue;
-      seen.add(canonical);
-      result.push(canonical);
-    }
-    return result;
-  }, [ownedPolishes]);
-
-  const analysis = useMemo(() => analyzeCollectionGaps(ownedHexes), [ownedHexes]);
-  const cellsByKey = useMemo(
-    () => new Map(analysis.cells.map((cell) => [cellKey(cell), cell])),
-    [analysis.cells],
-  );
-
-  const missingKeys = useMemo(
-    () => new Set(analysis.missing.map((cell) => cellKey(cell))),
-    [analysis.missing],
-  );
-  const thinKeys = useMemo(
-    () => new Set(analysis.underrepresented.map((cell) => cellKey(cell))),
-    [analysis.underrepresented],
-  );
-
-  const maxCellCount = useMemo(
-    () => analysis.cells.reduce((max, cell) => Math.max(max, cell.count), 0),
-    [analysis.cells],
-  );
-
-  const recommendedCells = useMemo(() => {
-    const prioritized = [
-      ...sortCellsByGridOrder(analysis.missing),
-      ...analysis.underrepresented
-        .filter((cell) => !missingKeys.has(cellKey(cell)))
-        .sort((a, b) => a.count - b.count),
-    ];
-    return prioritized.slice(0, 6);
-  }, [analysis.missing, analysis.underrepresented, missingKeys]);
-
-  // URL selection when valid, else the first recommended cell (the previous default).
-  const defaultCell = recommendedCells[0] ?? analysis.cells[0] ?? null;
-  const selectedCellKey =
-    urlCellKey && cellsByKey.has(urlCellKey) ? urlCellKey : defaultCell ? cellKey(defaultCell) : null;
-  const setSelectedCellKey = useCallback(
-    (key: string) => router.replace(gapsHref(key), { scroll: false }),
-    [router]
-  );
-  const returnToHref = gapsHref(selectedCellKey);
-  const selectedCell = selectedCellKey ? cellsByKey.get(selectedCellKey) ?? null : null;
-  const selectedSeverity = selectedCell
-    ? getSeverity(selectedCell, missingKeys, thinKeys)
-    : null;
-  const selectedSeverityMeta =
-    selectedSeverity ? SEVERITY_META[selectedSeverity] : SEVERITY_META.healthy;
-  const selectedCellBoundPolishes = useMemo(() => {
-    if (!selectedCell) return [];
-    return cellBoundPolishes.filter(
-      (item) =>
-        item.hueFamily === selectedCell.hueFamily &&
-        item.lightnessBand === selectedCell.lightnessBand,
-    );
-  }, [selectedCell, cellBoundPolishes]);
-  const selectedOwnedMatches = useMemo(
-    () => selectedCellBoundPolishes.filter((item) => item.owned),
-    [selectedCellBoundPolishes],
-  );
-  const selectedCatalogMatches = useMemo(
-    () => selectedCellBoundPolishes.filter((item) => !item.owned),
-    [selectedCellBoundPolishes],
-  );
-
-  if (loading) return <BrandSpinner label="Analyzing collection gaps…" />;
-
-  if (error) {
-    return <ErrorState message={error} onRetry={() => window.location.reload()} />;
-  }
-
-  if (ownedPolishes.length === 0) {
-    return (
-      <div className="space-y-2">
-        <h1 className="heading-page">Collection Gap Map</h1>
+  return (
+    <div className="space-y-2">
+      <h1 className="heading-page">Gap Map</h1>
+      {polishes ? (
         <EmptyState
           icon={LayoutGrid}
-          title="Your gap map needs a collection"
-          description="Once you own a few polishes, this map shows the colors you have plenty of and the ones you're missing."
-          actionLabel="Search the catalog"
-          actionHref={CATALOG_SEARCH_HREF}
-          onAction={() => trackOnboardingStepClicked({ step: "search", surface: "gaps_empty", ownedCount: 0 })}
+          title="Your gap map needs a few polishes"
+          description="Once you own some, this map shows the colors you have plenty of and the ones you’re missing."
+          actionLabel={PRIMARY_ADD_POLISH_OPTION.title}
+          actionHref={PRIMARY_ADD_POLISH_OPTION.href}
+          onAction={() => trackOnboardingStepClicked({ step: "scan", surface: "gaps_empty", ownedCount: 0 })}
+          secondaryAction={[
+            {
+              label: "Import a spreadsheet",
+              href: IMPORT_HREF,
+              onClick: () => trackOnboardingStepClicked({ step: "import", surface: "gaps_empty", ownedCount: 0 }),
+            },
+            {
+              label: "Search the catalog",
+              href: CATALOG_SEARCH_HREF,
+              onClick: () => trackOnboardingStepClicked({ step: "search", surface: "gaps_empty", ownedCount: 0 }),
+            },
+          ]}
+          className="min-h-[420px]"
+        />
+      ) : error ? (
+        <ErrorState
+          title="Couldn’t load your collection"
+          message={error}
+          onRetry={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      ) : (
+        <BrandSpinner label="Loading your collection…" />
+      )}
+    </div>
+  );
+}
+
+function GapMapView({
+  polishes,
+  setPolishes,
+}: {
+  polishes: Polish[];
+  setPolishes: React.Dispatch<React.SetStateAction<Polish[] | null>>;
+}) {
+  const selectedKey = parseGapCellParam(useSearchParams().get("cell"));
+  const map = useMemo(() => buildGapMap(polishes), [polishes]);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const selectedKeyRef = useRef(selectedKey);
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey;
+  }, [selectedKey]);
+
+  // How much the catalog has per square, for "What to add next".
+  const [supply, setSupply] = useState<Record<string, GapCellSupply> | null>(null);
+  const [supplyFailed, setSupplyFailed] = useState(false);
+  const [supplyAttempt, setSupplyAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    getGapSquares({ signal: controller.signal })
+      .then((response) => setSupply(response.squares))
+      .catch(() => {
+        if (!controller.signal.aborted) setSupplyFailed(true);
+      });
+    return () => controller.abort();
+  }, [supplyAttempt]);
+
+  // The catalog's closest colors on the selected square. Rows of another square are never shown:
+  // they are kept with the key they were asked for.
+  const [matches, setMatches] = useState<Matches | null>(null);
+  const [matchesAttempt, setMatchesAttempt] = useState(0);
+  // The last request that was answered or failed; any other one is still on its way.
+  const matchesRequest = `${selectedKey}#${matchesAttempt}`;
+  const [settled, setSettled] = useState<{ request: string; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!selectedKey) return;
+    const cell = parseGapCellKey(selectedKey);
+    if (!cell) return;
+    const controller = new AbortController();
+    listPolishes(
+      {
+        gap: selectedKey,
+        nearHex: [gapCellToSeedHex(cell.hueFamily, cell.lightnessBand)],
+        availability: "not-owned",
+        categories: ["color"],
+        pageSize: LIST_ROWS,
+      },
+      { signal: controller.signal }
+    )
+      .then((response) => {
+        setMatches({ key: selectedKey, rows: response.polishes, total: response.total });
+        setSettled({ request: matchesRequest, failed: false });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSettled({ request: matchesRequest, failed: true });
+      });
+    return () => controller.abort();
+  }, [selectedKey, matchesRequest]);
+
+  const shown = matches && matches.key === selectedKey ? matches : null;
+  // Nothing to list yet, or every row listed was added ("Show more"): say how the request is doing.
+  const needsRows = !shown || (shown.rows.length === 0 && shown.total > 0);
+  const matchesLoading = needsRows && settled?.request !== matchesRequest;
+  const matchesFailed = needsRows && !matchesLoading && settled?.failed === true;
+
+  const select = useCallback((key: string) => {
+    // Not `router.replace`: that fetches the page's data again before the square shows as chosen.
+    // Next keeps `useSearchParams` and Back in step with the History API. Only the query is
+    // written: the static export needs the path's trailing slash for a reload.
+    window.history.replaceState(null, "", `?${new URLSearchParams({ cell: key }).toString()}`);
+    // On a phone the details are below the map: a tap has to show what it did.
+    bringIntoView(detailRef.current);
+  }, []);
+
+  // Add guard (#266), as everywhere a polish is added: owned near-dupes are shown first.
+  const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking } = useAddGuard();
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
+
+  /** Put a saved row where it now belongs: on the map when owned, else back in the list. */
+  const applyRow = useCallback(
+    (row: Polish) => {
+      if (!isOwnedPolish(row)) {
+        setMatches((prev) => prev && { ...prev, rows: prev.rows.map((p) => (p.id === row.id ? row : p)) });
+        return;
+      }
+      setPolishes((prev) => [row, ...(prev ?? []).filter((p) => p.id !== row.id)]);
+      const key = buildGapMap([row]).placed[0]?.squareKey;
+      // Another square may have been chosen, and loaded, while this was being saved.
+      setMatches((prev) =>
+        prev && prev.key === key
+          ? { ...prev, rows: prev.rows.filter((p) => p.id !== row.id), total: Math.max(0, prev.total - 1) }
+          : prev
+      );
+      setSupply((prev) => {
+        if (!prev || !key || !prev[key]) return prev;
+        const { available, measured } = prev[key];
+        return {
+          ...prev,
+          [key]: {
+            available: Math.max(0, available - 1),
+            measured: Math.max(0, measured - (isEstimatedDisplayHex(row) ? 0 : 1)),
+          },
+        };
+      });
+      // The row and its buttons are gone from the list, and the focus with them.
+      if (selectedKeyRef.current === key) detailHeadingRef.current?.focus({ preventScroll: true });
+    },
+    [setPolishes]
+  );
+
+  const saveAction = useCallback(
+    async (polish: Polish, action: CollectionAction, source: QuickActionSource) => {
+      const request = collectionActionRequest(polish, action);
+      if (!request) return;
+      const label = `${polish.brand} ${polish.name}`;
+      setSaving((prev) => new Set(prev).add(polish.id));
+      try {
+        const expected = optimisticPolish(polish, action);
+        const saved =
+          request.method === "delete"
+            ? await deletePolish(polish.id).then(() => expected)
+            : { ...polish, ...(await updatePolish(polish.id, request.body)) };
+        applyRow(saved);
+        if (action.kind === "set-tried") {
+          trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
+          toast.success(action.date !== null ? "Marked as tried" : "Marked as untried", { description: label });
+          return;
+        }
+        trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
+        if (saved.status === "owned") toast.success("Added to your collection", { description: label });
+        else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
+        else if (request.method === "delete") toast.success("Removed from wishlist", { description: label });
+      } catch {
+        toast.error(`Couldn’t update ${label}`, { description: "Nothing was changed. Try again." });
+      } finally {
+        setSaving((prev) => {
+          const next = new Set(prev);
+          next.delete(polish.id);
+          return next;
+        });
+      }
+    },
+    [applyRow]
+  );
+
+  const handleAction = useCallback(
+    (polish: Polish, action: CollectionAction, source: QuickActionSource) => {
+      const intent: AddGuardIntent | null =
+        action.kind !== "set-status"
+          ? null
+          : action.status === "owned"
+            ? "own"
+            : action.status === "wishlist"
+              ? "wishlist"
+              : null;
+      if (!intent) {
+        void saveAction(polish, action, source);
+        return;
+      }
+      void guardAdd({
+        guardKey: shadeGuardKey(polish.id),
+        shadeLabel: `${polish.brand} ${polish.name}`,
+        status: polish.status,
+        intent,
+        surface: "gap-map",
+        loadDupes: () => getPolishDupes(polish.id),
+        proceed: (finalIntent) =>
+          saveAction(polish, finalIntent === "wishlist" ? { kind: "set-status", status: "wishlist" } : action, source),
+      });
+    },
+    [guardAdd, saveAction]
+  );
+
+  const counts = useMemo(() => {
+    const states = [...map.states.values()];
+    return { none: states.filter((s) => s === "none").length, few: states.filter((s) => s === "few").length };
+  }, [map]);
+  const estimatedCount = map.placed.filter((item) => item.estimated).length;
+  const toFill = useMemo(() => (supply ? squaresToFill(map, supply) : null), [map, supply]);
+
+  const selectedCell = map.analysis.cells.find((cell) => gapCellKey(cell) === selectedKey) ?? null;
+  const selectedState = (selectedKey && map.states.get(selectedKey)) || "none";
+  const ownedHere = map.placed.filter((item) => item.squareKey === selectedKey);
+  const returnTo = gapsHref(selectedKey);
+
+  if (map.placed.length === 0) {
+    return (
+      <div className="space-y-2">
+        <h1 className="heading-page">Gap Map</h1>
+        <EmptyState
+          icon={LayoutGrid}
+          title="Your polishes have no color yet"
+          description="The map places each polish by its color, and none of yours has one. Scan a bottle, or open a polish to give it a color."
+          actionLabel={PRIMARY_ADD_POLISH_OPTION.title}
+          actionHref={PRIMARY_ADD_POLISH_OPTION.href}
+          secondaryAction={{ label: "Open my polishes", href: DEFAULT_RETURN_TO }}
           className="min-h-[420px]"
         />
       </div>
     );
   }
 
-  if (ownedHexes.length === 0) {
-    return (
-      <EmptyState
-        title="No colors available yet"
-        description="We need at least one polish with a detectable display color to build a gap map."
-        actionLabel="Open Polishes"
-        actionHref="/polishes"
-        className="min-h-[420px]"
-      />
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="heading-page">Collection Gap Map</h1>
-          <p className="text-muted-foreground">
-            See where your owned shades are dense, thin, or missing across hue and lightness.
-          </p>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/polishes/search">Open Color Search</Link>
-        </Button>
+    <div className="space-y-4 sm:space-y-6">
+      <div>
+        <h1 className="heading-page">Gap Map</h1>
+        <p className="text-muted-foreground">The colors you own, the ones you’re missing, and what would fill them.</p>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <Card className="relative overflow-hidden border border-brand-purple/20 py-0 sm:py-6">
-          <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple" />
-          <CardContent className="p-3 sm:p-4">
-            <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Owned Shades</p>
-            <p className="mt-1 text-2xl font-black text-gradient-brand">{ownedHexes.length}</p>
-            <p className="hidden text-xs text-muted-foreground sm:block">Unique display colors in your collection</p>
-          </CardContent>
-        </Card>
-        <Card className="relative overflow-hidden border border-rose-300/40 py-0 sm:py-6">
-          <span className="absolute inset-y-0 left-0 w-1 bg-rose-500/70" />
-          <CardContent className="p-3 sm:p-4">
-            <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Missing Cells</p>
-            <p className="mt-1 text-2xl font-black text-rose-600 dark:text-rose-300">{analysis.missing.length}</p>
-            <p className="hidden text-xs text-muted-foreground sm:block">No owned shades in that bucket</p>
-          </CardContent>
-        </Card>
-        <Card className="relative overflow-hidden border border-amber-300/40 py-0 sm:py-6">
-          <span className="absolute inset-y-0 left-0 w-1 bg-amber-500/70" />
-          <CardContent className="p-3 sm:p-4">
-            <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">Thin Cells</p>
-            <p className="mt-1 text-2xl font-black text-amber-600 dark:text-amber-300">{analysis.underrepresented.length}</p>
-            <p className="hidden text-xs text-muted-foreground sm:block">Represented, but below healthy coverage</p>
-          </CardContent>
-        </Card>
-      </div>
+      <dl className="grid grid-cols-3 gap-2 sm:gap-3">
+        <Tile label="On the map" value={map.placed.length} hint="Polishes you own, by color" />
+        <Tile label="Colors with none" value={counts.none} hint={`Of ${map.analysis.cells.length} squares`} />
+        <Tile label="With just a few" value={counts.few} hint="Room for more" />
+      </dl>
 
-      <Card className="relative overflow-hidden border border-brand-purple/20 bg-card/95">
-        <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-pink-soft via-brand-lilac to-brand-purple" />
-        <CardHeader>
-          <CardTitle>Hue × Lightness Heatmap</CardTitle>
-          <CardDescription>
-            Click any cell to inspect it. Missing and thin cells are prioritized for next-buy suggestions.
-          </CardDescription>
-        </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              {(["missing", "thin", "healthy"] as const).map((severity) => (
-                <Badge
-                  key={severity}
-                  variant="outline"
-                  className={SEVERITY_META[severity].badgeClassName}
-                >
-                  {SEVERITY_META[severity].label}
-                </Badge>
-              ))}
-            <span className="ml-auto">
-              {analysis.cells.length} total cells ({HUE_FAMILY_ORDER.length} hue families × {LIGHTNESS_BAND_ORDER.length} lightness bands)
-            </span>
-          </div>
-
-          <div className="overflow-x-auto pb-2">
-            <div className="min-w-[640px] sm:min-w-[920px]">
-              <div className="grid grid-cols-[76px_repeat(8,minmax(64px,1fr))] gap-1.5 sm:grid-cols-[140px_repeat(8,minmax(88px,1fr))] sm:gap-2">
-                <div />
-                {HUE_FAMILY_ORDER.map((hueFamily) => (
-                  <div
-                    key={hueFamily}
-                    className="rounded-md border border-brand-lilac/45 bg-muted/40 px-1 py-2 text-center text-[11px] font-semibold leading-tight sm:px-2"
-                  >
-                    {/* Break after the slash ("Oranges/Corals") rather than mid-word on phones. */}
-                    {HUE_META[hueFamily].label.replace("/", "/\u200B")}
-                  </div>
-                ))}
-
-                {LIGHTNESS_BAND_ORDER.map((lightnessBand) => (
-                  <Row
-                    key={lightnessBand}
-                    lightnessBand={lightnessBand}
-                    cellsByKey={cellsByKey}
-                    maxCellCount={maxCellCount}
-                    missingKeys={missingKeys}
-                    thinKeys={thinKeys}
-                    selectedCellKey={selectedCellKey}
-                    onSelect={setSelectedCellKey}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
-        <Card className="border border-brand-lilac/35">
-          <CardHeader>
-            <CardTitle>Selected Cell</CardTitle>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
+        <Card ref={mapRef} className="gap-4 py-4 sm:py-6">
+          <CardHeader className="px-3 sm:px-6">
+            <CardTitle>Your colors</CardTitle>
             <CardDescription>
-              {selectedCell
-                ? `${HUE_META[selectedCell.hueFamily].label} • ${LIGHTNESS_META[selectedCell.lightnessBand].label}`
-                : "Select a heatmap cell"}
+              Each number is how many polishes you own in that color. Choose a square to see them and what you could add.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            {selectedCell ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{HUE_META[selectedCell.hueFamily].label}</Badge>
-                  <Badge variant="outline">{LIGHTNESS_META[selectedCell.lightnessBand].label}</Badge>
-                  <Badge
-                    variant="outline"
-                    className={selectedSeverityMeta.badgeClassName}
-                  >
-                    {selectedSeverityMeta.label}
-                  </Badge>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Owned shades in this exact cell:{" "}
-                  <span className="font-semibold text-foreground">{selectedOwnedMatches.length}</span>
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {selectedSeverityMeta.description}
-                </p>
-                <div className="grid gap-3 lg:grid-cols-2">
-                  <CellMatchesList
-                    title="In Your Collection"
-                    items={selectedOwnedMatches}
-                    emptyLabel="No owned shades in this cell yet."
-                    returnTo={returnToHref}
-                  />
-                  <CellMatchesList
-                    title="Available To Add"
-                    items={selectedCatalogMatches}
-                    returnTo={returnToHref}
-                    emptyLabel={
-                      catalogLoading
-                        ? "Loading catalog suggestions…"
-                        : catalogError
-                          ? "Catalog suggestions are unavailable right now."
-                          : "No additional catalog shades currently in this cell."
-                    }
-                  />
-                </div>
-                <Button asChild size="sm" variant="outline">
-                  <Link href={getGapSearchHref(selectedCell)}>
-                    Explore Seed Color in Search
-                  </Link>
-                </Button>
+          <CardContent className="space-y-4 px-3 sm:px-6">
+            <SquareGrid map={map} selectedKey={selectedKey} onSelect={select} />
+            <SquareLegend />
+            {(estimatedCount > 0 || map.withoutColor > 0) && (
+              <div className="space-y-1 text-xs text-muted-foreground">
+                {estimatedCount > 0 && (
+                  <p>
+                    {polishCount(estimatedCount)} placed by an estimated color, a guess from the name, until there is a
+                    measured one.
+                  </p>
+                )}
+                {map.withoutColor > 0 && (
+                  <p>
+                    {polishCount(map.withoutColor)} without a color {map.withoutColor === 1 ? "is" : "are"} not on the map.
+                  </p>
+                )}
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">Select a cell in the heatmap.</p>
             )}
           </CardContent>
         </Card>
 
-        <Card className="border border-brand-lilac/35">
-          <CardHeader>
-            <CardTitle>What To Add Next</CardTitle>
-            <CardDescription>Priority cells sorted from emptiest to fullest.</CardDescription>
+        <Card
+          ref={detailRef}
+          className="gap-4 py-4 sm:py-6 xl:sticky xl:top-6 xl:col-start-2 xl:row-span-2 xl:row-start-1"
+        >
+          {selectedCell ? (
+            <>
+              <CardHeader className="px-3 sm:px-6">
+                <h2
+                  ref={detailHeadingRef}
+                  tabIndex={-1}
+                  className="heading-card flex items-center gap-3 outline-none"
+                >
+                  <ColorDot
+                    hex={gapCellToSeedHex(selectedCell.hueFamily, selectedCell.lightnessBand)}
+                    size="lg"
+                    className="shrink-0"
+                  />
+                  {squareName(selectedCell)}
+                </h2>
+                <CardDescription>
+                  {selectedState === "none"
+                    ? SQUARE_STATE_META.none.description
+                    : `You own ${polishCount(ownedHere.length)}. ${SQUARE_STATE_META[selectedState].description}`}
+                </CardDescription>
+                <p role="status" className="sr-only">
+                  {squareLabel(selectedCell, selectedState)}.{" "}
+                  {shown ? `${polishCount(shown.total)} in the catalog to add.` : ""}
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-6 px-3 sm:px-6">
+                {ownedHere.length > 0 && (
+                  <section aria-labelledby="gap-owned" className="@container space-y-1">
+                    <h3 id="gap-owned" className="text-sm font-semibold">
+                      In your collection ({ownedHere.length})
+                    </h3>
+                    <OwnedList key={selectedKey}>
+                      {ownedHere.map((item) => (
+                        <PolishRow key={item.polish.id} {...item} returnTo={returnTo} />
+                      ))}
+                    </OwnedList>
+                  </section>
+                )}
+
+                <section aria-labelledby="gap-add" aria-busy={matchesLoading} className="@container space-y-1">
+                  <h3 id="gap-add" className="text-sm font-semibold">
+                    You could add{shown ? ` (${shown.total.toLocaleString("en-US")})` : ""}
+                  </h3>
+                  {matchesFailed ? (
+                    <InlineError
+                      message="The catalog didn’t answer."
+                      onRetry={() => setMatchesAttempt((n) => n + 1)}
+                    />
+                  ) : matchesLoading || !shown ? (
+                    <p className="py-3 text-sm text-muted-foreground">Finding the closest colors…</p>
+                  ) : shown.total === 0 ? (
+                    <p className="py-1 text-sm text-muted-foreground">
+                      {ownedHere.length > 0
+                        ? "You own everything the catalog has in this color."
+                        : "Nothing in the catalog has this color, so there is nothing to miss."}
+                    </p>
+                  ) : shown.rows.length === 0 ? (
+                    // The ones listed were all added.
+                    <Button type="button" size="sm" variant="outline" onClick={() => setMatchesAttempt((n) => n + 1)}>
+                      Show more
+                    </Button>
+                  ) : (
+                    <ul className="divide-y divide-border/70">
+                      {shown.rows.map((polish) => (
+                        <PolishRow
+                          key={polish.id}
+                          polish={polish}
+                          hex={resolveDisplayHex(polish)}
+                          estimated={isEstimatedDisplayHex(polish)}
+                          returnTo={returnTo}
+                          actions={
+                            <CollectionQuickActions
+                              polish={polish}
+                              pending={saving.has(polish.id) || isChecking(shadeGuardKey(polish.id))}
+                              onAction={(action, source) => handleAction(polish, action, source)}
+                              onQuantityChange={() => {}}
+                            />
+                          }
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline">
+                    <Link href={gapSearchHref(selectedCell)}>
+                      See all in Color Search
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="xl:hidden"
+                    onClick={() => mapRef.current?.scrollIntoView({ block: "start" })}
+                  >
+                    <ArrowUp aria-hidden="true" />
+                    Back to the map
+                  </Button>
+                </div>
+              </CardContent>
+            </>
+          ) : (
+            <CardHeader className="px-3 sm:px-6">
+              <CardTitle>No color chosen</CardTitle>
+              <CardDescription>
+                Choose a square on the map, or a suggestion, to see your polishes in that color and the closest ones you
+                could add.
+              </CardDescription>
+            </CardHeader>
+          )}
+        </Card>
+
+        <Card className="gap-4 py-4 sm:py-6">
+          <CardHeader className="px-3 sm:px-6">
+            <CardTitle>What to add next</CardTitle>
+            <CardDescription>The biggest gaps in your collection that the catalog can fill.</CardDescription>
           </CardHeader>
-          <CardContent>
-            {recommendedCells.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nice coverage. No missing or thin cells right now.
-              </p>
+          <CardContent className="px-3 sm:px-6">
+            {supply && toFill ? (
+              toFill.length > 0 ? (
+                <SuggestionList cells={toFill} map={map} supply={supply} onSelect={select} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {counts.none + counts.few === 0
+                    ? "Every color is well covered."
+                    : "No big gaps right now. Where you have few or none, the catalog has little to offer too."}
+                </p>
+              )
+            ) : supplyFailed ? (
+              <InlineError
+                message="Suggestions didn’t load."
+                onRetry={() => {
+                  setSupplyFailed(false);
+                  setSupplyAttempt((n) => n + 1);
+                }}
+              />
             ) : (
-              <div className="flex flex-wrap gap-2">
-                {recommendedCells.map((cell) => {
-                  const key = cellKey(cell);
-                  const severity = getSeverity(cell, missingKeys, thinKeys);
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSelectedCellKey(key)}
-                      className={`rounded-full border px-3 py-2 text-xs transition sm:py-1 ${
-                        severity === "missing"
-                          ? "border-rose-400/65 bg-rose-100/80 text-rose-800 hover:bg-rose-200/80 dark:bg-rose-950/40 dark:text-rose-100"
-                          : "border-amber-400/65 bg-amber-100/80 text-amber-800 hover:bg-amber-200/80 dark:bg-amber-950/40 dark:text-amber-100"
-                      }`}
-                      title={`Count: ${cell.count}`}
-                    >
-                      {LIGHTNESS_META[cell.lightnessBand].label} {HUE_META[cell.hueFamily].label} ({cell.count})
-                    </button>
-                  );
-                })}
-              </div>
+              <p className="text-sm text-muted-foreground">Checking the catalog…</p>
             )}
           </CardContent>
         </Card>
       </div>
+
+      <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={returnTo} />
+    </div>
+  );
+}
+
+function Tile({ label, value, hint }: { label: string; value: number; hint: string }) {
+  return (
+    <div className="flex flex-col rounded-xl border border-border/70 bg-card p-3 shadow-sm sm:p-4">
+      <dt className="text-xs text-muted-foreground sm:text-sm">{label}</dt>
+      <dd className="mt-auto pt-1">
+        <span className="text-2xl font-bold tabular-nums">{value.toLocaleString("en-US")}</span>
+        <span className="hidden text-xs text-muted-foreground sm:block">{hint}</span>
+      </dd>
+    </div>
+  );
+}
+
+function InlineError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 py-1 text-sm">
+      <p>{message}</p>
+      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+        Try again
+      </Button>
     </div>
   );
 }

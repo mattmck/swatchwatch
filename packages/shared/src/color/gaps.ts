@@ -50,6 +50,17 @@ const GAP_LIGHTNESS_SEED: Record<LightnessBand, number> = {
   light: 0.86,
 };
 
+/** Below this OKLCH chroma a color is a neutral, whatever its hue. */
+export const GAP_NEUTRAL_MAX_CHROMA = 0.04;
+
+/** Upper OKLCH lightness limit (exclusive) of each band, darkest first; anything above is `light`. */
+export const GAP_LIGHTNESS_LIMITS: readonly (readonly [Exclude<LightnessBand, "light">, number])[] = [
+  ["dark", 0.3],
+  ["dark-medium", 0.44],
+  ["medium", 0.6],
+  ["medium-light", 0.76],
+];
+
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
 /** Stable `hueFamily:lightnessBand` key of a cell. */
@@ -74,10 +85,11 @@ export function parseGapCellKey(
  * map and the color filters agree on what is red, yellow or blue (#804; OKLCH red is about 29,
  * yellow 100 and blue 265 degrees, unlike HSL). Hue decides alone, whatever the lightness, so
  * every cell can be filled, with two exceptions: dark pinks (wine, burgundy) are reds and dark
- * greenish yellows (olive) are greens.
+ * greenish yellows (olive) are greens. `packages/functions/src/lib/gap-square.ts` builds the same
+ * decision in SQL; change both together (`tests/gap-square.e2e.test.cjs` compares them).
  */
 function classifyHueFamily(L: number, C: number, h: number): HueFamily {
-  if (C < 0.04 || Number.isNaN(h)) return "neutrals";
+  if (C < GAP_NEUTRAL_MAX_CHROMA || Number.isNaN(h)) return "neutrals";
   const t = COLOR_FAMILY_THRESHOLDS;
   if (h >= t.magentaMinHue || h < t.redMinHue) {
     const wine = L < t.darkPinkMaxLightness && (h >= t.berrySplitHue || h < t.redMinHue);
@@ -92,11 +104,7 @@ function classifyHueFamily(L: number, C: number, h: number): HueFamily {
 }
 
 function classifyLightnessBand(L: number): LightnessBand {
-  if (L < 0.3) return "dark";
-  if (L < 0.44) return "dark-medium";
-  if (L < 0.6) return "medium";
-  if (L < 0.76) return "medium-light";
-  return "light";
+  return GAP_LIGHTNESS_LIMITS.find(([, limit]) => L < limit)?.[0] ?? "light";
 }
 
 /** Heatmap cell of a `#RRGGBB` hex, or `null` for anything else. */
@@ -158,7 +166,7 @@ export function sortGapCellsByGridOrder(cells: readonly CollectionGapCell[]): Co
   });
 }
 
-/** "What to add next": missing cells in grid order, then thin cells emptiest first; at most `limit`. */
+/** "What to add next" without knowing the catalog (mobile): missing cells in grid order, then thin cells emptiest first; at most `limit`. */
 export function recommendGapCells(analysis: CollectionGapAnalysis, limit = 6): CollectionGapCell[] {
   const missingKeys = new Set(analysis.missing.map(gapCellKey));
   const prioritized = [
@@ -166,4 +174,32 @@ export function recommendGapCells(analysis: CollectionGapAnalysis, limit = 6): C
     ...analysis.underrepresented.filter((cell) => !missingKeys.has(gapCellKey(cell))).sort((a, b) => a.count - b.count),
   ];
   return prioritized.slice(0, limit);
+}
+
+/**
+ * "What to add next" for someone who can buy from the catalog: the empty and thin cells the catalog
+ * can fill, most worthwhile first; at most `limit`.
+ *
+ * `supply` is how many catalog shades the user could add per cell key (`GET /api/catalog/gap-squares`,
+ * measured colors only). Cells rank by how far the collection falls short of the catalog there: if a
+ * tenth of the catalog is dark blue, a tenth of the collection would be expected to be. So a large
+ * collection is sent to its biggest hole, which need not be an empty cell, and a small one to the
+ * common colors it lacks. A cell that is not short is no gap and is left out: one the catalog has
+ * nothing for, and a thin one that already holds its share (four dark golds, in a catalog with one).
+ */
+export function recommendFillableGapCells(
+  analysis: CollectionGapAnalysis,
+  supply: Readonly<Record<string, number>>,
+  limit = 6,
+): CollectionGapCell[] {
+  const owned = analysis.cells.reduce((sum, cell) => sum + cell.count, 0);
+  const totalSupply = analysis.cells.reduce((sum, cell) => sum + (supply[gapCellKey(cell)] ?? 0), 0);
+  if (totalSupply === 0) return [];
+  const shortfall = (cell: CollectionGapCell) =>
+    ((supply[gapCellKey(cell)] ?? 0) / totalSupply) * Math.max(owned, 1) - cell.count;
+  // The sort is stable, so equal cells keep the grid order.
+  return sortGapCellsByGridOrder([...analysis.missing, ...analysis.underrepresented])
+    .filter((cell) => shortfall(cell) > 0)
+    .sort((a, b) => shortfall(b) - shortfall(a))
+    .slice(0, limit);
 }

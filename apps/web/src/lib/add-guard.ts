@@ -41,7 +41,8 @@ export type AddGuardSurface =
   | "rapid-add"
   | "polish-form-create"
   | "polish-form-edit"
-  | "looks";
+  | "looks"
+  | "gap-map";
 
 /** Abandon the dupe check after this long and proceed with the add. */
 export const ADD_GUARD_TIMEOUT_MS = 2000;
