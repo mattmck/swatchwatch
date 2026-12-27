@@ -83,7 +83,7 @@ npm run dev:mobile       # → mobile via Expo (see apps/mobile/README.md)
 | Command | What it does |
 |---------|-------------|
 | `npm run setup` | Install workspace dependencies (`npm ci`) |
-| `npm run setup:worktree` | Ready a new worktree: copy `.env` + `local.settings.json` from the primary checkout, `npm ci` if needed, build shared types |
+| `npm run setup:worktree` | Ready a new worktree: copy `.env`, `local.settings.json` and `apps/web/.env.local` from the primary checkout, `npm ci` if needed, build shared types |
 | `npm run dev:infra` | Start local Postgres + Azurite containers in Docker |
 | `npm run dev` | Run shared type watcher, Functions host, and web dev server together (CTRL+C stops all) |
 | `npm run dev:web` | Next.js dev server (port 3000) |

@@ -5,7 +5,7 @@ Covers the npm scripts an agent runs by hand (dev, build, test, migrations, eval
 ```bash
 # From repo root — all use npm workspaces
 npm run setup            # Install workspace dependencies (npm ci)
-npm run setup:worktree   # Ready a new worktree: copy .env + local.settings.json from the primary checkout, npm ci if needed, build shared types (scripts/worktree-setup.sh)
+npm run setup:worktree   # Ready a new worktree: copy .env, local.settings.json and apps/web/.env.local from the primary checkout, npm ci if needed, build shared types (scripts/worktree-setup.sh)
 npm run dev              # Shared types + Functions + web (parallel)
 npm run dev:infra        # Start local Postgres + Azurite containers
 npm run dev:web          # Next.js dev server (port 3000)
@@ -74,6 +74,13 @@ If you run web/functions separately without the watcher flow, build `packages/sh
 ```bash
 npm run build:shared
 ```
+
+**After switching branch in a worktree**, run `npm run build:shared` before you commit, even if you changed nothing in
+`packages/shared`: `packages/shared/dist` is ignored by git, so it stays as the previous branch built it, and the
+pre-commit hook runs every test against it (on 2026-12-26 a stale build failed three web tests that way).
+
+**Web env file in a worktree:** `npm run setup:worktree` also copies `apps/web/.env.local` from the primary checkout; it
+never overwrites a file the worktree has. Without that file the web app shows "Authentication Not Configured".
 
 **Azure Functions debugging:** Use the VS Code launch config "Attach to Node Functions" which runs the `func: host start` task (builds, watches, starts func on port 9229).
 
