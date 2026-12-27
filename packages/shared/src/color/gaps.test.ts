@@ -189,8 +189,8 @@ describe("recommendFillableGapCells", () => {
   const keys = (hexes: string[], limit?: number) =>
     recommendFillableGapCells(analyzeCollectionGaps(hexes), supply, limit).map(gapCellKey);
 
-  it("names only cells the catalog can fill", () => {
-    assert.deepEqual(keys([RED]), ["neutrals:light", "blues-teals:light", "greens:medium", "reds:dark-medium"]);
+  it("names only cells the catalog can fill, and not a thin one that already holds its share", () => {
+    assert.deepEqual(keys([RED]), ["neutrals:light", "blues-teals:light", "greens:medium"]);
     assert.deepEqual(recommendFillableGapCells(analyzeCollectionGaps([RED]), {}), []);
   });
   it("follows the collection: what one person lacks another has", () => {
@@ -201,6 +201,20 @@ describe("recommendFillableGapCells", () => {
     // 200 reds and one nude: nudes are far below their share, and medium greens are empty but rare.
     const order = keys([...Array<string>(200).fill(RED), NUDE]);
     assert.ok(order.indexOf("neutrals:light") < order.indexOf("greens:medium"), order.join(", "));
+  });
+  it("suggests nothing to a collection with a few of what the catalog hardly has", () => {
+    // Ten polishes per cell, but four dark golds; the catalog has one dark gold among thousands.
+    const golds = "yellows-golds:dark-medium";
+    const all = analyzeCollectionGaps([]).cells.map(gapCellKey);
+    const hexes = analyzeCollectionGaps([]).cells.flatMap((cell) =>
+      Array<string>(gapCellKey(cell) === golds ? 4 : 10).fill(gapCellToSeedHex(cell.hueFamily, cell.lightnessBand))
+    );
+    const analysis = analyzeCollectionGaps(hexes);
+    assert.deepEqual(analysis.underrepresented.map(gapCellKey), [golds]);
+    const catalog = Object.fromEntries(all.map((key) => [key, key === golds ? 1 : 200]));
+    assert.deepEqual(recommendFillableGapCells(analysis, catalog), []);
+    // The same four are a gap when the catalog is full of them.
+    assert.deepEqual(recommendFillableGapCells(analysis, { ...catalog, [golds]: 400 }).map(gapCellKey), [golds]);
   });
   it("stops at the limit", () => {
     assert.equal(keys([RED], 2).length, 2);

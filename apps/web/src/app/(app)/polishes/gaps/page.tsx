@@ -172,8 +172,10 @@ function GapMapView({
   // The catalog's closest colors on the selected square. Rows of another square are never shown:
   // they are kept with the key they were asked for.
   const [matches, setMatches] = useState<Matches | null>(null);
-  const [failedKey, setFailedKey] = useState<string | null>(null);
   const [matchesAttempt, setMatchesAttempt] = useState(0);
+  // The last request that was answered or failed; any other one is still on its way.
+  const matchesRequest = `${selectedKey}#${matchesAttempt}`;
+  const [settled, setSettled] = useState<{ request: string; failed: boolean } | null>(null);
   useEffect(() => {
     if (!selectedKey) return;
     const cell = parseGapCellKey(selectedKey);
@@ -191,16 +193,19 @@ function GapMapView({
     )
       .then((response) => {
         setMatches({ key: selectedKey, rows: response.polishes, total: response.total });
-        setFailedKey(null);
+        setSettled({ request: matchesRequest, failed: false });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailedKey(selectedKey);
+        if (!controller.signal.aborted) setSettled({ request: matchesRequest, failed: true });
       });
     return () => controller.abort();
-  }, [selectedKey, matchesAttempt]);
+  }, [selectedKey, matchesRequest]);
 
   const shown = matches && matches.key === selectedKey ? matches : null;
-  const matchesFailed = !shown && failedKey === selectedKey;
+  // Nothing to list yet, or every row listed was added ("Show more"): say how the request is doing.
+  const needsRows = !shown || (shown.rows.length === 0 && shown.total > 0);
+  const matchesLoading = needsRows && settled?.request !== matchesRequest;
+  const matchesFailed = needsRows && !matchesLoading && settled?.failed === true;
 
   const select = useCallback((key: string) => {
     // Not `router.replace`: that fetches the page's data again before the square shows as chosen.
@@ -260,6 +265,11 @@ function GapMapView({
             ? await deletePolish(polish.id).then(() => expected)
             : { ...polish, ...(await updatePolish(polish.id, request.body)) };
         applyRow(saved);
+        if (action.kind === "set-tried") {
+          trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
+          toast.success(action.date !== null ? "Marked as tried" : "Marked as untried", { description: label });
+          return;
+        }
         trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
         if (saved.status === "owned") toast.success("Added to your collection", { description: label });
         else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
@@ -419,19 +429,16 @@ function GapMapView({
                   </section>
                 )}
 
-                <section aria-labelledby="gap-add" aria-busy={!shown && !matchesFailed} className="@container space-y-1">
+                <section aria-labelledby="gap-add" aria-busy={matchesLoading} className="@container space-y-1">
                   <h3 id="gap-add" className="text-sm font-semibold">
                     You could add{shown ? ` (${shown.total.toLocaleString("en-US")})` : ""}
                   </h3>
                   {matchesFailed ? (
                     <InlineError
                       message="The catalog didn’t answer."
-                      onRetry={() => {
-                        setFailedKey(null);
-                        setMatchesAttempt((n) => n + 1);
-                      }}
+                      onRetry={() => setMatchesAttempt((n) => n + 1)}
                     />
-                  ) : !shown ? (
+                  ) : matchesLoading || !shown ? (
                     <p className="py-3 text-sm text-muted-foreground">Finding the closest colors…</p>
                   ) : shown.total === 0 ? (
                     <p className="py-1 text-sm text-muted-foreground">
@@ -510,7 +517,7 @@ function GapMapView({
                 <p className="text-sm text-muted-foreground">
                   {counts.none + counts.few === 0
                     ? "Every color is well covered."
-                    : "The catalog has nothing more in the colors you’re short of."}
+                    : "No big gaps right now. Where you have few or none, the catalog has little to offer too."}
                 </p>
               )
             ) : supplyFailed ? (

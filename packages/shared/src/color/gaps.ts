@@ -181,10 +181,11 @@ export function recommendGapCells(analysis: CollectionGapAnalysis, limit = 6): C
  * can fill, most worthwhile first; at most `limit`.
  *
  * `supply` is how many catalog shades the user could add per cell key (`GET /api/catalog/gap-squares`,
- * measured colors only). A cell without any is left out: nothing sold has that color. The rest rank
- * by how far the collection falls short of the catalog there: if a tenth of the catalog is dark
- * blue, a tenth of the collection would be expected to be. So a large collection is sent to its
- * biggest hole, which need not be an empty cell, and a small one to the common colors it lacks.
+ * measured colors only). Cells rank by how far the collection falls short of the catalog there: if a
+ * tenth of the catalog is dark blue, a tenth of the collection would be expected to be. So a large
+ * collection is sent to its biggest hole, which need not be an empty cell, and a small one to the
+ * common colors it lacks. A cell that is not short is no gap and is left out: one the catalog has
+ * nothing for, and a thin one that already holds its share (four dark golds, in a catalog with one).
  */
 export function recommendFillableGapCells(
   analysis: CollectionGapAnalysis,
@@ -193,11 +194,12 @@ export function recommendFillableGapCells(
 ): CollectionGapCell[] {
   const owned = analysis.cells.reduce((sum, cell) => sum + cell.count, 0);
   const totalSupply = analysis.cells.reduce((sum, cell) => sum + (supply[gapCellKey(cell)] ?? 0), 0);
+  if (totalSupply === 0) return [];
   const shortfall = (cell: CollectionGapCell) =>
     ((supply[gapCellKey(cell)] ?? 0) / totalSupply) * Math.max(owned, 1) - cell.count;
   // The sort is stable, so equal cells keep the grid order.
   return sortGapCellsByGridOrder([...analysis.missing, ...analysis.underrepresented])
-    .filter((cell) => (supply[gapCellKey(cell)] ?? 0) > 0)
+    .filter((cell) => shortfall(cell) > 0)
     .sort((a, b) => shortfall(b) - shortfall(a))
     .slice(0, limit);
 }

@@ -59,7 +59,9 @@ async function mockApi(page: Page, owned = OWNED): Promise<Mock> {
     if (query.has("gap")) {
       if (mock.fail.matches) return route.fulfill({ status: 500, json: { error: "x" } });
       const blue = query.get("gap") === "blues-teals:light";
-      return route.fulfill({ json: { polishes: blue ? catalog : [], total: blue ? 370 : 0, page: 1, pageSize: 6 } });
+      const left = catalog.filter((p) => p.status !== "owned");
+      const rows = left.length > 0 ? left : [shade(21, "Next Blue", "#A0CCF0")];
+      return route.fulfill({ json: { polishes: blue ? rows : [], total: blue ? 370 : 0, page: 1, pageSize: 6 } });
     }
     if (mock.fail.owned) return route.fulfill({ status: 500, json: { error: "Failed to fetch polishes" } });
     return route.fulfill({ json: { polishes: owned, total: owned.length, page: 1, pageSize: 250 } });
@@ -192,6 +194,54 @@ test("a save that lands after another square was chosen leaves that square's num
   await expect(square(page, "Blues/Teals, light: 1 polish, just a few")).toBeVisible();
   await expect(page.getByRole("heading", { name: "In your collection (2)" })).toBeVisible();
   await expect(square(page, /^Reds, dark:/)).toBeFocused();
+});
+
+test("Show more, after every listed polish was added, says when it is loading and when it failed", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  for (const name of ["Sky High", "Cloud Nine", "Maybe Blue"]) {
+    await page.getByRole("button", { name: `Mark OPI ${name} as owned` }).click();
+    await expect(page.getByRole("button", { name: `Mark OPI ${name} as owned` })).toHaveCount(0);
+  }
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/polishes?*gap=*", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  mock.fail.matches = true;
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect(page.getByText("Finding the closest colors…")).toBeVisible();
+  release();
+  await expect(page.getByText("The catalog didn’t answer.")).toBeVisible();
+  mock.fail.matches = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("The catalog didn’t answer.")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Next Blue/ })).toBeVisible();
+});
+
+test("marking a polish as tried is confirmed", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  await page.getByRole("button", { name: "More actions for OPI Cloud Nine" }).click();
+  await page.getByRole("menuitemradio", { name: "Destash" }).click();
+  await expect(page.getByRole("link", { name: /Cloud Nine.*Destash/ })).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.getByRole("button", { name: "More actions for OPI Cloud Nine" }).click();
+  await page.getByRole("menuitem", { name: "Mark tried today" }).click();
+  await expect(page.getByText("Marked as tried")).toBeVisible();
+});
+
+test("a collection with no gap the catalog can fill is told so", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/catalog/gap-squares", (route) =>
+    route.fulfill({ json: { squares: { "blues-teals:dark": { available: 1, measured: 1 }, "reds:dark": { available: 900, measured: 900 } } } })
+  );
+  await page.goto("/polishes/gaps/");
+  await expect(page.getByText(/^No big gaps right now/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /in the catalog$/ })).toHaveCount(0);
 });
 
 test("an empty collection leads to Rapid Add and import", async ({ page }) => {
