@@ -158,7 +158,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
           <ul className="mt-2 flex flex-wrap gap-1.5" aria-hidden>
             {reasons.map((reason) => (
               <li key={reason.kind}>
-                <Badge variant="outline" className="border-brand-purple/30 text-xs font-normal">
+                <Badge variant="outline" className="text-xs font-normal">
                   {reason.label}
                 </Badge>
               </li>
@@ -168,7 +168,7 @@ export function PickForMePanel({ polishes: initialPolishes, source }: PickForMeP
       </div>
 
       {pairings !== null && (
-        <section aria-label="Pairings" className="rounded-lg border border-dashed border-brand-purple/30 p-3">
+        <section aria-label="Pairings" className="rounded-lg border p-3">
           {pairings.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No close harmony in your collection for this one. Try it solo, or pick again.

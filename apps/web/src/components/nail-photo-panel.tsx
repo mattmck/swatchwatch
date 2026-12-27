@@ -184,7 +184,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
     photoTile = imageFallback;
   } else {
     photoTile = (
-      <div className="flex size-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-brand-purple/25 bg-muted/30 p-2 text-center text-xs text-muted-foreground">
+      <div className="flex size-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-input p-2 text-center text-xs text-muted-foreground">
         <Camera className="size-5" aria-hidden="true" />
         <span>No nail photo yet</span>
       </div>

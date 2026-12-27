@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
-import { deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
+import { ApiError, deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -596,6 +596,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           }
         })
         .catch((err: unknown) => {
+          // Deleted on another device since: read the list again, so it shows as it is now.
+          if (err instanceof ApiError && err.status === 404) refreshDueRef.current = true;
           settleWrite(original.status, original.status);
           setPolishes((prev) => rollbackOptimistic(prev, polishId, optimistic, original));
           const reason = err instanceof Error && err.message ? `: ${err.message}` : "";

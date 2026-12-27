@@ -6,7 +6,7 @@ import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
 import { cn } from "@/lib/utils";
 
 /** The primary action's look, for a ready-made `action` control that should match it. */
-export const EMPTY_STATE_PRIMARY_CLASS = "bg-gradient-brand text-white shadow-glow-brand hover:opacity-90";
+export const EMPTY_STATE_PRIMARY_CLASS = "bg-primary text-primary-foreground hover:bg-primary/90";
 
 type EmptyStateAction = {
   label: string;

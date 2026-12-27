@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { FinishName, PolishCreateRequest, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
+import { changedPolishFields } from "@/lib/polish-form-changes";
 import { ChevronDown, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
@@ -119,6 +120,10 @@ function PolishFormFields() {
   // Edit mode: the color shown when loaded. Sent back only when it was changed, so saving another
   // field never turns a guessed color into the brand's own.
   const [originalHex, setOriginalHex] = useState("");
+  // Edit mode: the form as loaded, so that a save sends only what was changed in it.
+  const loadedFormRef = useRef<typeof form | null>(null);
+  // Edit mode: the fields of saves that got no answer. They may be stored, so they are sent again.
+  const unansweredFieldsRef = useRef(new Set<string>());
   // The optional fields: folded away on a new polish, open when editing.
   const [moreOpen, setMoreOpen] = useState(isEditing);
   // Add guard (#266): saving as owned/wishlist shows owned near-dupes first.
@@ -181,7 +186,7 @@ function PolishFormFields() {
           legacyFinish: data.finish ?? "",
           primary: existingFinishes[0],
         });
-        setForm({
+        const loadedForm = {
           brand: data.brand ?? "",
           name: data.name ?? "",
           color: data.color ?? "",
@@ -189,14 +194,17 @@ function PolishFormFields() {
           finishes: Array.from(new Set(existingFinishes)),
           collection: data.collection ?? "",
           quantity: String(data.quantity ?? 1),
-          status: data.status ?? "owned",
+          status: data.status ?? ("owned" as PolishStatus),
           purchasePrice: data.purchasePrice != null ? String(data.purchasePrice) : "",
           purchaseCurrency: data.purchaseCurrency ?? "",
           size: data.size ?? "",
           rating: data.rating ?? 0,
           notes: data.notes ?? "",
           tags: data.tags?.join(", ") ?? "",
-        });
+        };
+        // Not in the collection yet: this save adds it, with every field.
+        loadedFormRef.current = data.status ? loadedForm : null;
+        setForm(loadedForm);
       })
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(loadErrorMessage(err, "The polish could not be loaded."));
@@ -244,7 +252,7 @@ function PolishFormFields() {
       // Editing sends an emptied name too, so it is cleared.
       collection: isEditing ? form.collection.trim() : form.collection.trim() || undefined,
     };
-    const payload: PolishUpdateRequest = {
+    const fullPayload: PolishUpdateRequest = {
       ...(catalogPolish ? {} : shadeFields),
       quantity,
       status,
@@ -259,6 +267,14 @@ function PolishFormFields() {
         ? { barcode: scanPrefill.barcode, barcodeFormat: scanPrefill.barcodeFormat }
         : {}),
     };
+    const loadedForm = loadedFormRef.current;
+    const payload =
+      isEditing && loadedForm
+        ? {
+            ...Object.fromEntries(Object.entries(fullPayload).filter(([key]) => unansweredFieldsRef.current.has(key))),
+            ...changedPolishFields(loadedForm, form, fullPayload),
+          }
+        : fullPayload;
     // `status`, not `form.status`: an owned polish saved with 0 bottles is archived, not an add.
     const intent: AddGuardIntent | null =
       status === "owned" ? "own" : status === "wishlist" ? "wishlist" : null;
@@ -330,6 +346,7 @@ function PolishFormFields() {
       }
     } catch (err: unknown) {
       unansweredRef.current = !(err instanceof ApiError) || err.status >= 500;
+      if (unansweredRef.current) Object.keys(payload).forEach((key) => unansweredFieldsRef.current.add(key));
       setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
     } finally {
       setSubmitting(false);
@@ -683,7 +700,7 @@ function PolishFormFields() {
                 placeholder="Formula notes, number of coats, etc."
                 value={form.notes}
                 onChange={(e) => update("notes", e.target.value)}
-                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+                className="flex w-full rounded-lg border border-input bg-card px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
               />
             </div>
 
@@ -711,7 +728,6 @@ function PolishFormFields() {
               <Button
                 type="submit"
                 disabled={submitting}
-                className="bg-gradient-brand text-white hover:opacity-90 disabled:opacity-60"
               >
                 {submitting ? "Saving…" : isEditing ? "Save Changes" : "Save Polish"}
               </Button>

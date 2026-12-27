@@ -35,7 +35,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
-import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
+import { PolishSwatch, PolishTip, SwatchWords } from "@/components/polish-tip";
 import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
@@ -572,16 +572,8 @@ export default function PolishDetailClient({
                   className="-mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="flex shrink-0 items-center" aria-hidden>
-                    {isTopper ? (
-                      <TopperSwatch size="md" className="ring-2 ring-white/80" />
-                    ) : (
-                      <ColorDot hex={displayHex} size="md" className="ring-2 ring-white/80" />
-                    )}
-                    {isTopper ? (
-                      <TopperSwatch size="md" className="-ml-2 ring-2 ring-white/80" />
-                    ) : (
-                      <ColorDot hex={dupe.displayHex} size="md" className="-ml-2 ring-2 ring-white/80" />
-                    )}
+                    <PolishSwatch polish={polish} decorative />
+                    <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} topper={isTopper} className="ml-1" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{dupe.name}</p>
@@ -830,10 +822,9 @@ function ColorMetricBar({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>{label}</span>
-        <span className="font-mono">{value}</span>
+        <span>{value}</span>
       </div>
-      <div className="relative h-3 overflow-hidden rounded-full border border-border/70 bg-muted/40">
-        <div className="absolute inset-0" style={{ background: gradient }} />
+      <div className="relative h-3 rounded-full border border-border/70" style={{ background: gradient }}>
         <span
           aria-hidden
           className="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border-2 border-white bg-black shadow-sm"

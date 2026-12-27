@@ -58,7 +58,6 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
         size={compact ? "sm" : "default"}
         disabled={disabled}
         onClick={() => fileInputRef.current?.click()}
-        className={compact ? undefined : "bg-gradient-brand text-white hover:opacity-90"}
       >
         <Upload aria-hidden="true" />
         {compact ? "Choose another" : "Choose photo"}
@@ -118,8 +117,8 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
       className={cn(
         "flex min-h-[260px] flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
         dragging
-          ? "border-brand-purple bg-brand-pink-light/40 dark:bg-brand-purple/20"
-          : "border-brand-purple/25 bg-muted/30",
+          ? "border-primary bg-accent"
+          : "border-input bg-card",
       )}
     >
       <div className="inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
@@ -477,7 +476,7 @@ type MatchEmptyStateProps = {
 /** Compact empty state for the results card, with an in-page action and an optional link. */
 export function MatchEmptyState({ title, description, actionLabel, onAction, linkLabel, linkHref }: MatchEmptyStateProps) {
   return (
-    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-brand-purple/25 bg-muted/20 px-4 py-8 text-center">
+    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-input px-4 py-8 text-center">
       <div>
         <p className="font-semibold text-foreground">{title}</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
@@ -485,7 +484,7 @@ export function MatchEmptyState({ title, description, actionLabel, onAction, lin
       {(actionLabel || linkLabel) && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           {actionLabel && onAction && (
-            <Button type="button" size="sm" onClick={onAction} className="bg-gradient-brand text-white hover:opacity-90">
+            <Button type="button" size="sm" onClick={onAction}>
               {actionLabel}
             </Button>
           )}
