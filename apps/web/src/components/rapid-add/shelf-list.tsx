@@ -17,7 +17,6 @@ import {
   type ShelfEntry,
   type ShelfQuickAction,
 } from "@/lib/rapid-add-shelf";
-import { cn } from "@/lib/utils";
 
 export interface ShelfListProps {
   entries: readonly ShelfEntry[];

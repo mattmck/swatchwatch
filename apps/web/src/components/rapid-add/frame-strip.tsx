@@ -2,6 +2,7 @@
 
 import { AlertCircle, CheckCircle2, ImageIcon, Loader2, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { photoLabel } from "@/lib/bottle-rapid-add";
 import type { CaptureFrameEntry } from "@/lib/rapid-add-flow";
 import { cn } from "@/lib/utils";
 
@@ -30,15 +31,15 @@ export function FrameStrip({ frames, onRetry, onRemove, allowRemoveUploaded = fa
         >
           {frame.dataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
-            <img src={frame.dataUrl} alt={`${frame.frameType} photo`} className="aspect-square w-full object-cover" />
+            <img src={frame.dataUrl} alt={`${photoLabel(frame)} photo`} className="aspect-square w-full object-cover" />
           ) : (
             // A photo from before a reload: it is on the server, not here.
-            <div role="img" aria-label={`${frame.frameType} photo`} className="flex aspect-square w-full items-center justify-center bg-muted">
+            <div role="img" aria-label={`${photoLabel(frame)} photo`} className="flex aspect-square w-full items-center justify-center bg-muted">
               <ImageIcon className="size-6 text-muted-foreground" aria-hidden />
             </div>
           )}
-          <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium capitalize text-white">
-            {frame.frameType}
+          <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white">
+            {photoLabel(frame)}
           </span>
           <span className="absolute right-1 top-1 rounded-full bg-background/90 p-0.5">
             {frame.status === "uploading" && (

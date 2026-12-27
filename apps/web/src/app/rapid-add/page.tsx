@@ -219,7 +219,7 @@ export default function RapidAddPage() {
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link href={manualAddHref({})}>Manual Add</Link>
+          <Link href={manualAddHref({})}>Add manually</Link>
         </Button>
       </div>
 

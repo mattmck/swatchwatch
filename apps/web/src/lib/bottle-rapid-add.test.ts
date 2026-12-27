@@ -7,6 +7,7 @@ import {
   bottleAddQuantity,
   bottleEvidence,
   echoMatchesBatch,
+  photoLabel,
   pickRowView,
   savedNotice,
   surfaceChipStatus,
@@ -97,13 +98,15 @@ describe("surfaceChipStatus", () => {
 });
 
 describe("pickRowView", () => {
-  it("formats confidence, color distance and ownership", () => {
+  it("says the color agrees, and the ownership", () => {
     const row = pickRowView(
       candidate({ hex: "#112233", colorDistance: 0.0412, ownership: { relationship: "owned", quantity: 2 } }),
       null,
     );
-    assert.equal(row.confidenceLabel, "87% match");
-    assert.equal(row.colorDeltaLabel, "Δ color 0.04");
+    assert.equal(row.colorLabel, "Same color as your photo");
+    assert.equal(pickRowView(candidate({ colorDistance: 0.08 }), null).colorLabel, "Similar color to your photo");
+    // A right shade can be this far off: nothing is said against it.
+    assert.equal(pickRowView(candidate({ colorDistance: 0.11 }), null).colorLabel, null);
     assert.equal(row.ownershipLabel, "Owned × 2");
     assert.equal(row.hex, "#112233");
     assert.equal(row.brandName, null);
@@ -111,7 +114,7 @@ describe("pickRowView", () => {
 
   it("omits the color delta when the glass photo gave none and labels a wishlist row", () => {
     const row = pickRowView(candidate({ ownership: { relationship: "wishlisted" } }), null);
-    assert.equal(row.colorDeltaLabel, null);
+    assert.equal(row.colorLabel, null);
     assert.equal(row.ownershipLabel, "On wishlist");
     assert.equal(pickRowView(candidate(), null).ownershipLabel, null);
   });
@@ -249,6 +252,15 @@ describe("echoMatchesBatch", () => {
   it("rejects an echo for a brand the batch no longer has", () => {
     assert.equal(echoMatchesBatch(hints, { raw: "OPI", brandId: "1", name: "OPI" }), false);
     assert.equal(echoMatchesBatch(EMPTY_STICKY_HINTS, { raw: "OPI", brandId: "1", name: "OPI" }), false);
+  });
+});
+
+describe("photoLabel", () => {
+  it("names the side a photo shows, else what it was taken for", () => {
+    assert.equal(photoLabel({ frameType: "label", quality: { surface: "front" } }), "Front");
+    assert.equal(photoLabel({ frameType: "label", quality: { surface: "bottom" } }), "Bottom");
+    assert.equal(photoLabel({ frameType: "color", quality: { surface: "glass" } }), "Glass");
+    assert.equal(photoLabel({ frameType: "barcode", quality: {} }), "Barcode");
   });
 });
 

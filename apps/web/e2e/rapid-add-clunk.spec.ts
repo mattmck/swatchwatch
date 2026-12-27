@@ -153,7 +153,7 @@ test("a new shade read off the bottle is added with one tap", async ({ page }) =
   await uploadFrontPhoto(page);
   const form = page.getByRole("region", { name: "Add it as new" });
   await expect(form.getByText("Read from the bottle, check it.")).toBeVisible();
-  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await form.getByRole("button", { name: "Add to collection", exact: true }).click();
   await expect(page.getByText("Added to your collection:")).toBeVisible();
   expect(api.sent.find((c) => c.call === "create")?.body).toMatchObject({ brand: "Tiny Brand", name: "Night" });
 });
@@ -165,10 +165,10 @@ test("a new shade whose name was not read says what Add waits for", async ({ pag
   const form = page.getByRole("region", { name: "Add it as new" });
   const why = form.getByText("We couldn't read the name. Type it to add the bottle.");
   await expect(why).toBeVisible();
-  await expect(form.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Add to collection", exact: true })).toBeDisabled();
   await form.getByLabel("Shade name").fill("Night");
   await expect(why).toHaveCount(0);
-  await expect(form.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+  await expect(form.getByRole("button", { name: "Add to collection", exact: true })).toBeEnabled();
 });
 
 test.describe("the bottle's barcode in view", () => {
