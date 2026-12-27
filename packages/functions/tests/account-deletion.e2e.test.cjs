@@ -18,10 +18,9 @@
  * filled from local.settings.json) to create the users and to check the rows. The users are
  * inserted directly, which is what a first sign-in does; their tokens are `dev:<user_id>`.
  *
- * Blobs: when the host has blob storage (AZURE_STORAGE_CONNECTION, e.g. local Azurite) both users
- * upload a real nail photo through the API, and after the deletion the other user's photo is
- * still served. CI's "API E2E" host runs without blob storage, so there the photos are
- * `image_asset` rows only: the deleted user's blob deletes fail, which must leave those rows in
+ * Blobs: when the host has blob storage (AZURE_STORAGE_CONNECTION: Azurite locally and in CI's
+ * "API E2E" job) both users upload a real nail photo through the API, and after the deletion the
+ * other user's photo is still served. On a host without it the photos are `image_asset` rows only: the deleted user's blob deletes fail, which must leave those rows in
  * place for the orphan-media sweep (`mediaPending`), and the other user's rows stay as they were.
  *
  * Every case skips (not fails) when the host or database is missing, unless
