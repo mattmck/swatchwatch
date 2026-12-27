@@ -53,6 +53,18 @@ export function resolveProductCategory(value: unknown): ProductCategory {
   return isProductCategory(value) ? value : "color";
 }
 
+/**
+ * The categories the wear numbers are about (untried, worn vs waiting, most worn, cost per wear):
+ * color polishes and toppers. Base coats, top coats and treatments are never "untried" (D-C, #1003);
+ * they count toward spend only. The API builds its SQL from this list (`WEAR_CATEGORY_SQL`).
+ */
+export const WEAR_CATEGORIES = ["color", "topper"] as const satisfies readonly ProductCategory[];
+
+/** True when a polish of this category counts in the wear numbers; a missing category is `color`. */
+export function countsForWear(category: unknown): boolean {
+  return (WEAR_CATEGORIES as readonly ProductCategory[]).includes(resolveProductCategory(category));
+}
+
 /** Coats and treatments: clear/functional products that count toward spend only (D-C). */
 export function isCoatOrTreatment(category: unknown): boolean {
   const resolved = resolveProductCategory(category);

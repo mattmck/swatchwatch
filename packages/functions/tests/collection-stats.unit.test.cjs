@@ -120,6 +120,7 @@ function item(userId, shadeId, fields = {}) {
     id: nextId++,
     userId,
     shadeId,
+    category: "color",
     status: "owned",
     price: null,
     currency: null,
@@ -168,6 +169,8 @@ let lib;
 function rowsFor(userId) {
   return inventory.filter((row) => row.userId === userId);
 }
+const isSpend = (row) => row.category !== "accessory";
+const isWear = (row) => row.category === "color" || row.category === "topper";
 function shadeCols(row) {
   return {
     inventoryItemId: String(row.id),
@@ -211,17 +214,19 @@ function handle(rawSql, params = []) {
         status: rows[0].status,
         currency: rows[0].currency,
         items: rows.length,
-        untried: rows.filter((r) => !r.triedAt).length,
-        worn: rows.filter((r) => r.wearCount > 0).length,
-        priced: rows.filter((r) => r.price !== null).length,
-        pricedWorn: rows.filter((r) => r.price !== null && r.wearCount > 0).length,
-        pricedUnworn: rows.filter((r) => r.price !== null && r.wearCount === 0).length,
+        spendable: rows.filter(isSpend).length,
+        priced: rows.filter((r) => isSpend(r) && r.price !== null).length,
+        wearable: rows.filter(isWear).length,
+        untried: rows.filter((r) => isWear(r) && r.status === "owned" && !r.triedAt).length,
+        worn: rows.filter((r) => isWear(r) && r.wearCount > 0).length,
+        pricedWorn: rows.filter((r) => isWear(r) && r.price !== null && r.wearCount > 0).length,
+        pricedUnworn: rows.filter((r) => isWear(r) && r.price !== null && r.wearCount === 0).length,
       })),
     };
   }
   if (sql === sqlOf(lib.STATS_SPEND_BY_BRAND_SQL)) {
     const [, statuses, topN] = params;
-    const spent = mine.filter((r) => statuses.includes(r.status) && r.price !== null);
+    const spent = mine.filter((r) => statuses.includes(r.status) && isSpend(r) && r.price !== null);
     const out = [];
     for (const [, rows] of groupBy(spent, (r) => r.currency ?? "")) {
       const brands = [...groupBy(rows, brandOf).entries()]
@@ -251,7 +256,7 @@ function handle(rawSql, params = []) {
     const [, statuses, start, end] = params;
     const bucket = (r) => r.purchaseDate ?? r.createdAt.slice(0, 10);
     const spent = mine.filter(
-      (r) => statuses.includes(r.status) && r.price !== null && bucket(r) >= start && bucket(r) < end
+      (r) => statuses.includes(r.status) && isSpend(r) && r.price !== null && bucket(r) >= start && bucket(r) < end
     );
     return {
       rows: [...groupBy(spent, (r) => JSON.stringify([r.currency, bucket(r).slice(0, 7)])).values()].map((rows) => ({
@@ -269,7 +274,7 @@ function handle(rawSql, params = []) {
   if (sql === sqlOf(lib.STATS_MOST_WORN_SQL)) {
     return {
       rows: mine
-        .filter((r) => r.wearCount > 0)
+        .filter((r) => isWear(r) && r.wearCount > 0)
         .sort((a, b) => b.wearCount - a.wearCount || String(b.lastWornAt).localeCompare(String(a.lastWornAt)) || a.id - b.id)
         .slice(0, params[1])
         .map((r) => ({ ...shadeCols(r), status: r.status, wearCount: r.wearCount, lastWornAt: r.lastWornAt ? new Date(r.lastWornAt) : null })),
@@ -277,7 +282,7 @@ function handle(rawSql, params = []) {
   }
   if (sql === sqlOf(lib.STATS_COST_PER_WEAR_SQL)) {
     const n = params[1];
-    const worn = mine.filter((r) => r.status === "owned" && r.price !== null && r.wearCount > 0);
+    const worn = mine.filter((r) => isWear(r) && r.status === "owned" && r.price !== null && r.wearCount > 0);
     const out = [];
     for (const [, rows] of groupBy(worn, (r) => r.currency ?? "")) {
       const ranked = rows
@@ -319,6 +324,7 @@ for (const [id, exports] of Object.entries(mockModules)) {
 
 lib = require("../dist/lib/collection-stats");
 const buyLink = require("../dist/lib/buy-link");
+const { UNTRIED_SQL } = require("../dist/lib/inventory");
 const polishCache = require("../dist/lib/polish-cache");
 require("../dist/functions/stats");
 
@@ -351,6 +357,8 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 const EMPTY_ROWS = { counts: [], spendByBrand: [], spendByMonth: [], mostWorn: [], costPerWear: [], wishlistPrices: [] };
 const NOW = new Date("2026-10-17T12:00:00Z");
+/** A `STATS_COUNTS_SQL` row; all its polishes are colors unless `spendable` / `wearable` say otherwise. */
+const counts = (status, currency, row) => ({ status, currency, spendable: row.items, wearable: row.items, ...row });
 
 describe("monthWindow", () => {
   it("covers the current UTC month and the 11 before it", () => {
@@ -452,7 +460,7 @@ describe("buildCollectionStats", () => {
     const stats = lib.buildCollectionStats(
       {
         ...EMPTY_ROWS,
-        counts: [{ status: "owned", currency: "USD", items: 9, untried: 0, worn: 7, priced: 9, pricedWorn: 7, pricedUnworn: 2 }],
+        counts: [counts("owned", "USD", { items: 9, untried: 0, worn: 7, priced: 9, pricedWorn: 7, pricedUnworn: 2 })],
         costPerWear: cpwRows,
       },
       NOW
@@ -470,10 +478,10 @@ describe("buildCollectionStats", () => {
       {
         ...EMPTY_ROWS,
         counts: [
-          { status: "owned", currency: "USD", items: 2, untried: 1, worn: 1, priced: 2, pricedWorn: 1, pricedUnworn: 1 },
-          { status: "owned", currency: null, items: 1, untried: 1, worn: 0, priced: 0, pricedWorn: 0, pricedUnworn: 0 },
-          { status: "archived", currency: "USD", items: 4, untried: 4, worn: 4, priced: 4, pricedWorn: 4, pricedUnworn: 0 },
-          { status: "wishlist", currency: "USD", items: 5, untried: 5, worn: 0, priced: 5, pricedWorn: 0, pricedUnworn: 5 },
+          counts("owned", "USD", { items: 2, untried: 1, worn: 1, priced: 2, pricedWorn: 1, pricedUnworn: 1 }),
+          counts("owned", null, { items: 1, untried: 1, worn: 0, priced: 0, pricedWorn: 0, pricedUnworn: 0 }),
+          counts("archived", "USD", { items: 4, untried: 0, worn: 4, priced: 4, pricedWorn: 4, pricedUnworn: 0 }),
+          counts("wishlist", "USD", { items: 5, untried: 0, worn: 0, priced: 5, pricedWorn: 0, pricedUnworn: 5 }),
         ],
       },
       NOW
@@ -485,6 +493,22 @@ describe("buildCollectionStats", () => {
     // Spend coverage counts bought statuses only (owned + archived here), never wishlist.
     assert.equal(stats.spend.pricedCount, 6);
     assert.equal(stats.spend.unpricedCount, 1);
+  });
+
+  it("counts every row in the totals, and only what can be worn in the wear numbers (#1003)", () => {
+    const stats = lib.buildCollectionStats(
+      {
+        ...EMPTY_ROWS,
+        // 3 color polishes, a base coat, a treatment and a tool.
+        counts: [counts("owned", "USD", { items: 6, spendable: 5, priced: 2, wearable: 3, untried: 1, worn: 2, pricedWorn: 1, pricedUnworn: 0 })],
+      },
+      NOW
+    );
+    assert.equal(stats.totals.byStatus.owned, 6);
+    assert.deepEqual(stats.untried, { owned: 3, untried: 1, percent: 33.3 });
+    assert.deepEqual(stats.wornVsWaiting, { worn: 2, waiting: 1 });
+    assert.equal(stats.spend.pricedCount, 2);
+    assert.equal(stats.spend.unpricedCount, 3, "coats and treatments without a price are reported, tools are not");
   });
 });
 
@@ -517,6 +541,10 @@ describe("collection stats SQL", () => {
     for (const sql of [lib.STATS_COUNTS_SQL, lib.STATS_MOST_WORN_SQL, lib.STATS_COST_PER_WEAR_SQL]) {
       assert.match(sqlOf(sql), /COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)/);
     }
+  });
+
+  it("counts untried by the polish list's own rule (#1003)", () => {
+    assert.ok(sqlOf(lib.STATS_COUNTS_SQL).includes(sqlOf(UNTRIED_SQL)));
   });
 
   it("buckets null purchase dates by the UTC created_at date", () => {
@@ -585,6 +613,25 @@ describe("GET /api/stats/collection", () => {
       },
     });
     assert.deepEqual(buyLinkCalls, [["6", "8", "9"]], "buy links are looked up for the caller's wishlist shades only");
+  });
+
+  it("leaves coats, treatments and tools out of untried, and tools out of spend (#1003)", async () => {
+    const before = (await getStats(OWNER)).jsonBody;
+    cacheStore.clear();
+    inventory.push(
+      item(OWNER, 11, { category: "base_coat", price: "9.00", currency: "USD", purchaseDate: "2026-10-05", wearCount: 20 }),
+      item(OWNER, 12, { category: "treatment" }),
+      item(OWNER, 13, { category: "accessory", price: "500.00", currency: "USD" })
+    );
+    const after = (await getStats(OWNER)).jsonBody;
+    assert.deepEqual(after.untried, before.untried);
+    assert.deepEqual(after.wornVsWaiting, before.wornVsWaiting);
+    assert.deepEqual(after.mostWorn, before.mostWorn);
+    assert.deepEqual(after.costPerWear, before.costPerWear);
+    assert.equal(after.totals.byStatus.owned, before.totals.byStatus.owned + 3);
+    assert.equal(after.spend.currencies.find((c) => c.currency === "USD").total, 36.75);
+    assert.equal(after.spend.pricedCount, before.spend.pricedCount + 1);
+    assert.equal(after.spend.unpricedCount, before.spend.unpricedCount + 1);
   });
 
   it("never includes another user's rows", async () => {

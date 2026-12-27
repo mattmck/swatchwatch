@@ -89,6 +89,7 @@ import {
   ARCHIVE_EVENT_EDIT_WINDOW_HOURS,
   ARCHIVE_EVENT_TYPES,
   InventoryValidationError,
+  UNTRIED_SQL,
   defaultStatusForNewItem,
   parseBooleanFlag,
   parseInventoryFields,
@@ -399,7 +400,7 @@ const POLISH_COLUMNS = `
     -- Inventory status model (migration 20261017061336791_inventory-status). NULL status means
     -- the caller has no inventory row (plain catalog entry); "untried" is derived, not stored.
     ui.status,
-    COALESCE(ui.status = 'owned' AND ui.tried_at IS NULL, false) AS "isUntried",
+    COALESCE(${UNTRIED_SQL}, false) AS "isUntried",
     ui.tried_at                                  AS "triedAt",
     ui.last_worn_at                              AS "lastWornAt",
     ui.wear_count                                AS "wearCount",
@@ -1187,7 +1188,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     }
 
     if (untriedOnly) {
-      conditions.push(`(ui.status = 'owned' AND ui.tried_at IS NULL)`);
+      conditions.push(UNTRIED_SQL);
     }
 
     if (parsedTags.length > 0) {
