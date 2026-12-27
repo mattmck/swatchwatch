@@ -82,6 +82,8 @@ const ACTION_LABELS: Record<AdminAuditEvent["action"], string> = {
   "data_source.images": "Changed a source's image permission",
   "brand.create": "Added a brand",
   "brand.profile_update": "Updated a brand profile",
+  // Neither have feature switches (#969).
+  "feature_flag.update": "Changed a feature switch",
 };
 
 function formatValue(value: unknown): string {

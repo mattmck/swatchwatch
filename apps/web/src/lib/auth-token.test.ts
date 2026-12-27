@@ -54,6 +54,20 @@ describe("getFreshAccessToken", () => {
     assert.equal(await call, "from-event");
   });
 
+  it("a background renewal that fails leaves the stored token, so the page stays open", async () => {
+    setAccessToken("stored");
+    const asked: unknown[] = [];
+    setAccessTokenProvider(async (options) => {
+      asked.push(options?.interactive);
+      return null;
+    });
+    assert.equal(await getFreshAccessToken({ interactive: false }), null);
+    assert.equal(getAccessToken(), "stored");
+    assert.equal(await getFreshAccessToken(), null);
+    assert.equal(getAccessToken(), null);
+    assert.deepEqual(asked, [false, undefined]);
+  });
+
   it("returns null when the provider was replaced while pending", async () => {
     const pending = deferred();
     setAccessTokenProvider(() => pending.promise);

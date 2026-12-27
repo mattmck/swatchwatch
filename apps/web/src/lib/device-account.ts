@@ -18,6 +18,7 @@ import {
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { clearAllShelves, takeManualSave } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
+import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 
 export const DEVICE_ACCOUNT_KEY = "swatchwatch:device-account";
 const SIGNED_OUT = "signed-out";
@@ -49,7 +50,8 @@ function keepPendingLooks(storage: Storage | null | undefined, accountId: string
 
 /**
  * Removes the copies that are not safe to show to someone else: the saved-looks list, the Rapid
- * Add shelf, brand hints, saved API responses, what the manual form left for Rapid Add to say and
+ * Add shelf, brand hints, saved API responses, the features they see (#969), what the
+ * manual form left for Rapid Add to say and
  * the dupe warnings silenced in this tab. Unsent
  * looks stay, under their own account's key; so do skin tone and the getting-started list where they
  * are stored under the user's id. Their shared key, used while that id is not known, is removed (#745).
@@ -68,6 +70,7 @@ function forgetCopies(storage: Storage | null | undefined): void {
     clearAllShelves(storage);
     clearStickyHints(storage);
     storage.removeItem(SAVED_LOOKS_CACHE_KEY);
+    storage.removeItem(USER_FEATURES_STORAGE_KEY);
     storage.removeItem(skinToneStorageKey(null));
     storage.removeItem(gettingStartedStorageKey(null));
   } catch {

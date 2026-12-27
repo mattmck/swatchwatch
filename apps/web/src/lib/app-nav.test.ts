@@ -1,11 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { USER_FEATURE_NAMES, allUserFeatures, type UserFeatures } from "swatchwatch-shared";
 import {
   ADMIN_NAV_ITEMS,
   APP_NAV_ITEMS,
   COLLECTION_HREF,
   RAPID_ADD_HREF,
-  SHOW_NON_BETA_FEATURES,
   activeNavHref,
   appNavItems,
   splitPhoneNav,
@@ -51,35 +51,41 @@ describe("APP_NAV_ITEMS", () => {
   });
 });
 
-const BETA_IDS = ["dashboard", "polishes", "rapid-add", "search"];
+const ALL_ON = allUserFeatures(true);
+const ALL_OFF = allUserFeatures(false);
 
 describe("appNavItems", () => {
-  const ids = (isAdmin: boolean, showNonBeta?: boolean) =>
-    appNavItems(isAdmin, showNonBeta).map((item) => item.id);
+  const ids = (isAdmin: boolean, features: UserFeatures) => appNavItems(isAdmin, features).map((item) => item.id);
 
-  it("hides everything outside the beta by default", () => {
-    assert.equal(SHOW_NON_BETA_FEATURES, false);
-    assert.deepEqual(ids(false), BETA_IDS);
-    assert.deepEqual(ids(true), [...BETA_IDS, "admin"]);
+  it("shows only the beta's links with every feature off", () => {
+    const beta = ["dashboard", "polishes", "rapid-add", "search"];
+    assert.deepEqual(ids(false, ALL_OFF), beta);
+    assert.deepEqual(ids(true, ALL_OFF), [...beta, "admin"]);
   });
 
-  it("shows only the beta links with the switch off", () => {
-    assert.deepEqual(ids(false, false), BETA_IDS);
-    assert.deepEqual(ids(true, false), [...BETA_IDS, "admin"]);
-  });
-
-  it("shows every link with the switch on, Admin only to admins and at the end", () => {
+  it("shows every link with every feature on, Admin only to admins and at the end", () => {
     const all = APP_NAV_ITEMS.map((item) => item.id);
-    assert.deepEqual(ids(false, true), all);
-    assert.deepEqual(ids(true, true), [...all, "admin"]);
+    assert.deepEqual(ids(false, ALL_ON), all);
+    assert.deepEqual(ids(true, ALL_ON), [...all, "admin"]);
+  });
+
+  it("each feature takes out its own link and no other", () => {
+    const linkOf = { looks: "looks", photoMatch: "match", gapMap: "gaps", maniLog: "manis", stats: null, manualAdd: "new" };
+    for (const name of USER_FEATURE_NAMES) {
+      assert.deepEqual(
+        ids(false, { ...ALL_ON, [name]: false }),
+        ids(false, ALL_ON).filter((id) => id !== linkOf[name]),
+        name
+      );
+    }
   });
 });
 
 describe("splitPhoneNav", () => {
-  for (const showNonBeta of [false, true]) {
+  for (const on of [false, true]) {
     for (const isAdmin of [false, true]) {
-      it(`pins only Rapid Add and loses no link (non-beta ${showNonBeta}, admin ${isAdmin})`, () => {
-        const items = appNavItems(isAdmin, showNonBeta);
+      it(`pins only Rapid Add and loses no link (features ${on}, admin ${isAdmin})`, () => {
+        const items = appNavItems(isAdmin, allUserFeatures(on));
         const { pinned, scrolling } = splitPhoneNav(items);
         assert.deepEqual(pinned.map((item) => item.id), ["rapid-add"]);
         assert.deepEqual(
@@ -92,7 +98,7 @@ describe("splitPhoneNav", () => {
 });
 
 describe("activeNavHref", () => {
-  const items = appNavItems(true, true);
+  const items = appNavItems(true, ALL_ON);
 
   it("marks Rapid Add active on its own page, with or without a trailing slash", () => {
     assert.equal(activeNavHref(items, "/rapid-add"), "/rapid-add");
@@ -107,7 +113,7 @@ describe("activeNavHref", () => {
   });
 
   it("falls back to Polishes on a page whose own link is hidden", () => {
-    const betaItems = appNavItems(false, false);
+    const betaItems = appNavItems(false, ALL_OFF);
     assert.equal(activeNavHref(betaItems, "/polishes/new/"), COLLECTION_HREF);
     assert.equal(activeNavHref(betaItems, "/manis/"), null);
   });

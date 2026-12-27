@@ -27,7 +27,7 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { LogManiButton } from "@/components/log-mani-button";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { WishlistShareCard } from "@/components/wishlist-share-card";
 import { WishlistValue } from "@/components/wishlist-value";
 import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
@@ -204,6 +204,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const pendingWritesRef = useRef(0);
   const refreshDueRef = useRef(false);
   const { finishTypes } = useReferenceData();
+  const features = useUserFeatures();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
   const knownFinishes = useMemo(() => knownFinishNames(finishTypes), [finishTypes]);
 
@@ -701,7 +702,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // handlers (add guard, optimistic updates, mani logging).
   const renderRowActions = (polish: Polish) => (
     <>
-      {SHOW_NON_BETA_FEATURES && isOwnedPolish(polish) && (
+      {features.maniLog && isOwnedPolish(polish) && (
         <LogManiButton polish={polish} variant="icon" disabled={offline} />
       )}
       <CollectionQuickActions
@@ -905,7 +906,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           <StatusChip status={polish.status} />
-                          {SHOW_NON_BETA_FEATURES && polish.isUntried && <UntriedBadge />}
+                          {features.maniLog && polish.isUntried && <UntriedBadge />}
                           <FinishBadges polish={polish} finishTypes={finishTypes} max={2} />
                         </div>
                         {(polish.buyUrl || (dupeLabel && dupeHint?.best)) && (
@@ -1070,7 +1071,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
                         <StatusChip status={polish.status} />
-                        {SHOW_NON_BETA_FEATURES && polish.isUntried && <UntriedBadge />}
+                        {features.maniLog && polish.isUntried && <UntriedBadge />}
                       </div>
                     </TableCell>
                     <TableCell>

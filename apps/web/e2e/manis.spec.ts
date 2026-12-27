@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { expect, request, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import type { Manicure, Polish } from "swatchwatch-shared";
+import { allUserFeatures, type Manicure, type Polish } from "swatchwatch-shared";
 
 /**
  * The mani log (#990) at phone and desktop size. Logging, editing, photos and undo go through the
@@ -68,9 +68,11 @@ test.beforeAll(async () => {
   notOwned = await take(catalog[2], "wishlist");
 });
 
-test.beforeEach(async ({ context }) => {
+test.beforeEach(async ({ context, page }) => {
   // The page signs in as the dev user; its requests are sent as the user of this run instead.
   await context.setExtraHTTPHeaders({ Authorization: `Bearer dev:${userId}` });
+  // Whatever an admin has switched off (#969).
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
 });
 
 test.afterEach(async () => {
@@ -397,7 +399,6 @@ for (const [size, use] of Object.entries({
       await page.goto(`/polishes/detail/?id=${red.id}`);
       await expect(page.getByRole("heading", { name: red.name })).toBeVisible();
       const button = page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` }).first();
-      test.skip((await button.count()) === 0, "The mani log is switched off on the polish page in this build.");
       await button.dblclick();
       await expect(page.getByText("Logged today's mani")).toBeVisible();
       await expect(button).toBeEnabled();

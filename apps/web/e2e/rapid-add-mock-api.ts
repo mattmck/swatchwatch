@@ -4,6 +4,7 @@
  */
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 
 export const CAPTURE_ID = "11111111-1111-4111-8111-111111111111";
 const CORS = {
@@ -34,7 +35,8 @@ export interface MockApiOptions {
 /**
  * Answers every API call. A call's name is the last part of its path (`start`, `frame`, `check`,
  * `7` for `PUT /api/polishes/7`), and `create` for `POST /api/polishes`. Calls of a name put in
- * `offline` fail as they do with no connection, until it is taken out again.
+ * `offline` fail as they do with no connection, until it is taken out again. The signed-in request
+ * for the user-facing features (#969) shares its path with `flags`; it is called `features`.
  */
 export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) {
   const calls: string[] = [];
@@ -45,7 +47,8 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     const { pathname } = new URL(request.url());
     const last = pathname.split("/").pop() ?? "";
-    const call = last === "polishes" && request.method() === "POST" ? "create" : last;
+    const isFeatures = last === "flags" && request.headers().authorization !== undefined;
+    const call = isFeatures ? "features" : last === "polishes" && request.method() === "POST" ? "create" : last;
     calls.push(call);
     const isJson = request.headers()["content-type"]?.includes("json") ?? false;
     const body = isJson ? request.postDataJSON() : null;
@@ -56,6 +59,7 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     if (refused) return route.fulfill({ status: refused.status, headers: CORS, json: { error: refused.error } });
     const bodies: Record<string, unknown> = {
       account: { userId: 1, email: null, displayName: "E2E" },
+      features: { features: allUserFeatures(false) },
       flags: { flags: { bottleCapture: true, shareableWishlist: false, shareableLooks: false } },
       polishes: { polishes: [], total: 0, page: 1, pageSize: 250 },
       finishes: { finishes: [] },
