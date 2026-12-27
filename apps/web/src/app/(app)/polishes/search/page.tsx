@@ -388,6 +388,14 @@ function ColorSearchPageContent() {
   const toneQuery = toneFilter !== "all" ? toneFilter : undefined;
   const nearestFilter = nearestFilterKey({ brand: brandQuery, finish: finishQuery });
 
+  /** The brand and finish filters, for polishes ranked here; the API applies the same to its own. */
+  const fitsProduct = useCallback(
+    (p: Polish) =>
+      (brandFilter === "all" || matchesBrandFilter(p.brand, brandFilter.toLowerCase())) &&
+      (finishFilter === "all" || polishHasFinish(p, finishFilter)),
+    [brandFilter, finishFilter]
+  );
+
   // Snap dots for the wheel
   const snapDots: SnapDot[] = useMemo(
     () =>
@@ -438,9 +446,9 @@ function ColorSearchPageContent() {
       owned: ownedReady ? ownedColorPolishes.filter(isMeasured) : null,
       ownedFailed: ownedFailure !== null,
       toBuy: nearestLoaded.value.filter === nearestFilter ? nearestLoaded.value.byHex : new Map(),
-      noLongerOwned: withColor([...changed.values()].filter((p) => !isOwnedPolish(p) && isMeasured(p))),
+      noLongerOwned: withColor([...changed.values()]).filter((p) => !isOwnedPolish(p) && isMeasured(p) && fitsProduct(p)),
     }),
-    [ownedReady, ownedColorPolishes, ownedFailure, nearestLoaded.value, nearestFilter, changed]
+    [ownedReady, ownedColorPolishes, ownedFailure, nearestLoaded.value, nearestFilter, changed, fitsProduct]
   );
   const ownedGuesses = useMemo<ColoredPolish[]>(
     () => ownedColorPolishes.filter((p) => !isMeasured(p)),
@@ -711,14 +719,13 @@ function ColorSearchPageContent() {
     return ownedColorPolishes
       .filter(
         (p) =>
-          (brandFilter === "all" || matchesBrandFilter(p.brand, brandFilter.toLowerCase())) &&
-          (finishFilter === "all" || polishHasFinish(p, finishFilter)) &&
+          fitsProduct(p) &&
           (toneFilter === "all" || undertone(p.colorHex) === toneFilter) &&
           availabilityFilter !== "wishlist"
       )
       .map(measure)
       .sort(compareColorSearchRank);
-  }, [rankable, rankedBy, ownedOnly, listColorPolishes, ownedColorPolishes, brandFilter, finishFilter, toneFilter, availabilityFilter]);
+  }, [rankable, rankedBy, ownedOnly, listColorPolishes, ownedColorPolishes, fitsProduct, toneFilter, availabilityFilter]);
 
   // The selected brand stays listed even though the list is then narrowed to it.
   const brandOptions = useMemo(

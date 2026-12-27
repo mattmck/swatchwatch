@@ -63,8 +63,8 @@ browser or on a phone.
 | Place | What it ranks | Within the rule? |
 |---|---|---|
 | Web Color Search, My Collection (`apps/web/src/app/(app)/polishes/search/page.tsx:734-759`) | The whole owned collection | Yes |
-| Web Color Search, whole catalog (same lines) | The owned collection **plus fetched catalog rows** (`:225-229`), all sorted again | **No** |
-| Web Have / Buy and palette snapping (`findClosestPolish`, `:143-161`, called at `:407`, `:412` and in `constrainHarmonyHexes`, `:462`) | Nearest polish among the same mixed rows | **No**, for the catalog part |
+| Web Color Search, whole catalog | Nothing since #1040: the API's rows in the API's order, asked for with the colors the list is ranked by | Yes, **fixed by #1040** (was: the owned collection plus fetched rows, sorted again) |
+| Web Have / Buy and palette snapping (`apps/web/src/lib/color-search-match.ts`) | Owned polishes; for the catalog the API's nearest polish per color (`GET /api/catalog/nearest-colors`) | Yes, **fixed by #1040** (was: the nearest of the same mixed rows) |
 | Mobile By color, collection (`apps/mobile/src/components/color-search-panel.tsx:153`) | The whole owned collection (`listOwnedColorPolishes` loads every page) | Yes |
 | Mobile By color, catalog (same file, `:155` and `:160`, through `rankByColor` in `apps/mobile/src/lib/color-search.ts:85-105`) | One fetched page of 50, sorted again | **No** |
 | Mobile "Goes with" (`apps/mobile/src/lib/goes-with.ts:59`) | Owned polishes | Yes |
@@ -72,6 +72,8 @@ browser or on a phone.
 | Photo Match, Looks | Ranked by the API, or chosen among its nearest rows, as `color.md` describes | Yes |
 
 **For the coordinator: defects against that rule. Not fixed here.**
+
+(1 to 3 were fixed by #1040.)
 
 1. **Web, a chosen recommended palette can miss nearer polishes** (`page.tsx:721-724` with
    `apps/web/src/lib/color-search-nearby.ts:50-55`). The list is ranked against the palette's colors, but
