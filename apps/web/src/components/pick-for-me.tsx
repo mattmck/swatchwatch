@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle } from "lucide-react";
 import type { Polish, UserFeatures } from "swatchwatch-shared";
@@ -85,6 +85,8 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
   const features = useUserFeatures();
   const [polishes, setPolishes] = useState<Polish[]>(() => initialPolishes.filter(isOwnedPolish));
   const [state, setState] = useState<PickState>(() => draw(polishes, [], 1, false));
+  /** Polishes a log was refused for. */
+  const dropped = useRef(new Set<string>());
   const [pairings, setPairings] = useState<PairSuggestion[] | null>(null);
 
   const pick = state.result;
@@ -132,12 +134,18 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
     setState((current) => draw(polishes, current.history, current.draw + 1, true));
   }
 
-  /** Take a polish that cannot be worn any more out of the draw, and pick another when it was the pick. */
+  /**
+   * Take a polish that cannot be worn any more out of the draw, and pick another when it was the pick.
+   * Two logs can be refused after another, each with the list from when it was tapped.
+   */
   function dropPolish(current: Polish) {
-    const left = polishes.filter((candidate) => candidate.id !== current.id);
-    setPolishes(left);
+    dropped.current.add(current.id);
+    const isLeft = (candidate: Polish) => !dropped.current.has(candidate.id);
+    setPolishes((latest) => latest.filter(isLeft));
     setPairings(null);
-    if (current.id === pickId) setState((shown) => draw(left, shown.history, shown.draw + 1, true));
+    setState((shown) =>
+      shown.result?.polish.id === current.id ? draw(polishes.filter(isLeft), shown.history, shown.draw + 1, true) : shown
+    );
     onOutdated?.();
   }
 

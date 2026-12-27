@@ -154,7 +154,8 @@ export function ManiLogForm(props: ManiLogFormProps) {
     state.current = UNTOUCHED;
     setAsking(null);
     if (saved && elsewhere !== "deleted") onSaved(saved);
-    else if (unconfirmed || elsewhere) onUnconfirmed?.();
+    // Also after a save: what was changed elsewhere came without its wear stats.
+    if (elsewhere || (unconfirmed && !saved)) onUnconfirmed?.();
     onOpenChange(false);
   }
 
@@ -403,7 +404,7 @@ function ManiLogFormBody({
       setConflict(true);
       // The mani no longer is what was confirmed.
       settled.current = null;
-      if (saved) setSaved({ ...err.current, wearStats: saved.wearStats });
+      if (saved) setSaved({ ...err.current, wearStats: [] });
       else setBase(err.current);
       return true;
     }

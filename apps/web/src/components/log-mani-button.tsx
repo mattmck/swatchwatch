@@ -64,10 +64,11 @@ export function LogManiButton({
 
   if (!canLogPolish(polish)) return null;
 
-  /** The wear stats as they are now, after a mani that somebody else had undone already. */
-  async function readWearStats(): Promise<ManicureWearStat[]> {
-    const now = await Promise.all([polish.id, ...companions.map((companion) => companion.id)].map(getPolish)).catch(() => []);
-    return now.flatMap((p) =>
+  /** The wear stats as they are now, after a mani that was gone already; null when they could not be read. */
+  async function readWearStats(): Promise<ManicureWearStat[] | null> {
+    const ids = [polish.id, ...companions.map((companion) => companion.id)];
+    const now = await Promise.all(ids.map((id) => getPolish(id))).catch(() => null);
+    return now && now.flatMap((p) =>
       p.inventoryItemId
         ? [
             {
@@ -87,7 +88,7 @@ export function LogManiButton({
     try {
       const removed = await deleteShownMani(logged);
       wearStats = removed.wearStats ?? (await readWearStats());
-      onWearStatsChange?.(wearStats);
+      if (wearStats) onWearStatsChange?.(wearStats);
       toast(removed.byUs ? "Mani removed" : "That mani was already removed");
     } catch (err: unknown) {
       if (err instanceof ManiChangedError) {

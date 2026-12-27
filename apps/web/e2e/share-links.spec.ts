@@ -351,6 +351,29 @@ for (const { name, phone, use } of [
       await off.getByRole("button", { name: "Turn off link" }).click();
       await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
       expect(link).toBeNull();
+      // A replace that answers after the link was turned off does not bring it back.
+      await card.getByRole("button", { name: "Create share link" }).click();
+      await expect(preview).toBeVisible();
+      let answerReplace: () => void = () => {};
+      const slow = new Promise<void>((resolve) => (answerReplace = resolve));
+      const replaced = { enabled: true, token: NEXT_TOKEN, path: `/w/?token=${NEXT_TOKEN}`, displayName: null, wishlistCount: 2, hiddenCount: 0, createdAt: DATE, rotatedAt: DATE };
+      await page.route("**/api/wishlist-share/rotate", async (route) => {
+        await slow;
+        await route.fulfill({ json: replaced });
+      });
+      await card.getByRole("button", { name: "Replace link" }).click();
+      await question.getByRole("button", { name: "Replace link" }).click();
+      await page.keyboard.press("Escape");
+      await expect(card).toHaveCount(0);
+      await page.getByRole("button", { name: /^Link is on/ }).click();
+      await card.getByRole("button", { name: "Turn off link" }).click();
+      await off.getByRole("button", { name: "Turn off link" }).click();
+      await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
+      const late2 = page.waitForResponse("**/api/wishlist-share/rotate");
+      answerReplace();
+      await (await late2).finished();
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      await expect(card.getByRole("button", { name: "Create share link" })).toBeVisible();
       // Turned off while the user was in the other tab: right as soon as they are back.
       await card.getByRole("button", { name: "Create share link" }).click();
       await expect(preview).toBeVisible();

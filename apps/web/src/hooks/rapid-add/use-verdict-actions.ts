@@ -354,6 +354,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
 
   async function handleCreate(verdict: CreateCardVerdict, edits: CreateCardEdits, status: "owned" | "wishlist") {
     const scan = scanRef.current;
+    const asked = status;
     dispatch({ type: "busy", busy: "creating" });
     try {
       const created = await withTimeout(
@@ -372,10 +373,10 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
       void loadSnapshot();
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
-      const result = verdictAfterCreate(created, verdict.card, edits, status);
+      const result = verdictAfterCreate(created, verdict.card, edits, status, asked);
       // "I didn't buy another" on the result takes back this save.
       if (result.kind === "owned") verdictFunnel.follows(result, verdict);
-      showSaved(result);
+      showSaved(result, status === "owned" && asked === "wishlist" ? "Already in your collection" : undefined);
     } catch (error) {
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
@@ -472,12 +473,10 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     try {
       let quantity = cardTargetRef.current.get(verdict);
       if (quantity === undefined) {
-        quantity = verdict.previousQuantity;
-        if (shelfSavedRef.current.has(verdict.shadeId)) {
-          // The shelf may have added a bottle since: take back one, not every one after the card's (#917).
-          const current = await withTimeout(getPolish(verdict.shadeId), QUICK_REQUEST_TIMEOUT_MS);
-          quantity = Math.max(quantity, (current.quantity ?? 0) - 1);
-        }
+        // The shelf or another tab may have added a bottle since: take back one, not every one after the
+        // card's (#917). Without that answer nothing is written, and Undo can be tapped again.
+        const current = await withTimeout(getPolish(verdict.shadeId), QUICK_REQUEST_TIMEOUT_MS);
+        quantity = Math.max(verdict.previousQuantity, (current.quantity ?? 0) - 1);
         cardTargetRef.current.set(verdict, quantity);
       }
       notifyPolishChanged(await withTimeout(updatePolish(verdict.shadeId, { quantity }), QUICK_REQUEST_TIMEOUT_MS));

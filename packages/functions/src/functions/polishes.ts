@@ -672,7 +672,8 @@ export async function upsertInventoryItem(
                                THEN LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY}) ELSE 1 END
                              -- A create that found bottles the user has: its count was not made for this row.
                              WHEN $18::boolean AND user_inventory_item.status IN ('owned', 'destash')
-                               THEN GREATEST(user_inventory_item.quantity, 1)
+                               THEN CASE WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
+                                 THEN GREATEST(user_inventory_item.quantity, 1) ELSE user_inventory_item.quantity END
                              WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
                              WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
                                THEN GREATEST(user_inventory_item.quantity, 1)

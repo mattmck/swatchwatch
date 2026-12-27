@@ -467,7 +467,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     // In this order: a scan's wishlist on an owned row, one more bottle (the first on a row that holds none), a create that found bottles held, a number that was sent, the move, everything else.
     assert.match(
       quantity,
-      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN CASE WHEN user_inventory_item\.status IN \('owned', 'destash'\) THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) ELSE 1 END .*WHEN \$18::boolean AND user_inventory_item\.status IN \('owned', 'destash'\) THEN GREATEST\(user_inventory_item\.quantity, 1\) WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
+      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN CASE WHEN user_inventory_item\.status IN \('owned', 'destash'\) THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) ELSE 1 END .*WHEN \$18::boolean AND user_inventory_item\.status IN \('owned', 'destash'\) THEN CASE WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity END WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
     );
   });
 

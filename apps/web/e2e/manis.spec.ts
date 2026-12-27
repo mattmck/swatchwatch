@@ -1103,6 +1103,24 @@ test("one tap finds a mani that was deleted and put back, and never offers to un
   expect((await listManis())[0].photoUrl).not.toBeNull();
 });
 
+test("a mani with a polish archived in another tab is asked about, not deleted with an Undo that fails (#1017)", async ({ page }) => {
+  await logMani({ wornOn: today(), polishes: [{ shadeId: blue.id }] });
+  await openLog(page);
+  await expect(cards(page)).toHaveCount(1);
+  await api.put(`${API}/polishes/${blue.id}`, { data: { status: "archived" } });
+  try {
+    await page.getByRole("button", { name: /^Delete the mani/ }).click();
+    const question = page.getByRole("dialog", { name: "Delete the mani from Today?" });
+    await expect(question).toContainText("It can't be brought back as it was.");
+    expect(await listManis()).toHaveLength(1);
+    await question.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("Mani deleted")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  } finally {
+    await api.put(`${API}/polishes/${blue.id}`, { data: { status: "owned", quantity: 1 } });
+  }
+});
+
 test("the form's Worn last follows what was logged and deleted on the page (#1017)", async ({ page }) => {
   await openLog(page);
   await openForm(page);

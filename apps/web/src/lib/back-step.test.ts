@@ -20,8 +20,8 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
         entries.splice(at + 1, Infinity, { path: entries[at].path, state });
         at += 1;
       },
-      replaceState(state: unknown, _unused: string, path: string) {
-        entries[at] = { path, state };
+      replaceState(state: unknown, _unused: string, path?: string | URL | null) {
+        entries[at] = { path: path ? String(path) : entries[at].path, state };
       },
       back() {
         pending += 1;
@@ -43,11 +43,13 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
     steps,
     depth: () => entries.slice(0, at + 1).length,
     path: () => entries[at].path,
+    state: () => entries[at].state,
     goBack,
     /** The page changes its own query. */
     setQuery(query: string) {
       const before = entries[at].path;
-      entries[at] = { ...entries[at], path: `${before.split("?")[0]}?${query}` };
+      // As the router does, which keeps no state of anybody else's.
+      entries[at] = { path: `${before.split("?")[0]}?${query}`, state: null };
       addressChanged(before);
     },
     goTo(path: string) {
@@ -139,11 +141,19 @@ describe("backSteps", () => {
       const browser = fakeBrowser("/polishes");
       const closed = browser.steps.open(() => true);
       browser.setQuery("q=red");
+      assert.ok(browser.state(), "still marked, for a reload");
       if (closing === "Back") browser.goBack();
       closed();
       browser.settle();
       assert.deepEqual([browser.path(), browser.depth()], ["/polishes?q=red", 2], closing);
     }
+  });
+
+  it("an address written while the step is on its way out is kept too", () => {
+    const browser = fakeBrowser("/polishes");
+    browser.steps.open(() => true)();
+    browser.settle(() => browser.setQuery("q=late"));
+    assert.deepEqual([browser.path(), browser.depth(), browser.state()], ["/polishes?q=late", 2, null]);
   });
 
   it("a link that leads away is not undone", () => {

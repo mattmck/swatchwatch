@@ -42,7 +42,7 @@ export function WishlistShare({ empty }: { empty: boolean }) {
   const [open, setOpen] = useState(false);
   const [answer, setAnswer] = useState<{ tick: number; value: Answer } | null>(null);
   const loading = answer?.tick !== tick;
-  /** Goes up with every change made here: a status asked for before it is out of date. */
+  /** Goes up with every change sent from here: a status asked for before it is out of date. */
   const changes = useRef(0);
 
   useEffect(() => {
@@ -71,23 +71,24 @@ export function WishlistShare({ empty }: { empty: boolean }) {
     return () => document.removeEventListener("visibilitychange", check);
   }, [open, retry]);
 
-  useBackToClose(open, () => {
-    setOpen(false);
-    return true;
-  });
-
-  if (off) return null;
   const value = answer?.value;
   const status = value && value !== "failed" ? value.status : null;
   // Nothing is drawn while the feature may be off, or when the answer is that it is.
-  if (value === undefined ? !flags.shareableWishlist : value !== "failed" && !status) return null;
+  const hidden = off || (value === undefined ? !flags.shareableWishlist : value !== "failed" && !status);
+  useBackToClose(open && !hidden, () => {
+    setOpen(false);
+    return true;
+  });
+  if (hidden) return null;
   const failure = <RetryNotice message="We couldn't check whether your wishlist is shared." onRetry={retry} busy={loading} />;
   if (value === "failed" && !open) return failure;
   if (empty && !open && !status?.enabled) return null;
 
-  const keep = (next: WishlistShareStatus) => {
-    changes.current += 1;
-    setAnswer({ tick, value: { status: next } });
+  /** Sends a change and shows its answer, unless a later one has been sent since. */
+  const change = async (request: Promise<WishlistShareStatus>) => {
+    const mine = (changes.current += 1);
+    const next = await request;
+    if (changes.current === mine) setAnswer({ tick, value: { status: next } });
     return next;
   };
   const privacyNote = status && wishlistSharePrivacyNote(status.wishlistCount, status.hiddenCount);
@@ -132,16 +133,16 @@ export function WishlistShare({ empty }: { empty: boolean }) {
                 confirm: "Turn off link",
                 cancel: "Keep sharing",
               }}
-              onCreate={(displayName) => enableWishlistShare({ displayName }).then(keep)}
-              onRename={(displayName) => renameWishlistShare({ displayName }).then(keep)}
-              onTurnOff={() => revokeWishlistShare().then(keep)}
+              onCreate={(displayName) => change(enableWishlistShare({ displayName }))}
+              onRename={(displayName) => change(renameWishlistShare({ displayName }))}
+              onTurnOff={() => change(revokeWishlistShare())}
               replace={{
                 question: {
                   text: "Replace the link? The old one stops working right away, so everyone you sent it to needs the new one.",
                   confirm: "Replace link",
                   cancel: "Keep the old link",
                 },
-                run: () => rotateWishlistShare().then(keep),
+                run: () => change(rotateWishlistShare()),
               }}
               onCheck={getWishlistShare}
               onStale={() => {

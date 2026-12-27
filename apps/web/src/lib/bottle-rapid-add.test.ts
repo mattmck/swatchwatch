@@ -235,6 +235,9 @@ describe("verdictAfterCreate", () => {
     });
     const first = verdictAfterCreate({ id: "12", inventoryItemId: "40", quantity: 1, saved }, card, edits, "owned");
     assert.equal(first.kind, "added", "from the wishlist, or a repeat of the save that made it");
+    // Wishlist was tapped and the server left the owned polish alone: nothing was added, so nothing to undo.
+    const left = verdictAfterCreate({ id: "12", inventoryItemId: "40", quantity: 3, saved }, card, edits, "owned", "wishlist");
+    assert.equal(left.kind === "added" && left.priorOwnership, "unknown");
   });
 
   it("shows a wishlisted card for a wishlist create", () => {

@@ -84,6 +84,8 @@ async function restoreMani(deletedId: string, request: ManicureCreateRequest & {
     toast.success("The mani is back in your log");
   } catch (err: unknown) {
     const refused = err instanceof ApiError && err.status < 500;
+    // Without an answer it may be back all the same.
+    if (!refused) notifyManisChanged();
     const polish = refused ? await findNotLoggable(request.polishes.map((entry) => String(entry.shadeId))) : null;
     toast.error("The mani wasn't put back", {
       ...UNDO_TOAST,
@@ -275,10 +277,23 @@ function ManisPageContent() {
   const undoOf = (manicure: Manicure) =>
     restoreRequest(manicure, (id) => owned?.some((polish) => polish.id === id && canLogPolish(polish)) ?? false);
 
-  async function handleDelete(manicure: Manicure) {
+  /** Delete at once when it can be put back; else ask. The collection here can be old, so its polishes are read. */
+  async function requestDelete(manicure: Manicure) {
+    const undo = undoOf(manicure);
+    if (!undo) return setAskDelete(manicure);
+    setDeletingId(manicure.id);
+    if (await findNotLoggable(manicure.polishes.map((polish) => polish.shadeId))) {
+      setDeletingId(null);
+      refreshCollection();
+      return setAskDelete(manicure);
+    }
+    await handleDelete(manicure, undo);
+  }
+
+  /** `undo`: what puts it back; null when the user was told that nothing does. */
+  async function handleDelete(manicure: Manicure, undo: ManicureCreateRequest | null) {
     setAskDelete(null);
     setDeletingId(manicure.id);
-    const undo = undoOf(manicure);
     let wearStats: ManicureWearStat[] | null = null;
     try {
       const deleted = await deleteShownMani(manicure);
@@ -311,7 +326,7 @@ function ManisPageContent() {
         toast.error("The delete may not have worked", {
           ...UNDO_TOAST,
           description: maniErrorMessage(err, "Please try again."),
-          action: { label: "Try again", onClick: () => void handleDelete(manicure) },
+          action: { label: "Try again", onClick: () => void handleDelete(manicure, undo) },
         });
       }
     } finally {
@@ -540,7 +555,7 @@ function ManisPageContent() {
             cancel: "Keep it",
           }
         }
-        onConfirm={() => askDelete && void handleDelete(askDelete)}
+        onConfirm={() => askDelete && void handleDelete(askDelete, null)}
         onCancel={() => setAskDelete(null)}
       />
     </div>
@@ -557,7 +572,7 @@ function ManisPageContent() {
               returnTo={here}
               deleting={deletingId === manicure.id}
               onEdit={() => setForm({ mode: "edit", manicure })}
-              onDelete={() => (undoOf(manicure) ? void handleDelete(manicure) : setAskDelete(manicure))}
+              onDelete={() => void requestDelete(manicure)}
               onPhotoExpired={refreshLog}
             />
           </li>

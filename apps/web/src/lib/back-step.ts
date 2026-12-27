@@ -44,8 +44,13 @@ export function createBackSteps(browser: () => Browser) {
     const { onBack, onAddressChange } = browser();
     onBack(arrived);
     onAddressChange((before) => {
+      const now = browser().address();
       // After Back the router writes to the page's own entry before `arrived` runs; that one is older.
-      if (step !== null && before === address) address = browser().address();
+      if ((step === null && !leaving) || before !== address || now === address) return;
+      address = now;
+      // The router's write took the mark away, which a reload needs.
+      const { history } = browser();
+      if (step !== null && !isStep()) history.replaceState({ ...(history.state as object | null), [MARK]: true }, "");
     });
   }
 
