@@ -234,7 +234,7 @@ function ManisPageContent() {
     const { from, to } = calendarMonthRange(month);
     calendar.update((rows) => withSavedManicure(rows, saved, (m) => matchesFilter(m) && m.wornOn >= from && m.wornOn <= to));
     // An edited mani was counted already; it can only have left the filter.
-    const added = Number(matchesFilter(saved)) - (activeForm.mode === "edit" ? 1 : 0);
+    const added = Number(matchesFilter(saved)) - (form.mode === "edit" ? 1 : 0);
     history.update((rows) => {
       const oldest = rows.manicures.at(-1);
       // Older than everything on screen while there are more pages: it belongs on one of those.
@@ -314,11 +314,12 @@ function ManisPageContent() {
 
   const linkedPolish = logShadeId && owned ? owned.find((polish) => polish.id === logShadeId) : undefined;
   const linkOpen = logShadeId !== null && logShadeId !== closedLogId;
-  const linkBlocked = linkOpen && owned !== null && !(linkedPolish && canLogPolish(linkedPolish));
-  const activeForm: FormState =
-    form.mode === "closed" && linkOpen && linkedPolish && !linkBlocked
-      ? { mode: "create", shadeIds: [linkedPolish.id] }
-      : form;
+  const linkBlocked =
+    form.mode === "closed" && linkOpen && owned !== null && !(linkedPolish && canLogPolish(linkedPolish));
+  // Opened once and then a form like any other: it must not close when the polish leaves the collection.
+  if (form.mode === "closed" && linkOpen && linkedPolish && !linkBlocked) {
+    setForm({ mode: "create", shadeIds: [linkedPolish.id] });
+  }
 
   function closeForm() {
     setForm({ mode: "closed" });
@@ -474,7 +475,7 @@ function ManisPageContent() {
       )}
 
       <ManiLogForm
-        open={activeForm.mode !== "closed"}
+        open={form.mode !== "closed"}
         onOpenChange={(open) => {
           if (!open) closeForm();
         }}
@@ -483,9 +484,9 @@ function ManisPageContent() {
         collectionLoading={collection.busy && !owned}
         collectionError={collection.error}
         onRetryCollection={collection.refresh}
-        manicure={activeForm.mode === "edit" ? activeForm.manicure : null}
-        initialDate={activeForm.mode === "create" ? activeForm.date : undefined}
-        initialShadeIds={activeForm.mode === "create" ? activeForm.shadeIds : undefined}
+        manicure={form.mode === "edit" ? form.manicure : null}
+        initialDate={form.mode === "create" ? form.date : undefined}
+        initialShadeIds={form.mode === "create" ? form.shadeIds : undefined}
         onSaved={handleSaved}
         onUnconfirmed={refreshLog}
       />

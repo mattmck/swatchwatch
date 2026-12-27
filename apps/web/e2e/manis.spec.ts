@@ -369,16 +369,18 @@ for (const [size, use] of Object.entries({
     });
 
     test("a polish archived in another tab is named, and the rest can be logged (#1017)", async ({ page }) => {
-      await openLog(page);
-      await openForm(page);
+      // By its link, which opens the form for this polish: the form stays when the polish goes.
+      await openLog(page, `?log=${blue.id}`);
+      await expect(form(page).getByRole("button", { name: `Remove ${nameOf(blue)}` })).toBeVisible();
       await pick(page, red);
-      await pick(page, blue);
+      await form(page).getByLabel("Notes").fill("Kept");
       await api.put(`${API}/polishes/${blue.id}`, { data: { status: "archived" } });
       try {
         await submit(page);
         await expect(form(page).getByRole("alert")).toContainText(`${nameOf(blue)} is archived now, so it can't be logged as worn.`);
         expect(await listManis()).toEqual([]);
         await form(page).getByRole("button", { name: `Remove ${nameOf(blue)}` }).click();
+        await expect(form(page).getByLabel("Notes")).toHaveValue("Kept");
         await submit(page);
         await expect(cards(page)).toHaveCount(1);
         expect((await listManis())[0].polishes.map((polish) => polish.shadeId)).toEqual([red.id]);
@@ -986,6 +988,45 @@ for (const [size, use] of Object.entries({
     });
   });
 }
+
+test("a mani saved without its photo, then changed or deleted in another tab (#1017)", async ({ page }) => {
+  const photoRoute = "**/api/manicures/*/photo";
+  const saveWithoutPhoto = async () => {
+    await openForm(page);
+    await pick(page, red);
+    await form(page).getByLabel("Notes").fill("A");
+    await form(page).locator('input[type="file"]').first().setInputFiles(PHOTO);
+    await expect(form(page).getByAltText("New mani photo")).toBeVisible();
+    await page.route(photoRoute, (route) => route.fulfill({ status: 503, json: { error: "x" } }));
+    await submit(page);
+    await expect(form(page).getByRole("button", { name: "Retry photo" })).toBeEnabled();
+    await page.unroute(photoRoute);
+    return (await listManis())[0].id;
+  };
+  await openLog(page);
+  const changed = await saveWithoutPhoto();
+  await api.patch(`${API}/manicures/${changed}`, { data: { notes: "C" } });
+  await form(page).getByLabel("Notes").fill("B");
+  await submit(page, "Save changes");
+  await expect(form(page).getByRole("alert")).toContainText("changed somewhere else");
+  // Back to what was confirmed at first: the server has "C" by now, so it has to be sent.
+  await form(page).getByLabel("Notes").fill("A");
+  await form(page).locator('button[type="submit"]').click();
+  await expect(form(page)).toHaveCount(0);
+  expect((await listManis())[0].notes).toBe("A");
+  await api.delete(`${API}/manicures/${changed}`);
+  await page.reload();
+
+  const deleted = await saveWithoutPhoto();
+  await api.delete(`${API}/manicures/${deleted}`);
+  await submit(page, "Retry photo");
+  await expect(form(page).getByRole("alert")).toContainText("This mani was deleted somewhere else");
+  await form(page).getByRole("button", { name: "Close" }).last().click();
+  const question = page.getByRole("dialog", { name: "Discard your changes?" });
+  await expect(question).toContainText("deleted somewhere else");
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("No manis yet")).toBeVisible();
+});
 
 test("every control is at least 44 px by touch, and the page fits a phone", async ({ page }) => {
   await logMani({ wornOn: today(), notes: "A note", polishes: [{ shadeId: red.id }, { shadeId: blue.id, role: "topper" }] });

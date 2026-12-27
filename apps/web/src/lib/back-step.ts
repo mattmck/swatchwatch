@@ -2,6 +2,10 @@
  * A phone's Back closes what is open on top of the page instead of leaving the page with it (#1017).
  * While something is open there is one history step more, with the same address; Back takes that one.
  * Closing it any other way removes the step again, so the next Back leaves the page as before.
+ *
+ * A page may write its address late (`/polishes` after a pause in typing), so while something is open
+ * the change can land on the extra step. It is carried over to the page's own entry; otherwise the page
+ * would return to its older address and take that for a navigation.
  */
 
 /** Back was pressed. Returns false when it stays open, e.g. because it asks a question first. */
@@ -11,10 +15,14 @@ export type BackHandler = () => boolean;
 const MARK = "swatchwatchBackStep";
 
 interface Browser {
-  history: Pick<History, "state" | "pushState" | "back">;
+  history: Pick<History, "state" | "pushState" | "replaceState" | "back">;
   /** The page on screen; a step belongs to the page that added it. */
   page: () => string;
+  /** The page with its query. */
+  address: () => string;
   onBack: (listener: () => void) => void;
+  /** Calls `listener` after the current entry was given an address, with the one it had. */
+  onAddressChange: (listener: (before: string) => void) => void;
   /** Runs `task` a moment later: React closes and opens again in one go (Strict Mode, a changed key). */
   defer: (task: () => void) => void;
 }
@@ -23,6 +31,8 @@ export function createBackSteps(browser: () => Browser) {
   const handlers: BackHandler[] = [];
   /** The page whose extra step is the current one. */
   let step: string | null = null;
+  /** The address of the extra step, as last seen. */
+  let address = "";
   /** `history.back()` was called here, and has not arrived yet. */
   let leaving = false;
   let listening = false;
@@ -31,14 +41,19 @@ export function createBackSteps(browser: () => Browser) {
   const isStep = () => Boolean((browser().history.state as Record<string, unknown> | null)?.[MARK]);
 
   function add() {
-    const { history, page, onBack } = browser();
+    const { history, page, onBack, onAddressChange } = browser();
     if (!listening) {
       listening = true;
       onBack(arrived);
+      onAddressChange((before) => {
+        // After Back the router writes to the page's own entry before `arrived` runs; that one is older.
+        if (step !== null && before === address) address = browser().address();
+      });
     }
     if (step !== null || leaving) return;
     if (!isStep()) history.pushState({ [MARK]: true }, "");
     step = page();
+    address = browser().address();
   }
 
   function arrived() {
@@ -52,6 +67,10 @@ export function createBackSteps(browser: () => Browser) {
       browser().history.back();
       return;
     }
+    if ((wasOurs || wasOpen) && address && browser().address() !== address) {
+      browser().history.replaceState(null, "", address);
+    }
+    address = "";
     if (!wasOurs && wasOpen) {
       if (handlers.at(-1)?.() === false) add();
     } else if (handlers.length > 0) {
@@ -78,6 +97,7 @@ export function createBackSteps(browser: () => Browser) {
     if (step !== page()) {
       // A link in it led to another page: the step is behind that one now, and so is what waited for it.
       step = null;
+      address = "";
       queue = [];
       return;
     }
@@ -104,9 +124,22 @@ export function createBackSteps(browser: () => Browser) {
   };
 }
 
+const addressNow = () => window.location.pathname + window.location.search;
+
 export const backSteps = createBackSteps(() => ({
   history: window.history,
   page: () => window.location.pathname,
+  address: addressNow,
   onBack: (listener) => window.addEventListener("popstate", listener),
+  // There is no event for it, so `replaceState` is wrapped, as the router does itself: it writes through it too.
+  onAddressChange: (listener) => {
+    const { history } = window;
+    const replaceState = history.replaceState;
+    history.replaceState = (...args: Parameters<History["replaceState"]>) => {
+      const before = addressNow();
+      replaceState.apply(history, args);
+      listener(before);
+    };
+  },
   defer: (task) => void setTimeout(task, 0),
 }));

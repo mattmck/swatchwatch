@@ -108,7 +108,7 @@ interface FormState {
   saved: ManicureMutationResponse | null;
   /** The last save got no answer, so it may have worked. */
   unconfirmed: boolean;
-  /** The mani was changed or deleted somewhere else while the form was open. */
+  /** The mani was changed or deleted somewhere else while the form was open: the page is out of date. */
   elsewhere: "changed" | "deleted" | null;
 }
 
@@ -150,7 +150,7 @@ export function ManiLogForm(props: ManiLogFormProps) {
     const { saved, unconfirmed, elsewhere } = state.current;
     state.current = UNTOUCHED;
     setAsking(null);
-    if (saved) onSaved(saved);
+    if (saved && elsewhere !== "deleted") onSaved(saved);
     else if (unconfirmed || elsewhere) onUnconfirmed?.();
     onOpenChange(false);
   }
@@ -163,7 +163,12 @@ export function ManiLogForm(props: ManiLogFormProps) {
   function requestClose(): boolean {
     const { busy, changed, saved, unconfirmed, elsewhere } = state.current;
     if (busy) return false;
-    if (unconfirmed) {
+    if (elsewhere === "deleted" && changed) {
+      ask("Discard your changes?", "The mani was deleted somewhere else, so they can't be saved to it.");
+    } else if (elsewhere === "deleted") {
+      close();
+      return true;
+    } else if (unconfirmed) {
       ask(
         "Leave without an answer?",
         "The last try got no answer, so this may already be in your log. Try again to be sure, or leave and check the log.",
@@ -174,8 +179,6 @@ export function ManiLogForm(props: ManiLogFormProps) {
       return true;
     } else if (saved) {
       ask("Leave without saving the rest?", "The mani is in your log, but what you changed since, or its photo, isn't saved.");
-    } else if (elsewhere === "deleted") {
-      ask("Discard your changes?", "The mani was deleted somewhere else, so they can't be saved to it.");
     } else if (props.manicure) {
       ask("Discard your changes?", elsewhere ? "The mani stays as it was changed somewhere else." : "The mani stays as it was.");
     } else {
@@ -257,6 +260,8 @@ function ManiLogFormBody({
   /** The mani being edited, as the form last saw it. */
   const [base, setBase] = useState<Manicure | null>(manicure ?? null);
   const [elsewhere, setElsewhere] = useState<FormState["elsewhere"]>(null);
+  /** The user has not answered to a change made elsewhere yet: nothing of theirs is saved. */
+  const [conflict, setConflict] = useState(false);
   /** Every content sent so far to save this mani; any of them may be the one that got through. */
   const attempted = useRef<string[]>([]);
   /** The content `saved` answers for. The mani itself may differ: it can be edited elsewhere meanwhile. */
@@ -346,6 +351,8 @@ function ManiLogFormBody({
     const existing = saved ?? base;
     if (existing) {
       await readForUpdate(existing, attempted.current.map((earlier) => JSON.parse(earlier) as ManicureCreateRequest));
+      // From here on it may be saved.
+      setConflict(false);
       attempted.current.push(content);
       return updateManicure(existing.id, request);
     }
@@ -388,12 +395,16 @@ function ManiLogFormBody({
   function handleElsewhere(err: unknown): boolean {
     if (err instanceof ManiChangedError) {
       setElsewhere("changed");
+      setConflict(true);
+      // The mani no longer is what was confirmed.
+      settled.current = null;
       if (saved) setSaved({ ...err.current, wearStats: saved.wearStats });
       else setBase(err.current);
       return true;
     }
     if (!(err instanceof ManiGoneError)) return false;
     setElsewhere("deleted");
+    setConflict(false);
     setError("This mani was deleted somewhere else, so there is nothing left to change.");
     return true;
   }
@@ -406,7 +417,7 @@ function ManiLogFormBody({
     setNotes(draft.notes);
     setEntries(draft.entries);
     setPhoto(draft.photo);
-    setElsewhere(null);
+    setConflict(false);
   }
 
   /** Why the save failed. A polish that was archived meanwhile is named; the API only says that one can't be logged. */
@@ -447,7 +458,8 @@ function ManiLogFormBody({
     try {
       mani = await savePhoto(mani);
     } catch (err: unknown) {
-      setPhotoFailure(photoErrorMessage(err));
+      const gone = err instanceof ApiError && err.status === 404;
+      if (!gone || !handleElsewhere(new ManiGoneError())) setPhotoFailure(photoErrorMessage(err));
       return;
     }
     toast.success(editing ? "Mani updated" : "Mani logged", {
@@ -741,7 +753,7 @@ function ManiLogFormBody({
         </p>
       )}
 
-      {elsewhere === "changed" && (saved ?? base) && (
+      {conflict && (saved ?? base) && (
         <div role="alert" className="space-y-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-sm">
           <p>
             <span className="font-medium">This mani was changed somewhere else, so nothing was saved.</span> Save again to

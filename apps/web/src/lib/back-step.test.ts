@@ -8,6 +8,7 @@ function fakeBrowser(first = "/manis") {
   let at = 1;
   let pending = 0;
   let listener = () => {};
+  let addressChanged: (before: string) => void = () => {};
   const deferred: (() => void)[] = [];
   const steps = createBackSteps(() => ({
     history: {
@@ -18,16 +19,23 @@ function fakeBrowser(first = "/manis") {
         entries.splice(at + 1, Infinity, { path: entries[at].path, state });
         at += 1;
       },
+      replaceState(state: unknown, _unused: string, path: string) {
+        entries[at] = { path, state };
+      },
       back() {
         pending += 1;
       },
     },
-    page: () => entries[at].path,
+    page: () => entries[at].path.split("?")[0],
+    address: () => entries[at].path,
     onBack: (next) => (listener = next),
+    onAddressChange: (next) => (addressChanged = next),
     defer: (task) => void deferred.push(task),
   }));
   function goBack() {
     at -= 1;
+    // The router writes the entry's own address again before anybody else hears of it.
+    addressChanged(entries[at].path);
     listener();
   }
   return {
@@ -35,6 +43,12 @@ function fakeBrowser(first = "/manis") {
     depth: () => entries.slice(0, at + 1).length,
     path: () => entries[at].path,
     goBack,
+    /** The page changes its own query. */
+    setQuery(query: string) {
+      const before = entries[at].path;
+      entries[at] = { ...entries[at], path: `${before.split("?")[0]}?${query}` };
+      addressChanged(before);
+    },
     goTo(path: string) {
       entries.splice(at + 1, Infinity, { path, state: null });
       at += 1;
@@ -117,6 +131,18 @@ describe("backSteps", () => {
     assert.equal(browser.depth(), 3);
     browser.goBack();
     assert.deepEqual([backs, browser.path(), browser.depth()], [1, "/manis", 2]);
+  });
+
+  it("an address that changed while it was open stays changed", () => {
+    for (const closing of ["Back", "a button"]) {
+      const browser = fakeBrowser("/polishes");
+      const closed = browser.steps.open(() => true);
+      browser.setQuery("q=red");
+      if (closing === "Back") browser.goBack();
+      closed();
+      browser.settle();
+      assert.deepEqual([browser.path(), browser.depth()], ["/polishes?q=red", 2], closing);
+    }
   });
 
   it("a link that leads away is not undone", () => {
