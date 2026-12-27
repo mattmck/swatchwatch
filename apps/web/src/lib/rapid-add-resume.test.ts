@@ -96,7 +96,9 @@ describe("the shelf after an undo or a resumed scan", () => {
     const [after] = shelfReducer(shelf, { type: "undone", captureId: "c1", restored: null, shadeDeleted: false }).entries;
     assert.equal(after.acted, undefined);
     assert.equal(after.shadeId, "9");
-    assert.equal(shelfReducer(shelf, { type: "undone", captureId: "c1", restored: "wishlist", shadeDeleted: false }).entries[0].verdict, "wishlist");
+    assert.equal(shelfReducer(shelf, { type: "undone", captureId: "c1", restored: { status: "wishlist", quantity: 0 }, shadeDeleted: false }).entries[0].verdict, "wishlist");
+    const owned = shelfReducer(shelf, { type: "undone", captureId: "c1", restored: { status: "owned", quantity: 2 }, shadeDeleted: false }).entries[0];
+    assert.deepEqual([owned.verdict, owned.quantity, owned.acted], ["owned", 2, undefined]);
   });
   it("leaves a deleted shade to be added by hand, with its name", () => {
     const [after] = shelfReducer(shelf, { type: "undone", captureId: "c1", restored: null, shadeDeleted: true }).entries;

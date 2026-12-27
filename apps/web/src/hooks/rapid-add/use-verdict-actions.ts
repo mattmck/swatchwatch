@@ -555,7 +555,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     try {
       const undone = await withTimeout(undoCaptureSave(captureId), QUICK_REQUEST_TIMEOUT_MS);
       verdictFunnel.undone(acted);
-      const restored = undone.restored?.status ?? null;
+      const { restored } = undone;
       dispatchShelf({ type: "undone", captureId, restored, shadeDeleted: undone.shadeDeleted });
       void loadSnapshot();
       update(undoneNotice(saved, restored));

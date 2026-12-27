@@ -117,7 +117,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAcco
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
-import { getFreshAccessToken } from "./auth-token";
+import { getFreshAccessToken, isAuthOffline } from "./auth-token";
 import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
@@ -154,6 +154,9 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
   if (token) {
     return { Authorization: `Bearer ${token}` };
   }
+  // The token could not be renewed because the sign-in host is unreachable. Sent without one, the
+  // call would come back as a refused sign-in; this is a lost connection, so fail as `fetch` does.
+  if (isAuthOffline()) throw new TypeError("Failed to fetch");
 
   return {};
 }

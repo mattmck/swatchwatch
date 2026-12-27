@@ -154,7 +154,7 @@ export function shelfEntryFromVerdict(
     case "added": {
       const key = shelfEntryKey({ captureId: context.captureId });
       if (!key) return null;
-      const entry: ShelfEntry = { ...base, key, verdict: "new", display: verdict.display, acted: "added", quantity: 1 };
+      const entry: ShelfEntry = { ...base, key, verdict: "new", display: verdict.display, acted: "added", quantity: verdict.quantity ?? 1 };
       if (verdict.shadeId) entry.shadeId = verdict.shadeId;
       return entry;
     }
@@ -197,7 +197,7 @@ export type ShelfAction =
    */
   | { type: "verdict_updated"; key: string; entry: ShelfEntry; clearActed?: boolean }
   /** The save of a scan was taken back; `restored`: what the polish is again, null when it is not the user's any more. */
-  | { type: "undone"; captureId: string; restored: string | null; shadeDeleted: boolean }
+  | { type: "undone"; captureId: string; restored: { status: string; quantity: number } | null; shadeDeleted: boolean }
   | { type: "acted"; key: string; acted: ShelfActed | undefined; quantity?: number }
   /** The manual form saved a bottle: the not-found entry of that scan, if any, shows it. */
   | { type: "manual_saved"; save: ManualSave }
@@ -285,9 +285,12 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
       const entry = state.entries.find((e) => e.captureId === action.captureId);
       if (!entry) return state;
       return replaceEntry(state, entry.key, (current) => {
-        const next: ShelfEntry = { ...current, verdict: action.restored === "wishlist" ? "wishlist" : current.verdict };
+        const { restored } = action;
+        const next: ShelfEntry = { ...current };
         delete next.acted;
         delete next.quantity;
+        if (restored?.status === "wishlist") next.verdict = "wishlist";
+        if (restored?.status === "owned") Object.assign(next, { verdict: "owned", quantity: restored.quantity });
         if (action.shadeDeleted) {
           // The polish is gone with its shade: what is left is a bottle to add by hand.
           next.verdict = "not_found";

@@ -209,6 +209,11 @@ export interface Shade {
 
 export interface PolishCreateRequest {
   /**
+   * The same add sent again after no answer came (a lost connection, a server error): it may already be
+   * saved, so a polish found on the user's list is not counted as another bottle.
+   */
+  retry?: boolean;
+  /**
    * Rapid Add capture session this add came from; it must be the caller's own (404 otherwise,
    * nothing saved). The session's outcome is recorded from the status the polish has after the
    * save: `owned` → `added`, `wishlist` → `wishlisted`, else `dismissed`; an update that neither sends `status` nor

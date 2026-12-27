@@ -967,7 +967,7 @@ function ColorSearchPageContent() {
 
   // The closest measured polish: named under the wheel on phones, where the list is below the screen.
   const closest = sortedPolishes[0];
-  const collectionLoading = ownedLoading && resultsScope === "collection";
+  const collectionLoading = ownedLoading && (resultsScope === "collection" || availabilityFilter === "owned");
 
   const filterCount = [toneFilter, brandFilter, finishFilter, availabilityFilter].filter((v) => v !== "all").length;
   const layoutCols = "xl:grid-cols-[minmax(360px,_460px)_minmax(0,_1fr)]";

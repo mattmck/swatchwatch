@@ -224,6 +224,18 @@ dbTest("a polish that was wishlisted before the scan does not answer for it afte
   assert.notEqual((await create(captureId, shadeName())).body.id, String(wished));
 });
 
+dbTest("a card saved for a polish already owned adds a bottle, and undo takes back just that one", async () => {
+  const name = shadeName();
+  const owned = await create(await startScan(), name);
+  await put(owned.body.id, { quantity: 2, notes: "from Angela" });
+  const captureId = await startScan();
+  const again = await create(captureId, name);
+  assert.deepEqual([again.body.id, again.body.quantity], [owned.body.id, 3]);
+  assert.deepEqual((await undo(captureId)).body.restored, { status: "owned", quantity: 2 });
+  const { rows } = await db.query(`SELECT quantity, notes FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, owned.body.id]);
+  assert.deepEqual(rows, [{ quantity: 2, notes: "from Angela" }]);
+});
+
 dbTest("a created shade something else uses stays", async () => {
   const captureId = await startScan();
   const created = await create(captureId, shadeName());

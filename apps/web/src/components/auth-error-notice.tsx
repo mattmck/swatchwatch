@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { useSignInStart } from "@/hooks/use-sign-in-start";
 import type { AuthFailureCopy } from "@/lib/auth-errors";
 
 /**
@@ -17,7 +18,8 @@ export function AuthErrorNotice({
 }: {
   copy: AuthFailureCopy;
   onDismiss: () => void;
-  onRetry: () => void;
+  /** Leaves for the sign-in page. */
+  onRetry: () => Promise<void>;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -26,7 +28,8 @@ export function AuthErrorNotice({
     headingRef.current?.focus();
   }, []);
 
-  const onPrimary = copy.primaryAction === "retry" ? onRetry : onDismiss;
+  const { opening, open } = useSignInStart(onRetry);
+  const onPrimary = copy.primaryAction === "retry" ? open : onDismiss;
 
   return (
     <main
@@ -61,8 +64,8 @@ export function AuthErrorNotice({
           )
         )}
         <div className="flex flex-col items-stretch justify-center gap-2 pt-2 sm:flex-row sm:items-center">
-          <Button variant="brand" size="lg" onClick={onPrimary}>
-            {copy.primaryLabel}
+          <Button variant="brand" size="lg" onClick={onPrimary} aria-busy={opening}>
+            {opening ? "Opening sign-in…" : copy.primaryLabel}
           </Button>
           {copy.secondaryLabel && (
             <Button variant="outline" size="lg" onClick={onDismiss}>

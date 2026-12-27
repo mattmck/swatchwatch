@@ -110,6 +110,8 @@ export interface AddedVerdict {
   inventoryItemId?: string;
   /** Shade id for the detail page link; unknown for some barcode (SKU) matches. */
   shadeId?: string;
+  /** Bottles the user has now, when the save said so: more than one when the polish was owned already. */
+  quantity?: number;
   /** "unknown" when the ownership snapshot couldn't be loaded. */
   priorOwnership: "none" | "unknown";
 }

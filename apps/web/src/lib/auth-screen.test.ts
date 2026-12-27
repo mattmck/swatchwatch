@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { guardScreen, isSignInStartFailure } from "./auth-screen";
+import { guardScreen, isSignInStartFailure, isPublicPath, isSignInResponse, FINISHING_SIGN_IN_ATTRIBUTE, FINISHING_SIGN_IN_SCRIPT } from "./auth-screen";
 
 const screen = (starting: boolean, hasAccount: boolean, hasApiToken: boolean) =>
   guardScreen({ starting, hasAccount, hasApiToken });
@@ -36,5 +36,35 @@ describe("isSignInStartFailure", () => {
     assert.equal(isSignInStartFailure({ errorCode: "endpoints_resolution_error" }), true);
     assert.equal(isSignInStartFailure(new TypeError("Failed to fetch")), true);
     assert.equal(isSignInStartFailure(undefined), true);
+  });
+});
+
+describe("isPublicPath", () => {
+  it("names the pages that need no account, with or without the last slash", () => {
+    for (const path of ["/", "/privacy", "/privacy/", "/terms/", "/w/", "/l"]) assert.equal(isPublicPath(path), true, path);
+    for (const path of ["/dashboard/", "/w/x", "/looks/", "/polishes/", "", null]) assert.equal(isPublicPath(path), false, String(path));
+  });
+});
+
+describe("isSignInResponse", () => {
+  it("recognises the address the sign-in page sends people back to", () => {
+    assert.equal(isSignInResponse("#code=0.AX&client_info=x&state=y"), true);
+    assert.equal(isSignInResponse("#error=access_denied&error_description=x&state=y"), true);
+    for (const hash of ["", "#main-content", "#state=y", "#code=1", "#promo-code=1&state=y"]) assert.equal(isSignInResponse(hash), false, hash);
+  });
+});
+
+describe("the landing page's HTML on the way back from signing in", () => {
+  const covered = (hash: string): boolean => {
+    const set: string[] = [];
+    const document = { documentElement: { setAttribute: (name: string) => set.push(name) } };
+    new Function("location", "document", FINISHING_SIGN_IN_SCRIPT)({ hash }, document);
+    return set.includes(FINISHING_SIGN_IN_ATTRIBUTE);
+  };
+
+  it("is covered before it is drawn, and only then", () => {
+    assert.equal(covered("#code=0.AX&client_info=x&state=y"), true);
+    assert.equal(covered(""), false);
+    assert.equal(covered("#main-content"), false);
   });
 });
