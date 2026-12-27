@@ -1,3 +1,5 @@
+import type { PolishStatus } from "./inventory";
+
 export type CaptureStatus =
   | "processing"
   | "matched"
@@ -238,6 +240,42 @@ export interface CaptureDismissResponse {
   captureId: string;
   /** The session's stored outcome: `dismissed`, or `wishlisted` / `added` when it was saved first. */
   outcome: CaptureSessionOutcome;
+}
+
+/** Body of `POST /api/capture/{captureId}/auto-add` (inventory mode, #533). */
+export interface CaptureAutoAddRequest {
+  /** The shade the read-only check matched. */
+  shadeId: string;
+}
+
+/**
+ * Response of `POST /api/capture/{captureId}/auto-add`. It only ever adds a polish that is not on
+ * the caller's list at all, and a repeat for the same scan gets the first one's answer.
+ */
+export interface CaptureAutoAddResponse {
+  captureId: string;
+  /**
+   * - `added`: this scan put the polish in the collection (now, or on an earlier try);
+   * - `exists`: nothing was written, the caller already has a row for it (`status`, `quantity`);
+   * - `undone`: the add was taken back before, so a late repeat adds nothing.
+   */
+  result: "added" | "exists" | "undone";
+  status?: PolishStatus;
+  quantity?: number;
+}
+
+/**
+ * Response of `DELETE /api/capture/{captureId}/auto-add`, which takes that add back:
+ * - `removed`: the polish is off the list again;
+ * - `one_less`: a bottle was counted on top of it since, so only the automatic one is taken off;
+ * - `kept`: the polish was changed since (rated, worn, moved, photographed), so it is left alone;
+ * - `nothing`: there was nothing to take back; an add still on its way is refused.
+ */
+export interface CaptureAutoAddUndoResponse {
+  captureId: string;
+  result: "removed" | "one_less" | "kept" | "nothing";
+  /** Bottles owned after `one_less`. */
+  quantity?: number;
 }
 
 /**

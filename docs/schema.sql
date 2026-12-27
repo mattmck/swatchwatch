@@ -664,7 +664,7 @@ CREATE TABLE app_settings (
 
 -- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
 -- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migrations seed every
--- feature on (trendingLooks: 20261227063434526). user_ids counts only for the 'users' audience, and has no foreign key.
+-- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227091618983), which starts off. user_ids counts only for the 'users' audience, and has no foreign key.
 CREATE TABLE feature_flag (
   name TEXT PRIMARY KEY,
   enabled BOOLEAN NOT NULL DEFAULT false,
@@ -962,6 +962,10 @@ CREATE TABLE capture_session (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   outcome TEXT,                               -- how it ended: abandoned|dismissed|wishlisted|added; NULL = open (#606)
   ended_at TIMESTAMPTZ,                       -- set with outcome
+  -- Inventory mode (#533): the bottle was added without a tap (outcome 'added' too), and whether that was taken back.
+  auto_added_at TIMESTAMPTZ,
+  auto_add_inventory_item_id BIGINT,          -- the user_inventory_item row that add inserted; no FK, it may be gone
+  auto_add_undone_at TIMESTAMPTZ,
   CONSTRAINT chk_capture_session_outcome CHECK (
     (outcome IS NULL AND ended_at IS NULL)
     OR (outcome IS NOT NULL AND outcome IN ('abandoned', 'dismissed', 'wishlisted', 'added') AND ended_at IS NOT NULL)

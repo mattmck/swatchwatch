@@ -70,7 +70,7 @@ describe("appNavItems", () => {
   });
 
   it("each feature takes out its own link and no other", () => {
-    const linkOf = { looks: "looks", trendingLooks: null, photoMatch: "match", gapMap: "gaps", maniLog: "manis", stats: null, manualAdd: "new" };
+    const linkOf = { looks: "looks", trendingLooks: null, photoMatch: "match", gapMap: "gaps", maniLog: "manis", stats: null, manualAdd: "new", inventoryMode: null };
     for (const name of USER_FEATURE_NAMES) {
       assert.deepEqual(
         ids(false, { ...ALL_ON, [name]: false }),

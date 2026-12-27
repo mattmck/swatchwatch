@@ -267,7 +267,7 @@ async function renameOwnShade(
  * user's private `user_submitted` shade, or retired by an admin merge (callers answer 404 for
  * all of them, so existence never leaks).
  */
-async function getVisibleShade(
+export async function getVisibleShade(
   shadeId: number,
   userId: number
 ): Promise<{ ownSubmitted: boolean; brand: string | null; shadeName: string | null } | null> {
