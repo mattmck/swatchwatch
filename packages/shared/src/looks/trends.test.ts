@@ -1,9 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { oklabDistance } from "../color/oklab";
+import { classifyHexColorFamily } from "../color/color-family";
+import { isEstimatedDisplayHex } from "../color/estimated-hex";
+import { colorDistance, hexToOklab, oklabDistance, oklabToHex } from "../color/oklab";
 import type { Polish } from "../types/polish";
 import { savedLookKey, validateSavedLookInput } from "../types/looks";
-import { LOOK_MIN_BASE_DISTANCE, LOOK_TEMPLATES, DEFAULT_VIBE, recommendLooks, shopCandidatesForStep } from "./recommend";
+import { lookFillQueries, type LookFillQuery } from "./catalog-fill";
+import { LOOK_MIN_BASE_DISTANCE, LOOK_TEMPLATES, DEFAULT_VIBE, fillLooks, recommendLooks, shopCandidatesForStep } from "./recommend";
 import {
   areSeasonsStale,
   currentTrendSets,
@@ -15,7 +18,7 @@ import {
 import { EDITORIAL_TREND_SETS } from "./trends/editorial";
 import { HOLIDAY_TREND_SETS } from "./trends/holidays";
 import { days } from "./trends/palette";
-import { TREND_LOOK_CONTRAST, composeTrendLooks, lookTemplateById, trendLookTemplates, trendStopHex } from "./trends/templates";
+import { TREND_LOOK_CONTRAST, TREND_MAX_DISTANCE, composeTrendLooks, templateOfLook, trendLookTemplates, trendStopHex } from "./trends/templates";
 import type { TrendSet } from "./trends/types";
 
 const ALL = [...HOLIDAY_TREND_SETS, ...EDITORIAL_TREND_SETS];
@@ -75,7 +78,7 @@ describe("which sets are current", () => {
       for (let day = 0; day < 366; day++) {
         const date = new Date(2028, 0, 1 + day, 12);
         const count = currentTrendSets(EDITORIAL_TREND_SETS, date, hemisphere).length;
-        assert.ok(count >= 1 && count <= 4, `${date.toDateString()} ${hemisphere}: ${count}`);
+        assert.ok(count >= 2 && count <= 4, `${date.toDateString()} ${hemisphere}: ${count}`);
       }
     }
   });
@@ -199,13 +202,13 @@ describe("trendLookTemplates", () => {
 
   it("can be saved, and are found again by id", () => {
     for (const template of ALL.flatMap(trendLookTemplates)) {
-      assert.equal(lookTemplateById(template.id)?.name, template.name);
+      assert.equal(templateOfLook(template.id, template.steps)?.name, template.name);
       const steps = template.steps.map((s) => ({ role: s.role, label: s.label, hex: s.hex, source: "template" as const }));
       const saved = validateSavedLookInput({ id: savedLookKey(template.id, steps), templateId: template.id, name: template.name, vibe: DEFAULT_VIBE, steps });
       assert.ok(saved.ok, template.id);
     }
-    assert.equal(lookTemplateById(LOOK_TEMPLATES[0].id), LOOK_TEMPLATES[0]);
-    assert.equal(lookTemplateById("arriving-now-french"), undefined);
+    assert.equal(templateOfLook(LOOK_TEMPLATES[0].id, []), LOOK_TEMPLATES[0]);
+    assert.equal(templateOfLook("retired", []), undefined);
   });
 
   it("offer polishes to buy for their steps", () => {
@@ -213,6 +216,98 @@ describe("trendLookTemplates", () => {
     const catalog = [mine("9", set.looks[0].base, { status: undefined })];
     const french = looks.find((l) => l.templateId === "winter-berries-french")!;
     assert.deepEqual(shopCandidatesForStep(french, 0, catalog, input.vibe, templates).map((p) => p.id), ["9"]);
+  });
+});
+
+describe("filling a set from the catalog", () => {
+  let nextId = 1000;
+  const shade = (hex: string, extra: Partial<Polish> = {}) =>
+    ({ id: String(nextId++), brand: "B", name: "S", vendorHex: hex, finishes: ["creme"], productCategory: "color", ...extra }) as Polish;
+
+  /** A shade the limit accepts, in another color family than the target when there is one. */
+  function closeNeighbor(target: string): string {
+    const { L, a, b } = hexToOklab(target);
+    const near = [0.04, 0.03].flatMap((d) =>
+      Array.from({ length: 26 }, (_, i) => i).flatMap((i) => {
+        const [x, y, z] = [(i % 3) - 1, (Math.floor(i / 3) % 3) - 1, Math.floor(i / 9) - 1];
+        const length = Math.hypot(x, y, z);
+        return length === 0 ? [] : [oklabToHex({ L: L + (d * x) / length, a: a + (d * y) / length, b: b + (d * z) / length }).toUpperCase()];
+      })
+    );
+    const accepted = near.filter((hex) => colorDistance(hex, target) <= TREND_MAX_DISTANCE);
+    return accepted.find((hex) => classifyHexColorFamily(hex) !== classifyHexColorFamily(target)) ?? accepted[0];
+  }
+
+  /** What `GET /api/polishes` answers: filtered, measured colors first, nearest first, one page. */
+  function ask({ filters }: LookFillQuery, catalog: readonly Polish[]): Polish[] {
+    const distance = (p: Polish) => Math.min(...filters.nearHex!.map((hex) => colorDistance((p.vendorHex ?? p.nameHex)!, hex)));
+    return catalog
+      .filter((p) => filters.categories!.includes(p.productCategory!))
+      .filter((p) => !filters.families || filters.families.includes(classifyHexColorFamily((p.vendorHex ?? p.nameHex)!)!))
+      .filter((p) => filters.within === undefined || distance(p) <= filters.within)
+      .sort((x, y) => Number(isEstimatedDisplayHex(x)) - Number(isEstimatedDisplayHex(y)) || distance(x) - distance(y))
+      .slice(0, filters.pageSize);
+  }
+
+  const targets = [...new Set(ALL.flatMap(trendLookTemplates).flatMap((t) => t.steps.filter((s) => s.role !== "topper").map((s) => s.hex)))];
+  // Many measured shades of every family, none close enough to any color a set wants.
+  const crowd = Array.from({ length: 24 ** 3 }, (_, i) => `#${[i % 24, Math.floor(i / 24) % 24, Math.floor(i / 576)].map((v) => (v * 11).toString(16).padStart(2, "0")).join("")}`)
+    .filter((hex) => targets.every((target) => colorDistance(hex, target) > TREND_MAX_DISTANCE))
+    .map((hex) => shade(hex));
+
+  function emptySteps(set: TrendSet, catalog: readonly Polish[]): string[] {
+    const input = { polishes: [], vibe: { ...DEFAULT_VIBE, ...set.vibe }, seed: 1, templates: trendLookTemplates(set) };
+    const first = recommendLooks(input);
+    const rows = lookFillQueries(first.looks, { maxDistance: TREND_MAX_DISTANCE }).flatMap((query) => ask(query, catalog));
+    const { looks } = fillLooks(first, { ...input, catalog: rows });
+    return looks.flatMap((l) => l.steps.filter((s) => s.role !== "topper" && !s.polish).map((s) => `${l.name}, ${s.label} ${s.targetHex}`));
+  }
+
+  it("finds a close shade whatever family it is in", () => {
+    const catalog = [...crowd, ...targets.map((hex) => shade(closeNeighbor(hex)))];
+    assert.ok(targets.some((hex) => classifyHexColorFamily(closeNeighbor(hex)) !== classifyHexColorFamily(hex)), "setup");
+    for (const set of ALL) assert.deepEqual(emptySteps(set, catalog), []);
+  });
+
+  it("finds a close shade whose color is a guess, behind a catalog of measured ones", () => {
+    assert.ok(crowd.length > 1000, "setup: more measured shades than any page holds");
+    const guesses = targets.map((hex) => shade(hex, { vendorHex: undefined, nameHex: hex }));
+    for (const set of ALL) assert.deepEqual(emptySteps(set, [...crowd, ...guesses]), []);
+  });
+
+  it("asks for each color of the open look by itself in the drawer too", () => {
+    const set = EDITORIAL_TREND_SETS[0];
+    const { looks } = recommendLooks({ polishes: [], vibe: DEFAULT_VIBE, seed: 1, templates: trendLookTemplates(set) });
+    const colors = lookFillQueries(looks.slice(0, 1), { includeOwned: true, maxDistance: TREND_MAX_DISTANCE }).filter((q) => q.filters.categories![0] === "color");
+    assert.equal(colors.length, 3);
+    for (const { filters } of colors) {
+      assert.equal(filters.nearHex!.length, 1);
+      assert.equal(filters.families, undefined);
+      assert.equal(filters.within, TREND_MAX_DISTANCE);
+    }
+  });
+});
+
+describe("templateOfLook, for a computed set whose palette is gone", () => {
+  const steps = [
+    { role: "base", hex: "#1E4D3A" },
+    { role: "accent", hex: "#F4C2C2" },
+    { role: "accent", hex: "#1F3A93" },
+  ];
+
+  it("tells the look from its style and its own colors", () => {
+    const french = templateOfLook("arriving-now-0123abcd-french", steps)!;
+    assert.equal(french.id, "arriving-now-0123abcd-french");
+    assert.equal(french.name, "Arriving now: French tips");
+    assert.equal(french.description, "Dark green nails with pale pink tips and one dark blue accent nail.");
+    assert.deepEqual(french.steps.map((s) => [s.label, s.hex]), [["Base", "#1E4D3A"], ["Tip", "#F4C2C2"], ["Accent nail", "#1F3A93"]]);
+    assert.ok(french.minutes > 0);
+    assert.equal(templateOfLook("your-brands-0123abcd-gradient", steps)!.steps[1].label, "Gradient");
+  });
+
+  it("does without one when the id or the steps are not a computed look's", () => {
+    for (const id of ["arriving-now-french", "arriving-now-0123abcd-ombre", "other-0123abcd-french"]) assert.equal(templateOfLook(id, steps), undefined, id);
+    assert.equal(templateOfLook("arriving-now-0123abcd-french", steps.slice(0, 2)), undefined);
   });
 });
 

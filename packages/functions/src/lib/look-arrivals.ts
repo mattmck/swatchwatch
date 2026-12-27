@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  COMPUTED_TREND_TITLES,
   composeTrendLooks,
   describeHexColor,
   oklabToHex,
@@ -18,6 +20,8 @@ export const ARRIVAL_DAYS = 60;
 /** Fewer new polishes than this say nothing about a trend. */
 const MIN_NEW = 30;
 const MIN_NEW_FROM_BRANDS = 8;
+/** One bottle is not a main color of a brand's news. */
+const MIN_PER_BRAND_COLOR = 2;
 /** A color or finish stands out when its share among the new polishes is this many times its share before. */
 const MIN_LIFT = 1.5;
 /** …and at least this many new polishes have it. */
@@ -73,6 +77,7 @@ export const ARRIVAL_COLORS_SQL = `${POOL_SQL}
   SELECT COUNT(*) FILTER (WHERE is_new)::int AS "newCount",
          COUNT(*) FILTER (WHERE NOT is_new)::int AS "olderCount",
          COUNT(*) FILTER (WHERE from_my_brand)::int AS "brandCount",
+         (SELECT COUNT(DISTINCT brand_id) FROM pool WHERE from_my_brand)::int AS "brands",
          ${medians("new", "is_new")},
          ${medians("brand", "from_my_brand")}
   FROM pool
@@ -82,8 +87,7 @@ export const ARRIVAL_COLORS_SQL = `${POOL_SQL}
 export const ARRIVAL_FINISHES_SQL = `${POOL_SQL}
   SELECT lower(finish) AS finish,
          COUNT(*) FILTER (WHERE is_new)::int AS "newCount",
-         COUNT(*) FILTER (WHERE NOT is_new)::int AS "olderCount",
-         (SELECT COUNT(DISTINCT brand_id) FROM pool WHERE from_my_brand)::int AS "brands"
+         COUNT(*) FILTER (WHERE NOT is_new)::int AS "olderCount"
   FROM pool, unnest(finishes) AS finish
   GROUP BY 1
   ORDER BY 1`;
@@ -92,6 +96,8 @@ export interface ArrivalColorRow {
   newCount: number;
   olderCount: number;
   brandCount: number;
+  /** Brands behind all the rows' `brandCount` together, the same on every row. */
+  brands: number;
   newL: number | null;
   newA: number | null;
   newB: number | null;
@@ -104,8 +110,6 @@ export interface ArrivalFinishRow {
   finish: string;
   newCount: number;
   olderCount: number;
-  /** Brands behind `brandCount`, the same on every row. */
-  brands: number;
 }
 
 const total = <T>(rows: readonly T[], count: (row: T) => number) => rows.reduce((sum, row) => sum + count(row), 0);
@@ -133,6 +137,12 @@ const listed = (words: readonly string[]) => new Intl.ListFormat("en-GB", { type
 const capitalized = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
 const labOf = (l: number | null, a: number | null, b: number | null): OKLab[] => (l === null || a === null || b === null ? [] : [{ L: l, a, b }]);
 
+/** Which set this is (always the same, so links to it last) and which palette it has today. */
+function identityOf(id: keyof typeof COMPUTED_TREND_TITLES, stops: readonly TrendStop[]) {
+  const colors = stops.map((stop) => oklabToHex(stop.lab)).join();
+  return { id, title: COMPUTED_TREND_TITLES[id], palette: createHash("sha256").update(colors).digest("hex").slice(0, 8) };
+}
+
 /** Up to two sets, none when the catalog has too little to say. Pure. */
 export function arrivalTrendSets(colors: readonly ArrivalColorRow[], finishes: readonly ArrivalFinishRow[], today: string): TrendSet[] {
   const newTotal = total(colors, (row) => row.newCount);
@@ -148,8 +158,7 @@ export function arrivalTrendSets(colors: readonly ArrivalColorRow[], finishes: r
       const words = listed([...stops.slice(0, 2).map((s) => s.name), ...newFinishes.slice(0, 1)]);
       sets.push({
         ...shared,
-        id: "arriving-now",
-        title: "Arriving now",
+        ...identityOf("arriving-now", stops),
         whyNow: `${capitalized(words)} stand out among the ${newTotal} polishes new to SwatchWatch in the last ${ARRIVAL_DAYS} days.`,
         stops,
         finishes: newFinishes,
@@ -161,15 +170,14 @@ export function arrivalTrendSets(colors: readonly ArrivalColorRow[], finishes: r
 
   const fromBrands = total(colors, (row) => row.brandCount);
   if (fromBrands >= MIN_NEW_FROM_BRANDS) {
-    const most = colors.filter((row) => row.brandCount > 0).sort((a, b) => b.brandCount - a.brandCount);
+    const most = colors.filter((row) => row.brandCount >= MIN_PER_BRAND_COLOR).sort((a, b) => b.brandCount - a.brandCount);
     const stops = stopsOf(most.flatMap((row) => labOf(row.brandL, row.brandA, row.brandB)));
     const looks = composeTrendLooks(stops);
-    const brands = finishes[0]?.brands ?? 0;
+    const { brands } = colors[0];
     if (looks.length >= MIN_LOOKS) {
       sets.push({
         ...shared,
-        id: "your-brands",
-        title: "New from your brands",
+        ...identityOf("your-brands", stops),
         whyNow: `The main colors of ${fromBrands} new polishes from ${brands > 1 ? `${brands} brands` : "a brand"} you own, seen in the last ${ARRIVAL_DAYS} days.`,
         stops,
         finishes: [],

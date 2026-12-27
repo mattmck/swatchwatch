@@ -29,7 +29,7 @@ export {
   DEFAULT_VIBE,
   LOOK_FINISH_POLISH_FINISHES,
   LOOK_TEMPLATES,
-  lookTemplateById,
+  templateOfLook,
   LOOK_COUNT,
   BASE_MAX_DISTANCE,
   BASE_TIE_BAND,

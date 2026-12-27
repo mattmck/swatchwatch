@@ -30,15 +30,15 @@ preload(path.resolve(__dirname, "../dist/lib/db.js"), {
 
 require("../dist/functions/look-trends");
 const { arrivalTrendSets } = require("../dist/lib/look-arrivals");
-const { hexToOklab, trendLookTemplates } = require("swatchwatch-shared");
+const { hexToOklab, savedLookKey, trendLookTemplates, validateSavedLookInput } = require("swatchwatch-shared");
 
-function color(hex, newCount, olderCount, brandCount = 0) {
+function color(hex, newCount, olderCount, brandCount = 0, brands = 1) {
   const { L, a, b } = hexToOklab(hex);
   const own = brandCount > 0 ? { brandL: L, brandA: a, brandB: b } : { brandL: null, brandA: null, brandB: null };
   const fresh = newCount > 0 ? { newL: L, newA: a, newB: b } : { newL: null, newA: null, newB: null };
-  return { newCount, olderCount, brandCount, ...fresh, ...own };
+  return { newCount, olderCount, brandCount, brands, ...fresh, ...own };
 }
-const finish = (name, newCount, olderCount, brands = 0) => ({ finish: name, newCount, olderCount, brands });
+const finish = (name, newCount, olderCount) => ({ finish: name, newCount, olderCount });
 const sets = (colors, finishes = []) => arrivalTrendSets(colors, finishes, "2026-12-27");
 
 const GREEN = "#1E4D3A";
@@ -91,10 +91,52 @@ describe("arrivalTrendSets", () => {
   });
 
   it("offers the main colors of what the caller's brands added", () => {
-    const [set] = sets([color(GREEN, 6, 100, 6), color(PINK, 4, 100, 4), color(RED, 2, 100, 2)], [finish("creme", 12, 300, 2)]);
+    // No finishes at all: the number of brands does not depend on them.
+    const [set] = sets([color(GREEN, 6, 100, 6, 2), color(PINK, 4, 100, 4, 2), color(RED, 2, 100, 2, 2)]);
     assert.equal(set.id, "your-brands");
     assert.equal(set.whyNow, "The main colors of 12 new polishes from 2 brands you own, seen in the last 60 days.");
     assert.deepEqual(set.stops.map((s) => s.name), ["dark green", "pale pink", "red"]);
+  });
+});
+
+describe("what a brand's news may claim", () => {
+  it("does not call one bottle a main color", () => {
+    const [set] = sets([color(GREEN, 6, 100, 6), color(PINK, 4, 100, 4), color(BLUE, 2, 100, 2), color(RED, 1, 100, 1)]);
+    assert.deepEqual(set.stops.map((s) => s.name), ["dark green", "pale pink", "dark blue"]);
+    assert.equal(set.whyNow, "The main colors of 13 new polishes from a brand you own, seen in the last 60 days.");
+    // Eight colors with one bottle each have no main color.
+    const single = ["#1E4D3A", "#F4C2C2", "#1F3A93", "#B11226", "#F5C518", "#7B3FA0", "#F28500", "#141414"].map((hex) => color(hex, 1, 100, 1));
+    assert.deepEqual(sets(single), []);
+  });
+});
+
+describe("a computed set and the looks saved from it", () => {
+  const setOf = (hexes) => sets(hexes.map((hex, i) => color(hex, 14 - i, 40)).concat(color("#808080", 0, 900)))[0];
+  /** The keys of its looks saved with nothing to fill them: only the template tells them apart. */
+  const keys = (set) => trendLookTemplates(set).map((t) => savedLookKey(t.id, t.steps.map(() => ({}))));
+
+  it("keeps its id for links, while each palette gives its looks other saved keys", () => {
+    const first = setOf([GREEN, PINK, BLUE]);
+    const second = setOf([RED, PINK, BLUE]);
+    assert.equal(first.id, "arriving-now");
+    assert.equal(second.id, first.id);
+    assert.match(keys(first)[0], /^arriving-now-[0-9a-f]{8}-french:-,-,-$/);
+    assert.ok(keys(first).every((key) => !keys(second).includes(key)));
+    assert.deepEqual(keys(setOf([GREEN, PINK, BLUE])), keys(first), "the same palette keeps its keys");
+  });
+
+  it("makes template ids a saved look accepts", () => {
+    const all = [
+      ...sets([color(GREEN, 14, 40), color(PINK, 13, 40), color(BLUE, 12, 40), color("#808080", 0, 900)]),
+      ...sets([color(GREEN, 6, 100, 6), color(PINK, 4, 100, 4), color(RED, 2, 100, 2)]),
+    ];
+    assert.equal(all.length, 2);
+    for (const template of all.flatMap(trendLookTemplates)) {
+      const steps = template.steps.map((s) => ({ role: s.role, label: s.label, hex: s.hex, source: "template" }));
+      const look = { id: savedLookKey(template.id, steps), templateId: template.id, name: template.name, steps };
+      const vibe = { occasion: "everyday", mood: "bold", finish: null, ownedOnly: false };
+      assert.ok(validateSavedLookInput({ ...look, vibe }).ok, template.id);
+    }
   });
 });
 

@@ -298,6 +298,7 @@ export async function listPolishes(
   if (filters?.nearHex?.length) {
     params.set("nearHex", filters.nearHex.map((hex) => hex.replace(/^#/, "").toUpperCase()).join(","));
   }
+  if (filters?.within) params.set("within", String(filters.within));
   if (filters?.sortBy) params.set("sortBy", filters.sortBy);
   if (filters?.sortOrder) params.set("sortOrder", filters.sortOrder);
   if (filters?.page) params.set("page", String(filters.page));

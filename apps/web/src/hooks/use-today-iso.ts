@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toLocalIsoDate } from "@/lib/mani-log";
 
 const CHECK_INTERVAL_MS = 60_000;
@@ -18,4 +18,10 @@ export function useTodayIso(): string {
     };
   }, []);
   return today;
+}
+
+/** The same day as a `Date` (local noon), for date rules; the object stays the same until the day changes. */
+export function useToday(): Date {
+  const iso = useTodayIso();
+  return useMemo(() => new Date(`${iso}T12:00:00`), [iso]);
 }

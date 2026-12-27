@@ -44,6 +44,7 @@ preload(path.resolve(__dirname, "../dist/lib/db.js"), {
 require("../dist/functions/polishes");
 const {
   parseNearHexFilter,
+  parseWithinFilter,
   buildNearHexDistanceSql,
   buildMeasuredHexDistanceSql,
   NEAR_HEX_MAX_TARGETS,
@@ -115,6 +116,16 @@ describe("parseNearHexFilter", () => {
     const tooMany = parse(`nearHex=${hexes.join(",")}`);
     assert.equal(tooMany.ok, false);
     assert.match(tooMany.error, /at most 24/);
+  });
+});
+
+describe("parseWithinFilter", () => {
+  const parse = (qs, hasTargets = true) => parseWithinFilter(new URLSearchParams(qs), hasTargets);
+  it("is a distance above 0 and up to 1, and only with nearHex", () => {
+    assert.deepEqual(parse(""), { ok: true, within: null });
+    assert.deepEqual(parse("within=0.055"), { ok: true, within: 0.055 });
+    for (const bad of ["0", "-0.1", "1.5", "near", "NaN", "Infinity"]) assert.equal(parse(`within=${bad}`).ok, false, bad);
+    assert.equal(parse("within=0.1", false).ok, false);
   });
 });
 
@@ -228,6 +239,22 @@ describe("GET /api/polishes?nearHex=", () => {
     assert.doesNotMatch(count.text, /oklab/);
     const highest = Math.max(...[...count.text.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
     assert.equal(count.params.length, highest, "every bound parameter is referenced");
+  });
+
+  it("within leaves out what is further away, with its own bound values", async () => {
+    process.env.AUTH_DEV_BYPASS = "true";
+    const calls = recordListQueries();
+    const get = (qs) => registeredRoutes["polishes-list"].handler(fakeRequest(`http://localhost:7071/api/polishes?${qs}`, AUTH), fakeContext());
+    assert.equal((await get("nearHex=E0457B&within=0.055&search=pink&brand=OPI")).status, 200);
+    const { text, params } = calls[0];
+    const limit = /power\(s\.oklab_b - \$(\d+)::float8, 2\)\) <= \$(\d+)::float8/.exec(text);
+    assert.ok(limit, text);
+    assert.equal(params[Number(limit[1]) - 1], hexToOklab("#E0457B").b);
+    assert.equal(params[Number(limit[2]) - 1], 0.055);
+    const highest = Math.max(...[...text.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])));
+    assert.equal(highest, params.length, "every placeholder has its value");
+    assert.equal((await get("within=0.055")).status, 400);
+    assert.equal(calls.length, 1);
   });
 
   it("leaves the default sort alone without nearHex", async () => {

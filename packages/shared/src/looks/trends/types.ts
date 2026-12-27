@@ -7,8 +7,14 @@ import type { LookMood, LookOccasion } from "../../types/looks";
  * recent arrivals in the catalog.
  */
 export interface TrendSet {
-  /** `[a-z0-9-]`, at most 30 characters: it starts the template ids of its looks. */
+  /** `[a-z0-9-]`, at most 30 characters; links to the set use it, and it starts its looks' template ids. */
   id: string;
+  /**
+   * Of a computed set, whose colors change under a fixed `id`: names the palette (8 hex digits) in the
+   * template ids of its looks. A saved look is known by its template and polishes alone, so without it
+   * looks of two palettes could be taken for one.
+   */
+  palette?: string;
   title: string;
   /** One line: why this set, now. */
   whyNow: string;

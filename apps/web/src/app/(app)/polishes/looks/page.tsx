@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, WandSparkles } from "lucide-react";
 import type { LookShareStatus, ManicurePolishRole, Polish } from "swatchwatch-shared";
-import { lookFillQueries, trendLookTemplates } from "swatchwatch-shared";
+import { TREND_MAX_DISTANCE, lookFillQueries, trendLookTemplates } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
@@ -214,14 +214,14 @@ function LooksPageContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** A new vibe or Shuffle: other looks, so the swaps made in these ones end. */
+  /** A new vibe or Shuffle: other looks, so the swaps made in these ones end. The tab stays. */
   const setState = useCallback(
     (next: LooksState, trigger: LooksTrigger) => {
-      const qs = buildLooksQueryString(next);
-      triggerRef.current = { stateKey: qs, trigger };
+      const qs = buildLooksPageQuery(next, { ...place, swaps: [] });
+      triggerRef.current = { stateKey: buildLooksQueryString(next), trigger };
       router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
-    [pathname, router]
+    [pathname, place, router]
   );
 
   /** What is open or swapped: replaces the URL, so Back still leaves the page. */
@@ -236,11 +236,13 @@ function LooksPageContent() {
   const ask = useMemo((): LooksAsk | null => {
     if (view !== "trending") return { key: stateKey, ...state };
     if (!openTrend) return null;
+    // Owned only, Include toppers and the skin tone are about the user, so they hold for a set too.
+    const { ownedOnly, skinTone } = state.vibe;
     return {
-      key: `trend:${openTrend.id}`,
-      vibe: { ...DEFAULT_VIBE, ...openTrend.vibe, ...(state.vibe.skinTone ? { skinTone: state.vibe.skinTone } : {}) },
+      key: `trend:${openTrend.id}|${ownedOnly}|${state.toppers}`,
+      vibe: { ...DEFAULT_VIBE, ...openTrend.vibe, ownedOnly, ...(skinTone ? { skinTone } : {}) },
       seed: 1,
-      toppers: true,
+      toppers: state.toppers,
       templates: trendLookTemplates(openTrend),
     };
   }, [view, openTrend, state, stateKey]);
@@ -254,9 +256,11 @@ function LooksPageContent() {
     [owned, ask]
   );
   const ownedOnly = ask?.vibe.ownedOnly ?? false;
+  // A set promises its colors, so each is asked for by itself, no further away than it may be.
+  const maxDistance = ask?.templates ? TREND_MAX_DISTANCE : undefined;
   const gapQueries = useMemo(
-    () => (ownedResult && !ownedOnly ? lookFillQueries(ownedResult.looks) : []),
-    [ownedResult, ownedOnly]
+    () => (ownedResult && !ownedOnly ? lookFillQueries(ownedResult.looks, { maxDistance }) : []),
+    [ownedResult, ownedOnly, maxDistance]
   );
 
   // The open drawer's look also asks for polishes near its owned steps, to offer substitutes. They feed
@@ -264,8 +268,8 @@ function LooksPageContent() {
   // are the template's, so a swap does not change them.
   const drawerQueries = useMemo(() => {
     const open = drawerId && ownedResult?.looks.find((l) => l.templateId === drawerId);
-    return open && !ownedOnly ? lookFillQueries([open], { includeOwned: true }) : [];
-  }, [drawerId, ownedResult, ownedOnly]);
+    return open && !ownedOnly ? lookFillQueries([open], { includeOwned: true, maxDistance }) : [];
+  }, [drawerId, ownedResult, ownedOnly, maxDistance]);
 
   const { read: readFill, retry: retryFill } = useLookFill(useMemo(() => [...gapQueries, ...drawerQueries], [gapQueries, drawerQueries]));
   const gaps = useMemo(() => readFill(gapQueries), [readFill, gapQueries]);
@@ -516,6 +520,35 @@ function LooksPageContent() {
     onWishlist: wishlistItem,
   };
 
+  // Fewer looks than there could be: a vibe always has three, a set as many as were composed for it.
+  const possible = ask?.templates?.length ?? LOOK_COUNT;
+  const shortfallNotice = result && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
+    <Notice
+      actions={
+        ownedOnly && (
+          <Button type="button" size="sm" variant="outline" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
+            Show looks with polishes to add
+          </Button>
+        )
+      }
+    >
+      {looks.length === 0
+        ? view === "vibe"
+          ? "None of our looks can be made only from polishes you own yet."
+          : "None of these looks can be made only from polishes you own yet."
+        : `Only ${looks.length} of ${possible} looks can be made from polishes you own${view === "vibe" ? " for this vibe" : ""}.`}
+    </Notice>
+  );
+  const emptySteps = looks.flatMap((look) => look.steps).filter((step) => !step.polish).length;
+  const somethingToAdd = looks.some((look) => look.steps.some((step) => step.source === "catalog"));
+  /** What the user has of a set's colors; it names "What to add" only as far as there is something in it. */
+  const ownedOfSet =
+    ownedInLooks > 0
+      ? `You own ${ownedInLooks} of the ${allPolishes.size} polishes in these looks.`
+      : `None of your polishes come close to these colors yet.${
+          !somethingToAdd ? "" : emptySteps === 0 ? " What to add shows the ones that would." : " What to add shows the ones we found."
+        }`;
+
   /** The looks themselves, or why there are none: the same under a vibe and under a trend set. */
   const looksArea = (
     <>
@@ -573,6 +606,24 @@ function LooksPageContent() {
       </Button>
     </>
   );
+  const emptyCollectionNotice = (
+    <Notice
+      actions={
+        <>
+          {addPolishes}
+          {vibe.ownedOnly && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
+              Show looks to shop for
+            </Button>
+          )}
+        </>
+      }
+    >
+      {vibe.ownedOnly
+        ? "You haven't added polishes you own yet. Add a few bottles to see looks you can wear today."
+        : "You haven't added polishes you own yet, so these looks are all to shop for. Add a few bottles to see looks you can wear today."}
+    </Notice>
+  );
 
   return (
     <div className="space-y-6">
@@ -582,7 +633,11 @@ function LooksPageContent() {
             <WandSparkles className="size-6 text-brand-purple" aria-hidden />
             Looks
           </h1>
-          <p className="text-muted-foreground">Pick a vibe. See three looks built around the polishes you own.</p>
+          <p className="text-muted-foreground">
+            {view === "trending"
+              ? "Colors for the season, the holidays and what is new, in looks built around the polishes you own."
+              : "Pick a vibe. See three looks built around the polishes you own."}
+          </p>
         </div>
         {view === "vibe" && (
           <Button type="button" variant="outline" onClick={shuffle} disabled={!result}>
@@ -631,24 +686,25 @@ function LooksPageContent() {
             onOpen={(trendId) => setPlace({ trendId })}
             arrivals={trends.status}
             onRetryArrivals={() => tryAgain(trends.retry)}
+            seasonsStale={trends.seasonsStale}
+            linkedSetMissing={place.trendId !== null && !wantedTrend && trends.status !== "loading"}
             hemisphere={trends.hemisphere}
-            onHemisphere={trends.chooseHemisphere}
+            onHemisphere={(side) => {
+              trends.chooseHemisphere(side);
+              // The open set may not be one of the other side's; that is no broken link.
+              if (place.trendId) setPlace({ trendId: null });
+            }}
             onLeave={() => setPlace({ view: "vibe" })}
           >
             <div className="@container space-y-4" aria-busy={ownedStatus === "loading" || (result !== null && !gaps.settled)}>
               {result && ownedCount === 0 ? (
-                <Notice actions={addPolishes}>
-                  You haven&apos;t added polishes you own yet, so these looks are all to shop for. Add a few bottles to see which colors you already have.
-                </Notice>
+                emptyCollectionNotice
               ) : (
-                settled &&
-                looks.length > 0 && (
-                  <p className="text-sm">
-                    {ownedInLooks > 0
-                      ? `You own ${ownedInLooks} of the ${allPolishes.size} polishes in these looks.`
-                      : "None of your polishes come close to these colors yet. What to add shows the ones that would."}
-                  </p>
-                )
+                settled && looks.length > 0 && <p className="text-sm">{ownedOfSet}</p>
+              )}
+              {shortfallNotice}
+              {!toppers && openTrend?.looks.some((look) => look.topper !== undefined) && (
+                <p className="text-sm text-muted-foreground">Without toppers, as you chose under For your vibe.</p>
               )}
               {looksArea}
             </div>
@@ -664,39 +720,8 @@ function LooksPageContent() {
               aria-busy={ownedStatus === "loading" || (result !== null && !gaps.settled)}
               className="@container min-w-0 space-y-4"
             >
-              {result && ownedCount === 0 && (
-                <Notice
-                  actions={
-                    <>
-                      {addPolishes}
-                      {vibe.ownedOnly && (
-                        <Button type="button" size="sm" variant="ghost" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
-                          Show looks to shop for
-                        </Button>
-                      )}
-                    </>
-                  }
-                >
-                  {vibe.ownedOnly
-                    ? "You haven't added polishes you own yet. Add a few bottles to see looks you can wear today."
-                    : "You haven't added polishes you own yet, so these looks are all to shop for. Add a few bottles to see looks you can wear today."}
-                </Notice>
-              )}
-              {result && result.shortfall && ownedCount > 0 && (
-                <Notice
-                  actions={
-                    vibe.ownedOnly && (
-                      <Button type="button" size="sm" variant="outline" onClick={() => changeVibe({ ...vibe, ownedOnly: false })}>
-                        Show looks with polishes to add
-                      </Button>
-                    )
-                  }
-                >
-                  {looks.length === 0
-                    ? "None of our looks can be made only from polishes you own yet."
-                    : `Only ${looks.length} of ${LOOK_COUNT} looks can be made from polishes you own for this vibe.`}
-                </Notice>
-              )}
+              {result && ownedCount === 0 && emptyCollectionNotice}
+              {shortfallNotice}
               {looksArea}
             </section>
           </div>

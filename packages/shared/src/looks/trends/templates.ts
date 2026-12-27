@@ -1,4 +1,5 @@
-import { oklabDistance, oklabToHex } from "../../color/oklab";
+import { hexToOklab, oklabDistance, oklabToHex } from "../../color/oklab";
+import { describeHexColor } from "../color-words";
 import { LOOK_TEMPLATES, type LookDifficulty, type LookTemplate, type LookTemplateStep } from "../recommend";
 import { EDITORIAL_TREND_SETS } from "./editorial";
 import { HOLIDAY_TREND_SETS } from "./holidays";
@@ -70,7 +71,7 @@ export function trendLookTemplates(set: TrendSet): LookTemplate[] {
     const [first, second] = look.accents;
     const text = shape.describe(at(look.base).name, at(first).name, at(second).name);
     return {
-      id: `${set.id}-${look.style}`,
+      id: [set.id, ...(set.palette ? [set.palette] : []), look.style].join("-"),
       name: `${set.title}: ${shape.name}`,
       description: `${text[0].toUpperCase()}${text.slice(1)}${look.topper === undefined ? "" : ", under a sparkly topper"}.`,
       occasions: [set.vibe.occasion],
@@ -91,9 +92,44 @@ export function trendLookTemplates(set: TrendSet): LookTemplate[] {
 
 const written = new Map([...HOLIDAY_TREND_SETS, ...EDITORIAL_TREND_SETS].flatMap(trendLookTemplates).map((t) => [t.id, t]));
 
-/** The template of a look, built in or from a written trend set; undefined for a computed or retired one. */
-export function lookTemplateById(id: string): LookTemplate | undefined {
-  return LOOK_TEMPLATES.find((t) => t.id === id) ?? written.get(id);
+/** The sets the API computes, by id. */
+export const COMPUTED_TREND_TITLES = {
+  "arriving-now": "Arriving now",
+  "your-brands": "New from your brands",
+} as const;
+
+const COMPUTED_ID = /^(arriving-now|your-brands)-[0-9a-f]{8}-(french|gradient|mix)$/;
+
+/**
+ * The template behind a look that was kept (saved or shared), from its id and its own steps: built in,
+ * from a written trend set, or of a computed set, whose palette is gone by then. That one is told from
+ * the look itself: the style gives the name, the labels and the time, and the kept colors the
+ * description. Undefined for a retired template.
+ */
+export function templateOfLook(id: string, steps: readonly { role: string; hex: string }[]): LookTemplate | undefined {
+  const known = LOOK_TEMPLATES.find((t) => t.id === id) ?? written.get(id);
+  if (known) return known;
+  const match = COMPUTED_ID.exec(id);
+  if (!match) return undefined;
+  const at = (role: string) => steps.flatMap((step, index) => (step.role === role ? [index] : []));
+  const [base] = at("base");
+  const [first, second] = at("accent");
+  const [topper] = at("topper");
+  if (base === undefined || first === undefined || second === undefined) return undefined;
+  const [template] = trendLookTemplates({
+    id: match[1],
+    title: COMPUTED_TREND_TITLES[match[1] as keyof typeof COMPUTED_TREND_TITLES],
+    whyNow: "",
+    kind: "arrivals",
+    window: null,
+    stops: steps.map(({ hex }) => ({ name: describeHexColor(hex), lab: hexToOklab(hex) })),
+    finishes: [],
+    looks: [{ style: match[2] as TrendLookStyle, base, accents: [first, second], topper }],
+    vibe: { occasion: "everyday", mood: "bold" },
+    source: "computed",
+    reviewedOn: "",
+  });
+  return { ...template, id };
 }
 
 /** How far apart the colors of one look must be, a little over the recommender's own limits. */

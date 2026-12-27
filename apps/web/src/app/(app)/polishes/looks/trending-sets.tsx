@@ -17,6 +17,10 @@ interface TrendingSetsProps {
   /** Where the sets computed from new arrivals stand. */
   arrivals: "loading" | "ready" | "error";
   onRetryArrivals: () => void;
+  /** The seasonal sets are left out because nobody has reviewed them lately. */
+  seasonsStale: boolean;
+  /** The link that led here names a set this person does not have today. */
+  linkedSetMissing: boolean;
   hemisphere: Hemisphere;
   onHemisphere: (hemisphere: Hemisphere) => void;
   onLeave: () => void;
@@ -31,6 +35,8 @@ export function TrendingSets({
   onOpen,
   arrivals,
   onRetryArrivals,
+  seasonsStale,
+  linkedSetMissing,
   hemisphere,
   onHemisphere,
   onLeave,
@@ -72,6 +78,13 @@ export function TrendingSets({
         </Notice>
       )}
 
+      {linkedSetMissing && (
+        <p className="text-sm">
+          The set in your link isn&apos;t here today: sets change with the season, the hemisphere and what is new.
+          {open && ` This is ${open.title} instead.`}
+        </p>
+      )}
+
       {sets.length === 0 &&
         (arrivals === "loading" ? (
           <BrandSpinner label="Looking for what's current…" />
@@ -83,7 +96,9 @@ export function TrendingSets({
               </Button>
             }
           >
-            {arrivals === "error" ? "There is no set for the season to show either." : "There is no set for today. New ones come with the season, the holidays and new polishes."}
+            {seasonsStale
+              ? "The seasonal sets are being refreshed, so there is none to show today."
+              : "There is no set for today. New ones come with the season, the holidays and new polishes."}
           </Notice>
         ))}
 

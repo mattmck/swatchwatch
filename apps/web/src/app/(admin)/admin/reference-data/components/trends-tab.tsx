@@ -13,6 +13,7 @@ import {
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { Button } from "@/components/ui/button";
+import { useToday } from "@/hooks/use-today-iso";
 import { getComputedTrendSets } from "@/lib/api";
 import { formatTrendDay, formatTrendWindow } from "@/lib/admin-trends";
 
@@ -26,7 +27,7 @@ const HEMISPHERES: { side: Hemisphere; title: string }[] = [
  * request (`packages/shared/src/looks/trends/editorial.ts`), the computed ones with the catalog.
  */
 export function TrendsTab() {
-  const [today] = useState(() => new Date());
+  const today = useToday();
   const [attempt, setAttempt] = useState(0);
   const [computed, setComputed] = useState<{ attempt: number; sets: TrendSet[] | null } | null>(null);
 

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { writtenTrendSets, type Hemisphere, type TrendSet } from "swatchwatch-shared";
+import { areSeasonsStale, writtenTrendSets, type Hemisphere, type TrendSet } from "swatchwatch-shared";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
+import { useToday } from "@/hooks/use-today-iso";
 import { getComputedTrendSets } from "@/lib/api";
 import { readHemisphere, writeHemisphere } from "@/lib/looks-hemisphere";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
@@ -12,7 +13,7 @@ import { safeLocalStorage } from "@/lib/sticky-hints-store";
  * then the ones the API computes from new arrivals. `active` false asks for nothing.
  */
 export function useTrendSets(active: boolean) {
-  const [today] = useState(() => new Date());
+  const today = useToday();
   const [hemisphere, setHemisphere] = useState<Hemisphere>(() =>
     readHemisphere(safeLocalStorage(), Intl.DateTimeFormat().resolvedOptions().timeZone)
   );
@@ -41,5 +42,5 @@ export function useTrendSets(active: boolean) {
     setHemisphere(next);
   }
 
-  return { sets, status, retry, hemisphere, chooseHemisphere };
+  return { sets, status, retry, hemisphere, chooseHemisphere, seasonsStale: areSeasonsStale(today) };
 }

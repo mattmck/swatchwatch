@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { allUserFeatures } from "swatchwatch-shared";
+import { allUserFeatures, colorDistance } from "swatchwatch-shared";
 
 /**
  * "Trending now" in Looks (#999) at phone width and on a desktop, on December 27, 2026 in New York,
@@ -30,6 +30,10 @@ function polish(id: number, name: string, hex: string, extra: Record<string, unk
 const WINE = polish(1, "House Red", "#8C1D45");
 const GOLD = polish(2, "Candlelit", "#E0B84F");
 const LIME = polish(3, "Lime Zest", "#B6F01E");
+const toBuy = (id: number, name: string, hex: string) => polish(id, name, hex, { brand: "OPI", status: null, quantity: null });
+/** The rest of "By the fire", and a color no set wants. */
+const CATALOG_REDS = [toBuy(11, "Mulled", "#8E2149"), toBuy(12, "Ox", "#5C1220"), toBuy(13, "Cinnamon Stick", "#B0673F"), toBuy(14, "Gilded", "#DDB95E")];
+const NEON = toBuy(15, "Neon Lime", "#39FF14");
 const COCOA = polish(10, "Hot Cocoa", "#3B2418", { brand: "OPI", status: null, quantity: null, buyUrl: "https://brand.example/cocoa" });
 
 const ARRIVALS = {
@@ -61,6 +65,7 @@ class MockApi {
   wishlisted: string[] = [];
   saved: Record<string, unknown>[] = [];
   trendRequests = 0;
+  catalog = [COCOA, ...CATALOG_REDS, NEON];
 }
 
 async function mockApi(page: Page): Promise<MockApi> {
@@ -88,7 +93,14 @@ async function mockApi(page: Page): Promise<MockApi> {
     const answer = (polishes: unknown[]) => route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 250 } });
     if (query.get("status") === "owned") return answer(api.collection);
     api.catalogQueries.push(query);
-    return answer(query.get("category") === "color" ? [COCOA] : []);
+    if (query.get("category") !== "color") return answer([]);
+    // By color, as the API does: nearest first, and nothing further than asked for.
+    const targets = query.get("nearHex")!.split(",").map((hex) => `#${hex}`);
+    const distance = (hex: string) => Math.min(...targets.map((target) => colorDistance(hex, target)));
+    const within = Number(query.get("within") ?? 1);
+    return answer(
+      api.catalog.filter((p) => distance(p.vendorHex) <= within).sort((a, b) => distance(a.vendorHex) - distance(b.vendorHex))
+    );
   });
   await page.route(/\/api\/polishes\/\d+\/dupes/, (route) => route.fulfill({ json: { dupes: [] } }));
   await page.route(/\/api\/polishes\/\d+$/, (route) => {
@@ -97,7 +109,7 @@ async function mockApi(page: Page): Promise<MockApi> {
       api.wishlisted.push(id);
       return route.fulfill({ json: { ...COCOA, status: "wishlist" } });
     }
-    const row = [WINE, GOLD, LIME, COCOA].find((p) => p.id === id);
+    const row = [WINE, GOLD, LIME, ...api.catalog].find((p) => p.id === id);
     return row ? route.fulfill({ json: row }) : route.fulfill({ status: 404, json: { error: "none" } });
   });
   return api;
@@ -135,6 +147,7 @@ for (const { name, phone, use } of SIZES) {
       await expect(section(page, "Arriving now")).toBeVisible();
       const sets = ["New Year's Eve", "First frost", "By the fire", "Evergreen walk", "Arriving now"];
       for (const title of sets) await expect(section(page, title)).toBeVisible();
+      await expect(page.getByText("Colors for the season, the holidays and what is new,", { exact: false })).toBeVisible();
       await expect(cards(page)).toHaveCount(3);
       await expect(section(page, "New Year's Eve").getByRole("article")).toHaveCount(3);
       await expect(section(page, "By the fire").getByRole("list", { name: "Colors of By the fire" })).toContainText("candle gold");
@@ -162,6 +175,14 @@ for (const { name, phone, use } of SIZES) {
         expect(query.get("nearHex")).toMatch(/^[0-9A-F]{6}/);
         expect(["color", "topper"]).toContain(query.get("category"));
       }
+      // Each color by itself, in any family, and no further away than the set allows.
+      const byColor = api.catalogQueries.filter((query) => query.get("category") === "color");
+      for (const query of byColor) {
+        expect(query.get("nearHex")).toMatch(/^[0-9A-F]{6}$/);
+        expect(query.get("within")).toBe("0.055");
+        expect(query.has("family")).toBe(false);
+      }
+      await expect(page.getByRole("main")).not.toContainText("Neon Lime");
 
       await french.getByRole("button", { name: /What to add/ }).click();
       const list = page.getByRole("dialog", { name: "Finish By the fire: French tips" });
@@ -219,6 +240,14 @@ for (const { name, phone, use } of SIZES) {
       await page.goto("/polishes/looks/?view=trending&set=by-the-fire");
       await expect(page.getByText("None of your polishes come close to these colors yet. What to add shows the ones that would.")).toBeVisible();
       await expect(cards(page).first().getByRole("button", { name: "What to add (3)" })).toBeVisible();
+
+      // With only some of it in the catalog, or nothing, the line promises no more than there is.
+      api.catalog = [COCOA];
+      await page.reload();
+      await expect(page.getByText("None of your polishes come close to these colors yet. What to add shows the ones we found.")).toBeVisible();
+      api.catalog = [NEON];
+      await page.reload();
+      await expect(page.getByText("None of your polishes come close to these colors yet.", { exact: true })).toBeVisible();
       api.collection = [];
       await page.reload();
       await expect(page.getByText(/You haven't added polishes you own yet/)).toBeVisible();
@@ -239,17 +268,82 @@ for (const { name, phone, use } of SIZES) {
       await expect(alert).toHaveCount(0);
     });
 
-    test("out of date seasons are left out, and a day with no set says so", async ({ page }) => {
+    test("Owned only and Include toppers hold for a set too", async ({ page }) => {
       const api = await mockApi(page);
+      await page.goto("/polishes/looks/?view=trending&set=by-the-fire&owned=1");
+      await expect(page.getByText("None of these looks can be made only from polishes you own yet.")).toBeVisible();
+      await expect(cards(page)).toHaveCount(0);
+      expect(api.catalogQueries).toHaveLength(0);
+      await page.getByRole("button", { name: "Show looks with polishes to add" }).click();
+      await expect(section(page, "By the fire").getByRole("article")).toHaveCount(3);
+      await expect(page).toHaveURL(/view=trending&set=by-the-fire/);
+
+      api.collection = [WINE, GOLD, polish(5, "My Cocoa", "#3B2418")];
+      await page.goto("/polishes/looks/?view=trending&set=by-the-fire&owned=1");
+      await expect(page.getByText("Only 1 of 3 looks can be made from polishes you own.")).toBeVisible();
+      await expect(cards(page)).toHaveCount(1);
+
+      const toppers = section(page, "New Year's Eve").getByText("Topper", { exact: true });
+      await page.goto("/polishes/looks/?view=trending&set=new-year");
+      await expect(toppers).toHaveCount(2);
+      await page.goto("/polishes/looks/?view=trending&set=new-year&toppers=0");
+      await expect(page.getByText("Without toppers, as you chose under For your vibe.")).toBeVisible();
+      await expect(toppers).toHaveCount(0);
+    });
+
+    test("a tab left open follows the day", async ({ page }) => {
+      await mockApi(page);
+      const nextDay = async (iso: string) => {
+        await page.clock.setFixedTime(new Date(iso));
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      };
+      await page.goto("/polishes/looks/?view=trending");
+      await expect(section(page, "New Year's Eve")).toBeVisible();
+      await nextDay("2027-01-03T15:00:00Z");
+      await expect(section(page, "New Year's Eve")).toHaveCount(0);
+      await expect(section(page, "First frost").getByRole("article")).toHaveCount(3);
+      await page.goto("/admin/?tab=trends");
+      const north = page.getByRole("list", { name: "Northern hemisphere" });
+      await expect(north).toContainText("First frost");
+      await nextDay("2027-01-21T15:00:00Z");
+      await expect(north).toContainText("Winter berries");
+      await expect(north).not.toContainText("First frost");
+    });
+
+    test("a link to a set that is not here today says so above the one it shows", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/polishes/looks/?view=trending&set=beach-day");
+      const note = page.getByText("The set in your link isn't here today", { exact: false });
+      await expect(note).toContainText("This is New Year's Eve instead.");
+      await page.getByRole("button", { name: "Show looks for First frost" }).click();
+      await expect(note).toHaveCount(0);
+      // Changing the hemisphere is no broken link.
+      await page.getByRole("button", { name: "Southern" }).click();
+      await expect(section(page, "Beach day")).toBeVisible();
+      await expect(note).toHaveCount(0);
+    });
+
+    test("after the review date the seasons are said to be refreshed, not to be none", async ({ page }) => {
+      const api = await mockApi(page);
+      api.arrivals = [];
+      await page.clock.setFixedTime(new Date("2027-04-27T15:00:00Z"));
+      await page.goto("/polishes/looks/?view=trending");
+      await expect(section(page, "Clear water")).toBeVisible();
+      await expect(page.getByRole("main")).not.toContainText(/Pantone/i);
+      await page.clock.setFixedTime(new Date("2027-04-28T15:00:00Z"));
+      await page.reload();
+      await expect(page.getByText("The seasonal sets are being refreshed, so there is none to show today.")).toBeVisible();
+      await expect(page.getByText(/There is no set for today/)).toHaveCount(0);
+      await page.getByRole("button", { name: "See looks for your vibe" }).click();
+      await expect(cards(page)).toHaveCount(3);
+    });
+
+    test("out of date seasons are left out, and what is computed stays", async ({ page }) => {
+      await mockApi(page);
       await page.clock.setFixedTime(new Date("2028-07-10T15:00:00Z"));
       await page.goto("/polishes/looks/?view=trending");
       await expect(section(page, "Arriving now").getByRole("article").first()).toBeVisible();
       await expect(titles(page).filter({ hasText: "Beach day" })).toHaveCount(0);
-      api.arrivals = [];
-      await page.reload();
-      await expect(page.getByText(/There is no set for today/)).toBeVisible();
-      await page.getByRole("button", { name: "See looks for your vibe" }).click();
-      await expect(cards(page)).toHaveCount(3);
     });
 
     test("without its feature the tab is not there, and a link to it opens the looks", async ({ page }) => {
@@ -258,6 +352,7 @@ for (const { name, phone, use } of SIZES) {
       await page.goto("/polishes/looks/?view=trending&set=by-the-fire");
       await expect(cards(page)).toHaveCount(3);
       await expect(show(page).getByRole("button", { name: "Trending now" })).toHaveCount(0);
+      await expect(page.getByText("Pick a vibe.", { exact: false })).toBeVisible();
       await expect(show(page).getByRole("button", { name: "For your vibe" })).toHaveAttribute("aria-pressed", "true");
       expect(api.trendRequests).toBe(0);
     });

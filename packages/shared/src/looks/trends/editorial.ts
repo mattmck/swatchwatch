@@ -129,8 +129,8 @@ const SPRING: Season[] = [
   {
     id: "clear-water",
     title: "Clear water",
-    // Owner decision (#999): whether the app may name Pantone's color of the year. A fact, with our own colors.
-    whyNow: "Brighter days suit clear blues. Pantone's Color of the Year 2027 is called Aqua Splash; these aquas are our own.",
+    // Naming a brand's color of the year here is an owner decision, recorded in docs/dev-future-plan.md.
+    whyNow: "Brighter days suit clear blues.",
     window: days("03-01", "05-31"),
     stops: [
       stop("bright aqua", 0.8, 0.11, 195),
