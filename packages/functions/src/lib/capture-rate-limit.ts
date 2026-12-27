@@ -256,7 +256,7 @@ function waitInWords(retryAfterSeconds: number): string {
 
 /** The sentence a limited user reads: web Rapid Add and the Expo app both show it as it is, without "Tap Retry". */
 export function captureFrameLimitMessage(limit: number, retryAfterSeconds: number): string {
-  return `That's ${limit} photos in the last hour, the most Rapid Add can read. Try again in about ${waitInWords(retryAfterSeconds)}.`;
+  return `You're on a roll: that's ${limit} photos in an hour, the most Rapid Add can read. Everything you added is saved. Try again in about ${waitInWords(retryAfterSeconds)}.`;
 }
 
 /** 429 with `Retry-After` (also exposed to browsers) and the wait in the body for clients that cannot read headers. */

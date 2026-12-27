@@ -10,11 +10,13 @@ import {
   pickRowView,
   savedNotice,
   surfaceChipStatus,
+  undoneNotice,
   verdictAfterBottleAdd,
   verdictAfterCreate,
   verdictFromPickedCandidate,
   viewForSurface,
 } from "./bottle-rapid-add";
+import { shelfEntryFromVerdict } from "./rapid-add-shelf";
 
 function candidate(overrides: Partial<CaptureCheckCandidate> = {}): CaptureCheckCandidate {
   return {
@@ -244,6 +246,24 @@ describe("echoMatchesBatch", () => {
   it("rejects an echo for a brand the batch no longer has", () => {
     assert.equal(echoMatchesBatch(hints, { raw: "OPI", brandId: "1", name: "OPI" }), false);
     assert.equal(echoMatchesBatch(EMPTY_STICKY_HINTS, { raw: "OPI", brandId: "1", name: "OPI" }), false);
+  });
+});
+
+describe("a new shade the user turns out to own already", () => {
+  const card = { captureId: "c1", gtin: null } as unknown as CreateCardModel;
+  const edits = { brand: "OPI", shadeName: "Red", hex: null, finish: null, brandConfirmed: true };
+  it("shows the count that was saved, on the line and on the shelf", () => {
+    const verdict = verdictAfterCreate({ id: "1", quantity: 3 }, card, edits, "owned");
+    assert.equal(savedNotice(verdict)?.text, "Another bottle added, you now have 3");
+    assert.equal(shelfEntryFromVerdict(verdict, { captureId: "c1", now: 1 })?.quantity, 3);
+    const first = verdictAfterCreate({ id: "1", quantity: 1 }, card, edits, "owned");
+    assert.equal(savedNotice(first)?.text, "Added to your collection");
+  });
+  it("says what is left after an undo", () => {
+    const saved = { text: "x", display: "OPI — Red" };
+    assert.equal(undoneNotice(saved, { status: "owned", quantity: 2 }).text, "Undone, you still have 2");
+    assert.equal(undoneNotice(saved, { status: "wishlist", quantity: 0 }).text, "Undone, back on your wishlist");
+    assert.equal(undoneNotice(saved, null).text, "Undone, not saved");
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   onlyOptionalBoxLeft,
   serverWantsNoMoreFrames,
@@ -19,6 +19,7 @@ import {
   frameUploadFailureMessage,
   isDoneBottleInView,
   isOwnBarcodeWhileCollecting,
+  photoLimitWaitMs,
   photoNeedsRetake,
   scanIsFull,
   surfaceAlreadyPending,
@@ -79,6 +80,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
 
   const handleCaptureRef = useRef<(event: CameraCaptureEvent) => void>(() => {});
 
+  /** The hourly photo limit was reached: when the photo that hit it can go. */
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const uploadFrame = useCallback(
     async (
       frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">,
@@ -143,6 +146,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           retake: photoNeedsRetake(error) || scanIsFull(error),
         });
         dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
+        const wait = photoLimitWaitMs(error);
+        if (wait !== null) setLimitedUntil(Date.now() + wait);
       }
     },
     [scanRef, bottleRef, framesRef, dispatchFrames, ensureSession, sessionRef, bottleSequenceRef, dispatch, setReadSoFar, checkBarcode, applyBottle, stickyRef, runBottleCheck],
@@ -379,6 +384,21 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       sendFrame(frame, session.barcode);
     }
   }
+
+  // The photo that hit the hourly limit goes by itself once there is room. After "Start over" or a new
+  // bottle there is no failed photo left, and nothing is sent.
+  const retryFailedRef = useRef(handleRetryFailedFrames);
+  useEffect(() => {
+    retryFailedRef.current = handleRetryFailedFrames;
+  });
+  useEffect(() => {
+    if (limitedUntil === null) return;
+    const timer = setTimeout(() => {
+      setLimitedUntil(null);
+      if (framesRef.current.some((f) => f.status === "failed" && !f.retake)) retryFailedRef.current();
+    }, Math.max(0, limitedUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [limitedUntil, framesRef]);
 
   return {
     handleCapture,
