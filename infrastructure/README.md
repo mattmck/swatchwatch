@@ -375,14 +375,21 @@ Nothing is geo-redundant (intentional). Redis (cache), App Insights (logs), and 
   az postgres flexible-server restore --resource-group <rg> --source-server <server> \
     --name <server>-restore --restore-time "2026-10-18T13:00:00Z"
   ```
-- **Postgres, from the vault** (server gone, or older than 35 days): Portal → Backup vault → Backup instances → the server → Restore → *Restore as files* → container `pg-restores`. Load the dump files into a new flexible server with `pg_restore --no-owner`. Errors about `azure_pg_admin`/`azuresu` roles are expected and safe to ignore.
+- **Postgres, from the vault** (server gone, or older than 35 days): Portal → Backup vault → Backup instances → the server → Restore → *Restore as files* → container `pg-restores`. Load the dump files into a new flexible server with `pg_restore --no-owner`. Errors about `azure_pg_admin`/`azuresu` roles are expected and safe to ignore; any other error is not. Compare the row counts of `shade` and `user_inventory_item` with the source before using the server.
+  A dump made before migration `restorable-color-functions` (2026-12-26) loses every row of `shade` that way (`function hex_to_oklab(text) does not exist`). Load such a dump in steps, with the Up section of that migration after the first. Run them one by one and read the errors of each: `pg_restore` ends with exit code 1 after the expected role errors too.
+  ```bash
+  pg_restore --no-owner --section=pre-data -d "$NEW_DB" dump
+  psql "$NEW_DB" -v ON_ERROR_STOP=1 -f restorable-color-functions-up.sql
+  pg_restore --no-owner --section=data -d "$NEW_DB" dump
+  pg_restore --no-owner --section=post-data -d "$NEW_DB" dump
+  ```
 - **A deleted or overwritten blob** (nail photo, swatch): Portal → container → *Show deleted blobs* → Undelete, or the blob → *Versions* → make a previous version current. CLI: `az storage blob undelete --account-name <acct> -c nail-photos -n <blob> --auth-mode login`.
 - **A deleted container**: `az storage container restore --account-name <acct> --name nail-photos --deleted-version <version>` (find it with `az storage container list --include-deleted`).
 - **Nail photos from the vault** (account gone or past 30 days; only exists when `nail_photo_vault_backup_enabled` is on): Portal → Backup vault → Backup instances → nail photos → Restore, to the same or another storage account.
 - **Terraform state**: `az storage blob list --account-name <acct> -c tfstate --prefix <env>.terraform.tfstate --include v --auth-mode login` lists versions; copy the good version over the current blob (`az storage blob copy start --source-uri '<blob-url>?versionId=<id>'`).
 - **Key Vault**: a deleted vault, `az keyvault recover --name <vault>`; a deleted secret, `az keyvault secret recover --vault-name <vault> --name <secret>`.
 
-**Restore drill (quarterly, prod).** Do a point-in-time restore to a scratch server and compare row counts for `user_inventory_item`, `manicure` and `color_training_sample`. Undelete one test blob in `nail-photos`, and check that the vault's latest Postgres backup job succeeded. If `nail_photo_vault_backup_enabled` is on, also check the latest blob backup job. Delete the scratch server afterwards.
+**Restore drill (quarterly, prod).** Do a point-in-time restore to a scratch server and compare row counts for `user_inventory_item`, `manicure` and `color_training_sample`. Undelete one test blob in `nail-photos`, check that the vault's latest Postgres backup job succeeded, and restore that backup as files into a scratch server: a finished backup job does not show that the dump loads. If `nail_photo_vault_backup_enabled` is on, also check the latest blob backup job. Delete the scratch server afterwards.
 
 ## Naming Convention
 

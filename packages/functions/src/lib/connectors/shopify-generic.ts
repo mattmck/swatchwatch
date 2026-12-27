@@ -20,7 +20,7 @@ import {
 import { detectHexFromColorName, stripHtmlToText } from "./color-name-detection.js";
 import { shopifyProductText } from "../product-text.js";
 import { fetchStoreFeed, readTextCapped, SOURCE_FEED_MAX_BYTES } from "../source-fetch.js";
-import { classifyIngestedProduct, classifyProductCategory, namesNoShade } from "../product-category.js";
+import { classifyIngestedProduct, classifyProductCategory, MAX_PRODUCT_TITLE_LENGTH, namesNoShade } from "../product-category.js";
 import type { ProductCategory } from "swatchwatch-shared";
 import type { SourceKind, SourceSettings } from "../source-settings.js";
 import { parseRetailerTitle, type RetailerTitle } from "./retailer-title.js";
@@ -1087,7 +1087,8 @@ export function gateShopifyProduct(
   settings?: SourceSettings
 ): ShopifyGateResult {
   const reject = { accept: false, category: "accessory" as ProductCategory };
-  if (!asNonEmptyString(product.id) || !asNonEmptyString(product.title)) {
+  const title = asNonEmptyString(product.title);
+  if (!asNonEmptyString(product.id) || !title || title.length > MAX_PRODUCT_TITLE_LENGTH) {
     return reject;
   }
 

@@ -7,6 +7,7 @@ import {
 } from "swatchwatch-shared";
 import { query } from "../lib/db";
 import { withCors } from "../lib/http";
+import { internalServerError } from "../lib/errors";
 import { cacheGetJson, cacheSetJson } from "../lib/cache";
 import { toFinishFamily } from "../lib/finish-family";
 
@@ -81,11 +82,7 @@ async function getReferenceFinishes(
       jsonBody: responseBody,
     };
   } catch (error) {
-    context.error("Error listing reference finishes:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list reference finishes" },
-    };
+    return internalServerError(context, error, "Failed to list reference finishes", "reference.list-reference-finishes");
   }
 }
 
@@ -148,11 +145,7 @@ async function getReferenceHarmonies(
       jsonBody: responseBody,
     };
   } catch (error) {
-    context.error("Error listing reference harmonies:", error);
-    return {
-      status: 500,
-      jsonBody: { error: "Failed to list reference harmonies" },
-    };
+    return internalServerError(context, error, "Failed to list reference harmonies", "reference.list-reference-harmonies");
   }
 }
 

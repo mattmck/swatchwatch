@@ -23,7 +23,7 @@
  */
 
 import type { ProductCategory } from "swatchwatch-shared";
-import { classifyProductCategory } from "../product-category.js";
+import { classifyProductCategory, MAX_PRODUCT_TITLE_LENGTH } from "../product-category.js";
 import { normalizeCurrencyCode, normalizePriceAmount, type ProductPrice } from "../product-price.js";
 import { htmlToPlainText, normalizeDescriptors, PRODUCT_DESCRIPTION_MAX_CHARS } from "../product-text.js";
 import { isPathDisallowed } from "../robots.js";
@@ -227,7 +227,7 @@ type GateOutcome = { accept: true; gated: GatedProduct } | { accept: false; vend
 export function gateWooStoreProduct(product: WooStoreProduct, source: string, settings: SourceSettings): GateOutcome {
   const externalId = plain(product.id);
   const title = plain(product.name);
-  if (!externalId || !title) return { accept: false };
+  if (!externalId || !title || title.length > MAX_PRODUCT_TITLE_LENGTH) return { accept: false };
   // A mystery or grab bag is never one shade, even under a "Nail Polish" category.
   if (MYSTERY_TITLE_REGEX.test(title)) return { accept: false };
   const brand = resolveConnectorBrand(settings.brand ?? names(product.brands)[0] ?? brandAttribute(product), settings);

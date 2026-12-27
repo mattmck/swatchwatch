@@ -184,6 +184,26 @@ describe("lib/ocr-parser — parseLabelText", () => {
   // 429 single retry
   // ---------------------------------------------------------------------------
 
+  it("reports a call that gave no usable answer, and only that", async () => {
+    process.env.AZURE_OPENAI_ENDPOINT = "https://oai.example.com/";
+    process.env.AZURE_OPENAI_KEY = "test-key";
+    process.env.AZURE_OPENAI_DEPLOYMENT_HEX = "hex-deploy";
+    const failuresWith = async (respond) => {
+      global.fetch = respond;
+      let failures = 0;
+      const result = await parseLabelText("OPI Big Apple Red", undefined, { onFailure: () => (failures += 1) });
+      return [failures, result === null];
+    };
+    const answering = (body) => async () => ({ ok: true, status: 200, headers: { get: () => null }, json: body, text: async () => "" });
+    assert.deepEqual(await failuresWith(async () => makeErrorResponse(503)), [1, true]);
+    assert.deepEqual(await failuresWith(async () => Promise.reject(new Error("ECONNRESET"))), [1, true]);
+    assert.deepEqual(await failuresWith(answering(async () => JSON.parse("<html>"))), [1, true]);
+    assert.deepEqual(await failuresWith(answering(async () => ({ choices: [] }))), [1, true]);
+    assert.deepEqual(await failuresWith(async () => makeOkResponse()), [0, false]);
+    delete process.env.AZURE_OPENAI_ENDPOINT;
+    assert.deepEqual(await failuresWith(async () => makeErrorResponse(503)), [0, true]);
+  });
+
   it("retries once on 429", async () => {
     process.env.AZURE_OPENAI_ENDPOINT = "https://oai.example.com/";
     process.env.AZURE_OPENAI_KEY = "test-key";
