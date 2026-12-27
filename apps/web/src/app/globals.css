@@ -416,6 +416,12 @@
   .animate-coat {
     animation: coat 1.4s cubic-bezier(0.3, 0.7, 0.3, 1) infinite both;
   }
+  /* Painted and still: one short pass would end on its last frame, with the coat gone. */
+  @media (prefers-reduced-motion: reduce) {
+    .animate-coat {
+      animation: none;
+    }
+  }
 
   /* Shimmer animation */
   .shimmer {
