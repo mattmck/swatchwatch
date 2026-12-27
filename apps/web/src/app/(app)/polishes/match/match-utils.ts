@@ -22,8 +22,7 @@ export const CONFIDENCE_META: Record<
   },
   low: {
     label: "Loose",
-    badgeClassName:
-      "border border-neutral-300 bg-neutral-50 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300",
+    badgeClassName: "border border-dashed border-border bg-transparent font-normal text-muted-foreground",
     description: "Nearest you own, but noticeably different",
   },
 };
