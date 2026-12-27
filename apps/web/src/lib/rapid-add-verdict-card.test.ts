@@ -121,16 +121,16 @@ describe("VerdictCard buttons", () => {
     ]);
   });
 
-  it("keeps Scan next highlighted when the shade is owned or on the wishlist", () => {
+  it("puts the add first on every card; on an owned one Scan next stays the highlighted step", () => {
     const owned = footerButtons(checked({ relationship: "owned", quantity: 1 }));
     assert.deepEqual(owned.slice(0, 2), [
-      { label: "Scan next", variant: "brand" },
       { label: "Add another bottle", variant: "outline" },
+      { label: "Scan next", variant: "brand" },
     ]);
     const wishlisted = footerButtons(checked({ relationship: "wishlisted" }));
     assert.deepEqual(wishlisted.slice(0, 2), [
-      { label: "Scan next", variant: "brand" },
-      { label: "I bought it", variant: "outline" },
+      { label: "I bought it", variant: "brand" },
+      { label: "Scan next", variant: "outline" },
     ]);
   });
 
@@ -153,7 +153,7 @@ describe("VerdictCard buttons", () => {
       ["Scan next"],
     );
     assert.deepEqual(highlighted(footerButtons(checked({ relationship: "wishlisted", wishlistedNow: true }))), [
-      "Scan next",
+      "I bought it",
     ]);
   });
 
@@ -165,10 +165,7 @@ describe("VerdictCard buttons", () => {
     assert.deepEqual(highlighted(footerButtons({ kind: "unknown_barcode", gtin: "0012345678905" })), ["Scan next"]);
     const pick = footerButtons({ kind: "pick", candidates: [], brandConflict: null, check: {} as CaptureCheckResponse });
     // The pick list asks for a tap on a shade, so the button that drops the scan is not highlighted (#674).
-    assert.deepEqual(pick, [
-      { label: "Scan next", variant: "outline" },
-      { label: "None of these", variant: "outline" },
-    ]);
+    assert.deepEqual(pick, [{ label: "Scan next", variant: "outline" }]);
   });
 
   it("takes one answer to a pick list: rows and None of these are off while it is checked", () => {
@@ -186,8 +183,9 @@ describe("VerdictCard buttons", () => {
       brandConflict: null,
       check: {} as CaptureCheckResponse,
     };
-    assert.deepEqual(pickRows(pick, null), [{ disabled: false }, { disabled: false }]);
-    assert.deepEqual(pickRows(pick, "checking"), [{ disabled: true }, { disabled: true }]);
+    // The two shades, and "None of these, add it as new" as the last row.
+    assert.deepEqual(pickRows(pick, null), [{ disabled: false }, { disabled: false }, { disabled: false }]);
+    assert.deepEqual(pickRows(pick, "checking"), [{ disabled: true }, { disabled: true }, { disabled: true }]);
 
     const waiting = renderToStaticMarkup(createElement(VerdictCard, cardProps(pick, "checking")));
     assert.ok(waiting.includes("Checking…"), "says the answer is being checked");

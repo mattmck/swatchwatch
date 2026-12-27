@@ -572,7 +572,7 @@ describe("captureFrameLimitResponse", () => {
     assert.equal(response.headers["Retry-After"], "700");
     assert.equal(response.headers["Access-Control-Expose-Headers"], "Retry-After");
     assert.deepEqual(response.jsonBody, {
-      error: "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.",
+      error: "You're on a roll: that's 300 photos in an hour, the most Rapid Add can read. Everything you added is saved. Try again in about 12 minutes.",
       code: "capture_rate_limited",
       limit: 300,
       retryAfterSeconds: 700,
@@ -642,7 +642,7 @@ describe("POST /api/capture/{captureId}/frame — per-user cap", () => {
     assert.equal(res.status, 429);
     assert.equal(res.jsonBody.code, "capture_rate_limited");
     assert.equal(res.jsonBody.limit, 3);
-    assert.match(res.jsonBody.error, /^That's 3 photos in the last hour, .* Try again in about 60 minutes\.$/);
+    assert.match(res.jsonBody.error, /^You're on a roll: that's 3 photos in an hour, .* Try again in about 60 minutes\.$/);
     const retryAfter = Number(res.headers["Retry-After"]);
     assert.ok(retryAfter > 3590 && retryAfter <= 3600, `Retry-After ${retryAfter}`);
     assert.equal(res.jsonBody.retryAfterSeconds, retryAfter);

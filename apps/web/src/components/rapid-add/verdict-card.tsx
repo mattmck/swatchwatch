@@ -77,6 +77,8 @@ interface VerdictLayout {
    * "Scan next" is then drawn as a secondary button. Without it "Scan next" is the highlighted one.
    */
   primaryAction?: ReactNode;
+  /** The add button of a card whose likely next step is still "Scan next": in its usual place, not highlighted. */
+  firstAction?: ReactNode;
   /** "Scan next" is secondary although there is no primary button: the card itself asks for a tap. */
   quietScanNext?: boolean;
   actions: ReactNode;
@@ -102,6 +104,9 @@ const STICKY_FOOTER_CLASS =
 
 /** A list row reached with the keyboard stops above the buttons (two lines of them upright), not behind them. */
 const ABOVE_STICKY_FOOTER_CLASS = "phone:scroll-mb-36";
+
+/** The last row of a list, held just above the sticky buttons (one line of them: 44 px and their padding). */
+const ABOVE_FOOTER_ROW_CLASS = "phone:sticky phone:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] phone:z-[1]";
 
 /**
  * A click with a modifier key opens the link in a new tab or window (or saves it): this tab
@@ -279,12 +284,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
               Bought another? Add it to count the extra bottle.
             </p>
           ),
-          actions: (
-            <>
-              {addButton("Add another bottle")}
-              {viewLink}
-            </>
-          ),
+          firstAction: addButton("Add another bottle"),
+          actions: viewLink,
         };
       }
       if (verdict.relationship === "wishlisted") {
@@ -294,12 +295,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
           eyebrow: verdict.wishlistedNow ? "Saved" : "On your wishlist",
           title: verdict.wishlistedNow ? "Added to your wishlist" : "It's on your wishlist",
           body: <p>Buying it? Add it to your collection and it leaves the wishlist.</p>,
-          actions: (
-            <>
-              {addButton("I bought it")}
-              {viewLink}
-            </>
-          ),
+          primaryAction: addButton("I bought it", "brand"),
+          actions: viewLink,
         };
       }
       return {
@@ -433,6 +430,18 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                   </li>
                 );
               })}
+              {/* The last row, and in sight before the list has been scrolled to its end. */}
+              <li className={cn("rounded-lg bg-background", ABOVE_FOOTER_ROW_CLASS)}>
+                <button
+                  type="button"
+                  onClick={() => props.onNoneOfThese?.(verdict)}
+                  disabled={answering}
+                  className="flex w-full items-center gap-3 rounded-lg border border-dashed border-brand-purple/50 bg-brand-pink-light/15 px-3 py-2 text-left font-medium text-foreground transition-colors hover:bg-brand-pink-light/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60 dark:bg-brand-purple/15 pointer-coarse:py-3"
+                >
+                  <CirclePlus className="size-6 shrink-0 text-brand-purple" aria-hidden />
+                  None of these, add it as new
+                </button>
+              </li>
             </ul>
             {answering && (
               <p role="status" className="flex items-center gap-2 text-xs">
@@ -441,16 +450,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
             )}
           </div>
         ),
-        actions: (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => props.onNoneOfThese?.(verdict)}
-            disabled={answering}
-          >
-            None of these
-          </Button>
-        ),
+        actions: null,
       };
     }
     case "create_card":
@@ -458,7 +458,8 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         tone: "add",
         hideFooter: true,
         icon: <CirclePlus className="size-7 text-brand-purple" aria-hidden />,
-        eyebrow: "Not in the catalog yet",
+        // Without a brand or a name nobody can say it is not in the catalog.
+        eyebrow: verdict.card.brand && verdict.card.shadeName ? "Not in the catalog yet" : "We couldn't read all of it",
         title: "Add it as new",
         body: (
           <CreateShadeCard
@@ -530,7 +531,7 @@ export function VerdictCard(props: VerdictCardProps) {
       <div className="text-sm text-muted-foreground">{layout.body}</div>
       {!layout.hideFooter && (
         <div className={cn("flex flex-wrap gap-2 max-md:[&>*]:grow", STICKY_FOOTER_CLASS)}>
-          {layout.primaryAction}
+          {layout.primaryAction ?? layout.firstAction}
           <Button type="button" variant={layout.primaryAction || layout.quietScanNext ? "outline" : "brand"} onClick={props.onScanNext}>
             {layout.scanNextLabel ? <X aria-hidden /> : <ScanBarcode aria-hidden />}{" "}
             {layout.scanNextLabel ?? "Scan next"}

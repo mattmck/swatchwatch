@@ -25,12 +25,14 @@ import { useBottleScan } from "@/hooks/rapid-add/use-bottle-scan";
 import { useBottleCheck } from "@/hooks/rapid-add/use-bottle-check";
 import { useScanPhotos } from "@/hooks/rapid-add/use-scan-photos";
 import { useScanShelf } from "@/hooks/rapid-add/use-scan-shelf";
+import { useScanResume } from "@/hooks/rapid-add/use-scan-resume";
 import { useVerdictActions } from "@/hooks/rapid-add/use-verdict-actions";
 import { useCaptureView } from "@/hooks/rapid-add/use-capture-view";
 import {
   ScanError,
   SavedNoticeLine,
   LateFailureLine,
+  ResumeNote,
   ShelfError,
   ScannedBarcodeLine,
 } from "@/components/rapid-add/scan-messages";
@@ -56,10 +58,12 @@ export default function RapidAddPage() {
   const check = useBottleCheck(scan);
   const photos = useScanPhotos(scan, check);
   const scanShelf = useScanShelf(scan);
+  const resume = useScanResume(scan, check, scanShelf.shelfKey);
   const actions = useVerdictActions(scan, check, scanShelf);
   const view = useCaptureView(scan);
   const {
     captureMode,
+    resuming,
     flagsFailed,
     retryFlags,
     bottleSequence,
@@ -102,6 +106,7 @@ export default function RapidAddPage() {
     handlePick,
     handleNoneOfThese,
     handleUndoQuantity,
+    handleUndoSave,
     handleNearDupeLink,
     handleScanNext,
     handleStartOver,
@@ -178,12 +183,18 @@ export default function RapidAddPage() {
           ? handleRetryFailedFrames
           : undefined;
   // Without the flags the page cannot know which flow to run, and the old one adds without asking (#716).
+  const startOverResumed = () => {
+    resume.startOver();
+    handleStartOver();
+  };
   const errorAlert =
     !captureMode.ready && flagsFailed ? (
       <ScanError
         message="Couldn't reach the server, so scanning can't start yet. Check your connection."
         onRetry={retryFlags}
       />
+    ) : resume.failure ? (
+      <ScanError message={resume.failure} onRetry={resume.retry} />
     ) : session.error ? (
       <ScanError message={session.error} onRetry={retry} />
     ) : null;
@@ -244,7 +255,14 @@ export default function RapidAddPage() {
         <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6 landscape:[@media(max-height:500px)]:flex landscape:[@media(max-height:500px)]:flex-col">
           {batchBrandConfirmed && batchBrandField}
 
-          <SavedNoticeLine notice={session.verdict ? null : notice} />
+          <SavedNoticeLine notice={session.verdict ? null : notice} onUndo={() => void handleUndoSave()} />
+          {resume.failure ? (
+            <ResumeNote text="Your last scan is waiting." onStartOver={startOverResumed} />
+          ) : (
+            resume.note && !notice && phase === "collecting" && (
+              <ResumeNote text={resume.note} onStartOver={canStartOver ? startOverResumed : undefined} />
+            )
+          )}
           {lateFailure && <LateFailureLine message={lateFailure} />}
 
           {bottleSequence && phase === "collecting" && (
@@ -252,9 +270,9 @@ export default function RapidAddPage() {
             <div className="landscape:[@media(max-height:500px)]:order-last">
               <BottlePromptPanel
                 // Nothing is asked for while the match is looked up: the last ask would flash by.
-                view={matching ? null : activeView}
+                view={activeView}
+                busyText={resuming ? "Picking up your last scan…" : matching ? "Finding your polish…" : null}
                 reading={readingPhotos}
-                matching={matching}
                 captured={[...bottle.captured, ...pending]}
                 skipped={[...bottle.skipped, ...queuedSkips]}
                 nothingToCheck={nothingToCheck}
@@ -266,9 +284,10 @@ export default function RapidAddPage() {
           )}
 
           <CameraCapture
-            scanBarcodes={scanning && captureMode.ready}
+            scanBarcodes={scanning && captureMode.ready && !resuming}
             captureDisabled={
               !captureMode.ready ||
+              resuming ||
               phase === "verdict" ||
               phase === "resolving" ||
               !hasRoomForFrame ||
@@ -324,7 +343,7 @@ export default function RapidAddPage() {
       {phase !== "verdict" && (
         <FindMatchBar
           matching={matching}
-          disabled={!finalizeEnabled || !captureMode.ready}
+          disabled={!finalizeEnabled || !captureMode.ready || resuming}
           hint={findMatchHint}
           onFindMatch={() => (bottleSequence ? void runBottleCheck() : void handleFinalize())}
           onStartOver={canStartOver ? handleStartOver : undefined}

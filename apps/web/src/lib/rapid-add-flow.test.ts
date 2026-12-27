@@ -43,6 +43,7 @@ import {
   type RapidAddSessionState,
   type SessionAction,
   supersededFrames,
+  photoLimitWaitMs,
   photoNeedsRetake,
   isDoneBottleInView,
   isOwnBarcodeWhileCollecting,
@@ -761,11 +762,14 @@ describe("frameUploadFailureMessage", () => {
    */
   const apiError = (status: number, body: Record<string, unknown>) =>
     Object.assign(new Error(String(body.error || body.message || "Request failed")), { status, body });
-  const sentence = "That's 300 photos in the last hour, the most Rapid Add can read. Try again in about 12 minutes.";
+  const sentence = "You're on a roll: that's 300 photos in an hour, the most Rapid Add can read. Everything you added is saved. Try again in about 12 minutes.";
 
   it("shows the capture API's own sentence for the per-user frame cap (429 with its code)", () => {
     const body = { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 };
-    assert.equal(frameUploadFailureMessage(apiError(429, body)), sentence);
+    assert.equal(frameUploadFailureMessage(apiError(429, body)), `${sentence} Your photo is kept and goes by itself then.`);
+    assert.equal(photoLimitWaitMs(apiError(429, body)), 700_000);
+    assert.equal(photoLimitWaitMs(apiError(429, { ...body, code: "other" })), null);
+    assert.equal(photoLimitWaitMs(apiError(500, body)), null);
   });
 
   it("has its own sentence for a 429 that is not the frame cap's", () => {

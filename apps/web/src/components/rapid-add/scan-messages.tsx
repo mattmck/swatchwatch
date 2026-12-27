@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { AlertCircle, CircleCheck, Loader2 } from "lucide-react";
+import { AlertCircle, CircleCheck, History, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SavedNotice } from "@/lib/bottle-rapid-add";
 import { detailHref } from "@/lib/detail-href";
@@ -24,9 +24,9 @@ export function ScanError({ message, onRetry }: { message: string; onRetry?: () 
 }
 
 /** What the last save did. The live region is always there, so what appears in it is announced. */
-export function SavedNoticeLine({ notice }: { notice: SavedNotice | null }) {
+export function SavedNoticeLine({ notice, onUndo }: { notice: SavedNotice | null; onUndo?: () => void }) {
   return (
-    <div role="status" className="empty:hidden">
+    <div role="status" className="space-y-1 empty:hidden">
       {notice && (
         <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
           <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
@@ -38,7 +38,35 @@ export function SavedNoticeLine({ notice }: { notice: SavedNotice | null }) {
               View
             </Link>
           )}
+          {notice.captureId && onUndo && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-mr-2 shrink-0 px-2 text-inherit underline underline-offset-2"
+              onClick={onUndo}
+              disabled={notice.undoing}
+            >
+              {notice.undoing ? "Undoing…" : notice.failure ? "Try again" : "Undo"}
+            </Button>
+          )}
         </p>
+      )}
+      {notice?.failure && <p className="px-3 text-sm text-destructive">{notice.failure}</p>}
+    </div>
+  );
+}
+
+/** What became of the scan that was open when the page went away. */
+export function ResumeNote({ text, onStartOver }: { text: string; onStartOver?: () => void }) {
+  return (
+    <div role="status" className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+      <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1">{text}</span>
+      {onStartOver && (
+        <Button type="button" variant="ghost" size="sm" className="-mr-2 shrink-0 px-2 underline underline-offset-2" onClick={onStartOver}>
+          Start over
+        </Button>
       )}
     </div>
   );

@@ -165,7 +165,7 @@ export function verdictAfterBottleAdd(
 
 /** The verdict after the create card made a new polish: "added", or a wishlisted `checked` card. */
 export function verdictAfterCreate(
-  created: Pick<Polish, "id" | "inventoryItemId">,
+  created: Pick<Polish, "id" | "inventoryItemId"> & Partial<Pick<Polish, "quantity">>,
   card: CreateCardModel,
   edits: CreateCardEdits,
   status: "owned" | "wishlist",
@@ -188,6 +188,7 @@ export function verdictAfterCreate(
     display,
     shadeId,
     ...(created.inventoryItemId ? { inventoryItemId: String(created.inventoryItemId) } : {}),
+    ...(typeof created.quantity === "number" ? { quantity: created.quantity } : {}),
     priorOwnership: "none",
   };
 }
@@ -212,6 +213,24 @@ export interface SavedNotice {
   text: string;
   display: string;
   shadeId?: string;
+  /** The scan that made the save: while it is here, "Undo" can take the save back. */
+  captureId?: string;
+  undoing?: boolean;
+  /** Why the undo did not work. */
+  failure?: string;
+}
+
+/** The line once a save has been taken back. */
+export function undoneNotice(saved: SavedNotice, restored: { status: string; quantity: number } | null): SavedNotice {
+  const text =
+    restored?.status === "wishlist"
+      ? "Undone, back on your wishlist"
+      : restored?.status === "owned"
+        ? `Undone, you still have ${restored.quantity}`
+        : restored
+          ? "Undone, as it was before"
+          : "Undone, not saved";
+  return { text, display: saved.display };
 }
 
 /**
@@ -221,7 +240,9 @@ export interface SavedNotice {
 export function savedNotice(verdict: CaptureVerdict): SavedNotice | null {
   const saved =
     verdict.kind === "added"
-      ? "Added to your collection"
+      ? (verdict.quantity ?? 1) > 1
+        ? `Another bottle added, you now have ${verdict.quantity}`
+        : "Added to your collection"
       : verdict.kind === "checked" && verdict.relationship === "wishlisted" && verdict.wishlistedNow
         ? "Saved to your wishlist"
         : null;
