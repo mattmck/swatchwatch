@@ -5,7 +5,7 @@ harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-pl
 This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
 own. Tracking issue: #963.
 
-**Status: approved by the owner on 2026-12-26. Waves 0 and 1 are merged; wave 2 is running (section 10).**
+**Status: approved by the owner on 2026-12-26. Waves 0, 1 and most of 2 are merged; manual add, inventory mode and a re-audit are running (section 10).**
 
 ## 1. Rules of this track
 
@@ -274,7 +274,13 @@ its PR; say so to change one)
 | 14 | Looks (#997): a measured catalog polish beats an owned polish whose color is only guessed (Owned only still uses the owned one); the page says "Color Search" where it said "Color Lab"; no looks are shown when the collection fails to load | As built |
 | 15 | Mani Log (#998): a destashed polish can no longer be logged as worn ("only owned" read literally); the API refuses dates after today at UTC+14 because it does not know the time zone, the web form refuses anything after the user's own today; a pairing tapped after its single polish logs a second mani | As built |
 | 16 | Photo Match (#1000): several colors open Color Search on its harmonies, one color on its closest polishes; "Take photo" shows only on touch devices; color chips no longer show a match count; the heading stays "Match from Photo" | As built |
-| 17 | Trending Looks (#999): may one set's "why now" name Pantone's 2027 color, with our own approximate color and no logo? | Named, marked in the PR for you to keep or strike |
+| 17 | Trending Looks (#999): may one set's "why now" name Pantone's 2027 color (Aqua Splash, announced 2026-12-01), with our own approximate color and no logo? | **Not named.** The sentence was removed before merge: it contradicted the editorial file's own rule (no claim about what a brand says). One sentence in `packages/shared/src/looks/trends/editorial.ts` if you want it |
+| 18 | Trending Looks (#1001): a polish counts as a set's color within 0.055 OKLAB (tighter than the vibe tab); one owned polish may serve several looks of a set; at most two computed sets; every seasonal set hides itself four months after its last review (2027-04-27 for the first file) | As built. Someone must review `editorial.ts` each season, or the tab shows only holidays and computed sets |
+| 19 | Stats (#1006): undoing a mani does not make a polish "untried" again (an older rule in `lib/manicure.ts`); glitter toppers count as color polishes; base coats, top coats, treatments and tools do not; a row with only a SKU is never untried | As built |
+| 20 | Share links (#1007): there are no buy links on the shared wishlist today, so "buy links stay" had nothing to keep; adding them widens what strangers see | None added |
+| 21 | Share links (#1007): the page address with `?token=` still reaches the static host when a link is opened. Putting the token after a `#` would keep it from the host's logs | Left as is |
+| 22 | Share links (#1007): OPI Big Apple Red is stored in the pink color family (hue 18, the red family starts at 20). Public pages and looks now call it red in words; the family and the Pink filter chip still say pink, and changing that needs a migration | Left as is |
+| 23 | Mobile (#1002): the nail photo follows the `maniLog` flag (on the web it always shows); "Search → Add it manually" goes when `manualAdd` is off; with the bottle sequence off the first photo type is Label, not Barcode | As built |
 
 **Blocked on you**
 
@@ -299,7 +305,9 @@ its PR; say so to change one)
 
 | `20261227052801523_manicure-client-request-id.sql` | #998 | `manicure.client_request_id` (nullable UUID) and a partial unique index on `(user_id, client_request_id)` | Re-stamp if `dev` has later migrations |
 
-Still expected: the `trendingLooks` flag row (#999); hemisphere on the account, if chosen
+| `20261227063434526_trending-looks-feature.sql` | #1001 | The `trendingLooks` row in `feature_flag`, enabled | As the first row: off for the beta unless you want it |
+
+Still expected: an `inventoryMode` flag row, disabled (#533); a remembered "No thanks" for the private-shade offer (#1008); hemisphere on the account, if chosen
 (5.2); mani client request id (A-T4); remembered "No" for the private-shade offer
 (D2c); share link expiry if wanted (C-T6); an automatic-add marker on capture sessions (D1e,
 optional); store registrations (D3d). Each is listed here with its file name when it merges, and
@@ -372,3 +380,35 @@ Process notes: CodeRabbit reviewed one of the four PRs (#998) and skipped the re
 Each merge made the open PRs conflict in shared docs and test lists; the agent on each branch merged
 `dev-future` in, never the coordinator. Agents shared one scratch folder and overwrote each other's
 files once; each lane now has its own subfolder.
+
+### Wave 2 (2026-12-27)
+
+Same method as wave 1. Manual add and private shades (#1008) is still in progress and is not in
+this record.
+
+| Lane | PR | What changed | Verified by the coordinator | Found by review, fixed before merge |
+|---|---|---|---|---|
+| Trending Looks | #1001 | A "Trending now" tab behind a new `trendingLooks` flag: written sets for four seasons and four holidays, picked by date and hemisphere; up to two sets computed from recent catalog arrivals (`GET /api/looks/trends`); looks built from the user's own polishes within each set's palette, the rest offered for the wishlist; a read-only admin Trends tab with a stale warning. `GET /api/polishes` gained `within=<distance>` beside `nearHex` | Fresh database, today's date: New Year's Eve first, colors in words, "You own 1 of the 6", three looks, fills through `nearHex`, no overflow, no target under 44 px. The `within` parameter read in code: validated, only narrows a list | **The fill searched only a color's own family, so 4 of 162 written steps stayed empty though the catalog had a match**; a stale-season empty tab said new sets "come with the season"; saved computed looks could collide and lost their title when reopened or shared; "today" was fixed when the tab opened; one bottle could be called a main color; "Owned only" was ignored. CodeRabbit: 7, all resolved |
+| Mobile | #1002, #1009 | The same per-feature flags as the web (so a build no longer shows hidden features); Collection and Home refresh after every write; the mani request id; Looks and Gap Map on the shared rules; Photo Match recovery; Insights error states; 44 pt controls; 20 screen tests in plain Node; temporary photo files deleted (written, untested on a device). #1009 moved the untried numbers to the shared rule | Nothing on screen. The sign-out fix in `api-cache.ts` and the untried change were read in code; 367 mobile tests in CI | **A list answer arriving after sign-out wrote the previous user's data, mani notes included, back to the device; one failed tap while offline deleted every saved offline copy** (both reproduced by the reviewer, both regressions of this PR) |
+| Stats | #1006 | One untried rule shared by the tile, panel, list, badge and export; one stats request after a log or undo; month bars proportional with labels under them; brand names whole; charts readable as lists; currencies never added together | Fresh database with 20 polishes priced in USD and EUR: the currency switch, both charts, "View as table", tile and panel both "19 of 20 color polishes never tried", no overflow, no target under 44 px. The cache-version change read in code | A month's amount could sit on a taller neighbouring bar; the Untried badge went stale when an admin marked a row an accessory; a stats answer read before a write could be cached after it; the export and the dashboard disagreed on SKU-only rows |
+| Share links | #1007 | The token moved out of the API's URL into a POST body, old routes removed; public answers `no-store`, so off means off on the next reload; public pages with Try again, true totals, colors in words; one owner panel with preview, the share sheet, and a question before replace or turn off; telemetry redacts `?token=`; CI's test host runs with both share flags on | Fresh database, both flags on locally: created a wishlist link, opened it as a stranger (four polishes, no token in any API URL, `no-referrer`), turned it off, reloaded: "Wishlist unavailable". The workflow change read: test host only | **The owner's share buttons could hang forever when sign-in renewal stalled**; the look dialog could spin forever with sharing off; removing a look could end a live link unasked; an unconfirmed replace still offered the old link; a stale tab's Create wiped a live link's name. CodeRabbit: 4, all resolved |
+
+Not verified in wave 2: a real phone, Safari, a screen reader, a real sign-in, Application
+Insights, a real Redis, anything in Azure, and every mobile change on a device or simulator. The
+coordinator's runs were again on each PR's first ready commit; fix rounds were checked by reading
+the changed lines and by CI. `Computed` trend sets return nothing on the local catalog (it was
+imported in one go), so they were seen only in tests with dated rows; they need a catalog that is
+refreshed over time (#532).
+
+Possible spend, believed none: the share-links agent's first live-host run used the real Azure
+OpenAI settings from `local.settings.json` before switching to CI's placeholders. It reports three
+capture frames (two decoded a barcode, which skips every model read; one was refused), from the
+code and the host's log, not from Azure's usage figures. Later briefs forbid it outright.
+
+Left open by wave 2: the "a tab left open follows the day" Playwright test failed 10 of 12 repeats
+on a local dev server while passing in CI; after saving a mani with the mani log switched off, the
+mobile tab goes straight to "not available" and the "Logged" message is not seen; editing a mani on
+mobile is not built; `web` still has its own copies of two helpers that are now shared.
+
+Push runs of CI on `dev-future` were green after the mobile, stats and untried merges. `origin/dev`
+has not been merged into `dev-future` since the branch was cut; that is the next housekeeping step.
