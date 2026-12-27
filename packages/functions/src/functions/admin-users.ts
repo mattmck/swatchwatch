@@ -316,10 +316,12 @@ async function mergeUsers(
         [targetUserId, sourceUserId]
       );
 
-      // Mani log (#269); its used-events move with the other inventory_event rows below.
+      // Mani log (#269); its used-events move with the other inventory_event rows below. The request
+      // ids go: they are unique per user (#990), and one that both accounts had used would undo the merge.
       const movedManicures = await client.query(
         `UPDATE manicure
-         SET user_id = $1
+         SET user_id = $1,
+             client_request_id = NULL
          WHERE user_id = $2`,
         [targetUserId, sourceUserId]
       );

@@ -166,8 +166,8 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   Azurite for `AzureWebJobsStorage` and for private photos (`AZURE_STORAGE_CONNECTION`, #326), Core Tools v4 on Node 22,
   `AUTH_DEV_BYPASS=true`, `BOTTLE_CAPTURE_ENABLED=true`, `AI_REPLAY_MODE=replay` with placeholder
   Azure settings on `ai-replay.invalid`. It sets `E2E_REQUIRE_HOST=true`, which makes the
-  access-control and capture suites fail instead of skipping when the host or a setting is
-  missing, and uploads the host log as the `func-host-log` artifact when it fails.
+  access-control, account-deletion, mani log and capture suites fail instead of skipping when the host or a
+  setting (for the mani log, blob storage) is missing, and uploads the host log as the `func-host-log` artifact when it fails.
 
 - **Hex-detection eval** (`npm run eval:hex -- --strategy <name>`): not a test — a ground-truth
   harness that scores detection strategies against a fixture (see

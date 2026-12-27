@@ -16,6 +16,11 @@ interface PrivateImageProps {
   fallback?: ReactNode;
   /** Fetch with the admin token (admin-uploaded media, e.g. Bottle Eval frames); default false. */
   admin?: boolean;
+  /**
+   * Called when Retry is tapped on a refused photo (401/403): private links live about an hour, so the
+   * caller should fetch a new one and pass it as `src`.
+   */
+  onExpired?: () => void;
 }
 
 /**
@@ -23,7 +28,7 @@ interface PrivateImageProps {
  * Public URLs render as a plain `<img>`; private ones are fetched with the
  * bearer token and shown through an object URL. See `usePrivateImage`.
  */
-export function PrivateImage({ src, alt, className, fallback, admin = false }: PrivateImageProps) {
+export function PrivateImage({ src, alt, className, fallback, admin = false, onExpired }: PrivateImageProps) {
   const isPrivate = isPrivateImageUrl(src);
   const { status, objectUrl, retry } = usePrivateImage(isPrivate ? src : null, { admin });
   /** The object URL whose bytes the browser could not show. */
@@ -48,7 +53,14 @@ export function PrivateImage({ src, alt, className, fallback, admin = false }: P
       return <>{fallback}</>;
     }
     return (
-      <PhotoRetryButton label={`${alt}: photo didn't load. Retry`} onRetry={retry} className={className} />
+      <PhotoRetryButton
+        label={`${alt}: photo didn't load. Retry`}
+        onRetry={() => {
+          if (status === "denied") onExpired?.();
+          retry();
+        }}
+        className={className}
+      />
     );
   }
 

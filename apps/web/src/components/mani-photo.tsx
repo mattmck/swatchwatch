@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/utils";
 import { formatDateInWords } from "@/lib/mani-log";
 import { squareImageUrl, usePrivateImage } from "@/lib/private-image";
 import { PhotoRetryButton, PrivateImage } from "@/components/private-image";
@@ -86,7 +85,8 @@ export function ManiPhoto({ src, wornOn, onExpired }: ManiPhotoProps) {
           <PrivateImage
             src={src}
             alt={`M${name.slice(1)}`}
-            className={cn("min-h-64 max-h-[70dvh] w-full rounded-lg object-contain")}
+            className="min-h-64 max-h-[70dvh] w-full rounded-lg object-contain"
+            onExpired={onExpired}
           />
         </DialogContent>
       </Dialog>

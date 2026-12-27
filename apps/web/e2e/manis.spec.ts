@@ -278,6 +278,83 @@ for (const [size, use] of Object.entries({
       expect(polish.wearCount).toBe(1);
     });
 
+    test("a retry with nothing changed leaves an edit from elsewhere alone", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      let attempts = 0;
+      await page.route("**/api/manicures", async (route) => {
+        attempts += 1;
+        if (attempts > 1) return route.continue();
+        await route.fetch();
+        return route.abort();
+      });
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toBeVisible();
+      const [mani] = await listManis();
+      await api.patch(`${API}/manicures/${mani.id}`, { data: { notes: "Edited on another device" } });
+      await submit(page);
+      await expect(form(page)).toHaveCount(0);
+      expect((await listManis()).map((m) => m.notes)).toEqual(["Edited on another device"]);
+    });
+
+    test("leaving after a lost answer says the mani may be logged, and shows it", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      await page.route("**/api/manicures", async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toBeVisible();
+      await page.keyboard.press("Escape");
+      const question = page.getByRole("dialog", { name: "Leave without an answer?" });
+      await expect(question).toContainText("may already be in your log");
+      await question.getByRole("button", { name: "Leave" }).click();
+      await expect(form(page)).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(1);
+    });
+
+    test("a delete whose answer was lost, or that came too late, leaves the log right", async ({ page }) => {
+      for (const notes of ["First", "Second"]) await logMani({ wornOn: today(), notes, polishes: [{ shadeId: red.id }] });
+      page.on("dialog", (dialog) => void dialog.accept());
+      await openLog(page);
+      await expect(cards(page)).toHaveCount(2);
+      const remove = (notes: string) => cards(page).filter({ hasText: notes }).getByRole("button", { name: /^Delete the mani/ }).click();
+
+      await page.route("**/api/manicures/*", async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
+      await remove("First");
+      await expect(page.getByText("The delete may not have worked")).toBeVisible();
+      await expect(cards(page)).toHaveCount(1);
+      await page.unroute("**/api/manicures/*");
+
+      const [second] = await listManis();
+      await api.delete(`${API}/manicures/${second.id}`);
+      await remove("Second");
+      await expect(page.getByText("Mani deleted")).toBeVisible();
+      await expect(page.getByText("No manis yet")).toBeVisible();
+    });
+
+    test("the form opened before the collection is in still gets the polish the log is limited to", async ({ page }) => {
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/api/polishes?*", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await openLog(page, `?shade=${red.id}`);
+      await openForm(page);
+      await expect(form(page).getByPlaceholder("Loading your collection…")).toBeVisible();
+      answer();
+      await expect(form(page).getByRole("button", { name: `Remove ${nameOf(red)}` })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(form(page), "nothing entered, nothing asked").toHaveCount(0);
+    });
+
     test("any earlier month can be reached, and the future cannot be logged", async ({ page }) => {
       const long = new Date();
       long.setUTCMonth(long.getUTCMonth() - 14, 15);
@@ -397,13 +474,60 @@ for (const [size, use] of Object.entries({
       await expect(page.getByRole("button", { name: /^Open the photo/ })).toBeVisible();
     });
 
+    test("a photo whose link has expired gets a new one, large and in the form", async ({ page }) => {
+      const mani = await logMani({ wornOn: today(), polishes: [{ shadeId: red.id }] });
+      const image = `data:image/jpeg;base64,${readFileSync(PHOTO).toString("base64")}`;
+      expect((await api.put(`${API}/manicures/${mani.id}/photo`, { data: { image } })).status()).toBe(201);
+      // Links differ only from one quarter of an hour to the next, so new ones are marked here.
+      let link = "first";
+      const mark = (body: string) => body.replace(/"photoUrl":"([^"]+)"/g, `"photoUrl":"$1?link=${link}"`);
+      await page.route(/\/api\/manicures(\/\d+)?(\?.*)?$/, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: mark(await response.text()) });
+      });
+      let refused = "none";
+      await page.route("**/api/images/v3.*", (route) =>
+        route.request().url().includes(`link=${refused}`)
+          ? route.fulfill({ status: 403, json: { error: "Forbidden" } })
+          : route.continue()
+      );
+      await openLog(page);
+      const tile = page.getByRole("button", { name: /^Open the photo/ });
+      await expect(tile).toBeVisible();
+      refused = "first"; // the hour is over
+      link = "second";
+      await tile.click();
+      const viewer = page.getByRole("dialog", { name: /^Mani from/ });
+      await viewer.getByRole("button", { name: /Retry$/ }).click();
+      await expect(viewer.getByRole("img")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      refused = "second";
+      link = "third";
+      await page.getByRole("button", { name: /^Edit the mani/ }).click();
+      await form(page).getByRole("button", { name: /Retry$/ }).click();
+      await expect(form(page).getByAltText("Mani photo")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(form(page), "a new link is not a change").toHaveCount(0);
+    });
+
     test("one tap logs today's mani once, and Undo takes it back", async ({ page }) => {
       await page.goto(`/polishes/detail/?id=${red.id}`);
       await expect(page.getByRole("heading", { name: red.name })).toBeVisible();
-      const button = page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` }).first();
-      await button.dblclick();
+      const button = page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` });
+      const history = page.getByTestId("wear-history");
+      // One in the header and one in the empty wear card, which goes once a mani is logged.
+      await expect(button).toHaveCount(2);
+      await history.getByRole("button", { name: "Log today's mani" }).dblclick();
       await expect(page.getByText("Logged today's mani")).toBeVisible();
-      await expect(button).toBeEnabled();
+      await expect(button).toHaveCount(1);
+      await button.click();
+      await expect(page.getByText("Already in today's log")).toBeVisible();
+
+      // Also after leaving the page and coming back.
+      await page.goto("/manis/");
+      await expect(cards(page)).toHaveCount(1);
+      await page.goto(`/polishes/detail/?id=${red.id}`);
       await button.click();
       await expect(page.getByText("Already in today's log")).toBeVisible();
       expect(await listManis()).toHaveLength(1);

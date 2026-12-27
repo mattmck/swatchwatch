@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
 import type { Manicure, Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { deleteManicure, listAllPolishes, listManicures } from "@/lib/api";
+import { ApiError, deleteManicure, listAllPolishes, listManicures } from "@/lib/api";
 import {
   MANICURE_ROLE_LABELS,
   addDays,
@@ -165,7 +165,10 @@ function ManisPageContent() {
     }
     setDeletingId(manicure.id);
     try {
-      await deleteManicure(manicure.id);
+      await deleteManicure(manicure.id).catch((err: unknown) => {
+        // Already gone, e.g. by an earlier try whose answer was lost.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      });
       calendar.update((rows) => rows.filter((m) => m.id !== manicure.id));
       history.update((rows) => ({
         ...rows,
@@ -177,7 +180,12 @@ function ManisPageContent() {
       historyHeading.current?.focus({ preventScroll: true });
       refreshLog();
     } catch (err: unknown) {
-      toast.error("The mani wasn't deleted", { description: maniErrorMessage(err, "Please try again.") });
+      const refused = err instanceof ApiError && err.status < 500;
+      toast.error(refused ? "The mani wasn't deleted" : "The delete may not have worked", {
+        description: maniErrorMessage(err, "Please try again."),
+      });
+      // It may have gone through all the same.
+      refreshLog();
     } finally {
       setDeletingId(null);
     }
@@ -386,6 +394,7 @@ function ManisPageContent() {
         initialDate={activeForm.mode === "create" ? activeForm.date : undefined}
         initialShadeIds={activeForm.mode === "create" ? activeForm.shadeIds : undefined}
         onSaved={handleSaved}
+        onUnconfirmed={refreshLog}
       />
     </div>
   );

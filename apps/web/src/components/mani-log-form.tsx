@@ -27,7 +27,7 @@ import { ColorDot } from "@/components/color-dot";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
 import { RetryNotice } from "@/components/retry-notice";
-import { ApiError, createManicure, deleteManicurePhoto, updateManicure, uploadManicurePhoto } from "@/lib/api";
+import { ApiError, createManicure, deleteManicurePhoto, getManicure, updateManicure, uploadManicurePhoto } from "@/lib/api";
 import { trackManiLogged } from "@/lib/metrics-events";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
 import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
@@ -89,6 +89,8 @@ interface ManiLogFormProps {
    * the photo that would not upload.
    */
   onSaved: (saved: ManicureMutationResponse) => void;
+  /** Called as the form closes after a save that got no answer: it may have worked, so look again. */
+  onUnconfirmed?: () => void;
 }
 
 /** What closing the form has to know about it. */
@@ -99,9 +101,26 @@ interface FormState {
   changed: boolean;
   /** The mani as saved by this form, while its photo is not. */
   saved: ManicureMutationResponse | null;
+  /** The last save got no answer, so it may have worked. */
+  unconfirmed: boolean;
 }
 
-const UNTOUCHED: FormState = { busy: false, changed: false, saved: null };
+const UNTOUCHED: FormState = { busy: false, changed: false, saved: null, unconfirmed: false };
+
+/** True unless the server said no: a lost answer, or a failure that may have come after the write. */
+function mayHaveWorked(error: unknown): boolean {
+  return !(error instanceof ApiError && error.status < 500);
+}
+
+/** The form's content for a mani as it is saved. */
+function draftOf(manicure: Manicure): ManiDraft {
+  return {
+    wornOn: manicure.wornOn,
+    notes: manicure.notes ?? "",
+    entries: manicure.polishes.map(entryFromManicurePolish),
+    photo: initialManiPhotoDraft(manicure),
+  };
+}
 
 /**
  * "Log a mani" / "Edit mani" dialog (issue #269): date, polishes with roles, notes and an optional
@@ -112,22 +131,29 @@ const UNTOUCHED: FormState = { busy: false, changed: false, saved: null };
  * and a photo that fails to upload stays in the open form to be tried again.
  */
 export function ManiLogForm(props: ManiLogFormProps) {
-  const { open, onOpenChange, onSaved } = props;
+  const { open, onOpenChange, onSaved, onUnconfirmed } = props;
   const state = useRef<FormState>(UNTOUCHED);
-  const [asking, setAsking] = useState<{ title: string; text: string } | null>(null);
+  const [asking, setAsking] = useState<{ title: string; text: string; confirm?: string } | null>(null);
 
   function close() {
-    const { saved } = state.current;
+    const { saved, unconfirmed } = state.current;
     state.current = UNTOUCHED;
     setAsking(null);
     if (saved) onSaved(saved);
+    else if (unconfirmed) onUnconfirmed?.();
     onOpenChange(false);
   }
 
   function requestClose() {
-    const { busy, changed, saved } = state.current;
+    const { busy, changed, saved, unconfirmed } = state.current;
     if (busy) return;
-    if (!changed) {
+    if (unconfirmed) {
+      setAsking({
+        title: "Leave without an answer?",
+        text: "The last try got no answer, so this may already be in your log. Try again to be sure, or leave and check the log.",
+        confirm: "Leave",
+      });
+    } else if (!changed) {
       close();
     } else if (saved) {
       setAsking({ title: "Leave without saving the rest?", text: "The mani is in your log, but what you changed since, or its photo, isn't saved." });
@@ -174,7 +200,7 @@ export function ManiLogForm(props: ManiLogFormProps) {
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="destructive" onClick={close}>
-              Discard
+              {asking?.confirm ?? "Discard"}
             </Button>
             <Button type="button" data-keep-editing onClick={() => setAsking(null)}>
               Keep editing
@@ -207,20 +233,11 @@ function ManiLogFormBody({
   const editing = Boolean(manicure);
   const pickable = useMemo(() => pickablePolishes(collection), [collection]);
   /** The form as it was opened or last saved. */
-  const [start, setStart] = useState<ManiDraft>(() => {
-    const initial = initialEntries ?? (initialShadeIds ?? []).map((shadeId) => ({ shadeId, role: undefined }));
-    return {
-      wornOn: manicure?.wornOn ?? initialDate ?? todayIso,
-      notes: manicure?.notes ?? "",
-      entries: manicure
-        ? manicure.polishes.map(entryFromManicurePolish)
-        : initial.flatMap(({ shadeId, role }) => {
-            const polish = collection.find((p) => p.id === shadeId);
-            return polish && canLogPolish(polish) ? [entryFromPolish(polish, role)] : [];
-          }),
-      photo: initialManiPhotoDraft(manicure),
-    };
-  });
+  const [start, setStart] = useState<ManiDraft>(() =>
+    manicure
+      ? draftOf(manicure)
+      : { wornOn: initialDate ?? todayIso, notes: "", entries: [], photo: initialManiPhotoDraft() }
+  );
   const [wornOn, setWornOn] = useState(start.wornOn);
   const [notes, setNotes] = useState(start.notes);
   const [entries, setEntries] = useState<ManiFormEntry[]>(start.entries);
@@ -237,12 +254,33 @@ function ManiLogFormBody({
   /** The mani once this form has saved it; the form stays open only when the photo then failed. */
   const [saved, setSaved] = useState<ManicureMutationResponse | null>(null);
   const [photoFailure, setPhotoFailure] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  /** Every content sent so far to log this mani; any of them may be the one that got through. */
+  const attempted = useRef<string[]>([]);
+  /** The content `saved` answers for. The mani itself may differ: it can be edited elsewhere meanwhile. */
+  const settled = useRef<string | null>(null);
+
+  // The polishes to start with, as soon as the collection is there: the form may open before it.
+  const [seeded, setSeeded] = useState(Boolean(manicure));
+  if (!seeded && !collectionLoading && collection.length > 0) {
+    setSeeded(true);
+    const wanted: { shadeId: string; role?: ManicurePolishRole }[] =
+      initialEntries ?? (initialShadeIds ?? []).map((shadeId) => ({ shadeId }));
+    const initial = wanted.flatMap(({ shadeId, role }) => {
+      const polish = collection.find((p) => p.id === shadeId);
+      return polish && canLogPolish(polish) ? [entryFromPolish(polish, role)] : [];
+    });
+    if (initial.length > 0) {
+      setStart((current) => ({ ...current, entries: initial }));
+      setEntries(initial);
+    }
+  }
 
   const fieldsChanged = isManiDraftChanged({ wornOn, notes, entries, photo: start.photo }, start);
   const changed = preparingPhoto || isManiDraftChanged({ wornOn, notes, entries, photo }, start);
 
   useEffect(() => {
-    onStateChange({ busy: saving, changed, saved });
+    onStateChange({ busy: saving, changed, saved, unconfirmed });
   });
 
   // Closing the tab or reloading would lose it too; the browser asks in its own words.
@@ -289,14 +327,21 @@ function ManiLogFormBody({
 
   /** Create or update the mani, whichever is still to do. */
   async function saveMani(request: ManicureCreateRequest): Promise<ManicureMutationResponse> {
-    if (saved && maniMatchesRequest(saved, request)) return saved;
+    const content = JSON.stringify(request);
+    if (saved && settled.current === content) return saved;
     const existing = saved ?? manicure;
     if (existing) return updateManicure(existing.id, request);
 
+    attempted.current.push(content);
     const logged = await createManicure({ ...request, clientRequestId });
     trackManiLogged({ polishCount: logged.polishes.length, via: "form" });
-    // An earlier attempt got through although its answer was lost, and the form was changed since.
-    return maniMatchesRequest(logged, request) ? logged : updateManicure(logged.id, request);
+    setSaved(logged);
+    setStart(draftOf(logged));
+    // An earlier attempt got through although its answer was lost. Send what the form says now only
+    // if it was changed since: otherwise a difference is an edit from another tab or device.
+    const changedSince = attempted.current.some((earlier) => earlier !== content);
+    if (!logged.alreadyLogged || !changedSince || maniMatchesRequest(logged, request)) return logged;
+    return updateManicure(logged.id, request);
   }
 
   /** Apply the photo change to the just-saved manicure. */
@@ -314,13 +359,18 @@ function ManiLogFormBody({
   }
 
   async function save(values: ManiFormValues) {
+    const request = buildManicureRequest(values);
     let mani: ManicureMutationResponse;
     try {
-      mani = await saveMani(buildManicureRequest(values));
+      mani = await saveMani(request);
     } catch (err: unknown) {
       setError(maniErrorMessage(err, "Could not save the mani."));
+      // A refusal says nothing about an earlier try that got no answer.
+      if (mayHaveWorked(err)) setUnconfirmed(true);
       return;
     }
+    settled.current = JSON.stringify(request);
+    setUnconfirmed(false);
     setSaved(mani);
     setStart({ ...values, photo: initialManiPhotoDraft(mani) });
     try {
@@ -356,6 +406,18 @@ function ManiLogFormBody({
     } finally {
       submitting.current = false;
       setSaving(false);
+    }
+  }
+
+  /** The saved photo's link has expired: ask for a new one. */
+  async function refreshPhotoLink() {
+    const id = (saved ?? manicure)?.id;
+    if (!id) return;
+    try {
+      const { photoUrl } = await getManicure(id);
+      setPhoto((current) => (current.kind === "saved" ? { ...current, url: photoUrl } : current));
+    } catch {
+      // The photo keeps saying that it didn't load, with its Retry.
     }
   }
 
@@ -535,7 +597,12 @@ function ManiLogFormBody({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={photo.dataUrl} alt="New mani photo" className="size-full object-cover" />
             ) : photo.url ? (
-              <PrivateImage src={photo.url} alt="Mani photo" className="size-full object-cover" />
+              <PrivateImage
+                src={photo.url}
+                alt="Mani photo"
+                className="size-full object-cover"
+                onExpired={() => void refreshPhotoLink()}
+              />
             ) : (
               <PhotoUnavailable />
             )}
