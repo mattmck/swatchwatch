@@ -13,6 +13,8 @@ import {
   MAX_SAVED_LOOKS,
   SKIN_DEPTHS,
   SKIN_UNDERTONES,
+  fillLooks,
+  isEstimatedDisplayHex,
   lookShareText,
   recommendLooks,
   shoppingListText,
@@ -164,11 +166,10 @@ export default function LooksScreen() {
     return [...byId.values()];
   }, [gapQueries, catalog]);
 
-  // Pass 2: with catalog rows for the gaps.
+  // Pass 2: the same looks, with catalog rows for the gaps.
   const result = useMemo(() => {
     if (!owned || !ownedResult) return null;
-    if (catalogPool.length === 0) return ownedResult;
-    return recommendLooks({ polishes: owned, catalog: catalogPool, vibe, seed, includeToppers: toppers });
+    return fillLooks(ownedResult, { polishes: owned, catalog: catalogPool, vibe, seed, includeToppers: toppers });
   }, [owned, ownedResult, catalogPool, vibe, seed, toppers]);
 
   // Swaps belong to one recommendation: Shuffle, a vibe change or new catalog rows start over.
@@ -540,7 +541,7 @@ type StepView = Pick<LookStep, "role" | "label" | "hex" | "source"> & {
   polish?: Polish | null;
   brand?: string;
   name?: string;
-  /** Owned polishes that can replace this step (fresh looks only); Swap shows when there are any. */
+  /** Polishes that can replace this step (fresh looks only); Swap shows when there are any. */
   alternatives?: readonly Polish[];
 };
 
@@ -605,6 +606,11 @@ function LookCard({
                 <AppText variant="small" style={{ fontWeight: "600" }} numberOfLines={1}>
                   {shade ? `${brand ? `${brand} — ` : ""}${shade}` : "No match — look for this color"}
                 </AppText>
+                {polish && isEstimatedDisplayHex(polish) && (
+                  <AppText variant="tiny" muted>
+                    Estimated color
+                  </AppText>
+                )}
               </View>
               {onSwap && step.alternatives && step.alternatives.length > 0 && (
                 <Button title="Swap" variant="ghost" compact accessibilityLabel={`Swap ${step.label}`} onPress={() => onSwap(i)} />

@@ -5,6 +5,7 @@ import {
   applicationOrder,
   finishNotes,
   formatShoppingSubtotals,
+  isEstimatedDisplayHex,
   resolveDisplayHex,
   safeOutboundUrl,
   shoppingItemsForLook,
@@ -88,6 +89,16 @@ function BuyAction({ polish }: { polish: Polish }) {
   );
 }
 
+/** Said beside a color that is only a guess from the shade's name (as in Color search). */
+function EstimatedColorNote({ polish }: { polish: Polish }) {
+  if (!isEstimatedDisplayHex(polish)) return null;
+  return (
+    <AppText variant="tiny" muted>
+      Estimated color
+    </AppText>
+  );
+}
+
 function CandidateRow({ polish, action }: { polish: Polish; action: ReactNode }) {
   const theme = useTheme();
   return (
@@ -100,6 +111,7 @@ function CandidateRow({ polish, action }: { polish: Polish; action: ReactNode })
         <AppText variant="tiny" muted numberOfLines={1}>
           {polish.brand}
         </AppText>
+        <EstimatedColorNote polish={polish} />
       </View>
       {action}
     </View>
@@ -107,8 +119,9 @@ function CandidateRow({ polish, action }: { polish: Polish; action: ReactNode })
 }
 
 /**
- * Substitutions for one step: the next owned polishes to swap in (tap Use), then catalog shades
- * to buy (same rule as the web drawer; a catalog shade is never swapped in as if it were owned).
+ * Substitutions for one step: the polishes to swap in (tap Use), which are owned ones and, after a
+ * swap, the polish it replaced, even one to buy; then catalog shades to buy (same rule as the web
+ * drawer; a catalog shade is never swapped in as if it were owned).
  */
 function StepSubstitutes({
   look,
@@ -137,13 +150,24 @@ function StepSubstitutes({
   }
   return (
     <View style={{ gap: theme.spacing(2) }}>
-      {step.alternatives.map((alt) => (
-        <CandidateRow
-          key={`own-${alt.id}`}
-          polish={alt}
-          action={<Button title="Use (owned)" variant="outline" compact accessibilityLabel={`Use ${alt.name} from your collection`} onPress={() => onSwap(stepIndex, alt)} />}
-        />
-      ))}
+      {step.alternatives.map((alt) => {
+        const mine = alt.status === "owned";
+        return (
+          <CandidateRow
+            key={`own-${alt.id}`}
+            polish={alt}
+            action={
+              <Button
+                title={mine ? "Use (owned)" : "Use (to buy)"}
+                variant="outline"
+                compact
+                accessibilityLabel={mine ? `Use ${alt.name} from your collection` : `Use ${alt.name}, to buy`}
+                onPress={() => onSwap(stepIndex, alt)}
+              />
+            }
+          />
+        );
+      })}
       {shop.map((row) => (
         <CandidateRow key={`shop-${row.id}`} polish={row} action={<BuyAction polish={row} />} />
       ))}
@@ -339,6 +363,7 @@ function ShoppingRow({
           <AppText variant="small" style={{ fontWeight: "600" }} numberOfLines={2}>
             {polish ? `${polish.brand} — ${polish.name}` : `Any shade close to ${item.targetHex}`}
           </AppText>
+          {polish ? <EstimatedColorNote polish={polish} /> : null}
           {priceLine ? (
             <AppText variant="tiny" muted>
               Brand price {priceLine}

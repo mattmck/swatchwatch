@@ -16,6 +16,7 @@ import {
 import { parsePositiveInt, type ReadableParams } from "./polish-list-url";
 import { DEFAULT_COLOR_SEARCH_STATE, MAX_PALETTE_ANCHORS, colorSearchHref, parseHexParam } from "./color-search-url";
 import type { LookStep } from "./looks";
+import { formatLookSwaps, parseLookSwaps, type LookSwap } from "./looks-swaps";
 
 /**
  * URL state for `/polishes/looks`: `occasion`, `mood`, `finish` (omitted = any), `owned=1`,
@@ -60,7 +61,35 @@ export function parseLooksState(params: ReadableParams): LooksState {
   };
 }
 
-/** Canonical query string (defaults omitted). */
+/**
+ * What is open on the page, beside the vibe: the swaps, the Saved tab (`view=saved`) and the saved
+ * look opened in it (`look=<key>`). Kept in the URL so a trip to a polish page and back finds it.
+ */
+export interface LooksPlace {
+  swaps: readonly LookSwap[];
+  saved: boolean;
+  /** Key of the open saved look. */
+  openLook: string | null;
+}
+
+const LOOK_KEY = /^[a-z0-9-]{1,40}:[\d,-]{1,120}$/;
+
+export function parseLooksPlace(params: ReadableParams): LooksPlace {
+  const saved = params.get("view") === "saved";
+  const key = params.get("look");
+  return { swaps: parseLookSwaps(params), saved, openLook: saved && key && LOOK_KEY.test(key) ? key : null };
+}
+
+/** The page's own query: the vibe (`buildLooksQueryString`) and what is open. */
+export function buildLooksPageQuery(state: LooksState, place: LooksPlace): string {
+  const params = new URLSearchParams(buildLooksQueryString(state));
+  if (place.swaps.length > 0) params.set("swap", formatLookSwaps(place.swaps));
+  if (place.saved) params.set("view", "saved");
+  if (place.saved && place.openLook) params.set("look", place.openLook);
+  return params.toString();
+}
+
+/** Canonical query string of the vibe (defaults omitted): what a shared link carries. */
 export function buildLooksQueryString(state: LooksState): string {
   const params = new URLSearchParams();
   if (state.vibe.occasion !== DEFAULT_VIBE.occasion) params.set("occasion", state.vibe.occasion);
@@ -107,4 +136,9 @@ export function lookColorLabHref(steps: readonly Pick<LookStep, "role" | "hex">[
     paletteAnchors: palette.slice(0, MAX_PALETTE_ANCHORS),
     returnTo,
   });
+}
+
+/** Color search for one color of a look, with the way back to it. */
+export function colorSearchHrefFor(hex: string, returnTo: string | null): string {
+  return colorSearchHref({ ...DEFAULT_COLOR_SEARCH_STATE, color: parseHexParam(hex), returnTo });
 }

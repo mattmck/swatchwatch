@@ -12,6 +12,8 @@ The MVP shipped client-side instead of behind `GET /api/looks` (the same approac
 
 **Share link (2026-10-22):** a saved look can now get an opt-in, revocable, read-only public link (`/l/?token=…`), built like the shareable wishlist (#268) and behind its own server flag `SHAREABLE_LOOKS_ENABLED` (off in every environment until the owner turns it on). "Share link" on a look card (which saves the look first) or on a saved look opens a dialog with the privacy note, an optional display name, create-and-copy and Turn off. The public page shows the look's template name, vibe, swatches, catalog brand/shade/finish for public catalog polishes (anything else is a color chip), application order and finish notes; it never shows which polishes the owner owns. Data: `look_share` (migration `20261023001607416_look-share`); API: `/api/look-share`, `/api/look/{token}` (`packages/functions/README.md`).
 
+**Brought to the beta's standard (2026-12-27, #992):** see `docs/agents/completed/992-looks-standard.md`. Changes to the description above: "Color Lab" is called Color Search on the page, as in the navigation; saved looks open; swaps are in the URL; nothing is dropped at 30 saved looks.
+
 ## 1) Intent & Success Criteria
 - Answer one question fast: *“What combo will make my nails look awesome for my vibe, and what do I need to buy to finish it?”*
 - Keep existing search/color-lab for power users; do not regress it.
