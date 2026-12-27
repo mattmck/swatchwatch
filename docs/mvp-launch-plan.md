@@ -1091,3 +1091,30 @@ before the runs. Production was not touched.
 - `dev-future` (#963, PRs #971 and #973) is another session's branch line for the hidden features
   and is not part of this pass. #973's migration is dated before migrations now on `dev`.
 - The hand checks on a real phone and a real Entra account, now 13 steps in `pass6-signin.md`.
+
+**Pass 6, closed (2026-12-27, 09:40 UTC).** Seven more PRs went into `dev` after the table above:
+#985 (one migration folds the finish "cream" into "creme": 345 polishes, none left, no doubles),
+#983, #984, #986 and #987 (the seams the integration check listed: the side menu stays in view on
+a computer, no share text on an empty wishlist, "Add to collection" as the one wording, Rapid
+Add's pick rows say "Same color as your photo" in words) and #988 (this record). `dev` is at
+`0ecb1e55` plus this note, 27 commits ahead of `main`.
+
+- The integration check was repeated on `0ecb1e55`, the deployed commit: 4,996 API, 1,267 web,
+  336 shared, 275 mobile and 165 tooling unit tests, 153 API end-to-end and 190 browser tests
+  pass; the replay is 68 matched, 14 asked, 78 refused, 1 unmatched, 0 wrong, also on a catalog
+  copy with #985 applied; the six migrations between production and this commit take 0.4 s on the
+  full catalog copy. Verdict: fit to release, nothing to fix first. The label-reading prompt lists
+  the finishes and so no longer contains "cream"; no live AI call was made to confirm that it
+  makes no difference.
+- The catalog fill on dev finished at 09:38 UTC (ledger, "Final result (27 December)"): 14,137 →
+  14,989 active entries, 107 → 104 brands after 85 split-brand merges, 1,170 polishes added
+  (1,138 from the nine shops of #981), 1,321 colours found, 293 double entries merged. No colour
+  at all: 107 → 82. No finish: 2,358 → 2,595, because most new Glam Polish shades state none.
+  Not read: Beyond Polish, Kathleen & Co and Penelope Luz (their shops answer 401), KBShimmer
+  (blocked), and the old Potion Polish Shopify source. Not applied: the product category job (34
+  rows, all or nothing, a few unconfirmed) and the deletion of 392 old batch files. Production was
+  not touched.
+- For the owner, unchanged from the list above, minus the look at Finish Types on production
+  (#985 handles either case): the release to `main` after reading the Terraform plan, the
+  13-step hand check on a phone, the GitHub environment and secret-scanning settings, and
+  production's catalog fill.
