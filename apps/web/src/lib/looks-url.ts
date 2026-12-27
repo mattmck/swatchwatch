@@ -21,7 +21,8 @@ import { formatLookSwaps, parseLookSwaps, type LookSwap } from "./looks-swaps";
 /**
  * URL state for `/polishes/looks`: `occasion`, `mood`, `finish` (omitted = any), `owned=1`,
  * `toppers=0` (Include toppers off, #386), `undertone` / `depth` (skin tone; either one sets the
- * other to its no-preference value, so `?undertone=warm` is warm + medium) and `seed` (Shuffle). Defaults are omitted so the bare
+ * other to its no-preference value, so `?undertone=warm` is warm + medium), `with` (a polish id: only looks
+ * with that polish, #1015) and `seed` (Shuffle). Defaults are omitted so the bare
  * route is the default vibe and links made before a field existed keep their meaning; back/forward
  * and shared links reproduce the same looks because the recommender is seeded.
  */
@@ -30,11 +31,13 @@ export interface LooksState {
   seed: number;
   /** Include toppers (default on). Kept out of `Vibe` because saved looks store the vibe. */
   toppers: boolean;
+  /** Id of the polish every look must have ("Looks with this polish"); null for any. */
+  withPolish: string | null;
 }
 
 export const DEFAULT_LOOKS_SEED = 1;
 
-export const DEFAULT_LOOKS_STATE: LooksState = { vibe: DEFAULT_VIBE, seed: DEFAULT_LOOKS_SEED, toppers: true };
+export const DEFAULT_LOOKS_STATE: LooksState = { vibe: DEFAULT_VIBE, seed: DEFAULT_LOOKS_SEED, toppers: true, withPolish: null };
 
 function pick<T extends string>(values: readonly T[], raw: string | null): T | null {
   const value = raw?.trim().toLowerCase();
@@ -48,6 +51,7 @@ export function parseLooksState(params: ReadableParams): LooksState {
     pick<SkinUndertone>(SKIN_UNDERTONES, params.get("undertone")),
     pick<SkinDepth>(SKIN_DEPTHS, params.get("depth"))
   );
+  const withPolish = params.get("with");
   return {
     vibe: {
       occasion: pick<LookOccasion>(LOOK_OCCASIONS, params.get("occasion")) ?? DEFAULT_VIBE.occasion,
@@ -58,6 +62,7 @@ export function parseLooksState(params: ReadableParams): LooksState {
     },
     seed: parsePositiveInt(params.get("seed"), DEFAULT_LOOKS_SEED),
     toppers: !(toppers === "0" || toppers === "false"),
+    withPolish: withPolish && /^[1-9]\d{0,17}$/.test(withPolish) ? withPolish : null,
   };
 }
 
@@ -113,6 +118,7 @@ export function buildLooksQueryString(state: LooksState): string {
     params.set("undertone", state.vibe.skinTone.undertone);
     params.set("depth", state.vibe.skinTone.depth);
   }
+  if (state.withPolish) params.set("with", state.withPolish);
   if (state.seed !== DEFAULT_LOOKS_SEED) params.set("seed", String(state.seed));
   return params.toString();
 }
@@ -122,9 +128,14 @@ export function buildLooksQueryString(state: LooksState): string {
  * recipient sees the same vibe built from their own collection, not this person's polishes.
  */
 export function lookShareUrl(origin: string, pathname: string, state: LooksState): string {
-  // Skin tone is personal: it stays out of the copied link.
-  const qs = buildLooksQueryString({ ...state, vibe: { ...state.vibe, skinTone: null } });
+  // Skin tone is personal, and the polish may be the user's own: both stay out of the copied link.
+  const qs = buildLooksQueryString({ ...state, withPolish: null, vibe: { ...state.vibe, skinTone: null } });
   return `${origin}${pathname}${qs ? `?${qs}` : ""}`;
+}
+
+/** "Looks with this polish", from the polish's page. */
+export function looksWithPolishHref(polishId: string): string {
+  return `/polishes/looks?${buildLooksQueryString({ ...DEFAULT_LOOKS_STATE, withPolish: polishId })}`;
 }
 
 /** The shareable link for a trend set: the recipient sees it built from their own collection. */

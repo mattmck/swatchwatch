@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { normalizeHexColor, type PolishStatus, type ShadeReviewApproveRequest } from "swatchwatch-shared";
 import { canonicalizeFinish, type FinishCatalog } from "./finishes";
 import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
+import { moveEveryonesLooksToShade } from "./look-shades";
 import { recomputeWearStats } from "./manicure";
 
 /**
@@ -373,7 +374,8 @@ export function assertMergeableCatalogShade(shade: LockedShade | undefined): Loc
  *    delete the source row.
  * 3. Every other inventory row is re-pointed to the target. Manicure polishes and inventory
  *    events of the source move to the target too, and wear stats are recomputed for the users
- *    involved.
+ *    involved. Looks that name the source, saved or only kept on a mani, name the target
+ *    (`lib/look-shades.ts`).
  * 4. Aliases are copied (plus the submitted name, unless `keepNameAsAlias` is false); SKUs,
  *    catalog-sourced swatches (`image_asset.owner_type = 'source'`), vendor listings
  *    (`shade_source_product`, so one shade keeps every vendor that sells it) and users' learned
@@ -490,6 +492,7 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
     const stats = await recomputeWearStats(client, userId, [targetShadeId]);
     if (stats.length > 0) affectedUsers.add(userId);
   }
+  await moveEveryonesLooksToShade(client, sourceShadeId, targetShadeId);
 
   // 4. Aliases, SKUs, catalog swatches.
   const aliases = await client.query(

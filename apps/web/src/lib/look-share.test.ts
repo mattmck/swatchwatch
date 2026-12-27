@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { PublicLookResponse } from "swatchwatch-shared";
 import {
   LOOK_SHARE_PRIVACY_NOTE,
+  lookShareTitle,
   publicLookDescription,
   publicLookDetailSteps,
   publicLookName,
@@ -80,8 +81,15 @@ describe("public look content", () => {
 });
 
 describe("owner share link", () => {
+  it("heads the message with the look's own title, never with its owner's name for it", () => {
+    const renamed = { ...LOOK, name: "Zoe's private party" };
+    assert.equal(lookShareTitle(renamed), `${TEMPLATE.name}, a nail look`);
+    assert.equal(lookShareTitle({ ...renamed, templateId: "retired" }), "A nail look");
+  });
+
+
   it("tells the owner what is and isn't shared", () => {
-    for (const phrase of ["display name", "email", "own", "notes", "prices", "color only", "index", "deleting the saved look"]) {
+    for (const phrase of ["display name", "email", "the name you gave the look", "own", "notes", "prices", "color only", "index", "deleting the saved look"]) {
       assert.ok(LOOK_SHARE_PRIVACY_NOTE.includes(phrase), phrase);
     }
   });

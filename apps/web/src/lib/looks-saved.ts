@@ -1,4 +1,4 @@
-import type { SavedLook, SavedLookReplaceOption, SavedLookStep } from "swatchwatch-shared";
+import type { LookWear, SavedLook, SavedLookReplaceOption, SavedLookStep } from "swatchwatch-shared";
 import {
   MAX_SAVED_LOOKS,
   SAVED_LOOK_SHARED_CODE,
@@ -9,18 +9,27 @@ import {
 import type { Look, Vibe } from "./looks";
 
 /**
- * Saved looks. The source of truth is the caller's `user_look` rows (`GET/POST/DELETE /api/looks`).
+ * Saved looks. The source of truth is the caller's `user_look` rows (`GET/POST/PATCH/DELETE /api/looks`).
  * localStorage keeps two lists:
  *
  * - **pending** (`SAVED_LOOKS_PENDING_KEY`): saves the server has not accepted yet (offline, an API
  *   without the endpoint). Kept per account (`pendingLooksKey`), so they survive sign-out without
- *   reaching anyone else. Uploaded on the next successful load (`looksToUpload`) and then cleared.
+ *   reaching anyone else. Uploaded on the next successful load (`looksToUpload`) and then cleared. Also
+ *   a new name the account has not taken (`renamed`), sent again on each load until it has.
  * - **cache** (`SAVED_LOOKS_CACHE_KEY`): the last list the server returned, shown while loading or
  *   offline. It is never uploaded, so a look deleted on another device does not come back.
  *
  * Only what is needed to show the look again and re-wear it is stored: names, hexes, roles and
  * shade ids.
  */
+/** An entry of the pending list: a look, or only a new name, the account has not taken yet. */
+export interface PendingLook extends SavedLook {
+  /** The user chose this name here, so it goes to the account also when the account has the look already. */
+  renamed?: true;
+  /** The account is known to have the look: only the name is missing there. */
+  nameOnly?: true;
+}
+
 export { MAX_SAVED_LOOKS };
 export type { SavedLook, SavedLookStep };
 
@@ -63,21 +72,37 @@ export function addSavedLook(list: readonly SavedLook[], look: SavedLook): Saved
   return [look, ...list.filter((l) => l.id !== look.id)];
 }
 
+/** `list` with the look of `next`'s key replaced by it, in the same place. */
+export function replaceSavedLook(list: readonly SavedLook[], next: SavedLook): SavedLook[] {
+  return list.map((l) => (l.id === next.id ? next : l));
+}
+
 export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLook[] {
   return list.filter((l) => l.id !== id);
 }
 
 /** A stored or fetched look, validated by the same rule as the API; null when malformed. */
-export function toValidSavedLook(value: unknown): SavedLook | null {
+export function toValidSavedLook(value: unknown): PendingLook | null {
   const result = validateSavedLookInput(value);
   if (!result.ok) return null;
-  const savedAt = (value as { savedAt?: unknown }).savedAt;
+  const { savedAt, worn, renamed, nameOnly } = value as { savedAt?: unknown; worn?: unknown; renamed?: unknown; nameOnly?: unknown };
   if (typeof savedAt !== "string" || !Number.isFinite(Date.parse(savedAt))) return null;
-  return { ...result.look, savedAt };
+  return {
+    ...result.look,
+    savedAt,
+    ...(isLookWear(worn) ? { worn } : {}),
+    ...(renamed === true ? { renamed } : {}),
+    ...(nameOnly === true ? { nameOnly } : {}),
+  };
+}
+
+function isLookWear(value: unknown): value is LookWear {
+  const { count, lastOn } = (value ?? {}) as { count?: unknown; lastOn?: unknown };
+  return typeof count === "number" && count > 0 && typeof lastOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(lastOn);
 }
 
 /** Parse the stored list; anything malformed is dropped rather than thrown. */
-export function parseSavedLooks(raw: string | null): SavedLook[] {
+export function parseSavedLooks(raw: string | null): PendingLook[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -89,9 +114,39 @@ export function parseSavedLooks(raw: string | null): SavedLook[] {
 }
 
 /** Local looks the server doesn't have yet (saved before the endpoint existed, or offline), oldest first. */
-export function looksToUpload(local: readonly SavedLook[], server: readonly SavedLook[]): SavedLook[] {
+export function looksToUpload(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
   const onServer = new Set(server.map((l) => l.id));
-  return local.filter((l) => !onServer.has(l.id)).reverse();
+  return local.filter((l) => !l.nameOnly && !onServer.has(l.id)).reverse();
+}
+
+/** The names chosen here that the account, holding `server`, does not have. */
+export function namesToSend(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
+  const names = new Map(server.map((l) => [l.id, l.name]));
+  return local.filter((l) => l.renamed && names.has(l.id) && names.get(l.id) !== l.name);
+}
+
+/**
+ * What is left of the pending list, in its order, once the account holds `server`: the looks it lacks,
+ * and the names. A name for a look the account had and no longer has is over.
+ */
+export function pendingAfter(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
+  const looks = new Set(looksToUpload(local, server));
+  const names = new Set(namesToSend(local, server));
+  return local.flatMap((l): PendingLook[] => (looks.has(l) ? [l] : names.has(l) ? [{ ...l, nameOnly: true }] : []));
+}
+
+/** The pending list with a new name, chosen here, on one of its looks. */
+export function renamePending(local: readonly PendingLook[], id: string, name: string): PendingLook[] {
+  return local.map((l) => (l.id === id ? { ...l, name, renamed: true } : l));
+}
+
+/** Everything to show, newest first: the account's looks under their latest names, and those only on this device. */
+export function looksToShow(server: readonly SavedLook[], pending: readonly PendingLook[]): SavedLook[] {
+  const names = new Map(namesToSend(pending, server).map((l) => [l.id, l.name]));
+  return mergeSavedLooks(
+    server.map((l) => ({ ...l, name: names.get(l.id) ?? l.name })),
+    pending.filter((l) => !l.nameOnly)
+  );
 }
 
 /** Server looks merged with not-yet-uploaded local ones, newest first. */
@@ -102,7 +157,7 @@ export function mergeSavedLooks(server: readonly SavedLook[], local: readonly Sa
 }
 
 /** Read a stored list; empty when storage is blocked or unavailable. */
-export function readLookList(key: string): SavedLook[] {
+export function readLookList(key: string): PendingLook[] {
   try {
     return parseSavedLooks(window.localStorage.getItem(key));
   } catch {

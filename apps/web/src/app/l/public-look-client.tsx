@@ -72,7 +72,7 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
                     {step.name} <span className="font-normal text-muted-foreground">· {step.brand}</span>
                   </p>
                 ) : (
-                  <p className="font-medium leading-tight">Any {wantedShade({ role: step.role, targetHex: step.hex })}</p>
+                  <p className="font-medium leading-tight">Any {wantedShade(detailSteps[index])}</p>
                 )}
                 {step.brand && step.name && (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
