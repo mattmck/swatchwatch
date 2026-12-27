@@ -59,6 +59,12 @@ type FormState =
   | { mode: "create"; date?: string; shadeIds?: string[] }
   | { mode: "edit"; manicure: Manicure };
 
+/** Change the query of this page's address, not its path: the export serves `/manis/`, with the slash. */
+function replaceAddress(href: string) {
+  const { search } = new URL(href, window.location.origin);
+  window.history.replaceState(null, "", `${window.location.pathname}${search}`);
+}
+
 /** Put a deleted mani back. `clientRequestId` in the request makes a second try log nothing twice. */
 async function restoreMani(request: ManicureCreateRequest): Promise<void> {
   try {
@@ -130,7 +136,7 @@ function ManisPageContent() {
     setPlace(target);
     setAwaitedKey(key === addressKey ? null : key);
     // Not the router, which changes the address only later: by then the form may have added its Back step.
-    window.history.replaceState(null, "", manisHref({ shade: shadeFilter, ...target }, todayIso));
+    replaceAddress(manisHref({ shade: shadeFilter, ...target }, todayIso));
   }
 
   const [form, setForm] = useState<FormState>({ mode: "closed" });
@@ -321,7 +327,7 @@ function ManisPageContent() {
 
   function dropLink() {
     setClosedLogId(logShadeId);
-    backSteps.whenClosed(() => window.history.replaceState(null, "", here));
+    backSteps.whenClosed(() => replaceAddress(here));
   }
 
   const weeks = useMemo(() => buildCalendarMonth(calendar.data ?? [], month, todayIso), [calendar.data, month, todayIso]);

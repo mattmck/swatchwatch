@@ -425,14 +425,16 @@ function ManiLogFormBody({
   async function save(values: ManiFormValues) {
     const request = buildManicureRequest(values);
     const sentOffline = isBrowserOffline();
+    const triesBefore = attempted.current.length;
     let mani: ManicureMutationResponse;
     try {
       mani = await saveMani(request);
     } catch (err: unknown) {
       if (handleElsewhere(err)) return;
       setError(await describeFailure(err));
-      // A refusal says nothing about an earlier try that got no answer.
-      if (mayHaveWorked(err, sentOffline)) setUnconfirmed(true);
+      // A refusal says nothing about an earlier try that got no answer. An edit reads the mani first: when
+      // that already failed, nothing was sent.
+      if (attempted.current.length > triesBefore && mayHaveWorked(err, sentOffline)) setUnconfirmed(true);
       // It may have written this content over the one that was confirmed.
       settled.current = null;
       return;

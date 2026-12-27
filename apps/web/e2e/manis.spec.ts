@@ -274,6 +274,19 @@ for (const [size, use] of Object.entries({
       expect(await listManis()).toHaveLength(1);
     });
 
+    test("an edit that could not even read the mani does not claim that it may be saved (#1017)", async ({ page }) => {
+      await logMani({ wornOn: today(), notes: "As it was", polishes: [{ shadeId: red.id }] });
+      await openLog(page);
+      await page.getByRole("button", { name: /^Edit the mani/ }).click();
+      await form(page).getByLabel("Notes").fill("Mine");
+      await page.route(/\/api\/manicures\/\d+$/, (route) => route.abort());
+      await submit(page, "Save changes");
+      await expect(form(page).getByRole("alert")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Discard your changes?" })).toContainText("The mani stays as it was.");
+      expect((await listManis())[0].notes).toBe("As it was");
+    });
+
     test("polishes can be picked without typing: worn last, then the newest (#1017)", async ({ page }) => {
       await logMani({ wornOn: "2026-11-02", polishes: [{ shadeId: blue.id }] });
       await openLog(page);

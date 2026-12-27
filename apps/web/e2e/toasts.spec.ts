@@ -57,12 +57,15 @@ async function logMani(page: Page) {
   await page.route(/\/api\/manicures(\/.*|\?.*)?$/, (route) => {
     const method = route.request().method();
     const wearStats = [{ shadeId: "1", wearCount: method === "DELETE" ? 0 : 1, lastWornAt: null }];
+    const mani = { id: String(logged), wornOn: "2026-12-27", notes: null, photoImageId: null, polishes: [], wearStats };
+    // Undo looks at the mani before it deletes it (#1017).
+    if (method === "GET" && /\/\d+$/.test(route.request().url())) return route.fulfill({ json: mani });
     if (method === "GET") return route.fulfill({ json: { manicures: [], total: 0, page: 1, pageSize: 5 } });
     if (method === "DELETE") {
       calls.undone += 1;
       return route.fulfill({ json: { wearStats } });
     }
-    return route.fulfill({ status: 201, json: { id: String((logged += 1)), wornOn: "2026-12-27", polishes: [], wearStats } });
+    return route.fulfill({ status: 201, json: { ...mani, id: String((logged += 1)) } });
   });
   await page.goto("/polishes/?status=owned");
   await page.getByRole("button", { name: /^Log today's mani/ }).first().click();
