@@ -1,7 +1,7 @@
 import type { CatalogStatsResponse } from "swatchwatch-shared";
 
 // Not `lib/api.ts`: that would load the whole API client on the landing page for one request.
-export const CATALOG_STATS_URL = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:7071/api"}/catalog/stats`;
+const CATALOG_STATS_URL = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:7071/api"}/catalog/stats`;
 
 let request: Promise<CatalogStatsResponse | null> | null = null;
 

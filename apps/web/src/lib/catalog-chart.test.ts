@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { colorDistance, generateHarmonyColors, type CatalogColor } from "swatchwatch-shared";
 import { oklchToHex } from "./color-utils";
-import { chartCells, chartTips, matchesFor, startingTips } from "./catalog-chart";
+import { BUILT_IN_COLORS, chartTips, matchesFor, startingTips, withLiveColors } from "./catalog-chart";
 
 /** 28 hues, light to dark, then ten greys: what a full catalog's sample looks like. */
 const FULL: CatalogColor[] = [
@@ -12,30 +12,36 @@ const FULL: CatalogColor[] = [
   ...Array.from({ length: 10 }, (_, step) => ({ hex: oklchToHex({ L: 0.95 - step * 0.09, C: 0, h: 0 }), finishes: [] })),
 ];
 
-describe("chartCells", () => {
-  it("fills every place from a full sample", () => {
-    const cells = chartCells(FULL);
-    assert.equal(cells.length, 150);
-    assert.ok(cells.every(Boolean));
+const hexes = (colors: readonly { hex: string }[]) => colors.map(({ hex }) => hex);
+
+describe("the chart's colors", () => {
+  it("has 150 different built-in ones", () => {
+    assert.equal(new Set(hexes(BUILT_IN_COLORS)).size, 150);
+    for (const hex of hexes(BUILT_IN_COLORS)) assert.match(hex, /^#[0-9A-F]{6}$/);
   });
 
-  it("paints a small catalog's colors once each, spread over the chart", () => {
-    const few = FULL.filter((_, index) => index % 10 === 0);
-    const cells = chartCells(few);
-    const painted = cells.flatMap((cell, index) => (cell ? [index] : []));
-    assert.equal(cells.length, 150);
-    assert.equal(painted.length, few.length);
-    assert.ok(painted.at(-1)! > 130, "the last hues are not left bare");
-    assert.ok(painted.every((index) => Math.floor(index / 5) % 3 === 2), "only in columns a phone shows too");
+  it("is always full, with every live color in it, whatever the size of the catalog", () => {
+    for (const size of [0, 1, 20, 100, 150]) {
+      const live = FULL.slice(0, size);
+      const tips = hexes(chartTips(withLiveColors(live)));
+      assert.equal(tips.length, 150, `${size} live colors`);
+      assert.ok(hexes(live).every((hex) => tips.includes(hex)));
+      assert.equal(tips.filter((hex) => hexes(BUILT_IN_COLORS).includes(hex)).length, 150 - size);
+    }
   });
 
-  it("stays bare without colors", () => {
-    assert.ok(chartCells([]).every((cell) => cell === null));
+  it("puts a live color in the place of the one closest to it", () => {
+    const red = { hex: "#FF0000", finishes: [] };
+    const colors = withLiveColors([red]);
+    const gone = BUILT_IN_COLORS.filter(({ hex }) => !hexes(colors).includes(hex));
+    const best = Math.min(...BUILT_IN_COLORS.map(({ hex }) => colorDistance(hex, red.hex)));
+    assert.equal(gone.length, 1);
+    assert.equal(colorDistance(gone[0]!.hex, red.hex), best);
   });
 });
 
 describe("matchesFor", () => {
-  const tips = chartTips(FULL);
+  const tips = chartTips(BUILT_IN_COLORS);
 
   it("never offers a grey, even when one is the closest", () => {
     const navy = { hex: "#173788", paint: "creme", estimated: false } as const;

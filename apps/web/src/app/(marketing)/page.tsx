@@ -1,8 +1,6 @@
-import { preload } from "react-dom";
 import { CatalogChart } from "@/components/catalog-chart";
 import { MarketingColorShowcase } from "@/components/marketing-color-showcase";
 import { MarketingSignInLink } from "@/components/marketing-sign-in-link";
-import { CATALOG_STATS_URL } from "@/lib/catalog-stats";
 
 /** The chart, the words and the header share their left and right edges. */
 const WIDE = "mx-auto w-full max-w-[100rem] px-5 sm:px-6";
@@ -33,9 +31,6 @@ const inTheWorks = [
 ];
 
 export default function LandingPage() {
-  // Asked for with the page, so the chart is painted soon after the headline shows.
-  preload(CATALOG_STATS_URL, { as: "fetch", crossOrigin: "anonymous" });
-
   return (
     <div className="flex flex-col">
       <section className={`${WIDE} pt-8 pb-10 sm:pt-12 sm:pb-14`}>

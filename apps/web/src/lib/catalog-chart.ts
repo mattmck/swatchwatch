@@ -4,20 +4,24 @@ import {
   colorDistance,
   generateHarmonyColors,
   hexToOklab,
+  oklabDistance,
   type CatalogColor,
   type HarmonyType,
 } from "swatchwatch-shared";
 import { rackOf, type RackTip } from "@/lib/polish-paint";
+import sample from "./catalog-sample.json";
 
 export const CHART_ROWS = 5;
 /** On a computer; a tablet shows two of every three columns and a phone one (`catalog-chart.tsx`). */
 export const CHART_COLUMNS = 30;
 const CELLS = CHART_ROWS * CHART_COLUMNS;
-/** Of every three columns, the last is on every screen. */
-const ALWAYS_SHOWN = CELLS / 3;
 
-/** With fewer colors than this the closest one to an opposite is often far from it, so the demo is left out. */
-export const MIN_COLORS_FOR_MATCHES = 100;
+/**
+ * 150 real polishes, copied from an answer of `GET /api/catalog/stats` for a full catalog (brand and
+ * photo colors only). They are in the page itself, so the chart is whole before the API answers, when
+ * it does not, and while the catalog is small.
+ */
+export const BUILT_IN_COLORS: readonly CatalogColor[] = sample.map(([hex, ...finishes]) => ({ hex: hex!, finishes }));
 
 /** The sample in the order of the dashboard's chart: by hue, light to dark down each column, greys last. */
 export function chartTips(colors: readonly CatalogColor[]): RackTip[] {
@@ -26,22 +30,21 @@ export function chartTips(colors: readonly CatalogColor[]): RackTip[] {
 }
 
 /**
- * One entry per place in the chart. A small catalog paints some of them, evenly, and leaves the rest
- * bare; one that fits the columns a phone shows is painted there, so no color is hidden on any screen.
+ * The built-in colors with the live ones in place of those closest to them: a full catalog replaces
+ * them all, a small one only a few, and the chart always has the same number, over all hues.
  */
-export function chartCells(colors: readonly CatalogColor[]): Array<RackTip | null> {
-  const tips = chartTips(colors);
-  const cells: Array<RackTip | null> = Array.from({ length: CELLS }, () => null);
-  tips.forEach((tip, index) => {
-    if (tips.length > ALWAYS_SHOWN) {
-      cells[Math.floor((index * CELLS) / tips.length)] = tip;
-      return;
-    }
-    const place = Math.floor((index * ALWAYS_SHOWN) / tips.length);
-    const column = Math.floor(place / CHART_ROWS) * 3 + 2;
-    cells[column * CHART_ROWS + (place % CHART_ROWS)] = tip;
-  });
-  return cells;
+export function withLiveColors(live: readonly CatalogColor[]): CatalogColor[] {
+  const colors = [...BUILT_IN_COLORS];
+  const builtIn = colors.map(({ hex }, index) => ({ index, lab: hexToOklab(hex) }));
+  for (const color of live.slice(0, colors.length)) {
+    const lab = hexToOklab(color.hex);
+    let nearest = 0;
+    builtIn.forEach((candidate, at) => {
+      if (oklabDistance(candidate.lab, lab) < oklabDistance(builtIn[nearest]!.lab, lab)) nearest = at;
+    });
+    colors[builtIn.splice(nearest, 1)[0]!.index] = color;
+  }
+  return colors;
 }
 
 /** `count` tips to start from, evenly over the hues: a middle one of the columns they come from. */
