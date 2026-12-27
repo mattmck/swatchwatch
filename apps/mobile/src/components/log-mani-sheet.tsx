@@ -8,11 +8,12 @@ import {
   canLogAsWorn,
   NAIL_PHOTO_MAX_EDGE,
   type Manicure,
+  type ManicureLook,
   type Polish,
 } from "swatchwatch-shared";
 import { createManicure, errorMessage, listPolishes, updateManicure, uploadManicurePhoto } from "@/api/client";
 import { newClientRequestId } from "@/lib/client-request-id";
-import { createFormLog } from "@/lib/log-mani";
+import { createFormLog, lookOfMani } from "@/lib/log-mani";
 import { lookForUnconfirmedMani, outcomeUnknown } from "@/lib/collection-writes";
 import { confirmDestructive, pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import {
@@ -34,6 +35,7 @@ import { useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { useFeatureHold } from "./feature-hold";
 import { PhotoErrorBanner } from "./photo-error";
+import { LookLine } from "./look-line";
 import { ColorDot } from "./swatch";
 import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET, Notice } from "./ui";
 
@@ -53,6 +55,8 @@ export function LogManiSheet(props: {
   initialPolish?: Polish | null;
   /** Entries to start with (Looks' "Wear this"); wins over `initialPolish`. */
   initialEntries?: readonly ManiEntry[];
+  /** The look it is logged from, kept with the mani while at least one of the look's polishes is in it. */
+  look?: ManicureLook;
   onClose: () => void;
   /** `withoutPhoto`: the user went on after the photo could not be saved. */
   onLogged: (mani: Manicure, outcome: { withoutPhoto: boolean }) => void;
@@ -68,6 +72,7 @@ export function LogManiSheet(props: {
         <SheetBody
           initialPolish={props.initialPolish}
           initialEntries={props.initialEntries}
+          look={props.look}
           onClose={props.onClose}
           onLogged={props.onLogged}
           requestClose={requestClose}
@@ -80,12 +85,14 @@ export function LogManiSheet(props: {
 function SheetBody({
   initialPolish,
   initialEntries,
+  look,
   onClose,
   onLogged,
   requestClose,
 }: {
   initialPolish?: Polish | null;
   initialEntries?: readonly ManiEntry[];
+  look?: ManicureLook;
   onClose: () => void;
   onLogged: (mani: Manicure, outcome: { withoutPhoto: boolean }) => void;
   requestClose: RefObject<() => void>;
@@ -101,7 +108,7 @@ function SheetBody({
   }));
   const [entries, setEntries] = useState<ManiEntry[]>(start.entries);
   /** One id for this mani, whatever number of attempts it takes. */
-  const [logForm] = useState(() => createFormLog(newClientRequestId(), { create: createManicure, update: updateManicure }));
+  const [logForm] = useState(() => createFormLog(newClientRequestId(), { create: createManicure, update: updateManicure }, look));
   const [wornOn, setWornOn] = useState(start.wornOn);
   const [notes, setNotes] = useState(start.notes);
   const [query, setQuery] = useState("");
@@ -252,6 +259,7 @@ function SheetBody({
   }
 
   const search = query.trim();
+  const wornLook = lookOfMani(look, entries.map((entry) => entry.shadeId));
   const answer = found?.query === search ? found : null;
   return (
     <>
@@ -263,6 +271,7 @@ function SheetBody({
           <Button title="Cancel" variant="ghost" compact disabled={saving} onPress={() => void close()} />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), paddingTop: 0, gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
+          {wornLook && <LookLine look={wornLook} />}
           <View style={{ gap: theme.spacing(2) }}>
             <AppText variant="label" muted>
               Polishes ({entries.length}/{MAX_MANICURE_POLISHES})

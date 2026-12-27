@@ -1,4 +1,5 @@
-import { focus, route } from "./setup";
+import { clipboard, focus, route } from "./setup";
+import { mock } from "node:test";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -7,10 +8,10 @@ import { setDevSignedIn } from "@/auth/auth-token";
 import { cacheStorageKey, clearApiCache } from "@/lib/api-cache";
 import { clearUserFeatures, refreshUserFeatures } from "@/lib/use-user-features";
 
-export { route };
+export { clipboard, route };
 
 /** What the API answers, by "METHOD /path" prefix; the longest match wins. A function can fail, wait, or give a `refusal`. */
-export type Api = Record<string, unknown | ((url: URL) => unknown)>;
+export type Api = Record<string, unknown | ((url: URL, body?: unknown) => unknown)>;
 
 /** The request got no answer. */
 export const offline = () => {
@@ -36,16 +37,20 @@ export function later(body: unknown): { answer: () => Promise<unknown>; arrive: 
 }
 
 const requests: string[] = [];
+/** Everything that was sent, answered or not. */
+const sent: { request: string; body: unknown }[] = [];
 let api: Api = {};
 
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   const request = `${init?.method ?? "GET"} ${url.pathname.replace(/^\/api/, "")}${url.search}`;
   requests.push(request);
+  const payload: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+  sent.push({ request, body: payload });
   const key = Object.keys(api).filter((prefix) => request.startsWith(prefix)).sort((a, b) => b.length - a.length)[0];
   if (key === undefined) throw new Error(`Unexpected request: ${request}`);
   const answer = api[key];
-  const body: unknown = typeof answer === "function" ? await answer(url) : answer;
+  const body: unknown = typeof answer === "function" ? await answer(url, payload) : answer;
   if (body instanceof Response) return body;
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;
@@ -63,6 +68,8 @@ export interface Rendered {
   type: (label: string, text: string) => Promise<void>;
   valueOf: (label: string) => string | undefined;
   requests: string[];
+  /** The bodies of the requests that start so, in the order they were sent. */
+  bodies: (request: string) => Record<string, unknown>[];
 }
 
 export async function render(screen: ReactElement, options: { api: Api; saved?: Record<string, unknown>; params?: Record<string, string> }): Promise<Rendered> {
@@ -74,6 +81,8 @@ export async function render(screen: ReactElement, options: { api: Api; saved?: 
   setDevSignedIn(true);
   api = options.api;
   requests.length = 0;
+  sent.length = 0;
+  clipboard.length = 0;
   route.params = { ...options.params };
   route.visited = [];
   focus.set(true);
@@ -109,7 +118,20 @@ export async function render(screen: ReactElement, options: { api: Api; saved?: 
     },
     valueOf: (label) => field(label)?.value,
     requests,
+    bodies: (request) => sent.filter((one) => one.request.startsWith(request)).map((one) => one.body as Record<string, unknown>),
   };
+}
+
+/**
+ * How the test answers the app's questions (the web preview's `confirm`), one answer per question and the
+ * last one for the rest; returns what was asked. Put back with `mock.restoreAll()`.
+ */
+export function answerQuestions(...answers: boolean[]): string[] {
+  const asked: string[] = [];
+  const page = globalThis as { confirm?: (text: string) => boolean };
+  page.confirm ??= () => false;
+  mock.method(page as { confirm: (text: string) => boolean }, "confirm", (text: string) => answers[Math.min(asked.push(text), answers.length) - 1]);
+  return asked;
 }
 
 /** Another screen comes in front, something happens there, and the user goes back. */

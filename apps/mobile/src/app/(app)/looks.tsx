@@ -23,6 +23,7 @@ import {
   resolveProductCategory,
   type Look,
   type LookStep,
+  type ManicureLook,
   type Polish,
   type PolishStatus,
   type SavedLook,
@@ -113,7 +114,7 @@ function LooksScreen() {
   /** Polishes whose status changed after their row was fetched, here or on another screen, by shade id. */
   const [moved, setMoved] = useState<MovedStatuses>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
-  const [wear, setWear] = useState<{ lookId: string; entries: ManiEntry[] } | null>(null);
+  const [wear, setWear] = useState<{ lookId: string; entries: ManiEntry[]; look: ManicureLook } | null>(null);
   const [overrides, setOverrides] = useState<SwapOverrides>(NO_SWAPS);
   const [sheet, setSheet] = useState<LookSheet | null>(null);
 
@@ -207,7 +208,8 @@ function LooksScreen() {
   );
   const sheetLook = sheet ? (looks.find((l) => l.templateId === sheet.templateId) ?? null) : null;
 
-  const savedIds = useMemo(() => new Set(saved?.map((s) => s.id)), [saved]);
+  /** The names of the saved looks by key: the user's own for the ones they renamed. */
+  const savedNames = useMemo(() => new Map(saved?.map((s) => [s.id, s.name])), [saved]);
 
   const say = (lookId: string, tone: LookFeedback["tone"], text: string) => setFeedback({ lookId, tone, text });
   const dismissFeedback = () => setFeedback(null);
@@ -418,10 +420,10 @@ function LooksScreen() {
                   actions={
                     <>
                       <Button
-                        title={savedIds.has(entry.id) ? "Saved ✓" : "Save"}
+                        title={savedNames.has(entry.id) ? "Saved ✓" : "Save"}
                         variant="outline"
                         compact
-                        disabled={savedIds.has(entry.id)}
+                        disabled={savedNames.has(entry.id)}
                         loading={working.has(entry.id)}
                         onPress={() => void save(look, entry)}
                         style={{ flex: 1 }}
@@ -432,7 +434,7 @@ function LooksScreen() {
                           variant="brand"
                           compact
                           disabled={wearing.length === 0}
-                          onPress={() => setWear({ lookId: look.templateId, entries: wearing })}
+                          onPress={() => setWear({ lookId: look.templateId, entries: wearing, look: { key: entry.id, name: savedNames.get(entry.id) ?? look.name } })}
                           style={{ flex: 1 }}
                         />
                       )}
@@ -487,7 +489,7 @@ function LooksScreen() {
                           variant="brand"
                           compact
                           disabled={wearing.length === 0}
-                          onPress={() => setWear({ lookId: look.id, entries: wearing })}
+                          onPress={() => setWear({ lookId: look.id, entries: wearing, look: { key: look.id, name: look.name } })}
                           style={{ flex: 1 }}
                         />
                       )}
@@ -529,6 +531,7 @@ function LooksScreen() {
       <LogManiSheet
         visible={wear !== null}
         initialEntries={wear?.entries}
+        look={wear?.look}
         onClose={() => setWear(null)}
         onLogged={(mani, { withoutPhoto }) => {
           setWear(null);

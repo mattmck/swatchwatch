@@ -7,6 +7,7 @@ import { cacheWriter, MANIS_CACHE_KEY, readCache } from "@/lib/api-cache";
 import { errorMessage, getPolish, listManicures, undoManicure } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
+import { LookLine } from "@/components/look-line";
 import { PrivateImage } from "@/components/private-image";
 import { ColorDot } from "@/components/swatch";
 import { EmptyState } from "@/components/empty-state";
@@ -250,6 +251,7 @@ function ManiCard({ mani, onDelete, onPhotoRetry }: { mani: Manicure; onDelete: 
           {polish.role !== "color" && <Chip label={ROLE_LABELS[polish.role]} />}
         </View>
       ))}
+      {mani.look && <LookLine look={mani.look} />}
       {mani.notes ? (
         <AppText variant="small" muted>
           {mani.notes}
