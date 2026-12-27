@@ -77,6 +77,8 @@ export function CollectionQuickActions({
   const showWishlistToggle = status === null || status === "wishlist" || status === "archived";
   const today = localIsoDate();
   const triedDateValid = isValidTriedDate(triedDate, today);
+  // Tried dates belong to the mani log (#969): switched off, an open dialog closes for good.
+  if (dateDialogOpen && !features.maniLog) setDateDialogOpen(false);
 
   function openDateDialog() {
     setTriedDate(polish.triedAt ? polish.triedAt.slice(0, 10) : today);
