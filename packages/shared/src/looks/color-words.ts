@@ -15,8 +15,18 @@ export function describeHexColor(hex: string): string {
   if ((family === "grey" && L >= 0.86 && chroma >= 0.015) || (family === "white" && chroma >= 0.02)) {
     return `pale ${tintWord(a, b)}`;
   }
+  if (family === "pink" && isCrimson(L, a, b, chroma)) return "red";
   if (family === "white") return chroma < 0.01 ? "white" : "off-white";
   return `${lightnessWord(family, L)}${COLOR_FAMILY_LABELS[family].toLowerCase()}`;
+}
+
+/**
+ * A deep, saturated color just on the pink side of the red family (OPI's Big Apple Red, #C4113C, hue 18
+ * where red starts at 20) reads as red. Only the word: the family is also a stored column and a filter.
+ */
+function isCrimson(L: number, a: number, b: number, chroma: number): boolean {
+  const hue = (Math.atan2(b, a) * 180) / Math.PI;
+  return hue >= 14 && hue < 20 && L < 0.6 && chroma >= 0.17;
 }
 
 function tintWord(a: number, b: number): string {

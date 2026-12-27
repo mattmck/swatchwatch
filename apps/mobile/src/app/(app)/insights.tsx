@@ -31,6 +31,7 @@ import {
   resolveCurrencyKey,
   sharePercent,
   statsDisplayHex,
+  untriedLine,
 } from "@/lib/insights";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
 import { insightsEmptyText } from "@/lib/entry-points";
@@ -399,21 +400,22 @@ function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse | null }
   const waiting = stats?.wornVsWaiting.waiting ?? 0;
   const owned = worn + waiting;
   const wornPercent = sharePercent(worn, owned);
+  const untried = stats && untriedLine(stats);
   return (
     <Panel
       title="Worn vs waiting"
-      description="Owned polishes you've worn at least once"
+      description="Color polishes you own and have worn at least once"
       loading={!stats}
       testID="panel-worn"
     >
       {stats && owned === 0 ? (
-        <PanelEmpty message="Add polishes you own to see how much of your collection gets worn." />
+        <PanelEmpty message="Add a color polish you own to see how much of your collection gets worn." />
       ) : stats ? (
         <>
           <AppText variant="title">{wornPercent ?? 0}% worn</AppText>
           <View
             accessible
-            accessibilityLabel={`${worn} worn, ${waiting} waiting`}
+            accessibilityLabel={`${worn} of ${owned} color ${owned === 1 ? "polish" : "polishes"} worn, ${waiting} waiting`}
             style={{ flexDirection: "row", height: 14, borderRadius: theme.radius.pill, overflow: "hidden", backgroundColor: theme.colors.muted }}
           >
             <View style={{ width: `${barPercent(worn, owned, 0)}%`, backgroundColor: theme.colors.primary }} />
@@ -424,9 +426,9 @@ function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse | null }
               Waiting (never worn): {waiting}
             </AppText>
           </View>
-          {stats.untried.percent !== null ? (
-            <AppText variant="small" muted>
-              {stats.untried.untried} of {stats.untried.owned} owned untried ({stats.untried.percent}%)
+          {untried ? (
+            <AppText variant="small" muted testID="insights-untried">
+              {untried}
             </AppText>
           ) : null}
         </>

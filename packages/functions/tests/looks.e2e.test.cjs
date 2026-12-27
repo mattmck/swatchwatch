@@ -199,7 +199,7 @@ test("a link ended by a replacement stops answering", async (t) => {
   });
   assert.equal(shared.status, 200);
   const { token } = await shared.json();
-  const visit = async () => (await fetch(`${BASE}/look/${token}`)).status;
+  const visit = async () => (await fetch(`${BASE}/shared-look`, { method: "POST", body: JSON.stringify({ token }) })).status;
   assert.equal(await visit(), 200);
   assert.equal((await looksApi(ada, { method: "POST", query: param(1), body: look(99) })).status, 409);
   assert.equal(await visit(), 200, "refused, so the link still works");

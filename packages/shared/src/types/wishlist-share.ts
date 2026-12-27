@@ -8,6 +8,9 @@
 /** Machine-readable `code` the API returns (404) while `SHAREABLE_WISHLIST_ENABLED` is off. */
 export const WISHLIST_SHARE_FEATURE_DISABLED_CODE = "feature_disabled";
 
+/** Machine-readable `code` (404) of a rename or replace while the owner's link is off, e.g. turned off in another tab. */
+export const SHARE_OFF_CODE = "share_off";
+
 /** Longest owner-chosen display name shown on the public page. */
 export const WISHLIST_SHARE_DISPLAY_NAME_MAX_LENGTH = 60;
 
@@ -19,7 +22,7 @@ export function wishlistSharePath(token: string): string {
   return `/w/?token=${encodeURIComponent(token)}`;
 }
 
-/** Owner view of their share link (`GET/POST /api/wishlist-share`, `POST .../rotate`). */
+/** Owner view of their share link (`GET/POST/PATCH/DELETE /api/wishlist-share`, `POST .../rotate`). */
 export interface WishlistShareStatus {
   /** True while a share link exists. Revoking deletes it, so a revoked link is `enabled: false`. */
   enabled: boolean;
@@ -32,7 +35,7 @@ export interface WishlistShareStatus {
   path: string | null;
   /** Owner-chosen public name; null shows a generic title. Never derived from the email. */
   displayName: string | null;
-  /** Number of wishlist-status polishes the public page currently shows. */
+  /** Number of wishlist-status polishes the link shares (the page lists the first 500). */
   wishlistCount: number;
   /**
    * Wishlist polishes the public page hides: the owner's own `user_submitted` shades, which stay
@@ -44,7 +47,10 @@ export interface WishlistShareStatus {
   rotatedAt: string | null;
 }
 
-/** Body of `POST /api/wishlist-share` (enable, or update the display name of an existing link). */
+/**
+ * Body of `POST /api/wishlist-share` (turn the link on; a live link is kept) and of `PATCH` (rename a
+ * live link; answers 404 `share_off` when there is none, so a stale tab never turns sharing back on).
+ */
 export interface WishlistShareEnableRequest {
   /** Public name for the page. Omit/null/empty for none. Email addresses are rejected. */
   displayName?: string | null;
@@ -65,9 +71,20 @@ export interface PublicWishlistItem {
   imageUrl: string | null;
 }
 
-/** Response of the anonymous `GET /api/wishlist/{token}`. */
+/**
+ * Body of the anonymous `POST /api/shared-wishlist` and `POST /api/shared-look`. The token travels in the
+ * body because the Functions host writes every request URL to its log.
+ */
+export interface PublicShareRequest {
+  token: string;
+}
+
+/** Response of the anonymous `POST /api/shared-wishlist`. */
 export interface PublicWishlistResponse {
   /** Owner-chosen display name, or null. Never an email, handle or user id. */
   displayName: string | null;
+  /** At most the first 500 polishes, by brand and name. */
   items: PublicWishlistItem[];
+  /** How many polishes the shared wishlist has; more than `items.length` when the list was cut. */
+  totalCount: number;
 }

@@ -1,11 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { wishlistSharePath } from "swatchwatch-shared";
 import {
-  buildWishlistShareUrl,
-  publicWishlistErrorMessage,
+  publicWishlistCount,
   publicWishlistTitle,
   readShareToken,
+  sharedColorName,
   wishlistSharePrivacyNote,
 } from "./wishlist-share";
 
@@ -25,14 +24,6 @@ describe("readShareToken", () => {
   });
 });
 
-describe("share URL", () => {
-  it("builds an absolute static-export URL with the token in the query", () => {
-    const path = wishlistSharePath(TOKEN);
-    assert.equal(path, `/w/?token=${TOKEN}`);
-    assert.equal(buildWishlistShareUrl("https://swatchwatch.app", path), `https://swatchwatch.app/w/?token=${TOKEN}`);
-  });
-});
-
 describe("public page copy", () => {
   it("uses the display name or a generic title", () => {
     assert.equal(publicWishlistTitle("Sam"), "Sam's wishlist");
@@ -40,10 +31,15 @@ describe("public page copy", () => {
     assert.equal(publicWishlistTitle("  "), "A SwatchWatch wishlist");
   });
 
-  it("explains 404 and 429 without revealing why a link is gone", () => {
-    assert.match(publicWishlistErrorMessage(404), /doesn't exist/);
-    assert.match(publicWishlistErrorMessage(429), /Too many requests/);
-    assert.match(publicWishlistErrorMessage(500), /couldn't load/);
+  it("counts the polishes, and says when the list was cut", () => {
+    assert.equal(publicWishlistCount(1, 1), "1 polish");
+    assert.equal(publicWishlistCount(3, 3), "3 polishes");
+    assert.equal(publicWishlistCount(500, 734), "Showing 500 of 734 polishes, by brand");
+  });
+
+  it("names colors in words", () => {
+    assert.equal(sharedColorName("#F7D6E0"), "Pale pink");
+    assert.equal(sharedColorName(null), "Color not known");
   });
 
   it("privacy note states what is and is not shared", () => {

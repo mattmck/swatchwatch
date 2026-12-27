@@ -54,7 +54,7 @@ import {
   type LooksSurface,
   type LooksTrigger,
 } from "@/lib/metrics-events";
-import { useFeatureFlags } from "@/lib/use-feature-flags";
+import { useFeatureFlagsState } from "@/lib/use-feature-flags";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { LookCard } from "./look-card";
 import { LookDrawer } from "./look-drawer";
@@ -141,14 +141,21 @@ function LooksPageContent() {
   const { owned, status: ownedStatus, retry: retryOwned } = useOwnedPolishes();
   const ownedById = useMemo(() => (owned ? new Map(owned.map((p) => [p.id, p])) : null), [owned]);
   const saved = useSavedLooks();
-  // Live share links by saved-look key; null while loading or when SHAREABLE_LOOKS_ENABLED is off
-  // (then no Share link control is shown).
+  // Live share links by saved-look key; null until they are loaded or when SHAREABLE_LOOKS_ENABLED is off.
   const [shares, setShares] = useState<ReadonlyMap<string, LookShareStatus> | null>(null);
   const [shareTarget, setShareTarget] = useState<LookShareTarget | null>(null);
   const [fullAccount, setFullAccount] = useState<FullAccount | null>(null);
-  const { shareableLooks } = useFeatureFlags();
+  const [sharesFailed, setSharesFailed] = useState(false);
+  const { flags: { shareableLooks }, loaded: flagsLoaded } = useFeatureFlagsState();
+  /** The share route answered that the feature is off, whatever the flags said. */
+  const [sharesDisabled, setSharesDisabled] = useState(false);
+  const sharingOff = sharesDisabled || (flagsLoaded && !shareableLooks);
+  // Offered while the links load and when they can't be: the dialog says so, with a way to try again.
+  const canShareLink = !sharingOff && (shareableLooks || shares !== null || sharesFailed);
   /** Goes up to load the share links again. */
   const [sharesAsked, setSharesAsked] = useState(0);
+  /** Goes up with every link changed here: a list asked for before it is out of date. */
+  const shareChanges = useRef(0);
   // "Wear this" writes to the mani log, so it goes when that feature does (#969).
   const { maniLog, trendingLooks } = useUserFeatures();
   // A link to the tab while its feature is off opens the first tab.
@@ -177,19 +184,33 @@ function LooksPageContent() {
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!shareableLooks) return;
+    if (sharingOff) return;
     let cancelled = false;
+    const asked = shareChanges.current;
+    const outOfDate = () => {
+      if (shareChanges.current === asked) return false;
+      setSharesAsked((n) => n + 1);
+      return true;
+    };
     listLookShares()
       .then((list) => {
-        if (!cancelled && list) setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
+        if (cancelled) return;
+        if (!list) {
+          setSharesDisabled(true);
+          setShareTarget(null);
+          return;
+        }
+        if (outOfDate()) return;
+        setShares(new Map(list.shares.map((s) => [s.lookKey, s])));
+        setSharesFailed(false);
       })
       .catch(() => {
-        // Sharing stays hidden when the status can't be loaded; a list from before stays.
+        if (!cancelled && !outOfDate()) setSharesFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [shareableLooks, sharesAsked]);
+  }, [sharingOff, sharesAsked]);
 
   // Remember the skin tone per user: apply the saved choice when the URL doesn't carry one.
   useEffect(() => {
@@ -426,7 +447,14 @@ function LooksPageContent() {
   const savedCopy = (look: Look) => toSavedLook(look, ask?.vibe ?? vibe, new Date());
 
   async function removeLook(look: SavedLook): Promise<boolean> {
-    if (shares?.has(look.id) && !window.confirm(`Remove ${look.name}? Its share link will stop working.`)) return false;
+    // Removing the look ends its link, so ask, also while nobody knows whether it has one.
+    const linksUnknown = !sharingOff && (shares === null || sharesFailed);
+    const linkWarning = shares?.has(look.id)
+      ? "Its share link will stop working."
+      : linksUnknown
+        ? "If it has a share link, that link will stop working."
+        : null;
+    if (linkWarning && !window.confirm(`Remove ${look.name}? ${linkWarning}`)) return false;
     if (savingIds.current.has(look.id)) return false;
     savingIds.current.add(look.id);
     const removed = await saved.remove(look.id);
@@ -436,7 +464,7 @@ function LooksPageContent() {
       return false;
     }
     // Deleting the saved look deletes its share link on the server.
-    if (shares?.has(look.id)) forgetShare(look.id);
+    forgetShare(look.id);
     toast.success(`Removed ${look.name}`, { action: { label: "Undo", onClick: () => void saveLook(look) } });
     return true;
   }
@@ -455,6 +483,7 @@ function LooksPageContent() {
   }
 
   function shareChanged(status: LookShareStatus) {
+    shareChanges.current += 1;
     setShares((current) => {
       const next = new Map(current ?? []);
       if (status.enabled) next.set(status.lookKey, status);
@@ -464,6 +493,7 @@ function LooksPageContent() {
   }
 
   function forgetShare(lookKey: string) {
+    shareChanges.current += 1;
     setShares((current) => current && new Map([...current].filter(([key]) => key !== lookKey)));
   }
 
@@ -583,7 +613,7 @@ function LooksPageContent() {
                 onShop={() => setShoppingId(look.templateId)}
                 onDetails={() => setDrawerId(look.templateId)}
                 onCopy={() => void copyLook(look)}
-                onShareLink={shares ? () => shareLook(entry) : undefined}
+                onShareLink={canShareLink ? () => shareLook(entry) : undefined}
                 shared={Boolean(shares?.has(entry.id))}
                 colorSearchHref={lookColorLabHref(look.steps, looksReturnTo)}
                 onColorSearch={() => colorSearchOpened(look, "card", index)}
@@ -755,7 +785,7 @@ function LooksPageContent() {
         }}
         onWear={maniLog && ownedById && openLook ? () => wearSaved(openLook, saved.looks.indexOf(openLook)) : undefined}
         onCopyList={(look) => void copyShoppingList(look)}
-        onShareLink={shares && openLook ? () => shareLook(openLook) : undefined}
+        onShareLink={canShareLink && openLook ? () => shareLook(openLook) : undefined}
         shared={Boolean(openLook && shares?.has(openLook.id))}
         colorSearchHref={openLook ? lookColorLabHref(openLook.steps, looksReturnTo) : null}
         onColorSearch={() => {
@@ -781,6 +811,13 @@ function LooksPageContent() {
         key={shareTarget?.lookKey ?? "none"}
         target={shareTarget}
         status={shareTarget ? shares?.get(shareTarget.lookKey) ?? null : null}
+        links={sharesFailed ? "failed" : shares ? "ready" : "loading"}
+        onReload={() => {
+          // What was loaded before may no longer be true.
+          setShares(null);
+          setSharesFailed(false);
+          setSharesAsked((n) => n + 1);
+        }}
         onOpenChange={(open) => {
           if (!open) setShareTarget(null);
         }}

@@ -56,6 +56,7 @@ recommendation in place for the record.
   that the token is logged.
 - **Decision:** Yes, opt-in per user. Switch on `SHAREABLE_WISHLIST_ENABLED` once #305 and the inventory status rules (#314, PR #334) are in prod, so running out no longer moves a polish onto a wishlist that may be public.
 - **Accepted risk:** the share token is part of the request path (`/api/wishlist/{token}`), so it appears in the Functions host's own request telemetry, the same way image proxy ids do today. Only operators can see it, and the token can be revoked. Host-side redaction isn't built.
+- **Update (2026-12-27, #1004):** no longer the case. The token is sent in the request body, so it is not in the request path.
 - **Date:** 2026-10-17
 
 ### D2 — Which indie stores to enable first

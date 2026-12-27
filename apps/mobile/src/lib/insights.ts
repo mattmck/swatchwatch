@@ -84,6 +84,16 @@ export function sharePercent(part: number, total: number): number | null {
   return Math.round((part / total) * 100);
 }
 
+/**
+ * The untried share as Insights says it, rounded like the Home tile; null without a color polish to
+ * count. The API counts color polishes and toppers here, unlike the totals per status (every row).
+ */
+export function untriedLine({ untried }: Pick<CollectionStatsResponse, "untried">): string | null {
+  const percent = sharePercent(untried.untried, untried.owned);
+  if (percent === null) return null;
+  return `${untried.untried} of ${untried.owned} color ${untried.owned === 1 ? "polish" : "polishes"} untried (${percent}%)`;
+}
+
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** `2026-10` → `Oct` (bar label); anything else is returned as is. */
