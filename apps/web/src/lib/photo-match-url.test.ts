@@ -6,6 +6,8 @@ import {
   hasMatchFilters,
   matchRequestKey,
   parsePhotoMatchState,
+  photoColorSearchHref,
+  photoMatchHref,
   toMatchRequestOptions,
 } from "./photo-match-url";
 
@@ -54,5 +56,24 @@ describe("photo-match-url", () => {
     assert.notEqual(matchRequestKey(state), matchRequestKey(parse("scope=catalog&finish=holo&family=red")));
     assert.equal(hasMatchFilters(state), true);
     assert.equal(hasMatchFilters(DEFAULT_PHOTO_MATCH_STATE), false);
+  });
+
+  it("hands the photo's colors to Color Search and keeps the filters for the way back", () => {
+    const back = photoMatchHref(parse("scope=catalog&finish=Holo&family=red&drop=D01020"));
+    assert.equal(back, "/polishes/match?scope=catalog&finish=Holo&family=red&drop=D01020");
+    const open = (hexes: string[], scope: "owned" | "wishlist" | "catalog") =>
+      new URL(photoColorSearchHref(hexes, scope, back), "http://x").searchParams;
+
+    const palette = open(["#c2185b", "#1F6FB2"], "catalog");
+    assert.equal(palette.get("color"), "C2185B");
+    assert.equal(palette.get("focus"), "C2185B,1F6FB2");
+    assert.equal(palette.get("harmony"), "all");
+    assert.equal(palette.get("returnTo"), back);
+    // One color lists its closest polishes, where the match looked.
+    assert.equal(open(["#C2185B"], "owned").get("harmony"), null);
+    assert.equal(open(["#C2185B"], "owned").get("scope"), "collection");
+    assert.equal(open(["#C2185B"], "wishlist").get("avail"), "wishlist");
+    assert.equal(open([], "catalog").get("color"), null);
+    assert.equal(photoMatchHref(DEFAULT_PHOTO_MATCH_STATE), "/polishes/match");
   });
 });

@@ -12,6 +12,12 @@ Covers color families (#103), the server-side color-distance sort, estimated-hex
 
 **Color utilities:** `apps/web/src/lib/color-utils.ts` (`undertone` is re-exported from shared) provides Hex↔HSL↔RGB↔OKLAB conversions and perceptual `colorDistance()`. Use OKLAB for any color matching/sorting logic. Pure color rules shared by web and mobile live in `packages/shared/src/color/` (OKLAB, color families, dupes, `harmonies.ts` harmony palettes, `pair-it.ts` "Pair it", `gaps.ts` gap-heatmap cells, whose hue limits come from `COLOR_FAMILY_THRESHOLDS`, and next buys); `apps/web/src/lib/color-harmonies.ts` is a re-export shim, so add new harmony logic to shared, not the web; likewise the gap rules (`analyzeCollectionGaps`, `gapCellToSeedHex`) live in shared and `color-utils.ts` re-exports them. The Looks recommender (`recommendLooks`, templates, swap/catalog-query helpers, seeded random) is in `packages/shared/src/looks/` too, with `apps/web/src/lib/looks.ts` a re-export shim; the Expo `/looks` screen uses it. Generate hexes from OKLCH with `clampOklchToSrgb` (`color/gamut.ts`, chroma clamp at fixed L and h), not by letting `oklabToHex` clip channels, which shifts hue (gap-cell seed hexes use it).
 
+## Photo Match
+
+`POST /api/polishes/match-image` ranks on the server, in Node, over light rows (id, brand, name, hexes) of the chosen scope; the client only re-ranks the returned per-color groups when a color is left out. Measured (#989, local, 6,394 catalog candidates, 40 requests per case): p95 at most 17 ms for the collection and wishlist (500 and 332 polishes) and 44 ms for the whole catalog, so the ranking stays in Node; move it to SQL on `shade.oklab_*` only if the catalog grows by an order of magnitude, keeping the guessed-colors-last rule.
+
+The page names colors in words (`colorName`, `nameColors` in `polishes/match/match-utils.ts`: color family plus "Dark" or "Light"), never by hex alone, and shows the photo's color and the polish's side by side on every row.
+
 ## Gap Map
 
 **Squares.** The Gap Map (web `/polishes/gaps`, mobile `/gaps`) files a color on one of 40 squares (8 hue families × 5 OKLCH lightness bands, `classifyHexToGapCell` in `packages/shared/src/color/gaps.ts`; limits `COLOR_FAMILY_THRESHOLDS`, `GAP_NEUTRAL_MAX_CHROMA`, `GAP_LIGHTNESS_LIMITS`). `GAP_SQUARE_SQL` (`packages/functions/src/lib/gap-square.ts`) is the same decision in SQL, built from the same constants, and `tests/gap-square.e2e.test.cjs` compares the two. A change to the order of the decisions changes both.

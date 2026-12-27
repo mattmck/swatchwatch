@@ -1,17 +1,39 @@
 "use client";
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
 import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
-import { Camera, Crop, EyeOff, ImageUp, Upload, X } from "lucide-react";
+import { Camera, Crop, EyeOff, ImageUp, Minus, Plus, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ColorDot } from "@/components/color-dot";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
 import { finishBadgeClassName, finishLabel } from "@/lib/constants";
-import { regionFromDrag, regionStyle, type ImageRegion, type Point } from "@/lib/image-region";
+import {
+  centerRegionOn,
+  describeRegion,
+  dragCorner,
+  moveRegion,
+  REGION_CORNERS,
+  regionForKey,
+  regionFromDrag,
+  regionGripAt,
+  regionStyle,
+  scaleRegion,
+  type ImageRegion,
+  type Point,
+  type RegionCorner,
+} from "@/lib/image-region";
+import { MATCH_PHOTO_ACCEPT } from "@/lib/match-photo";
 import {
   PALETTE_KIND_LABELS,
   paletteChipState,
@@ -20,7 +42,7 @@ import {
 } from "@/lib/photo-match";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { cn } from "@/lib/utils";
-import { CONFIDENCE_META, formatFraction, matchPercent } from "./match-utils";
+import { colorName, CONFIDENCE_META, formatFraction, matchPercent } from "./match-utils";
 import { detailHref } from "@/lib/detail-href";
 
 // ── Upload ───────────────────────────────────────────────────────────────────
@@ -36,8 +58,8 @@ type ImageDropZoneProps = {
 };
 
 /**
- * Drag-and-drop target plus "Choose photo" (library/file picker) and
- * "Take photo" (rear camera on phones via `capture`) buttons.
+ * "Choose photo" (library/file picker), "Take photo" on touch devices (rear camera via `capture`,
+ * which a computer ignores) and, with a mouse, a drop target.
  */
 export function ImageDropZone({ onFile, disabled = false, compact = false }: ImageDropZoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -68,6 +90,7 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
         size={compact ? "sm" : "default"}
         disabled={disabled}
         onClick={() => cameraInputRef.current?.click()}
+        className="hidden pointer-coarse:inline-flex"
       >
         <Camera aria-hidden="true" />
         Take photo
@@ -75,7 +98,7 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={MATCH_PHOTO_ACCEPT}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
@@ -125,10 +148,11 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
         <ImageUp className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
       </div>
       <div>
-        <p className="font-semibold">Drop a photo here</p>
+        <p className="font-semibold">Start with a photo</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          An outfit, flowers, a logo — anything with colors you want to match.
+          An outfit, flowers, a logo: anything with colors you want to match.
         </p>
+        <p className="mt-1 text-sm text-muted-foreground pointer-coarse:hidden">You can also drop one here.</p>
       </div>
       {buttons}
       <p className="text-xs text-muted-foreground">
@@ -138,87 +162,237 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
   );
 }
 
-// ── Preview + region selection ───────────────────────────────────────────────
+// ── Preview and "Pick an area" ───────────────────────────────────────────────
 
-type RegionPreviewProps = {
+const AREA_HINT = "Drag the box or its corners, or tap the spot you want to match.";
+const AREA_KEYS_HINT = "Arrow keys move the box. Shift and an arrow key change its size. Enter matches it.";
+
+type PhotoPreviewProps = {
   src: string;
   width: number;
   height: number;
-  /** The drawn box, if any (image fractions). */
+  /** The box being placed (image fractions); null when no area is being picked. */
   region: ImageRegion | null;
-  onRegionChange: (region: ImageRegion | null) => void;
-  disabled?: boolean;
+  onRegionChange: (region: ImageRegion) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
 };
 
 /**
- * The photo, with "drag to focus on an area" (#105 Phase 5 region selection). Dragging draws a
- * box in image fractions; a click without dragging clears it. Pointer events cover mouse,
- * touch and pen (`touch-none` stops the page from scrolling while drawing).
+ * The photo. It only takes touches while an area is being picked (#989), so a finger scrolls the
+ * page past it at any other time.
  */
-export function RegionPreview({ src, width, height, region, onRegionChange, disabled = false }: RegionPreviewProps) {
-  const frameRef = useRef<HTMLDivElement>(null);
-  const startRef = useRef<Point | null>(null);
-  const [draft, setDraft] = useState<ImageRegion | null>(null);
-
-  function pointFor(event: ReactPointerEvent<HTMLDivElement>): { point: Point; width: number; height: number } | null {
-    const rect = frameRef.current?.getBoundingClientRect();
-    if (!rect) return null;
-    return { point: { x: event.clientX - rect.left, y: event.clientY - rect.top }, width: rect.width, height: rect.height };
-  }
-
-  const shown = draft ?? region;
-
+export function PhotoPreview({ src, width, height, region, onRegionChange, onConfirm, onCancel }: PhotoPreviewProps) {
   return (
-    <div
-      ref={frameRef}
-      className={cn(
-        "relative mx-auto w-fit max-w-full select-none overflow-hidden rounded-xl border",
-        !disabled && "cursor-crosshair touch-none"
-      )}
-      onPointerDown={(event) => {
-        if (disabled || event.button !== 0) return;
-        const at = pointFor(event);
-        if (!at) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        startRef.current = at.point;
-        setDraft(null);
-      }}
-      onPointerMove={(event) => {
-        const start = startRef.current;
-        const at = pointFor(event);
-        if (!start || !at) return;
-        setDraft(regionFromDrag(start, at.point, at.width, at.height));
-      }}
-      onPointerUp={(event) => {
-        const start = startRef.current;
-        const at = pointFor(event);
-        startRef.current = null;
-        setDraft(null);
-        if (!start || !at) return;
-        onRegionChange(regionFromDrag(start, at.point, at.width, at.height));
-      }}
-      onPointerCancel={() => {
-        startRef.current = null;
-        setDraft(null);
-      }}
-    >
+    <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-xl border">
       <Image
         src={src}
-        alt="Uploaded photo"
+        alt="Your photo"
         width={width}
         height={height}
         unoptimized
         draggable={false}
         className="block h-auto max-h-80 w-auto max-w-full object-contain"
       />
-      {shown && (
-        // The huge spread shadow dims everything outside the box (the frame clips it).
-        <div
-          className="pointer-events-none absolute rounded-sm border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.4)]"
-          style={regionStyle(shown)}
-          aria-hidden="true"
-        />
+      {region && (
+        <AreaPicker region={region} onRegionChange={onRegionChange} onConfirm={onConfirm} onCancel={onCancel} />
       )}
+    </div>
+  );
+}
+
+type Drag = { grip: RegionCorner | "move" | "draw"; start: Point; from: ImageRegion };
+
+const CORNER_CLASS: Record<RegionCorner, string> = {
+  nw: "-left-1 -top-1",
+  ne: "-right-1 -top-1",
+  sw: "-bottom-1 -left-1",
+  se: "-bottom-1 -right-1",
+};
+
+/**
+ * The box over the photo: drag it, its corners, or a new one; tap to bring it to a spot; or focus
+ * it and use the arrow keys (`role="application"` makes screen readers pass those on).
+ */
+function AreaPicker({
+  region,
+  onRegionChange,
+  onConfirm,
+  onCancel,
+}: Pick<PhotoPreviewProps, "onRegionChange" | "onConfirm" | "onCancel"> & { region: ImageRegion }) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const hintId = useId();
+
+  useEffect(() => {
+    boxRef.current?.focus({ preventScroll: true });
+    // The button that starts this is below the photo, which may have been scrolled away.
+    layerRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+
+  function locate(event: ReactPointerEvent<HTMLDivElement>): { point: Point; width: number; height: number } | null {
+    const rect = layerRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return null;
+    return { point: { x: event.clientX - rect.left, y: event.clientY - rect.top }, width: rect.width, height: rect.height };
+  }
+
+  function handleMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    const at = locate(event);
+    if (!drag || !at) return;
+    const dx = (at.point.x - drag.start.x) / at.width;
+    const dy = (at.point.y - drag.start.y) / at.height;
+    if (drag.grip === "move") onRegionChange(moveRegion(drag.from, dx, dy));
+    else if (drag.grip === "draw") {
+      const drawn = regionFromDrag(drag.start, at.point, at.width, at.height);
+      if (drawn) onRegionChange(drawn);
+    } else onRegionChange(dragCorner(drag.from, drag.grip, dx, dy));
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const next = regionForKey(region, event.key, event.shiftKey);
+    if (next) onRegionChange(next);
+    else if (event.key === "Enter") onConfirm();
+    else if (event.key === "Escape") onCancel();
+    else return;
+    event.preventDefault();
+  }
+
+  return (
+    <div
+      ref={layerRef}
+      className="absolute inset-0 scroll-mt-20 cursor-crosshair touch-none select-none overflow-hidden"
+      onPointerDown={(event) => {
+        if (event.button !== 0 || dragRef.current) return;
+        const at = locate(event);
+        if (!at) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragRef.current = { grip: regionGripAt(at.point, region, at.width, at.height) ?? "draw", start: at.point, from: region };
+      }}
+      onPointerMove={handleMove}
+      onPointerUp={(event) => {
+        const drag = dragRef.current;
+        const at = locate(event);
+        dragRef.current = null;
+        if (!drag || !at || drag.grip !== "draw") return;
+        if (regionFromDrag(drag.start, at.point, at.width, at.height)) return;
+        onRegionChange(centerRegionOn(drag.from, { x: at.point.x / at.width, y: at.point.y / at.height }));
+      }}
+      onPointerCancel={() => {
+        dragRef.current = null;
+      }}
+    >
+      {/* The huge spread shadow dims everything outside the box (the layer clips it). */}
+      <div
+        ref={boxRef}
+        role="application"
+        aria-roledescription="movable box"
+        aria-label="Area to match"
+        aria-describedby={hintId}
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+        className="absolute cursor-move rounded-sm border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.5)] outline-none focus-visible:border-brand-purple focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
+        style={regionStyle(region)}
+      >
+        {REGION_CORNERS.map((corner) => (
+          <span
+            key={corner}
+            aria-hidden="true"
+            className={cn("absolute size-3 rounded-[3px] border border-black/40 bg-white", CORNER_CLASS[corner])}
+          />
+        ))}
+      </div>
+      <p id={hintId} hidden>
+        {AREA_KEYS_HINT}
+      </p>
+      <p className="sr-only" aria-live="polite">
+        {describeRegion(region)}
+      </p>
+    </div>
+  );
+}
+
+type AreaControlsProps = {
+  /** The box being placed, or null when no area is being picked. */
+  region: ImageRegion | null;
+  /** True when the results describe an area and not the whole photo. */
+  focused: boolean;
+  disabled?: boolean;
+  onPick: () => void;
+  onRegionChange: (region: ImageRegion) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+  onUseWholePhoto: () => void;
+};
+
+/** The buttons under the photo: start picking, then size, match or cancel. */
+export function AreaControls({
+  region,
+  focused,
+  disabled,
+  onPick,
+  onRegionChange,
+  onConfirm,
+  onCancel,
+  onUseWholePhoto,
+}: AreaControlsProps) {
+  const pickRef = useRef<HTMLDivElement>(null);
+  const pickingRef = useRef(false);
+  const picking = region !== null;
+
+  // The buttons that ended the picking are gone: keep the keyboard where it started.
+  useEffect(() => {
+    if (pickingRef.current && !picking && (!document.activeElement || document.activeElement === document.body)) {
+      pickRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+    pickingRef.current = picking;
+  }, [picking]);
+
+  if (region) {
+    return (
+      <div className="space-y-3">
+        <p className="text-center text-sm text-muted-foreground">
+          {AREA_HINT} <span className="pointer-coarse:hidden">{AREA_KEYS_HINT}</span>
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => onRegionChange(scaleRegion(region, 0.8))}>
+            <Minus aria-hidden="true" />
+            Smaller
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => onRegionChange(scaleRegion(region, 1.25))}>
+            <Plus aria-hidden="true" />
+            Larger
+          </Button>
+          <Button type="button" size="sm" onClick={onConfirm}>
+            <Crop aria-hidden="true" />
+            Match this area
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2 text-center">
+      <p className="text-sm text-muted-foreground">
+        {focused ? "Matching the area you picked." : "Only want one nail or one flower matched?"}
+      </p>
+      <div ref={pickRef} className="flex flex-wrap items-center justify-center gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onPick}>
+          <Crop aria-hidden="true" />
+          {focused ? "Change the area" : "Pick an area"}
+        </Button>
+        {focused && (
+          <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onUseWholePhoto}>
+            Use the whole photo
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -228,8 +402,8 @@ export function RegionPreview({ src, width, height, region, onRegionChange, disa
 type ExtractedPaletteProps = {
   colors: ExtractedColor[];
   selection: PaletteSelection;
-  /** Matches per color (shown on the chip). */
-  matchCounts: Map<string, number>;
+  /** Each color in words, by uppercase hex (`nameColors`). */
+  names: Map<string, string>;
   onToggle: (hex: string) => void;
 };
 
@@ -237,46 +411,42 @@ type ExtractedPaletteProps = {
  * One chip per extracted color. Tapping a chip takes it out of matching (or puts it back);
  * background and skin colors start hidden (dashed, dimmed) and can be tapped back in.
  */
-export function ExtractedPalette({ colors, selection, matchCounts, onToggle }: ExtractedPaletteProps) {
+export function ExtractedPalette({ colors, selection, names, onToggle }: ExtractedPaletteProps) {
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Colors used for matching">
       {colors.map((color) => {
         const state = paletteChipState(color, colors, selection);
         const active = state === "active";
-        const kind = paletteColorKind(color);
-        const count = matchCounts.get(color.hex.toUpperCase()) ?? 0;
-        const stateLabel =
-          state === "dropped" ? "removed" : state === "hidden" ? `hidden (${PALETTE_KIND_LABELS[kind].toLowerCase()})` : "used";
+        const kind = PALETTE_KIND_LABELS[paletteColorKind(color)];
+        const name = names.get(color.hex.toUpperCase()) ?? colorName(color.hex);
+        const share = formatFraction(color.fraction);
         return (
           <button
             key={color.hex}
             type="button"
             onClick={() => onToggle(color.hex)}
             aria-pressed={active}
-            aria-label={`${color.hex}, ${formatFraction(color.fraction)} of photo, ${stateLabel}. ${active ? "Tap to stop matching this color" : "Tap to match this color"}`}
-            title={`${color.hex} · ${formatFraction(color.fraction)} of photo · ${active ? "tap to remove" : "tap to use"}`}
+            aria-label={`${name}, ${share} of the photo${state === "hidden" ? `, left out: ${kind.toLowerCase()}` : ""}`}
             className={cn(
-              "group relative flex h-16 w-20 flex-col overflow-hidden rounded-xl border text-left transition-all",
+              "group relative flex h-20 w-[5.5rem] flex-col overflow-hidden rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "border-brand-purple/40 hover:-translate-y-0.5 hover:shadow-glow-purple"
-                : "border-dashed border-muted-foreground/40 opacity-55 hover:opacity-90",
+                : "border-dashed border-muted-foreground/60",
             )}
           >
-            <span className="relative block flex-1" style={{ backgroundColor: color.hex }}>
-              {state === "dropped" && (
-                <span className="absolute inset-0 flex items-center justify-center bg-background/40">
-                  <X className="size-5 text-foreground/80" aria-hidden="true" />
-                </span>
-              )}
-              {state === "hidden" && (
-                <span className="absolute inset-0 flex items-center justify-center bg-background/30">
-                  <EyeOff className="size-4 text-foreground/70" aria-hidden="true" />
-                </span>
-              )}
-            </span>
-            <span className="flex items-center justify-between gap-1 bg-card px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
-              <span>{state === "hidden" ? PALETTE_KIND_LABELS[kind] : formatFraction(color.fraction)}</span>
-              {active && <span>{count}</span>}
+            <span className={cn("relative block flex-1", !active && "opacity-45")} style={{ backgroundColor: color.hex }} />
+            {!active && (
+              <span className="absolute left-1/2 top-2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full bg-background/90">
+                {state === "dropped" ? (
+                  <X className="size-4" aria-hidden="true" />
+                ) : (
+                  <EyeOff className="size-4" aria-hidden="true" />
+                )}
+              </span>
+            )}
+            <span className="block w-full bg-card px-1.5 py-1 text-[11px] leading-tight">
+              <span className="block truncate font-medium text-foreground">{name}</span>
+              <span className="block truncate tabular-nums text-muted-foreground">{state === "hidden" ? kind : share}</span>
             </span>
           </button>
         );
@@ -316,11 +486,11 @@ function MatchScore({ match }: { match: PolishMatch }) {
   );
 }
 
-/** What each confidence badge means, shown above the results. */
+/** What each grade means, shown above the results. */
 export function ConfidenceLegend({ counts }: { counts?: Record<MatchConfidence, number> }) {
   const grades: MatchConfidence[] = ["high", "medium", "low"];
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="Match confidence legend">
+    <dl className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="What the grades mean">
       {grades.map((grade) => (
         <div key={grade} className="flex items-center gap-2">
           <dt>
@@ -336,24 +506,41 @@ export function ConfidenceLegend({ counts }: { counts?: Record<MatchConfidence, 
   );
 }
 
+/** The photo's color and the polish's color side by side, so they can be compared at any width. */
+function ColorPair({ photoHex, polishHex }: { photoHex: string; polishHex: string }) {
+  const label = `Photo color: ${colorName(photoHex).toLowerCase()}. Polish color: ${colorName(polishHex).toLowerCase()}.`;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-testid="color-pair"
+      className="flex h-11 w-16 shrink-0 overflow-hidden rounded-md border border-border"
+    >
+      <span className="flex-1" style={{ backgroundColor: photoHex }} />
+      <span className="flex-1" style={{ backgroundColor: polishHex }} />
+    </span>
+  );
+}
+
 type MatchResultsListProps = {
   matches: PolishMatch[];
   /** Row actions (wishlist / own / menu), rendered outside the detail link. */
   renderActions?: (match: PolishMatch, rank: number) => ReactNode;
   /** The detail link of a row was followed. */
   onOpen?: (match: PolishMatch, rank: number) => void;
-  /** Hide the photo color dot (the per-color view already shows it in the header). */
-  hideMatchedColor?: boolean;
 };
 
-/** Ranked match rows: swatch, polish color ≈ photo color, name/brand, status, finish, confidence, actions. */
-export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedColor = false }: MatchResultsListProps) {
+/** Ranked match rows: photo color | polish color, name/brand, product photo, status, finish, grade, actions. */
+export function MatchResultsList({ matches, renderActions, onOpen }: MatchResultsListProps) {
   return (
     <ul className="@container space-y-1">
       {matches.map((match, index) => {
         const { polish, matchedColor } = match;
         const polishHex = resolveDisplayHex(polish);
         const rank = index + 1;
+        const status = polish.status && polish.status !== "owned" ? POLISH_STATUS_LABELS[polish.status] : null;
+        const finish = polish.finish ? finishLabel(polish.finish) : null;
         return (
           <li key={polish.id} className="flex flex-wrap items-center gap-x-2 rounded-md transition-colors hover:bg-muted">
             <Link
@@ -361,46 +548,38 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
               onClick={() => onOpen?.(match, rank)}
               className="flex min-w-[14rem] flex-1 items-center gap-3 overflow-hidden p-2"
             >
-              {polish.swatchImageUrl ? (
-                <SwatchThumbnail
-                  src={polish.swatchImageUrl}
-                  displaySize={40}
-                  alt={`${polish.brand} ${polish.name} swatch`}
-                  className="h-10 w-10 shrink-0 rounded-md border object-cover"
-                />
-              ) : (
-                <div className="h-10 w-10 shrink-0 rounded-md border bg-muted/40" />
-              )}
-              <span
-                className="hidden shrink-0 items-center gap-1 @sm:flex"
-                title={`Polish ${polishHex ?? "—"} vs photo ${matchedColor}`}
-              >
-                <ColorDot hex={polishHex} size="md" />
-                {!hideMatchedColor && (
-                  <>
-                    <span className="text-xs text-muted-foreground" aria-hidden="true">≈</span>
-                    <ColorDot hex={matchedColor} size="sm" />
-                  </>
-                )}
-              </span>
+              {polishHex && <ColorPair photoHex={matchedColor} polishHex={polishHex} />}
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{polish.name}</p>
                 <p className="truncate text-sm text-muted-foreground">
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
-                <div className="mt-1 flex items-center gap-2 @md:hidden">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @md:hidden">
                   <MatchScore match={match} />
                 </div>
+                {(status || finish) && (
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground @2xl:hidden">
+                    {[status, finish].filter(Boolean).join(" · ")}
+                  </p>
+                )}
               </div>
-              {polish.status && polish.status !== "owned" && (
-                <Badge variant="outline" className="hidden shrink-0 @lg:inline-flex">
-                  {POLISH_STATUS_LABELS[polish.status]}
+              {polish.swatchImageUrl && (
+                <SwatchThumbnail
+                  src={polish.swatchImageUrl}
+                  displaySize={40}
+                  alt=""
+                  className="h-11 w-11 shrink-0 rounded-md border object-cover"
+                />
+              )}
+              {status && (
+                <Badge variant="outline" className="hidden shrink-0 @2xl:inline-flex">
+                  {status}
                 </Badge>
               )}
               {polish.finish && (
                 <Badge className={cn("hidden shrink-0 @2xl:inline-flex", finishBadgeClassName(polish.finish))}>
-                  {finishLabel(polish.finish)}
+                  {finish}
                 </Badge>
               )}
               <span className="hidden shrink-0 items-center gap-2 @md:flex">
@@ -415,49 +594,6 @@ export function MatchResultsList({ matches, renderActions, onOpen, hideMatchedCo
   );
 }
 
-// ── Region controls ──────────────────────────────────────────────────────────
-
-type RegionControlsProps = {
-  region: ImageRegion | null;
-  /** True when the current results describe a cropped area. */
-  focused: boolean;
-  disabled?: boolean;
-  onMatchRegion: () => void;
-  onClearRegion: () => void;
-  onUseWholePhoto: () => void;
-};
-
-export function RegionControls({ region, focused, disabled, onMatchRegion, onClearRegion, onUseWholePhoto }: RegionControlsProps) {
-  if (region) {
-    return (
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button type="button" size="sm" disabled={disabled} onClick={onMatchRegion}>
-          <Crop aria-hidden="true" />
-          Match this area
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onClearRegion}>
-          Cancel
-        </Button>
-      </div>
-    );
-  }
-  if (focused) {
-    return (
-      <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
-        <span>Matching the area you picked.</span>
-        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onUseWholePhoto}>
-          Use whole photo
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <p className="text-center text-xs text-muted-foreground">
-      Tip: drag across the photo to match just one area, like a single nail.
-    </p>
-  );
-}
-
 // ── Empty state ──────────────────────────────────────────────────────────────
 
 type MatchEmptyStateProps = {
@@ -466,7 +602,7 @@ type MatchEmptyStateProps = {
   /** Primary button (an in-page action such as switching scope). */
   actionLabel?: string;
   onAction?: () => void;
-  /** Optional secondary link (for example "+ Add Polish"). */
+  /** Optional secondary link (for example "Scan a bottle"). */
   linkLabel?: string;
   linkHref?: string;
 };
