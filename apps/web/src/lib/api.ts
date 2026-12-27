@@ -1,4 +1,7 @@
 import type {
+  CatalogMatchAnswerRequest,
+  CatalogMatchAnswerResponse,
+  CatalogMatchResponse,
   AccountProfile,
   SavedLook,
   SavedLookInput,
@@ -57,6 +60,7 @@ import type {
   ShadeSourceProductsResponse,
   Polish,
   PolishCreateRequest,
+  PolishCreateResponse,
   PolishUpdateRequest,
   PolishListResponse,
   PolishFilters,
@@ -399,13 +403,62 @@ export async function getPolish(id: string | number): Promise<Polish> {
   return handleResponse<Polish>(response);
 }
 
-export async function createPolish(data: PolishCreateRequest): Promise<Polish> {
+/** A catalog polish that may be the one being typed into the manual add form. */
+export type CatalogSuggestion = Pick<Polish, "id" | "brand" | "name" | "finish" | "finishes" | "collection"> & {
+  /** The whole polish with the caller's own status, when the search returned it. */
+  polish?: Polish;
+};
+
+export interface CatalogSuggestions {
+  suggestions: CatalogSuggestion[];
+  /** Polishes that match, the ones not listed here included. */
+  total: number;
+  /** Nothing has all the typed words: these are the closest spellings of the name. */
+  similar: boolean;
+}
+
+const SUGGESTION_LIMIT = 6;
+
+/**
+ * Catalog polishes for what is typed into Brand and Name, in the API's own order: every word must
+ * match (`GET /polishes?search=`), else the closest spellings of the name (`GET /catalog/search`).
+ * The caller's own private polishes are left out: they are not the catalog's.
+ */
+export async function suggestCatalogPolishes(
+  typed: { brand: string; name: string },
+  signal: AbortSignal
+): Promise<CatalogSuggestions> {
+  const found = await listPolishes(
+    { search: `${typed.brand} ${typed.name}`.trim(), sortBy: "name", sortOrder: "asc", pageSize: SUGGESTION_LIMIT * 2 },
+    { signal }
+  );
+  const listed = found.polishes.filter((polish) => !polish.ownSubmitted && polish.productCategory !== "accessory");
+  if (listed.length > 0) {
+    return {
+      suggestions: listed.slice(0, SUGGESTION_LIMIT).map((polish) => ({ ...polish, polish })),
+      total: Math.max(listed.length, found.total - (found.polishes.length - listed.length)),
+      similar: false,
+    };
+  }
+  const params = new URLSearchParams({ q: typed.name, limit: String(SUGGESTION_LIMIT) });
+  const response = await fetch(`${API_BASE_URL}/catalog/search?${params}`, { signal });
+  const { results } = await handleResponse<CatalogSearchResponse>(response);
+  return {
+    suggestions: results.map(({ shadeId, brand, name, finish, finishes, collection }) => ({
+      id: shadeId, brand, name, finish, finishes, collection,
+    })),
+    total: results.length,
+    similar: true,
+  };
+}
+
+export async function createPolish(data: PolishCreateRequest): Promise<PolishCreateResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
     body: JSON.stringify(data),
   });
-  return handleResponse<Polish>(response);
+  return handleResponse<PolishCreateResponse>(response);
 }
 
 export async function updatePolish(id: string | number, data: PolishUpdateRequest): Promise<Polish> {
@@ -1461,6 +1514,28 @@ export async function deleteNailPhoto(inventoryItemId: string | number): Promise
   if (!response.ok) {
     await handleResponse<unknown>(response);
   }
+}
+
+/** The catalog's polish to offer for a private one (`GET /api/polishes/{id}/catalog-match`). */
+export async function getCatalogMatch(id: string | number, signal?: AbortSignal): Promise<CatalogMatchResponse> {
+  const response = await fetch(`${API_BASE_URL}/polishes/${encodeURIComponent(String(id))}/catalog-match`, {
+    headers: await getAuthHeaders(),
+    signal,
+  });
+  return handleResponse<CatalogMatchResponse>(response);
+}
+
+/** Take the offered catalog polish, or say no for good (`POST /api/polishes/{id}/catalog-match`). */
+export async function answerCatalogMatch(
+  id: string | number,
+  data: CatalogMatchAnswerRequest
+): Promise<CatalogMatchAnswerResponse> {
+  const response = await fetch(`${API_BASE_URL}/polishes/${encodeURIComponent(String(id))}/catalog-match`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<CatalogMatchAnswerResponse>(response);
 }
 
 /** List the admin review queue of `user_submitted` shades (`GET /api/shades-admin/review`). */

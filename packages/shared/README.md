@@ -25,6 +25,7 @@ The package is automatically linked via npm workspaces — no publishing require
 | `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolvePolishFinishes` |
 | `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
 | `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param); `rating` / `purchaseDate` `null` clears the value |
+| `PolishSaved` / `PolishCreateResponse` | What `POST /api/polishes` did: `as` (`"catalog" \| "private"`) and `alreadyHeld`; the response is the `Polish` plus `saved` |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
 | `PolishListResponse` | Paginated list: `{ polishes, total, page, pageSize }` |
 | `PolishFilters` | Query params: brand/finish/finishes/color/tags/search plus scope/availability (`not-owned` = everything the caller could add)/tone, `gap` (one gap map cell, `?gap=reds:dark`), `status` (`PolishStatus[]`), `untried`, `families` (`?family=`, any-of color families), `nearHex` (rank by OKLAB distance to the nearest of up to 24 hexes, replaces sort), `within` (with `nearHex`: nothing further away than this), sort, and pagination |
@@ -375,7 +376,10 @@ Admin review queue for `user_submitted` shades (`/api/shades-admin/review*`).
 | `ShadeReviewStatus` | Last admin decision on a shade: `"approved" \| "rejected" \| "merged"` (null = not reviewed) |
 | `ShadeReviewQueueState` | Queue slice to list: `"pending" \| "rejected"` |
 | `ShadeReviewHexes` | Vendor/detected/name hexes plus `displayHex`/`displaySource` |
-| `ShadeReviewItem` | One submission: brand, name, finishes, hexes, `createdAt`, `createdByUserId`, `submitterCount`, last review decision, and `candidates` |
+| `ShadeReviewItem` | One submission: brand, name, finishes, hexes, `createdAt`, `createdByUserId`, `submitterCount`, last review decision, `exactMatch` and `candidates` |
+| `ShadeReviewExactMatch` / `PrivateMatchDifference` | The one active catalog shade with a submission's brand and name (`shadeId`, `brand`, `name`), and what contradicts the pair: `"finish" \| "collection" \| "vendor_code" \| "holder_declined"` |
+| `CatalogMatchOffer` / `CatalogMatchResponse` | The catalog's polish offered for a private one (`GET /api/polishes/{id}/catalog-match`: `{ offer }`, null when there is nothing to ask) |
+| `CatalogMatchAnswerRequest` / `CatalogMatchAnswerResponse` | `{ answer: "accept" \| "decline", catalogShadeId }` / the answer and the shade the user's polish is on now |
 | `ShadeReviewMergeCandidate` | An active shade it could merge into: `similarity` (0.7 × name/alias + 0.3 × brand trigram), `nameSimilarity`, `sameBrand`, OKLAB `colorDistance`, `inventoryCount`, `swatchImageUrl` |
 | `ShadeReviewListResponse` / `ShadeReviewCandidatesResponse` | Queue page (`items`, `total`, `page`, `pageSize`, `state`) / candidate search result (`shadeId`, `query`, `candidates`) |
 | `ShadeReviewApproveRequest` | Optional approve edits (`brand`, `name`, `finishes`, `collection`, `colorName`, `vendorHex`, `nameHex`, `note`) |

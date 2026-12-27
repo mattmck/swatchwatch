@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { catalogMatchChanges, describeDifferences } from "./catalog-match";
+
+const mine = { brand: "OPI", name: "big apple red", finishes: ["Matte"], collection: "", displayHex: "#AA0000" };
+
+it("names what changes, and only that", () => {
+  assert.deepEqual(catalogMatchChanges(mine, { brand: "OPI", name: "Big Apple Red", finishes: ["Creme", "Shimmer"], collection: "NYC", displayHex: "#C2185B" }), [
+    "The name changes from big apple red to Big Apple Red.",
+    "The finish changes from Matte to Creme, Shimmer.",
+    "The collection becomes NYC.",
+  ]);
+  assert.deepEqual(catalogMatchChanges(mine, { ...mine, finishes: [], collection: null }), ["The finish Matte goes: the catalog has none."]);
+  assert.deepEqual(catalogMatchChanges(mine, { ...mine, collection: null }), []);
+  assert.deepEqual(catalogMatchChanges(mine, { ...mine, displayHex: null }), ["Your color goes: the catalog has none for it yet."]);
+  assert.deepEqual(catalogMatchChanges({ ...mine, displayHex: null }, { ...mine, displayHex: null }), []);
+});
+
+it("tells an admin what speaks against an exact match", () => {
+  assert.equal(describeDifferences([]), null);
+  assert.equal(describeDifferences(["finish", "vendor_code"]), "Look first: the finishes differ, the vendor codes differ.");
+});

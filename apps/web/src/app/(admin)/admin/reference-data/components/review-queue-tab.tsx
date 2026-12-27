@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/table";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { bringIntoView } from "@/lib/bring-into-view";
+import { describeDifferences } from "@/lib/catalog-match";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { cn } from "@/lib/utils";
 
@@ -115,7 +116,10 @@ export function buildApprovePayload(item: ShadeReviewItem, form: ApproveFormStat
 }
 
 /** Confirmation text shown before a merge (it moves other users' inventory and cannot be undone). */
-export function mergeConfirmationMessage(item: ShadeReviewItem, candidate: ShadeReviewMergeCandidate): string {
+export function mergeConfirmationMessage(
+  item: ShadeReviewItem,
+  candidate: Pick<ShadeReviewMergeCandidate, "shadeId" | "brand" | "name">
+): string {
   const users = item.submitterCount === 1 ? "1 user's" : `${item.submitterCount} users'`;
   return (
     `Merge "${item.brand} — ${item.name}" (#${item.shadeId}) into "${candidate.brand} — ${candidate.name}" (#${candidate.shadeId})?\n\n` +
@@ -431,6 +435,23 @@ export function ReviewQueueTab() {
     });
   }
 
+  /** One tap when nothing speaks against the exact match; a doubt is asked about first. */
+  async function handleMergeExact(item: ShadeReviewItem) {
+    const match = item.exactMatch;
+    if (!match) return;
+    // The detail shows this submission, so a refusal is read next to what it is about.
+    if (item.shadeId !== selected?.shadeId) selectItem(item);
+    const doubt = describeDifferences(match.differences);
+    await runReviewAction({
+      confirm: doubt ? () => window.confirm(`${doubt}\n\n${mergeConfirmationMessage(item, match)}`) : undefined,
+      action: () => mergeShadeReview(item.shadeId, { targetShadeId: match.shadeId }),
+      setPending: setActionPending,
+      setError: setActionError,
+      setNotice,
+      refresh: afterAction,
+    });
+  }
+
   async function handleReject() {
     if (!selected) return;
     await runReviewAction({
@@ -456,7 +477,7 @@ export function ReviewQueueTab() {
       <p className="text-sm text-muted-foreground">
         Shades users added that are not in the catalog yet. They stay private to the people who own them until you
         approve them, merge them into an existing catalog shade (their inventory moves), or reject them (they stay
-        private).
+        private). Those the catalog has by now, under the same brand and name, come first.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -542,6 +563,28 @@ export function ReviewQueueTab() {
                           <> · best match {formatSimilarity(item.candidates[0].similarity)}</>
                         )}
                       </div>
+                      {item.exactMatch && (
+                        <div className="mt-1 flex max-w-44 flex-wrap items-center gap-2">
+                          <Badge>In the catalog now</Badge>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={actionPending}
+                            aria-label={`Merge ${item.brand} ${item.name} into the catalog’s polish`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleMergeExact(item);
+                            }}
+                          >
+                            Merge
+                          </Button>
+                          {item.exactMatch.differences.length > 0 && (
+                            <span className="whitespace-normal text-xs text-muted-foreground">
+                              {describeDifferences(item.exactMatch.differences)}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">{item.submitterCount}</TableCell>
                     <TableCell className="text-xs">{formatDate(item.createdAt)}</TableCell>

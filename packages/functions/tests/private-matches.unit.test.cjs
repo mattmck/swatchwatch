@@ -157,7 +157,7 @@ describe("runPrivateMatchBatch", () => {
     ]);
     // 505 was rejected by an admin between the page and the lock: not judged at all.
     assert.deepEqual(merges.map((m) => m.sourceShadeId), [501, 503]);
-    assert.ok(merges.every((m) => m.adminUserId === 9 && m.inventoryQuantity === "same_status"));
+    assert.ok(merges.every((m) => m.adminUserId === 9 && m.inventoryQuantity === "same_status" && m.keepNameAsAlias === false));
     assert.equal(db.statements.filter((s) => /INSERT INTO admin_audit_event/.test(s.sql)).length, 1);
     assert.deepEqual([report.changedShadeIds, report.affectedUserIds], [[501, 10], [7, 1]]);
     assert.equal(report.nextAfterShadeId, null);

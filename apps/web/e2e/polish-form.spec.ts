@@ -36,10 +36,10 @@ test("a picked color is saved, and a broken color code is refused with the reaso
   await fillRequired(page);
   await page.getByLabel("Color code").fill("reddish");
   await page.getByRole("button", { name: "Save Polish" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "#C2185B" })).toBeVisible();
+  await expect(page.getByLabel("Color code")).toHaveAccessibleDescription(/#C2185B/);
   expect(bodies).toHaveLength(0);
 
-  await page.getByRole("button", { name: "Use color #E14F65" }).click();
+  await page.getByRole("button", { name: "Coral red" }).click();
   await page.getByRole("button", { name: "Save Polish" }).click();
   await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toMatchObject({ vendorHex: "#E14F65" });
@@ -109,7 +109,7 @@ test("a polish the user added themselves keeps every field open (#925)", async (
   expect(bodies[0]).toMatchObject({ brand: "OPI", name: "Bigger Apple Red", finishes: ["creme"] });
 });
 
-test("a price the browser rejects opens the folded details that hold it", async ({ page }) => {
+test("a price that is not one opens the folded details that hold it", async ({ page }) => {
   await page.goto("/polishes/new/");
   await fillRequired(page);
   const price = page.getByLabel("Purchase price");
@@ -119,7 +119,8 @@ test("a price the browser rejects opens the folded details that hold it", async 
   await page.getByText("More details").click();
   await expect(price).toBeHidden();
   await page.getByRole("button", { name: "Save Polish" }).click();
-  await expect(price).toBeVisible();
+  await expect(price).toBeFocused();
+  await expect(price).toHaveAccessibleDescription(/as a number/);
 });
 
 test("the number of bottles can be replaced by typing", async ({ page }) => {
@@ -160,8 +161,223 @@ test("the collection name of the user's own polish is sent, also when emptied", 
 test("rating stars and color presets are finger sized", async ({ page }) => {
   await page.goto("/polishes/new/");
   await page.getByText("More details").click();
-  for (const name of ["Use color #E14F65", "Rate 3 stars"]) {
+  for (const name of ["Coral red", "Rate 3 stars"]) {
     const box = await page.getByRole("button", { name }).boundingBox();
     expect(Math.min(box?.width ?? 0, box?.height ?? 0), name).toBeGreaterThanOrEqual(44);
   }
+});
+
+const phone = { width: 375, height: 812 };
+const desktop = { width: 1280, height: 900 };
+
+const catalogRow = (over: Record<string, unknown> = {}) => ({
+  id: "12", shadeId: "12", brand: "OPI", name: "Big Apple Red", vendorHex: "#C4113C", finishes: ["creme"], collection: "Iconic Shades",
+  ownSubmitted: false, productCategory: "color", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", ...over,
+});
+
+interface Mocks {
+  /** Rows of `GET /polishes?search=`, by its search text. */
+  search?: (text: string) => Record<string, unknown>[] | "fail";
+  /** Rows of `GET /catalog/search`. */
+  similar?: Record<string, unknown>[];
+  save?: (body: Record<string, unknown>) => { status: number; json: unknown };
+}
+
+/** The API of the add form, answered here; returns what was asked and what was saved. */
+async function mockAddForm(page: Page, mocks: Mocks) {
+  const searches: string[] = [];
+  const saves: Record<string, unknown>[] = [];
+  const list = (polishes: unknown[]) => ({ json: { polishes, total: polishes.length, page: 1, pageSize: 12 } });
+  await page.route("**/api/polishes?*", async (route) => {
+    const text = new URL(route.request().url()).searchParams.get("search");
+    if (text === null) return route.fulfill(list([]));
+    searches.push(text);
+    const rows = mocks.search?.(text) ?? [];
+    return rows === "fail" ? route.fulfill({ status: 500, json: { error: "down" } }) : route.fulfill(list(rows));
+  });
+  await page.route("**/api/catalog/search?*", (route) =>
+    route.fulfill({ json: { results: mocks.similar ?? [], query: "", total: mocks.similar?.length ?? 0 } })
+  );
+  await page.route("**/api/polishes/12", (route) => route.fulfill({ json: catalogRow() }));
+  await page.route("**/api/polishes/*/dupes*", (route) => route.fulfill({ status: 404, json: { error: "none" } }));
+  await page.route("**/api/polishes", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const body = route.request().postDataJSON();
+    saves.push(body);
+    await route.fulfill(mocks.save?.(body) ?? { status: 500, json: { error: "Stopped by the test" } });
+  });
+  await page.goto("/polishes/new/");
+  await expect(page.getByLabel(/^Brand/)).toBeVisible();
+  return { searches, saves };
+}
+
+for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as const) {
+  test.describe(`adding by hand, ${device} (#1008)`, () => {
+    test.use(viewport === desktop ? { viewport, isMobile: false, hasTouch: false } : { viewport });
+
+    test("a suggestion is chosen by keyboard and saved as the catalog's polish", async ({ page }) => {
+      const { searches, saves } = await mockAddForm(page, {
+        search: () => [catalogRow({ id: "11", name: "Big Apple Green" }), catalogRow(), catalogRow({ id: "13", name: "My own", ownSubmitted: true })],
+        save: () => ({ status: 201, json: { ...catalogRow({ status: "owned" }), saved: { as: "catalog", alreadyHeld: false } } }),
+      });
+      await page.getByLabel(/^Brand/).fill("opi");
+      const name = page.getByLabel(/^Name/);
+      await name.pressSequentially("big apple", { delay: 20 });
+      const list = page.getByRole("listbox", { name: "Matching catalog polishes" });
+      await expect(list.getByRole("option")).toHaveText([/Big Apple Green/, /Big Apple Red/, /Not listed/]);
+      expect(searches, "one search when the typing pauses").toEqual(["opi big apple"]);
+      await expect(name).toHaveAttribute("aria-expanded", "true");
+
+      await name.press("ArrowDown");
+      await name.press("ArrowDown");
+      await expect(list.getByRole("option", { name: /Big Apple Red/ })).toHaveAttribute("aria-selected", "true");
+      await expect(name).toHaveAttribute("aria-activedescendant", (await list.getByRole("option", { name: /Red/ }).getAttribute("id"))!);
+      await name.press("Enter");
+      const picked = page.getByTestId("picked-polish");
+      await expect(picked).toBeFocused();
+      await expect(picked).toContainText("OPI Big Apple Red");
+      await expect(picked).toContainText("Saving adds this catalog polish");
+      await expect(page.getByLabel(/^Color/)).toHaveCount(0);
+
+      await page.getByText("More details").click();
+      await page.getByLabel("Notes").fill("Two coats");
+      await page.getByRole("button", { name: "Save Polish" }).click();
+      await expect(page.getByRole("heading", { name: "Added from the catalog" })).toBeFocused();
+      await expect(page.getByTestId("saved-polish")).not.toContainText("private");
+      expect(saves).toHaveLength(1);
+      expect(saves[0]).toMatchObject({ shadeId: "12", notes: "Two coats", status: "owned" });
+      for (const key of ["vendorHex", "finish", "finishes", "collection"]) expect(saves[0]).not.toHaveProperty(key);
+      await expect(page.getByRole("link", { name: "View polish" })).toHaveAttribute("href", /\/polishes\/detail\/?\?id=12&/);
+    });
+
+    test("a polish that is not listed is saved as the user's own, and the page says so", async ({ page }) => {
+      const { saves } = await mockAddForm(page, {
+        search: () => [catalogRow()],
+        save: (body) => ({
+          status: 201,
+          json: { ...catalogRow({ ...body, id: "90", ownSubmitted: true, status: "owned" }), saved: { as: "private", alreadyHeld: false } },
+        }),
+      });
+      await page.getByLabel(/^Brand/).fill("OPI");
+      await page.getByLabel(/^Name/).fill("Big Apple");
+      await page.getByRole("option", { name: "Not listed? Add my own polish" }).click();
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+      await expect(page.getByText("You are adding your own polish.")).toBeVisible();
+      await page.getByLabel(/^Color/).first().fill("Red");
+      await page.getByRole("button", { name: "Save Polish" }).click();
+      await expect(page.getByRole("heading", { name: "Saved as your own polish" })).toBeVisible();
+      await expect(page.getByTestId("saved-polish")).toContainText("only you can see it");
+      expect(saves[0]).toMatchObject({ brand: "OPI", name: "Big Apple", color: "Red" });
+      expect(saves[0]).not.toHaveProperty("shadeId");
+
+      await page.getByRole("button", { name: "Add another" }).click();
+      await expect(page.getByLabel(/^Brand/)).toBeFocused();
+      await expect(page.getByLabel(/^Name/)).toHaveValue("");
+    });
+
+    test("each field says what is wrong with it, and focus goes to the first one", async ({ page }) => {
+      const { saves } = await mockAddForm(page, {});
+      await page.getByText("More details").click();
+      await page.getByLabel("Purchase price").fill("cheap");
+      await page.getByLabel("Currency").fill("US");
+      await page.getByText("More details").click();
+      await page.getByRole("button", { name: "Save Polish" }).click();
+      await expect(page.getByLabel(/^Brand/)).toBeFocused();
+      for (const [label, message] of [
+        [/^Brand/, /Enter the brand/],
+        [/^Name/, /Enter the name/],
+        [/^Color(?! code)/, /Enter the color/],
+        ["Purchase price", /as a number/],
+        ["Currency", /3-letter code/],
+      ] as const) {
+        const field = page.getByLabel(label);
+        await expect(field).toHaveAttribute("aria-invalid", "true");
+        await expect(field).toHaveAccessibleDescription(message);
+      }
+      await page.getByLabel(/^Brand/).fill("OPI");
+      await expect(page.getByLabel(/^Brand/)).not.toHaveAttribute("aria-invalid");
+      expect(saves).toHaveLength(0);
+    });
+
+    test("a failed save keeps everything typed, and a refused field is marked", async ({ page }) => {
+      const answers = [
+        { status: 500, json: { error: "The polish could not be saved" } },
+        { status: 400, json: { error: "size must be at most 200 characters" } },
+      ];
+      const { saves } = await mockAddForm(page, { save: () => answers.shift()! });
+      await fillRequired(page);
+      await page.getByText("More details").click();
+      await page.getByLabel("Size").fill("15ml");
+      await page.getByRole("button", { name: "Rate 4 stars" }).click();
+      await page.getByText("More details").click();
+      const save = page.getByRole("button", { name: "Save Polish" });
+      await save.click();
+      await expect(page.getByRole("alert").filter({ hasText: "could not be saved" })).toBeVisible();
+      await save.click();
+      await expect(page.getByLabel("Size")).toBeFocused();
+      await expect(page.getByLabel("Size")).toHaveAccessibleDescription("The size must be at most 200 characters.");
+      await expect(page.getByLabel("Size")).toHaveValue("15ml");
+      await expect(page.getByLabel(/^Name/)).toHaveValue("No Swatch");
+      await expect(page.getByLabel(/^Color(?! code)/)).toHaveValue("Red");
+      expect(saves[1]).toEqual(saves[0]);
+      expect(saves[0]).toMatchObject({ size: "15ml", rating: 4 });
+    });
+  });
+}
+
+test("a misspelled name offers the closest ones, and a chosen one is loaded with its color (#1008)", async ({ page }) => {
+  await mockAddForm(page, { similar: [{ shadeId: "12", brand: "OPI", name: "Big Apple Red", finishes: ["creme"], similarity: 0.8 }] });
+  await page.getByLabel(/^Name/).fill("big aple red");
+  await expect(page.getByText("Did you mean one of these?")).toBeVisible();
+  await page.getByRole("option", { name: /Big Apple Red/ }).click();
+  await expect(page.getByTestId("picked-polish")).toContainText("Iconic Shades");
+  await page.getByRole("button", { name: "Not this one" }).click();
+  await expect(page.getByLabel(/^Name/)).toHaveValue("big aple red");
+});
+
+test("no match and a failed search both leave the form usable (#1008)", async ({ page }) => {
+  let down = true;
+  await mockAddForm(page, { search: () => (down ? "fail" : []) });
+  await page.getByLabel(/^Name/).fill("Unheard Of");
+  await expect(page.getByText("The catalog could not be searched.")).toBeVisible();
+  down = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Nothing in the catalog matches. Fill in the rest")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /^Name/ })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("an older search never replaces the answer for what is typed now (#1008)", async ({ page }) => {
+  await mockAddForm(page, {});
+  await page.route("**/api/polishes?*", async (route) => {
+    const text = new URL(route.request().url()).searchParams.get("search") ?? "";
+    if (text === "red") await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route
+      .fulfill({ json: { polishes: [catalogRow({ name: `Result for ${text}` })], total: 1, page: 1, pageSize: 12 } })
+      .catch(() => {}); // Cancelled by the page.
+  });
+  const cancelled = page.waitForEvent("requestfailed", (request) => request.url().includes("search=red&"));
+  await page.getByLabel(/^Name/).fill("red");
+  await page.waitForRequest((request) => request.url().includes("search=red&"));
+  await page.getByLabel(/^Name/).fill("blue");
+  await cancelled;
+  await expect(page.getByRole("option", { name: /Result for blue/ })).toBeVisible();
+  await page.waitForTimeout(1600);
+  await expect(page.getByRole("option", { name: /Result for red/ })).toHaveCount(0);
+});
+
+test("a polish the user has cannot be added over, only opened (#1008)", async ({ page }) => {
+  await mockAddForm(page, { search: () => [catalogRow({ status: "owned", quantity: 3 })] });
+  await page.getByLabel(/^Name/).fill("Big Apple Red");
+  await page.getByRole("option", { name: /Big Apple Red.*Owned/ }).click();
+  await expect(page.getByTestId("picked-polish")).toContainText("You already have this polish");
+  await expect(page.getByRole("button", { name: "Save Polish" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Open it" })).toHaveAttribute("href", /id=12/);
+});
+
+test("the seeded catalog answers what is typed (real API, nothing saved)", async ({ page }) => {
+  await page.goto("/polishes/new/");
+  await page.getByLabel(/^Brand/).fill("OPI");
+  await page.getByLabel(/^Name/).fill("big apple");
+  await page.getByRole("option", { name: /Big Apple Red/ }).click();
+  await expect(page.getByTestId("picked-polish")).toContainText("OPI Big Apple Red");
 });

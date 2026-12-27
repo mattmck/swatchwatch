@@ -12,8 +12,9 @@
  * - the offer on the polish page (`loadCatalogOffer`, `moveToCatalogShade`): the user decides, and
  *   only their own rows move.
  *
- * None of them writes the catalog shade (#224): `mergeShadeInto` moves references and may add the
- * submitted spelling as an alias; `moveToCatalogShade` touches nothing shared but the retired row.
+ * None of them writes the catalog shade (#224): `mergeShadeInto` moves references (the queue's merge
+ * may add the submitted spelling as an alias); `moveToCatalogShade` touches nothing shared but the
+ * retired row.
  */
 import type { PoolClient } from "pg";
 import {
@@ -328,6 +329,8 @@ export async function runPrivateMatchBatch(
           targetShadeId,
           adminUserId: options.adminUserId,
           note: MERGE_NOTE,
+          // One name key: every lookup finds the shade under the user's spelling without an alias.
+          keepNameAsAlias: false,
           // A wishlist row never adds a bottle to an owned one.
           inventoryQuantity: "same_status",
         });
