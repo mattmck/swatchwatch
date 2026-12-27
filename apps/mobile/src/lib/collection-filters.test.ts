@@ -10,6 +10,7 @@ import {
   setPreset,
   toPolishFilters,
   toggleInList,
+  withoutUntried,
 } from "./collection-filters";
 import { COLOR_FAMILIES } from "swatchwatch-shared";
 
@@ -76,5 +77,15 @@ describe("collection filters", () => {
   it("toggleInList keeps canonical order", () => {
     assert.deepEqual(toggleInList(["pink"], "red", COLOR_FAMILIES), ["red", "pink"]);
     assert.deepEqual(toggleInList(["red", "pink"], "red", COLOR_FAMILIES), ["pink"]);
+  });
+});
+
+describe("withoutUntried", () => {
+  it("drops only the untried filter", () => {
+    const view = parseCollectionParams({ untried: "1", family: "red" });
+    assert.equal(view.untried, true);
+    assert.deepEqual(withoutUntried(view), { ...view, untried: false });
+    const plain = parseCollectionParams({});
+    assert.equal(withoutUntried(plain), plain);
   });
 });

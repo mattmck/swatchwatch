@@ -1,4 +1,5 @@
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import { isUntriedInventory } from "swatchwatch-shared";
 
 /**
  * Row-level collection actions for the `/polishes` table (issue #262): status quick actions
@@ -90,10 +91,10 @@ function triedAtTimestamp(date: string | null): string | null {
   return YMD_RE.test(date) ? `${date}T00:00:00.000Z` : date;
 }
 
-/** Apply a patch to a row, recomputing the derived `isUntried` (owned and never tried). */
+/** Apply a patch to a row, recomputing the derived `isUntried`. */
 export function applyInventoryPatch(polish: Polish, patch: InventoryPatch): Polish {
   const next: Polish = { ...polish, ...patch };
-  next.isUntried = next.status === "owned" && !next.triedAt;
+  next.isUntried = isUntriedInventory(next);
   return next;
 }
 

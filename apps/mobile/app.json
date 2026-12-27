@@ -45,7 +45,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "SwatchWatch uses the camera for Rapid Add, to scan barcodes and read labels on your polish bottles, and to take photos of your nails or a color to match.",
+          "cameraPermission": "SwatchWatch uses the camera for Rapid Add, to read the labels and barcodes on your polish bottles, and to take photos of your nails or a color to match.",
           "recordAudioAndroid": false
         }
       ],
@@ -53,7 +53,7 @@
         "expo-image-picker",
         {
           "photosPermission": "SwatchWatch uses the photos you pick to identify polish bottles in Rapid Add, match colors to your collection and add nail photos to your polishes and manis.",
-          "cameraPermission": "SwatchWatch uses the camera for Rapid Add, to scan barcodes and read labels on your polish bottles, and to take photos of your nails or a color to match."
+          "cameraPermission": "SwatchWatch uses the camera for Rapid Add, to read the labels and barcodes on your polish bottles, and to take photos of your nails or a color to match."
         }
       ]
     ],

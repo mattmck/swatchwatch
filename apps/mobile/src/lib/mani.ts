@@ -121,3 +121,10 @@ export function formatWornOn(value: string, today: string = localIsoDate()): str
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
+
+/** What the screens say once a mani is in the log. */
+export function maniLoggedText(wornOn: string, options: { withoutPhoto?: boolean; today?: string } = {}): string {
+  const day = formatWornOn(wornOn, options.today ?? localIsoDate());
+  const what = day === "Today" || day === "Yesterday" ? `Logged ${day.toLowerCase()}'s mani` : `Logged the mani from ${day}`;
+  return `${what}${options.withoutPhoto ? ", without its photo" : ""}.`;
+}

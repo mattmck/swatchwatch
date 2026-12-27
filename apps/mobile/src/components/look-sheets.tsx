@@ -11,6 +11,7 @@ import {
   shoppingItemsForLook,
   shoppingSubtotals,
   shopCandidatesForStep,
+  wantedShade,
   type Look,
   type Polish,
   type PolishStatus,
@@ -21,7 +22,7 @@ import { formatBuyPriceLine } from "@/lib/buy-price";
 import { shoppingItemPriceLine } from "@/lib/looks";
 import { useTheme } from "@/theme/theme";
 import { ColorDot, Swatch } from "./swatch";
-import { AppText, Button, Chip } from "./ui";
+import { AppText, Button, Chip, ErrorBanner, Notice } from "./ui";
 
 /** Open a brand page, only if it is a plain http/https link (the web renders these with `rel="nofollow"`). */
 export function openBuyUrl(url: string | null | undefined): void {
@@ -29,16 +30,33 @@ export function openBuyUrl(url: string | null | undefined): void {
   if (safe) void Linking.openURL(safe);
 }
 
+/** What came of a tap: said where the user is, in the open sheet or on the look's card. */
+export interface LookFeedback {
+  tone: "success" | "error";
+  text: string;
+}
+
+export function LookFeedbackLine({ feedback, onDismiss }: { feedback: LookFeedback; onDismiss: () => void }) {
+  return feedback.tone === "error" ? (
+    <ErrorBanner message={feedback.text} onDismiss={onDismiss} testID="looks-feedback" />
+  ) : (
+    <Notice message={feedback.text} testID="looks-feedback" />
+  );
+}
+
 function SheetFrame({
   visible,
   title,
   subtitle,
+  status,
   onClose,
   children,
 }: {
   visible: boolean;
   title: string;
   subtitle?: string;
+  /** Stays under the title while the content scrolls. */
+  status?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -60,6 +78,7 @@ function SheetFrame({
             </View>
             <Button title="Done" variant="ghost" compact onPress={onClose} />
           </View>
+          {status ? <View style={{ paddingHorizontal: theme.spacing(4), paddingBottom: theme.spacing(3) }}>{status}</View> : null}
           <ScrollView contentContainerStyle={{ padding: theme.spacing(4), paddingTop: 0, gap: theme.spacing(5) }}>{children}</ScrollView>
         </SafeAreaView>
       )}
@@ -118,6 +137,15 @@ function CandidateRow({ polish, action }: { polish: Polish; action: ReactNode })
   );
 }
 
+/** The catalog shades near the open look's colors: on their way, or not loaded. */
+export interface SheetCatalog {
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+}
+
+const CATALOG_FAILED = "Catalog shades couldn't be loaded, so only your own polishes are offered.";
+
 /**
  * Substitutions for one step: the polishes to swap in (tap Use), which are owned ones and, after a
  * swap, the polish it replaced, even one to buy; then catalog shades to buy (same rule as the web
@@ -128,14 +156,14 @@ function StepSubstitutes({
   stepIndex,
   pool,
   vibe,
-  loading,
+  catalog,
   onSwap,
 }: {
   look: Look;
   stepIndex: number;
   pool: readonly Polish[];
   vibe: Vibe;
-  loading: boolean;
+  catalog: SheetCatalog;
   onSwap: (stepIndex: number, polish: Polish) => void;
 }) {
   const theme = useTheme();
@@ -144,7 +172,7 @@ function StepSubstitutes({
   if (step.alternatives.length === 0 && shop.length === 0) {
     return (
       <AppText variant="small" muted>
-        {loading ? "Looking for substitutes…" : "No close substitutes found."}
+        {catalog.loading ? "Looking for substitutes…" : catalog.failed ? "None of your own polishes is close." : "No close substitutes found."}
       </AppText>
     );
   }
@@ -181,7 +209,7 @@ export function SwapSheet({
   stepIndex,
   pool,
   vibe,
-  loading,
+  catalog,
   onSwap,
   onClose,
 }: {
@@ -190,20 +218,20 @@ export function SwapSheet({
   stepIndex: number | null;
   pool: readonly Polish[];
   vibe: Vibe;
-  loading: boolean;
+  catalog: SheetCatalog;
   onSwap: (stepIndex: number, polish: Polish) => void;
   onClose: () => void;
 }) {
   const step = look && stepIndex !== null ? look.steps[stepIndex] : undefined;
   return (
-    <SheetFrame visible={Boolean(look && step)} title={step ? `Swap ${step.label}` : "Swap"} subtitle={look?.name} onClose={onClose}>
+    <SheetFrame visible={Boolean(look && step)} title={step ? `Swap ${step.label}` : "Swap"} subtitle={look?.name} status={catalog.failed ? <ErrorBanner message={CATALOG_FAILED} onRetry={catalog.onRetry} /> : null} onClose={onClose}>
       {look && step ? (
         <StepSubstitutes
           look={look}
           stepIndex={stepIndex!}
           pool={pool}
           vibe={vibe}
-          loading={loading}
+          catalog={catalog}
           onSwap={(index, polish) => {
             onSwap(index, polish);
             onClose();
@@ -219,14 +247,14 @@ export function LookDetailsSheet({
   look,
   pool,
   vibe,
-  loading,
+  catalog,
   onSwap,
   onClose,
 }: {
   look: Look | null;
   pool: readonly Polish[];
   vibe: Vibe;
-  loading: boolean;
+  catalog: SheetCatalog;
   onSwap: (stepIndex: number, polish: Polish) => void;
   onClose: () => void;
 }) {
@@ -234,7 +262,7 @@ export function LookDetailsSheet({
   const order = look ? applicationOrder(look) : [];
   const notes = look ? finishNotes(look) : [];
   return (
-    <SheetFrame visible={look !== null} title={look?.name ?? "Look"} subtitle={look ? `${look.description} · ${look.minutes} min` : undefined} onClose={onClose}>
+    <SheetFrame visible={look !== null} title={look?.name ?? "Look"} subtitle={look ? `${look.description} · ${look.minutes} min` : undefined} status={catalog.failed ? <ErrorBanner message={CATALOG_FAILED} onRetry={catalog.onRetry} /> : null} onClose={onClose}>
       {look && (
         <>
           <View style={{ flexDirection: "row", gap: theme.spacing(1.5) }} accessibilityLabel={`${look.name} colors`}>
@@ -273,7 +301,7 @@ export function LookDetailsSheet({
                 <AppText variant="tiny" muted>
                   {step.label}
                 </AppText>
-                <StepSubstitutes look={look} stepIndex={index} pool={pool} vibe={vibe} loading={loading} onSwap={onSwap} />
+                <StepSubstitutes look={look} stepIndex={index} pool={pool} vibe={vibe} catalog={catalog} onSwap={onSwap} />
               </View>
             ))}
           </View>
@@ -292,6 +320,8 @@ export function ShoppingListSheet({
   look,
   moved,
   busy,
+  feedback,
+  onDismissFeedback,
   onWishlist,
   onCopy,
   onClose,
@@ -299,6 +329,9 @@ export function ShoppingListSheet({
   look: Look | null;
   moved: Record<string, PolishStatus>;
   busy: ReadonlySet<string>;
+  /** What came of ♡ or Copy: the page behind the sheet cannot be seen. */
+  feedback: LookFeedback | null;
+  onDismissFeedback: () => void;
   onWishlist: (polish: Polish) => void;
   onCopy: (look: Look) => void;
   onClose: () => void;
@@ -308,7 +341,7 @@ export function ShoppingListSheet({
   const { subtotals, unpricedCount } = shoppingSubtotals(items);
   const subtotalText = formatShoppingSubtotals(subtotals);
   return (
-    <SheetFrame visible={look !== null} title="Add missing items" subtitle={look?.name} onClose={onClose}>
+    <SheetFrame visible={look !== null} title="Add missing items" subtitle={look?.name} status={feedback ? <LookFeedbackLine feedback={feedback} onDismiss={onDismissFeedback} /> : null} onClose={onClose}>
       {items.length === 0 ? (
         <AppText variant="small" muted>
           You own everything in this look.
@@ -361,7 +394,7 @@ function ShoppingRow({
             {item.label}
           </AppText>
           <AppText variant="small" style={{ fontWeight: "600" }} numberOfLines={2}>
-            {polish ? `${polish.brand} — ${polish.name}` : `Any shade close to ${item.targetHex}`}
+            {polish ? `${polish.brand} — ${polish.name}` : `Any ${wantedShade(item)}`}
           </AppText>
           {polish ? <EstimatedColorNote polish={polish} /> : null}
           {priceLine ? (

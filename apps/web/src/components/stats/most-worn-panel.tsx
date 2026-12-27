@@ -1,22 +1,33 @@
 import Link from "next/link";
-import type { CollectionStatsResponse } from "swatchwatch-shared";
+import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import { ColorDot } from "@/components/color-dot";
+import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { Badge } from "@/components/ui/badge";
-import { formatWornDate, statsDisplayHex } from "@/lib/collection-stats";
+import { formatWornDate, logManiHref, polishToLog, statsDisplayHex } from "@/lib/collection-stats";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
 import { StatsEmpty, StatsPanel } from "./stats-panel";
 import { detailHref } from "@/lib/detail-href";
 
 /** Top 10 polishes by wear count, with swatches and last-worn dates. */
-export function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null }) {
+export function MostWornPanel({
+  stats,
+  owned,
+}: {
+  stats: CollectionStatsResponse | null;
+  owned: readonly Polish[];
+}) {
   const entries = stats?.mostWorn ?? [];
+  const start = polishToLog(owned);
   return (
     <StatsPanel title="Most worn" description="Your top 10 by manis logged" loading={!stats}>
       {stats && entries.length === 0 && (
         <StatsEmpty
-          message="Log a mani to start tracking your most-worn polishes."
-          actionLabel="Log a mani"
-          actionHref="/manis"
+          message="No color polish in your mani log yet. Log what you wear, and the ones you reach for most show up here."
+          action={
+            start
+              ? { label: `Log a mani with ${start.name}`, href: logManiHref(start) }
+              : { label: PRIMARY_ADD_POLISH_OPTION.title, href: PRIMARY_ADD_POLISH_OPTION.href }
+          }
         />
       )}
       {entries.length > 0 && (
@@ -29,8 +40,8 @@ export function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null
                 </span>
                 <ColorDot hex={statsDisplayHex(entry)} size="md" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{entry.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
+                  <span className="block break-words font-medium">{entry.name}</span>
+                  <span className="block break-words text-xs text-muted-foreground">
                     {entry.brand} · last worn {formatWornDate(entry.lastWornAt)}
                   </span>
                 </span>

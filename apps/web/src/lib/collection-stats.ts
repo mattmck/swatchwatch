@@ -6,9 +6,11 @@ import type {
   CollectionStatsResponse,
   CostPerWearCurrency,
   CurrencySpend,
+  Polish,
 } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { countsForWear, resolveDisplayHex } from "swatchwatch-shared";
 import { formatPurchasePrice } from "./inventory-status";
+import { canLogPolish } from "./mani-log";
 
 /** Stable key for a currency group; `null` (no currency recorded) becomes `""`. */
 export function currencyKey(currency: string | null): string {
@@ -55,17 +57,56 @@ export function findCostPerWear(
   return stats.costPerWear.currencies.find((group) => currencyKey(group.currency) === key);
 }
 
-/**
- * Bar length as a percentage of the largest value. A non-zero value never renders thinner than
- * `minPercent` so small amounts stay visible; zero stays zero.
- */
-export function barPercent(value: number, max: number, minPercent = 2): number {
+/** Bar length as a percentage of the largest value, exactly in proportion. */
+export function barPercent(value: number, max: number): number {
   if (!(value > 0) || !(max > 0)) return 0;
-  return Math.min(100, Math.max(minPercent, (value / max) * 100));
+  return Math.min(100, (value / max) * 100);
 }
 
-const MONTH_FORMAT_SHORT = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
-const MONTH_FORMAT_LONG = new Intl.DateTimeFormat("en-US", {
+/** `1 polish`, `3 polishes`. */
+export function countPolishes(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? "polish" : "polishes"}`;
+}
+
+/**
+ * The untried figure as the dashboard's tile and the "Worn vs waiting" panel both show it; null when
+ * there is no color polish to count.
+ */
+export function untriedSummary(
+  stats: Pick<CollectionStatsResponse, "untried">
+): { percent: string; detail: string } | null {
+  const { owned, untried } = stats.untried;
+  if (owned === 0) return null;
+  return {
+    percent: `${sharePercent(untried, owned)}%`,
+    detail: `${untried.toLocaleString()} of ${owned.toLocaleString()} color ${owned === 1 ? "polish" : "polishes"} never tried`,
+  };
+}
+
+/**
+ * The polish a "Log a mani" link starts the form with, since the form opens for a polish
+ * (`/manis?log=`): the first of `owned` whose wear these stats count. With a currency, one that has a
+ * price in it and no wears yet, so that logging it gives a cost per wear.
+ */
+export function polishToLog(owned: readonly Polish[], currency?: string): Polish | undefined {
+  return owned.find(
+    (polish) =>
+      canLogPolish(polish) &&
+      countsForWear(polish.productCategory) &&
+      (currency === undefined ||
+        (typeof polish.purchasePrice === "number" &&
+          currencyKey(polish.purchaseCurrency ?? null) === currency &&
+          !polish.wearCount))
+  );
+}
+
+/** The mani form with `polish` picked. */
+export function logManiHref(polish: Pick<Polish, "id">): string {
+  return `/manis?log=${polish.id}`;
+}
+
+const MONTH_FORMAT_SHORT = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: "UTC" });
+const MONTH_FORMAT_LONG = new Intl.DateTimeFormat(undefined, {
   month: "long",
   year: "numeric",
   timeZone: "UTC",
@@ -94,7 +135,7 @@ export function formatWornDate(iso: string | null): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 /** Whole-number share, e.g. 2 of 3 → 67; null when the total is 0. */
@@ -122,18 +163,28 @@ export function ringArc(part: number, total: number, r: number): RingArc {
   return { filled, gap: circumference - filled, circumference };
 }
 
-/** Months worth labelling directly: the largest one and the latest one with spend. */
+/** Columns a printed amount can cover on a phone. */
+const LABEL_COLUMNS = 3;
+
+/**
+ * Months whose amount is printed on the chart: the largest one, and the latest one with spend when its
+ * amount touches neither the other one nor a taller bar beside it. The table has them all.
+ */
 export function labelledMonths(entries: Array<{ month: string; total: number }>): Set<string> {
   const labelled = new Set<string>();
-  let max: { month: string; total: number } | null = null;
-  let latest: string | null = null;
-  for (const entry of entries) {
-    if (entry.total <= 0) continue;
-    if (!max || entry.total > max.total) max = entry;
-    latest = entry.month;
+  let max = -1;
+  let latest = -1;
+  entries.forEach((entry, index) => {
+    if (entry.total <= 0) return;
+    if (max < 0 || entry.total > entries[max].total) max = index;
+    latest = index;
+  });
+  if (max >= 0) labelled.add(entries[max].month);
+  // Nothing comes after the latest month with spend, so only the bars before it can be in the way.
+  const beside = entries.slice(Math.max(0, latest - LABEL_COLUMNS + 1), Math.max(0, latest));
+  if (latest - max >= LABEL_COLUMNS && beside.every((entry) => entry.total <= entries[latest].total)) {
+    labelled.add(entries[latest].month);
   }
-  if (max) labelled.add(max.month);
-  if (latest) labelled.add(latest);
   return labelled;
 }
 

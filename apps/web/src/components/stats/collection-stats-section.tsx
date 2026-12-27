@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CollectionStatsResponse } from "swatchwatch-shared";
-import { POLISH_STATUSES } from "swatchwatch-shared";
-import { getCollectionStats } from "@/lib/api";
+import { useMemo, useState } from "react";
+import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import { currencyKey, currencyLabel, currencyOptions } from "@/lib/collection-stats";
-import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
+import { RetryNotice } from "@/components/retry-notice";
+import type { Refreshable } from "@/hooks/use-refreshable";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { GETTING_STARTED_STEPS } from "@/lib/onboarding";
 import { BarChart3 } from "lucide-react";
@@ -20,39 +19,22 @@ import { MostWornPanel } from "./most-worn-panel";
 import { CostPerWearPanel } from "./cost-per-wear-panel";
 
 /**
- * Dashboard "Collection stats" section (#271). Self-contained: loads
- * `GET /api/stats/collection` once and renders the stats panels, with one currency picker for
- * every money panel (amounts are never combined across currencies).
+ * Dashboard "Collection stats" section (#271): the panels over the stats the dashboard loaded, with
+ * one currency picker for every money panel (amounts are never combined across currencies). What is on
+ * screen stays there while it refreshes and when a refresh fails (#1003).
  */
-export function CollectionStatsSection({ className }: { className?: string }) {
+export function CollectionStatsSection({
+  stats: { data: stats, error, busy, refresh },
+  owned,
+  className,
+}: {
+  stats: Refreshable<CollectionStatsResponse>;
+  /** The user's owned polishes, for the links that open the mani form. */
+  owned: readonly Polish[];
+  className?: string;
+}) {
   const { maniLog } = useUserFeatures();
-  const [stats, setStats] = useState<CollectionStatsResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setError(null);
-    setStats(null);
-    try {
-      setStats(await getCollectionStats());
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load collection stats");
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    getCollectionStats()
-      .then((response) => {
-        if (active) setStats(response);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load collection stats");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Nothing bought yet: one empty state instead of five empty panels.
   const nothingBought =
@@ -74,14 +56,14 @@ export function CollectionStatsSection({ className }: { className?: string }) {
           <h2 id="collection-stats-heading" className="text-xl font-semibold">
             Collection stats
           </h2>
-          {stats && (
+          {currencies.length > 1 && (
             <p className="text-sm text-muted-foreground">
-              {POLISH_STATUSES.map((status) => `${stats.totals.byStatus[status]} ${POLISH_STATUS_LABELS[status].toLowerCase()}`).join(" · ")}
+              One currency at a time: amounts in different currencies are never added together.
             </p>
           )}
         </div>
         {currencies.length > 1 && (
-          <div role="group" aria-label="Currency" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Currency" className="flex flex-wrap gap-2">
             {currencies.map((c) => {
               const key = currencyKey(c);
               const active = key === currency;
@@ -102,14 +84,19 @@ export function CollectionStatsSection({ className }: { className?: string }) {
         )}
       </div>
 
-      {error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-4 text-sm">
-          <span className="text-destructive">Couldn&apos;t load collection stats: {error}</span>
-          <Button type="button" size="sm" variant="outline" onClick={load}>
-            Retry
-          </Button>
-        </div>
-      ) : nothingBought ? (
+      {error && (
+        <RetryNotice
+          message={
+            stats
+              ? `These numbers may be out of date: they couldn't be refreshed. ${error}`
+              : `Your collection stats didn't load. ${error}`
+          }
+          onRetry={refresh}
+          busy={busy}
+        />
+      )}
+
+      {error && !stats ? null : nothingBought ? (
         <EmptyState
           icon={BarChart3}
           title="Stats fill in as you go"
@@ -132,15 +119,15 @@ export function CollectionStatsSection({ className }: { className?: string }) {
           className="min-h-[240px] px-0 py-2"
         />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <SpendByBrandPanel stats={stats} currency={currency} />
           <SpendByMonthPanel stats={stats} currency={currency} />
           {/* Built from logged manis, so they come and go with the mani log (#969). */}
           {maniLog && (
             <>
               <WornVsWaitingPanel stats={stats} />
-              <CostPerWearPanel stats={stats} currency={currency} />
-              <MostWornPanel stats={stats} />
+              <MostWornPanel stats={stats} owned={owned} />
+              <CostPerWearPanel stats={stats} currency={currency} owned={owned} className="lg:col-span-2" />
             </>
           )}
         </div>

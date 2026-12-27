@@ -4,7 +4,7 @@ import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from "rea
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { isUntriedInventory, resolveDisplayHex } from "swatchwatch-shared";
 import { deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
@@ -657,9 +657,13 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     });
   }, [knownFinishes]);
 
-  // Admin "Accessory" row action: show the new category (pill, swatch) without a refetch.
+  // Admin "Accessory" row action: show the new category (pill, swatch, untried badge) without a refetch.
   const markRowCategory = useCallback((polishId: string, productCategory: Polish["productCategory"]) => {
-    setPolishes((prev) => prev.map((p) => (p.id === polishId ? { ...p, productCategory } : p)));
+    setPolishes((prev) =>
+      prev.map((p) =>
+        p.id === polishId ? { ...p, productCategory, isUntried: isUntriedInventory({ ...p, productCategory }) } : p
+      )
+    );
   }, []);
 
   // Which list is shown (All / My Collection / Wishlist) is not a filter to clear; an odd

@@ -1,38 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fillLooks, recommendLooks, DEFAULT_VIBE, type Polish } from "swatchwatch-shared";
-import { addSavedLook, applySwaps, catalogGapQueries, maniEntriesFromLook, NO_SWAPS, shoppingItemPriceLine, withSwap, maniEntriesFromSavedLook, nextSeed, parseCachedSkinTone, toSavedLook, TOPPER_QUERY_KEY } from "./looks";
+import { fillLooks, lookFillQueries, recommendLooks, DEFAULT_VIBE, type Polish } from "swatchwatch-shared";
+import { addSavedLook, applySwaps, fillState, maniEntriesFromLook, NO_SWAPS, shoppingItemPriceLine, withSwap, maniEntriesFromSavedLook, nextSeed, parseCachedSkinTone, toSavedLook, withoutFailedFills } from "./looks";
 
 let id = 1;
 function polish(hex: string, extra: Partial<Polish> = {}): Polish {
   const n = String(id++);
   return { id: n, shadeId: n, userId: "1", brand: "B", name: `S${n}`, status: "owned", vendorHex: hex, finishes: ["creme"], createdAt: "", updatedAt: "", ...extra } as Polish;
 }
-
-describe("catalogGapQueries", () => {
-  it("asks the API for the catalog nearest the gaps, one query per family, plus toppers", () => {
-    // An empty collection: every step is a template swatch to fill from the catalog.
-    const { looks } = recommendLooks({ polishes: [], vibe: DEFAULT_VIBE, seed: 1 });
-    const queries = catalogGapQueries(looks);
-    assert.ok(queries.length > 0 && queries.length <= 7);
-    for (const q of queries) {
-      if (q.key === TOPPER_QUERY_KEY) assert.ok(q.filters.finishes?.includes("topper"));
-      else {
-        assert.equal(q.filters.families?.length, 1);
-        assert.ok((q.filters.nearHex?.length ?? 0) > 0);
-        assert.match(q.key, /^family:/);
-      }
-    }
-    assert.equal(new Set(queries.map((q) => q.key)).size, queries.length);
-  });
-
-  it("needs nothing when every step is owned", () => {
-    const owned = [polish("#D8BFAA"), polish("#A8846A"), polish("#F3E6E8", { finishes: ["sheer"] })];
-    const { looks } = recommendLooks({ polishes: owned, vibe: { ...DEFAULT_VIBE, ownedOnly: true }, seed: 1 });
-    assert.ok(looks.length > 0);
-    assert.deepEqual(catalogGapQueries(looks), []);
-  });
-});
 
 describe("saved looks", () => {
   const owned = [polish("#D8BFAA"), polish("#A8846A")];
@@ -146,11 +121,29 @@ describe("shoppingItemPriceLine", () => {
   });
 });
 
-describe("catalogGapQueries includeOwned", () => {
-  it("also queries the owned steps' colors for the substitutes sheets", () => {
-    const owned = [polish("#D8BFAA"), polish("#A8846A"), polish("#F3E6E8", { finishes: ["sheer"] })];
-    const { looks } = recommendLooks({ polishes: owned, vibe: { ...DEFAULT_VIBE, ownedOnly: true }, seed: 1 });
-    assert.deepEqual(catalogGapQueries(looks), []);
-    assert.ok(catalogGapQueries(looks, { includeOwned: true }).length > 0);
+describe("catalog fills", () => {
+  it("come from the shared queries: ranked by the API, toppers too, and only color rows for colors", () => {
+    // Every step to fill, across a few seeds, so that toppers come up.
+    const looks = Array.from({ length: 10 }, (_, seed) => recommendLooks({ polishes: [], vibe: DEFAULT_VIBE, seed, includeToppers: true }).looks).flat();
+    const queries = lookFillQueries(looks);
+    assert.ok(queries.some((q) => q.filters.categories?.includes("topper")));
+    for (const { filters } of queries) {
+      assert.ok((filters.nearHex?.length ?? 0) > 0);
+      assert.equal(filters.finishes, undefined);
+      assert.ok(filters.categories?.[0] === "color" || filters.categories?.[0] === "topper");
+    }
+  });
+
+  it("tell loading, failed and empty apart, and list each polish once", () => {
+    const row = polish("#112233");
+    const queries = [{ key: "a" }, { key: "b" }];
+    assert.deepEqual(fillState(queries, {}), { rows: [], loading: true, failed: false });
+    assert.deepEqual(fillState(queries, { a: [row], b: [row] }), { rows: [row], loading: false, failed: false });
+    assert.deepEqual(fillState(queries, { a: [], b: "failed", c: "failed" }), { rows: [], loading: false, failed: true });
+    assert.deepEqual(fillState([], {}), { rows: [], loading: false, failed: false });
+  });
+
+  it("asks again only for what failed", () => {
+    assert.deepEqual(withoutFailedFills({ a: [], b: "failed" }), { a: [] });
   });
 });

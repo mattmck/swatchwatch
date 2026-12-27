@@ -13,6 +13,7 @@ import {
   toLocalIsoDate,
   type QuickLogCompanion,
 } from "@/lib/mani-log";
+import { notifyManisChanged } from "@/lib/mani-changes";
 import { trackManiLogged } from "@/lib/metrics-events";
 import { quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
@@ -68,6 +69,7 @@ export function LogManiButton({
         }
       )
       .then(() => {
+        notifyManisChanged();
         toast("Mani removed");
       })
       .catch((err: unknown) => {
@@ -87,6 +89,7 @@ export function LogManiButton({
       const request = quickLogRequest(polish, toLocalIsoDate(new Date()), companions);
       const { logged, isRepeat } = await quickLog(request, createManicure);
       onWearStatsChange?.(logged.wearStats);
+      notifyManisChanged();
       if (!isRepeat) {
         trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
         onLogged?.(logged.id);

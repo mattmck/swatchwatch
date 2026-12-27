@@ -1,20 +1,21 @@
 import type { CollectionStatsResponse } from "swatchwatch-shared";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
-import { ringArc, sharePercent } from "@/lib/collection-stats";
+import { ringArc, sharePercent, untriedSummary } from "@/lib/collection-stats";
 import { StatsEmpty, StatsPanel } from "./stats-panel";
 
 const RING_RADIUS = 42;
 const RING_STROKE = 12;
 
 /**
- * "Worn vs waiting" ring (owned polishes worn at least once vs never) plus the untried share
- * (owned polishes never marked tried). The ring is a single-value meter: the filled arc is
+ * "Worn vs waiting" ring (owned color polishes worn at least once vs never) plus the untried share
+ * (those never marked tried), as the dashboard's "Untried" tile shows it. The ring is a single-value meter: the filled arc is
  * "worn", the track is "waiting", and both are named with counts beside it.
  */
 export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse | null }) {
   const owned = stats?.untried.owned ?? 0;
   const worn = stats?.wornVsWaiting.worn ?? 0;
   const waiting = stats?.wornVsWaiting.waiting ?? 0;
+  const untried = stats && untriedSummary(stats);
   const wornShare = sharePercent(worn, worn + waiting);
   const arc = ringArc(worn, worn + waiting, RING_RADIUS);
   const size = (RING_RADIUS + RING_STROKE) * 2;
@@ -22,17 +23,16 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
   return (
     <StatsPanel
       title="Worn vs waiting"
-      description="Owned polishes you've worn at least once"
+      description="Color polishes you own and have worn at least once"
       loading={!stats}
     >
       {stats && owned === 0 && (
         <StatsEmpty
-          message="Add polishes you own to see how much of your collection gets worn."
-          actionLabel={PRIMARY_ADD_POLISH_OPTION.title}
-          actionHref={PRIMARY_ADD_POLISH_OPTION.href}
+          message="Add a color polish you own to see how much of your collection gets worn."
+          action={{ label: PRIMARY_ADD_POLISH_OPTION.title, href: PRIMARY_ADD_POLISH_OPTION.href }}
         />
       )}
-      {stats && owned > 0 && (
+      {untried && (
         <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
           <div className="relative shrink-0" style={{ width: size, height: size }}>
             <svg
@@ -40,7 +40,7 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
               height={size}
               viewBox={`0 0 ${size} ${size}`}
               role="img"
-              aria-label={`${worn} of ${worn + waiting} owned polishes worn (${wornShare ?? 0}%), ${waiting} waiting`}
+              aria-label={`${worn} of ${worn + waiting} color polishes worn (${wornShare ?? 0}%), ${waiting} waiting`}
             >
               <circle
                 cx={size / 2}
@@ -84,11 +84,12 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
             </dl>
             <div className="rounded-lg bg-muted/60 p-3">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Untried</p>
-              <p className="text-2xl font-semibold tabular-nums">{stats.untried.percent ?? 0}%</p>
-              <p className="text-xs text-muted-foreground">
-                {stats.untried.untried} of {owned} owned {owned === 1 ? "polish" : "polishes"} never tried
-              </p>
+              <p className="text-2xl font-semibold tabular-nums">{untried.percent}</p>
+              <p className="text-xs text-muted-foreground">{untried.detail}</p>
             </div>
+            <p className="text-xs text-muted-foreground">
+              Toppers count as color polishes. Base coats, top coats and treatments aren&apos;t counted here.
+            </p>
           </div>
         </div>
       )}

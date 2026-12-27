@@ -114,10 +114,10 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
                 This is your own private polish, so you can correct its details until it&apos;s reviewed.
               </AppText>
               <Field label="Brand" required error={errors.brand}>
-                <FormInput value={form.brand} onChangeText={(v) => update("brand", v)} autoCapitalize="words" invalid={Boolean(errors.brand)} />
+                <FormInput accessibilityLabel="Brand" value={form.brand} onChangeText={(v) => update("brand", v)} autoCapitalize="words" invalid={Boolean(errors.brand)} />
               </Field>
               <Field label="Shade name" required error={errors.name}>
-                <FormInput value={form.name} onChangeText={(v) => update("name", v)} autoCapitalize="words" invalid={Boolean(errors.name)} />
+                <FormInput accessibilityLabel="Shade name" value={form.name} onChangeText={(v) => update("name", v)} autoCapitalize="words" invalid={Boolean(errors.name)} />
               </Field>
               <FinishField finishOptions={finishOptions} selected={form.finishes} onChange={(next) => update("finishes", next)} />
               <ColorField
@@ -165,6 +165,7 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
 
           <Field label="Notes" error={errors.notes}>
             <FormInput
+              accessibilityLabel="Notes"
               value={form.notes}
               onChangeText={(v) => update("notes", v)}
               placeholder="Where you bought it, how many coats…"
