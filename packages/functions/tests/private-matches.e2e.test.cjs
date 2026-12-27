@@ -205,6 +205,13 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
         assert.deepEqual([json.status, json.quantity], ["owned", count], JSON.stringify(body));
       }
 
+      // One more bottle, or the first: a wishlist or archived row can keep an old count, and holds none.
+      for (const [status, stored, count] of [["wishlist", 2, 1], ["archived", 2, 1], ["owned", 3, 4], ["destash", 3, 4]]) {
+        await edit({ status, quantity: stored });
+        const { json } = await create({ ...byId, status: "owned", addBottle: true });
+        assert.deepEqual([json.status, json.quantity], ["owned", count], status);
+      }
+
       // No bottles held: the count sent is the count of the new bottles.
       for (const status of ["wishlist", "archived"]) {
         await edit({ status, quantity: 0 });

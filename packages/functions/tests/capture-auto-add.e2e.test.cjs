@@ -309,6 +309,10 @@ hostTest("a save of the review counts once, and is taken back exactly", async ()
   for (const [name, before, set] of [
     ["New", null, { status: "owned", quantity: 1 }],
     ["More", { status: "owned", quantity: 3 }, { status: "owned", addBottle: true }],
+    ["Destash", { status: "destash", quantity: 3 }, { status: "owned", addBottle: true }],
+    // These hold no bottles, whatever count they kept (#1017).
+    ["Wanted", { status: "wishlist", quantity: 2 }, { status: "owned", addBottle: true }],
+    ["Gone", { status: "archived", quantity: 2 }, { status: "owned", addBottle: true }],
     ["Bought", { status: "wishlist", quantity: 0 }, { status: "owned" }],
     ["Wished", null, { status: "wishlist" }],
   ]) {
@@ -318,7 +322,8 @@ hostTest("a save of the review counts once, and is taken back exactly", async ()
     const saveId = randomUUID();
     const answers = await Promise.all([1, 2, 3].map(() => save(shadeId, { ...set, captureId, saveId })));
     assert.deepEqual(answers.map((a) => a.status), [200, 200, 200], JSON.stringify(answers));
-    const quantity = set.status === "wishlist" ? 0 : (before?.quantity ?? 0) + 1;
+    const held = ["owned", "destash"].includes(before?.status) ? before.quantity : 0;
+    const quantity = set.status === "wishlist" ? 0 : held + 1;
     assert.deepEqual(await row(shadeId), { status: set.status, quantity, rating: null }, `${name}: three times the same save`);
 
     assert.equal((await takeBack(captureId, saveId)).json.result, "restored", name);

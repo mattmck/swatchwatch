@@ -627,7 +627,8 @@ async function applyArchiveEventPlan(
  * With `keepHeldCount` (every create) a row whose bottles the user has, owned or destash, keeps its count
  * whatever `quantity` says: the client sent the count of a polish it took for new, and only `addBottle`
  * adds to one there is (#1017). An edit still replaces it. A wishlist or archived row holds no bottles, so
- * there the number is that of the new ones.
+ * there the number is that of the new ones,
+ * and `addBottle` (on a create, or on an update with a save's name) gives exactly one.
  *
  * Archiving (or undoing an archive) also records the reason as an `inventory_event`
  * (`used_up` / `decluttered`, see `planArchiveEvent`); the previous status is read under a
@@ -665,8 +666,10 @@ export async function upsertInventoryItem(
        -- Moving a wishlist or archived row (0 bottles) into the collection without a number is one bottle.
        quantity          = CASE
                              WHEN $16::boolean AND user_inventory_item.status = 'owned' THEN user_inventory_item.quantity
-                             -- One more than is stored now, whatever the client last saw.
-                             WHEN $17::boolean THEN LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY})
+                             -- One more than the user has now, whatever the client last saw. A wishlist or archived row
+                             -- holds no bottles, whatever count it kept: there it is the first.
+                             WHEN $17::boolean THEN CASE WHEN user_inventory_item.status IN ('owned', 'destash')
+                               THEN LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY}) ELSE 1 END
                              -- A create that found bottles the user has: its count was not made for this row.
                              WHEN $18::boolean AND user_inventory_item.status IN ('owned', 'destash')
                                THEN GREATEST(user_inventory_item.quantity, 1)

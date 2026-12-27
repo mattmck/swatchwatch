@@ -261,7 +261,7 @@ export interface PolishCreateRequest {
    */
   quantity?: number;
   /**
-   * One bottle more than the list has at that moment (a new row gets its default), for
+   * One bottle more than the user has at that moment (the first on a new, wishlist or archived row), for
    * a client whose own count may be old. Not together with `quantity` (400). PUT takes it only
    * with `saveId`, whose repeat adds nothing, and ignores it otherwise.
    */
