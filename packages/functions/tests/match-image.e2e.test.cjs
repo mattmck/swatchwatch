@@ -58,7 +58,14 @@ test("match-image: two users never see each other's private shades or inventory"
   const db = new Client(pgConfig());
   const ids = [];
   t.after(async () => {
-    await deleteTestShades(db, ids).catch((error) => t.diagnostic(`cleanup failed: ${error.message}`));
+    await deleteTestShades(db, ids)
+      .then(() =>
+        db.query(
+          `DELETE FROM brand b WHERE b.name_canonical = $1 AND NOT EXISTS (SELECT 1 FROM shade s WHERE s.brand_id = b.brand_id)`,
+          [BRAND]
+        )
+      )
+      .catch((error) => t.diagnostic(`cleanup failed: ${error.message}`));
     await db.end().catch(() => {});
   });
   await db.connect();
@@ -102,9 +109,12 @@ test("match-image: two users never see each other's private shades or inventory"
 
   await t.test("collection: each user's own, and nobody else's", async () => {
     const a = await seenBy(USER_A, {});
-    has(a, [[ownedByA, true], [privateA, true], [guessedByA, true], [wishedByA, false], [privateB, false], [privateWishB, false]], "A owned");
+    has(a, [[ownedByA, true], [privateA, true], [wishedByA, false], [privateB, false], [privateWishB, false]], "A owned");
+    // A guess ranks last, so it is asked for without the rest of the collection.
+    has(await seenBy(USER_A, { finishes: [FINISH] }), [[guessedByA, true]], "A owned, guessed color");
     const b = await seenBy(USER_B, { scope: "owned" });
     has(b, [[privateB, true], [privateWishB, false], [ownedByA, false], [wishedByA, false], [privateA, false], [guessedByA, false]], "B owned");
+    has(await seenBy(USER_B, { finishes: [FINISH] }), [[privateB, true], [guessedByA, false], [ownedByA, false]], "B owned, this run");
   });
 
   await t.test("wishlist: each user's own, and nobody else's", async () => {

@@ -48,6 +48,7 @@ import {
 import {
   clearPhotoMatchSession,
   forgetOtherPhotoMatchResponses,
+  forgetPhotoMatchResponses,
   getPhotoMatchSession,
   rememberPhotoMatchResponse,
   startPhotoMatchSession,
@@ -196,11 +197,17 @@ function PolishImageMatchContent() {
   const [fullImage, setFullImage] = useState<DownscaledImage | null>(restored?.fullImage ?? null);
   /** The box while an area is being picked, and the last one that was matched. */
   const [region, setRegion] = useState<ImageRegion | null>(null);
-  const [matchedRegion, setMatchedRegion] = useState<ImageRegion | null>(null);
+  const [matchedRegion, setMatchedRegion] = useState<ImageRegion | null>(restored?.region ?? null);
   const [result, setResult] = useState<{ key: string; response: PolishImageMatchResponse } | null>(() => {
     const cached = restored?.responses.get(requestKey);
     return cached ? { key: requestKey, response: cached } : null;
   });
+  /**
+   * The result is from before the user left the page, where the inventory may have changed: it is
+   * shown while the match is asked for again, and its actions wait for the answer (#989).
+   */
+  const [stale, setStale] = useState(result !== null);
+  useEffect(forgetPhotoMatchResponses, []);
   /** A failed match belongs to its photo and filters, so it never covers another result (#989). */
   const [failure, setFailure] = useState<{ key: string; image: DownscaledImage; message: string } | null>(null);
   /** The chosen file could not be read; the photo and results on screen stay as they are. */
@@ -213,12 +220,14 @@ function PolishImageMatchContent() {
   const resultsRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<MatchImageTrigger>("filters");
 
-  const runMatch = useCallback(async (prepared: DownscaledImage, trigger: MatchImageTrigger) => {
+  /** `trigger` is null when a result from before is only brought up to date (nothing to report). */
+  const runMatch = useCallback(async (prepared: DownscaledImage, trigger: MatchImageTrigger | null) => {
     const state = urlStateRef.current;
     const key = matchRequestKey(state);
     const requestId = ++requestIdRef.current;
 
     const report = (response: PolishImageMatchResponse, cached: boolean, durationMs?: number) => {
+      if (!trigger) return;
       const active = activePaletteColors(response.extractedColors, state.palette);
       const flat = rankFlatMatches(response.colorMatches, active, FLAT_LIMIT);
       const counts = confidenceCounts(flat);
@@ -242,6 +251,7 @@ function PolishImageMatchContent() {
     const cached = session?.image === prepared ? session.responses.get(key) : undefined;
     if (cached) {
       setResult({ key, response: cached });
+      setStale(false);
       setFailure(null);
       report(cached, true);
       return;
@@ -255,6 +265,7 @@ function PolishImageMatchContent() {
       const response = shareResponsePolishes(raw);
       rememberPhotoMatchResponse(prepared, key, response);
       setResult({ key, response });
+      setStale(false);
       report(response, false, performance.now() - started);
     } catch (err: unknown) {
       if (requestId !== requestIdRef.current) return;
@@ -266,25 +277,27 @@ function PolishImageMatchContent() {
   const resultKey = result?.key ?? null;
   useEffect(() => {
     if (!image) return;
-    if (resultKey === requestKey) {
+    const shown = resultKey === requestKey;
+    if (shown && !stale) {
       // Back on filters that have a result: an answer still on its way for others is not wanted.
       requestIdRef.current += 1;
       return;
     }
     const trigger = triggerRef.current;
     triggerRef.current = "filters";
-    void runMatch(image, trigger);
-  }, [image, requestKey, resultKey, runMatch]);
+    void runMatch(image, shown ? null : trigger);
+  }, [image, requestKey, resultKey, stale, runMatch]);
 
   const showPhoto = useCallback(
     (prepared: DownscaledImage, full: DownscaledImage | null, trigger: MatchImageTrigger, area: ImageRegion | null) => {
-      startPhotoMatchSession(prepared, full);
+      startPhotoMatchSession(prepared, full, area);
       triggerRef.current = trigger;
       setRegion(null);
       setMatchedRegion(area);
       setPhotoError(null);
       setFailure(null);
       setResult(null);
+      setStale(false);
       setFullImage(full);
       setImage(prepared);
       // Dropped / kept chips describe the previous palette.
@@ -339,6 +352,7 @@ function PolishImageMatchContent() {
     setRegion(null);
     setMatchedRegion(null);
     setResult(null);
+    setStale(false);
     setFailure(null);
     setPhotoError(null);
     setPreparing(false);
@@ -347,7 +361,7 @@ function PolishImageMatchContent() {
 
   // ── Derived view ───────────────────────────────────────────────────────────
   const response = result?.key === requestKey ? result.response : null;
-  const failed = !response && failure?.key === requestKey && failure.image === image ? failure.message : null;
+  const failed = failure?.key === requestKey && failure.image === image ? failure.message : null;
   const palette = useMemo(() => response?.extractedColors ?? [], [response]);
   const active = useMemo(() => activePaletteColors(palette, urlState.palette), [palette, urlState.palette]);
   const groups = useMemo(
@@ -540,12 +554,12 @@ function PolishImageMatchContent() {
     (match: PolishMatch, rank: number) => (
       <CollectionQuickActions
         polish={match.polish}
-        pending={Boolean(pendingById[match.polish.id]) || isChecking(shadeGuardKey(match.polish.id))}
+        pending={stale || Boolean(pendingById[match.polish.id]) || isChecking(shadeGuardKey(match.polish.id))}
         onAction={(action, source) => handleAction(match, rank, action, source)}
         onQuantityChange={(delta) => handleQuantity(match, rank, delta)}
       />
     ),
-    [pendingById, isChecking, handleAction, handleQuantity]
+    [stale, pendingById, isChecking, handleAction, handleQuantity]
   );
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -684,7 +698,7 @@ function PolishImageMatchContent() {
 
               {!response && !failed && <BrandSpinner label="Finding matching polishes…" className="min-h-[240px]" />}
 
-              {failed && (
+              {!response && failed && (
                 <ErrorState
                   title="No answer for this photo"
                   message={failed}
@@ -695,6 +709,14 @@ function PolishImageMatchContent() {
 
               {response && (
                 <>
+                  {failed && (
+                    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2 text-sm">
+                      <p className="min-w-0 flex-1 basis-48">These matches may be out of date. {failed}</p>
+                      <Button type="button" size="sm" variant="outline" onClick={() => void runMatch(image, null)}>
+                        Try again
+                      </Button>
+                    </div>
+                  )}
                   {palette.length > 0 && (
                     <div className="space-y-2">
                       <ExtractedPalette

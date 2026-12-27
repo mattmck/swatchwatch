@@ -5,6 +5,7 @@ import {
   DEFAULT_REGION,
   describeRegion,
   dragCorner,
+  isTap,
   MIN_REGION_FRACTION,
   moveRegion,
   regionForKey,
@@ -105,6 +106,11 @@ describe("picking an area (#989)", () => {
     assert.deepEqual(scaleRegion(box, 0.5), { x: 0.375, y: 0.375, width: 0.25, height: 0.25 });
     assert.deepEqual(scaleRegion(box, 10), { x: 0, y: 0, width: 1, height: 1 });
     assert.deepEqual(centerRegionOn(box, { x: 0.05, y: 0.6 }), { ...box, x: 0, y: 0.35 });
+  });
+
+  it("tells a tap from a drag", () => {
+    assert.equal(isTap({ x: 10, y: 10 }, { x: 14, y: 13 }), true);
+    assert.equal(isTap({ x: 10, y: 10 }, { x: 10, y: 20 }), false);
   });
 
   it("says where the box is", () => {

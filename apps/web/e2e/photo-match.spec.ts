@@ -64,6 +64,8 @@ interface Mock {
   /** Every inventory change, as "id status". */
   updates: string[];
   byScope: Record<string, Row[]>;
+  /** Holds back the answers to match requests while set. */
+  hold: Promise<void> | null;
   /** Scopes whose match answers with this status. */
   fail: Record<string, number>;
   ownedCount: number;
@@ -74,7 +76,9 @@ async function mockApi(page: Page, features = allUserFeatures(true)): Promise<Mo
   const mock: Mock = {
     matches: [],
     updates: [],
-    byScope: { owned: OWNED, wishlist: LOOSE, catalog: CATALOG },
+    // Copies: an inventory change is kept, as the API does.
+    byScope: structuredClone({ owned: OWNED, wishlist: LOOSE, catalog: CATALOG }),
+    hold: null,
     fail: {},
     ownedCount: 3,
     dupes: [],
@@ -83,12 +87,17 @@ async function mockApi(page: Page, features = allUserFeatures(true)): Promise<Mo
   await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features } }));
   await page.route("**/api/polishes?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
+    if (query.has("nearHex")) {
+      const polishes = mock.byScope.catalog.map((match) => match.polish);
+      return route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 100 } });
+    }
     const owned = query.get("status") === "owned";
     return route.fulfill({ json: { polishes: [], total: owned ? mock.ownedCount : 0, page: 1, pageSize: 1 } });
   });
-  await page.route("**/api/polishes/match-image", (route) => {
+  await page.route("**/api/polishes/match-image", async (route) => {
     const body = route.request().postDataJSON() as MatchRequest;
     mock.matches.push(body);
+    await mock.hold;
     const status = mock.fail[body.scope];
     if (status) return route.fulfill({ status, json: { error: "Failed to match polishes" } });
     const matches = mock.byScope[body.scope];
@@ -111,8 +120,11 @@ async function mockApi(page: Page, features = allUserFeatures(true)): Promise<Mo
       });
     }
     const id = new URL(request.url()).pathname.split("/").pop();
-    const polish = { ...all().find((match) => match.polish.id === id)!.polish, ...(request.postDataJSON() ?? {}) };
-    if (request.method() === "PUT") mock.updates.push(`${id} ${polish.status}`);
+    const { polish } = all().find((match) => match.polish.id === id)!;
+    if (request.method() === "PUT") {
+      Object.assign(polish, request.postDataJSON());
+      mock.updates.push(`${id} ${polish.status}`);
+    }
     return route.fulfill({ json: polish });
   });
   return mock;
@@ -123,6 +135,49 @@ const choose = (page: Page, file: string | { name: string; mimeType: string; buf
 const result = (page: Page, name: string | RegExp) => page.getByRole("link", { name });
 /** Next's own route announcer is an alert too. */
 const alerts = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');
+/** A 400 x 300 photo that says in each pixel where it is: red is how far right, green how far down. */
+async function mapPhoto(page: Page) {
+  const url = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 400, height: 300 });
+    const context = canvas.getContext("2d")!;
+    const pixels = context.createImageData(400, 300);
+    for (let i = 0; i < 400 * 300; i++) {
+      pixels.data.set([((i % 400) / 400) * 255, (Math.floor(i / 400) / 300) * 255, 128, 255], i * 4);
+    }
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png");
+  });
+  return { name: "map.png", mimeType: "image/png", buffer: Buffer.from(url.split(",")[1], "base64") };
+}
+
+/** Which part of `mapPhoto` was sent, in percent, read from its corner pixels. */
+const sentArea = (page: Page, image: string) =>
+  page.evaluate(async (src) => {
+    const photo = Object.assign(new Image(), { src });
+    await photo.decode();
+    const { width, height } = photo;
+    const context = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d")!;
+    context.drawImage(photo, 0, 0);
+    const at = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data].map((value) => (value / 255) * 100);
+    const [left, top] = at(0, 0);
+    const [right, bottom] = at(width - 1, height - 1);
+    return { left, top, width: right - left, height: bottom - top };
+  }, image);
+
+/** The box on the screen, in percent of the photo. */
+const shownArea = (page: Page) =>
+  box(page).evaluate((el) => {
+    const { left, top, width, height } = (el as HTMLElement).style;
+    return { left: parseFloat(left), top: parseFloat(top), width: parseFloat(width), height: parseFloat(height) };
+  });
+
+async function expectSent(page: Page, image: string, area: Awaited<ReturnType<typeof shownArea>>) {
+  const sent = await sentArea(page, image);
+  for (const side of ["left", "top", "width", "height"] as const) {
+    expect(Math.abs(sent[side] - area[side]), `${side}: sent ${sent[side]}, shown ${area[side]}`).toBeLessThan(1.5);
+  }
+}
+
 const box = (page: Page) => page.getByRole("application", { name: "Area to match" });
 
 for (const device of [
@@ -245,7 +300,7 @@ for (const device of [
     test("an area can be placed with the keyboard alone", async ({ page }) => {
       const mock = await mockApi(page);
       await page.goto("/polishes/match/");
-      await choose(page);
+      await choose(page, await mapPhoto(page));
       await expect(result(page, /Hot Pink/)).toBeVisible();
       const pick = page.getByRole("button", { name: "Pick an area" });
       await pick.focus();
@@ -264,11 +319,14 @@ for (const device of [
 
       await page.keyboard.press("Enter");
       await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Shift+ArrowRight");
+      const area = await shownArea(page);
+      expect(area).toEqual({ left: 25, top: 30, width: 55, height: 50 });
       await page.keyboard.press("Enter");
       await expect(page.getByText("Matching the area you picked.")).toBeVisible();
       await expect(result(page, /Hot Pink/)).toBeVisible();
       expect(mock.matches).toHaveLength(2);
-      expect(mock.matches[1].image.length).toBeLessThan(mock.matches[0].image.length);
+      await expectSent(page, mock.matches[1].image, area);
 
       // Changing it starts from the whole photo and the same box.
       await page.getByRole("button", { name: "Change the area" }).click();
@@ -279,21 +337,71 @@ for (const device of [
       await expect.poll(() => mock.matches.length).toBe(3);
     });
 
-    test("the photo's colors open in Color Search, and the way back keeps the match", async ({ page }) => {
+    test("the photo's colors open in Color Search, and the way back keeps the photo and its area", async ({ page }) => {
       const mock = await mockApi(page);
       await page.goto("/polishes/match/?scope=catalog");
-      await choose(page);
+      await choose(page, await mapPhoto(page));
+      await expect(result(page, /Catalog Pink/)).toBeVisible();
+      await page.getByRole("button", { name: "Pick an area" }).click();
+      await page.keyboard.press("ArrowRight");
+      const area = await shownArea(page);
+      await page.getByRole("button", { name: "Match this area" }).click();
+      await expect(page.getByText("Matching the area you picked.")).toBeVisible();
+
       await page.getByRole("link", { name: "Open these colors in Color Search" }).click();
       await expect(page).toHaveURL(/\/polishes\/search\/?\?color=C2185B&harmony=all&focus=C2185B%2C1F6FB2&returnTo=/);
       await page.getByRole("link", { name: "Back to Photo Match" }).click();
       await expect(result(page, /Catalog Pink/)).toBeVisible();
-      await expect(page.getByRole("img", { name: "Your photo" })).toBeVisible();
+      await expect(page.getByText("Matching the area you picked.")).toBeVisible();
+      // The same area is asked for again, for today's inventory.
+      await expect.poll(() => mock.matches.length).toBeGreaterThan(2);
+      await expectSent(page, mock.matches.at(-1)!.image, area);
+      await page.getByRole("button", { name: "Change the area" }).click();
+      expect(await shownArea(page)).toEqual(area);
+      await page.getByRole("button", { name: "Cancel" }).click();
 
       await page.getByRole("link", { name: "Open Blue in Color Search" }).click();
       await expect(page).toHaveURL(/\/polishes\/search\/?\?color=1F6FB2&focus=1F6FB2&returnTo=/);
       await page.goBack();
       await expect(result(page, /Catalog Pink/)).toBeVisible();
-      expect(mock.matches).toHaveLength(1);
+    });
+
+    test("a polish added in Color Search is owned on the way back, before it can be tapped", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
+      await expect(heart).toBeEnabled();
+      await page.getByRole("link", { name: "Open Pink in Color Search" }).click();
+      await page.locator("li, tr, div").filter({ hasText: "Catalog Pink" }).getByRole("button", { name: "Add", exact: true }).first().click();
+      await expect.poll(() => mock.updates).toEqual(["11 owned"]);
+
+      let answer = () => {};
+      mock.hold = new Promise((resolve) => (answer = resolve));
+      await page.getByRole("link", { name: "Back to Photo Match" }).click();
+      await expect(result(page, /Catalog Pink/)).toBeVisible();
+      await expect(heart).toBeDisabled();
+      answer();
+      await expect(heart).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Mark OPI Catalog Pink as owned" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add OPI Catalog Blue to wishlist" })).toBeEnabled();
+      expect(mock.updates).toEqual(["11 owned"]);
+    });
+
+    test("a match that cannot be brought up to date says so, and its rows cannot be changed", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      await page.getByRole("link", { name: "Open Pink in Color Search" }).click();
+      mock.fail.catalog = 500;
+      await page.getByRole("link", { name: "Back to Photo Match" }).click();
+      await expect(alerts(page)).toContainText("These matches may be out of date.");
+      const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
+      await expect(heart).toBeDisabled();
+      mock.fail = {};
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(alerts(page)).toHaveCount(0);
+      await expect(heart).toBeEnabled();
     });
 
     test("the filters and the photo survive a look at a dupe from the warning", async ({ page }) => {
@@ -370,7 +478,7 @@ test.describe("touch", () => {
   test("a finger on the photo scrolls the page, until an area is being picked", async ({ page }) => {
     const mock = await mockApi(page);
     await page.goto("/polishes/match/");
-    await choose(page);
+    await choose(page, await mapPhoto(page));
     await expect(result(page, /Hot Pink/)).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     let photo = await photoBox(page);
@@ -394,10 +502,54 @@ test.describe("touch", () => {
     await expect(box(page)).toHaveAttribute("style", /width: (24|25)(\.\d+)?%; height: (24|25)(\.\d+)?%/);
     await page.touchscreen.tap(photo.x + photo.width * 0.8, photo.y + photo.height * 0.8);
     await expect(page.getByText(/^Bottom right of the photo, 2[45]% wide/)).toBeAttached();
+    // Inside the box, near its corner, a tap centers it as well.
+    const spot = { x: photo.x + photo.width * 0.7, y: photo.y + photo.height * 0.72 };
+    await page.touchscreen.tap(spot.x, spot.y);
+    await expect.poll(async () => {
+      const { left, width, top, height } = await shownArea(page);
+      return [Math.round(left + width / 2), Math.round(top + height / 2)];
+    }).toEqual([70, 72]);
+    // A second finger neither moves the box nor ends the first one's drag.
+    const start = await shownArea(page);
+    const client = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { x: number; y: number; id: number }[]) =>
+      client.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const first = { ...spot, id: 1 };
+    const second = { x: photo.x + 20, y: photo.y + 20, id: 2 };
+    await send("touchStart", [first]);
+    await send("touchStart", [first, second]);
+    await send("touchMove", [first, { ...second, x: second.x + 60 }]);
+    expect(await shownArea(page)).toEqual(start);
+    await send("touchEnd", [first]);
+    await send("touchMove", [{ ...first, x: first.x - photo.width * 0.2 }]);
+    await send("touchEnd", []);
+    await expect.poll(async () => Math.round((await shownArea(page)).left - start.left)).toBe(-20);
     await page.getByRole("button", { name: "Larger" }).tap();
+    const area = await shownArea(page);
     await page.getByRole("button", { name: "Match this area" }).tap();
     await expect(page.getByText("Matching the area you picked.")).toBeVisible();
     await expect(result(page, /Hot Pink/)).toBeVisible();
     expect(mock.matches).toHaveLength(2);
+    await expectSent(page, mock.matches[1].image, area);
   });
+});
+
+test("the arrow keys keep working after the mouse was used beside the box", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/polishes/match/");
+  await choose(page, await mapPhoto(page));
+  await page.getByRole("button", { name: "Pick an area" }).click();
+  await expect(box(page)).toBeFocused();
+  const photo = (await page.getByRole("img", { name: "Your photo" }).boundingBox())!;
+  await page.mouse.move(photo.x + photo.width * 0.05, photo.y + photo.height * 0.05);
+  await page.mouse.down();
+  await page.mouse.move(photo.x + photo.width * 0.4, photo.y + photo.height * 0.6, { steps: 5 });
+  await page.mouse.up();
+  await expect(box(page)).toBeFocused();
+  const drawn = await shownArea(page);
+  expect(Math.round(drawn.left)).toBe(5);
+  await page.keyboard.press("ArrowRight");
+  expect((await shownArea(page)).left).toBeCloseTo(drawn.left + 5, 1);
+  await page.keyboard.press("Escape");
+  await expect(box(page)).toHaveCount(0);
 });

@@ -30,6 +30,9 @@ export const REGION_STEP = 0.05;
 /** How close to a corner a press grabs it, in display pixels (a 44 px target). */
 export const CORNER_REACH_PX = 22;
 
+/** A press that moved less than this (display pixels) is a tap, not a drag. */
+export const TAP_SLOP_PX = 8;
+
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 /** Keeps repeated steps from drifting (0.1 + 0.2). */
@@ -71,6 +74,10 @@ export function scaleRegion(region: ImageRegion, factor: number): ImageRegion {
 /** The same box with its middle on `center` (image fractions): a tap on the photo. */
 export function centerRegionOn(region: ImageRegion, center: Point): ImageRegion {
   return fit({ ...region, x: center.x - region.width / 2, y: center.y - region.height / 2 });
+}
+
+export function isTap(start: Point, end: Point): boolean {
+  return Math.hypot(end.x - start.x, end.y - start.y) < TAP_SLOP_PX;
 }
 
 export type RegionCorner = "nw" | "ne" | "sw" | "se";

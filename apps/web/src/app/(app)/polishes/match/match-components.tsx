@@ -22,6 +22,7 @@ import {
   centerRegionOn,
   describeRegion,
   dragCorner,
+  isTap,
   moveRegion,
   REGION_CORNERS,
   regionForKey,
@@ -201,7 +202,7 @@ export function PhotoPreview({ src, width, height, region, onRegionChange, onCon
   );
 }
 
-type Drag = { grip: RegionCorner | "move" | "draw"; start: Point; from: ImageRegion };
+type Drag = { pointerId: number; grip: RegionCorner | "move" | "draw"; start: Point; from: ImageRegion };
 
 const CORNER_CLASS: Record<RegionCorner, string> = {
   nw: "-left-1 -top-1",
@@ -240,7 +241,7 @@ function AreaPicker({
   function handleMove(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
     const at = locate(event);
-    if (!drag || !at) return;
+    if (!drag || !at || event.pointerId !== drag.pointerId) return;
     const dx = (at.point.x - drag.start.x) / at.width;
     const dy = (at.point.y - drag.start.y) / at.height;
     if (drag.grip === "move") onRegionChange(moveRegion(drag.from, dx, dy));
@@ -269,19 +270,28 @@ function AreaPicker({
         const at = locate(event);
         if (!at) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        dragRef.current = { grip: regionGripAt(at.point, region, at.width, at.height) ?? "draw", start: at.point, from: region };
+        boxRef.current?.focus({ preventScroll: true });
+        dragRef.current = {
+          pointerId: event.pointerId,
+          grip: regionGripAt(at.point, region, at.width, at.height) ?? "draw",
+          start: at.point,
+          from: region,
+        };
       }}
+      // A press beside the box would take the focus, and the arrow keys with it.
+      onMouseDown={(event) => event.preventDefault()}
       onPointerMove={handleMove}
       onPointerUp={(event) => {
         const drag = dragRef.current;
-        const at = locate(event);
+        if (event.pointerId !== drag?.pointerId) return;
         dragRef.current = null;
-        if (!drag || !at || drag.grip !== "draw") return;
-        if (regionFromDrag(drag.start, at.point, at.width, at.height)) return;
+        const at = locate(event);
+        // A tap brings the box to the spot, wherever it is: beside the box, inside it or on a corner.
+        if (!at || !isTap(drag.start, at.point)) return;
         onRegionChange(centerRegionOn(drag.from, { x: at.point.x / at.width, y: at.point.y / at.height }));
       }}
-      onPointerCancel={() => {
-        dragRef.current = null;
+      onPointerCancel={(event) => {
+        if (event.pointerId === dragRef.current?.pointerId) dragRef.current = null;
       }}
     >
       {/* The huge spread shadow dims everything outside the box (the layer clips it). */}

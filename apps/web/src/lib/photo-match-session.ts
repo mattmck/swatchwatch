@@ -1,5 +1,6 @@
 import type { PolishImageMatchResponse } from "swatchwatch-shared";
 import type { DownscaledImage } from "@/lib/image-downscale";
+import type { ImageRegion } from "@/lib/image-region";
 
 /**
  * In-memory home of the last photo match (#105), so that leaving `/polishes/match` for a polish
@@ -8,13 +9,16 @@ import type { DownscaledImage } from "@/lib/image-downscale";
  * Module scope survives client-side navigation in the App Router but not a reload or a new tab,
  * which is the point: the photo is never written to storage, the URL or the server. Responses
  * are cached per server-side filter key (`matchRequestKey`), so switching back to a scope you
- * already looked at does not re-upload the photo.
+ * already looked at does not re-upload the photo. They are only good while the page stays open: the
+ * inventory may change on any other page, so the page asks again when it is returned to (#989).
  */
 export interface PhotoMatchSession {
   /** The downscaled photo that was sent (what the results describe). */
   image: DownscaledImage;
   /** The full photo, when `image` is a cropped region of it. */
   fullImage: DownscaledImage | null;
+  /** The area of `fullImage` that `image` shows. */
+  region: ImageRegion | null;
   responses: Map<string, PolishImageMatchResponse>;
 }
 
@@ -28,8 +32,12 @@ export function getPhotoMatchSession(): PhotoMatchSession | null {
 }
 
 /** Start a new session for a photo (drops every cached response of the previous one). */
-export function startPhotoMatchSession(image: DownscaledImage, fullImage: DownscaledImage | null = null): PhotoMatchSession {
-  session = { image, fullImage, responses: new Map() };
+export function startPhotoMatchSession(
+  image: DownscaledImage,
+  fullImage: DownscaledImage | null = null,
+  region: ImageRegion | null = null
+): PhotoMatchSession {
+  session = { image, fullImage, region, responses: new Map() };
   return session;
 }
 
@@ -60,6 +68,12 @@ export function forgetOtherPhotoMatchResponses(key: string): void {
   }
 }
 
+/** Forget every cached response and keep the photo: the inventory may have changed since. */
+export function forgetPhotoMatchResponses(): void {
+  session?.responses.clear();
+}
+
+/** Forget the photo too: it was cleared, or the user signs out. */
 export function clearPhotoMatchSession(): void {
   session = null;
 }
