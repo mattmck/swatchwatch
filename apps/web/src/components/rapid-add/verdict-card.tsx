@@ -485,8 +485,8 @@ const CARD_SETTLE_MS = 500;
  * Covers a card that has just appeared. It comes up by itself, or in place of the last one, so a
  * tap already on its way was meant for what was there before and must not add a bottle (#788).
  */
-function TapShield({ verdict }: { verdict: CaptureVerdict }) {
-  const [settled, setSettled] = useState<CaptureVerdict | null>(null);
+export function TapShield({ verdict }: { verdict: CaptureVerdict | string }) {
+  const [settled, setSettled] = useState<CaptureVerdict | string | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(verdict), CARD_SETTLE_MS);
     return () => clearTimeout(timer);

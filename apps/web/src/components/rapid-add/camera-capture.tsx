@@ -110,6 +110,8 @@ export interface ViewfinderStatus {
   tone: "success" | "info" | "warning";
   text: string;
   action?: { label: string; onClick: () => void };
+  /** The same words are announced elsewhere on the page: this copy is only to be seen. */
+  quiet?: boolean;
 }
 
 export interface CameraCaptureEvent {
@@ -799,7 +801,10 @@ function ViewfinderStatusPill({ status }: { status: ViewfinderStatus }) {
   const Icon = STATUS_TONE_ICON[status.tone];
   return (
     // Click-through, so a tap on the pill's band still takes the photo; only its action button takes taps.
-    <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center" role="status" aria-live="polite">
+    <div
+      className="pointer-events-none absolute inset-x-3 top-3 flex justify-center"
+      {...(status.quiet ? { "aria-hidden": true } : { role: "status", "aria-live": "polite" })}
+    >
       <div
         className={cn(
           "flex max-w-full items-center gap-2 rounded-2xl px-3 py-1.5 text-sm font-medium shadow-lg backdrop-blur",

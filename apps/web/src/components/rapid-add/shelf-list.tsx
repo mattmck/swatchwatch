@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Heart, History, Plus, Trash2 } from "lucide-react";
+import { Heart, History, ListChecks, Plus, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ColorDot } from "@/components/color-dot";
 import { manualAddHref } from "@/lib/capture-verdict";
 import { detailHref } from "@/lib/detail-href";
+import { HOLD_COPY } from "@/lib/inventory-mode";
+import { entryName } from "@/lib/inventory-run";
 import {
   formatShelfAge,
   SHELF_VERDICT_LABELS,
@@ -28,6 +30,10 @@ export interface ShelfListProps {
   /** Entry the verdict card shows right now (its actions live on the card). */
   currentKey: string | null;
   onAction: (entry: ShelfEntry, action: Exclude<ShelfQuickAction, "manual">) => void;
+  /** Inventory mode (#533): bottles that wait, with the way to answer them; absent when none do. */
+  review?: { count: number; onReview: () => void };
+  /** Entries whose automatic add is on its way. */
+  savingKeys?: ReadonlySet<string>;
   onManualAdd: (entry: ShelfEntry) => void;
   onClear: () => void;
 }
@@ -38,12 +44,30 @@ const CHIP_CLASSES: Record<ShelfVerdict, string> = {
   near_dupe: "bg-orange-100 text-orange-900 dark:bg-orange-950/50 dark:text-orange-100",
   new: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100",
   not_found: "bg-muted text-muted-foreground",
+  pick: "bg-violet-100 text-violet-900 dark:bg-violet-950/50 dark:text-violet-100",
+  create: "bg-muted text-muted-foreground",
 };
 
 const ACTED_COPY = {
   added: "Added",
   wishlisted: "On wishlist",
   bought_another: "Bottle added",
+} as const;
+
+const ACTION_ICONS = {
+  add: <Plus aria-hidden />,
+  bought_another: <Plus aria-hidden />,
+  wishlist: <Heart aria-hidden />,
+  review: <ListChecks aria-hidden />,
+  undo: <Undo2 aria-hidden />,
+} as const;
+
+const ACTION_LABELS = {
+  add: "Add",
+  bought_another: "I bought another",
+  wishlist: "Wishlist",
+  review: "Review",
+  undo: "Undo",
 } as const;
 
 /** Re-render once a minute so "2 min ago" stays true. */
@@ -54,13 +78,6 @@ function useNow(intervalMs = 30_000): number {
     return () => window.clearInterval(id);
   }, [intervalMs]);
   return now;
-}
-
-function entryName(entry: ShelfEntry): string {
-  if (entry.display) return entry.display;
-  const learned = [entry.brand, entry.shadeName].filter(Boolean).join(" — ");
-  if (learned) return learned;
-  return entry.gtin ? `Barcode ${entry.gtin}` : "Unnamed scan";
 }
 
 function CountPill({ label, value, verdict }: { label: string; value: number; verdict: ShelfVerdict }) {
@@ -89,8 +106,13 @@ export function ShelfList(props: ShelfListProps) {
           This shelf <span className="text-sm font-normal text-muted-foreground">({counts.total})</span>
         </h2>
         <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={props.onClear}>
-          <Trash2 aria-hidden /> Clear shelf
+          <Trash2 aria-hidden /> {props.review ? "Clear finished" : "Clear shelf"}
         </Button>
+        {props.review && (
+          <Button type="button" variant="brand" size="sm" className="pointer-coarse:h-11" onClick={props.review.onReview}>
+            <ListChecks aria-hidden /> Review {props.review.count} waiting
+          </Button>
+        )}
       </div>
 
       <ul aria-label="Shelf counts" className="flex flex-wrap gap-1.5">
@@ -98,6 +120,7 @@ export function ShelfList(props: ShelfListProps) {
         <CountPill label="wishlist" value={counts.wishlist} verdict="wishlist" />
         <CountPill label="new" value={counts.new} verdict="new" />
         {counts.nearDupe > 0 && <CountPill label="near-dupe" value={counts.nearDupe} verdict="near_dupe" />}
+        {counts.pick > 0 && <CountPill label="to pick" value={counts.pick} verdict="pick" />}
         <CountPill label="not found" value={counts.notFound} verdict="not_found" />
       </ul>
 
@@ -106,7 +129,8 @@ export function ShelfList(props: ShelfListProps) {
           const status = shelfStatus(entry);
           const pending = pendingKey === entry.key;
           const isCurrent = currentKey === entry.key;
-          const actions = isCurrent ? [] : shelfQuickActions(entry);
+          const saving = props.savingKeys?.has(entry.key) ?? false;
+          const actions = isCurrent || saving ? [] : shelfQuickActions(entry);
           const name = entryName(entry);
           return (
             <li
@@ -136,6 +160,8 @@ export function ShelfList(props: ShelfListProps) {
                     <span className={cn("rounded-full px-2 py-0.5 font-medium", CHIP_CLASSES[entry.verdict])}>
                       {SHELF_VERDICT_LABELS[entry.verdict]}
                     </span>
+                    {saving && <span>Adding…</span>}
+                    {entry.auto === "undone" && <span>Taken back</span>}
                     {entry.acted && (
                       <span className={cn("rounded-full px-2 py-0.5 font-medium", CHIP_CLASSES[status])}>
                         {ACTED_COPY[entry.acted]}
@@ -147,6 +173,11 @@ export function ShelfList(props: ShelfListProps) {
                     </time>
                     {isCurrent && <span>· showing above</span>}
                   </div>
+                  {entry.hold && entry.hold.state !== "done" && !saving && (
+                    <p className="text-xs text-muted-foreground">
+                      {entry.hold.state === "waiting" ? "Waiting for you" : "Skipped"}: {HOLD_COPY[entry.hold.reason]}
+                    </p>
+                  )}
                   {entry.verdict === "near_dupe" && entry.dupe && (
                     <p className="text-xs text-muted-foreground">
                       {entry.dupe.grade === "high" ? "Close dupe of" : "Like"} your {entry.dupe.name}
@@ -178,14 +209,7 @@ export function ShelfList(props: ShelfListProps) {
                         </Button>
                       );
                     }
-                    const label =
-                      action === "wishlist"
-                        ? "Wishlist"
-                        : action === "bought_another"
-                          ? "I bought another"
-                          : status === "wishlist"
-                            ? "I bought it"
-                            : "Add";
+                    const label = action === "add" && status === "wishlist" ? "I bought it" : ACTION_LABELS[action];
                     return (
                       <Button
                         key={action}
@@ -197,7 +221,7 @@ export function ShelfList(props: ShelfListProps) {
                         aria-label={`${label}: ${name}`}
                         onClick={() => props.onAction(entry, action)}
                       >
-                        {action === "wishlist" ? <Heart aria-hidden /> : <Plus aria-hidden />}
+                        {ACTION_ICONS[action]}
                         {pending ? "Saving…" : label}
                       </Button>
                     );

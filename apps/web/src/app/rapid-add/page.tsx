@@ -19,6 +19,8 @@ import { BottlePromptPanel } from "@/components/rapid-add/bottle-prompt-panel";
 import { CaptureQuestionPanel } from "@/components/rapid-add/capture-question-panel";
 import { VerdictCard } from "@/components/rapid-add/verdict-card";
 import { ShelfList } from "@/components/rapid-add/shelf-list";
+import { InventoryModeSwitch, InventoryRunBar } from "@/components/rapid-add/inventory-mode";
+import { ReviewPass } from "@/components/rapid-add/review-pass";
 import { InstallPrompt } from "@/components/install-prompt";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +29,8 @@ import { useBottleCheck } from "@/hooks/rapid-add/use-bottle-check";
 import { useScanPhotos } from "@/hooks/rapid-add/use-scan-photos";
 import { useScanShelf } from "@/hooks/rapid-add/use-scan-shelf";
 import { useVerdictActions } from "@/hooks/rapid-add/use-verdict-actions";
+import { useInventoryRun } from "@/hooks/rapid-add/use-inventory-run";
+import { useShelfReview } from "@/hooks/rapid-add/use-shelf-review";
 import { useCaptureView } from "@/hooks/rapid-add/use-capture-view";
 import {
   ScanError,
@@ -58,6 +62,8 @@ export default function RapidAddPage() {
   const photos = useScanPhotos(scan, check);
   const scanShelf = useScanShelf(scan);
   const actions = useVerdictActions(scan, check, scanShelf);
+  const inventory = useInventoryRun(scan, photos, scanShelf, actions);
+  const review = useShelfReview(scanShelf, inventory);
   const view = useCaptureView(scan);
   const features = useUserFeatures();
   const {
@@ -145,6 +151,11 @@ export default function RapidAddPage() {
   useEffect(() => {
     if (session.error) verdictErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [session.error]);
+  // On a phone the switch and the title take the room the camera needs while a bin is gone through.
+  const inRun = inventory.on;
+  useEffect(() => {
+    if (inRun) cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [inRun, cameraSectionRef]);
   const showAddFrames = bottleSequence && session.verdict?.kind === "add";
   const batchBrandConfirmed = batchHeaderLabel(sticky) !== null;
   const batchBrandField = bottleSequence ? (
@@ -165,7 +176,9 @@ export default function RapidAddPage() {
       : !canAddFrame(frames)
         ? frameCapMessage({ bottleSequence })
         : bottleSequence
-          ? "Nothing is added until you tap Add."
+          ? inventory.on
+            ? "Bottles we're sure about are added without a tap."
+            : "Nothing is added until you tap Add."
           : "A match is added to your collection; if you already own it you can undo the extra bottle.";
   const retryAction = failedAction && failedAction.message === session.error && !busy ? failedAction : null;
   const retry =
@@ -189,9 +202,39 @@ export default function RapidAddPage() {
     ) : session.error ? (
       <ScanError message={session.error} onRetry={retry} />
     ) : null;
+  const undoAdd = (key: string, via: "notice" | "shelf") => {
+    const entry = shelf.entries.find((candidate) => candidate.key === key);
+    if (entry) void inventory.undo(entry, via);
+  };
   const frameStrip = (
     <FrameStrip frames={frames} onRetry={handleRetryFrame} onRemove={(localId) => removeFailedFrames([localId])} />
   );
+
+  const header = (
+    <div className="flex items-center justify-between gap-3 md:items-start">
+      <div>
+        <h1 className="heading-page">Rapid Add</h1>
+        <p className="hidden text-muted-foreground md:block landscape:[@media(max-height:500px)]:hidden">
+          Take photos of a bottle to see if you already own it — or add it in one tap.
+        </p>
+      </div>
+      {features.manualAdd && (
+        <Button asChild variant="outline" size="sm">
+          <Link href={manualAddHref({})}>Manual Add</Link>
+        </Button>
+      )}
+    </div>
+  );
+
+  // The review takes the camera's place; the scan in progress is kept and goes on after it.
+  if (review.step.at !== "closed") {
+    return (
+      <div className="mx-auto max-w-3xl space-y-3 pb-16 md:space-y-5 pointer-coarse:[&_button]:min-h-11">
+        {header}
+        <ReviewPass review={review} inventory={inventory} entries={shelf.entries} />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -201,19 +244,9 @@ export default function RapidAddPage() {
         verdictAsSheet && "max-md:pb-[70dvh] max-md:landscape:[@media(max-height:500px)]:pb-[90dvh]",
       )}
     >
-      <div className="flex items-center justify-between gap-3 md:items-start">
-        <div>
-          <h1 className="heading-page">Rapid Add</h1>
-          <p className="hidden text-muted-foreground md:block landscape:[@media(max-height:500px)]:hidden">
-            Take photos of a bottle to see if you already own it — or add it in one tap.
-          </p>
-        </div>
-        {features.manualAdd && (
-          <Button asChild variant="outline" size="sm">
-            <Link href={manualAddHref({})}>Manual Add</Link>
-          </Button>
-        )}
-      </div>
+      {header}
+
+      {inventory.available && <InventoryModeSwitch inventory={inventory} />}
 
       {session.verdict && (
         <div ref={verdictRef} className={cn("scroll-mt-4", verdictAsSheet && VERDICT_SHEET_CLASS)}>
@@ -248,6 +281,11 @@ export default function RapidAddPage() {
         <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6 landscape:[@media(max-height:500px)]:flex landscape:[@media(max-height:500px)]:flex-col">
           {batchBrandConfirmed && batchBrandField}
 
+          <InventoryRunBar
+            inventory={inventory}
+            onReview={review.start}
+            onUndo={(key) => undoAdd(key, "notice")}
+          />
           <SavedNoticeLine notice={session.verdict ? null : notice} />
           {lateFailure && <LateFailureLine message={lateFailure} />}
 
@@ -270,9 +308,10 @@ export default function RapidAddPage() {
           )}
 
           <CameraCapture
-            scanBarcodes={scanning && captureMode.ready}
+            scanBarcodes={scanning && captureMode.ready && !inventory.paused}
             captureDisabled={
               !captureMode.ready ||
+              inventory.paused ||
               phase === "verdict" ||
               phase === "resolving" ||
               !hasRoomForFrame ||
@@ -283,7 +322,7 @@ export default function RapidAddPage() {
             hideFrameTypeOptions={bottleSequence || !captureMode.ready}
             onCapture={handleCapture}
             scanKey={bottleKey}
-            autoCaptureKey={autoCaptureKey}
+            autoCaptureKey={inventory.paused ? null : autoCaptureKey}
             autoCaptureArrival={
               bottleSequence ? autoShutterArrival({ frames, surface: activeView?.surface ?? null }) : "empty"
             }
@@ -292,7 +331,8 @@ export default function RapidAddPage() {
             status={viewfinderStatus}
             onCameraError={(kind) => trackEvent("rapid_add.camera_error", { kind })}
             // What went wrong, and how to go on, between the picture and the shutter.
-            notice={phase !== "verdict" ? errorAlert : null}
+            // A run that hit the hour's photo limit says so itself, with the time to carry on.
+            notice={phase !== "verdict" && !inventory.limit ? errorAlert : null}
           />
 
           {!showAddFrames && frameStrip}
@@ -341,11 +381,17 @@ export default function RapidAddPage() {
       <ShelfList
         entries={shelf.entries}
         repeatKey={shelf.repeatKey}
-        pendingKey={shelfPendingKey}
+        pendingKey={shelfPendingKey ?? inventory.undoingKey}
         currentKey={session.verdict ? shelf.currentKey : null}
-        onAction={(entry, action) => void handleShelfAction(entry, action)}
+        savingKeys={inventory.saving}
+        review={inventory.waiting.length > 0 ? { count: inventory.waiting.length, onReview: review.start } : undefined}
+        onAction={(entry, action) => {
+          if (action === "review") review.open(entry);
+          else if (action === "undo") undoAdd(entry.key, "shelf");
+          else void handleShelfAction(entry, action);
+        }}
         onManualAdd={(entry) => trackShelf("manual", entry)}
-        onClear={handleClearShelf}
+        onClear={() => handleClearShelf(inventory.on ? inventory.run : null)}
       />
       {shelfError && <ShelfError message={shelfError} />}
 

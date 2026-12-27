@@ -27,7 +27,6 @@ import {
   takeManualSave,
   writeShelf,
   type ShelfEntry,
-  type ShelfQuickAction,
   type ShelfTelemetryAction,
 } from "@/lib/rapid-add-shelf";
 import type { BottleScan } from "@/hooks/rapid-add/use-bottle-scan";
@@ -124,7 +123,8 @@ export function useScanShelf(scan: BottleScan) {
     else if (starts && !(entry.shadeId && dupeCheckedRef.current.has(entry.shadeId))) checkShelfDupe(entry);
   }, [session.verdict, session.quantityRestored, session.captureId, shelfKey, trackShelf, checkShelfDupe, dupeCheckedRef]);
 
-  async function handleShelfAction(entry: ShelfEntry, action: Exclude<ShelfQuickAction, "manual">) {
+  /** Saves what a quick action says. False when it did not; the shelf's error line says why. */
+  async function handleShelfAction(entry: ShelfEntry, action: "add" | "wishlist" | "bought_another"): Promise<boolean> {
     setShelfPendingKey(entry.key);
     if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
     setShelfError(null);
@@ -138,15 +138,17 @@ export function useScanShelf(scan: BottleScan) {
         if (action === "wishlist") {
           if (current.status === "owned") {
             setShelfError("You own this one now, so it stays in your collection.");
-            return;
+            return false;
           }
           await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
           dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
         } else {
-          const tried = shelfTargetRef.current.get(entry.key);
+          const tried = shelfTargetRef.current.get(entry.key) ?? entry.target;
           const quantity =
             tried === undefined ? shelfQuantity(current, action) : Math.max(tried, shelfQuantity(current, "add"));
           shelfTargetRef.current.set(entry.key, quantity);
+          // An answer of the review can be given again after a reload: it must not count twice.
+          if (entry.hold) dispatchShelf({ type: "target", key: entry.key, quantity });
           const updated = await withTimeout(
             updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
             QUICK_REQUEST_TIMEOUT_MS,
@@ -167,17 +169,20 @@ export function useScanShelf(scan: BottleScan) {
       }
       // Keep the ownership snapshot right for the next label scan.
       void loadSnapshot();
+      return true;
     } catch (error) {
       // The entry's buttons stay enabled, so tapping the same one again retries.
       setShelfError(actionFailureMessage(action, error));
+      return false;
     } finally {
       setShelfPendingKey(null);
     }
   }
 
-  function handleClearShelf() {
+  /** `run`: the inventory run in progress, whose bottles can still be undone. */
+  function handleClearShelf(run: string | null = null) {
     trackShelf("clear");
-    dispatchShelf({ type: "cleared" });
+    dispatchShelf({ type: "cleared", run });
     setShelfError(null);
   }
 
@@ -188,6 +193,7 @@ export function useScanShelf(scan: BottleScan) {
     dispatchShelf,
     shelfPendingKey,
     shelfError,
+    setShelfError,
     trackShelf,
     handleShelfAction,
     handleClearShelf,

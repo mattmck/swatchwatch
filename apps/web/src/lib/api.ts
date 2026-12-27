@@ -8,6 +8,9 @@ import type {
   ConnectorProtocol,
   CaptureAnswerRequest,
   CaptureAnswerResponse,
+  CaptureAutoAddRequest,
+  CaptureAutoAddResponse,
+  CaptureAutoAddUndoResponse,
   CaptureCheckResponse,
   CaptureDismissResponse,
   CaptureFinalizeResponse,
@@ -946,6 +949,25 @@ export async function dismissCapture(captureId: string): Promise<CaptureDismissR
     keepalive: true,
   });
   return handleResponse<CaptureDismissResponse>(response);
+}
+
+/** Inventory mode (#533): adds the scan's polish without a tap, once per scan, and only one that is not on the list at all. */
+export async function autoAddCapture(captureId: string, data: CaptureAutoAddRequest): Promise<CaptureAutoAddResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/auto-add`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<CaptureAutoAddResponse>(response);
+}
+
+/** Takes that add back; safe to repeat. */
+export async function undoAutoAddCapture(captureId: string): Promise<CaptureAutoAddUndoResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/auto-add`, {
+    method: "DELETE",
+    headers: await getAuthHeaders(),
+  });
+  return handleResponse<CaptureAutoAddUndoResponse>(response);
 }
 
 export async function getCaptureStatus(captureId: string): Promise<CaptureStatusResponse> {

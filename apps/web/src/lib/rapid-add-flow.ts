@@ -666,6 +666,15 @@ const SCAN_FULL_MESSAGE = "This scan can't take any more photos. Tap Start over 
 /** Shown for a 429 that is not the frame cap's own (a proxy's, say) or carries no sentence. */
 export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
 
+/** Seconds until the frame cap takes a photo again, when that is why this one was refused; else null. */
+export function frameLimitSeconds(error: unknown): number | null {
+  const failure = error as { status?: unknown; body?: { code?: unknown; retryAfterSeconds?: unknown } | null } | null;
+  if (failure?.status !== 429 || failure.body?.code !== CAPTURE_RATE_LIMITED_CODE) return null;
+  const seconds = failure.body.retryAfterSeconds;
+  // The window is an hour: without a number, that is the longest it can be.
+  return typeof seconds === "number" && seconds > 0 ? seconds : 3600;
+}
+
 /** The server refused the photo itself (unreadable, or too large): sending it again cannot work. */
 export function photoNeedsRetake(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status;
