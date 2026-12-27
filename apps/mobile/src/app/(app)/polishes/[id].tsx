@@ -11,7 +11,6 @@ import {
   type PolishStatus,
 } from "swatchwatch-shared";
 import {
-  deletePolish,
   errorMessage,
   getPolish,
   getPolishDupes,
@@ -46,9 +45,11 @@ import {
   POLISH_STATUS_LABELS,
   quickLogRole,
   statusActionsFor,
-  statusChangePatch,
   type StatusAction,
 } from "@/lib/status";
+import { keepShownExtras } from "@/lib/status-change";
+import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { changeStatus } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -98,6 +99,13 @@ export default function PolishDetailScreen() {
     };
   }, [id]);
 
+  // This screen can be open twice in the stack ("Goes with"), and Manis and Rapid Add change polishes too.
+  useRowsOnCollectionChange({
+    replace: useCallback((changedId: string, next: Polish) => setPolish((now) => (now?.id === changedId ? keepShownExtras(next, now) : now)), []),
+    reload: useCallback(() => void load(), [load]),
+    manis: true,
+  });
+
   // "You own N close dupes" (#265) — only interesting when this one isn't the owned bottle.
   useEffect(() => {
     if (!polish || isOwnedPolish(polish)) return;
@@ -129,15 +137,11 @@ export default function PolishDetailScreen() {
     setActionError(null);
     setNotice(null);
     try {
-      if (action.kind === "remove") {
-        await deletePolish(polish.id);
-        setNotice("Removed from your wishlist.");
-        await load();
-      } else {
-        const updated = await updatePolish(polish.id, statusChangePatch(polish, action.status));
-        setPolish(updated);
-        setNotice(statusNotice(action.status));
-      }
+      const change = await changeStatus(polish, action.kind === "remove" ? null : action.status);
+      if (change.kind === "cancelled") return;
+      setPolish(keepShownExtras(change.polish, polish));
+      if (change.kind === "outdated") setActionError(change.message);
+      else setNotice(action.kind === "remove" ? "Removed from your wishlist." : statusNotice(action.status));
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't update this polish."));
     } finally {

@@ -1,4 +1,4 @@
-import { route } from "./setup";
+import { focus, route } from "./setup";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -49,7 +49,8 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
 
 let mounted: { root: Root; host: HTMLElement } | null = null;
 
-const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+/** Let answers arrive and timers of a few ms run; `ms` for a longer one (a debounce). */
+export const settle = (ms = 20) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
 
 export interface Rendered {
   text: () => string;
@@ -72,6 +73,7 @@ export async function render(screen: ReactElement, options: { api: Api; saved?: 
   requests.length = 0;
   route.params = { ...options.params };
   route.visited = [];
+  focus.set(true);
 
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -105,6 +107,14 @@ export async function render(screen: ReactElement, options: { api: Api; saved?: 
     valueOf: (label) => field(label)?.value,
     requests,
   };
+}
+
+/** Another screen comes in front, something happens there, and the user goes back. */
+export async function behindAnotherScreen(happens: () => Promise<unknown>): Promise<void> {
+  await act(async () => focus.set(false));
+  await act(async () => void (await happens()));
+  await act(async () => focus.set(true));
+  await settle();
 }
 
 /** What the auth provider does on sign-out: the data goes first, then the screens. */

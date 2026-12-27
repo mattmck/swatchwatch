@@ -13,6 +13,7 @@ import {
   shelfReducer,
   shelfStatus,
   shelfToStored,
+  shelfWrite,
   type ShelfEntry,
   type ShelfState,
 } from "./shelf";
@@ -173,5 +174,30 @@ describe("formatShelfAge", () => {
     assert.equal(formatShelfAge(0, 10_000), "just now");
     assert.equal(formatShelfAge(0, 120_000), "2 min ago");
     assert.equal(formatShelfAge(0, 3_600_000 * 2), "2 h ago");
+  });
+});
+
+describe("shelfWrite", () => {
+  const now = (status: "owned" | "wishlist" | null, quantity = 0) => ({ name: "Coral", status, quantity });
+
+  it("does what the button says when the shelf is right", () => {
+    assert.deepEqual(shelfWrite("add", now(null)), { patch: { status: "owned", quantity: 1 }, acted: "added", quantity: 1 });
+    assert.deepEqual(shelfWrite("wishlist", now(null)), { patch: { status: "wishlist" }, acted: "wishlisted" });
+    assert.deepEqual(shelfWrite("bought_another", now("owned", 2)).patch, { status: "owned", quantity: 3 });
+  });
+
+  it("never moves a bottle that was added since to the wishlist, and says so", () => {
+    const result = shelfWrite("wishlist", now("owned", 3));
+    assert.equal(result.patch, null);
+    assert.equal(result.acted, "added");
+    assert.match(result.message ?? "", /already in your collection/);
+  });
+
+  it("never sets the count of a bottle that was added since back to one", () => {
+    assert.deepEqual(shelfWrite("add", now("owned", 3)), { patch: null, acted: "added", quantity: 3, message: undefined });
+  });
+
+  it("another bottle of one that is no longer owned is the first again", () => {
+    assert.deepEqual(shelfWrite("bought_another", now(null, 4)).patch, { status: "owned", quantity: 1 });
   });
 });

@@ -34,6 +34,7 @@ import {
   dismissCapture,
   errorMessage,
   finalizeCapture,
+  getPolish,
   startCapture,
   updatePolish,
 } from "@/api/client";
@@ -82,6 +83,7 @@ import {
   shelfEntryFromVerdict,
   shelfReducer,
   shelfToStored,
+  shelfWrite,
   type ShelfActed,
   type ShelfEntry,
   type ShelfQuickAction,
@@ -572,22 +574,18 @@ export default function RapidAddScreen() {
     if (shelfKeyRef.current) dispatchShelf({ type: "acted", key: shelfKeyRef.current, acted, quantity });
   }
 
-  /** A shelf entry's quick action: the same calls as the verdict card, nothing without a tap. */
+  /** A shelf entry's quick action, by what the polish is now (`shelfWrite`); nothing without a tap. */
   async function shelfAction(entry: ShelfEntry, action: ShelfQuickAction) {
     if (!entry.shadeId) return;
     setShelfBusyKey(entry.key);
     setError(null);
     try {
-      if (action === "bought_another") {
-        const target = (entry.quantity ?? 1) + 1;
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: target });
-        dispatchShelf({ type: "acted", key: entry.key, acted: "bought_another", quantity: updated.quantity ?? target });
-      } else if (action === "add") {
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: 1 });
-        dispatchShelf({ type: "acted", key: entry.key, acted: "added", quantity: updated.quantity ?? 1 });
-      } else {
-        await updatePolish(entry.shadeId, { status: "wishlist" });
-        dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
+      const { patch, acted, quantity, message } = shelfWrite(action, await getPolish(entry.shadeId));
+      const updated = patch && (await updatePolish(entry.shadeId, patch));
+      dispatchShelf({ type: "acted", key: entry.key, acted, quantity: acted === "wishlisted" ? undefined : (updated?.quantity ?? quantity) });
+      if (message) {
+        setError(message);
+        return;
       }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {

@@ -4,11 +4,13 @@ import { ActivityIndicator, FlatList, Pressable, TextInput, View } from "react-n
 import type { CatalogSearchResult, Polish } from "swatchwatch-shared";
 import { errorMessage, listPolishes, searchCatalog } from "@/api/client";
 import { ColorSearchPanel } from "@/components/color-search-panel";
-import { SearchRow, useSetPolishStatus } from "@/components/search-row";
+import { SearchRow } from "@/components/search-row";
 import { AppText, Button, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
-import { onCollectionChanged } from "@/lib/collection-events";
 import { normalizeHexParam } from "@/lib/color-search";
 import { manualAddRoute } from "@/lib/manual-add";
+import { replaceRow } from "@/lib/status-change";
+import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -72,6 +74,8 @@ function TextSearch() {
   const [suggestions, setSuggestions] = useState<CatalogSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** An Add or ♡ that did not go through; searching again does not take it back. */
+  const [actionError, setActionError] = useState<string | null>(null);
   const [searched, setSearched] = useState("");
   const generation = useRef(0);
 
@@ -111,11 +115,11 @@ function TextSearch() {
   }, [query, run]);
 
   const replace = useCallback((id: string, next: Polish) => {
-    setResults((rows) => rows.map((r) => (r.id === id ? next : r)));
+    setResults((rows) => replaceRow(rows, id, next));
   }, []);
-  const { pending, setStatus } = useSetPolishStatus(replace, setError);
+  const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
   // A polish added or changed on another screen (its detail, Rapid Add) says so here too.
-  useEffect(() => onCollectionChanged(({ polish }) => polish && replace(polish.id, polish)), [replace]);
+  useRowsOnCollectionChange({ replace, reload: useCallback(() => void run(searched), [run, searched]) });
 
   return (
     <View style={{ flex: 1 }}>
@@ -146,6 +150,7 @@ function TextSearch() {
         {show.searchPhotoMatch && (
           <Button title="Match a photo to my collection" variant="outline" compact onPress={() => router.push("/match")} testID="open-match" />
         )}
+        {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} testID="search-action-error" />}
         {error && <ErrorBanner message={error} onRetry={() => void run(query.trim())} />}
         {loading && <ActivityIndicator color={theme.colors.primary} />}
         {!loading && Boolean(searched) && results.length > 0 && (
@@ -160,7 +165,10 @@ function TextSearch() {
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => (
-          <SearchRow polish={item} pending={Boolean(pending[item.id])} onSetStatus={(s) => void setStatus(item, s)} />
+          <SearchRow polish={item} pending={Boolean(pending[item.id])} onSetStatus={(s) => {
+            setActionError(null);
+            void setStatus(item, s);
+          }} />
         )}
         ItemSeparatorComponent={() => <View style={{ height: 1, marginLeft: 84, backgroundColor: theme.colors.border }} />}
         ListEmptyComponent={

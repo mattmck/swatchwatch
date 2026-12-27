@@ -64,7 +64,7 @@ describe("swaps", () => {
   it("swaps an owned alternative in and keeps the old polish as an alternative", () => {
     assert.ok(step, "fixture has a step with alternatives");
     const alt = step.alternatives[0];
-    const next = withSwap(NO_SWAPS, "k1", look, stepIndex, alt);
+    const next = withSwap(NO_SWAPS, "k1", look.templateId, stepIndex, alt);
     const [swapped] = applySwaps([look], next, "k1");
     const after = swapped.steps[stepIndex];
     assert.equal(after?.polish?.id, alt.id);
@@ -73,12 +73,12 @@ describe("swaps", () => {
 
   it("drops swaps made for another recommendation (Shuffle, vibe change)", () => {
     assert.ok(step);
-    const next = withSwap(NO_SWAPS, "k1", look, stepIndex, step.alternatives[0]);
+    const next = withSwap(NO_SWAPS, "k1", look.templateId, stepIndex, step.alternatives[0]);
     assert.equal(applySwaps([look], next, "k2")[0], look);
     // A swap under a new key starts from scratch instead of merging the stale ones.
     const other = looks[1];
-    const again = withSwap(next, "k2", other, 0, other.steps[0].alternatives[0] ?? other.steps[0].polish!);
-    assert.deepEqual(Object.keys(again.looks), [other.templateId]);
+    const again = withSwap(next, "k2", other.templateId, 0, other.steps[0].alternatives[0] ?? other.steps[0].polish!);
+    assert.deepEqual(again.swaps.map((s) => s.templateId), [other.templateId]);
   });
 });
 
@@ -104,10 +104,10 @@ describe("the second pass, with catalog rows", () => {
     assert.ok(look, "setup: a step to buy with an owned guess to swap in");
     const index = look.steps.findIndex((s) => s.source === "catalog" && s.alternatives.length > 0);
     const toBuy = look.steps[index].polish!;
-    const once = withSwap(NO_SWAPS, "k", look, index, look.steps[index].alternatives[0]);
+    const once = withSwap(NO_SWAPS, "k", look.templateId, index, look.steps[index].alternatives[0]);
     const [swapped] = applySwaps([look], once, "k");
     assert.equal(swapped.steps[index].alternatives[0].id, toBuy.id);
-    const [back] = applySwaps([look], withSwap(once, "k", swapped, index, toBuy), "k");
+    const [back] = applySwaps([look], withSwap(once, "k", look.templateId, index, toBuy), "k");
     assert.equal(back.steps[index].polish?.id, toBuy.id);
     assert.equal(back.steps[index].source, "catalog");
   });

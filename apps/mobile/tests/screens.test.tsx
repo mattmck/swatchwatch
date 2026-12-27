@@ -1,6 +1,6 @@
-import { answerWith, flags, kept, later, offline, pending, render, route, signOut, switchFeatures, unmount, type Api } from "./render";
+import { answerWith, behindAnotherScreen, flags, kept, later, offline, pending, render, route, settle, signOut, switchFeatures, unmount, type Api } from "./render";
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { createElement, type ComponentType } from "react";
 import type { CollectionStatsResponse, Manicure, Polish } from "swatchwatch-shared";
 import GapsRoute from "@/app/(app)/gaps";
@@ -9,7 +9,9 @@ import LooksRoute from "@/app/(app)/looks";
 import MatchRoute from "@/app/(app)/match";
 import CollectionScreen from "@/app/(app)/(tabs)/index";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
+import SearchScreen from "@/app/(app)/(tabs)/search";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
+import { deletePolish, updatePolish } from "@/api/client";
 import { useUserFeaturesLifecycle } from "@/lib/use-user-features";
 
 /** The screen inside what `(app)/_layout` does: nothing is drawn before the features are known. */
@@ -41,7 +43,7 @@ describe("a feature that is off", () => {
 });
 
 describe("Looks", () => {
-  const api = { ...BASE, "GET /looks": { looks: [] }, "GET /polishes?": page([]), "GET /polishes?status=owned": page(OWNED) };
+  const api = { ...BASE, "GET /looks": { looks: [] }, "GET /look-share": { shares: [] }, "GET /polishes?": page([]), "GET /polishes?status=owned": page(OWNED) };
 
   it("loading", async () => {
     const screen = await render(inApp(LooksRoute), { api: { ...api, "GET /polishes?status=owned": pending, "GET /looks": pending } });
@@ -220,7 +222,7 @@ describe("Photo Match", () => {
   });
 
   it("a failed Add keeps the matches and does not match again", async () => {
-    const api = { ...BASE, "POST /polishes/match-image": answer([catalogPolish], 6000), "GET /polishes/50/dupes": { dupeCount: 0, dupes: [] }, "PUT /polishes/50": offline };
+    const api = { ...BASE, "POST /polishes/match-image": answer([catalogPolish], 6000), "GET /polishes/50/dupes": { dupeCount: 0, dupes: [] }, "GET /polishes/50": catalogPolish, "PUT /polishes/50": offline };
     const screen = await render(inApp(MatchRoute), { api });
     await screen.press("Choose photo");
     await screen.press("Add Brand Shade 50 to your collection");
@@ -239,6 +241,156 @@ describe("Photo Match", () => {
     answerWith({ "POST /polishes/match-image": answer([catalogPolish], 6000) });
     await screen.press("Retry");
     assert.match(screen.text(), /Shade 50/);
+  });
+});
+
+/**
+ * #1013: a list kept on screen while the polish is added on its own page went on offering
+ * "♡ Wishlist", and a tap moved the bottle out of the collection. Every list with status buttons.
+ */
+describe("a polish that changed while its row was behind another screen", () => {
+  // Looks deals from a random seed: always the same ones here.
+  beforeEach(() => void mock.method(Math, "random", () => 0));
+  afterEach(() => mock.restoreAll());
+
+  const NONE = polish("50", "#1D3B8F", { status: null, quantity: 0 });
+  const OWNED_NOW = { ...NONE, status: "owned" as const, quantity: 1 };
+  const matches = (p: Polish) => ({
+    extractedColors: [{ hex: "#1D3B8F", fraction: 0.6, kind: "color" }],
+    matches: [],
+    candidateCount: 6000,
+    colorMatches: [{ hex: "#1D3B8F", matches: [{ polish: p, distance: 0.01, confidence: "high", matchedColor: "#1D3B8F" }] }],
+  });
+  /** Not the element itself: printing one when an assertion fails takes minutes. */
+  const offers = (screen: { button: (name: string) => unknown }, name: string) => screen.button(name) !== undefined;
+  const writes = (requests: string[]) => requests.filter((r) => /^(PUT|DELETE) /.test(r));
+  /** Whatever color a look asks for first is polish 50's; the ones asked for next are others'. */
+  const nearest = (p: Polish) => {
+    const colors: string[] = [];
+    return (url: URL) => {
+      const hex = url.searchParams.get("nearHex")?.split(",")[0];
+      if (!hex) return page([]);
+      if (!colors.includes(hex)) colors.push(hex);
+      return page([polish(String(50 + colors.indexOf(hex)), `#${hex.replace("#", "")}`, { status: null, quantity: 0, ...(hex === colors[0] ? { status: p.status } : {}) })]);
+    };
+  };
+  /** On its own page, or on any other screen: the API client is the one place that writes. */
+  const added = () => updatePolish("50", { status: "owned", quantity: 1 });
+
+  const lists: { name: string; screen: ComponentType; api: (p: Polish) => Api; open: (s: Awaited<ReturnType<typeof render>>) => Promise<void>; wishlist: string; add: string }[] = [
+    {
+      name: "Photo Match",
+      screen: MatchRoute,
+      api: (p) => ({ "POST /polishes/match-image": matches(p) }),
+      open: (s) => s.press("Choose photo"),
+      wishlist: "Wishlist Brand Shade 50",
+      add: "Add Brand Shade 50 to your collection",
+    },
+    {
+      name: "Search by text",
+      screen: SearchScreen,
+      api: (p) => ({ "GET /polishes?search=shade": page([p]) }),
+      open: async (s) => {
+        await s.type("Search the catalog", "shade");
+        await settle(400);
+      },
+      wishlist: "Wishlist Shade 50",
+      add: "Add Shade 50 to collection",
+    },
+    {
+      name: "Search by color",
+      screen: SearchScreen,
+      api: (p) => ({ "GET /polishes?category=color": page([p]), "GET /polishes?status=owned": page([]) }),
+      open: async (s) => {
+        await s.press("By color");
+        await s.press("Catalog");
+        await settle(300);
+      },
+      wishlist: "Wishlist Shade 50",
+      add: "Add Shade 50 to collection",
+    },
+    {
+      name: "a square of the gap map",
+      screen: GapsRoute,
+      api: (p) => ({ "GET /polishes?category=color": page(OWNED), "GET /catalog/gap-squares": { squares: {} }, "GET /polishes?nearHex": page([p]) }),
+      open: (s) => s.press("Greens, medium: none yet"),
+      wishlist: "Wishlist Shade 50",
+      add: "Add Shade 50 to collection",
+    },
+    {
+      name: "What a look is missing",
+      screen: LooksRoute,
+      api: (p) => ({ "GET /looks": { looks: [] }, "GET /look-share": { shares: [] }, "GET /polishes?": nearest(p), "GET /polishes?status=owned": page([polish("1", "#1D3B90")]) }),
+      open: (s) => s.press(/^Add missing items/),
+      wishlist: "Add Shade 50 to wishlist",
+      add: "Add Shade 50 to your collection",
+    },
+  ];
+
+  for (const { name, screen: Screen, api, open, wishlist, add } of lists) {
+    const start = async (polishNow: Polish = NONE) => {
+      const screen = await render(inApp(Screen), {
+        api: { ...BASE, ...api(polishNow), "GET /polishes/50": polishNow, "GET /polishes/50/dupes": { dupeCount: 0, dupes: [] }, "PUT /polishes/50": OWNED_NOW, "DELETE /polishes/50": { id: "50" } },
+      });
+      await open(screen);
+      return screen;
+    };
+
+    it(`${name}: added elsewhere, the row says owned on the way back and offers nothing`, async () => {
+      const screen = await start();
+      assert.ok(offers(screen, wishlist), "offered before");
+      await behindAnotherScreen(added);
+      assert.equal(offers(screen, wishlist), false);
+      assert.equal(offers(screen, add), false);
+      assert.match(screen.text(), /Owned/);
+    });
+
+    it(`${name}: owned on another device, a tap on the old ♡ sends nothing and says why`, async () => {
+      const screen = await start();
+      answerWith({ "GET /polishes/50": OWNED_NOW });
+      await screen.press(wishlist);
+      assert.deepEqual(writes(screen.requests), []);
+      assert.match(screen.text(), /Shade 50 is already in your collection, so nothing was changed\./);
+      assert.equal(offers(screen, wishlist), false);
+    });
+
+    it(`${name}: taken off the wishlist elsewhere, the rows are asked for again`, async () => {
+      const screen = await start({ ...NONE, status: "wishlist" });
+      assert.equal(offers(screen, wishlist), false);
+      answerWith({ ...api(NONE), "GET /polishes/50": NONE });
+      await behindAnotherScreen(() => deletePolish("50"));
+      await settle(300);
+      assert.ok(offers(screen, wishlist));
+    });
+  }
+
+  it("Photo Match: when the matches cannot be asked for again, that is said and they stay", async () => {
+    const screen = await render(inApp(MatchRoute), { api: { ...BASE, "POST /polishes/match-image": matches(NONE), "DELETE /polishes/9": { id: "9" } } });
+    await screen.press("Choose photo");
+    answerWith({ "POST /polishes/match-image": offline });
+    await behindAnotherScreen(() => deletePolish("9"));
+    assert.match(screen.text(), /some of these matches may be out of date/);
+    assert.match(screen.text(), /Shade 50/);
+    answerWith({ "POST /polishes/match-image": matches(OWNED_NOW) });
+    await screen.press("Retry");
+    assert.doesNotMatch(screen.text(), /out of date/);
+    assert.match(screen.text(), /Owned/);
+  });
+
+  it("a polish's own page, open twice: the first one shows what the second one did, and its buttons follow", async () => {
+    const wished = { ...NONE, status: "wishlist" as const };
+    const screen = await render(inApp(PolishDetailScreen), {
+      api: { ...BASE, "GET /polishes/50": wished, "GET /polishes/50/dupes": { dupeCount: 0, dupes: [] }, "GET /polishes?category=color": page([]), "PUT /polishes/50": OWNED_NOW, "GET /inventory/": { photo: null } },
+      params: { id: "50" },
+    });
+    assert.ok(offers(screen, "Remove from wishlist"));
+    answerWith({ "GET /polishes/50": OWNED_NOW });
+    await screen.press("Remove from wishlist");
+    assert.deepEqual(writes(screen.requests), [], "bought on another device: not deleted");
+    assert.match(screen.text(), /already in your collection, so nothing was changed/);
+    answerWith({ "PUT /polishes/50": { ...NONE, status: "archived" } });
+    await behindAnotherScreen(() => updatePolish("50", { status: "archived" }));
+    assert.ok(offers(screen, "Own it again"));
   });
 });
 

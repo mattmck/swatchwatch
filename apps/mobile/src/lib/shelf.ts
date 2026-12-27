@@ -8,6 +8,7 @@
  * The shelf is persisted per user through `api-cache` (`readCache` / `writeCache`, wiped on
  * sign-out with the rest of the cache). No React or network here.
  */
+import type { Polish } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
 
 export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found";
@@ -227,6 +228,34 @@ export function shelfQuickActions(entry: Pick<ShelfEntry, "verdict" | "acted" | 
   if (status === "owned") return ["bought_another"];
   if (status === "wishlist") return ["add"];
   return ["add", "wishlist"];
+}
+
+export interface ShelfWrite {
+  /** What to send, or null when the polish is already there. */
+  patch: { status: "owned" | "wishlist"; quantity?: number } | null;
+  acted: ShelfActed;
+  quantity?: number;
+  /** Why the tap did not do what its button said. */
+  message?: string;
+}
+
+/**
+ * What a quick action does given what the polish is `now`, read right before (#1013). The shelf is kept
+ * across days, so the bottle may have been added since: it is then never moved to the wishlist, and
+ * its count is never set back to one.
+ */
+export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | "status" | "quantity">): ShelfWrite {
+  const owned = now.status === "owned";
+  const bottles = Math.max(1, now.quantity ?? 1);
+  if (action === "bought_another") {
+    const quantity = owned ? bottles + 1 : 1;
+    return { patch: { status: "owned", quantity }, acted: "bought_another", quantity };
+  }
+  if (owned) {
+    const message = action === "wishlist" ? `${now.name} is already in your collection, so it was not put on your wishlist.` : undefined;
+    return { patch: null, acted: "added", quantity: bottles, message };
+  }
+  return action === "add" ? { patch: { status: "owned", quantity: 1 }, acted: "added", quantity: 1 } : { patch: { status: "wishlist" }, acted: "wishlisted" };
 }
 
 /** "just now", "2 min ago", "1 h ago". */

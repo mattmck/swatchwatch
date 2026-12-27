@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, SectionList, StyleSheet, View } from "react-native";
 import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, describeHexColor, type ColorFamily, type Polish } from "swatchwatch-shared";
 import { errorMessage, listColorPolishes, listOwnedColorPolishes } from "@/api/client";
-import { onCollectionChanged } from "@/lib/collection-events";
 import {
   catalogColorQuery,
   COLLECTION_FALLBACK_MIN,
@@ -15,8 +14,11 @@ import {
   toggleFamily,
   type ColorMatch,
 } from "@/lib/color-search";
+import { keepShownExtras, replaceRow } from "@/lib/status-change";
+import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
-import { SearchRow, useSetPolishStatus } from "./search-row";
+import { SearchRow } from "./search-row";
 import { AppText, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
 
 type Scope = "collection" | "catalog";
@@ -135,15 +137,16 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
   const error = actionError ?? loadError;
 
   const replace = useCallback((id: string, next: Polish) => {
-    setCatalog((rows) => rows?.map((r) => (r.id === id ? next : r)) ?? rows);
+    setCatalog((rows) => rows && replaceRow(rows, id, next));
     setOwned((rows) => {
       if (!rows) return rows;
+      const shown = rows.find((r) => r.id === id);
       const without = rows.filter((r) => r.id !== id);
-      return next.status === "owned" ? [...without, next] : without;
+      return next.status === "owned" ? [...without, shown ? keepShownExtras(next, shown) : next] : without;
     });
   }, []);
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
-  useEffect(() => onCollectionChanged(({ polish }) => polish && replace(polish.id, polish)), [replace]);
+  useRowsOnCollectionChange({ replace, reload: useCallback(() => setReloadToken((t) => t + 1), []) });
 
   const sections = useMemo<Section[]>(() => {
     const ownedMatches = owned ? rankByColor(owned, pickedHex) : [];
@@ -298,7 +301,10 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
         <SearchRow
           polish={item.polish}
           pending={Boolean(pending[item.polish.id])}
-          onSetStatus={(s) => void setStatus(item.polish, s)}
+          onSetStatus={(s) => {
+            setActionError(null);
+            void setStatus(item.polish, s);
+          }}
           badge={<GradeChip match={item} />}
         />
       )}

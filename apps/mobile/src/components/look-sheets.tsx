@@ -14,12 +14,11 @@ import {
   wantedShade,
   type Look,
   type Polish,
-  type PolishStatus,
   type ShoppingItem,
   type Vibe,
 } from "swatchwatch-shared";
 import { formatBuyPriceLine } from "@/lib/buy-price";
-import { shoppingItemPriceLine } from "@/lib/looks";
+import { shoppingItemPriceLine, statusNow, type MovedStatuses } from "@/lib/looks";
 import { useTheme } from "@/theme/theme";
 import { ColorDot, Swatch } from "./swatch";
 import { AppText, Button, Chip, ErrorBanner, Notice } from "./ui";
@@ -327,7 +326,7 @@ export function ShoppingListSheet({
   onClose,
 }: {
   look: Look | null;
-  moved: Record<string, PolishStatus>;
+  moved: MovedStatuses;
   busy: ReadonlySet<string>;
   /** What came of ♡ or Copy: the page behind the sheet cannot be seen. */
   feedback: LookFeedback | null;
@@ -377,13 +376,13 @@ function ShoppingRow({
   onWishlist,
 }: {
   item: ShoppingItem;
-  moved: Record<string, PolishStatus>;
+  moved: MovedStatuses;
   busy: ReadonlySet<string>;
   onWishlist: (polish: Polish) => void;
 }) {
   const theme = useTheme();
   const polish = item.polish;
-  const status = polish ? (moved[polish.id] ?? polish.status) : undefined;
+  const status = polish ? statusNow(polish, moved) : undefined;
   const priceLine = shoppingItemPriceLine(item);
   return (
     <View style={{ gap: theme.spacing(2) }}>

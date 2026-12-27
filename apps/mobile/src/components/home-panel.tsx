@@ -86,6 +86,10 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
         if (cancelled) return;
         const summary = summarizeCollection(owned, wishlist.total);
         setData({ owned, summary });
+        // A pick used up, sold or removed since is not one to wear.
+        const stillOwned = new Set(owned.map((p) => p.id));
+        setPick((now) => (now && stillOwned.has(now.polish.id) ? now : null));
+        setPairings((now) => now.filter((p) => stillOwned.has(p.polish.id)));
         if (scope) void save(scope, "home-summary", summary);
         setError(null);
       })
