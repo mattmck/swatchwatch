@@ -38,7 +38,7 @@ interface StatusFilterProps {
 /**
  * Ownership filters for the `/polishes` table (issue #262). `StatusPresets` is the All / My
  * Collection / Wishlist switch; `StatusMenu` picks any combination (e.g. Destash + Archived) and,
- * outside the beta, "Untried" (owned, never tried). The presets are shortcuts for the status list,
+ * with the mani log on (#969), "Untried" (owned, never tried). The presets are shortcuts for the status list,
  * so there is one source of truth (`status=` in the URL).
  */
 export function StatusPresets({ statuses, onStatusesChange, className }: StatusFilterProps & { className?: string }) {

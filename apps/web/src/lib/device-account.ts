@@ -50,7 +50,8 @@ function keepPendingLooks(storage: Storage | null | undefined, accountId: string
 
 /**
  * Removes the copies that are not safe to show to someone else: the saved-looks list, the Rapid
- * Add shelf, brand hints, saved API responses, the features they see (#969), what the manual form left for Rapid Add to say and
+ * Add shelf, brand hints, saved API responses, the features they see (#969), what the
+ * manual form left for Rapid Add to say and
  * the dupe warnings silenced in this tab. Unsent
  * looks stay, under their own account's key; so do skin tone and the getting-started list where they
  * are stored under the user's id. Their shared key, used while that id is not known, is removed (#745).

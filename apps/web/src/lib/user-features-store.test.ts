@@ -20,10 +20,12 @@ type Answer = { features: UserFeatures; featuresUnavailable?: true };
 function setup(stored?: string) {
   const saved = new Map(stored === undefined ? [] : [[USER_FEATURES_STORAGE_KEY, stored]]);
   const page = Object.assign(new EventTarget(), { visibilityState: "visible" as DocumentVisibilityState });
-  const requests: { answer: (value: Answer) => void; fail: () => void }[] = [];
+  const requests: { interactive: boolean; answer: (value: Answer) => void; fail: () => void }[] = [];
   const store = createUserFeaturesStore({
-    load: () =>
-      new Promise((resolve, reject) => requests.push({ answer: resolve, fail: () => reject(new Error("offline")) })),
+    load: ({ interactive }) =>
+      new Promise((resolve, reject) =>
+        requests.push({ interactive, answer: resolve, fail: () => reject(new Error("offline")) })
+      ),
     storage: () => ({
       getItem: (key) => saved.get(key) ?? null,
       setItem: (key, value) => void saved.set(key, value),
@@ -120,6 +122,20 @@ describe("the user features store", () => {
     await next();
     await next();
     assert.equal(requests.length, 3, "not with nobody subscribed");
+  });
+
+  it("may lead to the sign-in only when a person asked, never from the timer", async () => {
+    const { store, page, requests } = setup();
+    store.subscribe(() => {});
+    requests[0].answer({ features: ON });
+    await settle();
+    mock.timers.tick(FEATURES_REFRESH_MS + 50);
+    requests[1].answer({ features: ON });
+    await settle();
+    mock.timers.setTime(Date.now() + FEATURES_REFRESH_MS);
+    page.dispatchEvent(new Event("visibilitychange"));
+    void store.refresh();
+    assert.deepEqual(requests.map((request) => request.interactive), [false, false, false, true]);
   });
 
   it("a page opened in a background tab asks until it has an answer, and then rests", async () => {

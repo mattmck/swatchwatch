@@ -41,12 +41,13 @@ export interface UserFeaturesStore {
   get: () => UserFeaturesState;
   /** Keeps the answer fresh for as long as anyone is subscribed. */
   subscribe: (listener: () => void) => () => void;
-  /** Ask now; answers still on their way are dropped. */
+  /** Someone asked for it: ask now; answers still on their way are dropped. */
   refresh: () => Promise<void>;
 }
 
 export function createUserFeaturesStore(options: {
-  load: () => Promise<FeaturesAnswer>;
+  /** `interactive` only when a person asked; the timer may never lead to the sign-in page. */
+  load: (options: { interactive: boolean }) => Promise<FeaturesAnswer>;
   storage: () => Pick<Storage, "getItem" | "setItem"> | null;
   /** Null outside a browser. */
   page: () => Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener"> | null;
@@ -83,13 +84,13 @@ export function createUserFeaturesStore(options: {
     }
   }
 
-  async function ask(): Promise<void> {
+  async function ask(interactive: boolean): Promise<void> {
     const request = ++requestNumber;
     pending = true;
     askedAt = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const answer = await Promise.race([
-      options.load().catch(() => null),
+      options.load({ interactive }).catch(() => null),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), FEATURES_TIMEOUT_MS);
       }),
@@ -113,7 +114,7 @@ export function createUserFeaturesStore(options: {
   function refreshIfDue(): void {
     // A page opened in a background tab still asks once, so that it is ready when it is looked at.
     if (pending || (get().answered && options.page()?.visibilityState === "hidden")) return;
-    if (Date.now() - askedAt >= FEATURES_REFRESH_MS) void ask();
+    if (Date.now() - askedAt >= FEATURES_REFRESH_MS) void ask(false);
   }
 
   function start(): () => void {
@@ -133,7 +134,7 @@ export function createUserFeaturesStore(options: {
     refresh() {
       // Someone pressed "Try again": show that it is being tried.
       if (!get().known) set({ ...get(), failed: false });
-      return ask();
+      return ask(true);
     },
     subscribe(listener) {
       listeners.add(listener);

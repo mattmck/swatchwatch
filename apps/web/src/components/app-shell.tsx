@@ -176,7 +176,8 @@ function NavIcon({ id, className }: { id: AppNavId; className?: string }) {
 }
 
 /**
- * One link in the phone header: the icon with its name under it, a full 44 px tap target. The
+ * One link in the phone header: the icon with its name under it, a full 44 px tap target. It is
+ * never narrower than its name; what does not fit is reached by scrolling the row sideways. The
  * pinned one is filled, so it reads as the main action; on its own page it gets a ring, since the
  * fill cannot show "you are here".
  */
@@ -186,12 +187,12 @@ function PhoneNavLink({ item, active, pinned = false }: { item: AppNavItem; acti
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-12 min-w-14 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium leading-none tracking-tight whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex h-12 min-w-11 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium leading-none tracking-tight whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         pinned
-          ? "shrink-0 bg-primary px-2 text-primary-foreground focus-visible:ring-primary-foreground"
+          ? "bg-primary px-2 text-primary-foreground focus-visible:ring-primary-foreground"
           : active
-            ? "flex-1 bg-accent text-accent-foreground"
-            : "flex-1 text-muted-foreground hover:text-foreground",
+            ? "grow bg-accent text-accent-foreground"
+            : "grow text-muted-foreground hover:text-foreground",
         pinned && active && "ring-2 ring-ring ring-offset-2 ring-offset-background"
       )}
     >

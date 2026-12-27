@@ -290,6 +290,21 @@ describe("the admin routes", () => {
     assert.equal(db.audit.length, 2);
   });
 
+  it("a list with someone whose account is gone can still be changed, and loses them", async () => {
+    db.rows[0] = row("looks", true, "users", [1, 98, 99]);
+    assert.equal((await putFeature("looks", { enabled: false })).status, 200);
+    assert.deepEqual(db.rows[0].userIds, [1, 98, 99], "a change that sends no list leaves it alone");
+    const added = await putFeature("looks", { userIds: [1, 2, 98, 99] });
+    assert.equal(added.status, 200);
+    assert.deepEqual(added.jsonBody.users.map((user) => user.userId), [1, 2]);
+
+    db.rows[0] = row("looks", true, "users", [98]);
+    const refused = await putFeature("looks", { userIds: [97, 98] });
+    assert.equal(refused.status, 400);
+    assert.match(refused.jsonBody.error, /with id 97$/);
+    assert.deepEqual(db.rows[0].userIds, [98]);
+  });
+
   it("answers 404 for a feature that does not exist", async () => {
     for (const name of ["nope", "bottleCapture", "toString"]) {
       assert.equal((await putFeature(name, { enabled: true })).status, 404, name);

@@ -125,6 +125,7 @@ import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAcco
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
 import { getFreshAccessToken } from "./auth-token";
+import type { AccessTokenOptions } from "./token-renewal";
 import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
@@ -149,7 +150,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Record<string, string>> {
+export async function getAuthHeaders(
+  options?: { admin?: boolean } & AccessTokenOptions
+): Promise<Record<string, string>> {
   if (process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true") {
     const devUserId = options?.admin
       ? process.env.NEXT_PUBLIC_AUTH_DEV_ADMIN_USER_ID || "2"
@@ -157,7 +160,7 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
     return { Authorization: `Bearer dev:${devUserId}` };
   }
 
-  const token = await getFreshAccessToken();
+  const token = await getFreshAccessToken({ interactive: options?.interactive });
   if (token) {
     return { Authorization: `Bearer ${token}` };
   }
@@ -1715,9 +1718,14 @@ export async function getFeatureFlags(): Promise<FeatureFlagsResponse> {
   return handleResponse<FeatureFlagsResponse>(response);
 }
 
-/** The user-facing features as the signed-in person sees them (#969). Read them with `useUserFeatures`. */
-export async function getUserFeatures(): Promise<Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">> {
-  const headers = await getAuthHeaders();
+/**
+ * The user-facing features as the signed-in person sees them (#969). Read them with `useUserFeatures`.
+ * `interactive: false` for the timer: it may not send someone to the sign-in while they are typing.
+ */
+export async function getUserFeatures(
+  options: AccessTokenOptions
+): Promise<Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">> {
+  const headers = await getAuthHeaders(options);
   // Without a token the server would answer for a stranger, and that answer would be kept.
   if (!headers.Authorization) throw new Error("No access token");
   const response = await fetch(`${API_BASE_URL}/config/flags`, { headers, cache: "no-store" });

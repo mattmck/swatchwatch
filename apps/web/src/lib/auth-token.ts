@@ -3,8 +3,10 @@
  * The AuthProvider registers a token provider (MSAL silent acquisition with renewal) and
  * `getAuthHeaders()` in api.ts asks it for a fresh token on every API call.
  */
+import type { AccessTokenOptions, AccessTokenProvider } from "./token-renewal";
+
 let _accessToken: string | null = null;
-let _accessTokenProvider: (() => Promise<string | null>) | null = null;
+let _accessTokenProvider: AccessTokenProvider | null = null;
 // Bumped on every store change so a provider call that settles afterwards (e.g. after sign-out
 // cleared the token) cannot write its stale result back.
 let _accessTokenGeneration = 0;
@@ -40,7 +42,7 @@ export function getAccessToken(): string | null {
 }
 
 /** Registered by the AuthProvider once MSAL is initialized; null unregisters it. */
-export function setAccessTokenProvider(provider: (() => Promise<string | null>) | null): void {
+export function setAccessTokenProvider(provider: AccessTokenProvider | null): void {
   _accessTokenGeneration += 1;
   _accessTokenProvider = provider;
 }
@@ -49,17 +51,21 @@ export function setAccessTokenProvider(provider: (() => Promise<string | null>) 
  * Token for an API call: from the registered provider, which renews it before it expires, or the
  * last stored token when no provider is registered. A result that settles after the store changed
  * is discarded: the current token is returned instead (null if the provider was replaced).
+ *
+ * `interactive: false` (a request nobody asked for) never goes to the sign-in. Its failed renewal
+ * is not stored either: without a stored token the auth guard replaces the page with the sign-in card.
  */
-export async function getFreshAccessToken(): Promise<string | null> {
+export async function getFreshAccessToken(options?: AccessTokenOptions): Promise<string | null> {
   const provider = _accessTokenProvider;
   if (!provider) {
     return _accessToken;
   }
   const generation = _accessTokenGeneration;
-  const token = await provider();
+  const token = await provider(options);
   if (generation !== _accessTokenGeneration || provider !== _accessTokenProvider) {
     return provider === _accessTokenProvider ? _accessToken : null;
   }
+  if (token === null && options?.interactive === false) return null;
   storeToken(token);
   return _accessToken;
 }

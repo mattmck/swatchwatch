@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   USER_FEATURE_NAMES,
@@ -115,22 +116,23 @@ async function updateFeature(
   }
 }
 
+async function missingAccounts(client: Pick<PoolClient, "query">, userIds: number[]): Promise<number[]> {
+  if (userIds.length === 0) return [];
+  const missing = await client.query<{ id: string }>(
+    `SELECT listed.id::text AS id
+     FROM unnest($1::bigint[]) AS listed(id)
+     WHERE NOT EXISTS (SELECT 1 FROM app_user u WHERE u.user_id = listed.id)`,
+    [userIds]
+  );
+  return missing.rows.map((row) => Number(row.id));
+}
+
 async function saveFeature(
   name: UserFeatureName,
   update: Partial<StoredFeature>,
   adminUserId: number
 ): Promise<{ changed: boolean; missingUserIds: number[] }> {
   return transaction(async (client) => {
-    if (update.userIds?.length) {
-      const missing = await client.query<{ id: string }>(
-        `SELECT listed.id::text AS id
-         FROM unnest($1::bigint[]) AS listed(id)
-         WHERE NOT EXISTS (SELECT 1 FROM app_user u WHERE u.user_id = listed.id)`,
-        [update.userIds]
-      );
-      if (missing.rows.length > 0) return { changed: false, missingUserIds: missing.rows.map((row) => Number(row.id)) };
-    }
-
     // A feature whose row is missing counts as off; create the row so there is one to lock.
     await client.query(`INSERT INTO feature_flag (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, [name]);
     const current = await client.query<Omit<StoredFeature, "userIds"> & { userIds: string[] }>(
@@ -146,7 +148,13 @@ async function saveFeature(
       audience: row.audience,
       userIds: row.userIds.map(Number).sort((a, b) => a - b),
     };
+    const missing = await missingAccounts(client, update.userIds ?? []);
+    // Someone on the saved list whose account is gone drops out; the page sends the whole list, so
+    // refusing it would leave the list impossible to change.
+    const unknown = missing.filter((id) => !before.userIds.includes(id));
+    if (unknown.length > 0) return { changed: false, missingUserIds: unknown };
     const after: StoredFeature = { ...before, ...update };
+    if (update.userIds) after.userIds = update.userIds.filter((id) => !missing.includes(id));
     const changes = changedFields(before, after);
     if (Object.keys(changes).length === 0) return { changed: false, missingUserIds: [] };
 

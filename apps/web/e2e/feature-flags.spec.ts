@@ -109,6 +109,43 @@ for (const [size, use] of Object.entries({
   });
 }
 
+test("at 375 px with every feature on, no name in the navigation touches another", async ({ page }) => {
+  await setAll(true);
+  await page.goto("/dashboard/");
+  await expect(nav(page).getByRole("link")).toHaveCount(10);
+  const links = await nav(page).getByRole("link").evaluateAll((elements) =>
+    elements.map((link) => {
+      const text = document.createRange();
+      text.selectNodeContents(link.lastChild!);
+      const scroller = link.parentElement!.closest(".overflow-x-auto");
+      const span = ({ left, right }: DOMRect) => ({ left, right });
+      return {
+        name: link.textContent!.trim(),
+        box: span(link.getBoundingClientRect()),
+        text: span(text.getBoundingClientRect()),
+        scroller: scroller && span(scroller.getBoundingClientRect()),
+      };
+    })
+  );
+  for (const { name, box, text } of links) {
+    expect(box.right - box.left, name).toBeGreaterThanOrEqual(44);
+    expect(text.left, name).toBeGreaterThanOrEqual(box.left);
+    expect(text.right, name).toBeLessThanOrEqual(box.right);
+  }
+  // The scrolling links, in a row; the pinned one stands beside the row, which is cut off there.
+  const row = links.filter((link) => link.scroller).sort((a, b) => a.text.left - b.text.left);
+  expect(row).toHaveLength(9);
+  for (const [index, link] of row.slice(1).entries()) {
+    expect(link.text.left - row[index].text.right, `${row[index].name} | ${link.name}`).toBeGreaterThanOrEqual(4);
+  }
+  expect(row[0].scroller!.right).toBeLessThanOrEqual(links.find((link) => !link.scroller)!.box.left);
+
+  const last = nav(page).getByRole("link", { name: "Admin", exact: true });
+  await last.scrollIntoViewIfNeeded();
+  // The row clips at a fraction of a pixel.
+  await expect(last).toBeInViewport({ ratio: 0.98 });
+});
+
 test.describe("what the page shows before it knows", () => {
   const flags = (features: Record<string, boolean>, over = {}) => ({
     json: { flags: { shareableWishlist: false, shareableLooks: false, bottleCapture: false }, features, ...over },
@@ -168,11 +205,13 @@ test.describe("the admin Features tab", () => {
     const link = nav(page).getByRole("link", { name: "Looks", exact: true });
     await expect(link).toHaveCount(1);
 
-    // The admin's own navigation follows at once.
-    await toggle.click();
+    // The admin's own navigation follows at once. Pressed near the corner of its 44 px square,
+    // well outside the switch that is drawn.
+    const target = (await toggle.locator("..").boundingBox())!;
+    await page.touchscreen.tap(target.x + 2, target.y + 2);
     await expect(looks.getByText("Off for everyone.")).toBeVisible();
     await expect(link).toHaveCount(0);
-    await toggle.click();
+    await page.touchscreen.tap(target.x + target.width - 2, target.y + target.height - 2);
     await expect(looks.getByText("On for everyone.")).toBeVisible();
 
     await looks.getByRole("combobox", { name: "Who sees Looks" }).click();

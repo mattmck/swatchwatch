@@ -6,6 +6,7 @@ import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from 
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { clearAllShelves } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
+import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 
 /**
  * Self-serve account deletion (#539): the pure parts of the `/account` page.
@@ -33,6 +34,7 @@ const ACCOUNT_DATA_KEYS = [
   skinToneStorageKey(null),
   gettingStartedStorageKey(null),
   ACCOUNT_READY_KEY,
+  USER_FEATURES_STORAGE_KEY,
 ];
 
 export function isAccountDataKey(key: string): boolean {

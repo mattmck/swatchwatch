@@ -2,6 +2,9 @@
  * User-facing features (#969) against a live local host: `GET /api/config/flags` and the admin
  * routes. Changes the shared `feature_flag` rows and puts back what it found.
  *
+ * The merge case needs the host's Postgres (PG* / DATABASE_URL, missing values filled from
+ * local.settings.json) to create its own people.
+ *
  * Skips when the host cannot be reached or a feature is forced on by an app setting, unless
  * E2E_REQUIRE_HOST=true (CI's "API E2E" job).
  *
@@ -9,6 +12,8 @@
  */
 const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { USER_FEATURE_NAMES } = require("swatchwatch-shared");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
@@ -106,6 +111,73 @@ test("a change that makes no sense is refused", async (t) => {
   const missing = await put("looks", { userIds: [999_999_999] });
   assert.equal(missing.status, 400);
   assert.match(missing.json.error, /999999999/);
+});
+
+async function withDatabase(run) {
+  let saved = {};
+  try {
+    saved = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "local.settings.json"), "utf8")).Values ?? {};
+  } catch {
+    // CI has only the environment.
+  }
+  const pick = (key) => process.env[key] || saved[key] || undefined;
+  const { Client } = require("pg");
+  const db = new Client(
+    process.env.DATABASE_URL
+      ? { connectionString: process.env.DATABASE_URL }
+      : {
+          host: pick("PGHOST"),
+          port: Number(pick("PGPORT") ?? 5432),
+          database: pick("PGDATABASE"),
+          user: pick("PGUSER"),
+          password: pick("PGPASSWORD"),
+          connectionTimeoutMillis: 5000,
+        }
+  );
+  await db.connect();
+  try {
+    return await run(db);
+  } finally {
+    await db.end();
+  }
+}
+
+test("merging accounts moves their place on a list, and a list with a gone account can be repaired", async (t) => {
+  if (!(await ready(t))) return;
+  await withDatabase(async (db) => {
+    const created = await db.query(
+      `INSERT INTO app_user (external_id)
+       SELECT 'e2e-feature-flags-' || gen_random_uuid() FROM generate_series(1, 3)
+       RETURNING user_id::text AS id`
+    );
+    const [kept, duplicate, gone] = created.rows.map((row) => Number(row.id)).sort((a, b) => a - b);
+    const listed = async () =>
+      (await listFeatures()).json.features.find((feature) => feature.name === "looks").users.map((user) => user.userId);
+    const merge = (sourceUserId, targetUserId) =>
+      api("/users-admin/merge", { method: "POST", token: ADMIN, body: { sourceUserId, targetUserId } });
+    try {
+      await put("looks", { enabled: true, audience: "users", userIds: [USER_ID, duplicate] });
+      assert.equal(await seesLooks(`dev:${kept}`), false);
+      assert.equal((await merge(duplicate, kept)).status, 200);
+      assert.deepEqual(await listed(), [USER_ID, kept]);
+      assert.equal(await seesLooks(`dev:${kept}`), true, "at once on the same host");
+
+      // Both on the list: the kept one is there once.
+      await put("looks", { userIds: [USER_ID, kept, gone] });
+      assert.equal((await merge(gone, kept)).status, 200);
+      assert.deepEqual(await listed(), [USER_ID, kept]);
+
+      // An id left behind some other way does not lock the list.
+      await db.query(`UPDATE feature_flag SET user_ids = $1::bigint[] WHERE name = 'looks'`, [[USER_ID, kept, gone]]);
+      const saved = await put("looks", { userIds: [USER_ID, gone] });
+      assert.equal(saved.status, 200);
+      assert.deepEqual(await listed(), [USER_ID]);
+      assert.equal((await put("looks", { userIds: [USER_ID, gone] })).status, 400, "no longer on the list");
+    } finally {
+      await put("looks", { userIds: [] });
+      await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [[kept, duplicate, gone]]);
+    }
+  });
 });
 
 test("the browser may call the admin routes", async (t) => {
