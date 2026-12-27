@@ -49,7 +49,8 @@ const { query, closePool } = require("../dist/lib/db");
 const { materializeHoloTacoRecords, upsertExternalProducts } = require("../dist/lib/ingestion-repo");
 const { settleBatchedHexes } = require("../dist/lib/hex-questions");
 
-const tag = `hexq-${process.pid}-${Date.now()}`;
+// `__TEST__`: the account-deletion suite, which runs at the same time, leaves such rows out of its check.
+const tag = `__TEST__hexq-${process.pid}-${Date.now()}`;
 const noColor = { hex: null, confidence: null, finishes: null, usage: null, provider: "azure-openai", foundNone: true };
 after(() => closePool());
 

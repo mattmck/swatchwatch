@@ -410,7 +410,7 @@ test("account deletion e2e: one user's delete removes their data and nobody else
 
   // The whole shared catalog: every shade that is not a user's private one, every brand and every
   // source image, as a count and a hash of the columns a deletion could damage. The `__TEST__…`
-  // brands are left out: the other e2e suites create and remove their own at the same time.
+  // brands, and the images of `__TEST__…` sources, are left out: the other e2e suites create and remove their own at the same time.
   const catalogFingerprint = async () =>
     (
       await db.query(
@@ -425,7 +425,8 @@ test("account deletion e2e: one user's delete removes their data and nobody else
             FROM brand b WHERE upper(left(b.name_canonical, 8)) <> '__TEST__') AS brands,
            (SELECT jsonb_build_object('count', count(*), 'hash', md5(COALESCE(string_agg(
                      concat_ws('|', ia.image_id, ia.owner_id, ia.storage_url), ',' ORDER BY ia.image_id), '')))::text
-            FROM image_asset ia WHERE ia.owner_type = 'source') AS source_images`
+            FROM image_asset ia WHERE ia.owner_type = 'source' AND NOT EXISTS (
+              SELECT 1 FROM data_source d WHERE d.data_source_id = ia.owner_id AND upper(left(d.name, 8)) = '__TEST__')) AS source_images`
       )
     ).rows[0];
 

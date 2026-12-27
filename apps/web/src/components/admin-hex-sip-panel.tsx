@@ -222,7 +222,7 @@ export function AdminHexSipPanel({ shadeId }: { shadeId: string }) {
           </button>
         </CardTitle>
         <CardDescription>
-          Sample this shade&apos;s true colour from its catalog images for the hex-detection eval. Saves the shade&apos;s
+          Sample this shade&apos;s true color from its catalog images for the hex-detection eval. Saves the shade&apos;s
           label only; vendor and AI hexes change only if you explicitly promote a saved label to the vendor hex.
         </CardDescription>
       </CardHeader>

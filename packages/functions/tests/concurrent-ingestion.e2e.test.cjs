@@ -33,8 +33,9 @@ test("two jobs that meet on a new polish create one shade", async (t) => {
     if (REQUIRE_HOST) assert.fail(`E2E_REQUIRE_HOST=true, but Postgres is not reachable (${error.message})`);
     return t.skip(`Postgres is not reachable (${error.message})`);
   }
-  const tag = `race-${process.pid}-${Date.now()}`;
-  const brand = `Race ${tag}`;
+  // `__TEST__`: the account-deletion suite, which runs at the same time, leaves such rows out of its check.
+  const tag = `__TEST__race-${process.pid}-${Date.now()}`;
+  const brand = `${tag} Race`;
   const sources = [];
   try {
     // The brand exists: creating it would make the second job wait on its unique name and hide the race.
