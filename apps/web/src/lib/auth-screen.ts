@@ -30,12 +30,17 @@ export function guardScreen({
   return hasAccount ? "sign-in-again" : "sign-in";
 }
 
-/** Pages anyone may read: the landing page, privacy, terms, a shared wishlist and a shared look. */
-const PUBLIC_PATHS: ReadonlySet<string> = new Set(["/", "/privacy", "/terms", "/w", "/l"]);
+/** Folders of `src/app` whose pages anyone may read: landing, privacy and terms, a shared wishlist, a shared look. */
+const PUBLIC_FOLDERS: ReadonlySet<string> = new Set(["(marketing)", "w", "l"]);
 
-/** True for a page that needs no account, so it is shown without waiting for sign-in to start. */
-export function isPublicPath(pathname: string | null): boolean {
-  return pathname !== null && PUBLIC_PATHS.has(pathname.replace(/(.)\/$/, "$1"));
+/**
+ * True for a page that needs no account, so it is shown without waiting for sign-in to start.
+ * It goes by the page itself (`useSelectedLayoutSegment()` in the root layout), not by the address:
+ * the host sends the landing page for an address that does not exist, and an app page for more
+ * than one spelling of its address.
+ */
+export function isPublicPage(folder: string | null): boolean {
+  return folder !== null && PUBLIC_FOLDERS.has(folder);
 }
 
 /** An address the sign-in page sends people back to: `#code=…&state=…` or `#error=…&state=…`. */
@@ -55,6 +60,7 @@ export const FINISHING_SIGN_IN_ATTRIBUTE = "data-finishing-sign-in";
  */
 export const FINISHING_SIGN_IN_SCRIPT = `if(${SIGN_IN_RESPONSE}.test(location.hash))document.documentElement.setAttribute("${FINISHING_SIGN_IN_ATTRIBUTE}","")`;
 
+/** Looks like the words of `<AuthLoading>`, and stands where they will: that screen comes next. */
 export const FINISHING_SIGN_IN_STYLE =
   `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body{visibility:hidden}` +
-  `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body::before{content:"Signing you in…";visibility:visible;position:fixed;inset:0;display:grid;place-items:center}`;
+  `html[${FINISHING_SIGN_IN_ATTRIBUTE}] body::before{content:"Signing you in…";visibility:visible;position:fixed;inset:0;display:grid;place-items:center;padding-top:55px;font-size:.875rem;font-weight:500;color:var(--muted-foreground)}`;

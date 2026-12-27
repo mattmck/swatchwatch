@@ -238,7 +238,7 @@ function SwatchStrip({ polishes, label, count }: { polishes: Polish[]; label: st
           )
         )}
       </div>
-      <p className="text-sm font-medium tabular-nums text-brand-purple-deep dark:text-brand-lilac">{label}</p>
+      <p className="text-sm font-medium tabular-nums">{label}</p>
     </div>
   );
 }

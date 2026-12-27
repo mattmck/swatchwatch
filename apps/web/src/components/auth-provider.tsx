@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useSelectedLayoutSegment } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MsalProvider } from "@azure/msal-react";
 import { PublicClientApplication, EventType } from "@azure/msal-browser";
@@ -41,7 +41,7 @@ import {
   FINISHING_SIGN_IN_ATTRIBUTE,
   FINISHING_SIGN_IN_SCRIPT,
   FINISHING_SIGN_IN_STYLE,
-  isPublicPath,
+  isPublicPage,
   isSignInResponse,
   isSignInStartFailure,
 } from "@/lib/auth-screen";
@@ -86,7 +86,7 @@ function MsalAuthProvider({
 
   const [isInitialized, setIsInitialized] = useState(false);
   const signingOutWords = useSyncExternalStore(signingOut.subscribe, signingOut.get, () => null);
-  const isPublic = isPublicPath(usePathname());
+  const isPublic = isPublicPage(useSelectedLayoutSegment());
   // Only the HTML needs the cover, so it is not added when the app later moves to a public page.
   const [inPublicHtml] = useState(isPublic);
   // False in the prerendered HTML, so the first render matches it; the script below covers that moment.
@@ -106,6 +106,11 @@ function MsalAuthProvider({
   // back to sign-in. Cleared when a token is obtained, and when the notice is dismissed or retried,
   // so automatic re-sign-in works again without a reload.
   const redirectFailed = useRef(false);
+  // Whether the page on screen now is a public one, for a renewal that fails later (see claimRedirect).
+  const onPublicPage = useRef(isPublic);
+  useLayoutEffect(() => {
+    onPublicPage.current = isPublic;
+  }, [isPublic]);
   // The account this page was started for; undefined until startup has read it.
   const deviceAccountSeen = useRef<string | null | undefined>(undefined);
 
@@ -181,7 +186,7 @@ function MsalAuthProvider({
       },
       claimRedirect: () => {
         // Someone reading a public page is not taken away from it: the app asks for the sign-in.
-        if (redirectFailed.current || isPublicPath(window.location.pathname)) {
+        if (redirectFailed.current || onPublicPage.current) {
           return false;
         }
         try {

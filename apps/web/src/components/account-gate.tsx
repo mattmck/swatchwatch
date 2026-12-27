@@ -116,7 +116,7 @@ export function AccountGate({
           : "Your connection may be down, or our server may still be starting. Wait a moment, then try again."
       }
     >
-      <Button variant="brand" size="lg" onClick={retry}>
+      <Button size="lg" onClick={retry}>
         Try again
       </Button>
       {signOut}
@@ -127,9 +127,9 @@ export function AccountGate({
 function Screen({ title, body, children }: { title: string; body: string; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="flex w-full max-w-sm flex-col items-stretch gap-3 text-center">
-        <h1 className="text-2xl font-bold text-balance">{title}</h1>
-        <p className="text-muted-foreground">{body}</p>
+      <div className="flex w-full max-w-md flex-col items-stretch gap-3 text-center">
+        <h1 className="heading-page text-balance">{title}</h1>
+        <p className="mb-3 text-balance text-muted-foreground">{body}</p>
         {children}
       </div>
     </main>

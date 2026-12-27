@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { guardScreen, isSignInStartFailure, isPublicPath, isSignInResponse, FINISHING_SIGN_IN_ATTRIBUTE, FINISHING_SIGN_IN_SCRIPT } from "./auth-screen";
+import { guardScreen, isSignInStartFailure, isPublicPage, isSignInResponse, FINISHING_SIGN_IN_ATTRIBUTE, FINISHING_SIGN_IN_SCRIPT } from "./auth-screen";
 
 const screen = (starting: boolean, hasAccount: boolean, hasApiToken: boolean) =>
   guardScreen({ starting, hasAccount, hasApiToken });
@@ -39,10 +39,10 @@ describe("isSignInStartFailure", () => {
   });
 });
 
-describe("isPublicPath", () => {
-  it("names the pages that need no account, with or without the last slash", () => {
-    for (const path of ["/", "/privacy", "/privacy/", "/terms/", "/w/", "/l"]) assert.equal(isPublicPath(path), true, path);
-    for (const path of ["/dashboard/", "/w/x", "/looks/", "/polishes/", "", null]) assert.equal(isPublicPath(path), false, String(path));
+describe("isPublicPage", () => {
+  it("knows the folders of src/app that need no account; anything else waits for sign-in", () => {
+    for (const folder of ["(marketing)", "w", "l"]) assert.equal(isPublicPage(folder), true, folder);
+    for (const folder of ["(app)", "(admin)", "rapid-add", "/_not-found", "", null]) assert.equal(isPublicPage(folder), false, String(folder));
   });
 });
 
