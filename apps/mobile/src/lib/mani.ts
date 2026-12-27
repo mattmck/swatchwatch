@@ -4,6 +4,7 @@
  * recomputes `wearCount` / `lastWornAt` after every write); the client only builds requests.
  */
 import {
+  countsForWear,
   DEFAULT_MANICURE_POLISH_ROLE,
   isUntriedInventory,
   MANICURE_POLISH_ROLES,
@@ -63,6 +64,39 @@ export function addEntry(entries: readonly ManiEntry[], entry: ManiEntry): ManiE
 
 export function removeEntry(entries: readonly ManiEntry[], index: number): ManiEntry[] {
   return entries.filter((_, i) => i !== index);
+}
+
+/** What is filled in on the "Log a mani" sheet. */
+export interface ManiDraft {
+  entries: readonly ManiEntry[];
+  wornOn: string;
+  notes: string;
+  /** A chosen photo (a data URL). */
+  photo: string | null;
+}
+
+export function isManiDraftChanged(draft: ManiDraft, start: ManiDraft): boolean {
+  const entries = (d: ManiDraft) => d.entries.map((e) => `${e.shadeId}:${e.role}`).join();
+  return draft.wornOn !== start.wornOn || draft.notes.trim() !== start.notes.trim() || draft.photo !== start.photo || entries(draft) !== entries(start);
+}
+
+/**
+ * What to ask before the sheet closes, or null when nothing would be lost (web: `mani-log-form.tsx`).
+ * `unconfirmed`: a save got no answer, so the mani may be in the log. `photoLost`: it is, without its photo.
+ */
+export function closeManiQuestion(state: { changed: boolean; unconfirmed: boolean; photoLost: boolean }): { title: string; message: string; confirm: string } | null {
+  if (state.photoLost) {
+    return { title: "Leave without the photo?", message: "The mani is in your log, but its photo isn't saved.", confirm: "Leave" };
+  }
+  if (state.unconfirmed) {
+    return {
+      title: "Leave without an answer?",
+      message: "The last try got no answer, so this mani may already be in your log. Try again to be sure, or leave and check the log.",
+      confirm: "Leave",
+    };
+  }
+  if (state.changed) return { title: "Discard this mani?", message: "What you entered here will be lost.", confirm: "Discard" };
+  return null;
 }
 
 /** Next role in display order, skipping one that would duplicate (same polish, same role). */
@@ -129,6 +163,14 @@ export function maniLoggedText(wornOn: string, options: { withoutPhoto?: boolean
   const day = formatWornOn(wornOn, options.today ?? localIsoDate());
   const what = day === "Today" || day === "Yesterday" ? `Logged ${day.toLowerCase()}'s mani` : `Logged the mani from ${day}`;
   return `${what}${options.withoutPhoto ? ", without its photo" : ""}.`;
+}
+
+/**
+ * What the screens say after an Undo. The log marks a polish as tried and an undo leaves that
+ * (`docs/agents/inventory-and-wear.md`), so one that was untried before does not look it again. Only for a polish that can be untried.
+ */
+export function maniUndoneText(stat: Pick<ManicureWearStat, "wearCount" | "triedAt"> | undefined, category: Polish["productCategory"]): string {
+  return stat?.triedAt && !stat.wearCount && countsForWear(category) ? "Mani log undone. This polish still counts as tried." : "Mani log undone.";
 }
 
 /** The polish with the wear stats a mani write answered; without one for it, as it was. */

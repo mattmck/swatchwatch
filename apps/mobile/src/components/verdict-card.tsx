@@ -30,7 +30,7 @@ export interface VerdictCardProps {
   verdict: RapidAddVerdict;
   busy: VerdictBusy;
   onAdd: (candidate: CaptureCheckCandidate, status: "owned" | "wishlist") => void;
-  onAddBottle: (candidate: CaptureCheckCandidate, quantity: number) => void;
+  onAddBottle: (candidate: CaptureCheckCandidate) => void;
   onPick: (candidate: CaptureCheckCandidate) => void;
   onNoneOfThese: () => void;
   onScanLabel: () => void;
@@ -91,7 +91,7 @@ export function VerdictCard(props: VerdictCardProps) {
               compact
               loading={busy === "bottle"}
               disabled={busy !== null}
-              onPress={() => props.onAddBottle(verdict.candidate, verdict.quantity + 1)}
+              onPress={() => props.onAddBottle(verdict.candidate)}
             />
           )}
         </>

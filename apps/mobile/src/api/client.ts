@@ -5,6 +5,7 @@
  */
 import {
   ACCOUNT_DELETE_CONFIRMATION,
+  LOOK_SHARE_FEATURE_DISABLED_CODE,
   type DeleteAccountRequest,
   type DeleteAccountResponse,
   type PolishImportCommitResponse,
@@ -49,6 +50,7 @@ import {
   type PolishUpdateRequest,
   type SavedLook,
   type SavedLookInput,
+  type LookShareListResponse,
   type SavedLookListResponse,
 } from "swatchwatch-shared";
 import { API_BASE_URL } from "@/config/env";
@@ -361,6 +363,17 @@ export async function deleteSavedLook(key: string): Promise<void> {
     await apiRequest<void>(`/looks${query({ key })}`, { method: "DELETE" });
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
+  }
+}
+
+/** The keys of the saved looks that have a live share link; none while sharing looks is switched off. */
+export async function listSharedLookKeys(): Promise<ReadonlySet<string>> {
+  try {
+    const { shares } = await apiRequest<LookShareListResponse>("/look-share");
+    return new Set(shares.map((share) => share.lookKey));
+  } catch (error) {
+    if (error instanceof ApiError && (error.body as { code?: unknown } | undefined)?.code === LOOK_SHARE_FEATURE_DISABLED_CODE) return new Set();
+    throw error;
   }
 }
 

@@ -20,13 +20,13 @@ import {
   type RandomSource,
 } from "@/lib/pick-for-me";
 import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
-import { withWearStat } from "@/lib/mani";
+import { maniUndoneText, withWearStat } from "@/lib/mani";
 import { logWithOneTap } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
-import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET, Notice } from "./ui";
 
 interface HomeData {
   owned: Polish[];
@@ -61,6 +61,8 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   const [noPick, setNoPick] = useState(false);
   const [logging, setLogging] = useState(false);
   const [logged, setLogged] = useState<{ id: string; label: string } | null>(null);
+  /** What an Undo came to, until the next pick or log. */
+  const [undone, setUndone] = useState<string | null>(null);
   /** "Pair it": owned pairings for the current pick, and which of them to log with it. */
   const [pairings, setPairings] = useState<PairSuggestion<Polish>[]>([]);
   const [selectedPairs, setSelectedPairs] = useState<Set<string>>(new Set());
@@ -86,6 +88,10 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
         if (cancelled) return;
         const summary = summarizeCollection(owned, wishlist.total);
         setData({ owned, summary });
+        // A pick used up, sold or removed since is not one to wear.
+        const stillOwned = new Set(owned.map((p) => p.id));
+        setPick((now) => (now && stillOwned.has(now.polish.id) ? now : null));
+        setPairings((now) => now.filter((p) => stillOwned.has(p.polish.id)));
         if (scope) void save(scope, "home-summary", summary);
         setError(null);
       })
@@ -102,6 +108,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
     random.current ??= createSeededRandom(Date.now());
     const result = pickForMe(data.owned, { now: Date.now(), random: random.current, exclude: history.current });
     setLogged(null);
+    setUndone(null);
     setNoPick(result === null);
     setPick(result);
     const pairs = result ? suggestPairings(result.polish, data.owned) : [];
@@ -123,6 +130,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
     if (!pick || !data) return;
     setLogging(true);
     setActionError(null);
+    setUndone(null);
     try {
       const request = buildPickManicure(pick.polish, pairings, selectedPairs, localIsoDate());
       const { logged: entry, isRepeat } = await logWithOneTap(request);
@@ -146,10 +154,11 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   async function undoLog() {
     if (!logged) return;
     try {
-      const undone = await undoManicure(logged.id);
+      const answer = await undoManicure(logged.id);
       // The server's stats, for the cooldown: an undo does not make a polish untried again.
-      if (undone) setData((prev) => withOwned(prev, (p) => withWearStat(p, undone.wearStats)));
+      if (answer) setData((prev) => withOwned(prev, (p) => withWearStat(p, answer.wearStats)));
       setLogged(null);
+      setUndone(maniUndoneText(answer?.wearStats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't undo the log."));
     }
@@ -238,7 +247,10 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
               <Button title="Undo" variant="outline" compact onPress={() => void undoLog()} />
             </View>
           ) : (
-            <Button title="Log today's mani" variant="brand" loading={logging} onPress={() => void logPick()} testID="pick-log" />
+            <>
+              {undone && <Notice message={undone} testID="pick-undone" />}
+              <Button title="Log today's mani" variant="brand" loading={logging} onPress={() => void logPick()} testID="pick-log" />
+            </>
           )}
           <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>
             <Button title="Pick again" variant="outline" compact onPress={doPick} style={{ flex: 1 }} />

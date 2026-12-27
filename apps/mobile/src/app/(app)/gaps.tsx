@@ -7,7 +7,7 @@ import { errorMessage, getGapSquares, listOwnedColorPolishes, listPolishes } fro
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
 import { FeatureGate } from "@/components/feature-gate";
 import { PolishRow } from "@/components/polish-row";
-import { SearchRow, useSetPolishStatus } from "@/components/search-row";
+import { SearchRow } from "@/components/search-row";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import { cacheWriter, GAPS_CACHE_KEY, readCache } from "@/lib/api-cache";
 import {
@@ -25,7 +25,10 @@ import {
   type SquareState,
 } from "@/lib/gaps";
 import { hexRouteParam } from "@/lib/goes-with";
-import { useRefreshOnCollectionChange } from "@/lib/use-collection-changes";
+import { useRowChanges } from "@/lib/row-changes";
+import { replaceRow } from "@/lib/status-change";
+import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
 
 /** What the screen draws: one hex per owned color polish, and the polishes once the server answered. */
@@ -326,22 +329,24 @@ function SquarePanel({ square, owned, onClose }: { square: GapSquare; owned: Pla
   const [attempt, setAttempt] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const { key, seedHex } = square;
+  const { replace, load } = useRowChanges(
+    useCallback((id: string, next: Polish) => setCatalog((now) => now && { ...now, rows: replaceRow(now.rows, id, next) }), []),
+  );
 
   useEffect(() => {
     let cancelled = false;
-    listPolishes({ gap: key, availability: "not-owned", nearHex: [seedHex], pageSize: SQUARE_CATALOG_ROWS })
-      .then((res) => !cancelled && setCatalog({ rows: res.polishes, total: res.total }))
-      .catch((err: unknown) => !cancelled && setError(errorMessage(err, "Couldn't load polishes to add.")));
+    load(listPolishes({ gap: key, availability: "not-owned", nearHex: [seedHex], pageSize: SQUARE_CATALOG_ROWS }), (res) => {
+      if (cancelled) return false;
+      setCatalog({ rows: res.polishes, total: res.total });
+      setError(null);
+    }).catch((err: unknown) => !cancelled && setError(errorMessage(err, "Couldn't load polishes to add.")));
     return () => {
       cancelled = true;
     };
-  }, [key, seedHex, attempt]);
+  }, [key, seedHex, attempt, load]);
 
-  const replace = useCallback(
-    (id: string, next: Polish) => setCatalog((now) => now && { ...now, rows: now.rows.map((row) => (row.id === id ? next : row)) }),
-    [],
-  );
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
+  useRowsOnCollectionChange({ replace, reload: useCallback(() => setAttempt((n) => n + 1), []) });
 
   return (
     <Card testID="gap-square" style={{ paddingHorizontal: 0 }}>
@@ -393,7 +398,10 @@ function SquarePanel({ square, owned, onClose }: { square: GapSquare; owned: Pla
             key={polish.id}
             polish={polish}
             pending={Boolean(pending[polish.id])}
-            onSetStatus={(status) => void setStatus(polish, status)}
+            onSetStatus={(status) => {
+              setActionError(null);
+              void setStatus(polish, status);
+            }}
             badge={isEstimatedDisplayHex(polish) ? <Chip label="Estimated color" /> : null}
           />
         ))}
