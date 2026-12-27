@@ -127,10 +127,12 @@ for (const device of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });
 
-    test("Back returns to the square, from a polish and from Color Search", async ({ page }) => {
+    test("a reload and Back return to the square, from a polish and from Color Search", async ({ page }) => {
       await mockApi(page);
       await page.goto("/polishes/gaps/");
       await square(page, LIGHT_BLUES).click();
+      await page.reload();
+      await expect(square(page, LIGHT_BLUES)).toHaveAttribute("aria-pressed", "true");
       await page.getByRole("link", { name: /Sky High/ }).click();
       await expect(page).toHaveURL(/\/polishes\/detail/);
       await page.goBack();

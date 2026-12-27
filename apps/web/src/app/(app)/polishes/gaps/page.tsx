@@ -204,8 +204,9 @@ function GapMapView({
 
   const select = useCallback((key: string) => {
     // Not `router.replace`: that fetches the page's data again before the square shows as chosen.
-    // Next keeps `useSearchParams` and Back in step with the History API.
-    window.history.replaceState(null, "", gapsHref(key));
+    // Next keeps `useSearchParams` and Back in step with the History API. Only the query is
+    // written: the static export needs the path's trailing slash for a reload.
+    window.history.replaceState(null, "", `?${new URLSearchParams({ cell: key }).toString()}`);
     // On a phone the details are below the map: a tap has to show what it did.
     bringIntoView(detailRef.current);
   }, []);
