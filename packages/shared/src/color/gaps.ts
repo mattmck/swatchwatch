@@ -166,18 +166,8 @@ export function sortGapCellsByGridOrder(cells: readonly CollectionGapCell[]): Co
   });
 }
 
-/** "What to add next" without knowing the catalog (mobile): missing cells in grid order, then thin cells emptiest first; at most `limit`. */
-export function recommendGapCells(analysis: CollectionGapAnalysis, limit = 6): CollectionGapCell[] {
-  const missingKeys = new Set(analysis.missing.map(gapCellKey));
-  const prioritized = [
-    ...sortGapCellsByGridOrder(analysis.missing),
-    ...analysis.underrepresented.filter((cell) => !missingKeys.has(gapCellKey(cell))).sort((a, b) => a.count - b.count),
-  ];
-  return prioritized.slice(0, limit);
-}
-
 /**
- * "What to add next" for someone who can buy from the catalog: the empty and thin cells the catalog
+ * "What to add next": the empty and thin cells the catalog
  * can fill, most worthwhile first; at most `limit`.
  *
  * `supply` is how many catalog shades the user could add per cell key (`GET /api/catalog/gap-squares`,

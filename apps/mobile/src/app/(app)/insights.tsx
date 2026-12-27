@@ -12,8 +12,9 @@ import { useAuth } from "@/auth/auth-provider";
 import { promptCollectionExport, useCollectionExport } from "@/components/export-collection";
 import { Swatch } from "@/components/swatch";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
-import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { FeatureGate } from "@/components/feature-gate";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET, Notice } from "@/components/ui";
+import { cacheWriter, readCache } from "@/lib/api-cache";
 import {
   barPercent,
   currencyKey,
@@ -32,6 +33,8 @@ import {
   statsDisplayHex,
 } from "@/lib/insights";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
+import { insightsEmptyText } from "@/lib/entry-points";
+import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useWishlistValue } from "@/lib/use-wishlist-value";
 import type { WishlistValueView } from "@/lib/wishlist-value";
 import { useTheme } from "@/theme/theme";
@@ -47,17 +50,28 @@ const STATS_CACHE_KEY = "collection-stats";
  * mani-log changes made elsewhere show up when the user comes back. The header exports the
  * collection through the share sheet.
  */
-export default function InsightsScreen() {
+export default function InsightsScreenRoute() {
+  return (
+    <FeatureGate name="stats">
+      <InsightsScreen />
+    </FeatureGate>
+  );
+}
+
+function InsightsScreen() {
   const theme = useTheme();
   const { user } = useAuth();
+  const features = useUserFeatures();
+  const { insightsWear } = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const [stats, setStats] = useState<CollectionStatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  /** Only a pull shows the spinner; coming back to the screen refreshes quietly. */
+  const [pulled, setPulled] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const generation = useRef(0);
   const [wishlistToken, setWishlistToken] = useState(0);
-  const wishlistValue = useWishlistValue(scope ?? undefined, true, wishlistToken);
+  const wishlist = useWishlistValue(scope ?? undefined, true, wishlistToken);
   const exporter = useCollectionExport();
 
   useEffect(() => {
@@ -73,19 +87,17 @@ export default function InsightsScreen() {
   }, [scope]);
 
   const load = useCallback(async () => {
+    const save = cacheWriter();
     const gen = ++generation.current;
     setWishlistToken((n) => n + 1);
-    setLoading(true);
-    setError(null);
     try {
       const fresh = await getCollectionStats();
       if (gen !== generation.current) return;
       setStats(fresh);
-      if (scope) void writeCache(scope, STATS_CACHE_KEY, fresh);
+      setError(null);
+      if (scope) void save(scope, STATS_CACHE_KEY, fresh);
     } catch (err) {
       if (gen === generation.current) setError(errorMessage(err, "Couldn't load your collection stats."));
-    } finally {
-      if (gen === generation.current) setLoading(false);
     }
   }, [scope]);
 
@@ -118,18 +130,26 @@ export default function InsightsScreen() {
       />
       <ScrollView
         contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }}
-        refreshControl={<RefreshControl refreshing={loading && stats !== null} onRefresh={() => void load()} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={pulled}
+            onRefresh={() => {
+              setPulled(true);
+              void load().finally(() => setPulled(false));
+            }}
+          />
+        }
       >
         {exporter.error && <ErrorBanner message={exporter.error} />}
-        {exporter.notice && (
-          <AppText variant="small" style={{ color: theme.colors.success }}>
-            {exporter.notice}
-          </AppText>
-        )}
+        {exporter.notice && <Notice message={exporter.notice} />}
         {error && (
           <ErrorBanner
             message={stats ? `${error} Showing your last saved stats.` : error}
-            onRetry={() => void load()}
+            onRetry={() => {
+              setError(null);
+              void load();
+            }}
+            testID="insights-error"
           />
         )}
 
@@ -143,17 +163,18 @@ export default function InsightsScreen() {
           <EmptyState
             testID="insights-empty"
             title="Stats fill in as you go"
-            message="Spend by brand and month, what you wear most and cost per wear appear here once you add polishes you own."
+            message={insightsEmptyText(features)}
             actions={startCollectionActions()}
           />
         ) : (
           <>
             {currencies.length > 1 && (
-              <View accessibilityLabel="Currency" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
+              <View accessibilityRole="radiogroup" accessibilityLabel="Currency" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
                 {currencies.map((c) => (
                   <Chip
                     key={currencyKey(c)}
                     label={currencyLabel(c)}
+                    role="radio"
                     selected={currencyKey(c) === currency}
                     onPress={() => setSelectedCurrency(currencyKey(c))}
                   />
@@ -162,13 +183,17 @@ export default function InsightsScreen() {
             )}
             <SpendByBrandPanel stats={stats} currency={currency} />
             <SpendByMonthPanel stats={stats} currency={currency} />
-            <WornVsWaitingPanel stats={stats} />
-            <CostPerWearPanel stats={stats} currency={currency} />
-            <MostWornPanel stats={stats} />
+            {insightsWear && (
+              <>
+                <WornVsWaitingPanel stats={stats} />
+                <CostPerWearPanel stats={stats} currency={currency} />
+                <MostWornPanel stats={stats} />
+              </>
+            )}
           </>
         )}
         {/* Independent of purchase stats: a wishlist-only user sees it too. */}
-        {!(!stats && error) && <WishlistPanel value={wishlistValue} />}
+        <WishlistPanel value={wishlist.value} error={wishlist.error} onRetry={wishlist.retry} />
       </ScrollView>
     </>
   );
@@ -201,7 +226,7 @@ function Panel({
         ) : null}
       </View>
       {loading ? (
-        <View accessibilityLabel="Loading" style={{ gap: theme.spacing(2) }}>
+        <View accessible accessibilityLabel={`${title}, loading`} style={{ gap: theme.spacing(2) }}>
           {[80, 60, 45, 30].map((width) => (
             <View
               key={width}
@@ -302,6 +327,7 @@ function SpendByMonthPanel({ stats, currency }: { stats: CollectionStatsResponse
   const estimated = months.reduce((sum, m) => sum + m.estimatedDateCount, 0);
   const [selected, setSelected] = useState<string | null>(null);
   const shown = months.find((m) => m.month === selected) ?? [...months].reverse().find((m) => m.total > 0);
+  const shownIndex = shown ? months.indexOf(shown) : -1;
   return (
     <Panel
       title="Spend by month"
@@ -320,30 +346,27 @@ function SpendByMonthPanel({ stats, currency }: { stats: CollectionStatsResponse
       ) : group ? (
         <>
           <AppText variant="title">{formatMoney(windowTotal, group.currency)}</AppText>
-          <View style={{ flexDirection: "row", alignItems: "flex-end", height: 120, gap: 3 }}>
-            {months.map((m) => {
-              const active = shown?.month === m.month;
-              return (
-                <Pressable
-                  key={m.month}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${formatMonthYear(m.month)}: ${formatMoney(m.total, group.currency)}, ${polishCount(m.itemCount)}`}
-                  onPress={() => setSelected(m.month)}
-                  style={{ flex: 1, height: "100%", justifyContent: "flex-end" }}
-                >
-                  <View
-                    style={{
-                      height: `${barPercent(m.total, max)}%`,
-                      borderTopLeftRadius: theme.radius.sm,
-                      borderTopRightRadius: theme.radius.sm,
-                      backgroundColor: active ? theme.colors.brand.pink : theme.colors.primary,
-                    }}
-                  />
-                </Pressable>
-              );
-            })}
+          {/* Twelve bars are too narrow to tap: the arrows below choose the month. */}
+          <View
+            style={{ flexDirection: "row", alignItems: "flex-end", height: 120, gap: 3 }}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {months.map((m) => (
+              <View
+                key={m.month}
+                style={{
+                  flex: 1,
+                  height: `${barPercent(m.total, max)}%`,
+                  borderTopLeftRadius: theme.radius.sm,
+                  borderTopRightRadius: theme.radius.sm,
+                  backgroundColor: shown?.month === m.month ? theme.colors.brand.pink : theme.colors.primary,
+                  opacity: shown?.month === m.month ? 1 : 0.5,
+                }}
+              />
+            ))}
           </View>
-          <View style={{ flexDirection: "row", gap: 3 }}>
+          <View style={{ flexDirection: "row", gap: 3 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {months.map((m, i) => (
               <AppText key={m.month} variant="tiny" muted style={{ flex: 1, textAlign: "center", fontSize: 9 }}>
                 {(months.length - 1 - i) % 2 === 0 ? formatMonthShort(m.month) : ""}
@@ -351,9 +374,13 @@ function SpendByMonthPanel({ stats, currency }: { stats: CollectionStatsResponse
             ))}
           </View>
           {shown ? (
-            <AppText variant="small">
-              {formatMonthYear(shown.month)}: {formatMoney(shown.total, group.currency)} · {polishCount(shown.itemCount)}
-            </AppText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
+              <Button title="◀" variant="outline" compact accessibilityLabel="Month before" disabled={shownIndex <= 0} onPress={() => setSelected(months[shownIndex - 1].month)} />
+              <AppText variant="small" accessibilityLiveRegion="polite" style={{ flex: 1, textAlign: "center" }} testID="spend-month">
+                {formatMonthYear(shown.month)}: {formatMoney(shown.total, group.currency)} · {polishCount(shown.itemCount)}
+              </AppText>
+              <Button title="▶" variant="outline" compact accessibilityLabel="Month after" disabled={shownIndex >= months.length - 1} onPress={() => setSelected(months[shownIndex + 1].month)} />
+            </View>
           ) : null}
           {estimated > 0 ? (
             <AppText variant="tiny" muted>
@@ -484,14 +511,15 @@ function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null }) {
  * What the wishlist adds up to: the brands' list prices, one total per currency (never summed or
  * converted), with polishes that have no known price counted. Not what you paid.
  */
-function WishlistPanel({ value }: { value: WishlistValueView | null }) {
+function WishlistPanel({ value, error, onRetry }: { value: WishlistValueView | null; error: string | null; onRetry: () => void }) {
   return (
     <Panel
       title="Wishlist"
       description="Brand list prices, not what you paid"
-      loading={!value}
+      loading={!value && !error}
       testID="panel-wishlist"
     >
+      {error ? <ErrorBanner message={value ? `${error} Showing your last saved total.` : error} onRetry={onRetry} /> : null}
       {value && !value.summary ? (
         <PanelEmpty message="Your wishlist is empty. Tap ♡ on a shade in the catalog to save it." />
       ) : value ? (
@@ -530,7 +558,7 @@ function ShadeRow({
       accessibilityLabel={`${shade.brand} ${shade.name}, ${value}, ${detail}`}
       disabled={!shadeId}
       onPress={shadeId ? () => router.push({ pathname: "/polishes/[id]", params: { id: shadeId } }) : undefined}
-      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: theme.spacing(2.5), opacity: pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ minHeight: MIN_TOUCH_TARGET, flexDirection: "row", alignItems: "center", gap: theme.spacing(2.5), opacity: pressed ? 0.7 : 1 })}
     >
       {rank !== undefined ? (
         <AppText variant="small" muted style={{ width: 20, textAlign: "right" }}>

@@ -4,7 +4,7 @@
  * corrupt entry is the empty hints.
  */
 import { parseStickyHints, type StickyHints } from "swatchwatch-shared";
-import { readCache, writeCache } from "@/lib/api-cache";
+import { cacheWriter, readCache, writeCache } from "@/lib/api-cache";
 
 export const STICKY_HINTS_CACHE_KEY = "rapid-add.hints";
 
@@ -29,3 +29,5 @@ const stickyHintsCache = createStickyHintsCache({ read: readCache, write: writeC
 
 export const readStickyHintsCache = stickyHintsCache.read;
 export const writeStickyHintsCache = stickyHintsCache.write;
+/** For hints that come from an answer: call before asking (see `cacheWriter`). */
+export const stickyHintsWriter = () => createStickyHintsCache({ read: readCache, write: cacheWriter() }).write;

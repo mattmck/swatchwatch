@@ -135,6 +135,11 @@ export function setPreset(view: CollectionView, preset: StatusPresetKey): Collec
   return { ...view, preset, untried: preset === "owned" ? view.untried : false };
 }
 
+/** Without the mani log nothing is tried or untried, so a view from a link or from before loses that filter. */
+export function withoutUntried(view: CollectionView): CollectionView {
+  return view.untried ? { ...view, untried: false } : view;
+}
+
 /** Number of filters beyond the default view (status preset excluded), for the badge. */
 export function activeFilterCount(view: CollectionView): number {
   return (

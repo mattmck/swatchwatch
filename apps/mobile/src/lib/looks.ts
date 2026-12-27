@@ -1,24 +1,19 @@
 /**
- * Mobile glue for Looks (web: `lib/looks-saved.ts`, the page's catalog-gap queries). The
- * recommender itself is `recommendLooks` in `swatchwatch-shared`; this file builds what the screen
- * sends to the API (gap queries, saved-look snapshots) and what it hands to the mani sheet.
+ * Mobile glue for Looks (web: `lib/looks-saved.ts`). The
+ * recommender and the catalog requests (`lookFillQueries`) are in `swatchwatch-shared`; this file
+ * builds the saved-look snapshots and what the screen hands to the mani sheet.
  */
 import {
   MAX_SAVED_LOOKS,
   SKIN_DEPTHS,
   SKIN_UNDERTONES,
-  TOPPER_FINISHES,
   applyStepSwap,
-  catalogQueriesForLooks,
   maniRoleForStep,
   savedLookKey,
   skinToneFrom,
-  type ColorFamily,
   type Look,
-  type LookCatalogQueries,
   type Polish,
   type ShoppingItem,
-  type PolishFilters,
   type SavedLook,
   type SavedLookStep,
   type SkinDepth,
@@ -44,45 +39,6 @@ export function parseCachedSkinTone(value: unknown): SkinTone | null {
     (SKIN_UNDERTONES as readonly unknown[]).includes(undertone) ? (undertone as SkinUndertone) : null,
     (SKIN_DEPTHS as readonly unknown[]).includes(depth) ? (depth as SkinDepth) : null,
   );
-}
-
-/** Catalog rows fetched per gap query (one color family, or toppers). */
-export const CATALOG_PAGE_SIZE = 60;
-/** The API's `?nearHex=` cap: more gap targets in one family than this only rank on the first ones. */
-export const MAX_NEAR_HEX_TARGETS = 24;
-/** Most color-family queries per render, so a fully-empty collection doesn't fan out too far. */
-export const MAX_CATALOG_FAMILY_QUERIES = 6;
-export const TOPPER_QUERY_KEY = "toppers";
-
-/** A catalog gap query: a stable key (cache + dedupe) and the list filters it sends. */
-export interface CatalogGapQuery {
-  key: string;
-  filters: PolishFilters;
-}
-
-/** Query key for one color family's gaps: `family:<family>|<target hexes>`. */
-function familyQueryKey(queries: LookCatalogQueries, family: ColorFamily): string {
-  const targets = (queries.targetsByFamily[family] ?? []).slice(0, MAX_NEAR_HEX_TARGETS);
-  return `family:${family}|${targets.join(",")}`;
-}
-
-/**
- * The catalog fetches that fill the gaps of these looks (the web page's `catalogKeys`); with
- * `includeOwned`, the ones that offer substitutes for every step (the Swap and Details sheets).
- */
-export function catalogGapQueries(looks: readonly Pick<Look, "steps">[], options: { includeOwned?: boolean } = {}): CatalogGapQuery[] {
-  const queries = catalogQueriesForLooks(looks, options);
-  const out: CatalogGapQuery[] = queries.families.slice(0, MAX_CATALOG_FAMILY_QUERIES).map((family) => {
-    const targets = (queries.targetsByFamily[family] ?? []).slice(0, MAX_NEAR_HEX_TARGETS);
-    return {
-      key: familyQueryKey(queries, family),
-      filters: { families: [family], nearHex: targets.length ? targets : undefined, pageSize: CATALOG_PAGE_SIZE },
-    };
-  });
-  if (queries.toppers) {
-    out.push({ key: TOPPER_QUERY_KEY, filters: { finishes: [...TOPPER_FINISHES], pageSize: CATALOG_PAGE_SIZE } });
-  }
-  return out;
 }
 
 /** The snapshot `POST /api/looks` stores (web: `toSavedLook`); `id` is the look key. */
@@ -161,4 +117,34 @@ export function applySwaps(looks: readonly Look[], overrides: SwapOverrides, key
 export function shoppingItemPriceLine(item: Pick<ShoppingItem, "price" | "priceSeenAt">, locale?: string): string | null {
   if (!item.price) return null;
   return formatBuyPriceLine({ buyPrice: item.price.amount, buyCurrency: item.price.currency, buyPriceSeenAt: item.priceSeenAt ?? undefined }, locale);
+}
+
+/** What is known about the catalog requests (`lookFillQueries`) by key: their rows, or that they failed. */
+export type CatalogFills = Readonly<Record<string, Polish[] | "failed">>;
+
+export interface FillState {
+  /** The rows of these requests, each polish once. */
+  rows: Polish[];
+  /** Some are still on their way. */
+  loading: boolean;
+  /** Some failed: a missing shade is then unknown, not "none". */
+  failed: boolean;
+}
+
+export function fillState(queries: readonly { key: string }[], fills: CatalogFills): FillState {
+  const rows = new Map<string, Polish>();
+  let loading = false;
+  let failed = false;
+  for (const { key } of queries) {
+    const fill = fills[key];
+    if (fill === undefined) loading = true;
+    else if (fill === "failed") failed = true;
+    else for (const row of fill) rows.set(row.id, row);
+  }
+  return { rows: [...rows.values()], loading, failed };
+}
+
+/** Drops the failed ones, so that they are asked for again. */
+export function withoutFailedFills(fills: CatalogFills): CatalogFills {
+  return Object.fromEntries(Object.entries(fills).filter(([, fill]) => fill !== "failed"));
 }

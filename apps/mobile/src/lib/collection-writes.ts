@@ -1,0 +1,49 @@
+/**
+ * The one step after every inventory or mani-log write (#991): drop the saved copies that no longer
+ * hold, then tell the mounted screens. When no answer came, the write may or may not have been carried
+ * out: the screens ask again, but the saved copies stay, since offline they are all there is. The API client wraps each write in it, so a screen cannot
+ * forget; a new write function there goes through `collectionWrite` too.
+ */
+import type { Polish } from "swatchwatch-shared";
+import { invalidateInventoryCaches } from "./api-cache";
+import { notifyCollectionChanged, type CollectionChange } from "./collection-events";
+
+export interface CollectionWriteOptions<T> {
+  /** The write is to the mani log. */
+  manis?: boolean;
+  /** The polish the answer holds. */
+  polish?: (result: T) => Polish | undefined;
+  /** For a request that does not always write; default: a success did. */
+  wrote?: (result: T) => boolean;
+}
+
+/** The request may have been carried out although no answer came: only a 4xx says that nothing was written. */
+export function outcomeUnknown(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status !== "number" || status === 0 || status >= 500;
+}
+
+export function createCollectionWrite(steps: {
+  invalidate: (change: CollectionChange) => Promise<void>;
+  notify: (change: CollectionChange) => void;
+}) {
+  return async function collectionWrite<T>(request: Promise<T>, options: CollectionWriteOptions<T> = {}): Promise<T> {
+    const manis = options.manis ?? false;
+    let result: T;
+    try {
+      result = await request;
+    } catch (error) {
+      if (outcomeUnknown(error)) steps.notify({ manis });
+      throw error;
+    }
+    if (options.wrote?.(result) ?? true) {
+      const change = { manis, polish: options.polish?.(result) };
+      // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
+      await steps.invalidate(change).catch(() => undefined);
+      steps.notify(change);
+    }
+    return result;
+  };
+}
+
+export const collectionWrite = createCollectionWrite({ invalidate: invalidateInventoryCaches, notify: notifyCollectionChanged });

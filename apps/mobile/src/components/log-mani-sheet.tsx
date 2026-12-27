@@ -1,15 +1,18 @@
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { ActivityIndicator, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
+  canLogAsWorn,
   NAIL_PHOTO_MAX_EDGE,
   type Manicure,
   type Polish,
 } from "swatchwatch-shared";
-import { createManicure, errorMessage, listPolishes, uploadManicurePhoto } from "@/api/client";
+import { createManicure, errorMessage, listPolishes, updateManicure, uploadManicurePhoto } from "@/api/client";
+import { newClientRequestId } from "@/lib/client-request-id";
+import { createFormLog } from "@/lib/log-mani";
 import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import {
   addEntry,
@@ -24,13 +27,18 @@ import {
 } from "@/lib/mani";
 import { localIsoDate } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
+import { useFeatureHold } from "./feature-hold";
+import { PhotoErrorBanner } from "./photo-error";
 import { ColorDot } from "./swatch";
-import { AppText, Button, Chip, ErrorBanner } from "./ui";
+import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
 
 /**
  * "Log a mani" sheet (web: `mani-log-form.tsx`): polishes with roles (tap a role to cycle),
  * the date worn, notes. Polishes come from the owned collection via a text filter, so a mani
  * can only reference polishes the caller owns, as on the web.
+ *
+ * The photo is uploaded once the mani is saved. If only that fails, the sheet stays open and says
+ * so, with the photo still there to try again, until the user goes on without it.
  */
 export function LogManiSheet(props: {
   visible: boolean;
@@ -38,13 +46,25 @@ export function LogManiSheet(props: {
   /** Entries to start with (Looks' "Wear this"); wins over `initialPolish`. */
   initialEntries?: readonly ManiEntry[];
   onClose: () => void;
-  /** `photoError` is set when the mani was saved but its photo upload failed. */
-  onLogged: (mani: Manicure, photoError?: string) => void;
+  /** `withoutPhoto`: the user went on after the photo could not be saved. */
+  onLogged: (mani: Manicure, outcome: { withoutPhoto: boolean }) => void;
 }) {
+  /** What the system's own way of closing (swipe, Android back) does right now; the body knows. */
+  const requestClose = useRef(props.onClose);
+  // Switching the feature off meanwhile must not throw away what was filled in; the save still works.
+  useFeatureHold(props.visible);
   return (
-    <Modal visible={props.visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={props.onClose}>
+    <Modal visible={props.visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => requestClose.current()}>
       {/* Mounted only while open, so every opening starts from a fresh form. */}
-      {props.visible && <SheetBody initialPolish={props.initialPolish} initialEntries={props.initialEntries} onClose={props.onClose} onLogged={props.onLogged} />}
+      {props.visible && (
+        <SheetBody
+          initialPolish={props.initialPolish}
+          initialEntries={props.initialEntries}
+          onClose={props.onClose}
+          onLogged={props.onLogged}
+          requestClose={requestClose}
+        />
+      )}
     </Modal>
   );
 }
@@ -54,25 +74,34 @@ function SheetBody({
   initialEntries,
   onClose,
   onLogged,
+  requestClose,
 }: {
   initialPolish?: Polish | null;
   initialEntries?: readonly ManiEntry[];
   onClose: () => void;
-  onLogged: (mani: Manicure, photoError?: string) => void;
+  onLogged: (mani: Manicure, outcome: { withoutPhoto: boolean }) => void;
+  requestClose: RefObject<() => void>;
 }) {
   const theme = useTheme();
   const [entries, setEntries] = useState<ManiEntry[]>(() =>
     initialEntries ? [...initialEntries] : initialPolish ? [entryFromPolish(initialPolish)] : [],
   );
+  /** One id for this mani, whatever number of attempts it takes. */
+  const [logForm] = useState(() => createFormLog(newClientRequestId(), { create: createManicure, update: updateManicure }));
   const [wornOn, setWornOn] = useState(localIsoDate());
   const [notes, setNotes] = useState("");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Polish[]>([]);
+  /** The answer to one search text; a different text on screen means its answer is still coming. */
+  const [found, setFound] = useState<{ query: string; polishes: Polish[]; failed: string | null } | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Optional photo (#327): a prepared JPEG data URL, uploaded once the mani is saved. */
   const [photo, setPhoto] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<unknown>(null);
   const [preparingPhoto, setPreparingPhoto] = useState(false);
+  /** The mani is in the log, but its photo is not. */
+  const [photoFailure, setPhotoFailure] = useState<{ mani: Manicure; message: string } | null>(null);
 
   // Owned-polish search while typing.
   useEffect(() => {
@@ -81,14 +110,23 @@ function SheetBody({
     let cancelled = false;
     const timer = setTimeout(() => {
       listPolishes({ status: ["owned"], search: q, pageSize: 8, sortBy: "name", sortOrder: "asc" })
-        .then((res) => !cancelled && setResults(res.polishes))
-        .catch((err: unknown) => !cancelled && setError(errorMessage(err, "Search failed.")));
+        .then((res) => !cancelled && setFound({ query: q, polishes: res.polishes.filter(canLogAsWorn), failed: null }))
+        .catch((err: unknown) => !cancelled && setFound({ query: q, polishes: [], failed: errorMessage(err, "Search failed.") }));
     }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, searchAttempt]);
+
+  useEffect(() => {
+    requestClose.current = () => {
+      // Closing while it saves would lose sight of the outcome.
+      if (saving) return;
+      if (photoFailure) onLogged(photoFailure.mani, { withoutPhoto: true });
+      else onClose();
+    };
+  }, [requestClose, saving, photoFailure, onClose, onLogged]);
 
   async function save() {
     const message = validateManiForm({ entries, wornOn, notes });
@@ -99,19 +137,11 @@ function SheetBody({
     setSaving(true);
     setError(null);
     try {
-      const saved = await createManicure(buildManiRequest({ entries, wornOn, notes }));
-      if (!photo) {
-        onLogged(saved);
-        return;
-      }
+      const saved = await logForm(buildManiRequest({ entries, wornOn, notes }));
       // The photo route needs the manicure id, so it is uploaded after the mani is written
-      // (same order as the web form). A failed upload keeps the mani and reports the photo.
-      try {
-        const uploaded = await uploadManicurePhoto(saved.id, photo);
-        onLogged({ ...saved, photoImageId: uploaded.photoImageId, photoUrl: uploaded.photoUrl });
-      } catch (err) {
-        onLogged(saved, errorMessage(err, "The photo couldn't be uploaded."));
-      }
+      // (same order as the web form).
+      if (photo) await savePhoto(saved, photo);
+      else onLogged(saved, { withoutPhoto: false });
     } catch (err) {
       setError(errorMessage(err, "Couldn't log the mani."));
     } finally {
@@ -119,20 +149,61 @@ function SheetBody({
     }
   }
 
+  /** Never rejects: a failure becomes `photoFailure`, and the mani stays logged. */
+  async function savePhoto(mani: Manicure, dataUrl: string) {
+    setSaving(true);
+    try {
+      const uploaded = await uploadManicurePhoto(mani.id, dataUrl);
+      onLogged({ ...mani, photoImageId: uploaded.photoImageId, photoUrl: uploaded.photoUrl }, { withoutPhoto: false });
+    } catch (err) {
+      setPhotoFailure({ mani, message: errorMessage(err, "The photo couldn't be uploaded.") });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function choosePhoto(from: PhotoSource) {
-    setError(null);
+    setPickError(null);
     setPreparingPhoto(true);
     try {
       const prepared = await pickPreparedPhoto(from, { maxEdge: NAIL_PHOTO_MAX_EDGE, compress: 0.85 });
       if (prepared) setPhoto(prepared.dataUrl);
     } catch (err) {
-      setError(errorMessage(err, "Couldn't use that photo."));
+      setPickError(err);
     } finally {
       setPreparingPhoto(false);
     }
   }
 
-  const shown = query.trim() ? results : [];
+  if (photoFailure && photo) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
+        <View style={{ padding: theme.spacing(4), gap: theme.spacing(4) }} testID="mani-photo-failed">
+          <AppText variant="heading" accessibilityRole="header">
+            Your mani is logged, but its photo isn&apos;t saved
+          </AppText>
+          <Image
+            source={{ uri: photo }}
+            cachePolicy="none"
+            contentFit="cover"
+            accessibilityLabel="The photo that isn't saved"
+            style={{ width: 160, height: 160, borderRadius: theme.radius.lg }}
+          />
+          <ErrorBanner message={photoFailure.message} />
+          <Button title="Try the photo again" variant="brand" loading={saving} onPress={() => void savePhoto(photoFailure.mani, photo)} />
+          <Button
+            title="Go on without the photo"
+            variant="outline"
+            disabled={saving}
+            onPress={() => onLogged(photoFailure.mani, { withoutPhoto: true })}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const search = query.trim();
+  const answer = found?.query === search ? found : null;
   return (
     <>
       <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -140,7 +211,7 @@ function SheetBody({
           <AppText variant="heading" accessibilityRole="header">
             Log a mani
           </AppText>
-          <Button title="Cancel" variant="ghost" compact onPress={onClose} />
+          <Button title="Cancel" variant="ghost" compact disabled={saving} onPress={onClose} />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), paddingTop: 0, gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: theme.spacing(2) }}>
@@ -163,7 +234,11 @@ function SheetBody({
                     {entry.name}
                   </AppText>
                 </View>
-                <Chip label={ROLE_LABELS[entry.role]} onPress={() => setEntries((e) => cycleRole(e, index))} />
+                <Chip
+                  label={ROLE_LABELS[entry.role]}
+                  accessibilityLabel={`${entry.name} is the ${ROLE_LABELS[entry.role].toLowerCase()}. Change its role`}
+                  onPress={() => setEntries((e) => cycleRole(e, index))}
+                />
                 <Button title="✕" variant="ghost" compact accessibilityLabel={`Remove ${entry.name}`} onPress={() => setEntries((e) => removeEntry(e, index))} />
               </View>
             ))}
@@ -179,7 +254,14 @@ function SheetBody({
               accessibilityLabel="Search your polishes to add"
               style={inputStyle(theme)}
             />
-            {shown.map((polish) => (
+            {search !== "" && !answer && <ActivityIndicator color={theme.colors.primary} accessibilityLabel="Searching your polishes" />}
+            {answer?.failed && <ErrorBanner message={answer.failed} onRetry={() => setSearchAttempt((n) => n + 1)} />}
+            {answer && !answer.failed && answer.polishes.length === 0 && (
+              <AppText variant="small" muted>
+                None of your polishes match “{search}”.
+              </AppText>
+            )}
+            {answer?.polishes.map((polish) => (
               <Pressable
                 key={polish.id}
                 accessibilityRole="button"
@@ -187,12 +269,12 @@ function SheetBody({
                 onPress={() => {
                   setEntries((e) => addEntry(e, entryFromPolish(polish)));
                   setQuery("");
-                  setResults([]);
                 }}
                 style={({ pressed }) => ({
                   flexDirection: "row",
                   alignItems: "center",
                   gap: theme.spacing(2),
+                  minHeight: MIN_TOUCH_TARGET,
                   padding: theme.spacing(2),
                   borderRadius: theme.radius.md,
                   backgroundColor: pressed ? theme.colors.muted : "transparent",
@@ -268,6 +350,7 @@ function SheetBody({
             </View>
           </View>
 
+          {pickError ? <PhotoErrorBanner error={pickError} fallback="Couldn't use that photo." /> : null}
           {error && <ErrorBanner message={error} />}
           <Button title="Log mani" variant="brand" loading={saving} disabled={preparingPhoto} onPress={() => void save()} testID="log-mani-save" />
         </ScrollView>
@@ -286,5 +369,6 @@ function inputStyle(theme: ReturnType<typeof useTheme>) {
     color: theme.colors.foreground,
     backgroundColor: theme.colors.card,
     fontSize: theme.font.body,
+    minHeight: MIN_TOUCH_TARGET,
   } as const;
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, SectionList, StyleSheet, View } from "react-native";
-import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, type ColorFamily, type Polish } from "swatchwatch-shared";
+import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, describeHexColor, type ColorFamily, type Polish } from "swatchwatch-shared";
 import { errorMessage, listColorPolishes, listOwnedColorPolishes } from "@/api/client";
+import { onCollectionChanged } from "@/lib/collection-events";
 import {
   catalogColorQuery,
   COLLECTION_FALLBACK_MIN,
@@ -16,11 +17,19 @@ import {
 } from "@/lib/color-search";
 import { useTheme } from "@/theme/theme";
 import { SearchRow, useSetPolishStatus } from "./search-row";
-import { AppText, Chip, ErrorBanner } from "./ui";
+import { AppText, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
 
 type Scope = "collection" | "catalog";
 /** A hue stop index into `HUE_STOPS`, or `"neutral"`. */
 type HueChoice = number | "neutral";
+
+/** Mid-lightness names in wheel order ("coral", "teal"); two neighbors with one name get a number. */
+function hueName(choice: HueChoice): string {
+  if (choice === "neutral") return "Neutral";
+  const names = HUE_STOPS.map((stop) => describeHexColor(pickerHex(stop, DEFAULT_LIGHTNESS_INDEX)));
+  const same = names.flatMap((name, i) => (name === names[choice] ? [i] : []));
+  return same.length > 1 ? `${names[choice]} ${same.indexOf(choice) + 1}` : names[choice];
+}
 
 interface Section {
   key: string;
@@ -65,6 +74,8 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     () => seedHex ?? pickerHex(hue === "neutral" ? null : HUE_STOPS[hue], lightness),
     [seedHex, hue, lightness],
   );
+
+  const pickedName = describeHexColor(pickedHex);
 
   // Owned color polishes (refetched when the family chips change).
   const familyKey = families.join(",");
@@ -132,6 +143,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     });
   }, []);
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
+  useEffect(() => onCollectionChanged(({ polish }) => polish && replace(polish.id, polish)), [replace]);
 
   const sections = useMemo<Section[]>(() => {
     const ownedMatches = owned ? rankByColor(owned, pickedHex) : [];
@@ -167,15 +179,17 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
           }}
         />
         <View style={{ flex: 1 }}>
-          <AppText style={{ fontWeight: "600" }}>{pickedHex}</AppText>
+          <AppText style={{ fontWeight: "600" }}>
+            {pickedName[0].toUpperCase() + pickedName.slice(1)}
+          </AppText>
           <AppText variant="tiny" muted>
             {seedHex ? "From a link · tap a color to change it" : "Pick a hue, then a shade"}
           </AppText>
         </View>
       </View>
 
-      {/* Hue strip: 12 OKLCH hues + neutral, at the selected lightness. */}
-      <View style={{ flexDirection: "row", gap: 4 }} accessibilityRole="radiogroup" accessibilityLabel="Hue">
+      {/* 12 OKLCH hues + neutral, at the selected lightness, in rows of 44 pt targets. */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }} accessibilityRole="radiogroup" accessibilityLabel="Color">
         {[...HUE_STOPS.map((_, i) => i as HueChoice), "neutral" as const].map((choice) => {
           const hex = pickerHex(choice === "neutral" ? null : HUE_STOPS[choice], lightness);
           const selected = !seedHex && hue === choice;
@@ -183,15 +197,15 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
             <Pressable
               key={String(choice)}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              accessibilityLabel={choice === "neutral" ? "Neutral" : `Hue ${HUE_STOPS[choice]} degrees`}
+              accessibilityState={{ checked: selected }}
+              accessibilityLabel={hueName(choice)}
               onPress={() => {
                 setSeedHex(null);
                 setHue(choice);
               }}
               style={{
-                flex: 1,
-                height: 32,
+                width: MIN_TOUCH_TARGET,
+                height: MIN_TOUCH_TARGET,
                 borderRadius: theme.radius.sm,
                 backgroundColor: hex,
                 borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
@@ -211,7 +225,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
             <Pressable
               key={i}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
+              accessibilityState={{ checked: selected }}
               accessibilityLabel={["Darkest", "Dark", "Medium", "Light", "Lightest"][i] ?? `Step ${i + 1}`}
               onPress={() => {
                 setSeedHex(null);
@@ -219,7 +233,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
               }}
               style={{
                 flex: 1,
-                height: 28,
+                height: MIN_TOUCH_TARGET,
                 borderRadius: theme.radius.pill,
                 backgroundColor: hex,
                 borderWidth: selected ? 2 : StyleSheet.hairlineWidth,
@@ -242,15 +256,15 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
       </ScrollView>
 
       <View style={{ flexDirection: "row", gap: theme.spacing(2) }} accessibilityRole="tablist">
-        <Chip label="My collection" selected={scope === "collection"} onPress={() => setScope("collection")} />
-        <Chip label="Catalog" selected={scope === "catalog"} onPress={() => setScope("catalog")} />
+        <Chip label="My collection" role="tab" selected={scope === "collection"} onPress={() => setScope("collection")} />
+        <Chip label="Catalog" role="tab" selected={scope === "catalog"} onPress={() => setScope("catalog")} />
       </View>
 
       {scope === "collection" && ownedFallback && (
         <AppText variant="tiny" muted testID="color-fallback-hint">
           {owned && owned.length === 0
             ? "None of your color polishes match these filters yet, so catalog shades are shown."
-            : `Only ${owned?.length ?? 0} of your color polishes match, so catalog shades are shown too.`}
+            : `Only ${owned?.length ?? 0} of your color polishes ${owned?.length === 1 ? "matches" : "match"}, so catalog shades are shown too.`}
         </AppText>
       )}
       {error && (

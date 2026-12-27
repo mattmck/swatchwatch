@@ -11,6 +11,7 @@ import {
   scorePickCandidates,
   suggestPairings,
   thinGapCells,
+  visiblePickReasons,
 } from "./pick-for-me";
 
 const NOW = Date.parse("2026-10-18T12:00:00Z");
@@ -130,5 +131,13 @@ describe("Pair it", () => {
       ],
     });
     assert.deepEqual(buildPickManicure(pick, pairs, new Set(), "2026-10-18").polishes, [{ shadeId: "pick", role: "color" }]);
+  });
+});
+
+describe("visiblePickReasons", () => {
+  it("leaves out the reasons about wearing without the mani log", () => {
+    const reasons = (["untried", "never-worn", "not-worn", "gap", "random"] as const).map((kind) => ({ kind, label: kind }));
+    assert.deepEqual(visiblePickReasons(reasons, true), reasons);
+    assert.deepEqual(visiblePickReasons(reasons, false).map((r) => r.kind), ["gap", "random"]);
   });
 });
