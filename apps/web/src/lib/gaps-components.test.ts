@@ -28,13 +28,27 @@ describe("SquareGrid", () => {
     assert.equal(buttons(html).length, 40);
     const pressed = buttons(html).filter((tag) => tag.includes('aria-pressed="true"'));
     assert.equal(pressed.length, 1);
-    assert.match(pressed[0], /aria-label="Reds, dark: 3 polishes"/);
-    assert.match(html, /aria-label="Neutrals, light: none yet"/);
+    assert.match(pressed[0], /aria-label="Reds, dark: 3 owned"/);
+    assert.match(html, /aria-label="Neutrals, light: 0 owned, none yet"/);
   });
   it("shows none, few and covered by more than a color", () => {
     const tag = (label: string) => buttons(html).find((button) => button.includes(label)) ?? "";
-    assert.match(tag("Neutrals, light: none yet"), /border-dashed/);
-    assert.doesNotMatch(tag("Reds, dark: 3 polishes"), /border-dashed/);
+    assert.match(tag("Neutrals, light: 0 owned, none yet"), /border-dashed/);
+    assert.doesNotMatch(tag("Reds, dark: 3 owned"), /border-dashed/);
+  });
+});
+
+describe("the name of a square", () => {
+  it("holds the number shown on it, whatever its state (WCAG 2.5.3)", () => {
+    const mixed = buildGapMap([
+      ...Array.from({ length: 1200 }, (_, i) => polish(`r${i}`)),
+      polish("b1", { vendorHex: "#1B2A4E" }),
+    ]);
+    const html = renderToStaticMarkup(createElement(SquareGrid, { map: mixed, selectedKey: null, onSelect: () => {} }));
+    const squares = [...html.matchAll(/<button[^>]*aria-label="([^"]+)"[^>]*>([^<]*)</g)].map(([, name, shown]) => ({ name, shown }));
+    assert.equal(squares.length, 40);
+    for (const { name, shown } of squares) assert.ok(name.includes(`: ${shown} owned`), `"${shown}" in "${name}"`);
+    assert.deepEqual(new Set(squares.map(({ shown }) => shown)), new Set(["1,200", "1", "0"]));
   });
 });
 
@@ -54,7 +68,7 @@ describe("SuggestionList", () => {
   it("says what the user has and what the catalog has", () => {
     const cells = map.analysis.cells.filter((cell) => cell.hueFamily === "greens" && cell.lightnessBand === "light");
     const html = renderToStaticMarkup(
-      createElement(SuggestionList, { cells, map, supply: { "greens:light": { available: 1184, measured: 900 } }, onSelect: () => {} })
+      createElement(SuggestionList, { cells, map, supply: { "greens:light": { available: 1184, measured: 900 } }, onSelect: () => {}, onNotForMe: () => {} })
     );
     assert.match(html, /Light greens/);
     assert.match(html.replace(/<!-- -->/g, ""), /None yet · 1,184 in the catalog/);

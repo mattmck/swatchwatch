@@ -145,13 +145,13 @@ describe("a polish that cannot be logged any more", () => {
   it("is found and named", async () => {
     const rows = new Map([["1", polish("1", {})], ["2", polish("2", { status: "archived" })]]);
     const found = await findNotLoggable(["1", "2"], async (id) => rows.get(String(id))!);
-    assert.equal(notLoggableText(found!), "OPI Shade 2 is archived now, so it can't be logged as worn.");
+    assert.equal(notLoggableText(found!), "OPI Shade 2 is archived, so it can't be logged as worn.");
     assert.equal(await findNotLoggable(["1"], async (id) => rows.get(String(id))!), null);
     assert.equal(await findNotLoggable(["1"], gone), null, "not known: the API's own words are used");
   });
 
   it("says what it is now", () => {
-    assert.match(notLoggableText(polish("1", { status: null })), /isn't in your collection any more/);
+    assert.match(notLoggableText(polish("1", { status: null })), /is no longer in your collection or on your wishlist, so/);
     assert.match(notLoggableText(polish("1", { productCategory: "accessory" })), /is marked as an accessory/);
   });
 });

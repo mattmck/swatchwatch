@@ -1,5 +1,6 @@
 import type { Manicure, ManicureCreateRequest, ManicureWearStat, Polish } from "swatchwatch-shared";
 import { ApiError, deleteManicure, getManicure, getPolish } from "./api";
+import { statusNow } from "./fresh-row";
 import { canLogPolish, maniMatchesRequest } from "./mani-log";
 
 /**
@@ -116,14 +117,8 @@ export async function findNotLoggable(shadeIds: readonly string[], read = getPol
   return now.find((polish) => !canLogPolish(polish)) ?? null;
 }
 
-/** "OPI Big Apple Red is archived now, so it can't be logged as worn." */
+/** "OPI Big Apple Red is archived, so it can't be logged as worn." An owned one that can't be is an accessory. */
 export function notLoggableText(polish: Pick<Polish, "brand" | "name" | "status">): string {
-  const now = {
-    owned: "is marked as an accessory",
-    wishlist: "is on your wishlist now",
-    destash: "is marked Destash now",
-    archived: "is archived now",
-    none: "isn't in your collection any more",
-  }[polish.status ?? "none"];
+  const now = polish.status === "owned" ? "is marked as an accessory" : statusNow(polish.status);
   return `${polish.brand} ${polish.name} ${now}, so it can't be logged as worn.`;
 }

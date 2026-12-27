@@ -8,6 +8,7 @@
 import { gettingStartedStorageKey } from "swatchwatch-shared";
 import { ADD_GUARD_SESSION_KEY, safeSessionStorage } from "./add-guard";
 import { clearApiCache, clearCache } from "./api-cache";
+import { notForMeKey } from "./gap-families";
 import {
   mergeSavedLooks,
   parseSavedLooks,
@@ -54,8 +55,9 @@ function keepPendingLooks(storage: Storage | null | undefined, accountId: string
  * Add shelf, brand hints, saved API responses, the features they see (#969), what the
  * manual form left for Rapid Add to say and
  * the dupe warnings silenced in this tab. Unsent
- * looks stay, under their own account's key; so do skin tone, the getting-started list and the inventory
- * mode switch (its run is ended) where they are stored under the user's id. Their shared key, used while that id is not known, is removed (#745).
+ * looks stay, under their own account's key; so do skin tone, the getting-started list, the inventory
+ * mode switch (its run is ended) and the colors the Gap Map does not suggest, where they are stored
+ * under the user's id. Their shared key, used while that id is not known, is removed (#745).
  */
 function forgetCopies(storage: Storage | null | undefined): void {
   clearApiCache();
@@ -74,6 +76,7 @@ function forgetCopies(storage: Storage | null | undefined): void {
     storage.removeItem(USER_FEATURES_STORAGE_KEY);
     storage.removeItem(skinToneStorageKey(null));
     storage.removeItem(gettingStartedStorageKey(null));
+    storage.removeItem(notForMeKey(null));
     storage.removeItem(inventoryModeStorageKey(null));
     endInventoryRuns(storage);
   } catch {

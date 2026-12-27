@@ -20,6 +20,8 @@ export interface PhotoMatchSession {
   /** The area of `fullImage` that `image` shows. */
   region: ImageRegion | null;
   responses: Map<string, PolishImageMatchResponse>;
+  /** Colors (uppercase hex) whose list was opened with "Show more", so the way back finds its rows. */
+  expanded: Set<string>;
 }
 
 /** Most filter combinations kept per photo before the oldest is evicted. */
@@ -37,7 +39,7 @@ export function startPhotoMatchSession(
   fullImage: DownscaledImage | null = null,
   region: ImageRegion | null = null
 ): PhotoMatchSession {
-  session = { image, fullImage, region, responses: new Map() };
+  session = { image, fullImage, region, responses: new Map(), expanded: new Set() };
   return session;
 }
 

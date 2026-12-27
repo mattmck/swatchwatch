@@ -46,6 +46,7 @@ import {
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   buildPolishesListQueryString,
   clampPageAfterLoad,
@@ -311,6 +312,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
   useEffect(() => {
     let cancelled = false;
+    // With a signal the request is this effect's own: a shared one may be from before the change that asked for it.
+    const controller = new AbortController();
 
     async function fetchPolishesPage() {
       // Saved copy of the first owned page (stale-while-revalidate): shown at once on a cold
@@ -334,11 +337,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
         const baseFilters = toApiFilters(listState);
 
-        const response = await listPolishes({
-          ...baseFilters,
-          page,
-          pageSize,
-        });
+        const response = await listPolishes(
+          {
+            ...baseFilters,
+            page,
+            pageSize,
+          },
+          { signal: controller.signal }
+        );
 
         if (!cancelled) {
           setPolishes(response.polishes);
@@ -375,6 +381,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [listState, page, pageSize, retryTick, refreshTick]);
 
@@ -491,6 +498,19 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     pendingWritesRef.current += 1;
     settleWrite("archived", updated.status);
   }, [settleWrite]);
+
+  // An add in Photo Match or on the Gap Map, undone from its toast while this list is open.
+  useEffect(
+    () =>
+      onPolishChanged((changed) => {
+        setPolishes((prev) => prev.map((p) => (p.id === changed.id ? keepBuyUrl(changed, p) : p)));
+        pendingWritesRef.current += 1;
+        // It may not belong in this list any more, by its status or as untried.
+        refreshDueRef.current = true;
+        settleWrite("owned", changed.status);
+      }),
+    [settleWrite]
+  );
 
   // Optimistic inventory update (stepper, add guard). Rollback only touches the row if no newer
   // change replaced it (see lib/collection-actions.ts).
@@ -611,7 +631,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       const original = polishes.find((p) => p.id === polishId);
       if (!original || actionPendingById[polishId]) return;
 
-      // Add guard (#266): "✓ Own" / "♡ wishlist" on a shade the caller does not own yet shows its
+      // Add guard (#266): Add or ♡ wishlist on a shade the caller does not own yet shows its
       // owned near-dupes first, like the stepper's Add.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status
@@ -707,12 +727,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const renderRowActions = (polish: Polish) => (
     <>
       {features.maniLog && isOwnedPolish(polish) && (
-        <LogManiButton
-          polish={polish}
-          variant="icon"
-          disabled={offline}
-          onNotLoggable={() => setRefreshTick((tick) => tick + 1)}
-        />
+        <LogManiButton polish={polish} variant="icon" disabled={offline} />
       )}
       <CollectionQuickActions
         polish={polish}

@@ -30,6 +30,8 @@ interface ColorSearchResultsProps {
   onQuantityChange?: (polishId: string, delta: number) => void;
   /** True while an Add for this polish waits on the add-guard dupe check (#266). */
   isAddPending?: (polishId: string) => boolean;
+  /** True while a change of this polish is being saved: its stepper is disabled. */
+  isSaving?: (polishId: string) => boolean;
   onAddFocus?: (hex: string) => void;
   /** Header dot hover — affects wheel marker + table filter */
   onSwatchHover?: (hex: string) => void;
@@ -82,6 +84,7 @@ export function ColorSearchResults({
   focusedTargetHex,
   onQuantityChange,
   isAddPending,
+  isSaving,
   onAddFocus,
   onSwatchHover,
   onSwatchLeave,
@@ -237,6 +240,7 @@ export function ColorSearchResults({
                   onDecrement={() => onQuantityChange(polish.id, -1)}
                   onAdd={() => onQuantityChange(polish.id, 1)}
                   addPending={isAddPending?.(polish.id) ?? false}
+                  disabled={isSaving?.(polish.id) ?? false}
                 />
               </div>
             )}

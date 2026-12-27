@@ -40,6 +40,7 @@ import {
   verdictFromPickedCandidate,
 } from "@/lib/bottle-rapid-add";
 import { trackDupeWarningOutcome } from "@/lib/metrics-events";
+import { notifyPolishChanged } from "@/lib/polish-changes";
 import {
   withTimeout,
   lateFailureMessage,
@@ -479,7 +480,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
         }
         cardTargetRef.current.set(verdict, quantity);
       }
-      await withTimeout(updatePolish(verdict.shadeId, { quantity }), QUICK_REQUEST_TIMEOUT_MS);
+      notifyPolishChanged(await withTimeout(updatePolish(verdict.shadeId, { quantity }), QUICK_REQUEST_TIMEOUT_MS));
       verdictFunnel.undone(verdict);
       if (scanRef.current !== scan) {
         markLateSave(shelfEntry, undefined, quantity);

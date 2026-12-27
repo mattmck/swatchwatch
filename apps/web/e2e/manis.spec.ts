@@ -381,7 +381,7 @@ for (const [size, use] of Object.entries({
       await api.put(`${API}/polishes/${blue.id}`, { data: { status: "archived" } });
       try {
         await submit(page);
-        await expect(form(page).getByRole("alert")).toContainText(`${nameOf(blue)} is archived now, so it can't be logged as worn.`);
+        await expect(form(page).getByRole("alert")).toContainText(`${nameOf(blue)} is archived, so it can't be logged as worn.`);
         expect(await listManis()).toEqual([]);
         await form(page).getByRole("button", { name: `Remove ${nameOf(blue)}` }).click();
         await expect(form(page).getByLabel("Notes")).toHaveValue("Kept");
@@ -396,7 +396,7 @@ for (const [size, use] of Object.entries({
         await pick(page, blue);
         await api.delete(`${API}/polishes/${blue.id}`);
         await submit(page, "Save changes");
-        await expect(form(page).getByRole("alert")).toContainText(`${nameOf(blue)} isn't in your collection any more`);
+        await expect(form(page).getByRole("alert")).toContainText(`${nameOf(blue)} is no longer in your collection`);
         expect((await listManis())[0].polishes).toHaveLength(1);
       } finally {
         await api.put(`${API}/polishes/${blue.id}`, { data: { status: "owned", quantity: 1 } });

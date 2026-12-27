@@ -9,11 +9,13 @@ import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
 import { ArrowDown, ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
-import { getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
+import { getPolishDupes, listAllPolishes, listPolishes } from "@/lib/api";
 import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
-import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
+import { isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
 import { applyInventoryPatch } from "@/lib/collection-actions";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   colorDistance,
   hexToHsl,
@@ -893,22 +895,48 @@ function ColorSearchPageContent() {
     });
   }, []);
 
-  // Optimistic inventory update (rolled back on failure)
-  const applyInventoryChange = useCallback(
-    (original: Polish, change: Pick<PolishUpdateRequest, "quantity" | "status">) => {
-      upsertPolish(applyInventoryPatch(original, change));
+  useEffect(() => onPolishChanged(upsertPolish), [upsertPolish]);
 
-      updatePolish(original.id, change)
+  /** Polishes with a change on its way: their stepper waits for it. */
+  const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const isSaving = useCallback((polishId: string) => savingIds.has(polishId), [savingIds]);
+
+  // Optimistic inventory update (rolled back on failure). `changeOf` is asked again about the polish as
+  // it is now, which may not be what this list shows (#1016).
+  const applyInventoryChange = useCallback(
+    (
+      original: Polish,
+      changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">,
+      onSaved?: () => void
+    ) => {
+      upsertPolish(applyInventoryPatch(original, changeOf(original)));
+      setSavingIds((prev) => new Set(prev).add(original.id));
+
+      changeFreshPolish(original, (current) => ({ method: "update", body: changeOf(current) }))
         .then((updated) => {
           upsertPolish(updated);
-          if (isArchivingChange(original, change)) {
+          if (isOwnedPolish(original) && updated.status === "archived") {
             showArchivedToast({ polish: updated, onUpdated: upsertPolish });
           }
+          onSaved?.();
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          if (err instanceof PolishChangedError) {
+            upsertPolish(err.current);
+            const { title, description } = changedElsewhereMessage(err.current);
+            toast(title, { description });
+            return;
+          }
           upsertPolish(original);
           toast.error(`Couldn’t update ${original.brand} ${original.name}`);
-        });
+        })
+        .finally(() =>
+          setSavingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(original.id);
+            return next;
+          })
+        );
     },
     [upsertPolish]
   );
@@ -928,19 +956,20 @@ function ColorSearchPageContent() {
           loadDupes: () => getPolishDupes(original.id),
           proceed: (intent) => {
             if (intent === "wishlist") {
-              applyInventoryChange(original, wishlistInsteadUpdate());
-              toast.success("Added to wishlist", {
-                description: `${original.brand} ${original.name} is on your wishlist.`,
-              });
+              applyInventoryChange(original, wishlistInsteadUpdate, () =>
+                toast.success("Added to wishlist", {
+                  description: `${original.brand} ${original.name} is on your wishlist.`,
+                })
+              );
               return;
             }
-            applyInventoryChange(original, quantityChangeUpdate(original, delta));
+            applyInventoryChange(original, (polish) => quantityChangeUpdate(polish, delta));
           },
         });
         return;
       }
 
-      applyInventoryChange(original, quantityChangeUpdate(original, delta));
+      applyInventoryChange(original, (polish) => quantityChangeUpdate(polish, delta));
     },
     [allPolishes, guardAdd, applyInventoryChange]
   );
@@ -1588,6 +1617,7 @@ function ColorSearchPageContent() {
                 focusedTargetHex={focusedTargetHex}
                 onQuantityChange={handleQuantityChange}
                 isAddPending={isAddPending}
+                isSaving={isSaving}
                 onAddFocus={(hex) => {
                   handleExternalColorSelect(hex);
                   addPaletteAnchorHex(hex);

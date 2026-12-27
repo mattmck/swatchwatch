@@ -8,8 +8,10 @@ import {
   LIGHTNESS_BAND_ORDER,
   type CollectionGapCell,
   type GapCellSupply,
+  type HueFamily,
   type Polish,
 } from "swatchwatch-shared";
+import { Undo2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { StatusChip } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
@@ -17,7 +19,9 @@ import { detailHref } from "@/lib/detail-href";
 import { cn } from "@/lib/utils";
 import {
   BAND_LABELS,
+  familyName,
   SQUARE_STATE_META,
+  squareCount,
   squareLabel,
   squareName,
   squareStyle,
@@ -106,7 +110,7 @@ export function SquareGrid({
                   selected && "z-10 ring-3 ring-foreground ring-offset-2 ring-offset-card"
                 )}
               >
-                {cell.count}
+                {squareCount(cell)}
                 <SquareColor cell={cell} state={state} />
               </button>
             );
@@ -194,28 +198,33 @@ export function OwnedList({ children }: { children: ReactNode[] }) {
   );
 }
 
-/** The squares worth filling, each with why: what the user has there and what the catalog has. */
+/**
+ * The squares worth filling, each with why: what the user has there and what the catalog has. "Not
+ * for me" leaves the whole color family out: the next yellow is no better to someone who wears none.
+ */
 export function SuggestionList({
   cells,
   map,
   supply,
   onSelect,
+  onNotForMe,
 }: {
   cells: readonly CollectionGapCell[];
   map: GapMap;
   supply: Readonly<Record<string, GapCellSupply>>;
   onSelect: (key: string) => void;
+  onNotForMe: (family: HueFamily) => void;
 }) {
   return (
-    <ul className="grid gap-2 sm:grid-cols-2">
+    <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
       {cells.map((cell) => {
         const key = gapCellKey(cell);
         return (
-          <li key={key}>
+          <li key={key} className="flex items-center rounded-lg border border-border bg-card">
             <button
               type="button"
               onClick={() => onSelect(key)}
-              className="flex min-h-14 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ColorDot hex={gapCellToSeedHex(cell.hueFamily, cell.lightnessBand)} size="lg" className="shrink-0" />
               <span className="min-w-0">
@@ -226,9 +235,51 @@ export function SuggestionList({
                 </span>
               </span>
             </button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="shrink-0 px-2 text-xs text-muted-foreground"
+              aria-label={`Not for me: stop suggesting ${familyName(cell.hueFamily)}`}
+              onClick={() => onNotForMe(cell.hueFamily)}
+            >
+              Not for me
+            </Button>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** The color families left out of the suggestions, each with the way back. */
+export function NotForMeList({
+  families,
+  onSuggestAgain,
+}: {
+  families: readonly HueFamily[];
+  onSuggestAgain: (family: HueFamily) => void;
+}) {
+  if (families.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+      <p>Not suggested on this device:</p>
+      <ul className="flex flex-wrap gap-2">
+        {families.map((family) => (
+          <li key={family}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label={`${GAP_HUE_META[family].label}: suggest again`}
+              onClick={() => onSuggestAgain(family)}
+            >
+              {GAP_HUE_META[family].label}
+              <Undo2 aria-hidden="true" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
+import { onPolishChanged } from "@/lib/polish-changes";
 import {
   DUPE_GRADE_META,
   FINISH_COMPATIBILITY_LABELS,
@@ -99,6 +100,17 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
+  /** This polish, changed from a toast (Undo) while it is being read, whose answer may be from before that. */
+  const changedRef = useRef<Polish | null>(null);
+  useEffect(
+    () =>
+      onPolishChanged((changed) => {
+        if (changed.id !== id) return;
+        changedRef.current = changed;
+        setPolish((current) => (current?.id === id ? { ...current, ...changed } : current));
+      }),
+    [id]
+  );
   // Nearest shades to this one, ranked over the whole catalog by the API (`?nearHex=`), keyed
   // by the hex so a stale response never shows for another color.
   const [nearbyState, setNearbyState] = useState<{ hex: string; polishes: Polish[] } | null>(null);
@@ -136,8 +148,12 @@ export default function PolishDetailClient({
           setPolish(warm.data);
           setLoading(false);
         }
-        const data = await getPolish(id);
+        changedRef.current = null;
+        const read = await getPolish(id);
         if (cancelled) return;
+        // Set by a listener during the read, which the compiler cannot know.
+        const changed = changedRef.current as Polish | null;
+        const data = changed ? { ...read, ...changed } : read;
         setPolish(data);
         setError(null);
         setNotFound(false);

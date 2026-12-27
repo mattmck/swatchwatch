@@ -396,7 +396,7 @@ for (const [size, use] of Object.entries({
       expect(put.status()).toBe(200);
 
       await log.click();
-      await expect(page.getByText(new RegExp(`Stats ${picked} is archived now, so it can't be logged as worn\\. Nothing was logged`))).toBeVisible();
+      await expect(page.getByText(new RegExp(`Stats ${picked} is archived, so it can't be logged as worn\\. Nothing was logged`))).toBeVisible();
       await expect(log).not.toHaveAccessibleName(label);
       await expect(page.getByRole("link", { name: /^Polishes: 7/ })).toBeVisible();
       await expect(untriedTile(page)).toHaveAccessibleName(/of 4 color polishes/);

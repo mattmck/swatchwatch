@@ -12,6 +12,7 @@ import {
   type CollectionGapAnalysis,
   type CollectionGapCell,
   type GapCellSupply,
+  type HueFamily,
   type LightnessBand,
   type Polish,
 } from "swatchwatch-shared";
@@ -52,11 +53,19 @@ export function polishCount(count: number): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? "polish" : "polishes"}`;
 }
 
-/** What a screen reader says for a square: "Reds, dark: 3 polishes". Which one is selected is `aria-pressed`. */
+/** The number on a square. */
+export function squareCount(cell: Pick<CollectionGapCell, "count">): string {
+  return cell.count.toLocaleString("en-US");
+}
+
+/**
+ * What a screen reader says for a square: "Reds, dark: 3 owned". It holds the number that is on the
+ * square, so that voice control finds it by what is seen. Which one is selected is `aria-pressed`.
+ */
 export function squareLabel(cell: CollectionGapCell, state: SquareState): string {
   const place = `${GAP_HUE_META[cell.hueFamily].label}, ${BAND_LABELS[cell.lightnessBand].toLowerCase()}`;
-  if (state === "none") return `${place}: none yet`;
-  return `${place}: ${polishCount(cell.count)}${state === "few" ? ", just a few" : ""}`;
+  const note = state === "none" ? ", none yet" : state === "few" ? ", just a few" : "";
+  return `${place}: ${squareCount(cell)} owned${note}`;
 }
 
 /** An owned polish and the square its color is on. */
@@ -111,12 +120,29 @@ export function buildGapMap(polishes: readonly Polish[]): GapMap {
   return { analysis, states, placed, withoutColor };
 }
 
-/** "What to add next": squares with none or a few that the catalog has measured colors for. */
-export function squaresToFill(map: GapMap, squares: Readonly<Record<string, GapCellSupply>>): CollectionGapCell[] {
+/**
+ * "What to add next": squares with none or a few that the catalog has measured colors for, except in
+ * the color families the user said are not for them (`lib/gap-families.ts`).
+ */
+export function squaresToFill(
+  map: GapMap,
+  squares: Readonly<Record<string, GapCellSupply>>,
+  notForMe: readonly HueFamily[] = []
+): CollectionGapCell[] {
   return recommendFillableGapCells(
     map.analysis,
-    Object.fromEntries(Object.entries(squares).map(([key, supply]) => [key, supply.measured]))
+    Object.fromEntries(
+      Object.entries(squares).map(([key, supply]) => {
+        const family = parseGapCellKey(key)?.hueFamily;
+        return [key, family && notForMe.includes(family) ? 0 : supply.measured];
+      })
+    )
   );
+}
+
+/** "Yellows/Golds" in the middle of a sentence. */
+export function familyName(family: HueFamily): string {
+  return GAP_HUE_META[family].label.toLowerCase();
 }
 
 /** Black or white, whichever is easier to read on `hex` (at least 4.5:1 on any color). */

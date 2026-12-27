@@ -16,6 +16,7 @@ import {
 } from "@/lib/mani-log";
 import { notifyManisChanged } from "@/lib/mani-changes";
 import { trackManiLogged } from "@/lib/metrics-events";
+import { notifyPolishChanged } from "@/lib/polish-changes";
 import { isBareQuickLog, quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
 
@@ -111,6 +112,7 @@ export function LogManiButton({
       const current = await findNotLoggable([polish.id, ...companions.map((companion) => companion.id)]);
       if (current) {
         onNotLoggable?.(current);
+        notifyPolishChanged(current);
         return `${notLoggableText(current)} Nothing was logged.`;
       }
     }

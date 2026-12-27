@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { allUserFeatures } from "swatchwatch-shared";
+import { allUserFeatures, generateHarmonyColors } from "swatchwatch-shared";
 
 /** Photo Match (#105, #989) with the API answered here; the photo is prepared by the real browser code. */
 const PHOTO = path.join(__dirname, "fixtures", "bottle-front.jpg");
@@ -70,6 +70,8 @@ interface Mock {
   fail: Record<string, number>;
   ownedCount: number;
   dupes: unknown[];
+  /** The colors of every `nearHex` request (Color Search). */
+  near: string[];
 }
 
 async function mockApi(page: Page, features = allUserFeatures(true)): Promise<Mock> {
@@ -82,12 +84,14 @@ async function mockApi(page: Page, features = allUserFeatures(true)): Promise<Mo
     fail: {},
     ownedCount: 3,
     dupes: [],
+    near: [],
   };
   const all = () => Object.values(mock.byScope).flat();
   await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features } }));
   await page.route("**/api/polishes?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
     if (query.has("nearHex")) {
+      mock.near.push(query.get("nearHex")!);
       const polishes = mock.byScope.catalog.map((match) => match.polish);
       return route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 100 } });
     }
@@ -124,6 +128,9 @@ async function mockApi(page: Page, features = allUserFeatures(true)): Promise<Mo
     if (request.method() === "PUT") {
       Object.assign(polish, request.postDataJSON());
       mock.updates.push(`${id} ${polish.status}`);
+    } else if (request.method() === "DELETE") {
+      Object.assign(polish, { status: null, quantity: null });
+      mock.updates.push(`${id} deleted`);
     }
     return route.fulfill({ json: polish });
   });
@@ -226,9 +233,9 @@ for (const device of [
       const mock = await mockApi(page);
       await page.goto("/polishes/match/");
       await choose(page);
-      const pink = page.getByRole("button", { name: "Pink, 60% of the photo" });
+      const pink = page.getByRole("button", { name: "Pink 60% of the photo" });
       await expect(pink).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByRole("button", { name: "White, 10% of the photo, left out: background" })).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByRole("button", { name: "White background, left out, 10% of the photo" })).toHaveAttribute("aria-pressed", "false");
       await pink.click();
       await expect(result(page, /Hot Pink/)).toHaveCount(0);
       await expect(result(page, /Deep Sea/)).toBeVisible();
@@ -273,7 +280,7 @@ for (const device of [
       await page.getByRole("button", { name: "Wishlist", exact: true }).click();
       await expect(alerts(page)).toBeVisible();
       mock.fail = {};
-      await page.getByRole("button", { name: "Try again" }).click();
+      await alerts(page).getByRole("button", { name: "Try again" }).click();
       await expect(result(page, /Far Away/)).toBeVisible();
       await expect(alerts(page)).toHaveCount(0);
     });
@@ -349,7 +356,7 @@ for (const device of [
       await expect(page.getByText("Matching the area you picked.")).toBeVisible();
 
       await page.getByRole("link", { name: "Open these colors in Color Search" }).click();
-      await expect(page).toHaveURL(/\/polishes\/search\/?\?color=C2185B&harmony=all&focus=C2185B%2C1F6FB2&returnTo=/);
+      await expect(page).toHaveURL(/\/polishes\/search\/?\?color=C2185B&focus=C2185B%2C1F6FB2&returnTo=/);
       await page.getByRole("link", { name: "Back to Photo Match" }).click();
       await expect(result(page, /Catalog Pink/)).toBeVisible();
       await expect(page.getByText("Matching the area you picked.")).toBeVisible();
@@ -360,10 +367,109 @@ for (const device of [
       expect(await shownArea(page)).toEqual(area);
       await page.getByRole("button", { name: "Cancel" }).click();
 
-      await page.getByRole("link", { name: "Open Blue in Color Search" }).click();
+      await page.getByRole("link", { name: "Open in Color Search: Blue" }).click();
       await expect(page).toHaveURL(/\/polishes\/search\/?\?color=1F6FB2&focus=1F6FB2&returnTo=/);
       await page.goBack();
       await expect(result(page, /Catalog Pink/)).toBeVisible();
+    });
+
+    test("the photo's colors open on polishes in a color of the photo, not on harmonies (#1016)", async ({ page }) => {
+      const mock = await mockApi(page);
+      // Exactly the complement of the pink: the first row while the link asked for every harmony.
+      const [complement] = generateHarmonyColors(PINK, "complementary");
+      mock.byScope.catalog.push(row("13", "Harmony Teal", { vendorHex: complement }, "low", NOT_OWNED));
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      await expect(page.getByText("Starts with pink. The others are in your palette there, under Harmonies.")).toBeVisible();
+      await page.getByRole("link", { name: "Open these colors in Color Search" }).click();
+      await expect(page.getByRole("heading", { name: "Closest polishes" })).toBeVisible();
+      const names = page.locator("main a[href*='/polishes/detail'] p.font-medium");
+      await expect(names.first()).toHaveText("Catalog Pink");
+      await expect(names.last()).toHaveText("Harmony Teal");
+      expect(mock.near[0]).toBe("C2185B");
+      const panel = page.getByRole("button", { name: "Expand harmonies panel" });
+      if (use.hasTouch) await panel.click();
+      await expect(page.getByText("2 colors", { exact: true })).toBeVisible();
+    });
+
+    test("the way back lands on the color or the polish that was left (#1016)", async ({ page }) => {
+      const mock = await mockApi(page);
+      for (let id = 30; id < 36; id++) {
+        mock.byScope.catalog.push(row(String(id), `Pink ${id}`, { vendorHex: "#C41A5E" }, "high", NOT_OWNED));
+      }
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      await page.getByRole("button", { name: "Show 4 more matches for Pink" }).click();
+      const blue = page.getByRole("link", { name: "Open in Color Search: Blue" });
+      await blue.click();
+      await expect(page).toHaveURL(/\/polishes\/search/);
+      await page.getByRole("link", { name: "Back to Photo Match" }).click();
+      await expect(page.getByRole("heading", { name: "Blue", exact: true })).toBeInViewport({ ratio: 1 });
+
+      const last = result(page, /Pink 35/);
+      await last.click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.locator("main").getByRole("link", { name: "Photo Match", exact: true }).click();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await last.click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.goBack();
+      await expect(last).toBeInViewport();
+    });
+
+    test("an old row cannot take a polish added in another tab out of the collection (#1016)", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
+      const add = page.getByRole("button", { name: "Add OPI Catalog Blue to your collection" });
+      await expect(heart).toBeEnabled();
+      for (const { polish } of mock.byScope.catalog) Object.assign(polish, { status: "owned", quantity: 3 });
+      await heart.click();
+      await expect(page.getByText("OPI Catalog Pink is already in your collection")).toBeVisible();
+      await expect(heart).toHaveCount(0);
+      await add.click();
+      await expect(page.getByText("OPI Catalog Blue is already in your collection")).toBeVisible();
+      await expect(add).toHaveCount(0);
+      expect(mock.updates).toEqual([]);
+
+      // The bottle count was changed there as well: one more than there are, not than was shown.
+      Object.assign(mock.byScope.catalog[0].polish, { quantity: 5 });
+      await page.getByRole("button", { name: "Increase quantity of OPI Catalog Pink" }).click();
+      await expect.poll(() => mock.byScope.catalog[0].polish.quantity).toBe(6);
+    });
+
+    test("one tap adds a bottle, says so, and can be taken back", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+      await expect(add).toHaveText("Add");
+      await add.click();
+      await expect(add).toHaveCount(0);
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(add).toBeVisible();
+      expect(mock.updates).toEqual(["11 owned", "11 deleted"]);
+    });
+
+    test("Undo after a look at the polish and back changes the row on the new page too (#1016)", async ({ page }) => {
+      const mock = await mockApi(page);
+      await page.goto("/polishes/match/?scope=catalog");
+      await choose(page);
+      const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+      await add.click();
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      await result(page, /Catalog Pink/).click();
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await page.goBack();
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(add).toBeEnabled();
+      // The next tap is not refused as "changed somewhere else".
+      await add.click();
+      await expect(result(page, /Catalog Pink.*Owned/)).toBeVisible();
+      await expect.poll(() => mock.updates).toEqual(["11 owned", "11 deleted", "11 owned"]);
     });
 
     test("a polish added in Color Search is owned on the way back, before it can be tapped", async ({ page }) => {
@@ -372,7 +478,7 @@ for (const device of [
       await choose(page);
       const heart = page.getByRole("button", { name: "Add OPI Catalog Pink to wishlist" });
       await expect(heart).toBeEnabled();
-      await page.getByRole("link", { name: "Open Pink in Color Search" }).click();
+      await page.getByRole("link", { name: "Open in Color Search: Pink" }).click();
       await page.locator("li, tr, div").filter({ hasText: "Catalog Pink" }).getByRole("button", { name: "Add", exact: true }).first().click();
       await expect.poll(() => mock.updates).toEqual(["11 owned"]);
 
@@ -383,7 +489,7 @@ for (const device of [
       await expect(heart).toBeDisabled();
       answer();
       await expect(heart).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Mark OPI Catalog Pink as owned" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Add OPI Catalog Blue to wishlist" })).toBeEnabled();
       expect(mock.updates).toEqual(["11 owned"]);
     });
@@ -392,7 +498,7 @@ for (const device of [
       const mock = await mockApi(page);
       await page.goto("/polishes/match/?scope=catalog");
       await choose(page);
-      await page.getByRole("link", { name: "Open Pink in Color Search" }).click();
+      await page.getByRole("link", { name: "Open in Color Search: Pink" }).click();
       mock.fail.catalog = 500;
       await page.getByRole("link", { name: "Back to Photo Match" }).click();
       await expect(alerts(page)).toContainText("These matches may be out of date.");
@@ -552,4 +658,74 @@ test("the arrow keys keep working after the mouse was used beside the box", asyn
   expect((await shownArea(page)).left).toBeCloseTo(drawn.left + 5, 1);
   await page.keyboard.press("Escape");
   await expect(box(page)).toHaveCount(0);
+});
+
+for (const height of [812, 667]) {
+  test(`on a ${height} px high phone the match shows under the photo, and leads to the polishes (#1016)`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height });
+    const mock = await mockApi(page);
+    let answer = () => {};
+    mock.hold = new Promise((resolve) => (answer = resolve));
+    await page.goto("/polishes/match/");
+    await choose(page);
+    await expect(page.getByText("Finding matches…")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("img", { name: "Your photo" })).toBeInViewport();
+    answer();
+    const see = page.getByRole("button", { name: "See 2 close matches" });
+    await expect(see).toBeInViewport({ ratio: 1 });
+    await see.click();
+    await expect(result(page, /Hot Pink/)).toBeInViewport({ ratio: 1 });
+    expect(mock.matches).toHaveLength(1);
+
+    // A failed one says so in the same place.
+    mock.fail.owned = 500;
+    await choose(page, await mapPhoto(page));
+    await expect(page.getByText("Your photo couldn’t be matched.")).toBeInViewport({ ratio: 1 });
+    mock.fail = {};
+    await page.getByRole("group", { name: "Your match" }).getByRole("button", { name: "Try again" }).click();
+    await expect(see).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("Undo while the polish's page is still loading is not undone by that answer (#1016)", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/match/?scope=catalog");
+  await choose(page);
+  await page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" }).click();
+  // Saved, so that the request held below is not the add's own.
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  // The page's own read gets the polish as it was before Undo, after Undo is done.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  const before = structuredClone(mock.byScope.catalog[0].polish);
+  await page.route(
+    /\/api\/polishes\/11$/,
+    async (route) => {
+      await held;
+      await route.fulfill({ json: before });
+    },
+    { times: 1 }
+  );
+  const asked = page.waitForRequest(/\/api\/polishes\/11$/);
+  await result(page, /Catalog Pink/).click();
+  await asked;
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => mock.updates).toEqual(["11 owned", "11 deleted"]);
+  answer();
+  await expect(page.getByRole("heading", { level: 1, name: "Catalog Pink" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add to collection/ }).first()).toBeVisible();
+});
+
+test("Undo puts back the bottles there were just before the add, not the ones shown (#1016)", async ({ page }) => {
+  const mock = await mockApi(page);
+  const { polish } = mock.byScope.catalog[0];
+  Object.assign(polish, { status: "destash", quantity: 1 });
+  await page.goto("/polishes/match/?scope=catalog");
+  await choose(page);
+  const add = page.getByRole("button", { name: "Add OPI Catalog Pink to your collection" });
+  await expect(add).toBeEnabled();
+  polish.quantity = 3;
+  await add.click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => [polish.status, polish.quantity]).toEqual(["destash", 3]);
 });
