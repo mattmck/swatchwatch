@@ -1,4 +1,11 @@
 import type {
+  BarcodeCandidateRequest,
+  BarcodeCandidatesResponse,
+  BarcodeConflictsResponse,
+  BarcodeCoverageResponse,
+  BarcodeLookupResponse,
+  BarcodeMoveRequest,
+  BarcodeRetireRequest,
   CatalogMatchAnswerRequest,
   CatalogMatchAnswerResponse,
   CatalogMatchResponse,
@@ -1391,6 +1398,48 @@ export async function updateAdminBrandProfile(
   });
   return handleResponse<AdminBrandCreateResponse>(response);
 }
+
+async function getBarcodesAdmin<T>(path: string, params: Record<string, string | number>): Promise<T> {
+  const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
+  const response = await fetch(`${API_BASE_URL}/barcodes-admin/${path}?${query}`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<T>(response);
+}
+
+/** Admin Barcodes tab (#1023): shared and learned codes per brand, most polishes without a code first. */
+export const getBarcodeCoverage = (page: number, pageSize: number) =>
+  getBarcodesAdmin<BarcodeCoverageResponse>("coverage", { page, pageSize });
+
+/** What a code answers and how many people learned it; 400 when it is no barcode. */
+export const lookupBarcode = (code: string) => getBarcodesAdmin<BarcodeLookupResponse>("lookup", { code });
+
+/** Learned codes an admin may share; `minUsers` null = switched off. */
+export const listBarcodeCandidates = (page: number, pageSize: number) =>
+  getBarcodesAdmin<BarcodeCandidatesResponse>("candidates", { page, pageSize });
+
+/** Codes that stand for two polishes. */
+export const listBarcodeConflicts = (page: number, pageSize: number) =>
+  getBarcodesAdmin<BarcodeConflictsResponse>("conflicts", { page, pageSize });
+
+async function decideBarcode(action: string, data: BarcodeRetireRequest | BarcodeCandidateRequest): Promise<BarcodeLookupResponse> {
+  const response = await fetch(`${API_BASE_URL}/barcodes-admin/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<BarcodeLookupResponse>(response);
+}
+
+/** Point a shared code at another polish; brings a retired one back. 409 `barcode_changed` when it is no longer as shown. */
+export const moveBarcode = (data: BarcodeMoveRequest) => decideBarcode("move", data);
+
+/** Take a shared code out of service; no feed can bring it back. */
+export const retireBarcode = (data: BarcodeRetireRequest) => decideBarcode("retire", data);
+
+/** Share a code several people learned, or leave it private until its count changes. 409 `candidate_changed`. */
+export const promoteBarcode = (data: BarcodeCandidateRequest) => decideBarcode("promote", data);
+export const dismissBarcode = (data: BarcodeCandidateRequest) => decideBarcode("dismiss", data);
 
 /** Admin Hex Labeling queue (`GET /api/hex-labels-admin/queue`). */
 export async function getHexLabelQueue(filters?: HexLabelQueueFilters): Promise<HexLabelQueueResponse> {

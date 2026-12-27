@@ -336,8 +336,16 @@ describe("shared registry, migration and schema.sql", () => {
   };
 
   it("the audit CHECK and the audience CHECK allow exactly the shared values", () => {
-    for (const sql of [up, schema]) {
+    const dir = path.join(__dirname, "../migrations");
+    // The last migration that sets the audit CHECK has the final say.
+    const lastAudit = fs.readdirSync(dir).sort()
+      .map((file) => fs.readFileSync(path.join(dir, file), "utf8").split("-- Down Migration")[0])
+      .filter((sql) => /admin_audit_event_action_check\s+CHECK/.test(sql))
+      .at(-1);
+    for (const sql of [lastAudit, schema]) {
       assert.deepEqual(quoted(sql, /admin_audit_event_action_check\s+CHECK/), [...ADMIN_AUDIT_ACTIONS].sort());
+    }
+    for (const sql of [up, schema]) {
       assert.deepEqual(quoted(sql, /feature_flag_audience_check CHECK/), [...FEATURE_AUDIENCES].sort());
     }
   });

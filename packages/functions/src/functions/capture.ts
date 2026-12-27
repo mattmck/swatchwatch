@@ -1020,12 +1020,14 @@ function normalizeAnswerForQuestion(questionKey: string, answer: unknown): unkno
  * Barcode lookup for the capture resolver (#21, #325), first hit wins:
  * 1. catalog `barcode` rows (written by ingestion and the admin backfill) by canonical key, so a
  *    UPC-A scan finds the EAN-13 form a vendor published; the raw string is also tried for rows
- *    stored before normalization. Shades the caller cannot see are skipped.
+ *    stored before normalization. Shades the caller cannot see are skipped, and so is a code an
+ *    admin retired (#1023).
  * 2. the caller's own learned barcodes (`user_shade_barcode`, scoped by user_id), following an
  *    admin merge to the surviving shade.
  * 3. fallback until the backfill has run everywhere: connector products whose raw GTIN equals
  *    any spelling of the code, through `shade_source_product`, active shades only. Only a GTIN
- *    that leads to exactly one shade matches; several shades fall through to label matching.
+ *    that leads to exactly one shade matches; several shades fall through to label matching. Never a
+ *    retired code: the product still carries the mapping the admin took out of service.
  * Every hit is exact, so confidence is 1 (as before).
  */
 async function resolveByBarcode(
@@ -1060,6 +1062,7 @@ async function resolveByBarcode(
      LEFT JOIN brand b ON s.brand_id = b.brand_id
      LEFT JOIN shade sh ON s.shade_id = sh.shade_id
      WHERE bc.gtin = ANY($1::text[])
+       AND bc.retired_at IS NULL
        AND (
          sh.shade_id IS NULL
          OR (sh.merged_into_shade_id IS NULL AND (sh.status <> 'user_submitted' OR sh.created_by_user_id = $2))
@@ -1130,8 +1133,11 @@ async function resolveByBarcode(
        AND regexp_replace(ep.gtin, '[[:space:]-]', '', 'g') = ANY($1::text[])
        AND sh.status = 'active'
        AND sh.merged_into_shade_id IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM barcode bc WHERE bc.gtin = ANY($2::text[]) AND bc.retired_at IS NOT NULL
+       )
      LIMIT 2`,
-    [spellings]
+    [spellings, catalogKeys]
   );
   if (products.rows.length !== 1) return null;
   const product = products.rows[0];

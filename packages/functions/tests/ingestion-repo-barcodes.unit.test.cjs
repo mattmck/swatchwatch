@@ -50,7 +50,7 @@ const transactionClient = {
     if (text.includes("FROM barcode b JOIN sku s")) {
       const row = barcodes.find((b) => b.gtin === params[0]);
       const sku = row && skus.find((s) => s.skuId === row.skuId);
-      return { rows: sku ? [{ shadeId: sku.shadeId }] : [], rowCount: sku ? 1 : 0 };
+      return { rows: sku ? [{ shadeId: sku.shadeId, retired: Boolean(row.retired) }] : [], rowCount: sku ? 1 : 0 };
     }
     return { rows: [], rowCount: 0 };
   },
@@ -165,6 +165,19 @@ describe("materializeHoloTacoRecords barcodes", () => {
       shadeId: SHADE_ID,
       existingShadeId: OTHER_SHADE_ID,
     });
+  });
+
+  it("a feed run does not bring back a code an admin retired, and says so in the job log (#1023)", async () => {
+    skus.push({ skuId: 800, shadeId: SHADE_ID });
+    barcodes.push({ skuId: 800, gtin: EAN_13, source: "ingestion", retired: true });
+    const progressLogger = logger();
+    const metrics = await materializeHoloTacoRecords(7, [record({ gtin: EAN_13, variantBarcodes: [] })], {
+      detectHexFromImage: false,
+      progressLogger,
+    });
+    assert.equal(metrics.barcodesLinked, 0);
+    assert.deepEqual(barcodes, [{ skuId: 800, gtin: EAN_13, source: "ingestion", retired: true }]);
+    assert.ok(progressLogger.entries.some((e) => e.level === "warn" && /was retired by an admin; not linked/.test(e.message)));
   });
 
   it("stores a barcode with a bad check digit and warns in the job log", async () => {

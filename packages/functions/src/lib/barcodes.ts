@@ -211,13 +211,15 @@ export function collectProductGtins(record: {
   return out;
 }
 
-/** Who wrote a `barcode` row (`barcode.source`). */
-export type BarcodeSource = "ingestion" | "backfill" | "admin";
+/** Who wrote a `barcode` row (`barcode.source`). `learned`: an admin shared a code users had learned (#1023). */
+export type BarcodeSource = "ingestion" | "backfill" | "admin" | "learned";
 
 export interface BarcodeConflict {
   gtin: string;
   /** The shade that already owns the GTIN (and keeps it). */
   existingShadeId: number;
+  /** An admin took the GTIN out of service (#1023): it stays that way, whichever shade claims it. */
+  retired?: true;
 }
 
 export interface ShadeBarcodeUpsertResult {
@@ -236,11 +238,35 @@ interface QueryClient {
 }
 
 /**
- * Link catalog GTINs to a shade: `barcode` rows hang off a SKU, so the shade's first SKU is
- * reused (or one is created from the shade). Conflict rule: a GTIN belongs to one shade
- * (`barcode.gtin` is UNIQUE) and the first shade to claim it keeps it; a claim by another
- * shade is returned in `conflicts` and nothing is overwritten. Runs inside the caller's
- * transaction.
+ * The SKU a shade's barcodes hang off: its first one, or a new one made from the shade. Null when
+ * the shade does not exist.
+ */
+export async function ensureShadeSku(
+  client: QueryClient,
+  shadeId: number
+): Promise<{ skuId: number; created: boolean } | null> {
+  const existing = await client.query<{ skuId: number }>(
+    `SELECT sku_id AS "skuId" FROM sku WHERE shade_id = $1 ORDER BY sku_id LIMIT 1`,
+    [shadeId]
+  );
+  if (existing.rows[0]) return { skuId: existing.rows[0].skuId, created: false };
+  const created = await client.query<{ skuId: number }>(
+    `INSERT INTO sku (brand_id, product_line_id, shade_id, product_name)
+     SELECT brand_id, product_line_id, shade_id, shade_name_canonical
+     FROM shade
+     WHERE shade_id = $1
+     RETURNING sku_id AS "skuId"`,
+    [shadeId]
+  );
+  return created.rows[0] ? { skuId: created.rows[0].skuId, created: true } : null;
+}
+
+/**
+ * Link catalog GTINs to a shade, on its SKU (`ensureShadeSku`). Conflict rule: a GTIN belongs to
+ * one shade (`barcode.gtin` is UNIQUE) and the first shade to claim it keeps it; a claim by another
+ * shade is returned in `conflicts` and nothing is overwritten. An admin's correction is a row like
+ * any other, so it is kept by the same rule, and a retired code stays retired (#1023). Runs inside
+ * the caller's transaction.
  */
 export async function upsertShadeBarcodes(
   client: QueryClient,
@@ -254,24 +280,9 @@ export async function upsertShadeBarcodes(
   const result: ShadeBarcodeUpsertResult = { inserted: 0, alreadyLinked: 0, conflicts: [], skuCreated: false, invalidCheckDigit: [] };
   if (input.gtins.length === 0 || !Number.isSafeInteger(input.shadeId)) return result;
 
-  const existingSku = await client.query<{ skuId: number }>(
-    `SELECT sku_id AS "skuId" FROM sku WHERE shade_id = $1 ORDER BY sku_id LIMIT 1`,
-    [input.shadeId]
-  );
-  let skuId = existingSku.rows[0]?.skuId;
-  if (skuId === undefined) {
-    const createdSku = await client.query<{ skuId: number }>(
-      `INSERT INTO sku (brand_id, product_line_id, shade_id, product_name)
-       SELECT brand_id, product_line_id, shade_id, shade_name_canonical
-       FROM shade
-       WHERE shade_id = $1
-       RETURNING sku_id AS "skuId"`,
-      [input.shadeId]
-    );
-    skuId = createdSku.rows[0]?.skuId;
-    if (skuId === undefined) return result;
-    result.skuCreated = true;
-  }
+  const sku = await ensureShadeSku(client, input.shadeId);
+  if (!sku) return result;
+  result.skuCreated = sku.created;
 
   for (const [index, { gtin, barcodeType, checkDigitValid }] of input.gtins.entries()) {
     const inserted = await client.query(
@@ -279,19 +290,22 @@ export async function upsertShadeBarcodes(
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (gtin) DO NOTHING
        RETURNING true AS inserted`,
-      [skuId, gtin, barcodeType, index === 0, input.source, input.externalProductId ?? null]
+      [sku.skuId, gtin, barcodeType, index === 0, input.source, input.externalProductId ?? null]
     );
     if ((inserted.rowCount ?? 0) > 0) {
       result.inserted += 1;
       if (checkDigitValid === false) result.invalidCheckDigit.push(gtin);
       continue;
     }
-    const owner = await client.query<{ shadeId: number | string | null }>(
-      `SELECT s.shade_id AS "shadeId" FROM barcode b JOIN sku s ON s.sku_id = b.sku_id WHERE b.gtin = $1`,
+    const owner = await client.query<{ shadeId: number | string | null; retired?: boolean }>(
+      `SELECT s.shade_id AS "shadeId", b.retired_at IS NOT NULL AS retired
+       FROM barcode b JOIN sku s ON s.sku_id = b.sku_id WHERE b.gtin = $1`,
       [gtin]
     );
     const ownerShadeId = owner.rows[0]?.shadeId;
-    if (ownerShadeId !== undefined && ownerShadeId !== null && Number(ownerShadeId) === input.shadeId) {
+    if (owner.rows[0]?.retired) {
+      result.conflicts.push({ gtin, existingShadeId: Number(ownerShadeId ?? NaN), retired: true });
+    } else if (ownerShadeId !== undefined && ownerShadeId !== null && Number(ownerShadeId) === input.shadeId) {
       result.alreadyLinked += 1;
     } else {
       result.conflicts.push({ gtin, existingShadeId: Number(ownerShadeId ?? NaN) });
