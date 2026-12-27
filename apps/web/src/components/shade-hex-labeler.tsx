@@ -43,7 +43,7 @@ import { ShadeClassificationEditor } from "@/components/shade-classification-edi
 import { setShadeFinishes } from "@/lib/api";
 import { applyFinishesResponse, finishesChanged } from "@/lib/shade-classification";
 
-/** A pick awaiting save: where the colour came from. */
+/** A pick awaiting save: where the color came from. */
 export interface PickedColor {
   hex: string;
   method: HexLabelSampleMethod;
@@ -185,7 +185,7 @@ export function ShadeLabeler({
         void saveFinishes();
         return;
       }
-      toast.error("No colour picked", { description: "Click the image, use the eyedropper, or type a #RRGGBB hex." });
+      toast.error("No color picked", { description: "Click the image, use the eyedropper, or type a #RRGGBB hex." });
       return;
     }
     if (finishesDirty && !(await saveFinishes())) return;

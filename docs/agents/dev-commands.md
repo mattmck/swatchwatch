@@ -63,7 +63,7 @@ only reads rows it created: never pick "the newest", "the first" or "any" row of
 filter that can match another suite's rows. Create what you need with a run id in its name (`createTestShade` /
 `deleteTestShades` in `packages/functions/tests/helpers/catalog-barcode.cjs`, under a `__TEST__…` brand) and look it up by
 its id. Named dev-seed shades may be read, not changed. The account-deletion suite's catalog fingerprint reads the whole
-catalog on purpose; it skips `__TEST__…` brands, so a catalog row committed under any other brand can break it.
+catalog on purpose; it skips `__TEST__…` brands and the images of `__TEST__…` data sources, so a row committed under any other name can break it.
 
 **Tests that run git (#656):** use `createScratchRepo(t)`, `git(cwd, …)` and `gitEnv()` from
 `packages/devtools/tests/helpers/git.cjs`, never `git` through `child_process`. The pre-commit hook runs the tests, and in

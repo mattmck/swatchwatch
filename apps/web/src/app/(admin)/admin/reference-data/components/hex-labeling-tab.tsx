@@ -47,7 +47,7 @@ function filtersKey(filters: FilterState): string {
 }
 
 /**
- * Admin "Hex Labeling" tab: walk a queue of shades and pick each one's true colour from its
+ * Admin "Hex Labeling" tab: walk a queue of shades and pick each one's true color from its
  * product images with a canvas eyedropper. Saves ground-truth labels for the hex-detection eval
  * (`color_training_sample`, source_type `manual`); never changes the shade's vendor/detected hex,
  * except through the explicit, confirmed "Promote to vendor hex" action on a saved label (#321).
@@ -183,7 +183,7 @@ export function HexLabelingTab() {
   }, []);
 
   const handleItemChange = useCallback((next: HexLabelQueueItem) => {
-    // A shade recategorized away from colour leaves the (colour-only) queue; the next one shows.
+    // A shade recategorized away from color leaves the (color-only) queue; the next one shows.
     setQueue((prev) => (prev ? applyQueueItemChange(prev, next) : prev));
   }, []);
 
@@ -242,7 +242,7 @@ export function HexLabelingTab() {
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">Hex Labeling</h2>
         <p className="text-sm text-muted-foreground">
-          Pick each polish&apos;s true colour from its product images to build ground truth for the hex-detection
+          Pick each polish&apos;s true color from its product images to build ground truth for the hex-detection
           eval (<code className="text-xs">npm run eval:hex:populate -- --source-type manual</code>). Labels never change a
           shade&apos;s vendor or detected hex unless you promote a saved label to the vendor hex.
         </p>
