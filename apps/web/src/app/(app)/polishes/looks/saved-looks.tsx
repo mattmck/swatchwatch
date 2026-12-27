@@ -16,6 +16,8 @@ interface SavedLooksProps {
   looks: readonly SavedLook[];
   /** Looks the account has not taken yet. */
   pendingIds: ReadonlySet<string>;
+  /** Looks whose new name the account has not taken yet. */
+  unsentNameIds: ReadonlySet<string>;
   status: "loading" | "ready" | "error";
   onRetry: () => void;
   shares: ReadonlyMap<string, LookShareStatus> | null;
@@ -44,7 +46,7 @@ function SavedLookLines({ look, showWorn }: { look: SavedLook; showWorn: boolean
 }
 
 /** The Saved tab: every saved look, with a way into it, and what is true when the list could not be loaded. */
-export function SavedLooks({ looks, pendingIds, status, onRetry, shares, onOpen, onWear, onRename, onUpload, onRemove }: SavedLooksProps) {
+export function SavedLooks({ looks, pendingIds, unsentNameIds, status, onRetry, shares, onOpen, onWear, onRename, onUpload, onRemove }: SavedLooksProps) {
   const region = useRef<HTMLDivElement>(null);
 
   if (looks.length === 0) {
@@ -91,6 +93,18 @@ export function SavedLooks({ looks, pendingIds, status, onRetry, shares, onOpen,
                   <Button type="button" size="sm" variant="ghost" onClick={() => onUpload(look)}>
                     <CloudUpload className="size-4" aria-hidden />
                     Save to account
+                  </Button>
+                </div>
+              )}
+              {unsentNameIds.has(look.id) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-1.5">
+                    <Smartphone className="size-3.5" aria-hidden />
+                    New name not in your account yet
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" onClick={onRetry}>
+                    <CloudUpload className="size-4" aria-hidden />
+                    Try again
                   </Button>
                 </div>
               )}

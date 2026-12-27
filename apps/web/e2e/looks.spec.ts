@@ -63,6 +63,9 @@ class MockApi {
   looks: "ok" | "fail" = "ok";
   /** Fails saving only, as a lost connection would. */
   saving: "ok" | "fail" = "ok";
+  /** Fails renaming only. */
+  renaming: "ok" | "fail" = "ok";
+  renames = 0;
   shades: "ok" | "fail" = "ok";
   /** The mani log feature, which "Wear this" writes to. */
   maniLog = true;
@@ -118,7 +121,8 @@ async function mockApi(page: Page): Promise<MockApi> {
     if (api.looks === "fail") return route.fulfill(failure);
     if (request.method() === "GET") return route.fulfill({ json: { looks: api.saved } });
     if (request.method() === "PATCH") {
-      if (api.saving === "fail") return route.abort();
+      api.renames++;
+      if (api.saving === "fail" || api.renaming === "fail") return route.abort();
       const { id, name } = request.postDataJSON() as SavedLook;
       api.saved = api.saved.map((l) => (l.id === id ? { ...l, name } : l));
       return route.fulfill({ json: api.saved.find((l) => l.id === id) });
@@ -327,6 +331,8 @@ for (const { name, phone, use } of SIZES) {
       );
       await page.goto("/polishes/looks/?view=saved");
       const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      // The page has tried to upload it, and failed.
+      await expect.poll(() => api.saves.length).toBe(1);
       await expect(item).toContainText("Only on this device");
       const rename = async (from: string, to: string) => {
         await item.getByRole("button", { name: `Rename ${from}` }).click();
@@ -379,6 +385,98 @@ for (const { name, phone, use } of SIZES) {
       await expect(item).not.toContainText("Only on this device");
       await expect(item.getByRole("heading", { name: "Gala" })).toBeVisible();
       expect(api.saved.map((l) => l.name)).toEqual(["Gala"]);
+    });
+
+    test("a new name the account did not take after an upload stays, says so, and is sent again", async ({ page }) => {
+      const api = await mockApi(page);
+      await page.addInitScript((look) => {
+        if (sessionStorage.getItem("seeded")) return;
+        sessionStorage.setItem("seeded", "1");
+        localStorage.setItem("swatchwatch.looks.saved.v1", look);
+      }, JSON.stringify([savedLook(1)]));
+      api.renaming = "fail";
+      let release = () => {};
+      api.saveGate = new Promise((resolve) => (release = resolve));
+      await page.goto("/polishes/looks/?view=saved");
+      await expect.poll(() => api.saves.length).toBe(1);
+      const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      await item.getByRole("button", { name: "Rename Old look 1" }).click();
+      await item.getByRole("textbox").fill("Court date");
+      await page.keyboard.press("Enter");
+      release();
+      await expect(item).toContainText("New name not in your account yet");
+      await expect(item).not.toContainText("Only on this device");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      expect(api.saved.map((l) => l.name)).toEqual(["Old look 1"]);
+      if (phone) expect(await smallTargets(page)).toEqual([]);
+
+      // Still there after a reload, and sent again without uploading the look twice.
+      await page.reload();
+      await expect(item).toContainText("New name not in your account yet");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      api.renaming = "ok";
+      await item.getByRole("button", { name: "Try again" }).click();
+      await expect(item).not.toContainText("New name not in your account yet");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      expect(api.saved.map((l) => l.name)).toEqual(["Court date"]);
+      expect(api.saves).toHaveLength(1);
+    });
+
+    test("nothing is sent once another account is signed in on this device", async ({ page }) => {
+      const api = await mockApi(page);
+      const PENDING = "swatchwatch.looks.saved.v1:ada";
+      await page.addInitScript(
+        ([key, look]) => {
+          if (localStorage.getItem("swatchwatch:device-account")) return;
+          localStorage.setItem("swatchwatch:device-account", "ada");
+          localStorage.setItem(key, look);
+        },
+        [PENDING, JSON.stringify([savedLook(1)])]
+      );
+      const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      const switchAccount = () => page.evaluate(() => localStorage.setItem("swatchwatch:device-account", "bea"));
+      const waiting = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as { name: string }[], PENDING);
+
+      // Ada's look is on this device only when Bea signs in: it is not saved to Bea's account.
+      api.saving = "fail";
+      await page.goto("/polishes/looks/?view=saved");
+      // The page's own upload has been tried, and failed.
+      await expect.poll(() => api.saves.length).toBe(1);
+      await expect(item).toContainText("Only on this device");
+      api.saving = "ok";
+      const before = api.saves.length;
+      await switchAccount();
+      await item.getByRole("button", { name: "Save to account" }).click();
+      await expect(page.getByText("Couldn't save this look")).toBeVisible();
+      expect(api.saves).toHaveLength(before);
+
+      // Bea signs in while Ada's look goes up, renamed meanwhile: the name waits for Ada.
+      await page.evaluate(() => localStorage.setItem("swatchwatch:device-account", "ada"));
+      api.saving = "fail";
+      await page.reload();
+      await expect.poll(() => api.saves.length).toBe(before + 1);
+      await expect(item).toContainText("Only on this device");
+      api.saving = "ok";
+      let release = () => {};
+      api.saveGate = new Promise((resolve) => (release = resolve));
+      const sent = api.saves.length;
+      await item.getByRole("button", { name: "Save to account" }).click();
+      await expect.poll(() => api.saves.length).toBe(sent + 1);
+      await item.getByRole("button", { name: "Rename Old look 1" }).click();
+      await item.getByRole("textbox").fill("Ada's secret");
+      await page.keyboard.press("Enter");
+      await expect(item.getByRole("heading", { name: "Ada's secret" })).toBeVisible();
+      await switchAccount();
+      release();
+      await expect(item).toContainText("New name not in your account yet");
+      expect(api.renames).toBe(0);
+      expect((await waiting()).map((l) => l.name)).toEqual(["Ada's secret"]);
+
+      // Back as Ada, it goes up.
+      await page.evaluate(() => localStorage.setItem("swatchwatch:device-account", "ada"));
+      await page.reload();
+      await expect.poll(() => api.saved.map((l) => l.name)).toEqual(["Ada's secret"]);
+      await expect.poll(async () => (await waiting()).length).toBe(0);
     });
 
     test("looks with one polish, from its page and back", async ({ page }) => {

@@ -764,6 +764,7 @@ function LooksPageContent() {
           <SavedLooks
             looks={saved.looks}
             pendingIds={saved.pendingIds}
+            unsentNameIds={saved.unsentNameIds}
             status={saved.status}
             onRetry={() => tryAgain(saved.retry)}
             shares={shares}

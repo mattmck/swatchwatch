@@ -6,12 +6,17 @@ import { DEFAULT_VIBE } from "./looks";
 import {
   MAX_SAVED_LOOKS,
   addSavedLook,
+  looksToShow,
   looksToUpload,
   mergeSavedLooks,
+  namesToSend,
+  noteNewName,
   parseSavedLooks,
   removeSavedLook,
+  renamePending,
   replaceSavedLook,
   saveFailure,
+  stillPending,
   suggestedReplacement,
   toSavedLook,
 } from "./looks-saved";
@@ -90,6 +95,25 @@ describe("saved look list", () => {
 describe("server sync helpers", () => {
   const a = { ...toSavedLook(look, DEFAULT_VIBE, new Date("2026-10-01T00:00:00Z")) };
   const b = { ...a, id: "french-modern:-,-", templateId: "french-modern", savedAt: "2026-10-02T00:00:00.000Z" };
+
+  it("keeps a name given during the upload until the account has it", () => {
+    const pending = renamePending([a], a.id, "Court date");
+    const noted = noteNewName(pending, a, { ...a, savedAt: b.savedAt });
+    assert.deepEqual(noted, [{ ...a, savedAt: b.savedAt, name: "Court date", nameOnly: true }]);
+    assert.deepEqual(parseSavedLooks(JSON.stringify(noted)), noted, "also after a reload");
+    assert.deepEqual(noteNewName([a], a, a), [a], "no new name, nothing to note");
+
+    // Not a look to upload again, a name to send; shown under its new name meanwhile.
+    assert.deepEqual(looksToUpload(noted, []), []);
+    assert.deepEqual(namesToSend(noted, [a]).map((l) => l.name), ["Court date"]);
+    assert.deepEqual(stillPending([b, ...noted], [a]), [b, ...noted]);
+    assert.deepEqual(looksToShow([a], [b, ...noted]).map((l) => [l.id, l.name]), [[b.id, b.name], [a.id, "Court date"]]);
+
+    // Over once the account has the name, or no longer has the look.
+    assert.deepEqual(stillPending(noted, [{ ...a, name: "Court date" }]), []);
+    assert.deepEqual(stillPending(noted, []), []);
+    assert.deepEqual(looksToShow([], noted), []);
+  });
 
   it("uploads only local looks the server lacks, oldest first", () => {
     const c = { ...a, id: "milk-bath:-", templateId: "milk-bath", savedAt: "2026-10-03T00:00:00.000Z" };
