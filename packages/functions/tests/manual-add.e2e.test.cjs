@@ -1,7 +1,8 @@
 /**
  * A manual add finds the catalog's polish (lib/manual-add.ts), the `?tone=` SQL (lib/tone-filter.ts)
  * equals the shared `undertone()`, both against a real Postgres. Everything happens inside ONE
- * transaction that is rolled back. Connection and skip rules as in name-duplicates.e2e.test.cjs.
+ * transaction that is rolled back, but for the two-tabs test, which calls the running host and deletes
+ * what it added. Connection and skip rules as in name-duplicates.e2e.test.cjs.
  *
  * Run: node --test tests/manual-add.e2e.test.cjs (also part of npm run test:e2e).
  */
@@ -13,7 +14,7 @@ const path = require("node:path");
 process.env.REDIS_URL = "";
 const { undertone } = require("swatchwatch-shared");
 const { findOrCreateShade } = require("../dist/functions/polishes");
-const { asAnotherBottle, catalogBrandName, findHeldShadeByName } = require("../dist/lib/manual-add");
+const { asAnotherBottle, catalogBrandName, findHeldShadeByName, lockPolishCreates } = require("../dist/lib/manual-add");
 const { TONE_SQL } = require("../dist/lib/tone-filter");
 
 async function connect(t) {
@@ -153,6 +154,76 @@ test("a manual add takes the catalog's polish instead of making a private copy",
     assert.equal(await isMine(await add(tag, "Big Apple Red", ["creme"], {})), true);
   } finally {
     await client.query("ROLLBACK").catch(() => {});
+    await client.end();
+  }
+});
+
+test("the same polish added from two tabs at once waits its turn; another user does not", async (t) => {
+  const first = await connect(t);
+  if (!first) return;
+  const second = await connect(t);
+  try {
+    await first.query("BEGIN");
+    const tag = `Pass6 lock ${process.pid}-${Date.now()}`;
+    const { rows } = await first.query(`INSERT INTO app_user (handle) VALUES ($1) RETURNING user_id AS id`, [tag]);
+    const me = Number(rows[0].id);
+    await findOrCreateShade(first, me, tag, "Twice");
+
+    await second.query("BEGIN");
+    await second.query("SET LOCAL lock_timeout = '300ms'");
+    await lockPolishCreates(second, me + 1);
+    await assert.rejects(lockPolishCreates(second, me), { code: "55P03" });
+    await second.query("ROLLBACK");
+
+    await first.query("ROLLBACK");
+    await second.query("BEGIN");
+    await lockPolishCreates(second, me);
+  } finally {
+    await first.end();
+    await second?.end();
+  }
+});
+
+test("two tabs adding, or renaming to, one name leave one polish of that name", async (t) => {
+  const base = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
+  const headers = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}`, "Content-Type": "application/json" };
+  const send = async (method, route, body) => {
+    const response = await fetch(`${base}${route}`, { method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  try {
+    await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
+  } catch (error) {
+    if (process.env.E2E_REQUIRE_HOST === "true") throw error;
+    t.skip("the Functions host is not running");
+    return;
+  }
+  const client = await connect(t);
+  if (!client) return;
+  const brand = `__TEST__TABS__${Date.now()}`;
+  const add = (name) => send("POST", "/polishes", { brand, name, status: "owned", quantity: 1 });
+  try {
+    for (let round = 0; round < 5; round++) {
+      // Other capitals too: the caller's own list is searched before the catalog.
+      const both = await Promise.all([add(`Twice ${round}`), add(`TWICE ${round}`)]);
+      assert.deepEqual(both.map(({ status }) => status), [201, 201]);
+      assert.equal(both[0].body.shadeId, both[1].body.shadeId, "one polish, not two");
+
+      const name = `New ${round}`;
+      const olds = await Promise.all([add(`Old ${round}`), add(`Older ${round}`)]);
+      const renamed = await Promise.all(olds.map(({ body }) => send("PUT", `/polishes/${body.shadeId}`, { brand, name })));
+      assert.deepEqual(renamed.map(({ status }) => status).sort(), [200, 409], "the second rename is told the name is taken");
+      const { rows } = await client.query(
+        `SELECT count(*)::int AS n FROM shade s JOIN brand b USING (brand_id) WHERE b.name_canonical = $1 AND s.shade_name_canonical = $2`,
+        [brand, name]
+      );
+      assert.equal(rows[0].n, 1, "one polish of that name");
+    }
+  } finally {
+    const mine = `SELECT shade_id FROM shade WHERE brand_id IN (SELECT brand_id FROM brand WHERE name_canonical = $1)`;
+    await client.query(`DELETE FROM user_inventory_item WHERE shade_id IN (${mine})`, [brand]);
+    await client.query(`DELETE FROM shade WHERE shade_id IN (${mine})`, [brand]);
+    await client.query(`DELETE FROM brand WHERE name_canonical = $1`, [brand]);
     await client.end();
   }
 });

@@ -58,6 +58,7 @@ import {
 } from "./polishes";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
+import { lockPolishCreates } from "../lib/manual-add";
 
 /** JSON escaping can roughly double the CSV size; leave headroom for the other fields. */
 const MAX_REQUEST_BYTES = POLISH_IMPORT_MAX_BYTES * 2 + 64 * 1024;
@@ -721,6 +722,8 @@ async function commitImport(request: HttpRequest, context: InvocationContext, us
         return { response: { status: 200, jsonBody: response }, touchedShadeIds: [] };
       }
 
+      // Before the first row is written: see lockPolishCreates.
+      await lockPolishCreates(client, userId);
       const reviewed = await applyReviewDecisions(client, userId, session.payload.rows, body);
       const committed = await commitRows(client, userId, reviewed, context);
       const payload: StoredPayload = { ...session.payload, rows: committed.rows };

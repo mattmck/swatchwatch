@@ -6,6 +6,7 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 |---|---|
 | [`catalog-finishes-and-categories.md`](catalog-finishes-and-categories.md) | Finishes (catalog, #224 write rule, families, product text) and product categories (D23). |
 | [`color.md`](color.md) | Color families, color-distance sort, estimated hexes, shared color utilities. |
+| `design.md` | Visual design of the web app: tokens, painted nail tips, type, motion |
 | [`hexes-and-images.md`](hexes-and-images.md) | Shade hexes and provenance, snap step, hex labels / promotion, catalog thumbnails and galleries. |
 | [`inventory-and-wear.md`](inventory-and-wear.md) | Inventory status rules, wear stats, collection stats, wishlist value. |
 | [`capture-barcodes-bottle.md`](capture-barcodes-bottle.md) | Barcodes and the guided bottle recognition flow. |

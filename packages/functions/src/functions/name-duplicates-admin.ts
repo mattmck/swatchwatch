@@ -7,6 +7,7 @@ import { withCors } from "../lib/http";
 import { parseNameDuplicateBody, runNameDuplicateBatch } from "../lib/name-duplicates";
 import { invalidateCatalogWideCaches, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { parseCodeNameRepairBody, runCodeNameRepairBatch } from "../lib/retailer-code-names";
+import { parseSplitBrandBody, runSplitBrandBatch } from "../lib/split-brands";
 import { trackEvent } from "../lib/telemetry";
 
 async function readJsonBody(request: HttpRequest): Promise<{ body: unknown } | { error: HttpResponseInit }> {
@@ -129,6 +130,53 @@ export async function backfillNameDuplicates(
 }
 
 /**
+ * POST /api/shades-admin/split-brands/backfill — merge the shades left under another spelling of a
+ * brand ("CG", "ColorClub") into the same polish under the brand itself.
+ *
+ * Admin-only. Dry run unless the body says `"dryRun": false` (a dry run executes the same
+ * statements and rolls them back, so its report is exact). Keyset-paginated: `limit` spellings
+ * (default 10, max 50) after `afterBrandId`; repeat with `nextAfterBrandId` until it is null
+ * (`scripts/dedupe-split-brands.cjs` loops). No shade is deleted. Rules in `lib/split-brands.ts`.
+ */
+export async function backfillSplitBrands(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const read = await readJsonBody(request);
+  if ("error" in read) return read.error;
+  const parsed = parseSplitBrandBody(read.body);
+  if (typeof parsed === "string") {
+    return { status: 400, jsonBody: { error: parsed } };
+  }
+
+  try {
+    const { changedShadeIds, affectedUserIds, ...report } = await runSplitBrandBatch(
+      { query, transaction },
+      { ...parsed, adminUserId }
+    );
+    await invalidateAfterCatalogChange(changedShadeIds, affectedUserIds);
+    context.log(
+      `[split-brands] after=${parsed.afterBrandId} dryRun=${parsed.dryRun} brands=${report.scannedBrands} shades=${report.shadesScanned} merged=${report.merged} kept=${report.keptShades.length} unpaired=${report.unpaired}`
+    );
+    trackEvent("split_brands.batch", {
+      dryRun: String(parsed.dryRun),
+      scannedBrands: String(report.scannedBrands),
+      shadesScanned: String(report.shadesScanned),
+      merged: String(report.merged),
+      kept: String(report.keptShades.length),
+      unpaired: String(report.unpaired),
+    });
+    return { status: 200, jsonBody: report };
+  } catch (error) {
+    if (missingAuditAction(error)) {
+      return { status: 503, jsonBody: { error: "The catalog merge audit migration is not applied yet" } };
+    }
+    return internalServerError(context, error, "Split brand cleanup batch failed", "shades-admin.split-brands");
+  }
+}
+
+/**
  * POST /api/shades-admin/collection-names/backfill — split the retailer shades named after a
  * collection ("OPIcons Spring 2026") into the polishes their listing titles name (#552).
  *
@@ -190,4 +238,11 @@ app.http("shades-admin-name-duplicates-backfill", {
   authLevel: "anonymous",
   route: "shades-admin/name-duplicates/backfill",
   handler: withCors(withAdmin(backfillNameDuplicates)),
+});
+
+app.http("shades-admin-split-brands-backfill", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "shades-admin/split-brands/backfill",
+  handler: withCors(withAdmin(backfillSplitBrands)),
 });

@@ -157,7 +157,7 @@ VALUES
     'Storefront terms apply (verify metadata/image usage obligations)',
     NULL,
     true,
-    '{"displayName":"Color Club","priority":"medium","mvp":"no","notes":"Color Club Shopify store. Color names only, no hex values."}'::jsonb
+    '{"displayName":"Color Club","vendorAliases":{"ColorClub":"Color Club"},"priority":"medium","mvp":"no","notes":"Color Club Shopify store. Color names only, no hex values."}'::jsonb
   ),
   (
     'RogueLacquerShopify',
@@ -347,7 +347,7 @@ VALUES
     'Storefront terms apply (verify metadata/image usage obligations)',
     'https://emilydemolly.com/policies/terms-of-service',
     true,
-    '{"displayName":"Emily de Molly","priority": "medium", "mvp": "no", "notes": "Emily de Molly Shopify store (indie, Australia). Verified 2026-10-18: /products.json returns 200 with Shopify products (317 over 2 pages: product_type Nail Polish 234, Stamping Plates 70, Stamping Polish 12, Gift Card 1); the generic connector polish filter accepts 246 (nail and stamping polishes; plates and the gift card dropped). Vendor is Emily de Molly on 313 products and EmilydeMolly on 3. robots.txt is the Shopify default (products.json not disallowed). /policies/terms-of-service is the Shopify default template, whose prohibited uses include: spider, crawl, or scrape. Update 2026-10-19: acceptable use confirmed: the owner reports the store signed off on 2026-10-19 (who and how not recorded here). Enabled 2026-10-19.", "verification": {"checkedAt": "2026-10-18", "productsJson": true, "products": 317, "polishFilterPass": 246, "robotsTxt": "shopify-default-allows-products-json", "termsScrapingClause": true}}'::jsonb
+    '{"displayName":"Emily de Molly","vendorAliases":{"EmilydeMolly":"Emily de Molly"},"priority": "medium", "mvp": "no", "notes": "Emily de Molly Shopify store (indie, Australia). Verified 2026-10-18: /products.json returns 200 with Shopify products (317 over 2 pages: product_type Nail Polish 234, Stamping Plates 70, Stamping Polish 12, Gift Card 1); the generic connector polish filter accepts 246 (nail and stamping polishes; plates and the gift card dropped). Vendor is Emily de Molly on 313 products and EmilydeMolly on 3. robots.txt is the Shopify default (products.json not disallowed). /policies/terms-of-service is the Shopify default template, whose prohibited uses include: spider, crawl, or scrape. Update 2026-10-19: acceptable use confirmed: the owner reports the store signed off on 2026-10-19 (who and how not recorded here). Enabled 2026-10-19.", "verification": {"checkedAt": "2026-10-18", "productsJson": true, "products": 317, "polishFilterPass": 246, "robotsTxt": "shopify-default-allows-products-json", "termsScrapingClause": true}}'::jsonb
   ),
   (
     'CirqueColorsShopify',
@@ -482,7 +482,7 @@ VALUES
     'Storefront terms apply (verify metadata/image usage obligations)',
     'https://mavala.com/policies/terms-of-service',
     false,
-    '{"displayName":"Mavala","currency": "CHF", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Mavala Shopify store (Switzerland, CHF). Verified 2026-11-08: /products.json returns 200 with Shopify products (150: Nail Care 34, Skincare 27, Make-Up 26, Instruments 19, Nail Polish 19). The generic connector polish filter applies unchanged. The terms page answered HTTP 500 on 2026-11-08, so the terms are unknown. robots.txt does not disallow products.json. REGISTERED DISABLED AND PENDING: the terms page answered HTTP 500, so whether automated access is allowed is unknown. The owner reads the site terms (or gets the store''s written OK) and records it here as ''Acceptable use confirmed by <name, role> at Mavala on <date> via <channel>: <summary>'', then sets enabled = true and removes pendingApproval.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "products": 150, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": null}}'::jsonb
+    '{"displayName":"Mavala","vendorAliases":{"Mavala - France":"Mavala"},"currency": "CHF", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Mavala Shopify store (Switzerland, CHF). Verified 2026-11-08: /products.json returns 200 with Shopify products (150: Nail Care 34, Skincare 27, Make-Up 26, Instruments 19, Nail Polish 19). The generic connector polish filter applies unchanged. The terms page answered HTTP 500 on 2026-11-08, so the terms are unknown. robots.txt does not disallow products.json. REGISTERED DISABLED AND PENDING: the terms page answered HTTP 500, so whether automated access is allowed is unknown. The owner reads the site terms (or gets the store''s written OK) and records it here as ''Acceptable use confirmed by <name, role> at Mavala on <date> via <channel>: <summary>'', then sets enabled = true and removes pendingApproval.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "products": 150, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": null}}'::jsonb
   ),
   (
     'WetNWildShopify',
@@ -599,7 +599,7 @@ VALUES
     'Storefront terms apply (verify metadata/image usage obligations)',
     'https://glampolish.com.au/policies/terms-of-service',
     false,
-    '{"displayName":"Glam Polish","currency": "AUD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Glam Polish Shopify store (Australia, AUD). Verified 2026-11-08: /products.json returns 200 with Shopify products (250 on page 1; types empty or \"What''s New?\"; more pages follow). robots.txt does not disallow products.json. Terms: Shopify clause (the stock Shopify terms prohibit using a spider, crawl or scrape) — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 250, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
+    '{"displayName":"Glam Polish","vendorAliases":{"GlamPolish":"Glam Polish"},"currency": "AUD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Glam Polish Shopify store (Australia, AUD). Verified 2026-11-08: /products.json returns 200 with Shopify products (250 on page 1; types empty or \"What''s New?\"; more pages follow). robots.txt does not disallow products.json. Terms: Shopify clause (the stock Shopify terms prohibit using a spider, crawl or scrape) — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 250, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
     'NailHootShopify',

@@ -83,7 +83,7 @@ test.describe("every other job", () => {
     await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
     // Finished after one batch, whatever the job calls its cursor; a missing counter shows as 0.
     const report = Object.fromEntries(
-      ["ImageId", "ExternalProductId", "ShadeId", "InventoryItemId", "CaptureSessionId", "IngestionJobId", "JobId", "BrandId"].map(
+      ["ImageId", "ExternalProductId", "ShadeId", "InventoryItemId", "CaptureSessionId", "IngestionJobId", "JobId", "BrandId", "CreatedAt"].map(
         (id) => [`nextAfter${id}`, null]
       )
     );
@@ -92,7 +92,7 @@ test.describe("every other job", () => {
     );
     await page.goto("/admin/?tab=backfills");
     const cards = page.getByRole("region").filter({ has: page.getByRole("button", { name: /^(Dry run|Run)$/ }) });
-    await expect(cards).toHaveCount(15);
+    await expect(cards).toHaveCount(17);
 
     let numbers = 0;
     for (const card of await cards.all()) {
@@ -108,7 +108,7 @@ test.describe("every other job", () => {
         numbers += 1;
       }
     }
-    expect(numbers).toBe(69);
+    expect(numbers).toBe(83);
   });
 });
 

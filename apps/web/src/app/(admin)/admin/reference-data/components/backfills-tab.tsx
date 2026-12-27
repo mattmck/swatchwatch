@@ -540,6 +540,58 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Recover the stranded ingestion jobs? They are handed to the batch poller, queued again or marked failed.",
   },
   {
+    id: "batch-files",
+    title: "Old Azure batch files",
+    summary: "Deletes the upload files old AI color batches left on the Azure OpenAI account.",
+    description:
+      "Azure keeps at most 500 files without an expiry and refuses new batches after that, so detection falls back to the dearer direct calls. New uploads expire after 14 days; this removes the ones from before. Only this app's own hex-detection files with no expiry that are at least 3 days old are deleted, never one a running job of this site still waits for. The colors themselves are in the database. The cursor is a creation time in Unix seconds.",
+    command: "npm run cleanup:batch-files --workspace=swatchwatch-functions -- --write",
+    path: "ingestion-admin/batch-files/cleanup",
+    cursorKey: "afterCreatedAt",
+    nextKey: "nextAfterCreatedAt",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 80,
+    metrics: [
+      { key: "scanned", label: "Files read", hint: "Batch upload files found on the Azure OpenAI account." },
+      {
+        key: "deleted",
+        label: "Files deleted",
+        hint: "Old upload files removed from Azure. In a dry run: what Apply would delete.",
+      },
+      {
+        key: "keptRecent",
+        label: "Too recent (kept)",
+        hint: "Files less than 3 days old, which a batch may still be reading.",
+      },
+      { key: "keptInUse", label: "In use (kept)", hint: "Files of batches a running ingestion job still waits for." },
+      {
+        key: "keptExpiring",
+        label: "Expire by themselves (kept)",
+        hint: "Files uploaded with an expiry. Azure deletes them on its own.",
+      },
+      {
+        key: "keptNotOurs",
+        label: "Not from this app (kept)",
+        hint: "Files whose name is not the one this app gives its color batches.",
+      },
+      {
+        key: "failed",
+        label: "Failed",
+        hint: "Files Azure would not delete. They are listed below; run the job again for them. Always 0 in a dry run.",
+        applyOnly: true,
+      },
+    ],
+    maps: [{ key: "byAge", label: "Age of the files deleted" }],
+    lists: [
+      { key: "files", label: "Files", format: (f) => `${f.filename}: ${f.ageDays} days old` },
+      { key: "failures", label: "Failures", format: (f) => `${f.id}: ${f.error}` },
+    ],
+    uncappedLists: ["files", "failures"],
+    applyConfirm: "Delete the old batch files from the Azure OpenAI account? They cannot be brought back.",
+    destructive: true,
+  },
+  {
     id: "makeupapi-dedupe",
     title: "MakeupAPI duplicates",
     summary: "Merges MakeupAPI copies into the brand's own shades, then deletes the leftovers nothing uses.",
@@ -816,6 +868,56 @@ const BACKFILLS: BackfillDefinition[] = [
     ],
     applyConfirm:
       "Merge the same-name duplicate shades? Users' inventory moves to the surviving shade. This cannot be undone. Each merge is recorded in the admin audit log.",
+    destructive: true,
+  },
+  {
+    id: "split-brands",
+    title: "Brands under two spellings",
+    summary: "Merges polishes left under an old spelling of a brand (CG) into the same polish under the brand itself (China Glaze).",
+    description:
+      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, two shades that brand stores both list, and shades a user created or an admin edited stay and are listed. Run it last: import the brand's store first (an import corrects every shade it still lists), then same-name duplicate shades.",
+    command: "npm run dedupe:split-brands --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/split-brands/backfill",
+    cursorKey: "afterBrandId",
+    nextKey: "nextAfterBrandId",
+    dryRun: true,
+    defaultLimit: 10,
+    maxLimit: 50,
+    metrics: [
+      { key: "scannedBrands", label: "Old spellings", hint: "Brands that are another spelling of a brand and still have active shades." },
+      { key: "shadesScanned", label: "Shades under them", hint: "Active shades found under the old spellings before the run." },
+      { key: "merged", label: "Merged", hint: "Shades merged into the same polish under the brand. In a dry run: what Apply would merge." },
+      { key: "unpaired", label: "No single twin (kept)", hint: "Shades the brand has no shade of the same name for, or several. They are listed below." },
+      { key: "inventoryRowsMoved", label: "Inventory rows moved", hint: "Collection entries moved to the surviving shade, for users who did not have that one yet." },
+      { key: "inventoryRowsCombined", label: "Inventory rows combined", hint: "Collection entries folded into one because the user had both shades." },
+      { key: "listingsMoved", label: "Listings moved", hint: "Store product listings that now belong to the surviving shade." },
+    ],
+    lists: [
+      {
+        key: "merges",
+        label: "Merges",
+        format: (m) =>
+          `${m.fromBrand} "${m.sourceName}" ${m.sourceShadeId} → ${m.targetShadeId} ${m.brand} "${m.targetName}"${Array.isArray(m.review) && m.review.length > 0 ? ` [${m.review.join(", ")}]` : ""}`,
+      },
+      { key: "keptShades", label: "Kept apart", format: (s) => `${s.fromBrand} "${s.name}" ${s.shadeId} beside ${s.targetShadeId}: ${s.reason}` },
+      {
+        key: "unpairedShades",
+        label: "No single twin",
+        format: (s) =>
+          `${s.fromBrand} "${s.name}" ${s.shadeId}: ${Array.isArray(s.twinShadeIds) && s.twinShadeIds.length > 0 ? `several under ${s.brand} (${s.twinShadeIds.join(", ")})` : `no active shade of that name under ${s.brand}`}`,
+      },
+      {
+        key: "skippedBrands",
+        label: "Skipped spellings",
+        format: (b) =>
+          Array.isArray(b.targets) && b.targets.length > 0
+            ? `${b.brand}: stores give it to ${b.targets.join(" and ")}`
+            : `${b.brand}: the brand its alias names does not exist`,
+      },
+    ],
+    uncappedLists: ["merges", "keptShades", "unpairedShades"],
+    applyConfirm:
+      "Merge the shades left under old brand spellings? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
     destructive: true,
   },
   {

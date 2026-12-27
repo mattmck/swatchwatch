@@ -5,6 +5,7 @@
  * Money is never summed across currencies: every amount lives inside a per-currency group
  * (`currency` is the ISO 4217 code, or `null` for prices saved without a currency).
  */
+import type { ColorFamily } from "../color/color-family";
 import type { PolishStatus } from "./inventory";
 import type { ListPriceTotals } from "../money/price-totals";
 
@@ -116,6 +117,21 @@ export interface WishlistValueStats {
   listPrices: ListPriceTotals;
 }
 
+/** The owned polishes as the `/polishes?status=owned` list counts them (every product category). */
+export interface OwnedSummaryStats {
+  count: number;
+  /** Distinct brands. */
+  brands: number;
+  /** Average of the ratings given, and how many polishes have one. */
+  rating: { average: number | null; count: number };
+  /** Polishes per finish, most first; one with several finishes counts for each. */
+  finishes: Array<{ finish: string; count: number }>;
+  /** Polishes per color family. */
+  families: Array<{ family: ColorFamily; count: number }>;
+  /** Display color, finishes and family of each polish that has a color of its own (no toppers). */
+  colors: Array<{ hex: string; finishes: string[]; family: ColorFamily | null; estimated?: true }>;
+}
+
 export interface CollectionStatsResponse {
   /** ISO timestamp the stats were computed (responses may be cached for up to 60s). */
   generatedAt: string;
@@ -144,4 +160,6 @@ export interface CollectionStatsResponse {
     pricedUnwornCount: number;
   };
   wishlist: WishlistValueStats;
+  /** Missing from a response cached before the API sent it. */
+  owned?: OwnedSummaryStats;
 }
