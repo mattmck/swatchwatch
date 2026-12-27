@@ -1431,7 +1431,7 @@ describe("access control — polishes inventory is scoped to the caller", () => 
         `inventory write must bind user_id to the caller: ${describeCall(write)}`
       );
       assert.ok(
-        !write.params.some((p) => Number(p) === OWNER && callerId !== OWNER),
+        !write.params.some((p) => typeof p !== "boolean" && Number(p) === OWNER && callerId !== OWNER),
         `inventory write bound the owner's id: ${describeCall(write)}`
       );
     }

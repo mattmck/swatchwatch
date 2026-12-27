@@ -148,7 +148,7 @@ const WHERE: Record<PolishStatus, string> = {
 
 /** What the page says after a save, from what the API answered (`saved`). */
 export function savedMessage(
-  polish: Pick<Polish, "brand" | "name" | "status">,
+  polish: Pick<Polish, "brand" | "name" | "status" | "quantity">,
   saved: PolishSaved,
   options: { typedByHand: boolean }
 ): { title: string; text: string } {
@@ -161,7 +161,15 @@ export function savedMessage(
         ? "The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed."
         : "Its name, color and finish come from the catalog.";
   if (saved.alreadyHeld) {
-    return { title: "You had this polish already", text: `${where} Your details were saved to it, and nothing was added twice. ${source}` };
+    // A typed quantity is for a new polish: the API keeps the count of one that is owned (#1017).
+    const bottles =
+      polish.status === "owned" && polish.quantity
+        ? ` You have ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"} of it.`
+        : "";
+    return {
+      title: "You had this polish already",
+      text: `${where} Your details were saved to it, and nothing was added twice.${bottles} ${source}`,
+    };
   }
   return { title: saved.as === "private" ? "Saved as your own polish" : "Added from the catalog", text: `${where} ${source}` };
 }

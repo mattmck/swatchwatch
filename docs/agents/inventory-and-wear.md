@@ -12,7 +12,9 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 
 **Private polish the catalog has now (#1008):** `user_inventory_item.catalog_offer_declined_at` and `catalog_offer_declined_shade_id` remember the owner's "No thanks" to the catalog's polish and which one it was; they are no inventory status and no response carries them. Rules: `docs/agents/catalog-finishes-and-categories.md`.
 
-**Adding by hand:** `/polishes/new` sends `quantity` only when the user changed it, so adding a polish that is already on the list does not reset its bottle count. Without a `quantity` the API gives a new row its default, and a row that moves into `owned` or `destash` from another status at least one bottle (a wishlist or archived row has none). `addBottle: true` on a create adds one to the count stored at that moment, for a client whose own count may be old; not together with `quantity`.
+**A create never changes the bottle count of an owned polish (#1017):** whatever `quantity` a `POST /api/polishes` carries, a row that is `owned` already keeps its count (`keepOwnedCount` in `upsertInventoryItem`), because the client sent the count of a polish it took for new (Rapid Add's create card always sends 1). Only `addBottle: true` adds to it, and only an edit (`PUT`) replaces it. For a row that is not owned, the number sent is the number of new bottles.
+
+**Adding by hand:** `/polishes/new` sends `quantity` only when the user changed it. Without a `quantity` the API gives a new row its default, and a row that moves into `owned` or `destash` from another status at least one bottle (a wishlist or archived row has none). `addBottle: true` on a create adds one to the count stored at that moment, for a client whose own count may be old; not together with `quantity`.
 
 ## Wear stats
 

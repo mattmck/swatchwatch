@@ -173,9 +173,36 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.equal((await itemOf(owner, shade)).quantity, 4, "three at once are three more");
       expectStatus(await add({ addBottle: true, quantity: 2 }), 400, "both");
       expectStatus(await add({ addBottle: "yes" }), 400, "not a yes or no");
-      assert.equal((await add({ quantity: 2 })).json.quantity, 2, "a number is the number");
       await api(`/polishes/${shade}`, { method: "PUT", user: owner, body: { addBottle: true } });
-      assert.equal((await itemOf(owner, shade)).quantity, 2, "an edit does not know it");
+      assert.equal((await itemOf(owner, shade)).quantity, 4, "an edit does not know it");
+    });
+
+    await t.test("creating a polish the user owns never changes how many bottles there are (#1017)", async () => {
+      const shadeName = name("Three Bottles");
+      const shade = await catalogShade(shadeName);
+      const edit = (body) => api(`/polishes/${shade}`, { method: "PUT", user: owner, body });
+      const create = (body) => api("/polishes", { method: "POST", user: owner, body });
+      const { json: listed } = await api(`/polishes/${shade}`, { user: owner });
+      // As the create card of Rapid Add and the add form send it: by name, or by the id of a suggestion.
+      const byName = { brand: listed.brand, name: shadeName, color: "red" };
+      const byId = { shadeId: String(shade) };
+      assert.equal((await edit({ status: "owned", quantity: 3 })).json.quantity, 3);
+      for (const body of [byName, byId]) {
+        for (const quantity of [1, 0, 9]) {
+          const res = await create({ ...body, status: "owned", quantity, notes: `n${quantity}` });
+          expectStatus(res, 201, "create");
+          const saved = res.json;
+          assert.deepEqual([saved.id, saved.quantity, saved.notes, saved.saved.alreadyHeld], [String(shade), 3, `n${quantity}`, true]);
+        }
+      }
+      assert.equal((await edit({ quantity: 1 })).json.quantity, 1, "an edit says how many there are");
+
+      // Not owned: the count sent is the count of the new bottles.
+      for (const status of ["wishlist", "archived"]) {
+        await edit({ status, quantity: 0 });
+        const { json } = await create({ ...byId, status: "owned", quantity: 2 });
+        assert.deepEqual([json.status, json.quantity], ["owned", 2], status);
+      }
     });
 
     await t.test("?scope=catalog is the shared catalog only, and so is its total", async () => {
