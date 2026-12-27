@@ -182,7 +182,7 @@ describe("applicationOrder", () => {
     });
     return applicationOrder(look(steps)).slice(1, -1).map((s) => `${s.title}: ${s.text}`);
   };
-  const BASE_BUT_RING = "Base: Two thin coats of My Base — Brand on every nail but the ring finger; let each dry before the next.";
+  const BASE_BUT_RING = "Base: Two thin coats of My Base — Brand on every nail but the ring fingers; let each dry before the next.";
   const RING = "Accent nail: Two thin coats of My Accent nail — Brand on the ring finger of each hand.";
 
   it("french: tips over the dry base, and not on the accent nail", () => {

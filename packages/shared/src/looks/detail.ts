@@ -186,7 +186,7 @@ export function applicationOrder(look: { steps: readonly DetailStep[] }): Applic
   const { base, nail, tips, fade, cloud, topper } = stepsByPlacement(look.steps);
   const out: ApplicationStep[] = [{ kind: "base-coat", title: "Base coat", text: "One thin coat of clear base coat on every nail; let it dry." }];
   const fingers = nail.map((_, index) => ACCENT_FINGERS[Math.min(index, ACCENT_FINGERS.length - 1)]);
-  const others = fingers.length === 0 ? "every nail" : `every nail but the ${fingers.join(" and ")} finger${fingers.length === 1 ? "" : "s"}`;
+  const others = fingers.length === 0 ? "every nail" : `every nail but the ${fingers.join(" and ")} fingers`;
   for (const step of base) {
     out.push({ kind: "base", title: step.label, text: `Two thin coats of ${nameOf(step)} on ${others}; let each dry before the next.` });
   }
