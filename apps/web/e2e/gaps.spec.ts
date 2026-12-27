@@ -40,11 +40,12 @@ interface Mock {
   /** Every request to the API, as "METHOD path?query". */
   requests: string[];
   fail: { owned?: boolean; squares?: boolean; matches?: boolean };
+  catalog: typeof CATALOG;
 }
 
 async function mockApi(page: Page, owned = OWNED): Promise<Mock> {
-  const mock: Mock = { requests: [], fail: {} };
   const catalog = CATALOG.map((row) => ({ ...row }));
+  const mock: Mock = { requests: [], fail: {}, catalog };
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (!url.pathname.startsWith("/api/") || request.method() === "OPTIONS") return;
@@ -73,6 +74,7 @@ async function mockApi(page: Page, owned = OWNED): Promise<Mock> {
     }
     const row = [...OWNED, ...catalog].find((p) => request.url().endsWith(`/${p.id}`));
     if (request.method() === "PUT" && row) Object.assign(row, request.postDataJSON());
+    if (request.method() === "DELETE" && row) Object.assign(row, { status: null, quantity: null });
     return route.fulfill({ json: row });
   });
   return mock;
@@ -93,12 +95,14 @@ for (const device of [
     test("loads the collection only, and a square asks once for its closest polishes", async ({ page }) => {
       const mock = await mockApi(page);
       await page.goto("/polishes/gaps/");
-      await expect(square(page, "Reds, dark: 2 polishes")).toBeVisible();
-      await expect(square(page, "Blues/Teals, dark: 1 polish, just a few")).toBeVisible();
+      await expect(square(page, "Reds, dark: 2 owned")).toBeVisible();
+      await expect(square(page, "Blues/Teals, dark: 1 owned, just a few")).toBeVisible();
       await expect(page.getByRole("button", { name: /^Light blues\/teals/ })).toBeVisible();
       const lists = mock.requests.filter((r) => r.startsWith("GET /polishes"));
       expect(new Set(lists).size).toBe(1);
       expect(lists[0]).toContain("availability=owned");
+      // Nothing is asked for twice.
+      expect(mock.requests).toHaveLength(3);
 
       mock.requests.length = 0;
       await square(page, LIGHT_BLUES).click();
@@ -107,7 +111,7 @@ for (const device of [
       await expect(page.getByRole("heading", { name: "You could add (370)" })).toBeVisible();
       await expect(page.getByRole("link", { name: /Maybe Blue.*Estimated color/ })).toBeVisible();
       await expect(page.getByRole("link", { name: /Cloud Nine.*Wishlist/ })).toBeVisible();
-      const asked = mock.requests.filter((r) => r.startsWith("GET /polishes"));
+      const asked = mock.requests;
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatch(/gap=blues-teals%3Alight.*nearHex=[0-9A-F]{6}.*pageSize=6/);
     });
@@ -139,12 +143,19 @@ for (const device of [
       await expect(page).toHaveURL(/\/polishes\/detail/);
       await page.goBack();
       await expect(square(page, LIGHT_BLUES)).toHaveAttribute("aria-pressed", "true");
-      await expect(detail(page)).toBeVisible();
+      // The square's list, not the top of the page with the list two screens down (#1016).
+      await expect(detail(page)).toBeInViewport({ ratio: 1 });
 
-      await page.getByRole("link", { name: "See all in Color Search" }).click();
+      const seeAll = page.getByRole("link", { name: "See all in Color Search" });
+      await seeAll.click();
       await expect(page).toHaveURL(/\/polishes\/search\/?\?color=/);
       await page.getByRole("link", { name: "Back to Gap Map" }).click();
       await expect(square(page, LIGHT_BLUES)).toHaveAttribute("aria-pressed", "true");
+      await expect(detail(page)).toBeInViewport({ ratio: 1 });
+      await seeAll.click();
+      await expect(page).toHaveURL(/\/polishes\/search\/?\?color=/);
+      await page.goBack();
+      await expect(detail(page)).toBeInViewport({ ratio: 1 });
     });
   });
 }
@@ -166,10 +177,10 @@ test("wishing for and owning a polish from the list changes the map", async ({ p
   await page.getByRole("button", { name: "Add OPI Sky High to wishlist" }).click();
   await expect(page.getByRole("link", { name: /Sky High.*Wishlist/ })).toBeVisible();
   expect(mock.requests).toContain("GET /polishes/11/dupes");
-  await expect(square(page, "Blues/Teals, light: none yet")).toBeVisible();
+  await expect(square(page, "Blues/Teals, light: 0 owned, none yet")).toBeVisible();
 
-  await page.getByRole("button", { name: "Mark OPI Sky High as owned" }).click();
-  await expect(square(page, "Blues/Teals, light: 1 polish, just a few")).toBeVisible();
+  await page.getByRole("button", { name: "Add OPI Sky High to your collection" }).click();
+  await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
   await expect(page.getByRole("heading", { name: "In your collection (1)" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "You could add (369)" })).toBeVisible();
   await expect(detail(page)).toBeFocused();
@@ -186,12 +197,12 @@ test("a save that lands after another square was chosen leaves that square's num
   });
   await page.goto("/polishes/gaps/");
   await square(page, LIGHT_BLUES).click();
-  await page.getByRole("button", { name: "Mark OPI Sky High as owned" }).click();
+  await page.getByRole("button", { name: "Add OPI Sky High to your collection" }).click();
   await square(page, /^Reds, dark:/).click();
   await expect(page.getByRole("heading", { name: "You could add (0)" })).toBeVisible();
   await square(page, /^Reds, dark:/).focus();
   release();
-  await expect(square(page, "Blues/Teals, light: 1 polish, just a few")).toBeVisible();
+  await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
   await expect(page.getByRole("heading", { name: "In your collection (2)" })).toBeVisible();
   await expect(square(page, /^Reds, dark:/)).toBeFocused();
 });
@@ -201,8 +212,8 @@ test("Show more, after every listed polish was added, says when it is loading an
   await page.goto("/polishes/gaps/");
   await square(page, LIGHT_BLUES).click();
   for (const name of ["Sky High", "Cloud Nine", "Maybe Blue"]) {
-    await page.getByRole("button", { name: `Mark OPI ${name} as owned` }).click();
-    await expect(page.getByRole("button", { name: `Mark OPI ${name} as owned` })).toHaveCount(0);
+    await page.getByRole("button", { name: `Add OPI ${name} to your collection` }).click();
+    await expect(page.getByRole("button", { name: `Add OPI ${name} to your collection` })).toHaveCount(0);
   }
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -272,4 +283,72 @@ test("each failed request says so and can be tried again", async ({ page }) => {
   mock.fail.matches = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("link", { name: /Sky High/ })).toBeVisible();
+});
+
+const writes = (mock: Mock) => mock.requests.filter((request) => /^(PUT|DELETE)/.test(request));
+
+test("Undo takes an added polish off the map again and puts it back in the list", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  const add = page.getByRole("button", { name: "Add OPI Sky High to your collection" });
+  await add.click();
+  await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
+  await expect(add).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(square(page, "Blues/Teals, light: 0 owned, none yet")).toBeVisible();
+  await expect(add).toBeVisible();
+  expect(writes(mock)).toEqual(["PUT /polishes/11", "DELETE /polishes/11"]);
+});
+
+test("Undo on a later visit takes the polish off the new map (#1016)", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.route("**/api/polishes?*availability=owned*", (route) => {
+    const polishes = [...OWNED, ...mock.catalog.filter((polish) => polish.status === "owned")];
+    return route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 250 } });
+  });
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  const add = page.getByRole("button", { name: "Add OPI Sky High to your collection" });
+  await add.click();
+  await page.getByRole("link", { name: /Sky High/ }).click();
+  await expect(page).toHaveURL(/\/polishes\/detail/);
+  await page.goBack();
+  await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(square(page, "Blues/Teals, light: 0 owned, none yet")).toBeVisible();
+  await expect(add).toBeEnabled();
+});
+
+test("an old row cannot take a polish added in another tab out of the collection", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  const heart = page.getByRole("button", { name: "Add OPI Sky High to wishlist" });
+  await expect(heart).toBeEnabled();
+  Object.assign(mock.catalog[0], { status: "owned", quantity: 3 });
+  await heart.click();
+  await expect(page.getByText("OPI Sky High is already in your collection")).toBeVisible();
+  // The map takes it over, with nothing written.
+  await expect(square(page, "Blues/Teals, light: 1 owned, just a few")).toBeVisible();
+  await expect(heart).toHaveCount(0);
+  expect(writes(mock)).toEqual([]);
+  expect(mock.catalog[0]).toMatchObject({ status: "owned", quantity: 3 });
+});
+
+test("a color that is not for me is not suggested again, until I say so", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/polishes/gaps/");
+  const suggestions = page.getByRole("button", { name: /in the catalog$/ });
+  await expect(suggestions).toHaveCount(2);
+  await page.getByRole("button", { name: "Not for me: stop suggesting blues/teals" }).click();
+  await expect(suggestions).toHaveCount(1);
+  await expect(suggestions).toHaveText(/Light greens/);
+  await expect(page.getByRole("group", { name: "What to add next" })).toBeFocused();
+
+  await page.reload();
+  await expect(suggestions).toHaveText(/Light greens/);
+  await page.getByRole("button", { name: "Blues/Teals: suggest again" }).click();
+  await expect(suggestions).toHaveCount(2);
+  await expect(page.getByText("Not suggested on this device:")).toHaveCount(0);
 });

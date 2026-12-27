@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 interface QuantityControlsProps {
   /** Whether the polish is in the collection (`status === "owned"`); otherwise an Add button shows. */
   owned: boolean;
+  /** The polish, for the names of the buttons: "Increase quantity of OPI Big Apple Red". */
+  label?: string;
   quantity: number;
   onIncrement: () => void;
   onDecrement: () => void;
@@ -18,6 +20,7 @@ interface QuantityControlsProps {
 
 export function QuantityControls({
   owned,
+  label,
   quantity,
   onIncrement,
   onDecrement,
@@ -25,6 +28,7 @@ export function QuantityControls({
   disabled = false,
   addPending = false,
 }: QuantityControlsProps) {
+  const of = label ? ` of ${label}` : "";
   if (!owned) {
     return (
       <div className="w-[88px] flex justify-end pointer-coarse:w-auto">
@@ -50,7 +54,7 @@ export function QuantityControls({
         className="pointer-coarse:size-11"
         onClick={onDecrement}
         disabled={disabled}
-        aria-label={quantity <= 1 ? "Remove last bottle (moves to Archived)" : "Decrease quantity"}
+        aria-label={quantity <= 1 ? `Remove last bottle${of} (moves to Archived)` : `Decrease quantity${of}`}
         title={quantity <= 1 ? "Used up? Moves the polish to Archived" : undefined}
       >
         {quantity <= 1 ? (
@@ -65,6 +69,7 @@ export function QuantityControls({
         aria-atomic="true"
       >
         {quantity}
+        <span className="sr-only"> {quantity === 1 ? "bottle" : "bottles"}</span>
       </span>
       <Button
         variant="outline"
@@ -72,7 +77,7 @@ export function QuantityControls({
         className="pointer-coarse:size-11"
         onClick={onIncrement}
         disabled={disabled}
-        aria-label="Increase quantity"
+        aria-label={`Increase quantity${of}`}
       >
         <BsPlusLg className="h-3 w-3" aria-hidden="true" />
       </Button>
