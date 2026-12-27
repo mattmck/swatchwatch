@@ -215,6 +215,24 @@ test.describe("at phone width", () => {
     expect(api.scans).toHaveLength(2);
   });
 
+  test("switched off after the wait is over, the photo that was refused goes by itself", async ({ page }) => {
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }] });
+    await page.goto("/rapid-add/");
+    await mode(page).click();
+    api.cap.left = 0;
+    api.cap.retryAfterSeconds = 3;
+    await uploadFrontPhoto(page);
+    await expect(alerts(page)).toContainText("You can take photos again.");
+    // In the run it waits for a tap, however long.
+    await page.waitForTimeout(1_000);
+    expect(api.count("POST", /\/frame$/)).toBe(1);
+    api.cap.left = Infinity;
+    await mode(page).click();
+    await expect.poll(() => api.count("POST", /\/frame$/)).toBe(2);
+    await expect(page.getByRole("button", { name: "Add to collection" })).toBeVisible();
+    expect(api.count("POST", /auto-add$/)).toBe(0);
+  });
+
   test("an add that does not get through waits, and is counted once when it had", async ({ page }) => {
     const api = await mockInventoryApi(page, { bottles: [{ shade: "1", lostAnswers: 2 }, { shade: "2", lostAnswers: 2 }] });
     await page.goto("/rapid-add/");

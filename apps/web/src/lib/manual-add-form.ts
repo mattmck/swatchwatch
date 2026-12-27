@@ -150,9 +150,18 @@ const WHERE: Record<PolishStatus, string> = {
 export function savedMessage(
   polish: Pick<Polish, "brand" | "name" | "status" | "quantity">,
   saved: PolishSaved,
-  options: { typedByHand: boolean }
+  options: { typedByHand: boolean; asked?: PolishStatus | null }
 ): { title: string; text: string } {
   const label = `${polish.brand} ${polish.name}`;
+  if (saved.alreadyHeld && polish.status === "owned" && (options.asked === "wishlist" || options.asked === "destash")) {
+    // The API never takes a polish out of the collection because it was named again.
+    const count = polish.quantity ? ` with ${polish.quantity} ${polish.quantity === 1 ? "bottle" : "bottles"}` : "";
+    const list = options.asked === "wishlist" ? "wishlist" : "destash list";
+    return {
+      title: "Already in your collection",
+      text: `${label} stays in your collection${count}: it was not moved to your ${list}, and no bottle was added. To move it, open the polish.`,
+    };
+  }
   const where = `${label} ${WHERE[polish.status ?? "owned"]}.`;
   const source =
     saved.as === "private"

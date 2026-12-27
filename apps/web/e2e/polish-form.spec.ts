@@ -491,6 +491,38 @@ test("a scan finished on a polish the user owns saves its barcode, with or witho
   expect(saves).toHaveLength(3);
 });
 
+test("another bottle that got no answer is sent as a retry, but not once another polish is chosen", async ({ page }) => {
+  const owned = catalogRow({ status: "owned", quantity: 3 });
+  const other = catalogRow({ id: "11", name: "Big Apple Green", status: "owned", quantity: 1 });
+  const { saves } = await mockAddForm(page, { search: () => [owned, other] });
+  await page.goto("/polishes/new/?capture=0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a&name=Big+Apple&returnTo=%2Frapid-add");
+  await page.getByRole("option", { name: /Big Apple Red.*Owned/ }).click();
+  const add = page.getByRole("button", { name: "Add another bottle" });
+  for (const tries of [1, 2]) {
+    await add.click();
+    await expect.poll(() => saves.length).toBe(tries);
+    await expect(add).toBeEnabled();
+  }
+  await page.getByRole("button", { name: "Not this one" }).click();
+  await page.getByRole("option", { name: /Big Apple Green.*Owned/ }).click();
+  await add.click();
+  await expect.poll(() => saves.length).toBe(3);
+  expect(saves.map((body) => [body.shadeId, body.addBottle, body.retry])).toEqual([["12", true, undefined], ["12", true, true], ["11", true, undefined]]);
+});
+
+test("an owned polish named again for the wishlist or the destash list stays, and the page says so", async ({ page }) => {
+  for (const [status, list] of [["Wishlist", "wishlist"], ["Destash", "destash list"]] as const) {
+    await mockAddForm(page, { save: () => ({ status: 201, json: { ...catalogRow({ status: "owned", quantity: 3 }), saved: { as: "catalog", alreadyHeld: true } } }) });
+    await fillRequired(page);
+    await page.getByText("More details").click();
+    await page.getByRole("combobox", { name: "Status" }).click();
+    await page.getByRole("option", { name: status }).click();
+    await page.getByRole("button", { name: "Save Polish" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Already in your collection" })).toBeVisible();
+    await expect(page.getByTestId("saved-polish")).toContainText(`with 3 bottles: it was not moved to your ${list}, and no bottle was added.`);
+  }
+});
+
 test("a count that cannot be saved stays in the box with its error (#1008)", async ({ page }) => {
   const bodies = await openEdit(page, heldPolish);
   const quantity = page.getByLabel("Quantity");

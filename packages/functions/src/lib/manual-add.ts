@@ -106,12 +106,37 @@ export async function findCatalogShadeByName(
 }
 
 /**
+ * `retry` says that this add was sent before and may be saved. With a scan the server knows: the caller
+ * holds the scan's lock and has found nothing saved for it, so this is the first one and counts in full.
+ * Without a scan nobody knows, so a polish the user has gets no other bottle.
+ */
+export function settleRetry(body: PolishCreateRequest, options: { knownUnsaved: boolean }): PolishCreateRequest {
+  if (!body.retry) return body;
+  if (options.knownUnsaved) {
+    const first = { ...body };
+    delete first.retry;
+    return first;
+  }
+  return body.addBottle ? { ...body, addBottle: false, quantity: 1 } : body;
+}
+
+export interface NamedAdd {
+  body: PolishCreateRequest;
+  fields: InventoryFieldsUpdate;
+  /** The caller owns the polish already: `body.quantity` is its whole count. */
+  owned: boolean;
+  /** Bottles this add puts on that count; 0 for a retry, or when another status was asked. */
+  added: number;
+}
+
+/**
  * What an add by name saves when it turns out to be a polish the caller already owns: another bottle.
- * The bottles are added up, it stays owned, and what is already written on it (notes, rating, size,
- * tags, price) wins over what was typed this time. Every other add is returned as it came.
+ * The bottles are added up, it stays owned (also when `wishlist` or `destash` was asked, which add
+ * none), and what is already written on it (notes, rating, size, tags, price) wins over what was typed
+ * this time. Every other add is returned as it came.
  *
- * `body.retry` repeats an add whose answer never came: it may have been saved, so nothing is added up
- * and the count only rises to the number typed.
+ * `body.retry` (after `settleRetry`) repeats an add that may be saved, so nothing is added up and the
+ * count only rises to the number typed.
  */
 export async function asAnotherBottle(
   client: Db,
@@ -119,7 +144,7 @@ export async function asAnotherBottle(
   shadeId: number,
   body: PolishCreateRequest,
   fields: InventoryFieldsUpdate
-): Promise<{ body: PolishCreateRequest; fields: InventoryFieldsUpdate }> {
+): Promise<NamedAdd> {
   const result = await client.query<{
     quantity: number;
     notes: string | null;
@@ -137,11 +162,11 @@ export async function asAnotherBottle(
     [userId, shadeId]
   );
   const held = result.rows[0];
-  if (!held) return { body, fields };
+  if (!held) return { body, fields, owned: false, added: 0 };
 
-  const added = (fields.status ?? "owned") === "owned" ? (body.quantity ?? 1) : 0;
-  const quantity = body.retry ? Math.max(held.quantity, added) : held.quantity + added;
-  const nextBody: PolishCreateRequest = { ...body, quantity: Math.min(POLISH_MAX_QUANTITY, quantity) };
+  const typed = (fields.status ?? "owned") === "owned" ? (body.quantity ?? 1) : 0;
+  const quantity = Math.min(POLISH_MAX_QUANTITY, body.retry ? Math.max(held.quantity, typed) : held.quantity + typed);
+  const nextBody: PolishCreateRequest = { ...body, quantity };
   const nextFields: InventoryFieldsUpdate = { ...fields };
   delete nextFields.status;
   if (held.notes) delete nextBody.notes;
@@ -159,5 +184,5 @@ export async function asAnotherBottle(
     delete nextFields.purchasePrice;
     delete nextFields.purchaseCurrency;
   }
-  return { body: nextBody, fields: nextFields };
+  return { body: nextBody, fields: nextFields, owned: true, added: quantity - held.quantity };
 }

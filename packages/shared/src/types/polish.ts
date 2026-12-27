@@ -228,8 +228,9 @@ export interface Shade {
 
 export interface PolishCreateRequest {
   /**
-   * The same add sent again after no answer came (a lost connection, a server error): it may already be
-   * saved, so a polish found on the user's list is not counted as another bottle.
+   * The same add sent again after no answer came (a lost connection, a server error). Without a
+   * `captureId` it may already be saved, so a polish found on the user's list is not counted as another
+   * bottle. With one the server knows: a scan with nothing saved for it counts in full, as the first time.
    */
   retry?: boolean;
   /**
@@ -288,8 +289,8 @@ export interface PolishCreateRequest {
   /**
    * One bottle more than the user has at that moment (the first on a new, wishlist or archived row), for
    * a client whose own count may be old. Not together with `quantity` (400). PUT takes it only
-   * with `saveId`, whose repeat adds nothing, and ignores it otherwise. With `retry`, a polish the user
-   * has keeps its count.
+   * with `saveId`, whose repeat adds nothing, and ignores it otherwise. With `retry` and no
+   * `captureId`, a polish the user has keeps its count.
    */
   addBottle?: boolean;
   /**
@@ -339,8 +340,9 @@ export interface PolishSaved {
   /** The polish was on the caller's list already: that row was changed, none was added. */
   alreadyHeld: boolean;
   /**
-   * An owned polish was named again (a create by brand and name, not by id): the bottles typed were added
-   * to its count, and what was written on it (notes, rating, size, tags, price) was kept.
+   * An owned polish was named again (a create by brand and name, not by id) and its count went up; what
+   * was written on it (notes, rating, size, tags, price) was kept. Left out when no bottle was added: a
+   * `retry`, or a create that asked for `wishlist` or `destash`, which leaves the polish owned.
    */
   anotherBottle?: true;
 }

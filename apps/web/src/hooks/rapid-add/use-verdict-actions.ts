@@ -381,9 +381,9 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
       const result = verdictAfterCreate(created, verdict.card, edits, status, asked);
-      // Wishlist found the polish owned and left it alone: there is nothing to undo.
-      const untouched = status === "owned" && asked === "wishlist";
-      showSaved(result, untouched ? "Already in your collection" : undefined, { undo: !untouched });
+      // Wishlist leaves an owned polish owned. With Undo all the same: an Add of this scan whose answer
+      // was lost may have made it so, and undoing a save that changed nothing changes nothing.
+      showSaved(result, status === "owned" && asked === "wishlist" ? "Already in your collection" : undefined);
     } catch (error) {
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);
       if (scanRef.current !== scan) return;
@@ -532,11 +532,11 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
    * what was saved and the next bottle starts by itself (the effect below), one tap less.
    * `text` replaces the line's own words. `undo`: the save changed something the line can take back.
    */
-  function showSaved(result: CaptureVerdict, text?: string, { undo = true }: { undo?: boolean } = {}) {
+  function showSaved(result: CaptureVerdict, text?: string) {
     const saved = savedNotice(result);
     if (saved) {
       undoableRef.current = session.verdict;
-      setNotice({ ...saved, ...(text ? { text } : {}), captureId: (undo && session.captureId) || undefined });
+      setNotice({ ...saved, ...(text ? { text } : {}), captureId: session.captureId || undefined });
       advanceRef.current = result;
     }
     dispatch({ type: "verdict_resolved", verdict: result });

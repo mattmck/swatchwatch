@@ -258,6 +258,19 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
     photos.handleRetryFailedFrames();
   }
 
+  // Switched off (or taken away) after the wait was over: nobody is asked to tap any more, and the
+  // photo's own timer has passed (`use-scan-photos.ts`), so it goes now.
+  const carryOnRef = useRef(carryOn);
+  useEffect(() => {
+    carryOnRef.current = carryOn;
+  });
+  const wasOnRef = useRef(on);
+  useEffect(() => {
+    const ended = wasOnRef.current && !on;
+    wasOnRef.current = on;
+    if (ended && frameLimit && frameLimit.until <= Date.now()) carryOnRef.current();
+  }, [on, frameLimit]);
+
   /** The run is over; the next bottle starts another. */
   function finishRun() {
     showNotice(null);

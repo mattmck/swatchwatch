@@ -13,6 +13,7 @@ import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { inventoryModeStorageKey } from "./inventory-run";
+import { quickLogAttempts } from "./quick-log-attempts";
 import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -161,6 +162,30 @@ describe("forgetDeviceAccount", () => {
     assert.equal(readSuppressedGuardKeys(session).size, 1, "the same person keeps them");
     claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
     assert.equal(readSuppressedGuardKeys(session).size, 0);
+  });
+
+  it("forgets the manis logged with one tap, on sign-out, a change of account and account deletion", (t) => {
+    const session = memoryStorage();
+    Object.assign(globalThis, { window: { sessionStorage: session } });
+    t.after(() => {
+      quickLogAttempts.clear();
+      Reflect.deleteProperty(globalThis, "window");
+    });
+    const tap = () => quickLogAttempts.find({ wornOn: "2026-12-27", polishes: [{ shadeId: "1" }] }).requestId;
+    const deviceOf = (account: string) => memoryStorage({ [DEVICE_ACCOUNT_KEY]: account });
+
+    for (const leave of [
+      () => forgetDeviceAccount(deviceOf("account-a")),
+      () => claimDeviceForAccount(deviceOf("account-a"), "account-b"),
+      () => clearLocalAccountData(deviceOf("account-a")),
+    ]) {
+      const mine = tap();
+      claimDeviceForAccount(deviceOf("account-a"), "account-a");
+      assert.equal(tap(), mine, "the same person keeps them");
+      leave();
+      assert.equal(session.getItem("swatchwatch:quick-log-attempts"), null);
+      assert.notEqual(tap(), mine, "nor are they kept in memory");
+    }
   });
 
   it("lets account deletion remove the deleted user's unsent looks, and no one else's", () => {

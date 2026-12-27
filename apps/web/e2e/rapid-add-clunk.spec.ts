@@ -175,6 +175,26 @@ test("a bottle added as new that the user had three of is the fourth, and can be
   expect(api.count("9")).toBe(0);
 });
 
+test("Wishlist after an add as new whose answer was lost can still be undone", async ({ page }) => {
+  const answers = newShade(SUGGESTED);
+  // The scan's Add is saved, so its Wishlist is answered with that polish, owned.
+  const create = { ...answers.create, saved: { as: "private", alreadyHeld: true } };
+  const undo = { captureId: CAPTURE_ID, shadeId: "9", restored: null, shadeDeleted: true };
+  const api = await mockRapidAddApi(page, { answers: { ...answers, create, undo } });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  const form = page.getByRole("region", { name: "Add it as new" });
+  api.offline.add("create");
+  await form.getByRole("button", { name: "Add to collection", exact: true }).click();
+  await expect(page.getByText(/Couldn't add it to your collection/).first()).toBeVisible();
+  api.offline.delete("create");
+  await form.getByRole("button", { name: "Wishlist" }).click();
+  await expect(page.getByText("Already in your collection:")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Undone, not saved:")).toBeVisible();
+  expect(api.count("undo")).toBe(1);
+});
+
 test("a new shade whose name was not read says what Add waits for", async ({ page }) => {
   await mockRapidAddApi(page, { answers: newShade({ ...SUGGESTED, shadeName: null }) });
   await page.goto("/rapid-add/");

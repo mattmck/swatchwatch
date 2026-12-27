@@ -195,10 +195,13 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       }
       // Named again, an owned polish is another bottle in the hand (#966): the number typed is added, what is
       // written on it stays, and the same add sent again after a lost answer adds nothing.
+      let before = 3;
       for (const [body, count] of [[{ quantity: 1 }, 4], [{ quantity: 0 }, 4], [{}, 5], [{ quantity: 1, retry: true }, 5], [{ addBottle: true }, 6], [{ addBottle: true, retry: true }, 6]]) {
         const { json } = await create({ ...byName, status: "owned", notes: "typed again", ...body });
         assert.deepEqual([json.id, json.quantity, json.notes], [String(shade), count, "n9"], JSON.stringify(body));
-        assert.deepEqual(json.saved, { as: "catalog", alreadyHeld: true, anotherBottle: true });
+        // Said only when a bottle was added.
+        assert.deepEqual(json.saved, { as: "catalog", alreadyHeld: true, ...(count > before ? { anotherBottle: true } : {}) }, JSON.stringify(body));
+        before = count;
       }
       assert.equal((await edit({ quantity: 1 })).json.quantity, 1, "an edit says how many there are");
 

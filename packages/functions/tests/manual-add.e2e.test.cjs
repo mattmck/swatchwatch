@@ -116,10 +116,19 @@ test("a manual add takes the catalog's polish instead of making a private copy",
     assert.deepEqual(await again({ quantity: 1, notes: "new", size: "15ml", rating: 1 }, { rating: 1, status: "owned" }), {
       body: { quantity: 3, size: "15ml" },
       fields: {},
+      owned: true,
+      added: 1,
     });
-    assert.deepEqual(await again({ quantity: 1 }, { status: "wishlist" }), { body: { quantity: 2 }, fields: {} });
-    assert.deepEqual((await again({ quantity: 1, retry: true })).body.quantity, 2, "an add sent again may be saved already");
-    assert.deepEqual((await again({ quantity: 5, retry: true })).body.quantity, 5);
+    const counts = async (body, fields) => {
+      const add = await again(body, fields);
+      return [add.body.quantity, add.added, add.fields];
+    };
+    for (const status of ["wishlist", "destash"]) {
+      assert.deepEqual(await counts({ quantity: 2 }, { status }), [2, 0, {}], `asked for ${status}: it stays owned, with its bottles`);
+    }
+    assert.deepEqual(await counts({ quantity: 1, retry: true }), [2, 0, {}], "an add sent again may be saved already");
+    assert.deepEqual(await counts({ quantity: 5, retry: true }), [5, 3, {}]);
+    assert.deepEqual(await counts({ quantity: 0 }), [2, 0, {}]);
 
     // On the list already, under a brand of the user's own: found before the catalog is asked.
     const oldCopy = (await client.query(`SELECT shade_id FROM shade WHERE brand_id = $1`, [ownBrand])).rows[0].shade_id;
@@ -129,7 +138,7 @@ test("a manual add takes the catalog's polish instead of making a private copy",
     assert.equal(await findHeldShadeByName(client, other, tag, "old copy", []), null, "another user's list");
     assert.equal(await findHeldShadeByName(client, me, tag, "big apple red", ["matte"]), null, "another finish");
     const untouched = { body: { quantity: 1, notes: "x" }, fields: { status: "wishlist" } };
-    assert.deepEqual(await asAnotherBottle(client, me, unknown, untouched.body, untouched.fields), untouched);
+    assert.deepEqual(await asAnotherBottle(client, me, unknown, untouched.body, untouched.fields), { ...untouched, owned: false, added: 0 });
 
     // The CSV import's "add as new" is the user's decision.
     assert.equal(await isMine(await add(tag, "Big Apple Red", ["creme"], {})), true);
@@ -201,6 +210,65 @@ test("two tabs adding, or renaming to, one name leave one polish of that name", 
       assert.equal(rows[0].n, 1, "one polish of that name");
     }
   } finally {
+    const mine = `SELECT shade_id FROM shade WHERE brand_id IN (SELECT brand_id FROM brand WHERE name_canonical = $1)`;
+    await client.query(`DELETE FROM user_inventory_item WHERE shade_id IN (${mine})`, [brand]);
+    await client.query(`DELETE FROM shade WHERE shade_id IN (${mine})`, [brand]);
+    await client.query(`DELETE FROM brand WHERE name_canonical = $1`, [brand]);
+    await client.end();
+  }
+});
+
+test("another bottle sent again after no answer: a scan knows whether the first one was saved", async (t) => {
+  const base = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
+  const headers = { Authorization: `Bearer ${process.env.E2E_OWNER_TOKEN || "dev:1"}`, "Content-Type": "application/json" };
+  const send = async (method, route, body) => {
+    const response = await fetch(`${base}${route}`, { method, headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  try {
+    await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
+  } catch (error) {
+    if (process.env.E2E_REQUIRE_HOST === "true") throw error;
+    t.skip("the Functions host is not running");
+    return;
+  }
+  const client = await connect(t);
+  if (!client) return;
+  const brand = `__TEST__RETRY__${Date.now()}`;
+  const scans = [];
+  try {
+    const { body: polish } = await send("POST", "/polishes", { brand, name: "Again", status: "owned", quantity: 3 });
+    const byId = { shadeId: polish.shadeId };
+    const byName = { brand, name: "Again" };
+    const start = async () => {
+      const { body } = await send("POST", "/capture/start", { metadata: {} });
+      scans.push(body.captureId);
+      return body.captureId;
+    };
+    const add = async (body) => {
+      const res = await send("POST", "/polishes", { status: "owned", addBottle: true, ...body });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return [res.body.quantity, res.body.saved.anotherBottle ?? false];
+    };
+    let count = 3;
+    for (const named of [byId, byName]) {
+      const isNamed = named === byName;
+      const what = isNamed ? "by name" : "by id";
+      const captureId = await start();
+      // The first try never got there: `retry` is all the server sees, and nothing is saved for the scan.
+      assert.deepEqual(await add({ ...named, captureId, retry: true }), [++count, isNamed], `${what}, scan not saved: it adds`);
+      assert.deepEqual(await add({ ...named, captureId, retry: true }), [count, false], `${what}, scan saved: it adds nothing`);
+      assert.deepEqual(await add({ ...named, captureId }), [count, false], `${what}, the same without "retry"`);
+      assert.deepEqual(await add({ ...named, retry: true }), [count, false], `${what}, no scan: nobody knows, so it adds nothing`);
+    }
+
+    // Asked for another list by name, an owned polish stays, and nothing claims that a bottle was added.
+    for (const status of ["wishlist", "destash"]) {
+      const { body } = await send("POST", "/polishes", { ...byName, status, quantity: 2 });
+      assert.deepEqual([body.status, body.quantity, body.saved], ["owned", count, { as: "private", alreadyHeld: true }], status);
+    }
+  } finally {
+    await client.query(`DELETE FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`, [scans.filter(Boolean)]);
     const mine = `SELECT shade_id FROM shade WHERE brand_id IN (SELECT brand_id FROM brand WHERE name_canonical = $1)`;
     await client.query(`DELETE FROM user_inventory_item WHERE shade_id IN (${mine})`, [brand]);
     await client.query(`DELETE FROM shade WHERE shade_id IN (${mine})`, [brand]);

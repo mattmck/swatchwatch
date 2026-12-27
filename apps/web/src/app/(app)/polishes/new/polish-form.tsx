@@ -145,7 +145,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const [fieldErrors, setFieldErrors] = useState<ManualAddErrors>({});
   /** The catalog polish chosen from the suggestions: the save adds that one. */
   const [picked, setPicked] = useState<Polish | null>(null);
-  const [saved, setSaved] = useState<PolishCreateResponse | null>(null);
+  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked?: PolishStatus | null } | null>(null);
   const pickedRef = useRef<HTMLDivElement>(null);
   /** False until the user changes the number: then the API's own rule for the status decides. */
   const [quantityTyped, setQuantityTyped] = useState(isEditing);
@@ -210,6 +210,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   }
 
   function update(field: string, value: string | number) {
+    // Another polish now: the add that got no answer was not this one.
+    if (field === "brand" || field === "name") unansweredRef.current = false;
     setForm((prev) => ({ ...prev, [field]: value }));
     setFieldErrors((prev) => (prev[field as ManualAddField] ? { ...prev, [field]: undefined } : prev));
   }
@@ -219,6 +221,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     name: form.name,
     enabled: !isEditing && !picked,
     onPick: (polish) => {
+      unansweredRef.current = false;
       flushSync(() => {
         setPicked(polish);
         setFieldErrors({});
@@ -231,6 +234,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
 
   /** Back to the typed brand and name, which were kept. */
   function unpick() {
+    unansweredRef.current = false;
     flushSync(() => setPicked(null));
     document.getElementById("name")?.focus();
   }
@@ -416,7 +420,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           });
           router.replace(listHref);
         } else {
-          setSaved(created);
+          setSaved({ polish: created, asked: payload.status });
         }
       }
     } catch (err: unknown) {
@@ -431,7 +435,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   }
 
   if (saved) {
-    return <SavedPolish polish={saved} typedByHand={!picked} listHref={listHref} onAddAnother={onAddAnother} />;
+    return <SavedPolish polish={saved.polish} asked={saved.asked} typedByHand={!picked} listHref={listHref} onAddAnother={onAddAnother} />;
   }
 
   if (loadingExisting) {

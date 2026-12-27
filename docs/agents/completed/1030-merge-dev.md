@@ -7,13 +7,13 @@
 ## What both lines had changed, and the one rule now
 
 - **Undo of a scan.** There were three undos on one row: `POST /api/capture/{id}/undo`, inventory mode's `auto-add` and the review's `take-back`. Whichever comes first closes the others. None deletes a row that carries the user's own notes, rating, size, tags, price or photo (`ROW_BARE_SQL`), and a shade made by the scan stays while a saved look names it.
-- **Adding a polish the user owns.** By brand and name it is another bottle and what is written on it is kept (`dev`); by `shadeId`, or on a destash row, the count is kept (`dev-future`); a retry never adds; no create lowers a count. `saved.anotherBottle` says it was added. The whole rule: `docs/agents/inventory-and-wear.md`.
+- **Adding a polish the user owns.** By brand and name it is another bottle and what is written on it is kept (`dev`); by `shadeId`, or on a destash row, the count is kept (`dev-future`); a retry adds nothing, unless its scan shows that the first try was not saved; no create lowers a count. Named again for the wishlist or the destash list it stays owned, and the page says so. `saved.anotherBottle` says that a bottle was added. The whole rule: `docs/agents/inventory-and-wear.md`.
 - **Rapid Add's "add it as new" for an owned polish** shows the saved line with Undo ("Another bottle added, you now have 4"), not a second card.
-- **Hourly photo limit.** The kept photo is sent by itself when the hour allows it; during an inventory run it waits for a tap, because nothing in a run may start unseen.
+- **Hourly photo limit.** The kept photo is sent by itself when the hour allows it; during an inventory run it waits for a tap, because nothing in a run may start unseen. Switching the mode off after the wait sends it.
 - **Reading a shared page.** The web sends the token in the body of `POST /api/shared-wishlist` / `shared-look`. `GET /api/wishlist/shared` and `/api/look/shared` with `Authorization: Share <token>` stay for pages of the first beta that are still open; they can go after the join. A token in the path is no longer accepted.
 - **Questions before something is lost.** `useConfirm()` everywhere; `ConfirmDialog` only for a form that the phone's Back would close. `window.confirm` is gone from the web app.
 - **Dashboard.** `dev`'s page (the newest 20 polishes, numbers from the stats answer) with `dev-future`'s stats that keep the old numbers on screen, the Untried tile and the next steps.
-- **Finish names.** `cream` is `creme` everywhere; the trend palettes and the fixtures of `dev-future` had only `creme`.
+- **Finish names.** Stored finishes, the trend palettes and the landing page's sample say `creme`; `cream` is still read (an old value, a typed one) and means the same.
 - **CI.** `dev`'s pinned actions and database settings with `dev-future`'s triggers, share flags and 40 minutes.
 
 ## Migrations: one thing to do before `dev-future` goes into `dev`
@@ -40,6 +40,11 @@ All pages of `dev-future` use the new tokens, type and painted tips, are readabl
 - **Dashboard lists** (most worn, cost per wear) and the "Near dupe owned" label use the round dot, on `dev` too.
 - **Admin, Review Queue:** square swatches; the row actions "Recalc" and "Accessory" that only admins see are 24 px high on a phone, on `dev` too.
 - **Landing page:** "In the works: Not in the beta yet" names the Gap Map, which is built here. Change it when the lines are joined and it is switched on.
+
+## Known, not fixed
+
+- A toast can lie over the end of the mani form on a phone for the few seconds it shows (`manis.spec.ts` works around it).
+- The mobile app's add screen sends no `retry`. It looks at the owned list first and opens a polish that is there; if that read fails too, a repeat by name after a lost answer could add a bottle.
 
 ## Verified
 

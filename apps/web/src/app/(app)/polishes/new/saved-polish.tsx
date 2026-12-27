@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import type { PolishCreateResponse } from "swatchwatch-shared";
+import type { PolishCreateResponse, PolishStatus } from "swatchwatch-shared";
 import { PolishSwatch } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +11,8 @@ import { savedMessage, savedOf } from "@/lib/manual-add-form";
 
 interface SavedPolishProps {
   polish: PolishCreateResponse;
+  /** The list the save asked for. */
+  asked?: PolishStatus | null;
   /** The brand and name were typed, not chosen from the catalog. */
   typedByHand: boolean;
   listHref: string;
@@ -18,9 +20,9 @@ interface SavedPolishProps {
 }
 
 /** After a save: which polish it became (the catalog's or a private one), and the ways on. */
-export function SavedPolish({ polish, typedByHand, listHref, onAddAnother }: SavedPolishProps) {
+export function SavedPolish({ polish, asked, typedByHand, listHref, onAddAnother }: SavedPolishProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const { title, text } = savedMessage(polish, savedOf(polish), { typedByHand });
+  const { title, text } = savedMessage(polish, savedOf(polish), { typedByHand, asked });
 
   // The form that had the focus is gone; the heading also reads the news to a screen reader.
   useEffect(() => {

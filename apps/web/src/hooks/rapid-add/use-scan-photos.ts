@@ -388,7 +388,8 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
 
   // The photo that hit the hourly limit goes by itself once there is room. After "Start over" or a new
   // bottle there is no failed photo left, and nothing is sent. An inventory run waits for a tap instead
-  // (`carryOn`): it would go on taking photos of whatever the camera sees by then.
+  // (`carryOn`): it would go on taking photos of whatever the camera sees by then. When the mode is
+  // switched off after this timer passed, `useInventoryRun` sends it.
   const retryFailedRef = useRef(handleRetryFailedFrames);
   useEffect(() => {
     retryFailedRef.current = handleRetryFailedFrames;

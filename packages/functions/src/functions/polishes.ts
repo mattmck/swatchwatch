@@ -84,7 +84,15 @@ import { DETECTED_FINISHES_SQL, FINISH_SORT_SQL, finishFilterSql } from "../lib/
 import { withBuyUrls } from "../lib/buy-link";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
-import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName, lockPolishCreates } from "../lib/manual-add";
+import {
+  asAnotherBottle,
+  catalogBrandName,
+  findCatalogShadeByName,
+  findHeldShadeByName,
+  lockPolishCreates,
+  settleRetry,
+  type NamedAdd,
+} from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { GAP_SQUARE_SQL, parseGapSquareFilter } from "../lib/gap-square";
 import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter, parseWithinFilter } from "../lib/near-hex";
@@ -1383,8 +1391,6 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let inventoryFields: InventoryFieldsUpdate;
     try {
       body = parsePolishBody(rawBody);
-      // An add sent again may be saved already: one bottle at least, never one more.
-      if (body.retry && body.addBottle) body = { ...body, addBottle: false, quantity: 1 };
       inventoryFields = parseInventoryFields(body);
     } catch (error) {
       if (error instanceof InventoryValidationError) {
@@ -1489,14 +1495,16 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
 
       const before = session ? await readSavedRow(client, userId, resolvedShadeId) : null;
-      const add = adoptingExistingShade
-        ? { body, fields: inventoryFields }
-        : await asAnotherBottle(client, userId, resolvedShadeId, body, inventoryFields);
-      // An owned polish named again: `add` carries the new count already, made under the row's lock.
-      const anotherBottle = add.body !== body;
+      // With a scan, nothing is saved for it: `findSavedShade` has just looked, under the scan's lock.
+      const settled = settleRetry(body, { knownUnsaved: session !== null });
+      const add: NamedAdd = adoptingExistingShade
+        ? { body: settled, fields: inventoryFields, owned: false, added: 0 }
+        : await asAnotherBottle(client, userId, resolvedShadeId, settled, inventoryFields);
+      const anotherBottle = add.added > 0;
       const saved = await upsertInventoryItem(client, userId, resolvedShadeId, add.body, add.fields, {
-        addBottle: body.addBottle && !anotherBottle,
-        keepHeldCount: !anotherBottle,
+        // An owned polish named again: `add` carries its whole count already, made under the row's lock.
+        addBottle: settled.addBottle && !add.owned,
+        keepHeldCount: !add.owned,
       });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });

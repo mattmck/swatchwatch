@@ -287,6 +287,20 @@ describe("functions/polishes — create with a captureId", () => {
     }
   });
 
+  it("counts a retry in full when nothing is saved for its scan, and never without a scan", async () => {
+    // $3 the number sent, $17 one bottle more, $18 keep the count of a row that has bottles.
+    const counted = ({ tx }) => {
+      const { params } = inventoryWrites(tx)[0];
+      return [params[2], Boolean(params[16]), Boolean(params[17])];
+    };
+    const body = { ...NEW_SHADE, status: "owned", addBottle: true, retry: true };
+    const open = { session: { id: SESSION_ID, status: "processing", metadata: {} } };
+    assert.deepEqual(counted(await post({ ...body, captureId: CAPTURE_ID }, open)), [null, true, true]);
+    assert.deepEqual(counted(await post(body)), [1, false, true]);
+    const saved = await post({ ...body, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: 9 });
+    assert.deepEqual(inventoryWrites(saved.tx), []);
+  });
+
   it("creates again when the caller deleted the polish the first create saved", async () => {
     const { res, tx } = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: null });
     assert.equal(res.status, 201, JSON.stringify(res.jsonBody));
