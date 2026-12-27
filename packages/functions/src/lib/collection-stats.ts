@@ -47,7 +47,7 @@ import {
   type ListPriceFields,
 } from "swatchwatch-shared";
 import { buyLinkFields, loadBuyLinksForShades } from "./buy-link";
-import { UNTRIED_SQL, WEAR_CATEGORY_SQL } from "./inventory";
+import { UNTRIED_SQL, WEAR_CATEGORY_SQL, WEAR_ROW_SQL } from "./inventory";
 
 /** Redis TTL of a user's cached stats. Writes invalidate earlier (`lib/polish-cache.ts`). */
 export const COLLECTION_STATS_CACHE_TTL_SECONDS = 60;
@@ -55,8 +55,20 @@ export const COLLECTION_STATS_CACHE_TTL_SECONDS = 60;
 /** Prefix of every user's stats cache key (global invalidation deletes by this prefix). */
 export const COLLECTION_STATS_CACHE_PREFIX = "stats:collection:u:";
 
-export function collectionStatsCacheKey(userId: number): string {
-  return `${COLLECTION_STATS_CACHE_PREFIX}${userId}`;
+/**
+ * Where a user's stats version is kept. A write stores a new one, and the version is part of the stats
+ * key, so a request that read the database before the write caches its answer where nobody looks (#1003).
+ */
+export function collectionStatsVersionKey(userId: number): string {
+  return `stats:version:u:${userId}`;
+}
+
+/** Outlives every answer cached under an older version, and any request still working on one. */
+export const COLLECTION_STATS_VERSION_TTL_SECONDS = 60 * 60;
+
+/** `version` as read before the database; null when the user wrote nothing lately. */
+export function collectionStatsCacheKey(userId: number, version: string | null): string {
+  return `${COLLECTION_STATS_CACHE_PREFIX}${userId}:v:${version ?? "0"}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -74,9 +86,6 @@ const CATALOG_JOINS = `
 
 /** Rows that count toward spend: everything but accessories (#349, D-C). */
 const SPEND_CATEGORY_SQL = `COALESCE(s.product_category, 'color') <> 'accessory'`;
-
-/** Rows the untried and worn-vs-waiting numbers count: color polishes and toppers of the polish list. */
-const WEAR_ROW_SQL = `ui.shade_id IS NOT NULL AND ${WEAR_CATEGORY_SQL}`;
 
 const SHADE_COLUMNS = `
   ui.inventory_item_id::text                          AS "inventoryItemId",
@@ -98,7 +107,7 @@ SELECT ui.status,
        COUNT(*) FILTER (WHERE ${SPEND_CATEGORY_SQL})::int                           AS spendable,
        COUNT(*) FILTER (WHERE ${SPEND_CATEGORY_SQL} AND ui.purchase_price IS NOT NULL)::int AS priced,
        COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL})::int                                 AS wearable,
-       COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ${UNTRIED_SQL})::int              AS untried,
+       COUNT(*) FILTER (WHERE ${UNTRIED_SQL})::int                                  AS untried,
        COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ui.wear_count > 0)::int           AS worn,
        COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ui.purchase_price IS NOT NULL AND ui.wear_count > 0)::int AS "pricedWorn",
        COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ui.purchase_price IS NOT NULL AND ui.wear_count = 0)::int AS "pricedUnworn"

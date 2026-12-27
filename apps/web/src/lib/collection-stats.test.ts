@@ -95,11 +95,16 @@ describe("chart geometry", () => {
     assert.equal(ringArc(5, 2, 10).gap, 0);
   });
 
-  it("labels the largest month, and the latest one with spend when their labels cannot touch", () => {
+  it("labels the largest month, and the latest one with spend when its label touches nothing", () => {
     const months = (...totals: number[]) => totals.map((total, i) => ({ month: `2026-0${i + 1}`, total }));
     assert.deepEqual([...labelledMonths(months(0, 30, 5, 0, 5, 0))], ["2026-02", "2026-05"]);
     assert.deepEqual([...labelledMonths(months(0, 30, 5, 5, 0))], ["2026-02"]);
     assert.deepEqual([...labelledMonths(months(5, 0, 0, 0, 30))], ["2026-05"]);
+    // A taller bar one or two columns before the latest one is where its amount would be printed.
+    assert.deepEqual([...labelledMonths(months(100, 0, 0, 0, 80, 10))], ["2026-01"]);
+    assert.deepEqual([...labelledMonths(months(100, 0, 0, 80, 0, 10))], ["2026-01"]);
+    assert.deepEqual([...labelledMonths(months(100, 0, 80, 0, 0, 10))], ["2026-01", "2026-06"]);
+    assert.deepEqual([...labelledMonths(months(100, 0, 0, 0, 10, 80))], ["2026-01", "2026-06"]);
     assert.equal(labelledMonths([{ month: "2026-10", total: 0 }]).size, 0);
   });
 });

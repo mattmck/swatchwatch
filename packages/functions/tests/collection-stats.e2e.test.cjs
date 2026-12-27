@@ -77,6 +77,7 @@ test("collection stats, end to end with two users and two currencies (#1003)", a
 
   const users = [];
   const shades = [];
+  const skus = [];
   const createUser = async (label) => {
     const externalId = `e2e-stats-${RUN_ID}-${label}`;
     const { rows } = await db.query(
@@ -194,6 +195,24 @@ test("collection stats, end to end with two users and two currencies (#1003)", a
       assert.deepEqual({ ...beasAfter, generatedAt: null }, { ...beasBefore, generatedAt: null });
     });
 
+    await t.test("the export marks the same polishes untried, and a row with only a SKU never", async () => {
+      const { rows } = await db.query(
+        `INSERT INTO sku (brand_id, shade_id, product_name) SELECT brand_id, shade_id, $2 FROM shade WHERE shade_id = $1
+         RETURNING sku_id AS id`,
+        [green, `Stats sku ${RUN_ID}`]
+      );
+      skus.push(rows[0].id);
+      const before = await statsOf(ann);
+      await db.query(`INSERT INTO user_inventory_item (user_id, sku_id, quantity, status) VALUES ($1, $2, 1, 'owned')`, [ann, rows[0].id]);
+      const exported = await ok("/polishes/export?format=json&status=owned", { user: ann });
+      assert.equal(exported.items.length, 8, "7 polishes and the SKU");
+      const untried = exported.items.filter((entry) => entry.isUntried).map((entry) => Number(entry.shadeId));
+      assert.deepEqual(untried.sort((a, b) => a - b), [blue, flakes].sort((a, b) => a - b));
+      assert.equal(untried.length, before.untried.untried);
+      assert.deepEqual((await statsOf(ann)).untried, before.untried);
+      assert.equal((await untriedList(ann)).total, before.untried.untried);
+    });
+
     await t.test("the other user sees only what is theirs", async () => {
       await logMani(bea, red, monthStart(3));
       const beas = await statsOf(bea);
@@ -213,6 +232,7 @@ test("collection stats, end to end with two users and two currencies (#1003)", a
     });
   } finally {
     if (users.length > 0) await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [users]);
+    if (skus.length > 0) await db.query(`DELETE FROM sku WHERE sku_id = ANY($1::bigint[])`, [skus]);
     if (shades.length > 0) await deleteTestShades(db, shades);
     await db.query(`DELETE FROM brand WHERE name_canonical = ANY($1::text[])`, [[BRAND_A, BRAND_B]]);
     await db.end();

@@ -20,11 +20,17 @@ import {
 export const WEAR_CATEGORY_SQL = `COALESCE(s.product_category, 'color') IN (${WEAR_CATEGORIES.map((c) => `'${c}'`).join(", ")})`;
 
 /**
+ * Inventory rows the untried and worn-vs-waiting numbers count. A SKU-only row (no `shade_id`) is not on
+ * the polish list and cannot be logged as worn, so it is left out, whatever shade its SKU has.
+ */
+export const WEAR_ROW_SQL = `ui.shade_id IS NOT NULL AND ${WEAR_CATEGORY_SQL}`;
+
+/**
  * "Untried", the SQL mirror of `isUntriedInventory`: the polish list's filter and `isUntried`, the
  * export and the collection stats all use it, so they always agree (#1003). Needs
  * `user_inventory_item` joined as `ui` and `shade` as `s`.
  */
-export const UNTRIED_SQL = `(ui.status = 'owned' AND ui.tried_at IS NULL AND ${WEAR_CATEGORY_SQL})`;
+export const UNTRIED_SQL = `(ui.status = 'owned' AND ui.tried_at IS NULL AND ${WEAR_ROW_SQL})`;
 
 /** Thrown for invalid client input; handlers answer 400 with `message`. */
 export class InventoryValidationError extends Error {

@@ -312,7 +312,7 @@ describe("functions/polishes — list status filters", () => {
   it("untried=true restricts to owned color polishes and toppers without tried_at (#1003)", async () => {
     const { res, calls } = await list("?untried=true");
     assert.equal(res.status, 200);
-    assert.match(calls[0].text, /AND \(ui\.status = 'owned' AND ui\.tried_at IS NULL AND COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)\)/);
+    assert.match(calls[0].text, /AND \(ui\.status = 'owned' AND ui\.tried_at IS NULL AND ui\.shade_id IS NOT NULL AND COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)\)/);
   });
 
   it("untried=false adds no condition", async () => {
@@ -367,7 +367,7 @@ describe("functions/polishes — list status filters", () => {
     const sql = calls[0].text;
     for (const column of [
       /ui\.status,/,
-      /COALESCE\(\(ui\.status = 'owned' AND ui\.tried_at IS NULL AND COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)\), false\) AS "isUntried"/,
+      /COALESCE\(\(ui\.status = 'owned' AND ui\.tried_at IS NULL AND ui\.shade_id IS NOT NULL AND COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)\), false\) AS "isUntried"/,
       /ui\.tried_at\s+AS "triedAt"/,
       /ui\.last_worn_at\s+AS "lastWornAt"/,
       /ui\.wear_count\s+AS "wearCount"/,

@@ -161,6 +161,19 @@ for (const [size, use] of Object.entries({
       expect(names).toEqual(["Stats Blue", "Stats Flakes", "Stats Green", "Stats Plum", "Stats Red"]);
     });
 
+    test("an admin who marks a row as an accessory sees its Untried badge go", async ({ page }) => {
+      await page.route("**/api/shades-admin/*/product-category", (route) =>
+        route.fulfill({ json: { shadeId: String(shades.Red), productCategory: "accessory", productCategorySource: "admin" } })
+      );
+      page.on("dialog", (dialog) => void dialog.accept());
+      await page.goto(`/polishes/?status=owned&q=Stats+Red`);
+      const badge = page.getByText("Untried", { exact: true }).locator("visible=true").and(page.locator('[data-slot="badge"]'));
+      await expect(badge).toHaveCount(1);
+      await page.getByTitle("Mark as accessory (not a polish)").locator("visible=true").click();
+      await expect(page.getByText("Marked as an accessory.")).toBeVisible();
+      await expect(badge).toHaveCount(0);
+    });
+
     test("a mani logged and undone here changes the numbers, with one request each and no reload", async ({ page }) => {
       await openDashboard(page);
       await expect(panel(page, "Most worn").getByText(/No color polish in your mani log yet/)).toBeVisible();
@@ -240,6 +253,32 @@ for (const [size, use] of Object.entries({
       await expect(panel(page, "Spend by brand")).toContainText("4 polishes have no price and aren't counted.");
       await expectNoSidewaysScroll(page, use.viewport.width);
       if (isPhone) await expectTouchable(panel(page, "Spend by month").getByText("View as table"));
+    });
+
+    test("a printed amount never lies on a bar", async ({ page }) => {
+      const shapes: Record<string, { totals: number[]; printed: string[] }> = {
+        "a taller month right before the latest": { totals: [0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 10], printed: ["$100.00"] },
+        "a taller month two before the latest": { totals: [0, 0, 100, 0, 0, 0, 0, 0, 0, 80, 0, 10], printed: ["$100.00"] },
+        "a smaller month right before the latest": { totals: [0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 10, 80], printed: ["$100.00", "$80.00"] },
+        "large amounts": { totals: [9000, 0, 0, 0, 0, 0, 0, 0, 5000, 4000, 4000, 8000], printed: ["$9,000.00", "$8,000.00"] },
+      };
+      for (const [shape, { totals, printed }] of Object.entries(shapes)) {
+        await answerStats(page, statsWith([spendIn("USD", totals, [["OPI", 1]])]));
+        await openDashboard(page);
+        const chart = page.getByRole("list", { name: "Spend by month, USD" });
+        await expect(chart.getByTestId("amount"), shape).toHaveText(printed);
+        const overlaps = await chart.evaluate((list) => {
+          const boxes = (id: string) =>
+            [...list.querySelectorAll(`[data-testid="${id}"]`)].map((element) => element.getBoundingClientRect());
+          const [amounts, bars] = [boxes("amount"), boxes("bar")];
+          const touch = (a: DOMRect, b: DOMRect) =>
+            b.height > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          return amounts.flatMap((amount, i) =>
+            [...bars, ...amounts.slice(i + 1)].filter((other) => touch(amount, other)).map(() => i)
+          );
+        });
+        expect(overlaps, shape).toEqual([]);
+      }
     });
 
     test("two currencies are shown one at a time, never added together", async ({ page }) => {

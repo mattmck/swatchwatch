@@ -70,6 +70,7 @@ export function SpendByMonthPanel({
                     >
                       {labelled.has(m.month) && (
                         <span
+                          data-testid="amount"
                           className={cn(
                             "absolute bottom-full mb-1 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground",
                             // The outer columns print inwards, so a large amount stays in the card.

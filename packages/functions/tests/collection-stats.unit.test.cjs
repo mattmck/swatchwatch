@@ -113,6 +113,8 @@ const BUY_LINKS = {
 let inventory;
 let calls;
 let buyLinkCalls;
+/** While set, a query of the inventory has read its rows but does not answer yet. */
+let readsHeld = null;
 let nextId;
 
 function item(userId, shadeId, fields = {}) {
@@ -309,7 +311,11 @@ function handle(rawSql, params = []) {
 }
 
 const dbMock = {
-  query: async (sql, params) => handle(sql, params),
+  query: async (sql, params) => {
+    const result = handle(sql, params);
+    if (/user_inventory_item/.test(sql)) await readsHeld;
+    return result;
+  },
   transaction: async () => {
     throw new Error("stats must not open a transaction");
   },
@@ -663,7 +669,7 @@ describe("GET /api/stats/collection", () => {
 
   it("caches per user for 60s and serves the cached copy without queries", async () => {
     await getStats(OWNER);
-    assert.deepEqual(cacheOps.find((op) => op[0] === "set"), ["set", "stats:collection:u:1", 60]);
+    assert.deepEqual(cacheOps.find((op) => op[0] === "set"), ["set", "stats:collection:u:1:v:0", 60]);
     calls = [];
     const again = await getStats(OWNER);
     assert.equal(again.status, 200);
@@ -678,9 +684,25 @@ describe("GET /api/stats/collection", () => {
     await getStats(OWNER);
     await getStats(ATTACKER);
     await polishCache.invalidatePolishCachesForUser(OWNER, [1]);
-    assert.ok(!cacheStore.has("stats:collection:u:1"));
-    assert.ok(cacheStore.has("stats:collection:u:2"), "other users' entries survive");
+    calls = [];
+    await getStats(ATTACKER);
+    assert.equal(calls.length, 0, "other users' entries survive");
+    await getStats(OWNER);
+    assert.equal(calls.length, 6, "the caller's stats are read again");
     await polishCache.invalidateAllCollectionStats();
-    assert.ok(!cacheStore.has("stats:collection:u:2"));
+    assert.ok(![...cacheStore.keys()].some((key) => key.startsWith("stats:collection:")));
+  });
+
+  it("does not serve an answer that was read before a write and cached after it (#1003)", async () => {
+    let releaseReads;
+    readsHeld = new Promise((resolve) => (releaseReads = resolve));
+    const early = getStats(OWNER);
+    while (calls.length < 6) await new Promise(setImmediate); // it has read the old rows
+    inventory.push(item(OWNER, 10));
+    await polishCache.invalidatePolishCachesForUser(OWNER, [10]);
+    readsHeld = null;
+    releaseReads();
+    assert.equal((await early).jsonBody.totals.byStatus.owned, 5, "the early request answers what it read");
+    assert.equal((await getStats(OWNER)).jsonBody.totals.byStatus.owned, 6);
   });
 });

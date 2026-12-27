@@ -163,12 +163,12 @@ export function ringArc(part: number, total: number, r: number): RingArc {
   return { filled, gap: circumference - filled, circumference };
 }
 
-/** Columns a printed amount needs to itself, so that two of them never overlap on a phone. */
+/** Columns a printed amount can cover on a phone. */
 const LABEL_COLUMNS = 3;
 
 /**
- * Months whose amount is printed on the chart: the largest one, and the latest one with spend when it
- * is far enough away for both to be read.
+ * Months whose amount is printed on the chart: the largest one, and the latest one with spend when its
+ * amount touches neither the other one nor a taller bar beside it. The table has them all.
  */
 export function labelledMonths(entries: Array<{ month: string; total: number }>): Set<string> {
   const labelled = new Set<string>();
@@ -180,7 +180,11 @@ export function labelledMonths(entries: Array<{ month: string; total: number }>)
     latest = index;
   });
   if (max >= 0) labelled.add(entries[max].month);
-  if (latest - max >= LABEL_COLUMNS) labelled.add(entries[latest].month);
+  // Nothing comes after the latest month with spend, so only the bars before it can be in the way.
+  const beside = entries.slice(Math.max(0, latest - LABEL_COLUMNS + 1), Math.max(0, latest));
+  if (latest - max >= LABEL_COLUMNS && beside.every((entry) => entry.total <= entries[latest].total)) {
+    labelled.add(entries[latest].month);
+  }
   return labelled;
 }
 
