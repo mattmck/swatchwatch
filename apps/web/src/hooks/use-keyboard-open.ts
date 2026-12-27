@@ -13,15 +13,22 @@ export function isKeyboardOpen(visual: Pick<VisualViewport, "height" | "scale">,
   return pageHeight - visual.height * visual.scale > KEYBOARD_MIN_PX;
 }
 
-function subscribe(listener: () => void): () => void {
+/** The page's own height changes too, when the phone is turned, and not always before the visual viewport's. */
+export function subscribeToKeyboard(listener: () => void): () => void {
   window.visualViewport?.addEventListener("resize", listener);
-  return () => window.visualViewport?.removeEventListener("resize", listener);
+  window.addEventListener("resize", listener);
+  window.addEventListener("orientationchange", listener);
+  return () => {
+    window.visualViewport?.removeEventListener("resize", listener);
+    window.removeEventListener("resize", listener);
+    window.removeEventListener("orientationchange", listener);
+  };
 }
 
 /** Whether the on-screen keyboard is up, for what is fixed to the bottom of the screen. */
 export function useKeyboardOpen(): boolean {
   return useSyncExternalStore(
-    subscribe,
+    subscribeToKeyboard,
     () => window.visualViewport !== null && isKeyboardOpen(window.visualViewport, window.innerHeight),
     () => false
   );

@@ -9,7 +9,10 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex]:
 const REGIONS = "[role=dialog], main, header, nav, aside";
 const CLOSED_DIALOG = '[role=dialog][data-state="closed"]';
 
-/** The control used last. Safari does not focus a button that is clicked, and a disabled one loses focus. */
+/**
+ * The control used last. Safari does not focus a button that is clicked but the nearest thing around it
+ * that takes focus (a tab panel, a dialog, or nothing), and a button that is disabled loses the focus.
+ */
 let lastUsed: HTMLElement | null = null;
 
 /** A menu is gone by the time the dialog closes: the button that opened the menu stands for its items. */
@@ -45,10 +48,11 @@ export interface DialogOpener {
 /** Call it before focus moves into the dialog, so while the dialog renders. Null when the page opened the dialog by itself. */
 export function findDialogOpener(): DialogOpener | null {
   const active = document.activeElement;
+  const usedInside = lastUsed?.isConnected && (!active || active.contains(lastUsed));
   const control =
-    active instanceof HTMLElement && active !== document.body && active.id !== "main-content"
-      ? outsideMenu(active)
-      : lastUsed;
+    usedInside || !(active instanceof HTMLElement) || active === document.body || active.id === "main-content"
+      ? lastUsed
+      : outsideMenu(active);
   if (!control?.isConnected) return null;
   const region = control.closest(REGIONS) ?? document.body;
   const others = [...region.querySelectorAll<HTMLElement>(CONTROLS)].filter((other) => other !== control);
