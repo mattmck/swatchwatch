@@ -9,10 +9,12 @@ import {
   MANICURE_POLISH_ROLES,
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
+  canLogAsWorn,
   resolveDisplayHex,
   manicureRoleForCategory,
   resolvePolishFinishes,
 } from "swatchwatch-shared";
+import { loadErrorMessage } from "./offline";
 
 /** Display labels for manicure polish roles (issue #269). */
 export const MANICURE_ROLE_LABELS: Record<ManicurePolishRole, string> = {
@@ -24,9 +26,6 @@ export const MANICURE_ROLE_LABELS: Record<ManicurePolishRole, string> = {
 };
 
 export const MANICURE_ROLE_OPTIONS: ManicurePolishRole[] = [...MANICURE_POLISH_ROLES];
-
-/** Weeks shown in the `/manis` calendar strip (current week included). */
-export const CALENDAR_STRIP_WEEKS = 6;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -51,14 +50,39 @@ export function startOfWeek(isoDate: string): string {
   return addDays(isoDate, -((weekday + 6) % 7));
 }
 
-/** Date range the calendar strip covers: Monday `weeks - 1` weeks back through Sunday of this week. */
-export function calendarStripRange(todayIso: string, weeks: number = CALENDAR_STRIP_WEEKS): { from: string; to: string } {
-  const from = addDays(startOfWeek(todayIso), -7 * (weeks - 1));
-  return { from, to: addDays(from, 7 * weeks - 1) };
+/** Earliest month the calendar goes back to: the API takes no date before 1900-01-01 (a Monday). */
+export const EARLIEST_CALENDAR_MONTH = "1900-01";
+
+/** The month (`YYYY-MM`) a date is in. */
+export function monthOf(isoDate: string): string {
+  return isoDate.slice(0, 7);
+}
+
+/** `month` (`YYYY-MM`) moved by `count` months, back when negative. */
+export function addMonths(month: string, count: number): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1 + count, 1)).toISOString().slice(0, 7);
+}
+
+/** "December 2026". */
+export function formatMonth(month: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** Dates the calendar shows for a month: the whole weeks (Monday to Sunday) it touches. */
+export function calendarMonthRange(month: string): { from: string; to: string } {
+  const lastDay = addDays(`${addMonths(month, 1)}-01`, -1);
+  return { from: startOfWeek(`${month}-01`), to: addDays(startOfWeek(lastDay), 6) };
 }
 
 export interface CalendarDay {
   date: string;
+  /** False for the days of the months before and after that fill up the first and last week. */
+  inMonth: boolean;
   isToday: boolean;
   isFuture: boolean;
   manicures: Manicure[];
@@ -66,32 +90,48 @@ export interface CalendarDay {
   hexes: string[];
 }
 
-/** Weeks (oldest first) of seven days (Monday → Sunday) with the manicures worn on each day. */
-export function buildCalendarStrip(
-  manicures: Manicure[],
-  todayIso: string,
-  weeks: number = CALENDAR_STRIP_WEEKS
-): CalendarDay[][] {
+/** The weeks (Monday to Sunday) of `month` with the manicures worn on each day. */
+export function buildCalendarMonth(manicures: Manicure[], month: string, todayIso: string): CalendarDay[][] {
   const byDate = new Map<string, Manicure[]>();
   for (const manicure of manicures) {
     const list = byDate.get(manicure.wornOn) ?? [];
     list.push(manicure);
     byDate.set(manicure.wornOn, list);
   }
-  const { from } = calendarStripRange(todayIso, weeks);
-  return Array.from({ length: weeks }, (_, week) =>
-    Array.from({ length: 7 }, (_, day) => {
-      const date = addDays(from, week * 7 + day);
-      const dayManicures = byDate.get(date) ?? [];
-      return {
-        date,
-        isToday: date === todayIso,
-        isFuture: date > todayIso,
-        manicures: dayManicures,
-        hexes: Array.from(new Set(dayManicures.flatMap(manicureHexes))),
-      };
-    })
-  );
+  const { from, to } = calendarMonthRange(month);
+  const weeks: CalendarDay[][] = [];
+  for (let monday = from; monday <= to; monday = addDays(monday, 7)) {
+    weeks.push(
+      Array.from({ length: 7 }, (_, offset) => {
+        const date = addDays(monday, offset);
+        const dayManicures = byDate.get(date) ?? [];
+        return {
+          date,
+          inMonth: monthOf(date) === month,
+          isToday: date === todayIso,
+          isFuture: date > todayIso,
+          manicures: dayManicures,
+          hexes: Array.from(new Set(dayManicures.flatMap(manicureHexes))),
+        };
+      })
+    );
+  }
+  return weeks;
+}
+
+/** Newest first, as the API lists them. */
+function newestFirst(a: Manicure, b: Manicure): number {
+  return a.wornOn === b.wornOn ? Number(b.id) - Number(a.id) : a.wornOn < b.wornOn ? 1 : -1;
+}
+
+/** `manicures` with the just-saved one put in (or replaced), or taken out when `keep` refuses it. */
+export function withSavedManicure(
+  manicures: readonly Manicure[],
+  saved: Manicure,
+  keep: (manicure: Manicure) => boolean = () => true
+): Manicure[] {
+  const others = manicures.filter((manicure) => manicure.id !== saved.id);
+  return keep(saved) ? [...others, saved].sort(newestFirst) : others;
 }
 
 const ROLE_DISPLAY_ORDER: Record<ManicurePolishRole, number> = {
@@ -125,6 +165,17 @@ export function formatWornOn(isoDate: string, todayIso: string): string {
     month: "short",
     day: "numeric",
     year: isoDate.slice(0, 4) === todayIso.slice(0, 4) ? undefined : "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** "Thursday, December 24, 2026": a date in words, for screen readers and headings. */
+export function formatDateInWords(isoDate: string): string {
+  return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
     timeZone: "UTC",
   });
 }
@@ -164,14 +215,10 @@ export function entryFromManicurePolish(polish: ManicurePolish): ManiFormEntry {
   };
 }
 
-/**
- * Polishes offered by the picker: the collection (owned + destash) without accessories (a tool is
- * never worn, #349), brand then name.
- */
+/** Polishes offered by the picker: those that can be logged (`canLogPolish`), brand then name. */
 export function pickablePolishes(polishes: Polish[]): Polish[] {
   return polishes
-    .filter((polish) => polish.status === "owned" || polish.status === "destash")
-    .filter((polish) => polish.productCategory !== "accessory")
+    .filter(canLogPolish)
     .sort((a, b) => a.brand.localeCompare(b.brand) || a.name.localeCompare(b.name));
 }
 
@@ -194,7 +241,7 @@ export interface ManiFormValues {
 /** Client-side check mirroring the API rules; returns an error message or null. */
 export function validateManiForm(values: ManiFormValues, todayIso: string): string | null {
   if (!ISO_DATE_RE.test(values.wornOn)) return "Pick the date you wore it.";
-  if (values.wornOn > addDays(todayIso, 1)) return "The date can't be in the future.";
+  if (values.wornOn > todayIso) return "The date can't be in the future.";
   if (values.entries.length === 0) return "Pick at least one polish.";
   if (values.entries.length > MAX_MANICURE_POLISHES) return `A mani can have at most ${MAX_MANICURE_POLISHES} polishes.`;
   const seen = new Set<string>();
@@ -217,6 +264,55 @@ export function buildManicureRequest(values: ManiFormValues): ManicureCreateRequ
     notes: notes.length > 0 ? notes : null,
     polishes: values.entries.map((entry) => ({ shadeId: entry.shadeId, role: entry.role })),
   };
+}
+
+/** True when `manicure` already is what `request` asks for, so there is nothing to send. */
+export function maniMatchesRequest(manicure: Manicure, request: ManicureCreateRequest): boolean {
+  const polishes = [...manicure.polishes].sort((a, b) => a.position - b.position);
+  return (
+    manicure.wornOn === request.wornOn &&
+    manicure.notes === (request.notes ?? null) &&
+    polishes.length === request.polishes.length &&
+    polishes.every((polish, i) => polish.shadeId === String(request.polishes[i].shadeId) && polish.role === request.polishes[i].role)
+  );
+}
+
+/** Everything the mani form holds. */
+export interface ManiDraft extends ManiFormValues {
+  photo: ManiPhotoDraft;
+}
+
+/** True when closing the form would lose something: `draft` differs from what it `start`ed with. */
+export function isManiDraftChanged(draft: ManiDraft, start: ManiDraft): boolean {
+  const picked = (values: ManiFormValues) => values.entries.map((entry) => `${entry.shadeId}:${entry.role}`).join();
+  return (
+    draft.wornOn !== start.wornOn ||
+    draft.notes.trim() !== start.notes.trim() ||
+    picked(draft) !== picked(start) ||
+    draft.photo.kind === "pending" ||
+    draft.photo.kind !== start.photo.kind
+  );
+}
+
+/**
+ * The id sent with every attempt to log one mani (`ManicureCreateRequest.clientRequestId`).
+ * `crypto.randomUUID` exists only on a secure origin; a phone on `http://<lan-ip>` has none.
+ */
+export function newClientRequestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+/** Text for a mani request that failed; "signal timed out" is the browser's wording, not ours. */
+export function maniErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return "That took too long. Check your connection and try again.";
+  }
+  return loadErrorMessage(error, fallback);
 }
 
 /** An extra polish logged alongside the main one (e.g. a "Pick for me" pairing). */
@@ -245,9 +341,9 @@ export function quickLogRequest(
   return { wornOn: todayIso, polishes: polishes.slice(0, MAX_MANICURE_POLISHES) };
 }
 
-/** Polishes can be logged only when the caller has an inventory row for them. */
-export function canLogPolish(polish: Pick<Polish, "status">): boolean {
-  return Boolean(polish.status);
+/** Whether a polish can be logged as worn: the API's rule (`canLogAsWorn`), so no control offers what it refuses. */
+export function canLogPolish(polish: Pick<Polish, "status" | "productCategory">): boolean {
+  return canLogAsWorn(polish);
 }
 
 /**

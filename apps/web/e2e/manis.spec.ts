@@ -1,0 +1,431 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { expect, request, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import type { Manicure, Polish } from "swatchwatch-shared";
+
+/**
+ * The mani log (#990) at phone and desktop size. Logging, editing, photos and undo go through the
+ * real API (and its blob storage) as a user made for this run, so nobody's own log or collection is
+ * touched; only failures are answered here. Needs the host's Postgres, like `rapid-add.spec.ts`.
+ */
+
+interface Db {
+  connect(): Promise<void>;
+  end(): Promise<void>;
+  query(sql: string, params?: unknown[]): Promise<{ rows: Record<string, string>[] }>;
+}
+const functionsRequire = createRequire(path.join(__dirname, "../../../packages/functions/package.json"));
+const { pgConfig } = functionsRequire("./tests/helpers/catalog-barcode.cjs") as { pgConfig: () => object };
+const { Client } = functionsRequire("pg") as { Client: new (config: object) => Db };
+
+const API = process.env.E2E_API_BASE ?? "http://localhost:7071/api";
+const PHOTO = path.join(__dirname, "fixtures/bottle-front.jpg");
+const MIN_TOUCH = 44;
+
+let db: Db;
+let userId: string;
+let api: APIRequestContext;
+let red: Polish;
+let blue: Polish;
+/** On the user's list, but not owned. */
+let notOwned: Polish;
+
+const today = () => new Date().toLocaleDateString("en-CA");
+const nameOf = (polish: Polish) => `${polish.brand} ${polish.name}`;
+
+async function listManis(): Promise<Manicure[]> {
+  return (await (await api.get(`${API}/manicures?pageSize=200`)).json()).manicures;
+}
+
+async function logMani(data: Record<string, unknown>): Promise<Manicure> {
+  const response = await api.post(`${API}/manicures`, { data });
+  expect(response.status(), await response.text()).toBe(201);
+  return response.json();
+}
+
+test.beforeAll(async () => {
+  db = new Client(pgConfig());
+  await db.connect();
+  const handle = `e2e-manis-web-${Date.now()}`;
+  const created = await db.query(
+    `INSERT INTO app_user (external_id, handle, role, display_name) VALUES ($1, $1, 'user', 'Mani Tester')
+     RETURNING user_id::text AS id`,
+    [handle]
+  );
+  userId = created.rows[0].id;
+  await db.query(`INSERT INTO user_external_identities (user_id, external_id) VALUES ($1, $2)`, [userId, handle]);
+
+  api = await request.newContext({ extraHTTPHeaders: { Authorization: `Bearer dev:${userId}` } });
+  const catalog: Polish[] = (await (await api.get(`${API}/polishes?category=color&pageSize=100`)).json()).polishes;
+  const take = async (polish: Polish, status: string): Promise<Polish> => {
+    const response = await api.put(`${API}/polishes/${polish.id}`, { data: { status, quantity: 1 } });
+    expect(response.status(), await response.text()).toBe(200);
+    return polish;
+  };
+  red = await take(catalog[0], "owned");
+  blue = await take(catalog[1], "owned");
+  notOwned = await take(catalog[2], "wishlist");
+});
+
+test.beforeEach(async ({ context }) => {
+  // The page signs in as the dev user; its requests are sent as the user of this run instead.
+  await context.setExtraHTTPHeaders({ Authorization: `Bearer dev:${userId}` });
+});
+
+test.afterEach(async () => {
+  for (const mani of await listManis()) await api.delete(`${API}/manicures/${mani.id}`);
+});
+
+test.afterAll(async () => {
+  if (userId) await db.query(`DELETE FROM app_user WHERE user_id = $1`, [userId]);
+  await api?.dispose();
+  await db.end();
+});
+
+const form = (page: Page) => page.getByRole("dialog", { name: /Log a mani|Edit mani/ });
+const cards = (page: Page) => page.getByRole("region", { name: /.+/ }).getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Edit the mani/ }) });
+
+async function openLog(page: Page, query = "") {
+  await page.goto(`/manis/${query}`);
+  await expect(page.getByRole("heading", { name: "Mani Log" })).toBeVisible();
+}
+
+async function openForm(page: Page) {
+  await page.getByRole("button", { name: "Log a mani" }).first().click();
+  await expect(form(page)).toBeVisible();
+}
+
+async function pick(page: Page, polish: Polish) {
+  await form(page).getByLabel(/^Polishes/).fill(nameOf(polish));
+  await form(page).getByRole("list", { name: "Matching polishes" }).getByRole("button", { name: nameOf(polish) }).click();
+}
+
+const submit = (page: Page, name = "Log mani") => form(page).getByRole("button", { name, exact: true }).click();
+
+async function expectTouchable(control: Locator) {
+  const label = (await control.getAttribute("aria-label")) ?? (await control.innerText());
+  // Polled: a dialog is a little smaller while it opens.
+  const smallerSide = async () => {
+    const box = await control.boundingBox();
+    return Math.min(box?.width ?? 0, box?.height ?? 0);
+  };
+  await expect.poll(smallerSide, { message: label }).toBeGreaterThanOrEqual(MIN_TOUCH);
+}
+
+for (const [size, use] of Object.entries({
+  "375 px": { viewport: { width: 375, height: 812 } },
+  desktop: { viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false },
+})) {
+  test.describe(size, () => {
+    test.use(use);
+
+    test("log, log another, edit and delete", async ({ page }) => {
+      await openLog(page);
+      await expect(page.getByText("No manis yet")).toBeVisible();
+      await openForm(page);
+      await pick(page, red);
+      await pick(page, blue);
+      await form(page).getByLabel("Notes").fill("Two coats");
+      await submit(page);
+      await expect(form(page)).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(1);
+      await expect(cards(page)).toContainText("Today");
+      await expect(cards(page)).toContainText(nameOf(red));
+      await expect(cards(page)).toContainText(nameOf(blue));
+
+      // The day says so in words, and offers a second mani on the same date.
+      const day = page.locator('button[aria-current="date"]');
+      await expect(day).toHaveAccessibleName(/^\w+, \w+ \d+, \d{4}: 1 mani$/);
+      await day.click();
+      await page.getByRole("button", { name: "Log another" }).click();
+      await expect(form(page).getByLabel("Date")).toHaveValue(today());
+      await form(page).getByRole("button", { name: "Cancel" }).click();
+      await expect(form(page), "nothing entered, nothing asked").toHaveCount(0);
+
+      await page.getByRole("button", { name: /^Edit the mani/ }).click();
+      await form(page).getByLabel("Notes").fill("Three coats");
+      await submit(page, "Save changes");
+      await expect(cards(page)).toContainText("Three coats");
+      expect((await listManis()).map((mani) => mani.notes)).toEqual(["Three coats"]);
+
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: /^Delete the mani/ }).click();
+      await expect(page.getByText("No mani on this day")).toBeVisible();
+      await page.getByRole("button", { name: "Show all", exact: true }).first().click();
+      await expect(page.getByText("No manis yet")).toBeVisible();
+      expect(await listManis()).toEqual([]);
+    });
+
+    test("a photo shows as a small copy, opens larger and can be removed", async ({ page }) => {
+      const photoRequests: string[] = [];
+      page.on("request", (req) => {
+        if (req.method() === "GET" && req.url().includes("/api/images/v3.")) photoRequests.push(req.url());
+      });
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      await form(page).locator('input[type="file"]').first().setInputFiles(PHOTO);
+      await expect(form(page).getByAltText("New mani photo")).toBeVisible();
+      await submit(page);
+
+      const tile = page.getByRole("button", { name: /^Open the photo of the mani from \w+, / });
+      await expect(tile).toBeVisible();
+      expect(photoRequests.length).toBeGreaterThan(0);
+      for (const url of photoRequests) expect(url).toContain("w=240&h=240");
+
+      await tile.click();
+      const viewer = page.getByRole("dialog", { name: /^Mani from/ });
+      await expect(viewer.getByRole("img")).toBeVisible();
+      const width = await viewer.getByRole("img").evaluate((img: HTMLImageElement) => img.naturalWidth);
+      expect(width, "the full photo, not the tile's copy").toBeGreaterThan(240);
+      await page.keyboard.press("Escape");
+
+      await page.getByRole("button", { name: /^Edit the mani/ }).click();
+      await form(page).getByRole("button", { name: "Remove photo" }).click();
+      await submit(page, "Save changes");
+      await expect(form(page)).toHaveCount(0);
+      await expect(tile).toHaveCount(0);
+      expect((await listManis())[0].photoUrl).toBeNull();
+    });
+
+    test("closing a changed form asks first, and it cannot close while it saves", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      await form(page).getByLabel("Notes").fill("Half an hour of typing");
+      const question = page.getByRole("dialog", { name: "Discard this mani?" });
+      await page.keyboard.press("Escape");
+      await question.getByRole("button", { name: "Keep editing" }).click();
+      await expect(form(page).getByLabel("Notes")).toHaveValue("Half an hour of typing");
+      await page.mouse.click(4, 4); // outside the form
+      await expect(question).toBeVisible();
+      await question.getByRole("button", { name: "Keep editing" }).click();
+
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route("**/api/manicures", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await submit(page);
+      await expect(form(page).getByRole("button", { name: "Saving…" })).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await form(page).getByRole("button", { name: "Close" }).click();
+      await expect(question).toHaveCount(0);
+      await expect(form(page)).toBeVisible();
+      answer();
+      await expect(form(page)).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(1);
+
+      await openForm(page);
+      await form(page).getByLabel("Notes").fill("Not this one");
+      await page.keyboard.press("Escape");
+      await question.getByRole("button", { name: "Discard" }).click();
+      await expect(form(page)).toHaveCount(0);
+      expect(await listManis()).toHaveLength(1);
+    });
+
+    test("a photo that fails to upload stays in the form to be tried again", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      await form(page).locator('input[type="file"]').first().setInputFiles(PHOTO);
+      await expect(form(page).getByAltText("New mani photo")).toBeVisible();
+      await page.route("**/api/manicures/*/photo", (route) =>
+        route.fulfill({ status: 503, json: { error: "Photo storage is not configured" } })
+      );
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toContainText("The mani is saved, but its photo isn't.");
+      await expect(form(page).getByAltText("New mani photo")).toBeVisible();
+
+      // Leaving now would lose the photo, so that asks too.
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Keep editing" }).click();
+
+      await page.unroute("**/api/manicures/*/photo");
+      await submit(page, "Retry photo");
+      await expect(form(page)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Open the photo/ })).toBeVisible();
+      const manis = await listManis();
+      expect(manis).toHaveLength(1);
+      expect(manis[0].photoUrl).not.toBeNull();
+    });
+
+    test("a retry after a lost answer keeps one mani, with what the form says now", async ({ page }) => {
+      await openLog(page);
+      await openForm(page);
+      await pick(page, red);
+      let attempts = 0;
+      await page.route("**/api/manicures", async (route) => {
+        attempts += 1;
+        if (attempts > 1) return route.continue();
+        await route.fetch(); // the server logs it…
+        return route.abort(); // …and the phone never hears of it
+      });
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toBeVisible();
+      await form(page).getByLabel("Notes").fill("Added before trying again");
+      await submit(page);
+      await expect(form(page)).toHaveCount(0);
+      const manis = await listManis();
+      expect(manis.map((mani) => mani.notes)).toEqual(["Added before trying again"]);
+      const polish: Polish = await (await api.get(`${API}/polishes/${red.id}`)).json();
+      expect(polish.wearCount).toBe(1);
+    });
+
+    test("any earlier month can be reached, and the future cannot be logged", async ({ page }) => {
+      const long = new Date();
+      long.setUTCMonth(long.getUTCMonth() - 14, 15);
+      const wornOn = long.toISOString().slice(0, 10);
+      await logMani({ wornOn, notes: "Long ago", polishes: [{ shadeId: red.id }] });
+      await openLog(page);
+      await expect(page.getByRole("button", { name: /^Next month/ })).toBeDisabled();
+      for (let i = 0; i < 14; i += 1) await page.getByRole("button", { name: /^Previous month/ }).click();
+      const month = long.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+      const calendar = page.getByRole("group", { name: `Mani calendar, ${month}` });
+      await calendar.getByRole("button", { name: /: 1 mani$/ }).click();
+      await expect(cards(page)).toContainText("Long ago");
+      await page.getByRole("button", { name: "Back to this month" }).click();
+      await expect(page.locator('button[aria-current="date"]')).toBeVisible();
+
+      const tomorrow = new Date(`${today()}T00:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      await openForm(page);
+      await pick(page, red);
+      await expect(form(page).getByLabel("Date")).toHaveAttribute("max", today());
+      await form(page).evaluate((dialog) => dialog.querySelector("form")!.setAttribute("novalidate", ""));
+      await form(page).getByLabel("Date").fill(tomorrow.toISOString().slice(0, 10));
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toContainText("can't be in the future");
+    });
+
+    test("the link from a polish opens the form only for a polish that can be logged", async ({ page }) => {
+      await openLog(page, `?log=${red.id}`);
+      await expect(form(page).getByRole("button", { name: `Remove ${nameOf(red)}` })).toBeVisible();
+      await form(page).getByRole("button", { name: "Cancel" }).click();
+      await expect(form(page)).toHaveCount(0);
+      await expect(page).not.toHaveURL(/log=/);
+
+      await openLog(page, `?log=${notOwned.id}`);
+      await expect(page.getByText("Only polishes you own can be logged as worn")).toBeVisible();
+      await expect(form(page)).toHaveCount(0);
+      await openForm(page);
+      await form(page).getByLabel(/^Polishes/).fill(nameOf(notOwned));
+      await expect(form(page).getByText("No polish you own matches.")).toBeVisible();
+    });
+
+    test("failures and empty views say what is true and can be tried again", async ({ page }) => {
+      await logMani({ wornOn: today(), polishes: [{ shadeId: red.id }] });
+      let failing = true;
+      const failWhile = (route: Parameters<Parameters<Page["route"]>[1]>[0]) =>
+        failing ? route.fulfill({ status: 500, json: { error: "The server had a problem." } }) : route.continue();
+      await page.route("**/api/manicures?*", failWhile);
+
+      // Nothing loaded yet.
+      await openLog(page);
+      await expect(page.getByText("Your mani log didn't load")).toBeVisible();
+      failing = false;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(cards(page)).toHaveCount(1);
+
+      // A refresh after a write that worked: what is on screen stays, with the write in it.
+      failing = true;
+      await openForm(page);
+      await pick(page, blue);
+      await submit(page);
+      await expect(page.getByRole("alert").filter({ hasText: "This may be out of date" })).toBeVisible();
+      await expect(cards(page)).toHaveCount(2);
+      failing = false;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByText("This may be out of date")).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(2);
+
+      // Limited to a polish that is in no mani.
+      await openLog(page, `?shade=${notOwned.id}`);
+      await expect(page.getByText("No manis yet")).toHaveCount(0);
+      await expect(page.getByText(/^No manis with .+ yet$/)).toBeVisible();
+      await page.getByRole("link", { name: "Show all manis" }).first().click();
+      await expect(cards(page)).toHaveCount(2);
+
+      // The collection behind the picker.
+      let collectionFails = true;
+      await page.route("**/api/polishes?*", (route) =>
+        collectionFails ? route.fulfill({ status: 500, json: { error: "The server had a problem." } }) : route.continue()
+      );
+      await openLog(page);
+      await openForm(page);
+      await expect(form(page).getByRole("alert")).toContainText("Your collection didn't load");
+      collectionFails = false;
+      await form(page).getByRole("button", { name: "Try again" }).click();
+      await pick(page, red);
+    });
+
+    test("a slow answer for one filter does not replace the next one", async ({ page }) => {
+      await logMani({ wornOn: today(), notes: "Red one", polishes: [{ shadeId: red.id }] });
+      await logMani({ wornOn: today(), notes: "Blue one", polishes: [{ shadeId: blue.id }] });
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route(`**/api/manicures?*shadeId=${red.id}*`, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await openLog(page, `?shade=${red.id}`);
+      await expect(page.getByText("Loading your mani log…")).toBeVisible();
+      await page.getByRole("link", { name: "Show all manis" }).click();
+      await expect(cards(page)).toHaveCount(2);
+      const late = page.waitForResponse((response) => response.url().includes(`shadeId=${red.id}`));
+      answer();
+      await late;
+      await expect(cards(page)).toHaveCount(2);
+    });
+
+    test("a photo that does not load says so, and a tap asks again", async ({ page }) => {
+      const mani = await logMani({ wornOn: today(), polishes: [{ shadeId: red.id }] });
+      const image = `data:image/jpeg;base64,${readFileSync(PHOTO).toString("base64")}`;
+      expect((await api.put(`${API}/manicures/${mani.id}/photo`, { data: { image } })).status()).toBe(201);
+      await page.route("**/api/images/v3.*", (route) => route.fulfill({ status: 500, json: { error: "x" } }));
+      await openLog(page);
+      const retry = page.getByRole("button", { name: /^Photo of the mani from .+ didn't load\. Retry$/ });
+      await expect(retry).toContainText("Photo didn't load");
+      await page.unroute("**/api/images/v3.*");
+      await retry.click();
+      await expect(page.getByRole("button", { name: /^Open the photo/ })).toBeVisible();
+    });
+
+    test("one tap logs today's mani once, and Undo takes it back", async ({ page }) => {
+      await page.goto(`/polishes/detail/?id=${red.id}`);
+      await expect(page.getByRole("heading", { name: red.name })).toBeVisible();
+      const button = page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` }).first();
+      test.skip((await button.count()) === 0, "The mani log is switched off on the polish page in this build.");
+      await button.dblclick();
+      await expect(page.getByText("Logged today's mani")).toBeVisible();
+      await expect(button).toBeEnabled();
+      await button.click();
+      await expect(page.getByText("Already in today's log")).toBeVisible();
+      expect(await listManis()).toHaveLength(1);
+      await expect(page.getByTestId("wear-history")).toContainText("Worn 1 time");
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByText("Mani removed")).toBeVisible();
+      await expect(page.getByTestId("wear-history")).toContainText("Not worn yet");
+      expect(await listManis()).toEqual([]);
+    });
+  });
+}
+
+test("every control is at least 44 px by touch, and the page fits a phone", async ({ page }) => {
+  await logMani({ wornOn: today(), notes: "A note", polishes: [{ shadeId: red.id }, { shadeId: blue.id, role: "topper" }] });
+  for (const width of [375, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await openLog(page, `?shade=${red.id}`);
+    await expect(cards(page)).toHaveCount(1);
+    await page.locator('button[aria-current="date"]').click();
+    const controls = page.getByRole("main").locator("a, button");
+    for (const control of await controls.all()) await expectTouchable(control);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole("button", { name: /^Edit the mani/ }).click();
+    await form(page).getByLabel(/^Polishes/).fill(blue.brand);
+    for (const control of await form(page).locator('button, input:not([type="file"]), textarea').all()) await expectTouchable(control);
+    await page.keyboard.press("Escape");
+  }
+});

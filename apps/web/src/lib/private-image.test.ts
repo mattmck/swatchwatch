@@ -5,6 +5,7 @@ import {
   defaultApiOrigin,
   isPrivateImageUrl,
   loadPrivateImage,
+  squareImageUrl,
   type PrivateImageLoaderDeps,
   type PrivateImageState,
 } from "./private-image";
@@ -202,6 +203,39 @@ describe("loadPrivateImage", () => {
     await load.done;
 
     assert.deepEqual(states, []);
+  });
+});
+
+describe("loadPrivateImage that never ends", () => {
+  const load = async (deps: PrivateImageLoaderDeps) => {
+    const states: PrivateImageState[] = [];
+    loadPrivateImage(V3_ID, (state) => states.push(state), deps, { timeoutMs: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return states;
+  };
+
+  it("becomes an error when the server does not answer, and the request is aborted", async () => {
+    let signal: AbortSignal | null | undefined;
+    const { deps } = createDeps((_url, init) => {
+      signal = init.signal;
+      return new Promise<Response>((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    });
+    assert.deepEqual(await load(deps), [{ status: "error", objectUrl: null }], "reported once");
+    assert.equal(signal?.aborted, true);
+  });
+
+  it("becomes an error when the sign-in cannot be renewed", async () => {
+    const { deps, calls } = createDeps(async () => imageResponse(200));
+    assert.deepEqual(await load({ ...deps, getHeaders: () => new Promise(() => {}) }), [{ status: "error", objectUrl: null }]);
+    assert.equal(calls.length, 0);
+  });
+});
+
+describe("squareImageUrl", () => {
+  it("adds the image route's resize parameters and stays a private URL", () => {
+    assert.equal(squareImageUrl(V3_ID, 240), `${V3_ID}?w=240&h=240&fit=cover&fm=webp`);
+    assert.equal(squareImageUrl(`${V3_ID}?a=1`, 240), `${V3_ID}?a=1&w=240&h=240&fit=cover&fm=webp`);
+    assert.equal(isPrivateImageUrl(squareImageUrl(V3_ID, 240), API_ORIGIN), true);
   });
 });
 

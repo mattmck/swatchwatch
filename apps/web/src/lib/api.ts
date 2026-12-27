@@ -401,6 +401,18 @@ export async function deletePolish(id: string | number): Promise<{ message: stri
   return handleResponse<{ message: string; id: number }>(response);
 }
 
+/** The mani form cannot be closed while it saves, so no request of it may wait for ever. */
+const MANI_REQUEST_TIMEOUT_MS = 30_000;
+/** A photo is up to a few MB, which takes a while on a slow connection. */
+const MANI_PHOTO_TIMEOUT_MS = 90_000;
+
+async function maniRequest(path: string, init: RequestInit = {}, timeoutMs = MANI_REQUEST_TIMEOUT_MS): Promise<Response> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const headers = await getAuthHeadersWithin(signal);
+  if (init.body) headers["Content-Type"] = "application/json";
+  return fetch(`${API_BASE_URL}/manicures${path}`, { ...init, headers, signal });
+}
+
 /** List the caller's manicures (`GET /api/manicures`), newest first. */
 export async function listManicures(filters?: ManicureFilters): Promise<ManicureListResponse> {
   const params = new URLSearchParams();
@@ -410,24 +422,19 @@ export async function listManicures(filters?: ManicureFilters): Promise<Manicure
   if (filters?.page) params.set("page", String(filters.page));
   if (filters?.pageSize) params.set("pageSize", String(filters.pageSize));
   const qs = params.toString();
-  const response = await fetch(`${API_BASE_URL}/manicures${qs ? `?${qs}` : ""}`, {
-    headers: await getAuthHeaders(),
-  });
-  return handleResponse<ManicureListResponse>(response);
+  return handleResponse<ManicureListResponse>(await maniRequest(qs ? `?${qs}` : ""));
 }
 
 export async function getManicure(id: string | number): Promise<Manicure> {
-  const response = await fetch(`${API_BASE_URL}/manicures/${id}`, { headers: await getAuthHeaders() });
-  return handleResponse<Manicure>(response);
+  return handleResponse<Manicure>(await maniRequest(`/${id}`));
 }
 
-/** Log a manicure; the response carries the recomputed wear stats of its polishes. */
+/**
+ * Log a manicure; the response carries the recomputed wear stats of its polishes. Send the same
+ * `clientRequestId` with every attempt at one mani: a repeat answers with the first (`alreadyLogged`).
+ */
 export async function createManicure(data: ManicureCreateRequest): Promise<ManicureMutationResponse> {
-  const response = await fetch(`${API_BASE_URL}/manicures`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-  });
+  const response = await maniRequest("", { method: "POST", body: JSON.stringify(data) });
   return handleResponse<ManicureMutationResponse>(response);
 }
 
@@ -435,24 +442,16 @@ export async function updateManicure(
   id: string | number,
   data: ManicureUpdateRequest
 ): Promise<ManicureMutationResponse> {
-  const response = await fetch(`${API_BASE_URL}/manicures/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-  });
+  const response = await maniRequest(`/${id}`, { method: "PATCH", body: JSON.stringify(data) });
   return handleResponse<ManicureMutationResponse>(response);
 }
 
 export async function deleteManicure(id: string | number): Promise<ManicureDeleteResponse> {
-  const response = await fetch(`${API_BASE_URL}/manicures/${id}`, {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-  });
-  return handleResponse<ManicureDeleteResponse>(response);
+  return handleResponse<ManicureDeleteResponse>(await maniRequest(`/${id}`, { method: "DELETE" }));
 }
 
-function manicurePhotoUrl(manicureId: string | number): string {
-  return `${API_BASE_URL}/manicures/${encodeURIComponent(String(manicureId))}/photo`;
+function manicurePhotoPath(manicureId: string | number): string {
+  return `/${encodeURIComponent(String(manicureId))}/photo`;
 }
 
 /**
@@ -460,20 +459,14 @@ function manicurePhotoUrl(manicureId: string | number): string {
  * `prepareNailPhotoUpload`); the server re-encodes it and strips all metadata before storing it.
  */
 export async function uploadManicurePhoto(manicureId: string | number, image: string): Promise<ManicurePhotoResponse> {
-  const response = await fetch(manicurePhotoUrl(manicureId), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify({ image }),
-  });
+  const init = { method: "PUT", body: JSON.stringify({ image }) };
+  const response = await maniRequest(manicurePhotoPath(manicureId), init, MANI_PHOTO_TIMEOUT_MS);
   return handleResponse<ManicurePhotoResponse>(response);
 }
 
 /** Remove a manicure's photo (idempotent; 204). A photo uploaded for this mani is deleted. */
 export async function deleteManicurePhoto(manicureId: string | number): Promise<void> {
-  const response = await fetch(manicurePhotoUrl(manicureId), {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-  });
+  const response = await maniRequest(manicurePhotoPath(manicureId), { method: "DELETE" });
   if (!response.ok) {
     await handleResponse<unknown>(response);
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
@@ -8,13 +8,19 @@ import type { Manicure, Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { deleteManicure, listAllPolishes, listManicures } from "@/lib/api";
 import {
-  CALENDAR_STRIP_WEEKS,
   MANICURE_ROLE_LABELS,
-  buildCalendarStrip,
-  calendarStripRange,
+  addDays,
+  buildCalendarMonth,
+  calendarMonthRange,
+  canLogPolish,
+  formatDateInWords,
+  formatMonth,
   formatWornOn,
+  maniErrorMessage,
   manicurePolishHex,
-  toLocalIsoDate,
+  monthOf,
+  pickablePolishes,
+  withSavedManicure,
   type CalendarDay,
 } from "@/lib/mani-log";
 import { BrandSpinner } from "@/components/brand-spinner";
@@ -23,19 +29,37 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
-import { ManiCalendarStrip } from "@/components/mani-calendar-strip";
+import { ManiCalendar } from "@/components/mani-calendar";
 import { ManiLogForm } from "@/components/mani-log-form";
-import { PrivateImage } from "@/components/private-image";
+import { ManiPhoto } from "@/components/mani-photo";
+import { RetryNotice } from "@/components/retry-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { useRefreshable } from "@/hooks/use-refreshable";
+import { useTodayIso } from "@/hooks/use-today-iso";
 
 const HISTORY_PAGE_SIZE = 20;
+/** The API's page limit (200): a refresh asks again for at most this many of the pages on screen. */
+const MAX_REFRESHED_PAGES = 10;
+/** More manis than a six-week calendar can hold in practice; also the API's page limit. */
+const CALENDAR_PAGE_SIZE = 200;
 
 type FormState =
   | { mode: "closed" }
   | { mode: "create"; date?: string; shadeIds?: string[] }
   | { mode: "edit"; manicure: Manicure };
+
+interface History {
+  manicures: Manicure[];
+  total: number;
+  /** Pages of `HISTORY_PAGE_SIZE` on screen. */
+  pages: number;
+}
+
+function loadOwnedPolishes(): Promise<Polish[]> {
+  return listAllPolishes({ status: ["owned"] });
+}
 
 export default function ManisPage() {
   return (
@@ -46,92 +70,93 @@ export default function ManisPage() {
 }
 
 /**
- * Mani log (issue #269): a calendar strip of recent weeks, the full history (newest first,
- * paged) and the "Log a mani" dialog. `?log=<shadeId>` opens the dialog with that polish picked
- * once the collection has loaded.
+ * Mani log (issue #269): a month calendar, the full history (newest first, paged) and the "Log a
+ * mani" dialog. `?log=<shadeId>` opens the dialog with that polish picked once the collection has
+ * loaded; `?shade=<shadeId>` (from the polish detail "Worn N times" card) limits the log to manis
+ * with that polish. What is on screen stays there while it refreshes and when a refresh fails.
  */
 function ManisPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  // `?log=<shadeId>` (from the polish detail page) opens the form with that polish picked.
-  const [initialLogShadeId] = useState(() => searchParams.get("log"));
-  // `?shade=<shadeId>` (from the polish detail "Worn N times" panel) limits the log to manis with that polish.
+  const logShadeId = searchParams.get("log");
   const shadeFilter = searchParams.get("shade");
-  const [todayIso] = useState(() => toLocalIsoDate(new Date()));
-  const stripRange = useMemo(() => calendarStripRange(todayIso, CALENDAR_STRIP_WEEKS), [todayIso]);
+  const todayIso = useTodayIso();
 
-  const [stripManicures, setStripManicures] = useState<Manicure[]>([]);
-  const [history, setHistory] = useState<Manicure[]>([]);
-  const [historyTotal, setHistoryTotal] = useState(0);
-  const [historyPage, setHistoryPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [collection, setCollection] = useState<Polish[]>([]);
-  const [collectionLoading, setCollectionLoading] = useState(true);
-  const [form, setForm] = useState<FormState>({ mode: "closed" });
+  const [month, setMonth] = useState(() => monthOf(todayIso));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>({ mode: "closed" });
+  /** The `?log=` whose form was closed; it stays in the address until the router has caught up. */
+  const [closedLogId, setClosedLogId] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
 
-  /** Fetch the calendar window and the first history page, then apply them (callbacks only). */
-  const reload = useCallback(
-    () =>
-      Promise.all([
-        listManicures({ from: stripRange.from, to: stripRange.to, pageSize: 200, shadeId: shadeFilter ?? undefined }),
-        listManicures({ page: 1, pageSize: HISTORY_PAGE_SIZE, shadeId: shadeFilter ?? undefined }),
-      ])
-        .then(([strip, firstPage]) => {
-          setError(null);
-          setStripManicures(strip.manicures);
-          setHistory(firstPage.manicures);
-          setHistoryTotal(firstPage.total);
-          setHistoryPage(1);
-        })
-        .catch((err: unknown) => {
-          setError(err instanceof Error ? err.message : "Failed to load your mani log");
-        })
-        .finally(() => setLoading(false)),
-    [stripRange, shadeFilter]
-  );
+  const collection = useRefreshable(loadOwnedPolishes, "Please try again.");
+  const owned = collection.data;
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  const loadCalendar = useCallback(async () => {
+    const { from, to } = calendarMonthRange(month);
+    const page = await listManicures({ from, to, pageSize: CALENDAR_PAGE_SIZE, shadeId: shadeFilter ?? undefined });
+    return page.manicures;
+  }, [month, shadeFilter]);
+  const calendar = useRefreshable(loadCalendar, "Please try again.");
 
-  useEffect(() => {
-    let cancelled = false;
-    listAllPolishes({ status: ["owned", "destash"] })
-      .then((rows) => {
-        if (cancelled) return;
-        setCollection(rows);
-        if (initialLogShadeId) {
-          setForm({ mode: "create", shadeIds: [initialLogShadeId] });
-          router.replace("/manis");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) toast.error("Couldn't load your collection for the polish picker");
-      })
-      .finally(() => {
-        if (!cancelled) setCollectionLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [initialLogShadeId, router]);
+  /** How far "Show more" went, and for which filter, so a refresh brings back the same rows. */
+  const shown = useRef<{ shade: string | null; pages: number }>({ shade: null, pages: 1 });
+  const loadHistory = useCallback(async (): Promise<History> => {
+    const pages = shown.current.shade === shadeFilter ? Math.min(shown.current.pages, MAX_REFRESHED_PAGES) : 1;
+    const { manicures, total } = await listManicures({
+      pageSize: HISTORY_PAGE_SIZE * pages,
+      shadeId: shadeFilter ?? undefined,
+    });
+    shown.current = { shade: shadeFilter, pages };
+    return { manicures, total, pages };
+  }, [shadeFilter]);
+  const history = useRefreshable(loadHistory, "Please try again.");
 
-  async function loadMore() {
+  function refreshLog() {
+    calendar.refresh();
+    history.refresh();
+  }
+
+  async function loadMore(current: History) {
     setLoadingMore(true);
     try {
-      const next = await listManicures({ page: historyPage + 1, pageSize: HISTORY_PAGE_SIZE, shadeId: shadeFilter ?? undefined });
-      setHistory((current) => [...current, ...next.manicures.filter((m) => !current.some((c) => c.id === m.id))]);
-      setHistoryTotal(next.total);
-      setHistoryPage(next.page);
+      const next = await listManicures({
+        page: current.pages + 1,
+        pageSize: HISTORY_PAGE_SIZE,
+        shadeId: shadeFilter ?? undefined,
+      });
+      history.update((rows) => ({
+        manicures: [...rows.manicures, ...next.manicures.filter((m) => !rows.manicures.some((c) => c.id === m.id))],
+        total: next.total,
+        pages: current.pages + 1,
+      }));
+      shown.current = { shade: shadeFilter, pages: current.pages + 1 };
     } catch (err: unknown) {
-      toast.error("Couldn't load more manis", { description: err instanceof Error ? err.message : undefined });
+      toast.error("Couldn't load more manis", { description: maniErrorMessage(err, "Please try again.") });
     } finally {
       setLoadingMore(false);
     }
+  }
+
+  const matchesFilter = (manicure: Manicure) =>
+    !shadeFilter || manicure.polishes.some((polish) => polish.shadeId === shadeFilter);
+
+  /** Show a saved mani at once; the refresh after it brings the server's view, and may fail. */
+  function handleSaved(saved: Manicure) {
+    const { from, to } = calendarMonthRange(month);
+    calendar.update((rows) => withSavedManicure(rows, saved, (m) => matchesFilter(m) && m.wornOn >= from && m.wornOn <= to));
+    // An edited mani was counted already; it can only have left the filter.
+    const added = Number(matchesFilter(saved)) - (activeForm.mode === "edit" ? 1 : 0);
+    history.update((rows) => {
+      const oldest = rows.manicures.at(-1);
+      // Older than everything on screen while there are more pages: it belongs on one of those.
+      const beyond = rows.manicures.length < rows.total && oldest !== undefined && saved.wornOn < oldest.wornOn;
+      const manicures = withSavedManicure(rows.manicures, saved, (m) => matchesFilter(m) && !beyond);
+      return { ...rows, manicures, total: rows.total + added };
+    });
+    refreshLog();
   }
 
   async function handleDelete(manicure: Manicure) {
@@ -141,36 +166,80 @@ function ManisPageContent() {
     setDeletingId(manicure.id);
     try {
       await deleteManicure(manicure.id);
+      calendar.update((rows) => rows.filter((m) => m.id !== manicure.id));
+      history.update((rows) => ({
+        ...rows,
+        manicures: rows.manicures.filter((m) => m.id !== manicure.id),
+        total: Math.max(0, rows.total - 1),
+      }));
       toast.success("Mani deleted");
-      await reload();
+      // The button that had the focus is gone.
+      historyHeading.current?.focus({ preventScroll: true });
+      refreshLog();
     } catch (err: unknown) {
-      toast.error("Delete failed", { description: err instanceof Error ? err.message : undefined });
+      toast.error("The mani wasn't deleted", { description: maniErrorMessage(err, "Please try again.") });
     } finally {
       setDeletingId(null);
     }
   }
 
-  function handleSelectDay(day: CalendarDay) {
-    if (day.manicures.length === 0) {
-      setForm({ mode: "create", date: day.date });
-      return;
-    }
-    setSelectedDate((current) => (current === day.date ? null : day.date));
+  function showMonth(next: string) {
+    setMonth(next);
+    setSelectedDate(null);
   }
 
-  const weeks = useMemo(() => buildCalendarStrip(stripManicures, todayIso), [stripManicures, todayIso]);
-  const visibleHistory = selectedDate
-    ? stripManicures.filter((manicure) => manicure.wornOn === selectedDate)
-    : history;
-  const stripCount = stripManicures.length;
-  const filterLabel = useMemo(() => {
-    if (!shadeFilter) return null;
-    const found = [...history, ...stripManicures].flatMap((m) => m.polishes).find((p) => p.shadeId === shadeFilter);
-    return found ? `${found.brand} ${found.name}` : "one polish";
-  }, [shadeFilter, history, stripManicures]);
+  /** A new mani on `date`, with the polish the log is limited to already picked. */
+  function logOn(date?: string) {
+    setForm({ mode: "create", date, shadeIds: shadeFilter ? [shadeFilter] : undefined });
+  }
 
-  if (loading) return <BrandSpinner label="Loading your mani log…" />;
-  if (error) return <ErrorState message={error} onRetry={() => void reload()} />;
+  function handleSelectDay(day: CalendarDay) {
+    if (selectedDate === day.date) {
+      setSelectedDate(null);
+      return;
+    }
+    // An empty day has nothing to show, so it goes straight to the form; not while its manis are unknown.
+    if (calendar.data && day.manicures.length === 0) {
+      setSelectedDate(null);
+      logOn(day.date);
+      return;
+    }
+    setSelectedDate(day.date);
+    // On a phone the day's manis are below the screen.
+    historyHeading.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  const linkedPolish = logShadeId && owned ? owned.find((polish) => polish.id === logShadeId) : undefined;
+  const linkOpen = logShadeId !== null && logShadeId !== closedLogId;
+  const linkBlocked = linkOpen && owned !== null && !(linkedPolish && canLogPolish(linkedPolish));
+  const activeForm: FormState =
+    form.mode === "closed" && linkOpen && linkedPolish && !linkBlocked
+      ? { mode: "create", shadeIds: [linkedPolish.id] }
+      : form;
+
+  function closeForm() {
+    setForm({ mode: "closed" });
+    if (logShadeId) dropLink();
+  }
+
+  function dropLink() {
+    setClosedLogId(logShadeId);
+    router.replace(shadeFilter ? `/manis?shade=${encodeURIComponent(shadeFilter)}` : "/manis");
+  }
+
+  const weeks = useMemo(() => buildCalendarMonth(calendar.data ?? [], month, todayIso), [calendar.data, month, todayIso]);
+  const monthCount = (calendar.data ?? []).filter((manicure) => monthOf(manicure.wornOn) === month).length;
+
+  const filterPolish = shadeFilter
+    ? (owned?.find((polish) => polish.id === shadeFilter) ??
+      [...(history.data?.manicures ?? []), ...(calendar.data ?? [])]
+        .flatMap((manicure) => manicure.polishes)
+        .find((polish) => polish.shadeId === shadeFilter))
+    : undefined;
+  const filterName = filterPolish ? `${filterPolish.brand} ${filterPolish.name}` : "this polish";
+
+  const logFailed = !calendar.data && !history.data && calendar.error && history.error;
+  const refreshError = (calendar.data && calendar.error) || (history.data && history.error) || null;
 
   return (
     <div className="space-y-6">
@@ -182,108 +251,248 @@ function ManisPageContent() {
             recently you wore them.
           </p>
         </div>
-        <Button onClick={() => setForm({ mode: "create" })} className="bg-gradient-brand text-white">
+        <Button onClick={() => logOn()} className="bg-gradient-brand text-white">
           <CalendarHeart className="size-4" />
           Log a mani
         </Button>
       </div>
 
-      {shadeFilter && (
-        <div>
-          <Badge variant="secondary" className="gap-2 py-1">
-            Only manis with {filterLabel}
-            <Link href="/manis" aria-label="Clear polish filter" className="hover:text-foreground">
-              <X className="size-3.5" />
+      {linkBlocked && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+          <p className="min-w-40 flex-1">
+            Only polishes you own can be logged as worn, and that one isn&apos;t in your collection.
+          </p>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/polishes/detail?id=${encodeURIComponent(logShadeId!)}&returnTo=${encodeURIComponent("/manis")}`}>
+              See the polish
             </Link>
-          </Badge>
+          </Button>
+          <Button variant="ghost" size="icon-sm" onClick={dropLink} aria-label="Dismiss">
+            <X />
+          </Button>
+        </div>
+      )}
+      {linkOpen && !owned && collection.error && (
+        <RetryNotice
+          message={`Your collection didn't load, so the polish can't be picked yet. ${collection.error}`}
+          onRetry={collection.refresh}
+          busy={collection.busy}
+        />
+      )}
+
+      {shadeFilter && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <p>
+            Only manis with <span className="font-medium">{filterName}</span>
+          </p>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/manis">
+              <X aria-hidden="true" />
+              Show all manis
+            </Link>
+          </Button>
         </div>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Last {CALENDAR_STRIP_WEEKS} weeks</CardTitle>
-          <CardDescription>
-            {stripCount === 0
-              ? "No manis logged in this window yet. Tap a day to log one."
-              : `${stripCount} mani${stripCount === 1 ? "" : "s"} logged. Tap a day to see it, or an empty day to log one.`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ManiCalendarStrip weeks={weeks} selectedDate={selectedDate} onSelectDay={handleSelectDay} />
-        </CardContent>
-      </Card>
+      {refreshError && (
+        <RetryNotice
+          message={`This may be out of date: it couldn't be refreshed. ${refreshError}`}
+          onRetry={refreshLog}
+          busy={calendar.busy || history.busy}
+        />
+      )}
 
-      <section className="space-y-3" aria-labelledby="mani-history-heading">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="mani-history-heading" className="text-lg font-semibold">
-            {selectedDate ? formatWornOn(selectedDate, todayIso) : "History"}
-          </h2>
-          {selectedDate && (
-            <Button variant="ghost" size="sm" onClick={() => setSelectedDate(null)}>
-              Show all
-            </Button>
-          )}
-        </div>
-
-        {visibleHistory.length === 0 ? (
-          !collectionLoading && collection.length === 0 ? (
-            <EmptyState
-              icon={Droplets}
-              title="Your log starts with polishes you own"
-              description="Add a few to your collection, then log what you wear to see wear counts and what's still untried."
-              actionLabel="Find your polishes"
-              actionHref={CATALOG_SEARCH_HREF}
-              onAction={() => trackOnboardingStepClicked({ step: "search", surface: "manis_empty", ownedCount: 0 })}
-            />
-          ) : (
-            <EmptyState
-              icon={CalendarHeart}
-              title="No manis yet"
-              description="Log what you're wearing to start tracking wear counts and untried polishes."
-              actionLabel="Log a mani"
-              onAction={() => setForm({ mode: "create" })}
-            />
-          )
-        ) : (
-          <ul className="space-y-3">
-            {visibleHistory.map((manicure) => (
-              <li key={manicure.id}>
-                <ManicureCard
-                  manicure={manicure}
-                  todayIso={todayIso}
-                  deleting={deletingId === manicure.id}
-                  onEdit={() => setForm({ mode: "edit", manicure })}
-                  onDelete={() => void handleDelete(manicure)}
+      {logFailed && (calendar.busy || history.busy) ? (
+        <BrandSpinner label="Loading your mani log…" />
+      ) : logFailed ? (
+        <ErrorState title="Your mani log didn't load" message={logFailed} onRetry={refreshLog} />
+      ) : (
+        <>
+          <Card>
+            <CardContent className="space-y-3 px-1 sm:px-6">
+              <ManiCalendar
+                month={month}
+                currentMonth={monthOf(todayIso)}
+                onMonthChange={showMonth}
+                weeks={weeks}
+                loaded={calendar.data !== null}
+                selectedDate={selectedDate}
+                onSelectDay={handleSelectDay}
+              />
+              {calendar.error && !calendar.data ? (
+                <RetryNotice
+                  className="mx-2 sm:mx-0"
+                  message={`${formatMonth(month)} didn't load. ${calendar.error}`}
+                  onRetry={calendar.refresh}
+                  busy={calendar.busy}
                 />
-              </li>
-            ))}
-          </ul>
-        )}
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 px-2 text-sm text-muted-foreground sm:px-0">
+                  <p className="min-w-40 flex-1" role="status">
+                    {!calendar.data
+                      ? `Loading ${formatMonth(month)}…`
+                      : `${monthCount === 0 ? "No manis" : `${monthCount} ${monthCount === 1 ? "mani" : "manis"}`}${
+                          shadeFilter ? ` with ${filterName}` : ""
+                        } in ${formatMonth(month)}. Tap a day to see its mani, or to log one.`}
+                  </p>
+                  {month !== monthOf(todayIso) && (
+                    <Button variant="outline" size="sm" onClick={() => showMonth(monthOf(todayIso))}>
+                      Back to this month
+                    </Button>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
-        {!selectedDate && history.length < historyTotal && (
-          <div className="flex justify-center">
-            <Button variant="outline" onClick={() => void loadMore()} disabled={loadingMore}>
-              {loadingMore ? "Loading…" : `Show more (${historyTotal - history.length} older)`}
-            </Button>
-          </div>
-        )}
-      </section>
+          <section className="space-y-3" aria-labelledby="mani-history-heading">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="mani-history-heading"
+                ref={historyHeading}
+                tabIndex={-1}
+                className="text-lg font-semibold outline-none"
+              >
+                {selectedDate ? formatDateInWords(selectedDate) : "History"}
+              </h2>
+              {selectedDate && (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => logOn(selectedDate)}>
+                    <CalendarHeart aria-hidden="true" />
+                    Log another
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedDate(null)}>
+                    Show all
+                  </Button>
+                </div>
+              )}
+            </div>
+            {selectedDate ? renderDay(selectedDate) : renderHistory()}
+          </section>
+        </>
+      )}
 
       <ManiLogForm
-        open={form.mode !== "closed"}
+        open={activeForm.mode !== "closed"}
         onOpenChange={(open) => {
-          if (!open) setForm({ mode: "closed" });
+          if (!open) closeForm();
         }}
         todayIso={todayIso}
-        collection={collection}
-        collectionLoading={collectionLoading}
-        manicure={form.mode === "edit" ? form.manicure : null}
-        initialDate={form.mode === "create" ? form.date : undefined}
-        initialShadeIds={form.mode === "create" ? form.shadeIds : undefined}
-        onSaved={() => void reload()}
+        collection={owned ?? []}
+        collectionLoading={collection.busy && !owned}
+        collectionError={collection.error}
+        onRetryCollection={collection.refresh}
+        manicure={activeForm.mode === "edit" ? activeForm.manicure : null}
+        initialDate={activeForm.mode === "create" ? activeForm.date : undefined}
+        initialShadeIds={activeForm.mode === "create" ? activeForm.shadeIds : undefined}
+        onSaved={handleSaved}
       />
     </div>
   );
+
+  function renderManicures(manicures: Manicure[]) {
+    return (
+      <ul className="space-y-3">
+        {manicures.map((manicure) => (
+          <li key={manicure.id}>
+            <ManicureCard
+              manicure={manicure}
+              todayIso={todayIso}
+              deleting={deletingId === manicure.id}
+              onEdit={() => setForm({ mode: "edit", manicure })}
+              onDelete={() => void handleDelete(manicure)}
+              onPhotoExpired={refreshLog}
+            />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  function renderDay(date: string) {
+    if (!calendar.data) {
+      // The calendar above says why, and has the retry.
+      return calendar.error ? null : <BrandSpinner label="Loading this day…" />;
+    }
+    const manicures = calendar.data.filter((manicure) => manicure.wornOn === date);
+    if (manicures.length > 0) return renderManicures(manicures);
+    return (
+      <EmptyState
+        icon={CalendarHeart}
+        title={shadeFilter ? `No mani with ${filterName} on this day` : "No mani on this day"}
+        description="Log what you wore, or go back to the full log."
+        actionLabel="Log a mani on this day"
+        onAction={() => logOn(date)}
+        secondaryAction={{ label: "Show all", onClick: () => setSelectedDate(null) }}
+      />
+    );
+  }
+
+  function renderHistory() {
+    const { data, error, busy, refresh } = history;
+    if (!data) {
+      return error ? (
+        <RetryNotice message={`Your history didn't load. ${error}`} onRetry={refresh} busy={busy} />
+      ) : (
+        <BrandSpinner label="Loading your mani log…" />
+      );
+    }
+    if (data.manicures.length === 0) return renderEmptyHistory();
+    const older = data.total - data.manicures.length;
+    return (
+      <>
+        {renderManicures(data.manicures)}
+        {older > 0 && (
+          <div className="flex justify-center">
+            <Button variant="outline" onClick={() => void loadMore(data)} disabled={loadingMore || busy}>
+              {loadingMore ? "Loading…" : `Show more (${older} older)`}
+            </Button>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  function renderEmptyHistory() {
+    if (shadeFilter) {
+      const canLog = owned?.some((polish) => polish.id === shadeFilter && canLogPolish(polish)) ?? false;
+      return (
+        <EmptyState
+          icon={CalendarHeart}
+          title={`No manis with ${filterName} yet`}
+          description={
+            canLog
+              ? "Log one with it, or go back to the full log."
+              : "Your other manis are in the full log."
+          }
+          actionLabel={canLog ? "Log a mani with it" : undefined}
+          onAction={canLog ? () => logOn() : undefined}
+          secondaryAction={{ label: "Show all manis", href: "/manis" }}
+        />
+      );
+    }
+    if (owned && pickablePolishes(owned).length === 0) {
+      return (
+        <EmptyState
+          icon={Droplets}
+          title="Your log starts with polishes you own"
+          description="Add a few to your collection, then log what you wear to see wear counts and what's still untried."
+          actionLabel="Find your polishes"
+          actionHref={CATALOG_SEARCH_HREF}
+          onAction={() => trackOnboardingStepClicked({ step: "search", surface: "manis_empty", ownedCount: 0 })}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        icon={CalendarHeart}
+        title="No manis yet"
+        description="Log what you're wearing to start tracking wear counts and untried polishes."
+        actionLabel="Log a mani"
+        onAction={() => logOn()}
+      />
+    );
+  }
 }
 
 function ManicureCard({
@@ -292,54 +501,63 @@ function ManicureCard({
   deleting,
   onEdit,
   onDelete,
+  onPhotoExpired,
 }: {
   manicure: Manicure;
   todayIso: string;
   deleting: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onPhotoExpired: () => void;
 }) {
+  const date = formatDateInWords(manicure.wornOn);
+  const isRecent = manicure.wornOn >= addDays(todayIso, -1);
   return (
     <Card className="relative overflow-hidden">
       <span
         aria-hidden
         className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-brand-pink-soft via-brand-lilac to-brand-purple"
       />
-      <CardContent className="flex gap-4 py-4">
+      <CardContent className="flex gap-3 px-4 sm:gap-4 sm:px-6">
         {manicure.photoUrl && (
-          <PrivateImage
-            src={manicure.photoUrl}
-            alt={`Mani from ${manicure.wornOn}`}
-            className="size-20 shrink-0 rounded-lg border object-cover"
-          />
+          <ManiPhoto src={manicure.photoUrl} wornOn={manicure.wornOn} onExpired={onPhotoExpired} />
         )}
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="font-semibold">{formatWornOn(manicure.wornOn, todayIso)}</p>
-              <p className="text-xs text-muted-foreground">{manicure.wornOn}</p>
+              <p className="font-semibold">{isRecent ? formatWornOn(manicure.wornOn, todayIso) : date}</p>
+              {isRecent && <p className="text-xs text-muted-foreground">{date}</p>}
             </div>
             <div className="flex gap-1">
-              <Button size="icon-sm" variant="ghost" onClick={onEdit} aria-label="Edit mani">
+              <Button size="icon-sm" variant="ghost" onClick={onEdit} aria-label={`Edit the mani from ${date}`}>
                 <Pencil className="size-4" />
               </Button>
-              <Button size="icon-sm" variant="ghost" onClick={onDelete} disabled={deleting} aria-label="Delete mani">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={onDelete}
+                disabled={deleting}
+                aria-label={`Delete the mani from ${date}`}
+              >
                 <Trash2 className="size-4" />
               </Button>
             </div>
           </div>
           <ul className="flex flex-wrap gap-1.5">
             {manicure.polishes.map((polish) => (
-              <li key={`${polish.shadeId}-${polish.role}`}>
-                <Badge variant="outline" className="gap-1.5 py-1">
-                  <ColorDot hex={manicurePolishHex(polish)} size="sm" />
-                  <Link
-                    href={`/polishes/detail?id=${polish.shadeId}&returnTo=${encodeURIComponent("/manis")}`}
-                    className="max-w-[14rem] truncate hover:underline"
-                  >
-                    {polish.brand} {polish.name}
+              <li key={`${polish.shadeId}-${polish.role}`} className="min-w-0">
+                <Badge
+                  asChild
+                  variant="outline"
+                  className="max-w-full gap-1.5 whitespace-normal py-1 text-left hover:underline pointer-coarse:min-h-11"
+                >
+                  <Link href={`/polishes/detail?id=${polish.shadeId}&returnTo=${encodeURIComponent("/manis")}`}>
+                    <ColorDot hex={manicurePolishHex(polish)} size="sm" className="shrink-0" />
+                    <span className="min-w-0 break-words">
+                      {polish.brand} {polish.name}
+                      <span className="text-muted-foreground"> · {MANICURE_ROLE_LABELS[polish.role]}</span>
+                    </span>
                   </Link>
-                  <span className="text-muted-foreground">· {MANICURE_ROLE_LABELS[polish.role]}</span>
                 </Badge>
               </li>
             ))}

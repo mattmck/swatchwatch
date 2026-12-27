@@ -1,16 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarHeart, Loader2 } from "lucide-react";
 import type { ManicureWearStat, Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { createManicure, deleteManicure } from "@/lib/api";
-import { canLogPolish, quickLogRequest, toLocalIsoDate, type QuickLogCompanion } from "@/lib/mani-log";
+import { ApiError, createManicure, deleteManicure } from "@/lib/api";
+import {
+  canLogPolish,
+  maniErrorMessage,
+  newClientRequestId,
+  quickLogRequest,
+  toLocalIsoDate,
+  type QuickLogCompanion,
+} from "@/lib/mani-log";
 import { trackManiLogged } from "@/lib/metrics-events";
+import { cn } from "@/lib/utils";
+
+/** Toasts that offer Undo stay long enough to be read and reached, with a finger-sized button. */
+const UNDO_TOAST = { duration: 8000, classNames: { actionButton: "pointer-coarse:min-h-11 pointer-coarse:!px-4" } };
 
 interface LogManiButtonProps {
-  polish: Pick<Polish, "id" | "brand" | "name" | "status" | "finish" | "finishes">;
+  polish: Pick<Polish, "id" | "brand" | "name" | "status" | "finish" | "finishes" | "productCategory">;
   /** `icon` renders a compact icon-only button (table rows). */
   variant?: "default" | "icon";
   className?: string;
@@ -26,8 +37,10 @@ interface LogManiButtonProps {
 
 /**
  * One-tap "Log today's mani" for a single polish (issue #269). Logs a manicure dated today
- * (the user's local date) with this polish, then offers Undo in the toast. Renders nothing for
- * polishes the user has no inventory row for, since the API only accepts the caller's own.
+ * (the user's local date) with this polish, then offers Undo in the toast. Another tap, or a retry
+ * after a lost answer, finds that same mani instead of logging a second one (#990); a second mani
+ * on one day is logged from `/manis`. Renders nothing for a polish that cannot be logged
+ * (`canLogPolish`).
  */
 export function LogManiButton({
   polish,
@@ -39,42 +52,67 @@ export function LogManiButton({
   disabled = false,
 }: LogManiButtonProps) {
   const [pending, setPending] = useState(false);
+  /** Set at once: `pending` disables the button only after the next render. */
+  const sending = useRef(false);
+  /** The mani this button logs. Kept until it is undone, so every tap means the same one. */
+  const mani = useRef<{ content: string; requestId: string; confirmed: boolean } | null>(null);
 
   if (!canLogPolish(polish)) return null;
 
+  function undo(manicureId: string) {
+    deleteManicure(manicureId)
+      .then(
+        (removed) => onWearStatsChange?.(removed.wearStats),
+        (err: unknown) => {
+          // Already gone, e.g. by an earlier try whose answer was lost.
+          if (!(err instanceof ApiError && err.status === 404)) throw err;
+        }
+      )
+      .then(() => {
+        mani.current = null;
+        toast("Mani removed");
+      })
+      .catch((err: unknown) => {
+        toast.error("The mani wasn't removed", {
+          ...UNDO_TOAST,
+          description: maniErrorMessage(err, "Please try again."),
+          action: { label: "Try again", onClick: () => undo(manicureId) },
+        });
+      });
+  }
+
   async function handleClick() {
+    if (sending.current) return;
+    sending.current = true;
     setPending(true);
     try {
-      const logged = await createManicure(quickLogRequest(polish, toLocalIsoDate(new Date()), companions));
-      trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
+      const request = quickLogRequest(polish, toLocalIsoDate(new Date()), companions);
+      const content = JSON.stringify(request);
+      if (mani.current?.content !== content) {
+        mani.current = { content, requestId: newClientRequestId(), confirmed: false };
+      }
+      const attempt = mani.current;
+      const logged = await createManicure({ ...request, clientRequestId: attempt.requestId });
+      const isRepeat = attempt.confirmed;
+      attempt.confirmed = true;
       onWearStatsChange?.(logged.wearStats);
-      onLogged?.(logged.id);
+      if (!isRepeat) {
+        trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
+        onLogged?.(logged.id);
+      }
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
-      toast.success("Logged today's mani", {
+      toast.success(isRepeat ? "Already in today's log" : "Logged today's mani", {
+        ...UNDO_TOAST,
+        id: `mani-${logged.id}`,
         description: `${polish.brand} ${polish.name}${stat ? ` · worn ${stat.wearCount}×` : ""}${
           companions.length > 0 ? ` + ${companions.length} more` : ""
         }`,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            deleteManicure(logged.id)
-              .then((removed) => {
-                onWearStatsChange?.(removed.wearStats);
-                toast("Mani removed");
-              })
-              .catch((err: unknown) => {
-                toast.error("Undo failed", {
-                  description: err instanceof Error ? err.message : "Could not remove the mani.",
-                });
-              });
-          },
-        },
+        action: { label: "Undo", onClick: () => undo(logged.id) },
       });
     } catch (err: unknown) {
-      toast.error("Couldn't log the mani", {
-        description: err instanceof Error ? err.message : "Please try again.",
-      });
+      toast.error("Couldn't log the mani", { description: maniErrorMessage(err, "Please try again.") });
     } finally {
+      sending.current = false;
       setPending(false);
     }
   }
@@ -89,7 +127,7 @@ export function LogManiButton({
         type="button"
         size="icon-xs"
         variant="ghost"
-        className={className}
+        className={cn("pointer-coarse:min-h-11 pointer-coarse:min-w-11", className)}
         onClick={handleClick}
         disabled={pending || disabled}
         aria-label={label}

@@ -1,8 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ImageOff, Loader2, Lock, Plus, Trash2, X } from "lucide-react";
-import type { Manicure, ManicureMutationResponse, ManicurePolishRole, Polish } from "swatchwatch-shared";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Check, ImageOff, Loader2, Lock, Plus, Trash2, X } from "lucide-react";
+import type {
+  Manicure,
+  ManicureCreateRequest,
+  ManicureMutationResponse,
+  ManicurePolishRole,
+  Polish,
+} from "swatchwatch-shared";
 import { MAX_MANICURE_NOTES_LENGTH, MAX_MANICURE_POLISHES } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,22 +26,32 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ColorDot } from "@/components/color-dot";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
+import { RetryNotice } from "@/components/retry-notice";
 import { ApiError, createManicure, deleteManicurePhoto, updateManicure, uploadManicurePhoto } from "@/lib/api";
 import { trackManiLogged } from "@/lib/metrics-events";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
+import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
 import {
   MANICURE_ROLE_LABELS,
   MANICURE_ROLE_OPTIONS,
-  addDays,
   buildManicureRequest,
+  canLogPolish,
   entryFromManicurePolish,
   entryFromPolish,
   filterPickable,
+  formatWornOn,
   initialManiPhotoDraft,
+  isManiDraftChanged,
+  maniErrorMessage,
+  maniMatchesRequest,
   maniPhotoSaveAction,
+  newClientRequestId,
   pickablePolishes,
+  toLocalIsoDate,
   validateManiForm,
+  type ManiDraft,
   type ManiFormEntry,
+  type ManiFormValues,
   type ManiPhotoDraft,
 } from "@/lib/mani-log";
 
@@ -45,7 +62,7 @@ function photoErrorMessage(error: unknown): string {
   if (error instanceof ApiError && [401, 413, 415, 503].includes(error.status)) {
     return describeNailPhotoError(error.status);
   }
-  return error instanceof Error ? error.message : describeNailPhotoError(undefined);
+  return maniErrorMessage(error, describeNailPhotoError(undefined));
 }
 
 interface ManiLogFormProps {
@@ -53,9 +70,12 @@ interface ManiLogFormProps {
   onOpenChange: (open: boolean) => void;
   /** Today's local date (`YYYY-MM-DD`). */
   todayIso: string;
-  /** The user's polishes (any status); the picker offers owned + destash ones. */
+  /** The user's polishes (any status); the picker offers those that can be logged. */
   collection: Polish[];
   collectionLoading: boolean;
+  /** Why `collection` could not be loaded; the picker then says so instead of finding nothing. */
+  collectionError?: string | null;
+  onRetryCollection?: () => void;
   /** Edit this manicure; omit to log a new one. */
   manicure?: Manicure | null;
   /** New mani: preset date (defaults to today). */
@@ -64,67 +84,175 @@ interface ManiLogFormProps {
   initialShadeIds?: string[];
   /** New mani: polishes with roles to start with (e.g. "Wear this" on `/polishes/looks`); wins over `initialShadeIds`. */
   initialEntries?: { shadeId: string; role: ManicurePolishRole }[];
+  /**
+   * Called once, as the form closes, with the mani as it is saved: also when the user leaves without
+   * the photo that would not upload.
+   */
   onSaved: (saved: ManicureMutationResponse) => void;
 }
+
+/** What closing the form has to know about it. */
+interface FormState {
+  /** A request is running: the form must stay. */
+  busy: boolean;
+  /** Something in it is not saved. */
+  changed: boolean;
+  /** The mani as saved by this form, while its photo is not. */
+  saved: ManicureMutationResponse | null;
+}
+
+const UNTOUCHED: FormState = { busy: false, changed: false, saved: null };
 
 /**
  * "Log a mani" / "Edit mani" dialog (issue #269): date, polishes with roles, notes and an optional
  * private photo (#327). The photo is prepared on pick (HEIC converted, metadata stripped, see
  * `prepareNailPhotoUpload`) and uploaded right after the manicure is saved.
+ *
+ * Nothing entered is lost (#990): closing a changed form asks first, it cannot close while it saves,
+ * and a photo that fails to upload stays in the open form to be tried again.
  */
 export function ManiLogForm(props: ManiLogFormProps) {
-  const { open, onOpenChange } = props;
+  const { open, onOpenChange, onSaved } = props;
+  const state = useRef<FormState>(UNTOUCHED);
+  const [asking, setAsking] = useState<{ title: string; text: string } | null>(null);
+
+  function close() {
+    const { saved } = state.current;
+    state.current = UNTOUCHED;
+    setAsking(null);
+    if (saved) onSaved(saved);
+    onOpenChange(false);
+  }
+
+  function requestClose() {
+    const { busy, changed, saved } = state.current;
+    if (busy) return;
+    if (!changed) {
+      close();
+    } else if (saved) {
+      setAsking({ title: "Leave without saving the rest?", text: "The mani is in your log, but what you changed since, or its photo, isn't saved." });
+    } else if (props.manicure) {
+      setAsking({ title: "Discard your changes?", text: "The mani stays as it was." });
+    } else {
+      setAsking({ title: "Discard this mani?", text: "What you entered hasn't been logged." });
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        {/* Remount per open so the fields start from the current props. */}
-        {open && <ManiLogFormBody {...props} />}
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
+        <DialogContent>
+          {/* Remount per open so the fields start from the current props. */}
+          {open && (
+            <ManiLogFormBody
+              {...props}
+              onStateChange={(next) => {
+                state.current = next;
+              }}
+              onRequestClose={requestClose}
+              onDone={(saved) => {
+                state.current = { ...UNTOUCHED, saved };
+                close();
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={asking !== null} onOpenChange={(next) => !next && setAsking(null)}>
+        <DialogContent className="sm:max-w-sm" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{asking?.title}</DialogTitle>
+            <DialogDescription>{asking?.text}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="destructive" onClick={close}>
+              Discard
+            </Button>
+            <Button type="button" autoFocus onClick={() => setAsking(null)}>
+              Keep editing
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
 function ManiLogFormBody({
-  onOpenChange,
   todayIso,
   collection,
   collectionLoading,
+  collectionError,
+  onRetryCollection,
   manicure,
   initialDate,
   initialShadeIds,
   initialEntries,
-  onSaved,
-}: ManiLogFormProps) {
+  onStateChange,
+  onRequestClose,
+  onDone,
+}: ManiLogFormProps & {
+  onStateChange: (state: FormState) => void;
+  onRequestClose: () => void;
+  onDone: (saved: ManicureMutationResponse) => void;
+}) {
   const editing = Boolean(manicure);
   const pickable = useMemo(() => pickablePolishes(collection), [collection]);
-  const [wornOn, setWornOn] = useState(manicure?.wornOn ?? initialDate ?? todayIso);
-  const [notes, setNotes] = useState(manicure?.notes ?? "");
-  const [entries, setEntries] = useState<ManiFormEntry[]>(() => {
-    if (manicure) return manicure.polishes.map(entryFromManicurePolish);
+  /** The form as it was opened or last saved. */
+  const [start, setStart] = useState<ManiDraft>(() => {
     const initial = initialEntries ?? (initialShadeIds ?? []).map((shadeId) => ({ shadeId, role: undefined }));
-    return initial.flatMap(({ shadeId, role }) => {
-      const polish = collection.find((p) => p.id === shadeId);
-      return polish ? [entryFromPolish(polish, role)] : [];
-    });
+    return {
+      wornOn: manicure?.wornOn ?? initialDate ?? todayIso,
+      notes: manicure?.notes ?? "",
+      entries: manicure
+        ? manicure.polishes.map(entryFromManicurePolish)
+        : initial.flatMap(({ shadeId, role }) => {
+            const polish = collection.find((p) => p.id === shadeId);
+            return polish && canLogPolish(polish) ? [entryFromPolish(polish, role)] : [];
+          }),
+      photo: initialManiPhotoDraft(manicure),
+    };
   });
+  const [wornOn, setWornOn] = useState(start.wornOn);
+  const [notes, setNotes] = useState(start.notes);
+  const [entries, setEntries] = useState<ManiFormEntry[]>(start.entries);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  /** Set at once: `saving` disables the button only after the next render. */
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [photo, setPhoto] = useState<ManiPhotoDraft>(() => initialManiPhotoDraft(manicure));
+  const [photo, setPhoto] = useState<ManiPhotoDraft>(start.photo);
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  /** One id for this mani, whatever number of attempts it takes to log it. */
+  const [clientRequestId] = useState(newClientRequestId);
+  /** The mani once this form has saved it; the form stays open only when the photo then failed. */
+  const [saved, setSaved] = useState<ManicureMutationResponse | null>(null);
+  const [photoFailure, setPhotoFailure] = useState<string | null>(null);
 
-  const results = useMemo(
-    () => (search.trim() ? filterPickable(pickable, search).slice(0, MAX_PICKER_RESULTS) : []),
-    [pickable, search]
-  );
+  const fieldsChanged = isManiDraftChanged({ wornOn, notes, entries, photo: start.photo }, start);
+  const changed = preparingPhoto || isManiDraftChanged({ wornOn, notes, entries, photo }, start);
+
+  useEffect(() => {
+    onStateChange({ busy: saving, changed, saved });
+  });
+
+  // Closing the tab or reloading would lose it too; the browser asks in its own words.
+  useEffect(() => {
+    if (!changed && !saving) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed, saving]);
+
+  const matches = useMemo(() => (search.trim() ? filterPickable(pickable, search) : []), [pickable, search]);
+  const results = matches.slice(0, MAX_PICKER_RESULTS);
+
+  const isPicked = (entry: ManiFormEntry) => entries.some((e) => e.shadeId === entry.shadeId && e.role === entry.role);
 
   function addPolish(polish: Polish) {
-    setEntries((current) => {
-      const entry = entryFromPolish(polish);
-      if (current.some((e) => e.shadeId === entry.shadeId && e.role === entry.role)) return current;
-      return [...current, entry];
-    });
+    const entry = entryFromPolish(polish);
+    if (!isPicked(entry)) setEntries((current) => [...current, entry]);
     setSearch("");
     setError(null);
   }
@@ -143,6 +271,7 @@ function ManiLogFormBody({
     setPhotoError(null);
     try {
       setPhoto({ kind: "pending", dataUrl: await prepareNailPhotoUpload(file) });
+      setPhotoFailure(null);
     } catch (err: unknown) {
       setPhotoError(photoErrorMessage(err));
     } finally {
@@ -150,55 +279,82 @@ function ManiLogFormBody({
     }
   }
 
-  /** Apply the photo change to the just-saved manicure; returns it updated, or an error message. */
-  async function savePhoto(saved: ManicureMutationResponse): Promise<{ saved: ManicureMutationResponse; error?: string }> {
-    const action = maniPhotoSaveAction(photo, manicure);
-    try {
-      if (action.kind === "upload") {
-        const uploaded = await uploadManicurePhoto(saved.id, action.dataUrl);
-        return { saved: { ...saved, photoImageId: uploaded.photoImageId, photoUrl: uploaded.photoUrl } };
-      }
-      if (action.kind === "delete") {
-        await deleteManicurePhoto(saved.id);
-        return { saved: { ...saved, photoImageId: null, photoUrl: null } };
-      }
-    } catch (err: unknown) {
-      return { saved, error: photoErrorMessage(err) };
+  /** Create or update the mani, whichever is still to do. */
+  async function saveMani(request: ManicureCreateRequest): Promise<ManicureMutationResponse> {
+    if (saved && maniMatchesRequest(saved, request)) return saved;
+    const existing = saved ?? manicure;
+    if (existing) return updateManicure(existing.id, request);
+
+    const logged = await createManicure({ ...request, clientRequestId });
+    trackManiLogged({ polishCount: logged.polishes.length, via: "form" });
+    // An earlier attempt got through although its answer was lost, and the form was changed since.
+    return maniMatchesRequest(logged, request) ? logged : updateManicure(logged.id, request);
+  }
+
+  /** Apply the photo change to the just-saved manicure. */
+  async function savePhoto(mani: ManicureMutationResponse): Promise<ManicureMutationResponse> {
+    const action = maniPhotoSaveAction(photo, mani);
+    if (action.kind === "upload") {
+      const { photoImageId, photoUrl } = await uploadManicurePhoto(mani.id, action.dataUrl);
+      return { ...mani, photoImageId, photoUrl };
     }
-    return { saved };
+    if (action.kind === "delete") {
+      await deleteManicurePhoto(mani.id);
+      return { ...mani, photoImageId: null, photoUrl: null };
+    }
+    return mani;
+  }
+
+  async function save(values: ManiFormValues) {
+    let mani: ManicureMutationResponse;
+    try {
+      mani = await saveMani(buildManicureRequest(values));
+    } catch (err: unknown) {
+      setError(maniErrorMessage(err, "Could not save the mani."));
+      return;
+    }
+    setSaved(mani);
+    setStart({ ...values, photo: initialManiPhotoDraft(mani) });
+    try {
+      mani = await savePhoto(mani);
+    } catch (err: unknown) {
+      setPhotoFailure(photoErrorMessage(err));
+      return;
+    }
+    toast.success(editing ? "Mani updated" : "Mani logged", {
+      description: `${mani.polishes.length} polish${mani.polishes.length === 1 ? "" : "es"} · ${formatWornOn(mani.wornOn, todayIso)}`,
+    });
+    onDone(mani);
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    // The page this form is on may handle submits of its own; React bubbles them through the dialog.
+    event.stopPropagation();
+    if (submitting.current) return;
     const values = { wornOn, entries, notes };
-    const problem = validateManiForm(values, todayIso);
+    // Not `todayIso`: the form may have been open since before midnight.
+    const problem = validateManiForm(values, toLocalIsoDate(new Date()));
     if (problem) {
       setError(problem);
       return;
     }
+    submitting.current = true;
     setSaving(true);
     setError(null);
+    setPhotoFailure(null);
     try {
-      const request = buildManicureRequest(values);
-      const written = manicure ? await updateManicure(manicure.id, request) : await createManicure(request);
-      if (!manicure) trackManiLogged({ polishCount: written.polishes.length, via: "form" });
-      const { saved, error: photoFailure } = await savePhoto(written);
-      toast.success(editing ? "Mani updated" : "Mani logged", {
-        description: `${saved.polishes.length} polish${saved.polishes.length === 1 ? "" : "es"} · ${saved.wornOn}`,
-      });
-      if (photoFailure) {
-        toast.error("The mani was saved, but its photo wasn't", {
-          description: `${photoFailure} Edit the mani to try again.`,
-        });
-      }
-      onSaved(saved);
-      onOpenChange(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not save the mani.");
+      await save(values);
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
+
+  const photoAction = maniPhotoSaveAction(photo, saved ?? manicure);
+  let submitLabel = editing ? "Save changes" : "Log mani";
+  if (saved) submitLabel = fieldsChanged ? "Save changes" : photoAction.kind === "keep" ? "Done" : "Retry photo";
+  if (saving) submitLabel = "Saving…";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -217,7 +373,7 @@ function ManiLogFormBody({
           id="mani-worn-on"
           type="date"
           value={wornOn}
-          max={addDays(todayIso, 1)}
+          max={todayIso}
           onChange={(event) => setWornOn(event.target.value)}
           required
         />
@@ -227,52 +383,95 @@ function ManiLogFormBody({
         <label htmlFor="mani-polish-search" className="text-sm font-medium">
           Polishes ({entries.length}/{MAX_MANICURE_POLISHES})
         </label>
-        <Input
-          id="mani-polish-search"
-          placeholder={collectionLoading ? "Loading your collection…" : "Search your collection by brand or name"}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          disabled={collectionLoading || entries.length >= MAX_MANICURE_POLISHES}
-          autoComplete="off"
-        />
+        {collectionError && pickable.length === 0 ? (
+          <RetryNotice
+            message={`Your collection didn't load, so there is nothing to pick from yet. ${collectionError}`}
+            onRetry={() => onRetryCollection?.()}
+            busy={collectionLoading}
+          />
+        ) : !collectionLoading && pickable.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Only polishes you own can be logged, and there are none in your collection yet.{" "}
+            <Link
+              href={CATALOG_SEARCH_HREF}
+              className="inline-flex items-center text-primary underline underline-offset-4 pointer-coarse:min-h-11"
+            >
+              Find your polishes
+            </Link>
+          </p>
+        ) : (
+          <Input
+            id="mani-polish-search"
+            placeholder={collectionLoading ? "Loading your collection…" : "Search your collection"}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter picks the only match; it must not log a mani that is still being put together.
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (matches.length === 1) addPolish(matches[0]);
+            }}
+            disabled={collectionLoading || entries.length >= MAX_MANICURE_POLISHES}
+            autoComplete="off"
+          />
+        )}
+        {entries.length >= MAX_MANICURE_POLISHES && (
+          <p className="text-sm text-muted-foreground">That is the most one mani can hold.</p>
+        )}
         {search.trim() && (
-          <ul className="max-h-56 overflow-y-auto rounded-lg border" aria-label="Matching polishes">
-            {results.length === 0 ? (
-              <li className="px-3 py-2 text-sm text-muted-foreground">No owned polish matches.</li>
-            ) : (
-              results.map((polish) => {
-                const entry = entryFromPolish(polish);
-                return (
-                  <li key={polish.id}>
-                    <button
-                      type="button"
-                      onClick={() => addPolish(polish)}
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"
-                    >
-                      <ColorDot hex={entry.hex} size="sm" />
-                      <span className="flex-1 truncate">
-                        <span className="font-medium">{polish.brand}</span> {polish.name}
-                      </span>
-                      <Plus className="size-4 text-muted-foreground" aria-hidden />
-                    </button>
-                  </li>
-                );
-              })
+          <div className="rounded-lg border">
+            <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+              {matches.length === 0
+                ? "No polish you own matches."
+                : matches.length > results.length
+                  ? `The first ${results.length} of ${matches.length} matches. Type more to narrow them down.`
+                  : `${matches.length} ${matches.length === 1 ? "match" : "matches"}`}
+            </p>
+            {results.length > 0 && (
+              <ul className="max-h-56 overflow-y-auto border-t" aria-label="Matching polishes">
+                {results.map((polish) => {
+                  const entry = entryFromPolish(polish);
+                  const picked = isPicked(entry);
+                  return (
+                    <li key={polish.id}>
+                      <button
+                        type="button"
+                        onClick={() => addPolish(polish)}
+                        disabled={picked}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:bg-muted pointer-coarse:min-h-11"
+                      >
+                        <ColorDot hex={entry.hex} size="sm" className="shrink-0" />
+                        <span className="min-w-0 flex-1 break-words">
+                          <span className="font-medium">{polish.brand}</span> {polish.name}
+                        </span>
+                        {picked ? (
+                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                            <Check className="size-4" aria-hidden="true" />
+                            Picked
+                          </span>
+                        ) : (
+                          <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-          </ul>
+          </div>
         )}
 
         {entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No polishes picked yet.</p>
+          pickable.length > 0 && <p className="text-sm text-muted-foreground">No polishes picked yet.</p>
         ) : (
           <ol className="space-y-1.5">
             {entries.map((entry, index) => (
               <li
                 key={`${entry.shadeId}-${entry.role}-${index}`}
-                className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
+                className="flex flex-wrap items-center justify-end gap-x-2 rounded-lg border px-2.5 py-1.5"
               >
-                <ColorDot hex={entry.hex} size="sm" />
-                <span className="flex-1 truncate text-sm">
+                <ColorDot hex={entry.hex} size="sm" className="shrink-0" />
+                <span className="min-w-40 flex-1 break-words text-sm">
                   <span className="font-medium">{entry.brand}</span> {entry.name}
                 </span>
                 <Select value={entry.role} onValueChange={(value) => setRole(index, value as ManicurePolishRole)}>
@@ -289,7 +488,7 @@ function ManiLogFormBody({
                 </Select>
                 <Button
                   type="button"
-                  size="icon-xs"
+                  size="icon-sm"
                   variant="ghost"
                   onClick={() => removeEntry(index)}
                   aria-label={`Remove ${entry.brand} ${entry.name}`}
@@ -328,12 +527,7 @@ function ManiLogFormBody({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={photo.dataUrl} alt="New mani photo" className="size-full object-cover" />
             ) : photo.url ? (
-              <PrivateImage
-                src={photo.url}
-                alt="Mani photo"
-                className="size-full object-cover"
-                fallback={<PhotoUnavailable />}
-              />
+              <PrivateImage src={photo.url} alt="Mani photo" className="size-full object-cover" />
             ) : (
               <PhotoUnavailable />
             )}
@@ -350,7 +544,10 @@ function ManiLogFormBody({
               size="sm"
               variant="outline"
               disabled={saving || preparingPhoto}
-              onClick={() => setPhoto({ kind: "none" })}
+              onClick={() => {
+                setPhoto({ kind: "none" });
+                setPhotoFailure(null);
+              }}
             >
               <Trash2 aria-hidden="true" />
               Remove photo
@@ -374,13 +571,22 @@ function ManiLogFormBody({
         </p>
       )}
 
+      {photoFailure && (
+        <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-sm">
+          <p className="font-medium">
+            {photoAction.kind === "delete" ? "The mani is saved, but its photo is still there." : "The mani is saved, but its photo isn't."}
+          </p>
+          <p className="text-muted-foreground">{photoFailure}</p>
+        </div>
+      )}
+
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-          Cancel
+        <Button type="button" variant="outline" onClick={onRequestClose} disabled={saving}>
+          {saved ? "Close" : "Cancel"}
         </Button>
         <Button type="submit" disabled={saving || preparingPhoto}>
           {saving && <Loader2 className="size-4 animate-spin" />}
-          {editing ? "Save changes" : "Log mani"}
+          {submitLabel}
         </Button>
       </DialogFooter>
     </form>

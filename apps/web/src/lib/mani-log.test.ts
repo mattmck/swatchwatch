@@ -3,21 +3,31 @@ import assert from "node:assert/strict";
 import type { Manicure, Polish } from "swatchwatch-shared";
 import {
   addDays,
-  buildCalendarStrip,
+  addMonths,
+  buildCalendarMonth,
   buildManicureRequest,
-  calendarStripRange,
+  calendarMonthRange,
   canLogPolish,
   defaultRoleFor,
   filterPickable,
+  formatDateInWords,
+  formatMonth,
   formatWornOn,
   initialManiPhotoDraft,
+  isManiDraftChanged,
+  maniErrorMessage,
+  maniMatchesRequest,
   maniPhotoSaveAction,
   manicureHexes,
+  monthOf,
+  newClientRequestId,
   pickablePolishes,
   quickLogRequest,
   startOfWeek,
   toLocalIsoDate,
   validateManiForm,
+  withSavedManicure,
+  type ManiDraft,
   type ManiFormEntry,
 } from "./mani-log";
 
@@ -66,8 +76,25 @@ describe("date helpers", () => {
     assert.equal(startOfWeek("2026-10-18"), "2026-10-12"); // Sunday
   });
 
-  it("the strip range covers whole weeks ending with the current one", () => {
-    assert.deepEqual(calendarStripRange("2026-10-17", 6), { from: "2026-09-07", to: "2026-10-18" });
+  it("months step across years, and any earlier month can be reached", () => {
+    assert.equal(monthOf("2026-10-17"), "2026-10");
+    assert.equal(addMonths("2026-01", -1), "2025-12");
+    assert.equal(addMonths("2026-12", 1), "2027-01");
+    assert.equal(addMonths("2026-10", -120), "2016-10");
+  });
+
+  it("a month's range covers the whole weeks it touches", () => {
+    assert.deepEqual(calendarMonthRange("2026-10"), { from: "2026-09-28", to: "2026-11-01" });
+    assert.deepEqual(calendarMonthRange("2027-02"), { from: "2027-02-01", to: "2027-02-28" }, "exactly four weeks");
+    assert.deepEqual(calendarMonthRange("1900-01"), { from: "1900-01-01", to: "1900-02-04" }, "nothing before the API's first date");
+  });
+
+  it("writes months and dates in words", () => {
+    assert.match(formatMonth("2026-12"), /2026/);
+    const words = formatDateInWords("2026-12-24");
+    assert.match(words, /24/);
+    assert.match(words, /2026/);
+    assert.doesNotMatch(words, /12/, "the month is a word");
   });
 
   it("formatWornOn says Today / Yesterday, else a short date (year only when different)", () => {
@@ -79,29 +106,46 @@ describe("date helpers", () => {
   });
 });
 
-describe("buildCalendarStrip", () => {
-  it("lays out weeks oldest first, Monday to Sunday, with the day's manicures", () => {
-    const weeks = buildCalendarStrip(
+describe("buildCalendarMonth", () => {
+  it("lays out the month's weeks, Monday to Sunday, with the day's manicures", () => {
+    const weeks = buildCalendarMonth(
       [
         manicure("1", "2026-10-17", [mp("10", "base", "#111111"), mp("11", "color", "#FF0000", 1)]),
         manicure("2", "2026-10-17", [mp("11", "color", "#FF0000")]),
-        manicure("3", "2026-09-07", [mp("12", "color", "#00FF00")]),
-        manicure("4", "2026-08-01", [mp("12", "color", "#00FF00")]), // outside the strip
+        manicure("3", "2026-09-28", [mp("12", "color", "#00FF00")]),
+        manicure("4", "2026-08-01", [mp("12", "color", "#00FF00")]), // another month
       ],
-      "2026-10-17",
-      6
+      "2026-10",
+      "2026-10-17"
     );
-    assert.equal(weeks.length, 6);
+    assert.equal(weeks.length, 5);
     assert.ok(weeks.every((week) => week.length === 7));
-    assert.equal(weeks[0][0].date, "2026-09-07");
-    assert.deepEqual(weeks[0][0].hexes, ["#00FF00"]);
-    const today = weeks[5][5];
+    const [first] = weeks[0];
+    assert.equal(first.date, "2026-09-28");
+    assert.equal(first.inMonth, false, "the days before the 1st fill up its week");
+    assert.deepEqual(first.hexes, ["#00FF00"]);
+    const today = weeks[2][5];
     assert.equal(today.date, "2026-10-17");
-    assert.equal(today.isToday, true);
+    assert.equal(today.isToday && today.inMonth, true);
     assert.equal(today.manicures.length, 2);
     assert.deepEqual(today.hexes, ["#FF0000", "#111111"], "deduped, color before base");
-    assert.equal(weeks[5][6].isFuture, true);
+    assert.equal(weeks[2][6].isFuture, true);
     assert.equal(weeks.flat().reduce((n, day) => n + day.manicures.length, 0), 3);
+  });
+});
+
+describe("withSavedManicure", () => {
+  const rows = [manicure("5", "2026-10-10"), manicure("3", "2026-10-08"), manicure("2", "2026-10-08")];
+  const idsOf = (list: Manicure[]) => list.map((m) => m.id);
+
+  it("puts a new mani in its place, newest first", () => {
+    assert.deepEqual(idsOf(withSavedManicure(rows, manicure("6", "2026-10-08"))), ["5", "6", "3", "2"]);
+  });
+  it("replaces an edited one and moves it with its date", () => {
+    assert.deepEqual(idsOf(withSavedManicure(rows, manicure("5", "2026-10-01"))), ["3", "2", "5"]);
+  });
+  it("drops one that no longer belongs", () => {
+    assert.deepEqual(idsOf(withSavedManicure(rows, manicure("5", "2026-10-10"), () => false)), ["3", "2"]);
   });
 });
 
@@ -130,8 +174,7 @@ describe("form helpers", () => {
     const ok = { wornOn: "2026-10-17", entries: [entry("1")], notes: "" };
     assert.equal(validateManiForm(ok, "2026-10-17"), null);
     assert.match(validateManiForm({ ...ok, wornOn: "" }, "2026-10-17")!, /date/);
-    assert.equal(validateManiForm({ ...ok, wornOn: "2026-10-18" }, "2026-10-17"), null, "timezone slack");
-    assert.match(validateManiForm({ ...ok, wornOn: "2026-10-19" }, "2026-10-17")!, /future/);
+    assert.match(validateManiForm({ ...ok, wornOn: "2026-10-18" }, "2026-10-17")!, /future/, "tomorrow");
     assert.match(validateManiForm({ ...ok, entries: [] }, "2026-10-17")!, /at least one/);
     assert.match(validateManiForm({ ...ok, entries: [entry("1"), entry("1")] }, "2026-10-17")!, /twice/);
     assert.equal(validateManiForm({ ...ok, entries: [entry("1"), entry("1", "accent")] }, "2026-10-17"), null);
@@ -188,7 +231,7 @@ describe("form helpers", () => {
     );
   });
 
-  it("the picker offers owned and destash polishes, filtered on brand + name terms", () => {
+  it("the picker offers owned polishes, filtered on brand + name terms", () => {
     const polishes = [
       polish("1", { status: "owned", brand: "Holo Taco", name: "Rainbow Bridge" }),
       polish("2", { status: "wishlist", brand: "Holo Taco", name: "Wish" }),
@@ -196,9 +239,9 @@ describe("form helpers", () => {
       polish("4", { brand: "Catalog", name: "Only" }),
     ];
     const pickable = pickablePolishes(polishes);
-    assert.deepEqual(pickable.map((p) => p.id), ["1", "3"]);
+    assert.deepEqual(pickable.map((p) => p.id), ["1"]);
     assert.deepEqual(filterPickable(pickable, "holo bridge").map((p) => p.id), ["1"]);
-    assert.deepEqual(filterPickable(pickable, "  ").map((p) => p.id), ["1", "3"]);
+    assert.deepEqual(filterPickable(pickable, "  ").map((p) => p.id), ["1"]);
   });
 
   it("never offers an accessory in the picker (#349)", () => {
@@ -210,11 +253,65 @@ describe("form helpers", () => {
     assert.deepEqual(pickablePolishes(rows).map((p) => p.id), ["3", "1"]);
   });
 
-  it("only polishes with an inventory row can be logged", () => {
+  it("only owned polishes can be logged, as in the picker and the API", () => {
     assert.equal(canLogPolish({ status: "owned" }), true);
-    assert.equal(canLogPolish({ status: "archived" }), true);
-    assert.equal(canLogPolish({ status: null }), false);
-    assert.equal(canLogPolish({}), false);
+    assert.equal(canLogPolish({ status: "owned", productCategory: "accessory" }), false);
+    for (const status of ["wishlist", "destash", "archived", null, undefined] as const) {
+      assert.equal(canLogPolish({ status }), false, String(status));
+    }
+  });
+});
+
+describe("mani form draft", () => {
+  const picked = (shadeId: string, role: ManiFormEntry["role"] = "color"): ManiFormEntry => ({ shadeId, role, brand: "B", name: "N" });
+  const start: ManiDraft = { wornOn: "2026-10-17", notes: "glossy", entries: [picked("1")], photo: { kind: "none" } };
+
+  it("is unchanged as opened, also when it opened with a polish picked", () => {
+    assert.equal(isManiDraftChanged(start, start), false);
+    assert.equal(isManiDraftChanged({ ...start, notes: " glossy " }, start), false, "only spaces around the notes");
+    assert.equal(isManiDraftChanged({ ...start, entries: [picked("1")] }, start), false);
+  });
+
+  it("any change that closing would lose counts", () => {
+    assert.equal(isManiDraftChanged({ ...start, wornOn: "2026-10-16" }, start), true);
+    assert.equal(isManiDraftChanged({ ...start, notes: "chipped" }, start), true);
+    assert.equal(isManiDraftChanged({ ...start, entries: [] }, start), true);
+    assert.equal(isManiDraftChanged({ ...start, entries: [picked("1", "accent")] }, start), true);
+    assert.equal(isManiDraftChanged({ ...start, photo: { kind: "pending", dataUrl: "data:," } }, start), true);
+    const withPhoto: ManiDraft = { ...start, photo: { kind: "saved", imageId: "9", url: null } };
+    assert.equal(isManiDraftChanged(withPhoto, withPhoto), false);
+    assert.equal(isManiDraftChanged({ ...withPhoto, photo: { kind: "none" } }, withPhoto), true, "photo removed");
+  });
+
+  it("maniMatchesRequest tells whether an update is still needed", () => {
+    const saved = { ...manicure("1", "2026-10-17", [mp("2", "topper", "#000000", 1), mp("1", "color", "#000000", 0)]), notes: "glossy" };
+    const request = buildManicureRequest({ wornOn: "2026-10-17", notes: "glossy ", entries: [picked("1"), picked("2", "topper")] });
+    assert.equal(maniMatchesRequest(saved, request), true);
+    assert.equal(maniMatchesRequest(saved, { ...request, notes: null }), false);
+    assert.equal(maniMatchesRequest(saved, { ...request, wornOn: "2026-10-16" }), false);
+    assert.equal(maniMatchesRequest(saved, { ...request, polishes: [...request.polishes].reverse() }), false);
+    assert.equal(maniMatchesRequest({ ...saved, notes: null }, { ...request, notes: null }), true);
+  });
+
+  it("newClientRequestId makes UUIDs, also where crypto.randomUUID is missing (http on a LAN)", () => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    assert.match(newClientRequestId(), uuid);
+    const own = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      const made = [newClientRequestId(), newClientRequestId()];
+      assert.match(made[0], uuid);
+      assert.notEqual(made[0], made[1]);
+    } finally {
+      if (own) Object.defineProperty(crypto, "randomUUID", own);
+      else delete (crypto as { randomUUID?: unknown }).randomUUID;
+    }
+  });
+
+  it("maniErrorMessage words a time-out itself and passes on what the server said", () => {
+    assert.match(maniErrorMessage(new DOMException("signal timed out", "TimeoutError"), "x"), /took too long/);
+    assert.equal(maniErrorMessage(new Error("Only polishes you own can be logged as worn."), "x"), "Only polishes you own can be logged as worn.");
+    assert.equal(maniErrorMessage("?", "Please try again."), "Please try again.");
   });
 });
 
