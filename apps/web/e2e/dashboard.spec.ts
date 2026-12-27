@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 
-/** The dashboard at phone width, with the collection answered here. */
+/** The dashboard at phone width, with the collection answered here and every feature off (#969). */
 async function mockCollection(page: Page, polishes: Record<string, unknown>[]) {
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(false) } }));
   await page.route("**/api/polishes?*", (route) =>
     route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 100 } })
   );

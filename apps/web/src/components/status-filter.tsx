@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { ToggleChip } from "@/components/toggle-chip";
 import { POLISH_STATUS_LABELS, POLISH_STATUS_OPTIONS } from "@/lib/inventory-status";
 import {
@@ -38,7 +38,7 @@ interface StatusFilterProps {
 /**
  * Ownership filters for the `/polishes` table (issue #262). `StatusPresets` is the All / My
  * Collection / Wishlist switch; `StatusMenu` picks any combination (e.g. Destash + Archived) and,
- * outside the beta, "Untried" (owned, never tried). The presets are shortcuts for the status list,
+ * with the mani log on (#969), "Untried" (owned, never tried). The presets are shortcuts for the status list,
  * so there is one source of truth (`status=` in the URL).
  */
 export function StatusPresets({ statuses, onStatusesChange, className }: StatusFilterProps & { className?: string }) {
@@ -69,6 +69,7 @@ export function StatusMenu({
   onUntriedChange,
 }: StatusFilterProps & { untried: boolean; onUntriedChange: (untried: boolean) => void }) {
   const preset = statusPresetFor(statuses);
+  const features = useUserFeatures();
   return (
     <>
       <DropdownMenu>
@@ -106,8 +107,8 @@ export function StatusMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Tried dates are part of the wear features, which are not in the beta. */}
-      {(SHOW_NON_BETA_FEATURES || untried) && (
+      {/* Tried dates belong to the mani log. A link can still set the filter; then it can be cleared here. */}
+      {(features.maniLog || untried) && (
       <ToggleChip
         pressed={untried}
         onPressedChange={onUntriedChange}

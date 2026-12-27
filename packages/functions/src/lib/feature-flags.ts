@@ -1,4 +1,4 @@
-import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse } from "swatchwatch-shared";
+import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse, type UserFeatureName } from "swatchwatch-shared";
 
 /**
  * Feature-flag registry (#313, decision D22): the one place that knows which env var backs a
@@ -26,9 +26,29 @@ export const FEATURE_FLAGS = {
   ingestionStrandedSweep: { env: "INGESTION_STRANDED_SWEEP_ENABLED", public: false },
   /** Leaves every timer and queue consumer out of this app (#885); see `background-functions.ts`. */
   backgroundFunctionsDisabled: { env: "BACKGROUND_FUNCTIONS_DISABLED", public: false },
+  /**
+   * Overrides of the features stored in the `feature_flag` table (#969, `user-features.ts`): on
+   * forces the feature on for everyone, off leaves it to the table.
+   */
+  forceLooks: { env: "FEATURE_LOOKS_ENABLED", public: false },
+  forcePhotoMatch: { env: "FEATURE_PHOTO_MATCH_ENABLED", public: false },
+  forceGapMap: { env: "FEATURE_GAP_MAP_ENABLED", public: false },
+  forceManiLog: { env: "FEATURE_MANI_LOG_ENABLED", public: false },
+  forceStats: { env: "FEATURE_STATS_ENABLED", public: false },
+  forceManualAdd: { env: "FEATURE_MANUAL_ADD_ENABLED", public: false },
 } as const satisfies Record<string, FeatureFlagDefinition>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
+
+/** The override flag of each user-facing feature. */
+export const FEATURE_OVERRIDE_FLAGS: Record<UserFeatureName, FeatureFlagName> = {
+  looks: "forceLooks",
+  photoMatch: "forcePhotoMatch",
+  gapMap: "forceGapMap",
+  maniLog: "forceManiLog",
+  stats: "forceStats",
+  manualAdd: "forceManualAdd",
+};
 
 export function parseFlagValue(raw: string | undefined, lenient = false): boolean {
   const value = raw?.trim().toLowerCase();

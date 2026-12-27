@@ -633,7 +633,9 @@ CREATE TABLE admin_audit_event (
       -- admin Sources tab (migration 20261111120000000): data source permission / on-off / images
       -- and brand create / profile edits; target_user_id NULL, ids in changes
       'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
-      'brand.create', 'brand.profile_update'
+      'brand.create', 'brand.profile_update',
+      -- #969 (migration 20261226232106956): target_user_id NULL, the feature's name in changes
+      'feature_flag.update'
     ))
 );
 
@@ -658,6 +660,19 @@ CREATE TABLE app_settings (
   description TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_by INTEGER REFERENCES app_user(user_id) ON DELETE SET NULL
+);
+
+-- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
+-- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migration seeds every
+-- feature on. user_ids counts only for the 'users' audience, and has no foreign key.
+CREATE TABLE feature_flag (
+  name TEXT PRIMARY KEY,
+  enabled BOOLEAN NOT NULL DEFAULT false,
+  audience TEXT NOT NULL DEFAULT 'everyone',
+  user_ids BIGINT[] NOT NULL DEFAULT '{}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  CONSTRAINT feature_flag_audience_check CHECK (audience IN ('everyone', 'admins', 'users'))
 );
 
 CREATE TABLE finish_type (
