@@ -102,9 +102,18 @@ export function photoMatchHref(state: PhotoMatchUrlState): string {
 }
 
 /**
+ * The id of a place in the results, for the end of a `returnTo` link: the way back then lands where
+ * the user left, and not two screens above it (#1016). A row is named by its color's list as well,
+ * because one polish can be in several.
+ */
+export function matchPlaceId(list: string, polishId?: string): string {
+  return ["match", list.replace("#", "").toLowerCase(), polishId].filter(Boolean).join("-");
+}
+
+/**
  * Color Search with colors of the photo (#989), looking where the match looked, with a "Back to
- * Photo Match" link to `returnTo`. One color lists its closest polishes. Several open as a palette
- * on the harmonies, as a look does: phones fold that panel away otherwise.
+ * Photo Match" link to `returnTo`. One color lists its closest polishes; several list the closest to
+ * each of them. Never on the harmonies: those are colors the photo does not have (#1016).
  */
 export function photoColorSearchHref(hexes: readonly string[], scope: MatchScope, returnTo: string): string {
   const palette = hexes
@@ -114,7 +123,7 @@ export function photoColorSearchHref(hexes: readonly string[], scope: MatchScope
   return colorSearchHref({
     ...DEFAULT_COLOR_SEARCH_STATE,
     color: palette[0] ?? null,
-    harmony: palette.length > 1 ? "all" : "similar",
+    harmony: palette.length > 1 ? "palette" : "similar",
     paletteAnchors: palette,
     resultsScope: scope === "owned" ? "collection" : "all",
     availabilityFilter: scope === "wishlist" ? "wishlist" : "all",

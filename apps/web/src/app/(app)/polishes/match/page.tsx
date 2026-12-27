@@ -12,10 +12,12 @@ import type {
 } from "swatchwatch-shared";
 import { ChevronDown, ImageUp, Palette, X } from "lucide-react";
 import { toast } from "sonner";
-import { deletePolish, getPolishDupes, matchPolishesToImage, updatePolish } from "@/lib/api";
+import { getPolishDupes, matchPolishesToImage } from "@/lib/api";
+import { showAddedToast } from "@/lib/added-toast";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import type { DownscaledImage } from "@/lib/image-downscale";
 import { cropDownscaledImage } from "@/lib/image-crop";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
 import { DEFAULT_REGION, type ImageRegion } from "@/lib/image-region";
 import { prepareMatchPhoto } from "@/lib/match-photo";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
@@ -37,6 +39,7 @@ import {
 import {
   buildPhotoMatchQueryString,
   hasMatchFilters,
+  matchPlaceId,
   matchRequestKey,
   parsePhotoMatchState,
   photoColorSearchHref,
@@ -59,8 +62,9 @@ import {
   optimisticPolish,
   statusChangeEvent,
   type CollectionAction,
+  type CollectionActionRequest,
 } from "@/lib/collection-actions";
-import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
+import { isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { shadeGuardKey, type AddGuardIntent } from "@/lib/add-guard";
 import { buildFinishOptions } from "@/lib/finish-options";
 import {
@@ -93,11 +97,12 @@ import {
   ExtractedPalette,
   ImageDropZone,
   MatchEmptyState,
+  MatchProgress,
   MatchResultsList,
   PhotoPreview,
   type ImageSource,
 } from "./match-components";
-import { colorName, formatFraction, matchErrorMessage, nameColors } from "./match-utils";
+import { colorName, formatFraction, matchErrorMessage, matchSummary, nameColors } from "./match-utils";
 
 /** Palette and result sizes asked of the API: 8 colors so hiding background/skin still leaves enough. */
 const MATCH_REQUEST = { maxColors: 8, perColorLimit: 8, limit: 20 } as const;
@@ -218,6 +223,10 @@ function PolishImageMatchContent() {
   const requestIdRef = useRef(0);
   const photoIdRef = useRef(0);
   const resultsRef = useRef<HTMLDivElement>(null);
+  /** The matches themselves, below the filters and the palette: where the line under the photo leads. */
+  const listRef = useRef<HTMLDivElement>(null);
+  /** The line under the photo; hidden where the results are beside the photo. */
+  const progressRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<MatchImageTrigger>("filters");
 
   /** `trigger` is null when a result from before is only brought up to date (nothing to report). */
@@ -306,6 +315,39 @@ function PolishImageMatchContent() {
     [setPalette]
   );
 
+  // A new photo or area: keep what its match is doing in view, and the focus with it, for the button
+  // that started it is gone (#1016).
+  const seenImageRef = useRef(image);
+  const areaMatchedRef = useRef(false);
+  /** The photo on screen is new, and has no height until it is decoded: it is scrolled to again then. */
+  const isNewPhotoRef = useRef(false);
+  const matchTarget = () => {
+    const line = progressRef.current;
+    return line && line.offsetParent !== null ? line : resultsRef.current;
+  };
+  useEffect(() => {
+    if (image === seenImageRef.current) return;
+    seenImageRef.current = image;
+    const target = matchTarget();
+    if (!image || !target) return;
+    isNewPhotoRef.current = true;
+    const focused = document.activeElement;
+    if (areaMatchedRef.current || !focused || focused === document.body) target.focus({ preventScroll: true });
+    areaMatchedRef.current = false;
+    target.scrollIntoView({ block: "nearest" });
+  }, [image]);
+
+  const handlePhotoShown = useCallback(() => {
+    if (isNewPhotoRef.current) matchTarget()?.scrollIntoView({ block: "nearest" });
+    isNewPhotoRef.current = false;
+  }, []);
+
+  const goToList = useCallback(() => {
+    const target = listRef.current ?? resultsRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }, []);
+
   const handleFile = useCallback(
     async (file: File, source: ImageSource) => {
       const photoId = ++photoIdRef.current;
@@ -330,10 +372,8 @@ function PolishImageMatchContent() {
     if (!whole || !region) return;
     try {
       const crop = await cropDownscaledImage(whole, region);
+      areaMatchedRef.current = true;
       showPhoto(crop, whole, "region", region);
-      // The results are below the photo on a phone.
-      resultsRef.current?.focus({ preventScroll: true });
-      resultsRef.current?.scrollIntoView({ block: "nearest" });
     } catch {
       toast.error("That area couldn’t be matched. Try a larger one.");
     }
@@ -404,17 +444,29 @@ function PolishImageMatchContent() {
   }, []);
 
   const sendUpdate = useCallback(
-    (original: Polish, optimistic: Polish, send: () => Promise<Polish>, onSuccess?: (updated: Polish) => void) => {
+    (
+      original: Polish,
+      optimistic: Polish,
+      request: (current: Polish) => CollectionActionRequest | null,
+      onSuccess?: (updated: Polish) => void
+    ) => {
       const id = original.id;
       applyResponse((prev) => replacePolishInResponse(prev, id, optimistic, original));
       setPendingById((prev) => ({ ...prev, [id]: true }));
-      send()
+      changeFreshPolish(original, request)
         .then((updated) => {
           const server = keepRowExtras(updated, original);
           applyResponse((prev) => replacePolishInResponse(prev, id, server, optimistic));
           onSuccess?.(server);
         })
         .catch((err: unknown) => {
+          if (err instanceof PolishChangedError) {
+            const now = keepRowExtras(err.current, original);
+            applyResponse((prev) => replacePolishInResponse(prev, id, now, optimistic));
+            const { title, description } = changedElsewhereMessage(now);
+            toast(title, { description });
+            return;
+          }
           applyResponse((prev) => replacePolishInResponse(prev, id, original, optimistic));
           toast.error(`${original.brand} ${original.name} wasn’t changed`, {
             description: isApiUnreachable(err) ? loadErrorMessage(err, "") : "Try again in a moment.",
@@ -431,7 +483,8 @@ function PolishImageMatchContent() {
     [applyResponse]
   );
 
-  const onArchivedToastUpdate = useCallback(
+  /** A toast's own button (Undo, an archive reason) changed the polish. */
+  const onToastUpdate = useCallback(
     (updated: Polish) =>
       applyResponse((prev) => {
         const current = findPolishInResponse(prev, updated.id);
@@ -442,16 +495,12 @@ function PolishImageMatchContent() {
 
   const runAction = useCallback(
     (original: Polish, action: CollectionAction, source: QuickActionSource) => {
-      const request = collectionActionRequest(original, action);
-      if (!request) return;
+      if (!collectionActionRequest(original, action)) return;
       const optimistic = optimisticPolish(original, action);
       sendUpdate(
         original,
         optimistic,
-        () =>
-          request.method === "delete"
-            ? deletePolish(original.id).then(() => optimistic)
-            : updatePolish(original.id, request.body),
+        (current) => collectionActionRequest(current, action),
         (updated) => {
           if (action.kind === "set-tried") {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
@@ -461,15 +510,14 @@ function PolishImageMatchContent() {
           if (action.kind === "set-status" && action.status === "wishlist") {
             toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
           } else if (action.kind === "set-status" && action.status === "owned") {
-            toast.success("Added to your collection", { description: `${original.brand} ${original.name}` });
-          }
-          if (action.kind === "set-status" && isArchivingChange(original, action)) {
-            showArchivedToast({ polish: updated, onUpdated: onArchivedToastUpdate });
+            showAddedToast(original, updated, onToastUpdate);
+          } else if (isOwnedPolish(original) && updated.status === "archived") {
+            showArchivedToast({ polish: updated, onUpdated: onToastUpdate });
           }
         }
       );
     },
-    [sendUpdate, onArchivedToastUpdate]
+    [sendUpdate, onToastUpdate]
   );
 
   const handleAction = useCallback(
@@ -488,7 +536,7 @@ function PolishImageMatchContent() {
         fromStatus: original.status,
       });
 
-      // Add guard (#266): "✓ Own" / "♡ wishlist" on a shade the user does not own yet shows its
+      // Add guard (#266): Add or ♡ wishlist on a shade the user does not own yet shows its
       // owned near-dupes first, exactly as on /polishes.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status
@@ -530,12 +578,16 @@ function PolishImageMatchContent() {
         rank,
         fromStatus: original.status,
       });
-      const change = quantityChangeUpdate(original, delta);
-      sendUpdate(original, applyInventoryPatch(original, change), () => updatePolish(original.id, change), (updated) => {
-        if (isArchivingChange(original, change)) showArchivedToast({ polish: updated, onUpdated: onArchivedToastUpdate });
-      });
+      sendUpdate(
+        original,
+        applyInventoryPatch(original, quantityChangeUpdate(original, delta)),
+        (current) => ({ method: "update", body: quantityChangeUpdate(current, delta) }),
+        (updated) => {
+          if (updated.status === "archived") showArchivedToast({ polish: updated, onUpdated: onToastUpdate });
+        }
+      );
     },
-    [pendingById, sendUpdate, onArchivedToastUpdate]
+    [pendingById, sendUpdate, onToastUpdate]
   );
 
   const handleOpen = useCallback((match: PolishMatch, rank: number) => {
@@ -566,7 +618,9 @@ function PolishImageMatchContent() {
   const filtersActive = hasMatchFilters(urlState);
   const clearFilters = () => setUrlState((prev) => ({ ...prev, finish: "all", families: [] }));
   const pageHref = photoMatchHref(urlState);
-  const colorSearch = photoColorSearchHref(active.map((color) => color.hex), urlState.scope, pageHref);
+  /** The page at a place in its results, for links that come back to it. */
+  const placeHref = (list: string, polishId?: string) => `${pageHref}#${matchPlaceId(list, polishId)}`;
+  const colorSearch = photoColorSearchHref(active.map((color) => color.hex), urlState.scope, placeHref("palette"));
   const shownImage = region ? (fullImage ?? image) : image;
   const closeCount = flat.filter((match) => match.confidence === "high").length;
 
@@ -631,13 +685,24 @@ function PolishImageMatchContent() {
             <CardContent className="space-y-4 px-4 sm:px-6">
               <PhotoPreview
                 src={shownImage.dataUrl}
+                cropped={fullImage !== null && !region}
                 width={shownImage.width}
                 height={shownImage.height}
                 region={region}
+                onShown={handlePhotoShown}
                 onRegionChange={setRegion}
                 onConfirm={handleMatchRegion}
                 onCancel={() => setRegion(null)}
               />
+              {!region && (
+                <MatchProgress
+                  ref={progressRef}
+                  summary={response ? matchSummary(flat) : null}
+                  failed={!response && failed !== null}
+                  onShow={goToList}
+                  onRetry={() => void runMatch(image, "filters")}
+                />
+              )}
               <AreaControls
                 region={region}
                 focused={fullImage !== null}
@@ -718,7 +783,7 @@ function PolishImageMatchContent() {
                     </div>
                   )}
                   {palette.length > 0 && (
-                    <div className="space-y-2">
+                    <div id={matchPlaceId("palette")} className="scroll-mt-24 space-y-2">
                       <ExtractedPalette
                         colors={palette}
                         selection={urlState.palette}
@@ -743,6 +808,7 @@ function PolishImageMatchContent() {
                   )}
 
                   <MatchResultsBody
+                    listRef={listRef}
                     response={response}
                     view={urlState.view}
                     scope={urlState.scope}
@@ -751,7 +817,8 @@ function PolishImageMatchContent() {
                     groups={groups}
                     flat={flat}
                     names={names}
-                    colorHref={(hex) => photoColorSearchHref([hex], urlState.scope, pageHref)}
+                    colorHref={(hex) => photoColorSearchHref([hex], urlState.scope, placeHref(hex))}
+                    placeHref={placeHref}
                     renderActions={renderActions}
                     onOpen={handleOpen}
                     onClearFilters={clearFilters}
@@ -884,6 +951,7 @@ function PaletteHint({
 const TIPS = "Try picking just the area you care about, daylight instead of a lamp or flash, and a plain background.";
 
 function MatchResultsBody({
+  listRef,
   response,
   view,
   scope,
@@ -893,12 +961,14 @@ function MatchResultsBody({
   flat,
   names,
   colorHref,
+  placeHref,
   renderActions,
   onOpen,
   onClearFilters,
   onScope,
   onResetPalette,
 }: {
+  listRef: React.Ref<HTMLDivElement>;
   response: PolishImageMatchResponse;
   view: MatchView;
   scope: MatchScope;
@@ -910,6 +980,8 @@ function MatchResultsBody({
   names: Map<string, string>;
   /** Color Search on one of the photo's colors. */
   colorHref: (hex: string) => string;
+  /** This page at a row of a color's list ("all" for the one list), for the way back from the polish. */
+  placeHref: (list: string, polishId?: string) => string;
   renderActions: (match: PolishMatch, rank: number) => React.ReactNode;
   onOpen: (match: PolishMatch, rank: number) => void;
   onClearFilters: () => void;
@@ -1012,16 +1084,23 @@ function MatchResultsBody({
       )}
 
       {view === "list" ? (
-        <div className="space-y-2">
+        <div ref={listRef} tabIndex={-1} role="group" aria-label="Matches" className="scroll-mt-20 space-y-2 outline-none">
           <p className="text-xs text-muted-foreground">
             Top {flat.length} of {response.candidateCount.toLocaleString()} {nounByScope[scope]}{" "}
             {response.candidateCount === 1 ? "polish" : "polishes"}: close matches first, and among those the ones for the
             colors that fill most of the photo.
           </p>
-          <MatchResultsList matches={flat} renderActions={renderActions} onOpen={onOpen} />
+          <MatchResultsList
+            matches={flat}
+            list="all"
+            placeHref={placeHref}
+            showOwned={scope !== "owned"}
+            renderActions={renderActions}
+            onOpen={onOpen}
+          />
         </div>
       ) : (
-        <div className="space-y-5">
+        <div ref={listRef} tabIndex={-1} role="group" aria-label="Matches" className="scroll-mt-20 space-y-5 outline-none">
           {groups.map((group) => (
             <ColorGroupSection
               key={group.hex}
@@ -1029,6 +1108,8 @@ function MatchResultsBody({
               name={names.get(group.hex.toUpperCase()) ?? colorName(group.hex)}
               searchHref={colorHref(group.hex)}
               fraction={response.extractedColors.find((c) => c.hex === group.hex)?.fraction ?? 0}
+              placeHref={placeHref}
+              showOwned={scope !== "owned"}
               renderActions={renderActions}
               onOpen={onOpen}
             />
@@ -1044,6 +1125,8 @@ function ColorGroupSection({
   name,
   searchHref,
   fraction,
+  placeHref,
+  showOwned,
   renderActions,
   onOpen,
 }: {
@@ -1051,14 +1134,23 @@ function ColorGroupSection({
   name: string;
   searchHref: string;
   fraction: number;
+  placeHref: (list: string, polishId?: string) => string;
+  showOwned: boolean;
   renderActions: (match: PolishMatch, rank: number) => React.ReactNode;
   onOpen: (match: PolishMatch, rank: number) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const hex = group.hex.toUpperCase();
+  const [expanded, setExpanded] = useState(() => getPhotoMatchSession()?.expanded.has(hex) ?? false);
+  const toggle = () => {
+    const opened = getPhotoMatchSession()?.expanded;
+    if (expanded) opened?.delete(hex);
+    else opened?.add(hex);
+    setExpanded(!expanded);
+  };
   const shown = expanded ? group.matches : group.matches.slice(0, GROUP_PREVIEW);
   const more = group.matches.length - shown.length;
   return (
-    <section aria-label={`Matches for ${name}`} className="space-y-1">
+    <section id={matchPlaceId(group.hex)} aria-label={`Matches for ${name}`} className="scroll-mt-24 space-y-1">
       <header className="flex items-center gap-2">
         <ColorDot hex={group.hex} size="md" />
         <h3 className="text-sm font-semibold">{name}</h3>
@@ -1067,7 +1159,14 @@ function ColorGroupSection({
       {group.matches.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No polishes to compare with this color.</p>
       ) : (
-        <MatchResultsList matches={shown} renderActions={renderActions} onOpen={onOpen} />
+        <MatchResultsList
+          matches={shown}
+          list={group.hex}
+          placeHref={placeHref}
+          showOwned={showOwned}
+          renderActions={renderActions}
+          onOpen={onOpen}
+        />
       )}
       <div className="flex flex-wrap gap-x-5 pl-2 text-sm">
         {(more > 0 || expanded) && group.matches.length > GROUP_PREVIEW && (
@@ -1075,7 +1174,7 @@ function ColorGroupSection({
             type="button"
             className={INLINE_BUTTON_CLASS}
             aria-label={expanded ? `Show fewer matches for ${name}` : `Show ${more} more matches for ${name}`}
-            onClick={() => setExpanded((value) => !value)}
+            onClick={toggle}
           >
             {expanded ? "Show fewer" : `Show ${more} more`}
           </button>

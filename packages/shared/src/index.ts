@@ -64,6 +64,7 @@ export * from "./color/undertone";
 export * from "./color/thresholds";
 export * from "./color/hex-reconciliation";
 export * from "./color/estimated-hex";
+export * from "./color/photo-match-distance";
 export * from "./color/color-family";
 export * from "./color/dupes";
 export * from "./color/palette-quality";

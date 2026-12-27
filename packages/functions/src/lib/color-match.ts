@@ -19,6 +19,7 @@ import {
   MATCH_SCOPES,
   oklabDistance,
   paletteVibrancyWeight,
+  photoMatchDistance,
   resolveDisplayHex,
 } from "swatchwatch-shared";
 import sharp from "sharp";
@@ -201,7 +202,8 @@ export interface RankPolishMatchesResult {
 }
 
 /**
- * Score each polish by its minimum OKLAB distance to any extracted color and
+ * Score each polish by its minimum distance (`photoMatchDistance`: OKLAB, with tint counting more
+ * between pale colors, #1016) to any extracted color and
  * return the closest `limit`, sorted ascending (ties broken by brand, then name). A color that is
  * only a guess from the shade's name ranks after every measured one and never grades above low, as
  * in color search (`color/estimated-hex.ts`, #848). Polishes without a usable display hex are skipped. Pure — no I/O.
@@ -229,7 +231,7 @@ export function rankPolishMatches(
     let best = targets[0];
     let bestDistance = Infinity;
     for (const target of targets) {
-      const d = oklabDistance(target.lab, lab);
+      const d = photoMatchDistance(target.lab, lab);
       if (d < bestDistance) {
         bestDistance = d;
         best = target;
@@ -282,7 +284,7 @@ export function rankColorMatches(
     if (!hex) continue;
     const target = hexToOklab(hex);
     const matches = candidates
-      .map(({ polish, lab, estimated }) => ({ polish, estimated, distance: oklabDistance(target, lab) }))
+      .map(({ polish, lab, estimated }) => ({ polish, estimated, distance: photoMatchDistance(target, lab) }))
       .sort(
         (a, b) =>
           compareColorSearchRank(a, b) ||

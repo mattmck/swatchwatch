@@ -93,14 +93,29 @@ describe("squaresToFill", () => {
     };
     assert.deepEqual(squaresToFill(map, squares).map(gapCellKey), ["blues-teals:light"]);
   });
+  it("leaves out every square of a color family that is not for the user, and fills up with others", () => {
+    const map = buildGapMap([polish({ vendorHex: RED })]);
+    const few = { available: 10, measured: 10 };
+    const squares = Object.fromEntries(
+      LIGHTNESS_BAND_ORDER.flatMap((band) => [
+        [`yellows-golds:${band}`, { available: 90, measured: 90 }],
+        [`greens:${band}`, few],
+        [`blues-teals:${band}`, few],
+      ])
+    );
+    assert.ok(squaresToFill(map, squares).some((cell) => cell.hueFamily === "yellows-golds"));
+    const rest = squaresToFill(map, squares, ["yellows-golds"]);
+    assert.equal(rest.length, 6);
+    assert.ok(rest.every((cell) => cell.hueFamily !== "yellows-golds"));
+  });
 });
 
 describe("squares in words", () => {
   const cell = { hueFamily: "reds", lightnessBand: "dark" } as const;
   it("says the color, how dark and how many", () => {
-    assert.equal(squareLabel({ ...cell, count: 3 }, "covered"), "Reds, dark: 3 polishes");
-    assert.equal(squareLabel({ ...cell, count: 1 }, "few"), "Reds, dark: 1 polish, just a few");
-    assert.equal(squareLabel({ ...cell, count: 0 }, "none"), "Reds, dark: none yet");
+    assert.equal(squareLabel({ ...cell, count: 3 }, "covered"), "Reds, dark: 3 owned");
+    assert.equal(squareLabel({ ...cell, count: 1 }, "few"), "Reds, dark: 1 owned, just a few");
+    assert.equal(squareLabel({ ...cell, count: 0 }, "none"), "Reds, dark: 0 owned, none yet");
   });
   it("names a square for a heading", () => {
     assert.equal(squareName({ hueFamily: "blues-teals", lightnessBand: "medium-light" }), "Medium light blues/teals");

@@ -6,6 +6,7 @@ import {
   formatFraction,
   matchErrorMessage,
   matchPercent,
+  matchSummary,
   nameColors,
 } from "../app/(app)/polishes/match/match-utils";
 
@@ -36,6 +37,20 @@ describe("match-utils", () => {
     };
     for (const [hex, name] of Object.entries(names)) assert.equal(colorName(hex), name, hex);
     assert.equal(colorName(null), "Unknown color");
+  });
+
+  it("calls a clear orange-red coral, and leaves red and orange alone (#1016)", () => {
+    for (const hex of ["#E8664D", "#E7674E", "#EC5B45", "#FF7F61"]) assert.equal(colorName(hex), "Coral", hex);
+    for (const hex of ["#C8102E", "#E34234", "#D9534F", "#CD5C5C", "#FF4500"]) assert.equal(colorName(hex), "Red", hex);
+    assert.equal(colorName("#F28500"), "Light orange");
+  });
+
+  it("says under the photo how many matches there are to see", () => {
+    const matches = (...grades: ("high" | "medium" | "low")[]) => grades.map((confidence) => ({ confidence }));
+    assert.equal(matchSummary(matches("high", "medium", "low")), "See 2 matches");
+    assert.equal(matchSummary(matches("medium")), "See 1 match");
+    assert.equal(matchSummary(matches("low", "low")), "No close matches. See the nearest");
+    assert.equal(matchSummary([]), "Nothing to show yet. See why");
   });
 
   it("gives every color of a photo its own name", () => {

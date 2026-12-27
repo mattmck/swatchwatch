@@ -10,6 +10,7 @@ import {
   parseGapCellKey,
   resolveDisplayHex,
   type GapCellSupply,
+  type HueFamily,
   type Polish,
 } from "swatchwatch-shared";
 import { ArrowRight, ArrowUp, LayoutGrid } from "lucide-react";
@@ -25,7 +26,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { shadeGuardKey, type AddGuardIntent } from "@/lib/add-guard";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
-import { deletePolish, getGapSquares, getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
+import { showAddedToast } from "@/lib/added-toast";
+import { getGapSquares, getPolishDupes, listAllPolishes, listPolishes } from "@/lib/api";
 import { bringIntoView } from "@/lib/bring-into-view";
 import {
   collectionActionRequest,
@@ -34,12 +36,16 @@ import {
   type CollectionAction,
 } from "@/lib/collection-actions";
 import { DEFAULT_RETURN_TO } from "@/lib/detail-href";
+import { readDeviceAccount } from "@/lib/device-account";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { readNotForMe, writeNotForMe } from "@/lib/gap-families";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
-import { loadErrorMessage } from "@/lib/offline";
+import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 import { CATALOG_SEARCH_HREF, GETTING_STARTED_STEPS } from "@/lib/onboarding";
+import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { trackEvent } from "@/lib/telemetry";
-import { LIST_ROWS, OwnedList, PolishRow, SquareGrid, SquareLegend, SuggestionList } from "./gaps-components";
+import { LIST_ROWS, NotForMeList, OwnedList, PolishRow, SquareGrid, SquareLegend, SuggestionList } from "./gaps-components";
 import {
   buildGapMap,
   gapSearchHref,
@@ -150,10 +156,17 @@ function GapMapView({
   const mapRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const suggestionsRef = useRef<HTMLDivElement>(null);
   const selectedKeyRef = useRef(selectedKey);
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
   }, [selectedKey]);
+
+  // Opened with a square in the address (Back, a link, a reload): its details are what the user came
+  // for, and on a phone they are below the map (#1016).
+  useEffect(() => {
+    if (selectedKeyRef.current) bringIntoView(detailRef.current);
+  }, []);
 
   // How much the catalog has per square, for "What to add next".
   const [supply, setSupply] = useState<Record<string, GapCellSupply> | null>(null);
@@ -220,7 +233,7 @@ function GapMapView({
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking } = useAddGuard();
   const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
 
-  /** Put a saved row where it now belongs: on the map when owned, else back in the list. */
+  /** Put a listed row where it now belongs: on the map when owned, else back in the list. */
   const applyRow = useCallback(
     (row: Polish) => {
       if (!isOwnedPolish(row)) {
@@ -252,18 +265,28 @@ function GapMapView({
     [setPolishes]
   );
 
+  /** Undo of an add: off the map again, and the list and the counts asked for as they now are. */
+  const undoRow = useCallback(
+    (row: Polish) => {
+      setPolishes((prev) => {
+        const others = (prev ?? []).filter((p) => p.id !== row.id);
+        return isOwnedPolish(row) ? [row, ...others] : others;
+      });
+      if (isOwnedPolish(row)) return;
+      setMatchesAttempt((n) => n + 1);
+      setSupplyAttempt((n) => n + 1);
+    },
+    [setPolishes]
+  );
+
   const saveAction = useCallback(
     async (polish: Polish, action: CollectionAction, source: QuickActionSource) => {
-      const request = collectionActionRequest(polish, action);
-      if (!request) return;
+      if (!collectionActionRequest(polish, action)) return;
       const label = `${polish.brand} ${polish.name}`;
       setSaving((prev) => new Set(prev).add(polish.id));
       try {
         const expected = optimisticPolish(polish, action);
-        const saved =
-          request.method === "delete"
-            ? await deletePolish(polish.id).then(() => expected)
-            : { ...polish, ...(await updatePolish(polish.id, request.body)) };
+        const saved = { ...polish, ...(await changeFreshPolish(polish, (now) => collectionActionRequest(now, action))) };
         applyRow(saved);
         if (action.kind === "set-tried") {
           trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
@@ -271,11 +294,19 @@ function GapMapView({
           return;
         }
         trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
-        if (saved.status === "owned") toast.success("Added to your collection", { description: label });
+        if (saved.status === "owned") showAddedToast(polish, saved, (row) => undoRow({ ...saved, ...row }));
         else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
-        else if (request.method === "delete") toast.success("Removed from wishlist", { description: label });
-      } catch {
-        toast.error(`Couldn’t update ${label}`, { description: "Nothing was changed. Try again." });
+        else if (action.kind === "remove-from-wishlist") toast.success("Removed from wishlist", { description: label });
+      } catch (err: unknown) {
+        if (err instanceof PolishChangedError) {
+          applyRow({ ...polish, ...err.current });
+          const { title, description } = changedElsewhereMessage(err.current);
+          toast(title, { description });
+          return;
+        }
+        toast.error(`${label} wasn’t changed`, {
+          description: isApiUnreachable(err) ? loadErrorMessage(err, "") : "Try again in a moment.",
+        });
       } finally {
         setSaving((prev) => {
           const next = new Set(prev);
@@ -284,7 +315,7 @@ function GapMapView({
         });
       }
     },
-    [applyRow]
+    [applyRow, undoRow]
   );
 
   const handleAction = useCallback(
@@ -320,7 +351,18 @@ function GapMapView({
     return { none: states.filter((s) => s === "none").length, few: states.filter((s) => s === "few").length };
   }, [map]);
   const estimatedCount = map.placed.filter((item) => item.estimated).length;
-  const toFill = useMemo(() => (supply ? squaresToFill(map, supply) : null), [map, supply]);
+  const [notForMe, setNotForMe] = useState(() => {
+    const storage = safeLocalStorage();
+    return readNotForMe(storage, readDeviceAccount(storage));
+  });
+  const changeNotForMe = (families: HueFamily[]) => {
+    const storage = safeLocalStorage();
+    writeNotForMe(storage, readDeviceAccount(storage), families);
+    setNotForMe(families);
+    // The button that was used is gone, and the focus with it.
+    suggestionsRef.current?.focus({ preventScroll: true });
+  };
+  const toFill = useMemo(() => (supply ? squaresToFill(map, supply, notForMe) : null), [map, supply, notForMe]);
 
   const selectedCell = map.analysis.cells.find((cell) => gapCellKey(cell) === selectedKey) ?? null;
   const selectedState = (selectedKey && map.states.get(selectedKey)) || "none";
@@ -509,15 +551,29 @@ function GapMapView({
             <CardTitle>What to add next</CardTitle>
             <CardDescription>The biggest gaps in your collection that the catalog can fill.</CardDescription>
           </CardHeader>
-          <CardContent className="px-3 sm:px-6">
+          <CardContent
+            ref={suggestionsRef}
+            tabIndex={-1}
+            role="group"
+            aria-label="What to add next"
+            className="space-y-3 px-3 outline-none sm:px-6"
+          >
             {supply && toFill ? (
               toFill.length > 0 ? (
-                <SuggestionList cells={toFill} map={map} supply={supply} onSelect={select} />
+                <SuggestionList
+                  cells={toFill}
+                  map={map}
+                  supply={supply}
+                  onSelect={select}
+                  onNotForMe={(family) => changeNotForMe([...notForMe, family])}
+                />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {counts.none + counts.few === 0
-                    ? "Every color is well covered."
-                    : "No big gaps right now. Where you have few or none, the catalog has little to offer too."}
+                  {notForMe.length > 0
+                    ? "Nothing else to suggest right now."
+                    : counts.none + counts.few === 0
+                      ? "Every color is well covered."
+                      : "No big gaps right now. Where you have few or none, the catalog has little to offer too."}
                 </p>
               )
             ) : supplyFailed ? (
@@ -531,6 +587,10 @@ function GapMapView({
             ) : (
               <p className="text-sm text-muted-foreground">Checking the catalog…</p>
             )}
+            <NotForMeList
+              families={notForMe}
+              onSuggestAgain={(family) => changeNotForMe(notForMe.filter((other) => other !== family))}
+            />
           </CardContent>
         </Card>
       </div>

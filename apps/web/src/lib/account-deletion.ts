@@ -2,6 +2,7 @@ import { gettingStartedStorageKey } from "swatchwatch-shared";
 import { ACCOUNT_READY_KEY } from "./account-gate";
 import { clearApiCache, clearCache } from "./api-cache";
 import { readDeviceAccount } from "./device-account";
+import { GAP_NOT_FOR_ME_KEY } from "./gap-families";
 import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { clearAllShelves } from "./rapid-add-shelf";
@@ -35,6 +36,7 @@ const ACCOUNT_DATA_KEYS = [
   gettingStartedStorageKey(null),
   ACCOUNT_READY_KEY,
   USER_FEATURES_STORAGE_KEY,
+  GAP_NOT_FOR_ME_KEY,
 ];
 
 export function isAccountDataKey(key: string): boolean {
@@ -43,6 +45,7 @@ export function isAccountDataKey(key: string): boolean {
 
 /**
  * Removes the deleted user's data from this browser: saved looks (pending and cached), skin tone,
+ * the colors the Gap Map does not suggest,
  * the getting-started checklist, the Rapid Add shelf, the sticky brand hints and the saved API
  * responses. Never throws (storage can be blocked). Returns how many keys it removed itself.
  */

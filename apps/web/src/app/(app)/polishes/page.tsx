@@ -611,7 +611,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       const original = polishes.find((p) => p.id === polishId);
       if (!original || actionPendingById[polishId]) return;
 
-      // Add guard (#266): "✓ Own" / "♡ wishlist" on a shade the caller does not own yet shows its
+      // Add guard (#266): Add or ♡ wishlist on a shade the caller does not own yet shows its
       // owned near-dupes first, like the stepper's Add.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status

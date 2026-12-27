@@ -71,7 +71,7 @@ export interface PolishMatch {
   polish: Polish;
   /** The extracted color (uppercase hex) this polish is closest to. */
   matchedColor: string;
-  /** OKLAB Euclidean distance to `matchedColor` (0 = identical; lower is closer). */
+  /** `photoMatchDistance` to `matchedColor`, on the OKLAB scale (0 = identical; lower is closer). */
   distance: number;
   confidence: MatchConfidence;
 }

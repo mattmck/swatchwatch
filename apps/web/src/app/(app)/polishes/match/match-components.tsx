@@ -8,12 +8,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
 import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
-import { Camera, Crop, EyeOff, ImageUp, Minus, Plus, Upload, X } from "lucide-react";
+import { ArrowDown, Camera, Crop, EyeOff, ImageUp, Loader2, Minus, Plus, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
@@ -35,6 +36,7 @@ import {
   type RegionCorner,
 } from "@/lib/image-region";
 import { MATCH_PHOTO_ACCEPT } from "@/lib/match-photo";
+import { matchPlaceId } from "@/lib/photo-match-url";
 import {
   PALETTE_KIND_LABELS,
   paletteChipState,
@@ -170,8 +172,12 @@ const AREA_KEYS_HINT = "Arrow keys move the box. Shift and an arrow key change i
 
 type PhotoPreviewProps = {
   src: string;
+  /** `src` is only the picked area of the photo. */
+  cropped: boolean;
   width: number;
   height: number;
+  /** The photo is drawn, and takes up its room. */
+  onShown: () => void;
   /** The box being placed (image fractions); null when no area is being picked. */
   region: ImageRegion | null;
   onRegionChange: (region: ImageRegion) => void;
@@ -183,16 +189,27 @@ type PhotoPreviewProps = {
  * The photo. It only takes touches while an area is being picked (#989), so a finger scrolls the
  * page past it at any other time.
  */
-export function PhotoPreview({ src, width, height, region, onRegionChange, onConfirm, onCancel }: PhotoPreviewProps) {
+export function PhotoPreview({
+  src,
+  cropped,
+  width,
+  height,
+  region,
+  onShown,
+  onRegionChange,
+  onConfirm,
+  onCancel,
+}: PhotoPreviewProps) {
   return (
     <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-xl border">
       <Image
         src={src}
-        alt="Your photo"
+        alt={cropped ? "The area you picked from your photo" : "Your photo"}
         width={width}
         height={height}
         unoptimized
         draggable={false}
+        onLoad={onShown}
         className="block h-auto max-h-80 w-auto max-w-full object-contain"
       />
       {region && (
@@ -320,6 +337,50 @@ function AreaPicker({
       <p className="sr-only" aria-live="polite">
         {describeRegion(region)}
       </p>
+    </div>
+  );
+}
+
+type MatchProgressProps = {
+  ref: Ref<HTMLDivElement>;
+  /** What was found (`matchSummary`), or null while there is no answer. */
+  summary: string | null;
+  failed: boolean;
+  onShow: () => void;
+  onRetry: () => void;
+};
+
+/**
+ * The line under the photo while the results are below it: what the match is doing, then the way to
+ * the list (#1016). The results card says the same to a screen reader, so this has no live region.
+ */
+export function MatchProgress({ ref, summary, failed, onShow, onRetry }: MatchProgressProps) {
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="group"
+      aria-label="Your match"
+      className="flex min-h-11 scroll-mb-4 items-center justify-center gap-3 text-sm outline-none xl:hidden"
+    >
+      {summary !== null ? (
+        <Button type="button" onClick={onShow}>
+          {summary}
+          <ArrowDown aria-hidden="true" />
+        </Button>
+      ) : failed ? (
+        <>
+          <p>Your photo couldn’t be matched.</p>
+          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </>
+      ) : (
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          Finding matches…
+        </p>
+      )}
     </div>
   );
 }
@@ -535,6 +596,12 @@ function ColorPair({ photoHex, polishHex }: { photoHex: string; polishHex: strin
 
 type MatchResultsListProps = {
   matches: PolishMatch[];
+  /** Which list this is, for the ids of its rows (`matchPlaceId`). */
+  list: string;
+  /** The page at one of the rows, where the polish's page leads back to. */
+  placeHref: (list: string, polishId: string) => string;
+  /** Say which polishes are owned; not said where all of them are. */
+  showOwned: boolean;
   /** Row actions (wishlist / own / menu), rendered outside the detail link. */
   renderActions?: (match: PolishMatch, rank: number) => ReactNode;
   /** The detail link of a row was followed. */
@@ -542,19 +609,30 @@ type MatchResultsListProps = {
 };
 
 /** Ranked match rows: photo color | polish color, name/brand, product photo, status, finish, grade, actions. */
-export function MatchResultsList({ matches, renderActions, onOpen }: MatchResultsListProps) {
+export function MatchResultsList({
+  matches,
+  list,
+  placeHref,
+  showOwned,
+  renderActions,
+  onOpen,
+}: MatchResultsListProps) {
   return (
     <ul className="@container space-y-1">
       {matches.map((match, index) => {
         const { polish, matchedColor } = match;
         const polishHex = resolveDisplayHex(polish);
         const rank = index + 1;
-        const status = polish.status && polish.status !== "owned" ? POLISH_STATUS_LABELS[polish.status] : null;
+        const status = polish.status && (showOwned || polish.status !== "owned") ? POLISH_STATUS_LABELS[polish.status] : null;
         const finish = polish.finish ? finishLabel(polish.finish) : null;
         return (
-          <li key={polish.id} className="flex flex-wrap items-center gap-x-2 rounded-md transition-colors hover:bg-muted">
+          <li
+            key={polish.id}
+            id={matchPlaceId(list, polish.id)}
+            className="flex scroll-mt-40 flex-wrap items-center gap-x-2 rounded-md transition-colors hover:bg-muted"
+          >
             <Link
-              href={detailHref(polish.id)}
+              href={detailHref(polish.id, placeHref(list, polish.id))}
               onClick={() => onOpen?.(match, rank)}
               className="flex min-w-[14rem] flex-1 items-center gap-3 overflow-hidden p-2"
             >
