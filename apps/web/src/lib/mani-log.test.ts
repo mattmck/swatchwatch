@@ -333,6 +333,15 @@ describe("allPages", () => {
     assert.deepEqual(more.asked, [1, 2, 3]);
   });
 
+  it("stops at the limit: 220 rows take two pages of 200, 200 take one", async () => {
+    const past = pages([200, 200, 100], 500);
+    assert.equal((await allPages(past.load, 220)).length, 220);
+    assert.deepEqual(past.asked, [1, 2]);
+    const exact = pages([200, 200, 100], 500);
+    assert.equal((await allPages(exact.load, 200)).length, 200);
+    assert.deepEqual(exact.asked, [1]);
+  });
+
   it("ends when rows went away meanwhile, and keeps a row that moved between pages once", async () => {
     assert.equal((await allPages(pages([2], 5).load)).length, 2);
     const moved = [[{ id: "1" }, { id: "2" }], [{ id: "2" }]];

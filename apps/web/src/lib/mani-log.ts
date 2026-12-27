@@ -125,18 +125,19 @@ function newestFirst(a: Manicure, b: Manicure): number {
 }
 
 /**
- * Every row of a paged list, one request when the first page has them all. A row that moves between
- * pages while they load is kept once.
+ * Every row of a paged list, or the first `limit`, one request when the first page has them all. A row
+ * that moves between pages while they load is kept once.
  */
 export async function allPages<T extends { id: string }>(
-  loadPage: (page: number) => Promise<{ rows: T[]; total: number }>
+  loadPage: (page: number) => Promise<{ rows: T[]; total: number }>,
+  limit = Infinity
 ): Promise<T[]> {
   const byId = new Map<string, T>();
   for (let page = 1, seen = 0; ; page += 1) {
     const { rows, total } = await loadPage(page);
     for (const row of rows) byId.set(row.id, row);
     seen += rows.length;
-    if (rows.length === 0 || seen >= total) return [...byId.values()];
+    if (rows.length === 0 || seen >= Math.min(total, limit)) return [...byId.values()].slice(0, limit);
   }
 }
 

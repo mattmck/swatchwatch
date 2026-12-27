@@ -43,10 +43,8 @@ import { useRefreshable } from "@/hooks/use-refreshable";
 import { useTodayIso } from "@/hooks/use-today-iso";
 
 const HISTORY_PAGE_SIZE = 20;
-/** The API's page limit (200): a refresh asks again for at most this many of the pages on screen. */
-const MAX_REFRESHED_PAGES = 10;
 /** The API's page limit; one page holds any ordinary month. */
-const CALENDAR_PAGE_SIZE = 200;
+const MAX_PAGE_SIZE = 200;
 
 type FormState =
   | { mode: "closed" }
@@ -127,7 +125,7 @@ function ManisPageContent() {
         from,
         to,
         page,
-        pageSize: CALENDAR_PAGE_SIZE,
+        pageSize: MAX_PAGE_SIZE,
         shadeId: shadeFilter ?? undefined,
       });
       return { rows: manicures, total };
@@ -138,14 +136,20 @@ function ManisPageContent() {
   /** How far "Show more" went, and for which filter, so a refresh brings back the same rows. */
   const shown = useRef<{ shade: string | null; pages: number }>({ shade: null, pages: 1 });
   const loadHistory = useCallback(async (): Promise<History> => {
-    const pagesShown = () =>
-      shown.current.shade === shadeFilter ? Math.min(shown.current.pages, MAX_REFRESHED_PAGES) : 1;
+    const pagesShown = () => (shown.current.shade === shadeFilter ? shown.current.pages : 1);
     for (;;) {
       const pages = pagesShown();
-      const { manicures, total } = await listManicures({
-        pageSize: HISTORY_PAGE_SIZE * pages,
-        shadeId: shadeFilter ?? undefined,
-      });
+      const rowsShown = HISTORY_PAGE_SIZE * pages;
+      let total = 0;
+      const manicures = await allPages(async (page) => {
+        const answer = await listManicures({
+          page,
+          pageSize: Math.min(rowsShown, MAX_PAGE_SIZE),
+          shadeId: shadeFilter ?? undefined,
+        });
+        total = answer.total;
+        return { rows: answer.manicures, total };
+      }, rowsShown);
       // "Show more" may have brought another page while this was on its way: ask for that one too.
       if (pagesShown() > pages) continue;
       shown.current = { shade: shadeFilter, pages };

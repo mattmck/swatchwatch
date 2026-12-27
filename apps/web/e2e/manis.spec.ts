@@ -404,6 +404,55 @@ for (const [size, use] of Object.entries({
       await expect(page.getByRole("button", { name: /^Show more/ })).toHaveCount(0);
     });
 
+    test("a refresh keeps more than the 200 manis one request can bring", async ({ page }) => {
+      let rows = Array.from({ length: 230 }, (_, i) => ({
+        id: String(1000 - i),
+        wornOn: "2026-06-01",
+        notes: null,
+        photoImageId: null,
+        photoUrl: null,
+        polishes: [{ shadeId: red.id, inventoryItemId: null, role: "color", position: 0, brand: red.brand, name: red.name }],
+        createdAt: "2026-06-01T00:00:00.000Z",
+        updatedAt: "2026-06-01T00:00:00.000Z",
+      }));
+      let holdPage11 = Promise.resolve();
+      let holdRefresh = Promise.resolve();
+      await page.route("**/api/manicures?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        if (query.has("from")) return route.fulfill({ json: { manicures: [], total: 0, page: 1, pageSize: 200 } });
+        const [number, size] = [Number(query.get("page")), Number(query.get("pageSize"))];
+        if (number === 11) await holdPage11;
+        if (size === 200) await holdRefresh;
+        const manicures = rows.slice((number - 1) * size, number * size);
+        return route.fulfill({ json: { manicures, total: rows.length, page: number, pageSize: size } });
+      });
+      await page.route("**/api/manicures/1000", (route) => {
+        rows = rows.slice(1);
+        return route.fulfill({ json: { message: "Manicure deleted", id: "1000", wearStats: [] } });
+      });
+      page.on("dialog", (dialog) => void dialog.accept());
+      await openLog(page);
+      const more = page.getByRole("button", { name: /^Show more/ });
+      for (let shown = 20; shown < 200; shown += 20) {
+        await expect(cards(page)).toHaveCount(shown);
+        await more.click();
+      }
+      await expect(cards(page)).toHaveCount(200);
+
+      let bringPage11 = () => {};
+      let endRefresh = () => {};
+      holdPage11 = new Promise((resolve) => (bringPage11 = resolve));
+      holdRefresh = new Promise((resolve) => (endRefresh = resolve));
+      await more.click();
+      await page.getByRole("button", { name: /^Delete the mani/ }).first().click();
+      await expect(cards(page)).toHaveCount(199);
+      bringPage11();
+      await expect(cards(page)).toHaveCount(219);
+      endRefresh();
+      await expect(cards(page)).toHaveCount(220);
+      await expect(more).toHaveText("Show more (9 older)");
+    });
+
     test("the month and the day are in the address: a reload and Back bring them back", async ({ page }) => {
       await logMani({ wornOn: "2026-09-16", notes: "In September", polishes: [{ shadeId: red.id }] });
       await openLog(page, `?shade=${red.id}`);
