@@ -1,4 +1,4 @@
-import type { Manicure, ManicureCreateRequest, ManicureDeleteResponse, Polish } from "swatchwatch-shared";
+import type { Manicure, ManicureCreateRequest, ManicureWearStat, Polish } from "swatchwatch-shared";
 import { ApiError, deleteManicure, getManicure, getPolish } from "./api";
 import { canLogPolish, maniMatchesRequest } from "./mani-log";
 
@@ -24,6 +24,21 @@ export class ManiGoneError extends Error {
   }
 }
 
+/** The mani could not be read, so nothing was sent to change it. `cause` is why. */
+export class ManiUnreadError extends Error {
+  constructor(cause: unknown) {
+    super("This mani could not be read.", { cause });
+    this.name = "ManiUnreadError";
+  }
+}
+
+export interface ManiDeleteOutcome {
+  /** False when somebody else had deleted it already. */
+  byUs: boolean;
+  /** The wear stats of its polishes now; null when no answer had them. */
+  wearStats: ManicureWearStat[] | null;
+}
+
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 const asRequest = (mani: Manicure): ManicureCreateRequest => ({
@@ -39,17 +54,32 @@ export function isSameMani(a: Manicure, b: Manicure, { photo = false } = {}): bo
 
 const API = { getManicure, deleteManicure };
 
+/** Deletes sent without an answer, by mani: one that is gone later on was deleted by them. */
+const unanswered = new Set<string>();
+
 /**
- * Deletes the mani that was `shown`. Answers null when it was gone already, and throws
- * `ManiChangedError` when it holds something else by now, which nobody asked to delete.
+ * Deletes the mani that was `shown`. Throws `ManiChangedError` when it holds something else by now, which
+ * nobody asked to delete, and `ManiUnreadError` when that could not be found out: nothing was sent then.
+ * When the answer to the delete is lost it looks again, and throws only if that does not settle it.
  */
-export async function deleteShownMani(shown: Manicure, api = API): Promise<ManicureDeleteResponse | null> {
+export async function deleteShownMani(shown: Manicure, api = API): Promise<ManiDeleteOutcome> {
+  let current: Manicure;
   try {
-    const current = await api.getManicure(shown.id);
-    if (!isSameMani(current, shown, { photo: true })) throw new ManiChangedError(current);
-    return await api.deleteManicure(shown.id);
+    current = await api.getManicure(shown.id);
   } catch (error) {
-    if (isGone(error)) return null;
+    if (isGone(error)) return { byUs: unanswered.has(shown.id), wearStats: null };
+    // After a delete that got no answer nobody can say that nothing was sent.
+    throw unanswered.has(shown.id) ? error : new ManiUnreadError(error);
+  }
+  if (!isSameMani(current, shown, { photo: true })) throw new ManiChangedError(current);
+  try {
+    return { byUs: true, wearStats: (await api.deleteManicure(shown.id)).wearStats };
+  } catch (error) {
+    if (isGone(error)) return { byUs: unanswered.has(shown.id), wearStats: null };
+    if (error instanceof ApiError && error.status < 500) throw error;
+    unanswered.add(shown.id);
+    const nowGone = await api.getManicure(shown.id).then(() => false, isGone);
+    if (nowGone) return { byUs: true, wearStats: null };
     throw error;
   }
 }

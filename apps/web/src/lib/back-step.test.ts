@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { createBackSteps } from "./back-step";
 
 /** A browser with a history of pages; `back()` arrives when `settle` runs, as in a real one. */
-function fakeBrowser(first = "/manis") {
+function fakeBrowser(first = "/manis", reloadedOnStep = false) {
   const entries: { path: string; state: unknown }[] = [{ path: "/dashboard", state: null }, { path: first, state: null }];
-  let at = 1;
+  if (reloadedOnStep) entries.push({ path: first, state: { swatchwatchBackStep: true } });
+  let at = entries.length - 1;
   let pending = 0;
   let listener = () => {};
   let addressChanged: (before: string) => void = () => {};
@@ -156,6 +157,26 @@ describe("backSteps", () => {
     browser.goBack();
     browser.settle();
     assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2], "one Back returns to the page itself");
+  });
+
+  it("a reload with something open leaves no Back that does nothing", () => {
+    const browser = fakeBrowser("/manis", true);
+    browser.steps.pageShown();
+    browser.settle();
+    assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2]);
+    browser.goBack();
+    assert.equal(browser.path(), "/dashboard");
+  });
+
+  it("a reload that opens it again at once keeps its step", () => {
+    const browser = fakeBrowser("/manis", true);
+    let closed = false;
+    browser.steps.pageShown();
+    browser.steps.open(() => (closed = true));
+    browser.settle();
+    assert.equal(browser.depth(), 3);
+    browser.goBack();
+    assert.deepEqual([closed, browser.depth()], [true, 2]);
   });
 
   it("the topmost one closes first", () => {

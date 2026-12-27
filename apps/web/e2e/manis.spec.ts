@@ -812,9 +812,39 @@ for (const [size, use] of Object.entries({
       await expect(cards(page)).toHaveCount(2);
       const remove = (notes: string) => cards(page).filter({ hasText: notes }).getByRole("button", { name: /^Delete the mani/ }).click();
 
+      // Only the answer is lost: the page looks again, sees that it is gone, and has the Undo.
       await page.route("**/api/manicures/*", loseDeleteAnswer);
       await remove("First");
-      await expect(page.getByText("The delete may not have worked")).toBeVisible();
+      await expect(page.getByText("Mani deleted")).toBeVisible();
+      await expect(cards(page)).toHaveCount(1);
+      await page.unroute("**/api/manicures/*");
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(cards(page)).toHaveCount(2);
+
+      // No connection from then on: trying again finds out what happened, still with the Undo.
+      let down = false;
+      await page.route("**/api/manicures/*", async (route) => {
+        if (route.request().method() === "DELETE") {
+          await route.fetch();
+          down = true;
+        }
+        return down ? route.abort() : route.continue();
+      });
+      await remove("First");
+      const failed = page.locator("[data-sonner-toast]").filter({ hasText: "The delete may not have worked" });
+      await expect(failed).toBeVisible();
+      await page.unroute("**/api/manicures/*");
+      await failed.getByRole("button", { name: "Try again" }).click();
+      const undone = page.locator("[data-sonner-toast]").filter({ hasText: "Mani deleted" }).filter({ has: page.getByRole("button", { name: "Undo" }) });
+      await undone.last().getByRole("button", { name: "Undo" }).click();
+      await expect(cards(page)).toHaveCount(2);
+      await remove("First");
+      await expect(cards(page)).toHaveCount(1);
+
+      // The mani could not even be read: nothing was sent, and nothing else is claimed.
+      await page.route("**/api/manicures/*", (route) => route.abort());
+      await remove("Second");
+      await expect(page.getByText("The mani wasn't deleted")).toBeVisible();
       await expect(cards(page)).toHaveCount(1);
       await page.unroute("**/api/manicures/*");
 
@@ -1018,7 +1048,14 @@ for (const [size, use] of Object.entries({
       await expect(page.getByTestId("wear-history")).toContainText("Worn 1 time");
       // The undo works, but its answer is lost; a tap then logs a new mani, which a second try at the
       // undo must not make the page forget.
-      await page.route("**/api/manicures/*", loseDeleteAnswer);
+      let down = false;
+      await page.route("**/api/manicures/*", async (route) => {
+        if (route.request().method() === "DELETE") {
+          await route.fetch();
+          down = true;
+        }
+        return down ? route.abort() : route.continue();
+      });
       await page.getByRole("button", { name: "Undo" }).click();
       const failed = page.getByText("The mani wasn't removed");
       await expect(failed).toBeVisible();
@@ -1028,7 +1065,7 @@ for (const [size, use] of Object.entries({
       await expect(page.getByText("Logged today's mani")).toBeVisible();
       // Not a click: it lies under the newer message, and the stack moves while the pointer is on it.
       await page.getByRole("button", { name: "Try again" }).dispatchEvent("click");
-      await expect(page.getByText("That mani was already removed")).toBeVisible();
+      await expect(page.getByText("Mani removed")).toBeVisible();
       await button.first().click();
       await expect(page.getByText("Already in today's log")).toBeVisible();
       expect(await listManis()).toHaveLength(1);
@@ -1041,6 +1078,59 @@ for (const [size, use] of Object.entries({
     });
   });
 }
+
+test("one tap finds a mani that was deleted and put back, and never offers to undo what was added to it (#1017)", async ({ page }) => {
+  const tap = async () => {
+    await page.goto(`/polishes/detail/?id=${red.id}`);
+    await page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` }).first().click();
+  };
+  await tap();
+  await expect(page.getByText("Logged today's mani")).toBeVisible();
+  await openLog(page);
+  await page.getByRole("button", { name: /^Delete the mani/ }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("The mani is back in your log")).toBeVisible();
+  await tap();
+  const repeat = page.locator("[data-sonner-toast]").filter({ hasText: "Already in today's log" });
+  await expect(repeat.getByRole("button", { name: "Undo" }), "it is only what one tap logs").toBeVisible();
+  expect(await listManis()).toHaveLength(1);
+  expect((await wearOf(red)).wearCount).toBe(1);
+
+  await addPhoto((await listManis())[0].id);
+  await tap();
+  await expect(repeat).toContainText("To change or delete it, open the mani log.");
+  await expect(repeat.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  expect((await listManis())[0].photoUrl).not.toBeNull();
+});
+
+test("the form's Worn last follows what was logged and deleted on the page (#1017)", async ({ page }) => {
+  await openLog(page);
+  await openForm(page);
+  const wornLast = form(page).getByRole("list", { name: "Worn last" });
+  await expect(form(page).getByRole("list", { name: "Newest in your collection" })).toBeVisible();
+  await expect(wornLast).toHaveCount(0);
+  await pick(page, blue);
+  await submit(page);
+  await expect(cards(page)).toHaveCount(1);
+  await openForm(page);
+  await expect(wornLast.getByRole("button")).toHaveAccessibleName(`Add ${nameOf(blue)}`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Delete the mani/ }).click();
+  await expect(page.getByText("No manis yet")).toBeVisible();
+  await openForm(page);
+  await expect(wornLast).toHaveCount(0);
+});
+
+test("a reload with the form open leaves no Back that does nothing (#1017)", async ({ page }) => {
+  await page.goto("/dashboard/");
+  await openLog(page);
+  await openForm(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Mani Log" })).toBeVisible();
+  await expect(page.getByText("No manis yet")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard\/?$/);
+});
 
 test("a mani saved without its photo, then changed or deleted in another tab (#1017)", async ({ page }) => {
   const photoRoute = "**/api/manicures/*/photo";

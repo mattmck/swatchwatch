@@ -104,8 +104,8 @@ function NewPolishScreen() {
     try {
       let request = buildCreateRequest(form, prefill);
       const owned = await loadOwnedForGuard();
-      // Already owned under this brand + name: saving would overwrite that row's status and
-      // bottle count through the create upsert, so open it instead.
+      // Already owned under this brand + name: saving would write the form's status and details over
+      // that row (never its bottle count, #1017), so open it instead.
       const existing = owned ? findOwnedSameShade(form, owned) : null;
       if (existing) {
         if ((await confirmAlreadyOwned(`${existing.brand} ${existing.name}`)) === "view") {

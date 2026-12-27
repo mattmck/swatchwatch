@@ -255,6 +255,10 @@ export interface PolishCreateRequest {
   barcode?: string;
   /** Decoder format of `barcode` (`ean_13`, `upc_a`, `upc_e`, `ean_8`), used to read 8-digit codes. */
   barcodeFormat?: string;
+  /**
+   * Bottles. A create ignores it for a polish the caller has already (`owned` or `destash`), whose count
+   * only `addBottle` or an update changes.
+   */
   quantity?: number;
   /**
    * One bottle more than the list has at that moment (a new row gets its default), for

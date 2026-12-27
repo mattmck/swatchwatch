@@ -481,9 +481,16 @@ test("a scan finished on a polish the user owns saves its barcode, with or witho
     // The API adds to the count it has: the one on this page can be old.
     expect(body.addBottle).toBe(addBottle);
     expect(body).not.toHaveProperty("quantity");
-    await expect(page.getByText("Saved to a polish you have")).toBeVisible();
+    await expect(page.getByText(`Saved. You have ${addBottle ? 4 : 3} bottles`)).toBeVisible();
   }
-  expect(saves).toHaveLength(2);
+  // Typed by hand and not picked: only the server knows that they have it (#1017).
+  await page.goto(scan);
+  await page.getByLabel(/^Brand/).fill("OPI");
+  await page.getByLabel(/^Color/).first().fill("Red");
+  await page.getByRole("button", { name: "Save Polish" }).click();
+  await expect(page.getByText("Saved. You have 3 bottles")).toBeVisible();
+  await expect(page.getByText("Added to your collection")).toHaveCount(0);
+  expect(saves).toHaveLength(3);
 });
 
 test("a count that cannot be saved stays in the box with its error (#1008)", async ({ page }) => {

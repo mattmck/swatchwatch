@@ -372,6 +372,8 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
       verdictFunnel.outcome(verdict, status === "owned" ? "added" : "wishlisted");
       if (scanRef.current !== scan) return;
       const result = verdictAfterCreate(created, verdict.card, edits, status);
+      // "I didn't buy another" on the result takes back this save.
+      if (result.kind === "owned") verdictFunnel.follows(result, verdict);
       showSaved(result);
     } catch (error) {
       verdictFunnel.saveFailed(verdict, scanRef.current !== scan);

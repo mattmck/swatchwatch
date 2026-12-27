@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle } from "lucide-react";
-import type { ManicureWearStat, Polish, UserFeatures } from "swatchwatch-shared";
+import type { Polish, UserFeatures } from "swatchwatch-shared";
 import { resolveDisplayHex } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { listAllPolishes } from "@/lib/api";
 import { appNavItems, type AppNavId } from "@/lib/app-nav";
 import { getHarmonyTypeOptions } from "@/lib/color-harmonies";
 import { isOwnedPolish } from "@/lib/inventory-status";
+import { applyWearStats } from "@/lib/mani-log";
 import {
   pickForMe,
   pushPickHistory,
@@ -57,17 +58,6 @@ function draw(polishes: Polish[], history: string[], draw: number, rerolled: boo
     draw,
     rerolled,
   };
-}
-
-/** Apply wear stats returned by a mani log so the next pick sees the new `lastWornAt`. */
-function applyWearStats(polishes: Polish[], stats: ManicureWearStat[]): Polish[] {
-  const byShade = new Map(stats.map((stat) => [stat.shadeId, stat]));
-  return polishes.map((polish) => {
-    const stat = byShade.get(polish.id);
-    return stat
-      ? { ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt }
-      : polish;
-  });
 }
 
 /** How the pick is made, without the wear history while the mani log is off. */

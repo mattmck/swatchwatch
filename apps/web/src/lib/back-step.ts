@@ -38,18 +38,22 @@ export function createBackSteps(browser: () => Browser) {
   let listening = false;
   let queue: (() => void)[] = [];
 
+  function listen() {
+    if (listening) return;
+    listening = true;
+    const { onBack, onAddressChange } = browser();
+    onBack(arrived);
+    onAddressChange((before) => {
+      // After Back the router writes to the page's own entry before `arrived` runs; that one is older.
+      if (step !== null && before === address) address = browser().address();
+    });
+  }
+
   const isStep = () => Boolean((browser().history.state as Record<string, unknown> | null)?.[MARK]);
 
   function add() {
-    const { history, page, onBack, onAddressChange } = browser();
-    if (!listening) {
-      listening = true;
-      onBack(arrived);
-      onAddressChange((before) => {
-        // After Back the router writes to the page's own entry before `arrived` runs; that one is older.
-        if (step !== null && before === address) address = browser().address();
-      });
-    }
+    const { history, page } = browser();
+    listen();
     if (step !== null || leaving) return;
     if (!isStep()) history.pushState({ [MARK]: true }, "");
     step = page();
@@ -78,6 +82,14 @@ export function createBackSteps(browser: () => Browser) {
       add();
     }
     if (step === null) flush();
+  }
+
+  /** A reload with something open leaves the page on the extra step with nothing open: a Back that does nothing. */
+  function dropLeftover() {
+    if (step !== null || leaving || handlers.length > 0 || !isStep()) return;
+    listen();
+    leaving = true;
+    browser().history.back();
   }
 
   function flush() {
@@ -115,6 +127,10 @@ export function createBackSteps(browser: () => Browser) {
         handlers.splice(handlers.indexOf(handler), 1);
         browser().defer(closedOne);
       };
+    },
+    /** Call it when a page is shown: what a reload left behind is taken away, unless something opens at once. */
+    pageShown() {
+      browser().defer(dropLeftover);
     },
     /** Runs `task` once the extra step is gone: before that a change of the address would be lost with it. */
     whenClosed(task: () => void) {

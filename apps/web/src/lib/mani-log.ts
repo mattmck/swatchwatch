@@ -3,6 +3,7 @@ import type {
   ManicureCreateRequest,
   ManicurePolish,
   ManicurePolishRole,
+  ManicureWearStat,
   Polish,
 } from "swatchwatch-shared";
 import {
@@ -246,6 +247,17 @@ export function filterPickable(polishes: Polish[], search: string): Polish[] {
   return polishes.filter((polish) => {
     const haystack = `${polish.brand} ${polish.name}`.toLowerCase();
     return terms.every((term) => haystack.includes(term));
+  });
+}
+
+/** The polishes with the wear stats a mani write answered with, so what is on screen follows it. */
+export function applyWearStats(polishes: Polish[], stats: readonly ManicureWearStat[]): Polish[] {
+  const byShade = new Map(stats.map((stat) => [stat.shadeId, stat]));
+  return polishes.map((polish) => {
+    const stat = byShade.get(polish.id);
+    return stat
+      ? { ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt }
+      : polish;
   });
 }
 

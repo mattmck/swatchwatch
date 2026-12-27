@@ -14,6 +14,7 @@ import {
   type CreateCardEdits,
   type CreateCardModel,
   type Polish,
+  type PolishCreateResponse,
   type StickyHints,
 } from "swatchwatch-shared";
 import {
@@ -163,13 +164,17 @@ export function verdictAfterBottleAdd(
   return added;
 }
 
-/** The verdict after the create card made a new polish: "added", or a wishlisted `checked` card. */
+/**
+ * The verdict after the create card's save, from what the server did: "added", a wishlisted `checked`
+ * card, or one more bottle of a polish the user had (#1017). A repeat of a save whose answer was lost
+ * also finds "their" polish; that one has the single bottle it was saved with.
+ */
 export function verdictAfterCreate(
-  created: Pick<Polish, "id" | "inventoryItemId">,
+  created: Pick<Polish, "id" | "inventoryItemId" | "quantity"> & Partial<Pick<PolishCreateResponse, "saved">>,
   card: CreateCardModel,
   edits: CreateCardEdits,
   status: "owned" | "wishlist",
-): CheckedVerdict | AddedVerdict {
+): CheckedVerdict | AddedVerdict | OwnedVerdict {
   const display = `${edits.brand.trim()} — ${edits.shadeName.trim()}`;
   const shadeId = String(created.id);
   if (status === "wishlist") {
@@ -181,6 +186,19 @@ export function verdictAfterCreate(
       ...(edits.hex ? { hex: edits.hex } : {}),
       gtin: card.gtin ?? "",
       wishlistedNow: true,
+    };
+  }
+  const quantity = created.quantity ?? 1;
+  if (created.saved?.alreadyHeld && quantity > 1 && created.inventoryItemId) {
+    return {
+      kind: "owned",
+      display,
+      shadeId,
+      inventoryItemId: String(created.inventoryItemId),
+      previousQuantity: quantity - 1,
+      quantity,
+      addedAsNew: true,
+      ...(edits.hex ? { hex: edits.hex } : {}),
     };
   }
   return {

@@ -155,7 +155,22 @@ test("a new shade read off the bottle is added with one tap", async ({ page }) =
   await expect(form.getByText("Read from the bottle, check it.")).toBeVisible();
   await form.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Added to your collection:")).toBeVisible();
-  expect(api.sent.find((c) => c.call === "create")?.body).toMatchObject({ brand: "Tiny Brand", name: "Night" });
+  expect(api.sent.find((c) => c.call === "create")?.body).toMatchObject({ brand: "Tiny Brand", name: "Night", addBottle: true });
+});
+
+test("a bottle added as new that the user had three of is the fourth, and can be taken back (#1017)", async ({ page }) => {
+  const answers = newShade(SUGGESTED);
+  const create = { ...answers.create, quantity: 4, saved: { as: "catalog", alreadyHeld: true } };
+  const api = await mockRapidAddApi(page, { answers: { ...answers, create, "9": { ...create, quantity: 3 } } });
+  await page.goto("/rapid-add/");
+  await uploadFrontPhoto(page);
+  await page.getByRole("region", { name: "Add it as new" }).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "You already had this" })).toBeVisible();
+  await expect(page.getByText("You now have 4 bottles.")).toBeVisible();
+  await expect(page.getByText(/You didn't own this yet|Added to your collection/)).toHaveCount(0);
+  await page.getByRole("button", { name: "I didn't buy another" }).click();
+  await expect(page.getByText("you still have 3")).toBeVisible();
+  expect(api.sent.filter((c) => c.call === "9").at(-1)?.body).toEqual({ quantity: 3 });
 });
 
 test("a new shade whose name was not read says what Add waits for", async ({ page }) => {

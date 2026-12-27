@@ -382,7 +382,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             hex: resolveDisplayHex(created),
             status: created.status ?? undefined,
             quantity: created.quantity,
-            alreadyHeld: savedOf(created).alreadyHeld && alreadyOwned,
+            alreadyHeld: savedOf(created).alreadyHeld,
           });
           router.replace(listHref);
         } else {

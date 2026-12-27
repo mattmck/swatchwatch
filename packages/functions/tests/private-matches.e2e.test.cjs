@@ -177,7 +177,7 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.equal((await itemOf(owner, shade)).quantity, 4, "an edit does not know it");
     });
 
-    await t.test("creating a polish the user owns never changes how many bottles there are (#1017)", async () => {
+    await t.test("creating a polish the user has never changes how many bottles there are (#1017)", async () => {
       const shadeName = name("Three Bottles");
       const shade = await catalogShade(shadeName);
       const edit = (body) => api(`/polishes/${shade}`, { method: "PUT", user: owner, body });
@@ -197,7 +197,15 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       }
       assert.equal((await edit({ quantity: 1 })).json.quantity, 1, "an edit says how many there are");
 
-      // Not owned: the count sent is the count of the new bottles.
+      // Destash bottles are bottles too, also when the create takes them back into the collection.
+      const destash = () => edit({ status: "destash", quantity: 3 });
+      for (const [body, count] of [[{ quantity: 1 }, 3], [{}, 3], [{ addBottle: true }, 4]]) {
+        await destash();
+        const { json } = await create({ ...byName, status: "owned", ...body });
+        assert.deepEqual([json.status, json.quantity], ["owned", count], JSON.stringify(body));
+      }
+
+      // No bottles held: the count sent is the count of the new bottles.
       for (const status of ["wishlist", "archived"]) {
         await edit({ status, quantity: 0 });
         const { json } = await create({ ...byId, status: "owned", quantity: 2 });

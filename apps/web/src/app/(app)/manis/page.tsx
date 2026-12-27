@@ -4,16 +4,24 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
-import type { Manicure, ManicureCreateRequest, Polish } from "swatchwatch-shared";
+import type { Manicure, ManicureCreateRequest, ManicureMutationResponse, ManicureWearStat, Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { ApiError, createManicure, listAllPolishes, listManicures } from "@/lib/api";
 import { backSteps } from "@/lib/back-step";
-import { ManiChangedError, deleteShownMani, findNotLoggable, notLoggableText, restoreRequest } from "@/lib/fresh-mani";
+import {
+  ManiChangedError,
+  ManiUnreadError,
+  deleteShownMani,
+  findNotLoggable,
+  notLoggableText,
+  restoreRequest,
+} from "@/lib/fresh-mani";
 import { notifyManisChanged, onManisChanged } from "@/lib/mani-changes";
 import {
   MANICURE_ROLE_LABELS,
   addDays,
   allPages,
+  applyWearStats,
   buildCalendarMonth,
   calendarMonthRange,
   canLogPolish,
@@ -37,6 +45,7 @@ import { detailHref } from "@/lib/detail-href";
 import { manisHref, parseManisView } from "@/lib/manis-url";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { CATALOG_SEARCH_HREF } from "@/lib/onboarding";
+import { quickLogAttempts } from "@/lib/quick-log-attempts";
 import { ManiCalendar } from "@/components/mani-calendar";
 import { ManiLogForm } from "@/components/mani-log-form";
 import { ManiPhoto } from "@/components/mani-photo";
@@ -65,11 +74,13 @@ function replaceAddress(href: string) {
   window.history.replaceState(null, "", `${window.location.pathname}${search}`);
 }
 
-/** Put a deleted mani back. `clientRequestId` in the request makes a second try log nothing twice. */
-async function restoreMani(request: ManicureCreateRequest): Promise<void> {
+/** Put the deleted mani `deletedId` back. The request's own id makes a second try log nothing twice. */
+async function restoreMani(deletedId: string, request: ManicureCreateRequest & { clientRequestId: string }): Promise<void> {
   try {
-    await createManicure(request);
-    notifyManisChanged();
+    const restored = await createManicure(request);
+    // A "Log today's mani" button that logged it has to find it again, not log it twice.
+    quickLogAttempts.replace(deletedId, request.clientRequestId, restored.id);
+    notifyManisChanged(restored.wearStats);
     toast.success("The mani is back in your log");
   } catch (err: unknown) {
     const refused = err instanceof ApiError && err.status < 500;
@@ -77,7 +88,7 @@ async function restoreMani(request: ManicureCreateRequest): Promise<void> {
     toast.error("The mani wasn't put back", {
       ...UNDO_TOAST,
       description: polish ? notLoggableText(polish) : maniErrorMessage(err, "Please try again."),
-      action: polish ? undefined : { label: "Try again", onClick: () => void restoreMani(request) },
+      action: polish ? undefined : { label: "Try again", onClick: () => void restoreMani(deletedId, request) },
     });
   }
 }
@@ -197,8 +208,22 @@ function ManisPageContent() {
     refreshCalendar();
     refreshHistory();
   }, [refreshCalendar, refreshHistory]);
+  const { refresh: refreshCollection, update: updateCollection } = collection;
+  /** The form's "Worn last" reads the collection, so it follows every write too. */
+  const wearChanged = useCallback(
+    (stats: readonly ManicureWearStat[] | null) =>
+      stats ? updateCollection((polishes) => applyWearStats(polishes, stats)) : refreshCollection(),
+    [updateCollection, refreshCollection]
+  );
   // A mani deleted or put back here, or undone from the toast of another page.
-  useEffect(() => onManisChanged(refreshLog), [refreshLog]);
+  useEffect(
+    () =>
+      onManisChanged((stats) => {
+        refreshLog();
+        wearChanged(stats);
+      }),
+    [refreshLog, wearChanged]
+  );
 
   async function loadMore(current: History) {
     setLoadingMore(true);
@@ -230,7 +255,8 @@ function ManisPageContent() {
     !shadeFilter || manicure.polishes.some((polish) => polish.shadeId === shadeFilter);
 
   /** Show a saved mani at once; the refresh after it brings the server's view, and may fail. */
-  function handleSaved(saved: Manicure) {
+  function handleSaved(saved: ManicureMutationResponse) {
+    wearChanged(saved.wearStats);
     const { from, to } = calendarMonthRange(month);
     calendar.update((rows) => withSavedManicure(rows, saved, (m) => matchesFilter(m) && m.wornOn >= from && m.wornOn <= to));
     // An edited mani was counted already; it can only have left the filter.
@@ -253,19 +279,21 @@ function ManisPageContent() {
     setAskDelete(null);
     setDeletingId(manicure.id);
     const undo = undoOf(manicure);
+    let wearStats: ManicureWearStat[] | null = null;
     try {
       const deleted = await deleteShownMani(manicure);
+      wearStats = deleted.wearStats;
       calendar.update((rows) => rows.filter((m) => m.id !== manicure.id));
       history.update((rows) => ({
         ...rows,
         manicures: rows.manicures.filter((m) => m.id !== manicure.id),
         total: Math.max(0, rows.total - 1),
       }));
-      if (deleted && undo) {
+      if (deleted.byUs && undo) {
         const request = { ...undo, clientRequestId: newClientRequestId() };
-        toast.success("Mani deleted", { ...UNDO_TOAST, action: { label: "Undo", onClick: () => void restoreMani(request) } });
+        toast.success("Mani deleted", { ...UNDO_TOAST, action: { label: "Undo", onClick: () => void restoreMani(manicure.id, request) } });
       } else {
-        toast.success(deleted ? "Mani deleted" : "That mani was already deleted");
+        toast.success(deleted.byUs ? "Mani deleted" : "That mani was already deleted");
       }
       // The button that had the focus is gone.
       historyHeading.current?.focus({ preventScroll: true });
@@ -274,16 +302,22 @@ function ManisPageContent() {
         toast.error("The mani wasn't deleted", {
           description: "It was changed somewhere else. Look at how it is now, then delete it if you still want to.",
         });
+      } else if (err instanceof ManiUnreadError || (err instanceof ApiError && err.status < 500)) {
+        toast.error("The mani wasn't deleted", {
+          description: maniErrorMessage(err instanceof ManiUnreadError ? err.cause : err, "Please try again."),
+        });
       } else {
-        const refused = err instanceof ApiError && err.status < 500;
-        toast.error(refused ? "The mani wasn't deleted" : "The delete may not have worked", {
+        // Trying again finds out, and has the Undo when this one did delete it.
+        toast.error("The delete may not have worked", {
+          ...UNDO_TOAST,
           description: maniErrorMessage(err, "Please try again."),
+          action: { label: "Try again", onClick: () => void handleDelete(manicure) },
         });
       }
     } finally {
       setDeletingId(null);
       // Also after a failure: it may have gone through all the same.
-      notifyManisChanged();
+      notifyManisChanged(wearStats);
     }
   }
 
@@ -488,7 +522,10 @@ function ManisPageContent() {
         initialDate={form.mode === "create" ? form.date : undefined}
         initialShadeIds={form.mode === "create" ? form.shadeIds : undefined}
         onSaved={handleSaved}
-        onUnconfirmed={refreshLog}
+        onUnconfirmed={() => {
+          refreshLog();
+          refreshCollection();
+        }}
       />
       <ConfirmDialog
         question={

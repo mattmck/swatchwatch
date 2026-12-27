@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ManicureCreateRequest, ManicureMutationResponse, ManicurePolish } from "swatchwatch-shared";
-import { createQuickLogAttempts, isStillQuickLog, quickLog } from "./quick-log-attempts";
+import { createQuickLogAttempts, isBareQuickLog, isStillQuickLog, quickLog } from "./quick-log-attempts";
 
 const request = (ids: string[], wornOn = "2026-12-27") => ({ wornOn, polishes: ids.map((shadeId) => ({ shadeId, role: "color" as const })) });
 
@@ -16,9 +16,19 @@ describe("quick log attempts", () => {
     const page = createQuickLogAttempts(() => storage);
     const first = page.find(request(["1"]));
     assert.equal(page.find(request(["1"])).requestId, first.requestId);
-    page.confirm(first.requestId, { wornOn: "2026-12-27", polishes: [{ shadeId: "1" }] as ManicurePolish[] });
+    page.confirm(first.requestId, { id: "5", wornOn: "2026-12-27", polishes: [{ shadeId: "1" }] as ManicurePolish[] });
     const reloaded = createQuickLogAttempts(() => storage).find(request(["1"]));
     assert.deepEqual([reloaded.requestId, reloaded.confirmed], [first.requestId, true]);
+  });
+
+  it("a mani that was deleted and put back is still the one the buttons mean (#1017)", () => {
+    const page = createQuickLogAttempts(() => null);
+    const first = page.find(request(["1"]));
+    page.confirm(first.requestId, { id: "5", wornOn: "2026-12-27", polishes: [{ shadeId: "1" }] as ManicurePolish[] });
+    page.replace("4", "another-mani", "6");
+    assert.equal(page.find(request(["1"])).requestId, first.requestId);
+    page.replace("5", "restored", "7");
+    assert.deepEqual([page.find(request(["1"])).requestId, page.find(request(["1"])).confirmed], ["restored", true]);
   });
 
   it("a mani that has the polish with others counts; one with more polishes than were logged does not", () => {
@@ -39,6 +49,15 @@ describe("quick log attempts", () => {
     const blocked = { getItem: () => "{not json", setItem: () => { throw new Error("full"); } };
     const page = createQuickLogAttempts(() => blocked);
     assert.equal(page.find(request(["1"])).requestId, page.find(request(["1"])).requestId);
+  });
+
+  it("isBareQuickLog is false once anything was added in the log (#1017)", () => {
+    const bare = { wornOn: "2026-12-27", notes: null, photoImageId: null, polishes: [{ shadeId: "1" }] as ManicurePolish[] };
+    assert.equal(isBareQuickLog(bare, request(["1"])), true);
+    const more = [{ shadeId: "1" }, { shadeId: "2" }] as ManicurePolish[];
+    for (const added of [{ notes: "Chipped" }, { photoImageId: "9" }, { polishes: more }]) {
+      assert.equal(isBareQuickLog({ ...bare, ...added }, request(["1"])), false, JSON.stringify(added));
+    }
   });
 
   it("isStillQuickLog notices a mani that was edited since", () => {

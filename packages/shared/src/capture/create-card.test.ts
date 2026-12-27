@@ -141,7 +141,7 @@ describe("createPolishRequestFromCard", () => {
       barcode: "4006381333931",
       captureId: "cap-1",
       status: "owned",
-      quantity: 1,
+      addBottle: true,
     });
   });
 
@@ -149,6 +149,7 @@ describe("createPolishRequestFromCard", () => {
     const request = createPolishRequestFromCard(card, edits, "wishlist");
     assert.equal(request.status, "wishlist");
     assert.equal(request.quantity, 0);
+    assert.ok(!("addBottle" in request), "the API takes one or the other");
   });
 
   it("falls back to unknown color and omits optional keys", () => {

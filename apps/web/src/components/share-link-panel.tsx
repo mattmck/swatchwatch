@@ -59,7 +59,7 @@ function focus(element: HTMLElement | null) {
 }
 
 /**
- * The owner's controls for one public link, on the wishlist share card and in the look share dialog:
+ * The owner's controls for one public link, in the wishlist's share dialog and in the look share dialog:
  * display name, create, see the public page, share or copy, replace, turn off. Replacing and turning off
  * ask first and say what happens to the link people already have. A link that was turned off or replaced
  * somewhere else is not called copied (#1017).

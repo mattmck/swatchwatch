@@ -12,5 +12,6 @@ export function useBackToClose(open: boolean, onBack: BackHandler): void {
   useEffect(() => {
     latest.current = onBack;
   });
+  useEffect(() => backSteps.pageShown(), []);
   useEffect(() => (open ? backSteps.open(() => latest.current()) : undefined), [open]);
 }

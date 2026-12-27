@@ -6,7 +6,7 @@ import type { ManicureMutationResponse, ManicureWearStat, Polish } from "swatchw
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ApiError, createManicure, getPolish } from "@/lib/api";
-import { ManiChangedError, deleteShownMani, findNotLoggable, notLoggableText } from "@/lib/fresh-mani";
+import { ManiChangedError, ManiUnreadError, deleteShownMani, findNotLoggable, notLoggableText } from "@/lib/fresh-mani";
 import {
   canLogPolish,
   maniErrorMessage,
@@ -16,7 +16,7 @@ import {
 } from "@/lib/mani-log";
 import { notifyManisChanged } from "@/lib/mani-changes";
 import { trackManiLogged } from "@/lib/metrics-events";
-import { quickLog } from "@/lib/quick-log-attempts";
+import { isBareQuickLog, quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
 
 /** Toasts that offer Undo stay long enough to be read and reached. */
@@ -82,10 +82,12 @@ export function LogManiButton({
   }
 
   async function undo(logged: ManicureMutationResponse) {
+    let wearStats: ManicureWearStat[] | null = null;
     try {
       const removed = await deleteShownMani(logged);
-      onWearStatsChange?.(removed ? removed.wearStats : await readWearStats());
-      toast(removed ? "Mani removed" : "That mani was already removed");
+      wearStats = removed.wearStats ?? (await readWearStats());
+      onWearStatsChange?.(wearStats);
+      toast(removed.byUs ? "Mani removed" : "That mani was already removed");
     } catch (err: unknown) {
       if (err instanceof ManiChangedError) {
         toast.error("The mani wasn't removed", {
@@ -94,12 +96,12 @@ export function LogManiButton({
       } else {
         toast.error("The mani wasn't removed", {
           ...UNDO_TOAST,
-          description: maniErrorMessage(err, "Please try again."),
+          description: maniErrorMessage(err instanceof ManiUnreadError ? err.cause : err, "Please try again."),
           action: { label: "Try again", onClick: () => void undo(logged) },
         });
       }
     } finally {
-      notifyManisChanged();
+      notifyManisChanged(wearStats);
     }
   }
 
@@ -123,19 +125,21 @@ export function LogManiButton({
       const request = quickLogRequest(polish, toLocalIsoDate(new Date()), companions);
       const { logged, isRepeat } = await quickLog(request, createManicure);
       onWearStatsChange?.(logged.wearStats);
-      notifyManisChanged();
+      notifyManisChanged(logged.wearStats);
       if (!isRepeat) {
         trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
         onLogged?.(logged.id);
       }
+      // A mani from earlier may have a photo, notes or more polishes by now, which Undo would delete too (#1017).
+      const undoable = !logged.alreadyLogged || isBareQuickLog(logged, request);
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
       toast.success(isRepeat ? "Already in today's log" : "Logged today's mani", {
         ...UNDO_TOAST,
         id: `mani-${logged.id}`,
         description: `${polish.brand} ${polish.name}${stat ? ` · worn ${stat.wearCount}×` : ""}${
           companions.length > 0 ? ` + ${companions.length} more` : ""
-        }`,
-        action: { label: "Undo", onClick: () => void undo(logged) },
+        }${undoable ? "" : ". To change or delete it, open the mani log."}`,
+        action: undoable ? { label: "Undo", onClick: () => void undo(logged) } : undefined,
       });
     } catch (err: unknown) {
       toast.error("Couldn't log the mani", { description: await describeRefusal(err) });

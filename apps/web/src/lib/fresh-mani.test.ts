@@ -5,6 +5,7 @@ import { ApiError } from "./api";
 import {
   ManiChangedError,
   ManiGoneError,
+  ManiUnreadError,
   deleteShownMani,
   findNotLoggable,
   isSameMani,
@@ -57,7 +58,7 @@ describe("isSameMani", () => {
 describe("deleteShownMani", () => {
   it("deletes what was shown", async () => {
     const { api, deleted } = server(mani());
-    assert.ok(await deleteShownMani(mani(), api));
+    assert.deepEqual(await deleteShownMani(mani(), api), { byUs: true, wearStats: [] });
     assert.deepEqual(deleted, ["5"]);
   });
 
@@ -68,14 +69,39 @@ describe("deleteShownMani", () => {
     assert.deepEqual(deleted, []);
   });
 
-  it("says null when it was gone already, before the look or after it", async () => {
-    assert.equal(await deleteShownMani(mani(), server(null).api), null);
-    assert.equal(await deleteShownMani(mani(), { ...server(mani()).api, deleteManicure: gone }), null);
+  it("says so when somebody else had deleted it, before the look or after it", async () => {
+    const elsewhere = { byUs: false, wearStats: null };
+    assert.deepEqual(await deleteShownMani(mani(), server(null).api), elsewhere);
+    assert.deepEqual(await deleteShownMani(mani(), { ...server(mani()).api, deleteManicure: gone }), elsewhere);
   });
 
-  it("passes on every other failure", async () => {
+  it("nothing was sent when the mani could not be read", async () => {
+    const { api, deleted } = server(mani());
     const down = () => Promise.reject(new ApiError(503, "no"));
-    await assert.rejects(deleteShownMani(mani(), { ...server(mani()).api, getManicure: down }), ApiError);
+    await assert.rejects(deleteShownMani(mani(), { ...api, getManicure: down }), ManiUnreadError);
+    assert.deepEqual(deleted, []);
+  });
+
+  it("looks again when the answer to the delete was lost", async () => {
+    let there = true;
+    const lost = () => {
+      there = false;
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+    const read = () => (there ? Promise.resolve(mani()) : gone());
+    assert.deepEqual(await deleteShownMani(mani(), { getManicure: read, deleteManicure: lost }), { byUs: true, wearStats: null });
+  });
+
+  it("a try after one that nothing could settle knows whose delete it was", async () => {
+    const shown = mani({ id: "77" });
+    let reads = 0;
+    const offlineAfterwards = {
+      getManicure: () => ((reads += 1) === 1 ? Promise.resolve(shown) : Promise.reject(new TypeError("Failed to fetch"))),
+      deleteManicure: () => Promise.reject(new TypeError("Failed to fetch")),
+    };
+    await assert.rejects(deleteShownMani(shown, offlineAfterwards), TypeError);
+    await assert.rejects(deleteShownMani(shown, offlineAfterwards), TypeError, "still not known, so not \"nothing was sent\"");
+    assert.deepEqual(await deleteShownMani(shown, server(null).api), { byUs: true, wearStats: null });
   });
 });
 
