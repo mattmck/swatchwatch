@@ -136,7 +136,7 @@ export function GapGrid({
                 key={key}
                 type="button"
                 aria-pressed={selected}
-                aria-label={`${cellName(cell)}: ${cell.count} owned, ${SEVERITY_META[severity].label.toLowerCase()}`}
+                aria-label={`${cellName(cell)}: ${cell.count} ${cell.count === 1 ? "color" : "colors"}, ${SEVERITY_META[severity].label.toLowerCase()}`}
                 onClick={() => onSelect(key)}
                 className={cn(
                   "flex min-h-16 flex-col items-center justify-end gap-1 rounded-lg border bg-card p-1.5 text-sm outline-none hover:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring",

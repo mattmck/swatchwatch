@@ -456,7 +456,7 @@ function PolishImageMatchContent() {
         fromStatus: original.status,
       });
 
-      // Add guard (#266): "✓ Own" / "♡ wishlist" on a shade the user does not own yet shows its
+      // Add guard (#266): "Add" / "♡ wishlist" on a shade the user does not own yet shows its
       // owned near-dupes first, exactly as on /polishes.
       const intent: AddGuardIntent | null =
         action.kind === "set-status" && !isOwnedPolish(original) && action.status !== original.status

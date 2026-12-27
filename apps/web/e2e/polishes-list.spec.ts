@@ -243,7 +243,14 @@ test("an empty wishlist offers no link to share; with a polish, or a link alread
   await answered;
   await expect(page.getByText("Nothing on your wishlist yet")).toBeVisible();
   await expect(card).toHaveCount(0);
+  // Nor when a filter hides why the list is empty.
+  const again = page.waitForResponse("**/api/wishlist-share");
+  await page.goto("/polishes/?status=wishlist&q=zzz");
+  await again;
+  await expect(page.getByText("No matches")).toBeVisible();
+  await expect(card).toHaveCount(0);
 
+  await page.goto("/polishes/?status=wishlist");
   enabled = true;
   await page.reload();
   await expect(card).toBeVisible();

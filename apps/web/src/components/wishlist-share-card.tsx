@@ -62,7 +62,9 @@ export function WishlistShareCard({ emptyWishlist = false }: { emptyWishlist?: b
     };
   }, [apply, shareableWishlist]);
 
-  if (!shareableWishlist || !status || (emptyWishlist && !status.enabled)) return null;
+  if (!shareableWishlist || !status) return null;
+  // Both: the counts are from when the card loaded, the prop knows when the last polish left since.
+  if (!status.enabled && (emptyWishlist || status.wishlistCount + status.hiddenCount === 0)) return null;
 
   const shareUrl =
     status.path && typeof window !== "undefined"

@@ -74,8 +74,8 @@ describe("GapGrid", () => {
     );
     const labels = [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((match) => match[1]);
     assert.equal(labels.length, 40);
-    assert.ok(labels.includes("Light greens: 0 owned, missing"));
-    assert.equal(labels.filter((label) => label.includes(": 1 owned")).length, 2);
+    assert.ok(labels.includes("Light greens: 0 colors, missing"));
+    assert.equal(labels.filter((label) => label.includes(": 1 color,")).length, 2);
     assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
   });
 });

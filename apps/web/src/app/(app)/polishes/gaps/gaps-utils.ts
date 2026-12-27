@@ -24,8 +24,8 @@ export const LIGHTNESS_META: Record<LightnessBand, { label: string }> = {
 
 export const SEVERITY_META: Record<CellSeverity, { label: string; description: string }> = {
   missing: { label: "Missing", description: "You own nothing here yet, so this adds the most variety." },
-  thin: { label: "Thin", description: "You have a start here, but fewer than in most colors." },
-  healthy: { label: "Covered", description: "You have plenty here. Look at the missing and thin colors first." },
+  thin: { label: "Thin", description: "Only a little here so far." },
+  healthy: { label: "Covered", description: "You have this color." },
 };
 
 /** "Dark blues/teals", for a sentence or a button. */
