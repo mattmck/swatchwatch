@@ -42,7 +42,7 @@ export interface DialogOpener {
   neighbours: HTMLElement[];
 }
 
-/** Call it before focus moves into the dialog. Null when the page opened the dialog by itself. */
+/** Call it before focus moves into the dialog, so while the dialog renders. Null when the page opened the dialog by itself. */
 export function findDialogOpener(): DialogOpener | null {
   const active = document.activeElement;
   const control =

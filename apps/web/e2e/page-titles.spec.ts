@@ -76,6 +76,16 @@ test("the title follows clicks and Back, with the polish's name on its page", as
   await expect(page).toHaveTitle("Dashboard · SwatchWatch");
 });
 
+test("a name with more spaces than the browser keeps is a title too", async ({ page }) => {
+  await features(page, true);
+  await page.route(/\/api\/polishes\/7$/, (route) =>
+    route.fulfill({ json: { id: "7", shadeId: "7", brand: "OPI", name: " Big  Apple\tRed ", status: "owned", quantity: 1 } })
+  );
+  await page.goto("/polishes/detail/?id=7");
+  await expect(page).toHaveTitle("OPI Big Apple Red · SwatchWatch");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
 test("editing is not adding, and a feature that is off is not named", async ({ page }) => {
   await features(page, false);
   await page.goto("/polishes/new/?id=1");

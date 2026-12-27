@@ -37,6 +37,7 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
   const activeBehindMore = more.find((item) => item.href === activeHref);
   /** The page the sheet was opened on: going anywhere else, also with Back, closes it. */
   const [openedOn, setOpenedOn] = useState<string | null>(null);
+  if (openedOn !== null && openedOn !== pathname) setOpenedOn(null);
   const keyboardOpen = useKeyboardOpen();
   const atBottom = phoneNavPlace(pathname) === "bottom";
 

@@ -201,6 +201,12 @@ test.describe("the bar and the page", () => {
     await page.goBack();
     await expect(page).toHaveURL(/dashboard/);
     await expect(sheet(page)).toHaveCount(0);
+    // And it stays closed on the way back to the page it was opened on.
+    await page.goForward();
+    await expect(page).toHaveURL(/looks/);
+    await expect(page).toHaveTitle(/^Looks/);
+    await page.waitForTimeout(500);
+    await expect(sheet(page)).toHaveCount(0);
   });
 
   test("a feature switched off leaves the open sheet", async ({ page }) => {

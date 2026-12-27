@@ -11,7 +11,8 @@ import { pageTitle } from "@/lib/page-title";
 export function usePageTitle(name: string | null): void {
   useLayoutEffect(() => {
     if (!name) return;
-    const wanted = pageTitle(name);
+    // As `document.title` reads it back: with other spaces it would never be equal, and be set forever.
+    const wanted = pageTitle(name).replace(/\s+/g, " ").trim();
     let routeTitle = document.title;
     const apply = () => {
       if (document.title === wanted) return;

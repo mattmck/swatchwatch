@@ -149,6 +149,49 @@ test("Delete account", async ({ page }) => {
   await expectFocusBack(page, /delete/i, () => press(remove), remove);
 });
 
+test("Find the right polish, whose search field takes the focus itself", async ({ page }) => {
+  const row = {
+    rowNumber: 2,
+    values: { brand: "Nobody", name: "Nothing", finishes: [] },
+    matchState: "unmatched",
+    confidence: 0,
+    candidates: [],
+    action: "skip",
+    shadeId: null,
+    warnings: [],
+    errors: [],
+  };
+  await page.route(/\/api\/polish-imports$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        id: "1",
+        fileName: "list.csv",
+        status: "review",
+        delimiter: ",",
+        headers: ["Brand", "Shade Name"],
+        headerRowIndex: 0,
+        mapping: { brand: 0, name: 1 },
+        rows: [row],
+        counts: { total: 1, matched: 0, ambiguous: 0, unmatched: 1, invalid: 0 },
+        createdAt: DATE,
+        expiresAt: DATE,
+        committedAt: null,
+        result: null,
+      },
+    })
+  );
+  await page.goto("/polishes/import/");
+  await page.locator("input[type=file]").setInputFiles({
+    name: "list.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Brand,Shade Name\nNobody,Nothing\n"),
+  });
+  await page.getByRole("button", { name: "Match 1 row" }).click();
+  const search = page.getByRole("button", { name: "Search", exact: true });
+  await expectFocusBack(page, "Find the right polish", () => press(search), search);
+});
+
 test("when the opener is gone, the nearest control that is left has the focus", async ({ page }) => {
   let types = ["alpha", "beta", "gamma"].map((name, index) => ({
     finishTypeId: index + 1,
