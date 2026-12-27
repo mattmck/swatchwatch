@@ -285,7 +285,8 @@ export async function parseHexDetectionContent(
   try {
     const parsed = JSON.parse(content) as Record<string, unknown>;
     const hex = normalizeHex(parsed.hex);
-    foundNone = !hex && "hex" in parsed;
+    // Not a color in another notation ("#F5E", "rgb(…)"): the next answer may be readable.
+    foundNone = parsed.hex === null || parsed.hex === "";
     const confidence = parseConfidence(parsed.confidence);
     const finishes = await parseDetectedFinishes(parsed.finishes, options);
     const errorReason = typeof parsed.error === "string" ? parsed.error : null;

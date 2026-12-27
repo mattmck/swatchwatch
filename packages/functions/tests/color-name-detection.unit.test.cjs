@@ -389,7 +389,7 @@ describe("lib/connectors/color-name-detection — what counts as an answer", () 
     };
     const said = (content, finish_reason = "stop") => ({ choices: [{ finish_reason, message: { content } }] });
     assert.equal(await reply(said('{"hex":null,"confidence":0}')), true);
-    for (const body of [said(null, "content_filter"), said("", "length"), said('{"hex":"#A1', "length"), said("{}"), { choices: [] }, {}]) {
+    for (const body of [said(null, "content_filter"), said("", "length"), said('{"hex":"#A1', "length"), said("{}"), said('{"hex":"#F5E"}'), { choices: [] }, {}]) {
       assert.equal(await reply(body), false, JSON.stringify(body));
     }
   });

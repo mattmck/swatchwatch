@@ -354,10 +354,13 @@ async function requestColorNameHex(requestUrl: string, requestInit: RequestInit)
     if (!("hex" in parsed)) return { hex: null, confidence: null, provider: "none" };
     let hex: string | null = null;
 
-    if (typeof parsed.hex === "string") {
+    if (typeof parsed.hex === "string" && parsed.hex !== "") {
       const match = parsed.hex.match(/^#?([0-9A-Fa-f]{6})$/);
       if (match) {
         hex = `#${match[1].toUpperCase()}`;
+      } else {
+        // A color in another notation is no "knows none": the next answer may be readable.
+        return { hex: null, confidence: null, provider: "none" };
       }
     }
 
