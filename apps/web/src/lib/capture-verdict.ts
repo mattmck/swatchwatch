@@ -101,6 +101,8 @@ export interface OwnedVerdict {
   previousQuantity: number;
   quantity: number;
   hex?: string;
+  /** The user added it as new, and the server found it in their collection: they know they added a bottle. */
+  addedAsNew?: boolean;
 }
 
 /** Matched and new to the collection (or ownership unknown); finalize added it. */
@@ -558,7 +560,7 @@ export async function resolveNearDupeVerdict(
 export function verdictHeadline(verdict: CaptureVerdict): string {
   switch (verdict.kind) {
     case "owned":
-      return "You already own this";
+      return verdict.addedAsNew ? "You already had this" : "You already own this";
     case "added":
       return verdict.priorOwnership === "none" ? "Added to your collection" : "It's in your collection";
     case "add":

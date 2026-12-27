@@ -1,18 +1,23 @@
-/**
- * Tells what is on screen that a mani was logged or undone with a one-tap button. The Undo sits in a
- * toast, which outlives the page of its button: a mani logged on a polish page can be undone on the
- * dashboard, whose numbers then change too (#1003).
- */
-const listeners = new Set<() => void>();
+import type { ManicureWearStat } from "swatchwatch-shared";
 
-/** Calls `listener` after every one-tap log and undo; returns the way to stop. */
-export function onManisChanged(listener: () => void): () => void {
+/**
+ * Tells what is on screen that a mani was logged, undone, deleted or put back outside a form. The Undo
+ * sits in a toast, which outlives the page of its button: a mani logged on a polish page can be undone
+ * on the dashboard, whose numbers then change too (#1003).
+ */
+type Listener = (wearStats: readonly ManicureWearStat[] | null) => void;
+
+const listeners = new Set<Listener>();
+
+/** Calls `listener` after every such change; returns the way to stop. */
+export function onManisChanged(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 
-export function notifyManisChanged(): void {
-  for (const listener of [...listeners]) listener();
+/** `wearStats`: what the write answered with; null when nobody knows, so a page has to ask. */
+export function notifyManisChanged(wearStats: readonly ManicureWearStat[] | null = null): void {
+  for (const listener of [...listeners]) listener(wearStats);
 }

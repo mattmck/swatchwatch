@@ -84,14 +84,18 @@ const STATUS_NOW: Record<PolishStatus, string> = {
   archived: "is archived",
 };
 
+/** How a polish is now, after its name: "is archived". */
+export function statusNow(status: PolishStatus | null | undefined): string {
+  return status ? STATUS_NOW[status] : "is no longer in your collection or on your wishlist";
+}
+
 /** What to tell the user when a list was out of date and nothing was written. */
 export function changedElsewhereMessage(current: Pick<Polish, "brand" | "name" | "status">): {
   title: string;
   description: string;
 } {
-  const now = current.status ? STATUS_NOW[current.status] : "is no longer in your collection or on your wishlist";
   return {
-    title: `${current.brand} ${current.name} ${now}`,
+    title: `${current.brand} ${current.name} ${statusNow(current.status)}`,
     description: "It was changed somewhere else, so nothing was changed here.",
   };
 }

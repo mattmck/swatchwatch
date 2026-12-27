@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
-import { buildShareUrl, canUseShareSheet, shareOrCopy } from "@/lib/share-url";
+import { buildShareUrl, canUseShareSheet, shareOrCopy, type ShareOutcome } from "@/lib/share-url";
 
 /** What the panel needs of a `WishlistShareStatus` or a `LookShareStatus`. */
 interface ShareLink {
@@ -37,9 +37,14 @@ interface ShareLinkPanelProps {
   onTurnOff: () => Promise<ShareLink>;
   /** Omitted where a link cannot be replaced in one step (a look: turn it off and share again). */
   replace?: { question: Question; run: () => Promise<ShareLink> };
+  /** The link as it is on the server (null when sharing is not available), read each time it is given away. */
+  onCheck?: () => Promise<ShareLink | null>;
   /** The link shown here may no longer be the real one: stop showing it and load it again. */
   onStale: () => void;
 }
+
+/** How long "Link copied" waits to hear that the link still works; a later no is still said. */
+const CHECK_WAIT_MS = 1500;
 
 const FAILED: Record<Busy, string> = {
   create: "Couldn't create the link. Try again.",
@@ -54,9 +59,10 @@ function focus(element: HTMLElement | null) {
 }
 
 /**
- * The owner's controls for one public link, on the wishlist share card and in the look share dialog:
+ * The owner's controls for one public link, in the wishlist's share dialog and in the look share dialog:
  * display name, create, see the public page, share or copy, replace, turn off. Replacing and turning off
- * ask first and say what happens to the link people already have.
+ * ask first and say what happens to the link people already have. A link that was turned off or replaced
+ * somewhere else is not called copied (#1017).
  */
 export function ShareLinkPanel({
   link,
@@ -66,6 +72,7 @@ export function ShareLinkPanel({
   onRename,
   onTurnOff,
   replace,
+  onCheck,
   onStale,
 }: ShareLinkPanelProps) {
   const [displayName, setDisplayName] = useState(link.displayName ?? "");
@@ -108,8 +115,32 @@ export function ShareLinkPanel({
     }
   }
 
-  const copied = () => toast.success("Link copied", { description: "Anyone who has it can open the page." });
-  const copyFailed = () => toast.error("Couldn't copy the link", { description: "Select it and copy it yourself." });
+  /**
+   * Copy the link or open the share sheet at once, which a browser allows only right after a tap, and
+   * ask meanwhile whether the link still works. One message, and it is the true one.
+   */
+  async function giveAway(send: () => Promise<ShareOutcome>) {
+    /** True or false once it is known; null when it could not be checked. */
+    const works: Promise<boolean | null> = onCheck
+      ? onCheck().then(
+          (now) => Boolean(now?.enabled) && now?.path === link.path,
+          () => null
+        )
+      : Promise.resolve(null);
+    const warn = () => {
+      toast.error("That link no longer works", {
+        description: "It was turned off or replaced somewhere else. Don't send it; here is how sharing is now.",
+      });
+      onStale();
+    };
+    const outcome = await send();
+    const late = Symbol("late");
+    const known = await Promise.race([works, new Promise<symbol>((resolve) => setTimeout(resolve, CHECK_WAIT_MS, late))]);
+    if (known === false) return warn();
+    if (outcome === "copied") toast.success("Link copied", { description: "Anyone who has it can open the page." });
+    if (outcome === "failed") toast.error("Couldn't copy the link", { description: "Select it and copy it yourself." });
+    if (known === late && (await works) === false) warn();
+  }
   const icon = (kind: Busy, Icon: typeof Copy) =>
     busy === kind ? <Loader2 className="animate-spin" aria-hidden /> : <Icon aria-hidden />;
 
@@ -166,11 +197,7 @@ export function ShareLinkPanel({
                 {canUseShareSheet() && (
                   <Button
                     type="button"
-                    onClick={async () => {
-                      const outcome = await shareOrCopy(shareTitle, url);
-                      if (outcome === "copied") copied();
-                      if (outcome === "failed") copyFailed();
-                    }}
+                    onClick={() => void giveAway(() => shareOrCopy(shareTitle, url))}
                   >
                     <Share2 aria-hidden />
                     Share
@@ -179,7 +206,7 @@ export function ShareLinkPanel({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={async () => ((await copyText(url)) ? copied() : copyFailed())}
+                  onClick={() => void giveAway(async () => ((await copyText(url)) ? "copied" : "failed"))}
                 >
                   <Copy aria-hidden />
                   Copy link

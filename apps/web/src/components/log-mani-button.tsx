@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { CalendarHeart, Loader2 } from "lucide-react";
-import type { ManicureWearStat, Polish } from "swatchwatch-shared";
+import type { ManicureMutationResponse, ManicureWearStat, Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ApiError, createManicure, deleteManicure } from "@/lib/api";
+import { ApiError, createManicure, getPolish } from "@/lib/api";
+import { ManiChangedError, ManiUnreadError, deleteShownMani, findNotLoggable, notLoggableText } from "@/lib/fresh-mani";
 import {
   canLogPolish,
   maniErrorMessage,
@@ -15,7 +16,8 @@ import {
 } from "@/lib/mani-log";
 import { notifyManisChanged } from "@/lib/mani-changes";
 import { trackManiLogged } from "@/lib/metrics-events";
-import { quickLog } from "@/lib/quick-log-attempts";
+import { notifyPolishChanged } from "@/lib/polish-changes";
+import { isBareQuickLog, quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
 
 /** Toasts that offer Undo stay long enough to be read and reached. */
@@ -32,6 +34,8 @@ interface LogManiButtonProps {
   companions?: readonly QuickLogCompanion[];
   /** Called after a successful log (before any undo). */
   onLogged?: (manicureId: string) => void;
+  /** Called with a polish that turned out not to be loggable any more, as it is now: the page is out of date. */
+  onNotLoggable?: (current: Polish) => void;
   /** Disabled while offline (a saved copy is shown): the log needs the API. */
   disabled?: boolean;
 }
@@ -51,6 +55,7 @@ export function LogManiButton({
   onWearStatsChange,
   companions = [],
   onLogged,
+  onNotLoggable,
   disabled = false,
 }: LogManiButtonProps) {
   const [pending, setPending] = useState(false);
@@ -59,26 +64,60 @@ export function LogManiButton({
 
   if (!canLogPolish(polish)) return null;
 
-  function undo(manicureId: string) {
-    deleteManicure(manicureId)
-      .then(
-        (removed) => onWearStatsChange?.(removed.wearStats),
-        (err: unknown) => {
-          // Already gone, e.g. by an earlier try whose answer was lost.
-          if (!(err instanceof ApiError && err.status === 404)) throw err;
-        }
-      )
-      .then(() => {
-        notifyManisChanged();
-        toast("Mani removed");
-      })
-      .catch((err: unknown) => {
+  /** The wear stats as they are now, after a mani that was gone already; null when they could not be read. */
+  async function readWearStats(): Promise<ManicureWearStat[] | null> {
+    const ids = [polish.id, ...companions.map((companion) => companion.id)];
+    const now = await Promise.all(ids.map((id) => getPolish(id))).catch(() => null);
+    return now && now.flatMap((p) =>
+      p.inventoryItemId
+        ? [
+            {
+              shadeId: p.id,
+              inventoryItemId: p.inventoryItemId,
+              wearCount: p.wearCount ?? 0,
+              lastWornAt: p.lastWornAt ?? null,
+              triedAt: p.triedAt ?? null,
+            },
+          ]
+        : []
+    );
+  }
+
+  async function undo(logged: ManicureMutationResponse) {
+    let wearStats: ManicureWearStat[] | null = null;
+    try {
+      const removed = await deleteShownMani(logged);
+      wearStats = removed.wearStats ?? (await readWearStats());
+      if (wearStats) onWearStatsChange?.(wearStats);
+      toast(removed.byUs ? "Mani removed" : "That mani was already removed");
+    } catch (err: unknown) {
+      if (err instanceof ManiChangedError) {
+        toast.error("The mani wasn't removed", {
+          description: "It was changed somewhere else since. Open the mani log to see it, or to delete it there.",
+        });
+      } else {
         toast.error("The mani wasn't removed", {
           ...UNDO_TOAST,
-          description: maniErrorMessage(err, "Please try again."),
-          action: { label: "Try again", onClick: () => undo(manicureId) },
+          description: maniErrorMessage(err instanceof ManiUnreadError ? err.cause : err, "Please try again."),
+          action: { label: "Try again", onClick: () => void undo(logged) },
         });
-      });
+      }
+    } finally {
+      notifyManisChanged(wearStats);
+    }
+  }
+
+  /** The API refused it. When a polish was archived or removed meanwhile, say so and tell the page. */
+  async function describeRefusal(err: unknown): Promise<string> {
+    if (err instanceof ApiError && [400, 404].includes(err.status)) {
+      const current = await findNotLoggable([polish.id, ...companions.map((companion) => companion.id)]);
+      if (current) {
+        onNotLoggable?.(current);
+        notifyPolishChanged(current);
+        return `${notLoggableText(current)} Nothing was logged.`;
+      }
+    }
+    return maniErrorMessage(err, "Please try again.");
   }
 
   async function handleClick() {
@@ -89,22 +128,24 @@ export function LogManiButton({
       const request = quickLogRequest(polish, toLocalIsoDate(new Date()), companions);
       const { logged, isRepeat } = await quickLog(request, createManicure);
       onWearStatsChange?.(logged.wearStats);
-      notifyManisChanged();
+      notifyManisChanged(logged.wearStats);
       if (!isRepeat) {
         trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
         onLogged?.(logged.id);
       }
+      // A mani from earlier may have a photo, notes or more polishes by now, which Undo would delete too (#1017).
+      const undoable = !logged.alreadyLogged || isBareQuickLog(logged, request);
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
       toast.success(isRepeat ? "Already in today's log" : "Logged today's mani", {
         ...UNDO_TOAST,
         id: `mani-${logged.id}`,
         description: `${polish.brand} ${polish.name}${stat ? ` · worn ${stat.wearCount}×` : ""}${
           companions.length > 0 ? ` + ${companions.length} more` : ""
-        }`,
-        action: { label: "Undo", onClick: () => undo(logged.id) },
+        }${undoable ? "" : ". To change or delete it, open the mani log."}`,
+        action: undoable ? { label: "Undo", onClick: () => void undo(logged) } : undefined,
       });
     } catch (err: unknown) {
-      toast.error("Couldn't log the mani", { description: maniErrorMessage(err, "Please try again.") });
+      toast.error("Couldn't log the mani", { description: await describeRefusal(err) });
     } finally {
       sending.current = false;
       setPending(false);

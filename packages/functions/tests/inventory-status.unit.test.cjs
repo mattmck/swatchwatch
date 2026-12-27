@@ -464,11 +464,19 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.equal(param(call, 3), null, "no quantity was sent");
     const quantity = /quantity\s+= CASE([\s\S]*?)\bEND,/.exec(call.text)[1].replace(/\s+/g, " ");
     assert.equal(param(call, 17), false, "an edit never adds a bottle by flag");
-    // In this order: a scan's wishlist on an owned row, one more bottle, a number that was sent, the move, everything else.
+    // In this order: a scan's wishlist on an owned row, one more bottle (the first on a row that holds none), a create that found bottles held, a number that was sent, the move, everything else.
     assert.match(
       quantity,
-      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
+      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN CASE WHEN user_inventory_item\.status IN \('owned', 'destash'\) THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) ELSE 1 END .*WHEN \$18::boolean AND user_inventory_item\.status IN \('owned', 'destash'\) THEN CASE WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity END WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
     );
+  });
+
+  it("a create leaves the count of bottles the user has alone, an edit replaces it (#1017)", async () => {
+    const body = { status: "owned", quantity: 1 };
+    const created = upsertCall((await post({ shadeId: "9", ...body })).tx);
+    assert.deepEqual([param(created, 3), param(created, 18)], [1, true]);
+    const edited = upsertCall((await put(body)).tx);
+    assert.deepEqual([param(edited, 3), param(edited, 18)], [1, false]);
   });
 
   it("PUT without status keeps the stored status (no quantity-derived status on update)", async () => {

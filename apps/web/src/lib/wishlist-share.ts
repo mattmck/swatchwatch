@@ -1,7 +1,7 @@
 import { describeHexColor } from "swatchwatch-shared";
 
 /**
- * Pure helpers for the shareable wishlist (#268): the owner share card and the public `/w` page.
+ * Pure helpers for the shareable wishlist (#268): the owner's share dialog and the public `/w` page.
  *
  * The web app is a static export (`output: "export"`), so the public page cannot have a dynamic
  * `/w/[token]` segment; the token travels as `/w/?token=…`, like `/polishes/detail?id=`.
@@ -35,7 +35,7 @@ export function sharedColorName(hex: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Short privacy note shown on the owner share card. */
+/** Short privacy note shown in the owner's share dialog. */
 export function wishlistSharePrivacyNote(visibleCount: number, hiddenCount: number): string {
   const items = `${visibleCount} ${visibleCount === 1 ? "polish" : "polishes"}`;
   const hidden =

@@ -253,8 +253,8 @@ function normalizeName(value: string | null | undefined): string {
 
 /**
  * The caller's owned polish with the same brand and shade name (case and spacing ignored), or
- * null. Saving the form then would match that shade and overwrite its inventory row (status,
- * bottle count) through the create upsert, so the form asks first instead.
+ * null. Saving the form then would match that shade and write its status and details over the inventory
+ * row (never the bottle count, #1017) through the create upsert, so the form asks first instead.
  */
 export function findOwnedSameShade(shade: { brand: string; name: string }, owned: readonly Polish[]): Polish | null {
   const brand = normalizeName(shade.brand);

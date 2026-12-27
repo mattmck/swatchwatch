@@ -3,6 +3,7 @@ import type {
   ManicureCreateRequest,
   ManicurePolish,
   ManicurePolishRole,
+  ManicureWearStat,
   Polish,
 } from "swatchwatch-shared";
 import {
@@ -247,6 +248,42 @@ export function filterPickable(polishes: Polish[], search: string): Polish[] {
     const haystack = `${polish.brand} ${polish.name}`.toLowerCase();
     return terms.every((term) => haystack.includes(term));
   });
+}
+
+/** The polishes with the wear stats a mani write answered with, so what is on screen follows it. */
+export function applyWearStats(polishes: Polish[], stats: readonly ManicureWearStat[]): Polish[] {
+  const byShade = new Map(stats.map((stat) => [stat.shadeId, stat]));
+  return polishes.map((polish) => {
+    const stat = byShade.get(polish.id);
+    return stat
+      ? { ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt }
+      : polish;
+  });
+}
+
+const QUICK_PICKS_PER_GROUP = 4;
+
+/**
+ * Polishes the mani form offers before anything is typed (#1017): the last worn, then the newest in the
+ * collection. One that is picked, or in the first group, is not offered again.
+ */
+export function quickPicks(
+  pickable: readonly Polish[],
+  picked: ReadonlySet<string>
+): { title: string; polishes: Polish[] }[] {
+  const offered = new Set(picked);
+  const newest = (dateOf: (polish: Polish) => string | null | undefined) => {
+    const group = pickable
+      .filter((polish) => dateOf(polish) && !offered.has(polish.id))
+      .sort((a, b) => dateOf(b)!.localeCompare(dateOf(a)!))
+      .slice(0, QUICK_PICKS_PER_GROUP);
+    for (const polish of group) offered.add(polish.id);
+    return group;
+  };
+  return [
+    { title: "Worn last", polishes: newest((polish) => polish.lastWornAt) },
+    { title: "Newest in your collection", polishes: newest((polish) => polish.createdAt) },
+  ].filter((group) => group.polishes.length > 0);
 }
 
 export interface ManiFormValues {

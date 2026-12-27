@@ -1,7 +1,6 @@
 import type { CollectionStatsResponse } from "swatchwatch-shared";
-import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
-import { ringArc, sharePercent, untriedSummary } from "@/lib/collection-stats";
-import { StatsEmpty, StatsPanel } from "./stats-panel";
+import { ringArc, sharePercent, untriedNote, untriedSummary } from "@/lib/collection-stats";
+import { StatsPanel } from "./stats-panel";
 
 const RING_RADIUS = 42;
 const RING_STROKE = 12;
@@ -12,10 +11,10 @@ const RING_STROKE = 12;
  * "worn", the track is "waiting", and both are named with counts beside it.
  */
 export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse | null }) {
-  const owned = stats?.untried.owned ?? 0;
   const worn = stats?.wornVsWaiting.worn ?? 0;
   const waiting = stats?.wornVsWaiting.waiting ?? 0;
   const untried = stats && untriedSummary(stats);
+  const note = stats && untriedNote(stats);
   const wornShare = sharePercent(worn, worn + waiting);
   const arc = ringArc(worn, worn + waiting, RING_RADIUS);
   const size = (RING_RADIUS + RING_STROKE) * 2;
@@ -26,12 +25,6 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
       description="Color polishes you own and have worn at least once"
       loading={!stats}
     >
-      {stats && owned === 0 && (
-        <StatsEmpty
-          message="Add a color polish you own to see how much of your collection gets worn."
-          action={{ label: PRIMARY_ADD_POLISH_OPTION.title, href: PRIMARY_ADD_POLISH_OPTION.href }}
-        />
-      )}
       {untried && (
         <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
           <div className="relative shrink-0" style={{ width: size, height: size }}>
@@ -86,6 +79,7 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Untried</p>
               <p className="text-2xl font-semibold tabular-nums">{untried.percent}</p>
               <p className="text-xs text-muted-foreground">{untried.detail}</p>
+              {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
             </div>
             <p className="text-xs text-muted-foreground">
               Toppers count as color polishes. Base coats, top coats and treatments aren&apos;t counted here.

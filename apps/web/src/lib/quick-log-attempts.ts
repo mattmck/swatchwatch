@@ -11,6 +11,8 @@ export interface QuickLogAttempt {
   shadeIds: string[];
   /** Sent as `clientRequestId` with every tap. */
   requestId: string;
+  /** The mani, once an answer has named it. */
+  manicureId?: string;
   /** An answer has said that it is logged; until then a tap is a retry, not a repeat. */
   confirmed: boolean;
 }
@@ -60,14 +62,18 @@ export function createQuickLogAttempts(storage: () => AttemptStorage | null) {
      * Take over what the server answered: the mani may have been edited in the log, so it now stands
      * for the polishes it holds, or for none when it was moved to another day.
      */
-    confirm(requestId: string, mani: Pick<Manicure, "wornOn" | "polishes">) {
+    confirm(requestId: string, mani: Pick<Manicure, "id" | "wornOn" | "polishes">) {
       const shadeIds = mani.polishes.map((polish) => polish.shadeId);
       save(
         all().flatMap((attempt) => {
           if (attempt.requestId !== requestId) return [attempt];
-          return attempt.wornOn === mani.wornOn ? [{ ...attempt, shadeIds, confirmed: true }] : [];
+          return attempt.wornOn === mani.wornOn ? [{ ...attempt, shadeIds, manicureId: mani.id, confirmed: true }] : [];
         })
       );
+    },
+    /** A deleted one-tap mani was put back as a new one with an id of its own: the buttons mean that one now. */
+    replace(deletedId: string, requestId: string, manicureId: string) {
+      save(all().map((attempt) => (attempt.manicureId === deletedId ? { ...attempt, requestId, manicureId } : attempt)));
     },
   };
 }
@@ -102,6 +108,14 @@ export function isStillQuickLog(mani: Pick<Manicure, "wornOn" | "polishes">, req
     mani.wornOn === request.wornOn &&
     shadeIdsOf(request).every((id) => mani.polishes.some((polish) => polish.shadeId === id))
   );
+}
+
+/** Whether `mani` still is only what `request` logs, with nothing added to it since: then Undo loses nothing else. */
+export function isBareQuickLog(
+  mani: Pick<Manicure, "wornOn" | "notes" | "photoImageId" | "polishes">,
+  request: ManicureCreateRequest
+): boolean {
+  return !mani.photoImageId && !mani.notes && mani.polishes.length === request.polishes.length && isStillQuickLog(mani, request);
 }
 
 function pageSessionStorage(): AttemptStorage | null {

@@ -114,5 +114,7 @@ describe("savedMessage", () => {
     const held = savedMessage(polish, { as: "catalog", alreadyHeld: true }, { typedByHand: false });
     assert.equal(held.title, "You had this polish already");
     assert.match(held.text, /nothing was added twice/);
+    const three = savedMessage({ ...polish, quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true });
+    assert.match(three.text, /You have 3 bottles of it\./);
   });
 });

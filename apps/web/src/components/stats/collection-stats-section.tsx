@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
-import { currencyKey, currencyLabel, currencyOptions } from "@/lib/collection-stats";
+import { currencyKey, currencyLabel, currencyOptions, statsLayout } from "@/lib/collection-stats";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { RetryNotice } from "@/components/retry-notice";
@@ -17,10 +17,12 @@ import { SpendByMonthPanel } from "./spend-by-month-panel";
 import { WornVsWaitingPanel } from "./worn-vs-waiting-panel";
 import { MostWornPanel } from "./most-worn-panel";
 import { CostPerWearPanel } from "./cost-per-wear-panel";
+import { NextStepsCard } from "./next-steps-card";
 
 /**
  * Dashboard "Collection stats" section (#271): the panels over the stats the dashboard loaded, with
- * one currency picker for every money panel (amounts are never combined across currencies). What is on
+ * one currency picker for every money panel (amounts are never combined across currencies). Panels with
+ * nothing to show yet are left out, and one card says what fills them (#1017). What is on
  * screen stays there while it refreshes and when a refresh fails (#1003).
  */
 export function CollectionStatsSection({
@@ -42,6 +44,9 @@ export function CollectionStatsSection({
     stats.totals.byStatus.owned + stats.totals.byStatus.destash + stats.totals.byStatus.archived === 0;
   const scanStep = GETTING_STARTED_STEPS.find((step) => step.id === "scan");
   const importStep = GETTING_STARTED_STEPS.find((step) => step.id === "import");
+
+  // While it loads, every panel has its skeleton.
+  const layout = stats ? statsLayout(stats, { maniLog }) : null;
 
   const currencies = useMemo(() => (stats ? currencyOptions(stats) : []), [stats]);
   const currency =
@@ -119,16 +124,25 @@ export function CollectionStatsSection({
           className="min-h-[240px] px-0 py-2"
         />
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <SpendByBrandPanel stats={stats} currency={currency} />
-          <SpendByMonthPanel stats={stats} currency={currency} />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:*:last:odd:col-span-2">
+          {(!layout || layout.spend) && (
+            <>
+              <SpendByBrandPanel stats={stats} currency={currency} />
+              <SpendByMonthPanel stats={stats} currency={currency} />
+            </>
+          )}
           {/* Built from logged manis, so they come and go with the mani log (#969). */}
           {maniLog && (
             <>
-              <WornVsWaitingPanel stats={stats} />
-              <MostWornPanel stats={stats} owned={owned} />
-              <CostPerWearPanel stats={stats} currency={currency} owned={owned} className="lg:col-span-2" />
+              {(!layout || layout.worn) && <WornVsWaitingPanel stats={stats} />}
+              {(!layout || layout.mostWorn) && <MostWornPanel stats={stats} />}
+              {(!layout || layout.costPerWear) && (
+                <CostPerWearPanel stats={stats} currency={currency} owned={owned} className="lg:col-span-2" />
+              )}
             </>
+          )}
+          {stats && layout && layout.steps.length > 0 && (
+            <NextStepsCard steps={layout.steps} owned={owned} currency={currency} maniLog={maniLog} hasPrices={layout.spend} />
           )}
         </div>
       )}

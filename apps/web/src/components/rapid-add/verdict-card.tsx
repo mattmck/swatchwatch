@@ -191,9 +191,11 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         tone: "owned",
         icon: <PackageCheck className="size-7 text-amber-600 dark:text-amber-400" aria-hidden />,
         eyebrow: "Already in your collection",
-        title: "You already own this",
+        title: verdict.addedAsNew ? "You already had this" : "You already own this",
         body: quantityRestored ? (
           <p>Got it — you still have {verdict.previousQuantity}.</p>
+        ) : verdict.addedAsNew ? (
+          <p>You now have {verdict.quantity} bottles.</p>
         ) : (
           <p>
             Rapid Add counted another bottle, so you now have {verdict.quantity}. Only checking? Undo it.

@@ -67,7 +67,9 @@ export function createPolishRequestFromCard(
     color: (edits.hex && classifyHexColorFamily(edits.hex)) || "unknown",
     captureId: card.captureId,
     status,
-    quantity: status === "owned" ? 1 : 0,
+    // The catalog can have it by that name, and the user can own it: the bottle in the hand is one more,
+    // never a count of one (#1017). A polish that is new gets its first.
+    ...(status === "owned" ? { addBottle: true } : { quantity: 0 }),
   };
   if (edits.hex) request.detectedHex = edits.hex;
   if (edits.finish) request.finishes = [edits.finish];

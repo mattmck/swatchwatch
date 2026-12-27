@@ -84,6 +84,35 @@ export function untriedSummary(
 }
 
 /**
+ * Why "waiting" (never in a mani) and "untried" (no tried date) can differ, or null when they agree:
+ * undoing a mani leaves its polishes tried, and the user can mark a polish either way by hand.
+ */
+export function untriedNote({ untried, wornVsWaiting }: Pick<CollectionStatsResponse, "untried" | "wornVsWaiting">): string | null {
+  if (wornVsWaiting.waiting > untried.untried) {
+    return "Some polishes are marked as tried but are in no mani: undoing a mani leaves its polishes tried. To change that, choose Mark as untried in the polish's ⋯ menu in your collection.";
+  }
+  if (wornVsWaiting.waiting < untried.untried) return "Some polishes in your mani log are marked as untried.";
+  return null;
+}
+
+/** Something the user can add so that the stats have more to show. */
+export type StatsStep = "price" | "mani" | "polish";
+
+/** Which panels have something to show, and the steps that fill the others (#1017): one card asks, not every empty panel. */
+export function statsLayout(
+  stats: Pick<CollectionStatsResponse, "spend" | "mostWorn" | "untried">,
+  { maniLog }: { maniLog: boolean }
+): { spend: boolean; worn: boolean; mostWorn: boolean; costPerWear: boolean; steps: StatsStep[] } {
+  const spend = stats.spend.currencies.length > 0;
+  const mostWorn = maniLog && stats.mostWorn.length > 0;
+  const worn = maniLog && stats.untried.owned > 0;
+  const steps: StatsStep[] = [];
+  if (!spend) steps.push("price");
+  if (maniLog && !mostWorn) steps.push(worn ? "mani" : "polish");
+  return { spend, worn, mostWorn, costPerWear: spend && mostWorn, steps };
+}
+
+/**
  * The polish a "Log a mani" link starts the form with, since the form opens for a polish
  * (`/manis?log=`): the first of `owned` whose wear these stats count. With a currency, one that has a
  * price in it and no wears yet, so that logging it gives a cost per wear.

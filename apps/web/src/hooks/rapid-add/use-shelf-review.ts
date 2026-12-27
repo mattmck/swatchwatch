@@ -212,11 +212,7 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
     answer(async () => {
       if (!entry.card) return false;
       const polish = await withTimeout(
-        createPolish({
-          ...createPolishRequestFromCard(entry.card, edits, status),
-          // The catalog can have it by that name, and they can own it: one more bottle, never a count of one.
-          ...(status === "owned" ? { quantity: undefined, addBottle: true } : {}),
-        }),
+        createPolish(createPolishRequestFromCard(entry.card, edits, status)),
         QUICK_REQUEST_TIMEOUT_MS,
       );
       dispatchShelf({

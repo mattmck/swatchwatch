@@ -201,3 +201,25 @@ test("the undertone filter is the API's: one page is asked for, not the whole ca
     expect(query.get("page")).toBe("1");
   }
 });
+
+test("a search typed right before a dialog opens is still there when it closes (#1017)", async ({ page }) => {
+  await mockList(page, () => [polish(1)]);
+  await page.goto("/polishes/?status=owned");
+  const search = page.getByRole("textbox", { name: "Search polishes" });
+  for (const [words, close] of [
+    ["first", () => page.goBack()],
+    ["second", () => page.keyboard.press("Escape")],
+  ] as const) {
+    await search.fill(words);
+    await page.getByRole("button", { name: /^More: / }).click();
+    await page.getByRole("menuitem", { name: "Pick for me" }).click();
+    const dialog = page.getByRole("dialog", { name: "Pick for me" });
+    await expect(dialog).toBeVisible();
+    // The page writes the search to its address a moment after the last key, here under the dialog.
+    await expect(page).toHaveURL(new RegExp(`q=${words}`));
+    await close();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`status=owned&?.*q=${words}|q=${words}.*status=owned`));
+    await expect(search).toHaveValue(words);
+  }
+});

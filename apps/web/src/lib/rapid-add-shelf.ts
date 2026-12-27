@@ -873,7 +873,7 @@ export interface ManualSave {
   hex?: string;
   status?: string;
   quantity?: number;
-  /** The user owned it already: the scan was saved to it, or it got another bottle. */
+  /** It was on the user's list already, says the server: the scan was saved to that polish. */
   alreadyHeld?: boolean;
 }
 
@@ -903,9 +903,11 @@ export function takeManualSave(storage: Pick<Storage, "getItem" | "setItem"> | n
 
 /** The line above the camera for it, as after any other save. */
 export function manualSaveNotice(save: ManualSave): SavedNotice {
+  const bottles = save.quantity ?? 1;
   const text =
-    save.alreadyHeld
-      ? "Saved to a polish you have"
+    // The count says what happened, whichever way it was held: a bottle more, the same number, or the first.
+    save.alreadyHeld && save.status === "owned"
+      ? `Saved. You have ${bottles} ${bottles === 1 ? "bottle" : "bottles"}`
       : save.status === "owned" ? "Added to your collection" : save.status === "wishlist" ? "Saved to your wishlist" : "Saved";
   return { text, display: save.display, shadeId: save.shadeId };
 }

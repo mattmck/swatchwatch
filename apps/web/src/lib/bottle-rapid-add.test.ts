@@ -221,6 +221,25 @@ describe("verdictAfterCreate", () => {
     });
   });
 
+  it("says that a bottle was counted when the user had the polish (#1017)", () => {
+    const saved = { as: "catalog", alreadyHeld: true } as const;
+    assert.deepEqual(verdictAfterCreate({ id: "12", inventoryItemId: "40", quantity: 4, saved }, card, edits, "owned"), {
+      kind: "owned",
+      display: "Loud Lacquer — Pixie Dust",
+      shadeId: "12",
+      inventoryItemId: "40",
+      previousQuantity: 3,
+      quantity: 4,
+      addedAsNew: true,
+      hex: "#aabbcc",
+    });
+    const first = verdictAfterCreate({ id: "12", inventoryItemId: "40", quantity: 1, saved }, card, edits, "owned");
+    assert.equal(first.kind, "added", "from the wishlist, or a repeat of the save that made it");
+    // Wishlist was tapped and the server left the owned polish alone: nothing was added, so nothing to undo.
+    const left = verdictAfterCreate({ id: "12", inventoryItemId: "40", quantity: 3, saved }, card, edits, "owned", "wishlist");
+    assert.equal(left.kind === "added" && left.priorOwnership, "unknown");
+  });
+
   it("shows a wishlisted card for a wishlist create", () => {
     const verdict = verdictAfterCreate({ id: "12" }, card, edits, "wishlist");
     assert.equal(verdict.kind, "checked");

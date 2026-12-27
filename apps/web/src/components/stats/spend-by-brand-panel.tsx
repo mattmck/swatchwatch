@@ -1,9 +1,8 @@
 import type { CollectionStatsResponse } from "swatchwatch-shared";
-import { COLLECTION_HREF } from "@/lib/app-nav";
 import { barPercent, countPolishes, currencyLabel, findSpend, formatMoney } from "@/lib/collection-stats";
-import { StatsEmpty, StatsPanel } from "./stats-panel";
+import { StatsPanel } from "./stats-panel";
 
-/** All-time spend per brand in one currency (top brands + "Other"): name and amount over a bar. */
+/** All-time spend per brand in one currency (top brands + "Other"): name and amount over a bar. Shown once there is a price. */
 export function SpendByBrandPanel({
   stats,
   currency,
@@ -23,12 +22,6 @@ export function SpendByBrandPanel({
       description={label ? `All time, ${label}` : "Where your polish money goes"}
       loading={!stats}
     >
-      {stats && !group && (
-        <StatsEmpty
-          message="None of your polishes has a price yet. Open one, choose Edit and add what you paid."
-          action={{ label: "Open your collection", href: COLLECTION_HREF }}
-        />
-      )}
       {stats && group && (
         <>
           <p className="mb-3 text-sm text-muted-foreground">
