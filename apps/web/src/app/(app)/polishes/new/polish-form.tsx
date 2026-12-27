@@ -122,8 +122,8 @@ function PolishFormFields() {
   const [originalHex, setOriginalHex] = useState("");
   // Edit mode: the form as loaded, so that a save sends only what was changed in it.
   const loadedFormRef = useRef<typeof form | null>(null);
-  // Edit mode: the last save that got no answer. It may be stored, so what it sent is sent again.
-  const attemptedFormRef = useRef<typeof form | null>(null);
+  // Edit mode: the fields of saves that got no answer. They may be stored, so they are sent again.
+  const unansweredFieldsRef = useRef(new Set<string>());
   // The optional fields: folded away on a new polish, open when editing.
   const [moreOpen, setMoreOpen] = useState(isEditing);
   // Add guard (#266): saving as owned/wishlist shows owned near-dupes first.
@@ -268,12 +268,11 @@ function PolishFormFields() {
         : {}),
     };
     const loadedForm = loadedFormRef.current;
-    const attemptedForm = attemptedFormRef.current;
     const payload =
       isEditing && loadedForm
         ? {
+            ...Object.fromEntries(Object.entries(fullPayload).filter(([key]) => unansweredFieldsRef.current.has(key))),
             ...changedPolishFields(loadedForm, form, fullPayload),
-            ...(attemptedForm ? changedPolishFields(attemptedForm, form, fullPayload) : {}),
           }
         : fullPayload;
     // `status`, not `form.status`: an owned polish saved with 0 bottles is archived, not an add.
@@ -347,9 +346,7 @@ function PolishFormFields() {
       }
     } catch (err: unknown) {
       unansweredRef.current = !(err instanceof ApiError) || err.status >= 500;
-      if (unansweredRef.current && loadedFormRef.current) {
-        attemptedFormRef.current = { ...form, status: payload.status ?? loadedFormRef.current.status };
-      }
+      if (unansweredRef.current) Object.keys(payload).forEach((key) => unansweredFieldsRef.current.add(key));
       setSubmitError(loadErrorMessage(err, "The polish could not be saved. Try again."));
     } finally {
       setSubmitting(false);

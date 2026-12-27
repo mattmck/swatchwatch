@@ -207,11 +207,14 @@ test("an edit sends only what was changed, and a polish deleted elsewhere says s
 
 test("a change undone after a save without an answer is sent, since the save may be stored", async ({ page }) => {
   const bodies = await openEdit(page, heldPolish);
-  await page.route("**/api/polishes/7", (route) => (route.request().method() === "PUT" ? route.abort() : route.fallback()), { times: 1 });
+  await page.route("**/api/polishes/7", (route) => (route.request().method() === "PUT" ? route.abort() : route.fallback()), { times: 2 });
   await page.getByLabel("Notes").fill("Two coats");
   await page.getByRole("button", { name: "Save Changes" }).click();
   await expect(page.getByRole("alert").first()).toBeVisible();
   await page.getByLabel("Notes").fill("Three coats");
+  // This one gets no answer either.
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("button", { name: "Save Changes" })).toBeEnabled();
   await page.getByRole("button", { name: "Save Changes" }).click();
   await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toEqual({ notes: "Three coats" });
