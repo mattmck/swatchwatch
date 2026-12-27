@@ -9,13 +9,15 @@ import { clearUserFeatures, refreshUserFeatures } from "@/lib/use-user-features"
 
 export { route };
 
-/** What the API answers, by "METHOD /path" prefix; the longest match wins. A function can fail or wait. */
+/** What the API answers, by "METHOD /path" prefix; the longest match wins. A function can fail, wait, or give a `refusal`. */
 export type Api = Record<string, unknown | ((url: URL) => unknown)>;
 
 /** The request got no answer. */
 export const offline = () => {
   throw new TypeError("Failed to fetch");
 };
+/** The API said no. */
+export const refusal = (status: number, body: unknown) => () => new Response(JSON.stringify(body), { status });
 const waiting = new Set<() => void>();
 /** The request is still on its way; it is let go when the screen is taken down. */
 export const pending = () => new Promise((_, reject) => waiting.add(() => reject(new TypeError("Gone"))));
@@ -44,6 +46,7 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   if (key === undefined) throw new Error(`Unexpected request: ${request}`);
   const answer = api[key];
   const body: unknown = typeof answer === "function" ? await answer(url) : answer;
+  if (body instanceof Response) return body;
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;
 

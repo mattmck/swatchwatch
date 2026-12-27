@@ -1,7 +1,7 @@
-import { answerWith, behindAnotherScreen, flags, kept, later, offline, pending, render, route, settle, signOut, switchFeatures, unmount, type Api } from "./render";
+import { answerWith, behindAnotherScreen, flags, kept, later, offline, pending, refusal, render, route, settle, signOut, switchFeatures, unmount, type Api, type Rendered } from "./render";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { createElement, type ComponentType } from "react";
+import { act, createElement, type ComponentType } from "react";
 import type { CollectionStatsResponse, Manicure, Polish } from "swatchwatch-shared";
 import GapsRoute from "@/app/(app)/gaps";
 import InsightsRoute from "@/app/(app)/insights";
@@ -43,7 +43,7 @@ describe("a feature that is off", () => {
 });
 
 describe("Looks", () => {
-  const api = { ...BASE, "GET /looks": { looks: [] }, "GET /look-share": { shares: [] }, "GET /polishes?": page([]), "GET /polishes?status=owned": page(OWNED) };
+  const api = { ...BASE, "GET /looks": { looks: [] }, "GET /polishes?": page([]), "GET /polishes?status=owned": page(OWNED) };
 
   it("loading", async () => {
     const screen = await render(inApp(LooksRoute), { api: { ...api, "GET /polishes?status=owned": pending, "GET /looks": pending } });
@@ -68,6 +68,45 @@ describe("Looks", () => {
     await screen.press("Saved");
     await screen.press("Retry");
     assert.match(screen.text(), /No saved looks/);
+  });
+
+  describe("a saved look", () => {
+    const step = (shadeId: string, source: "owned" | "catalog", role: "base" | "accent" = "base") =>
+      ({ role, label: role === "base" ? "Base" : "Accent nail", hex: "#C0392B", source, shadeId, brand: "Brand", name: `Shade ${shadeId}` });
+    const look = { id: "french|1", templateId: "french", name: "French Modern", savedAt: "2026-12-01", vibe: { occasion: "work", mood: "soft", finish: null, ownedOnly: false }, steps: [step("1", "owned"), step("77", "owned", "accent"), step("2", "catalog", "accent")] };
+    const withLook = { ...api, "GET /looks": { looks: [look] }, "DELETE /looks": {} };
+    const asked: string[] = [];
+    beforeEach(() => {
+      asked.length = 0;
+      (globalThis as { confirm?: unknown }).confirm = (text: string) => (asked.push(text), true);
+    });
+    afterEach(() => void delete (globalThis as { confirm?: unknown }).confirm);
+
+    const links: [string, Api[string], RegExp][] = [
+      ["with a share link", { shares: [{ lookKey: look.id }] }, /on the web\. Its share link will stop working\.$/],
+      ["without one", { shares: [{ lookKey: "other" }] }, /on the web\.$/],
+      ["when that is not known", offline, /on the web\. If it has a share link, that link will stop working\.$/],
+      ["while sharing looks is off", refusal(404, { error: "Not found", code: "feature_disabled" }), /on the web\.$/],
+    ];
+    for (const [when, shares, question] of links) {
+      it(`${when}: the question before deleting it`, async () => {
+        const screen = await render(inApp(LooksRoute), { api: { ...withLook, "GET /look-share": shares } });
+        await screen.press("Saved, 1 of 30");
+        await screen.press("Delete French Modern");
+        assert.equal(asked.length, 1);
+        assert.match(asked[0], question);
+        assert.match(screen.text(), /No saved looks/);
+      });
+    }
+
+    it("is worn with the polishes owned today, not with those owned when it was saved", async () => {
+      const screen = await render(inApp(LooksRoute), { api: withLook });
+      await screen.press("Saved, 1 of 30");
+      await screen.press("Wear this");
+      assert.ok(screen.button("Remove Shade 1") !== undefined);
+      assert.ok(screen.button("Remove Shade 2") !== undefined, "bought since");
+      assert.equal(screen.button("Remove Shade 77") === undefined, true, "used up since");
+    });
   });
 
   it("a catalog request that failed is said, not shown as a color nobody makes", async () => {
@@ -165,16 +204,18 @@ describe("Insights", () => {
     wornVsWaiting: { worn: 1, waiting: 1 },
     untried: { owned: 2, untried: 1, percent: 50 },
     mostWorn: [],
+    wishlist: { count: 12, listPrices: { byCurrency: [{ currency: "USD", total: 148, count: 9 }], unpricedCount: 3, latestSeenAt: null } },
   } as unknown as CollectionStatsResponse;
-  const api = { ...BASE, "GET /stats/collection": stats, "GET /polishes?status=wishlist": page([]) };
+  const NO_PRICES = { byCurrency: [], unpricedCount: 0, latestSeenAt: null };
+  const api = { ...BASE, "GET /stats/collection": stats };
 
-  it("loading ends in an error with Retry when the wishlist fails, beside good stats", async () => {
-    const screen = await render(inApp(InsightsRoute), { api: { ...api, "GET /polishes?status=wishlist": offline } });
+  it("asks once, and takes the wishlist's value from the same answer", async () => {
+    const screen = await render(inApp(InsightsRoute), { api });
+    assert.deepEqual(screen.requests.filter((r) => !r.includes("flags")), ["GET /stats/collection"]);
     assert.match(screen.text(), /50% worn/);
-    assert.match(screen.text(), /Can't reach SwatchWatch/);
-    answerWith(api);
-    await screen.press("Retry");
-    assert.match(screen.text(), /Your wishlist is empty/);
+    assert.match(screen.text(), /12 polishes · \$148\.00 \(9 priced\) · 3 without a price/);
+    const none = await render(inApp(InsightsRoute), { api: { ...api, "GET /stats/collection": { ...stats, wishlist: { count: 0, listPrices: NO_PRICES } } } });
+    assert.match(none.text(), /Your wishlist is empty/);
   });
 
   it("empty, without wear words while the mani log is off", async () => {
@@ -233,6 +274,14 @@ describe("Photo Match", () => {
     await screen.press("Add Brand Shade 50 to your collection");
     assert.match(screen.text(), /Owned/);
     assert.equal(screen.requests.filter((r) => r.startsWith("POST /polishes/match-image")).length, 1);
+  });
+
+  it("a color of the photo opens in Search", async () => {
+    const screen = await render(inApp(MatchRoute), { api: { ...BASE, "POST /polishes/match-image": answer([catalogPolish], 6000) } });
+    await screen.press("Choose photo");
+    await screen.press("Search dark blue polishes");
+    const [to] = route.visited as { pathname: string; params: { hex: string } }[];
+    assert.deepEqual([to.pathname, to.params.hex], ["/search", "1D3B8F"]);
   });
 
   it("a failed match offers Retry", async () => {
@@ -320,7 +369,7 @@ describe("a polish that changed while its row was behind another screen", () => 
     {
       name: "What a look is missing",
       screen: LooksRoute,
-      api: (p) => ({ "GET /looks": { looks: [] }, "GET /look-share": { shares: [] }, "GET /polishes?": nearest(p), "GET /polishes?status=owned": page([polish("1", "#1D3B90")]) }),
+      api: (p) => ({ "GET /looks": { looks: [] }, "GET /polishes?": nearest(p), "GET /polishes?status=owned": page([polish("1", "#1D3B90")]) }),
       open: (s) => s.press(/^Add missing items/),
       wishlist: "Add Shade 50 to wishlist",
       add: "Add Shade 50 to your collection",
@@ -422,6 +471,9 @@ describe("signing out while a request is on its way", () => {
 });
 
 describe("the log sheet", () => {
+  beforeEach(() => void ((globalThis as { confirm?: unknown }).confirm ??= () => false));
+  afterEach(() => mock.restoreAll());
+
   const saved = { ...mani("5", "2026-10-02", "Shade 1"), wearStats: [] };
   const api: Api = { ...BASE, "GET /manicures": { manicures: [], total: 0 }, "GET /polishes/1": OWNED[0], "POST /manicures": saved };
   const open = (more: Api = {}) => render(inApp(ManisRoute), { api: { ...api, ...more }, params: { log: "1" } });
@@ -452,7 +504,7 @@ describe("the log sheet", () => {
     assert.equal(posts(screen.requests), 1);
   });
 
-  it("keeps the draft when the feature is switched off, saves it, and only then closes the screen", async () => {
+  it("switched off meanwhile: keeps the draft, saves it, and says so before the screen goes", async () => {
     const screen = await open();
     await screen.type("Notes", "chipped on day three");
     await switchFeatures({ maniLog: false });
@@ -460,7 +512,102 @@ describe("the log sheet", () => {
     assert.doesNotMatch(screen.text(), /This isn't available yet/);
     await screen.press("Log mani");
     assert.equal(posts(screen.requests), 1);
+    assert.match(screen.text(), /Logged the mani from Fri, Oct 2\./);
+    assert.match(screen.text(), /Your mani is saved/);
+    assert.doesNotMatch(screen.text(), /This isn't available yet/);
+    await screen.press("Done");
     assert.match(screen.text(), /This isn't available yet/);
+  });
+
+  /** What the user was asked, and how they answered. */
+  function answerQuestions(yes: boolean): string[] {
+    const asked: string[] = [];
+    mock.method(globalThis as { confirm: (text: string) => boolean }, "confirm", (text: string) => (asked.push(text), yes));
+    return asked;
+  }
+  const isOpen = (screen: Rendered) => screen.valueOf("Notes") !== undefined;
+  /** What swiping the sheet down and Android back come to: the sheet's `onRequestClose` (Escape on the web). */
+  const systemClose = async () => {
+    await act(async () => void document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await settle();
+  };
+  const ways: [string, (screen: Rendered) => Promise<void>][] = [
+    ["Cancel", (screen) => screen.press("Cancel")],
+    ["the system's way of closing", systemClose],
+  ];
+
+  for (const [name, close] of ways) {
+    it(`${name}: an untouched sheet closes without a question, a changed one asks and is kept`, async () => {
+      const asked = answerQuestions(false);
+      const untouched = await open();
+      await close(untouched);
+      assert.equal(isOpen(untouched), false);
+      assert.deepEqual(asked, []);
+
+      const screen = await open();
+      await screen.type("Notes", "my draft");
+      await close(screen);
+      assert.equal(asked.length, 1);
+      assert.match(asked[0], /Discard this mani\?/);
+      assert.equal(screen.valueOf("Notes"), "my draft");
+    });
+
+    it(`${name}: does nothing while the mani is being saved`, async () => {
+      const asked = answerQuestions(true);
+      const slow = later(saved);
+      const screen = await open({ "POST /manicures": slow.answer });
+      await screen.type("Notes", "my draft");
+      await screen.press("Log mani");
+      await close(screen);
+      assert.equal(isOpen(screen), true);
+      assert.deepEqual(asked, []);
+      await slow.arrive();
+      assert.match(screen.text(), /Logged the mani from Fri, Oct 2\./);
+    });
+  }
+
+  it("discarding closes it, and it opens empty the next time", async () => {
+    answerQuestions(true);
+    const screen = await open();
+    await screen.type("Notes", "my draft");
+    await screen.press("Cancel");
+    assert.equal(isOpen(screen), false);
+    await screen.press("Log a mani");
+    assert.equal(screen.valueOf("Notes"), "");
+  });
+
+  it("after a save without an answer it says the mani may be in the log, and leaving looks there again", async () => {
+    const asked = answerQuestions(true);
+    const screen = await open({ "POST /manicures": offline });
+    await screen.press("Log mani");
+    assert.match(screen.text(), /The mani may already be in your log\. If you try again, it won't be logged twice\./);
+    answerWith({ "GET /manicures": { manicures: [mani("5", "2026-10-02", "Everyday Red")], total: 1 } });
+    await screen.press("Cancel");
+    assert.match(asked[0], /this mani may already be in your log/);
+    assert.equal(isOpen(screen), false);
+    assert.match(screen.text(), /Everyday Red/);
+  });
+
+  it("a refused save does not say that the mani may be in the log", async () => {
+    const asked = answerQuestions(true);
+    const screen = await open({
+      "POST /manicures": refusal(400, { error: "Only polishes you own can be logged as worn." }),
+    });
+    await screen.press("Log mani");
+    assert.match(screen.text(), /Only polishes you own can be logged/);
+    assert.doesNotMatch(screen.text(), /may already be in your log/);
+    await screen.press("Cancel");
+    assert.deepEqual(asked, [], "nothing was changed, so nothing is lost");
+  });
+
+  it("closing on a photo that could not be saved asks first", async () => {
+    const asked = answerQuestions(false);
+    const screen = await open({ "PUT /manicures/5/photo": offline });
+    await screen.press("Choose photo");
+    await screen.press("Log mani");
+    await systemClose();
+    assert.match(asked[0], /its photo isn't saved/);
+    assert.match(screen.text(), /Try the photo again/);
   });
 
   it("closes the screen at once when nothing is being filled in", async () => {
@@ -491,7 +638,7 @@ describe("untried is about color polishes and toppers (#1003)", () => {
       untried: { owned: 3, untried: 3, percent: 100 },
       mostWorn: [],
     } as unknown as CollectionStatsResponse;
-    const screen = await render(inApp(InsightsRoute), { api: { ...BASE, "GET /stats/collection": stats, "GET /polishes?status=wishlist": page([]) } });
+    const screen = await render(inApp(InsightsRoute), { api: { ...BASE, "GET /stats/collection": stats } });
     assert.match(screen.text(), /7 owned/);
     assert.match(screen.text(), /3 of 3 color polishes untried \(100%\)/);
     assert.match(screen.text(), /Color polishes you own and have worn at least once/);
@@ -514,4 +661,32 @@ describe("untried is about color polishes and toppers (#1003)", () => {
       assert.equal(screen.button("Mark tried today") !== undefined, item === OWNED[0]);
     });
   }
+});
+
+describe("undoing a mani", () => {
+  it("says that the polish still counts as tried, and it can be marked untried", async () => {
+    const color = { ...OWNED[0], inventoryItemId: "1", isUntried: true };
+    const tried = { ...color, triedAt: "2026-12-27T00:00:00.000Z", wearCount: 0, isUntried: false };
+    const stat = { shadeId: "1", wearCount: 1, lastWornAt: "2026-12-27", triedAt: tried.triedAt };
+    const screen = await render(inApp(PolishDetailScreen), {
+      api: {
+        ...BASE,
+        "GET /polishes/1": color,
+        "GET /manicures": { manicures: [], total: 0 },
+        "GET /inventory/1/nail-photo": { photo: null },
+        "GET /polishes?category=color": page([]),
+        "POST /manicures": { ...mani("5", "2026-12-27", "Shade 1"), wearStats: [stat] },
+        "DELETE /manicures/5": { wearStats: [{ ...stat, wearCount: 0, lastWornAt: null }] },
+        "PUT /polishes/1": color,
+      },
+      params: { id: "1" },
+    });
+    await screen.press("Log today's mani");
+    answerWith({ "GET /polishes/1": tried });
+    await screen.press("Undo logging today's mani");
+    assert.match(screen.text(), /Mani log undone\. This polish still counts as tried\./);
+    await screen.press("Mark as untried");
+    assert.match(screen.text(), /Marked as untried\./);
+    assert.match(screen.text(), /Not worn yet · untried/);
+  });
 });

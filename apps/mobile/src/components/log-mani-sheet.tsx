@@ -13,12 +13,16 @@ import {
 import { createManicure, errorMessage, listPolishes, updateManicure, uploadManicurePhoto } from "@/api/client";
 import { newClientRequestId } from "@/lib/client-request-id";
 import { createFormLog } from "@/lib/log-mani";
-import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
+import { lookForUnconfirmedMani, outcomeUnknown } from "@/lib/collection-writes";
+import { confirmDestructive, pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import {
   addEntry,
   buildManiRequest,
+  closeManiQuestion,
   cycleRole,
   entryFromPolish,
+  isManiDraftChanged,
+  maniLoggedText,
   removeEntry,
   ROLE_LABELS,
   shiftDate,
@@ -26,6 +30,7 @@ import {
   type ManiEntry,
 } from "@/lib/mani";
 import { localIsoDate } from "@/lib/status";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { useFeatureHold } from "./feature-hold";
 import { PhotoErrorBanner } from "./photo-error";
@@ -39,6 +44,9 @@ import { AppText, Button, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "./ui";
  *
  * The photo is uploaded once the mani is saved. If only that fails, the sheet stays open and says
  * so, with the photo still there to try again, until the user goes on without it.
+ *
+ * Every way of closing (Cancel, swiping down, Android back) goes through one question when something
+ * would be lost, and does nothing while it saves (#1013, web: `mani-log-form.tsx`).
  */
 export function LogManiSheet(props: {
   visible: boolean;
@@ -83,19 +91,29 @@ function SheetBody({
   requestClose: RefObject<() => void>;
 }) {
   const theme = useTheme();
-  const [entries, setEntries] = useState<ManiEntry[]>(() =>
-    initialEntries ? [...initialEntries] : initialPolish ? [entryFromPolish(initialPolish)] : [],
-  );
+  const features = useUserFeatures();
+  /** The form as it was opened. */
+  const [start] = useState(() => ({
+    entries: initialEntries ? [...initialEntries] : initialPolish ? [entryFromPolish(initialPolish)] : [],
+    wornOn: localIsoDate(),
+    notes: "",
+    photo: null,
+  }));
+  const [entries, setEntries] = useState<ManiEntry[]>(start.entries);
   /** One id for this mani, whatever number of attempts it takes. */
   const [logForm] = useState(() => createFormLog(newClientRequestId(), { create: createManicure, update: updateManicure }));
-  const [wornOn, setWornOn] = useState(localIsoDate());
-  const [notes, setNotes] = useState("");
+  const [wornOn, setWornOn] = useState(start.wornOn);
+  const [notes, setNotes] = useState(start.notes);
   const [query, setQuery] = useState("");
   /** The answer to one search text; a different text on screen means its answer is still coming. */
   const [found, setFound] = useState<{ query: string; polishes: Polish[]; failed: string | null } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A save got no answer: the mani may be in the log. A later refusal says nothing about that try. */
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  /** Logged, while the mani log was switched off: said here, because the screen behind is about to go. */
+  const [farewell, setFarewell] = useState<{ mani: Manicure; withoutPhoto: boolean } | null>(null);
   /** Optional photo (#327): a prepared JPEG data URL, uploaded once the mani is saved. */
   const [photo, setPhoto] = useState<string | null>(null);
   const [pickError, setPickError] = useState<unknown>(null);
@@ -119,14 +137,22 @@ function SheetBody({
     };
   }, [query, searchAttempt]);
 
+  const finish = (mani: Manicure, withoutPhoto: boolean) => (features.maniLog ? onLogged(mani, { withoutPhoto }) : setFarewell({ mani, withoutPhoto }));
+
+  async function close() {
+    // Closing while it saves would lose sight of the outcome.
+    if (saving) return;
+    if (farewell) return onLogged(farewell.mani, { withoutPhoto: farewell.withoutPhoto });
+    const changed = preparingPhoto || isManiDraftChanged({ entries, wornOn, notes, photo }, start);
+    const question = closeManiQuestion({ changed, unconfirmed, photoLost: photoFailure !== null });
+    if (question && !(await confirmDestructive(question.title, question.message, question.confirm, "Keep editing"))) return;
+    if (photoFailure) return finish(photoFailure.mani, true);
+    if (unconfirmed) lookForUnconfirmedMani();
+    onClose();
+  }
   useEffect(() => {
-    requestClose.current = () => {
-      // Closing while it saves would lose sight of the outcome.
-      if (saving) return;
-      if (photoFailure) onLogged(photoFailure.mani, { withoutPhoto: true });
-      else onClose();
-    };
-  }, [requestClose, saving, photoFailure, onClose, onLogged]);
+    requestClose.current = () => void close();
+  });
 
   async function save() {
     const message = validateManiForm({ entries, wornOn, notes });
@@ -138,12 +164,15 @@ function SheetBody({
     setError(null);
     try {
       const saved = await logForm(buildManiRequest({ entries, wornOn, notes }));
+      setUnconfirmed(false);
       // The photo route needs the manicure id, so it is uploaded after the mani is written
       // (same order as the web form).
       if (photo) await savePhoto(saved, photo);
-      else onLogged(saved, { withoutPhoto: false });
+      else finish(saved, false);
     } catch (err) {
-      setError(errorMessage(err, "Couldn't log the mani."));
+      const message = errorMessage(err, "Couldn't log the mani.");
+      if (outcomeUnknown(err)) setUnconfirmed(true);
+      setError(outcomeUnknown(err) ? `${message} The mani may already be in your log. If you try again, it won't be logged twice.` : message);
     } finally {
       setSaving(false);
     }
@@ -154,7 +183,7 @@ function SheetBody({
     setSaving(true);
     try {
       const uploaded = await uploadManicurePhoto(mani.id, dataUrl);
-      onLogged({ ...mani, photoImageId: uploaded.photoImageId, photoUrl: uploaded.photoUrl }, { withoutPhoto: false });
+      finish({ ...mani, photoImageId: uploaded.photoImageId, photoUrl: uploaded.photoUrl }, false);
     } catch (err) {
       setPhotoFailure({ mani, message: errorMessage(err, "The photo couldn't be uploaded.") });
     } finally {
@@ -173,6 +202,20 @@ function SheetBody({
     } finally {
       setPreparingPhoto(false);
     }
+  }
+
+  if (farewell) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
+        <View style={{ padding: theme.spacing(4), gap: theme.spacing(4) }} testID="mani-logged-farewell">
+          <AppText variant="heading" accessibilityRole="header">
+            {maniLoggedText(farewell.mani.wornOn, { withoutPhoto: farewell.withoutPhoto })}
+          </AppText>
+          <AppText>The mani log was switched off in the meantime. Your mani is saved and will be there when the log is back.</AppText>
+          <Button title="Done" variant="brand" onPress={() => void close()} />
+        </View>
+      </SafeAreaView>
+    );
   }
 
   if (photoFailure && photo) {
@@ -195,7 +238,7 @@ function SheetBody({
             title="Go on without the photo"
             variant="outline"
             disabled={saving}
-            onPress={() => onLogged(photoFailure.mani, { withoutPhoto: true })}
+            onPress={() => finish(photoFailure.mani, true)}
           />
         </View>
       </SafeAreaView>
@@ -211,7 +254,7 @@ function SheetBody({
           <AppText variant="heading" accessibilityRole="header">
             Log a mani
           </AppText>
-          <Button title="Cancel" variant="ghost" compact disabled={saving} onPress={onClose} />
+          <Button title="Cancel" variant="ghost" compact disabled={saving} onPress={() => void close()} />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), paddingTop: 0, gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: theme.spacing(2) }}>
