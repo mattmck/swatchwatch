@@ -69,7 +69,7 @@ describe("shoppingListText", () => {
     const text = shoppingListText(mixed);
     assert.match(text, /^Shopping list for Office Neutral/);
     assert.match(text, /Accent nail: Willa — Zoya \(https:\/\/zoya\.example\/willa\)/);
-    assert.match(text, /Topper: any shade close to #E6E6FA/);
+    assert.match(text, /Topper: any pale purple topper/);
     assert.ok(!text.includes("Ballet Slippers"), "owned steps are not on the list");
   });
 });
@@ -117,7 +117,7 @@ describe("shopping list prices", () => {
 describe("lookShareText without a link", () => {
   it("ends with the last step when no url is given", () => {
     const lines = lookShareText(mixed, DEFAULT_VIBE).split("\n");
-    assert.equal(lines.at(-1), "Topper: any shade close to #E6E6FA — to add");
+    assert.equal(lines.at(-1), "Topper: any pale purple topper — to add");
   });
 });
 
@@ -129,7 +129,7 @@ describe("lookShareText", () => {
     assert.equal(lines[0], "Office Neutral — Work · Bold");
     assert.ok(lines.includes("Base: Ballet Slippers (Essie)"));
     assert.ok(lines.includes("Accent nail: Willa (Zoya) — to add"));
-    assert.ok(lines.includes("Topper: any shade close to #E6E6FA — to add"));
+    assert.ok(lines.includes("Topper: any pale purple topper — to add"));
     assert.equal(lines.at(-1), url);
   });
 });
@@ -139,7 +139,7 @@ describe("applicationOrder", () => {
     const steps = applicationOrder(mixed);
     assert.deepEqual(steps.map((s) => s.kind), ["base-coat", "base", "accent", "topper", "top-coat"]);
     assert.match(steps[1].text, /Ballet Slippers/);
-    assert.match(steps[3].text, /any shade close to #E6E6FA/);
+    assert.match(steps[3].text, /any pale purple topper/);
   });
 
   it("uses a matte top coat when any polish is matte, and a glossy one otherwise", () => {

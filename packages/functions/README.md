@@ -50,8 +50,10 @@ npm run test:e2e --workspace=swatchwatch-functions  # E2E tests against the runn
   only deletes photos the route created and nothing else references, and another user getting 404 on
   `PUT`/`DELETE /api/manicures/{id}/photo` before the body is read or storage is touched.
   `tests/looks.unit.test.cjs` covers saved looks: auth on every verb, validation (400/413, including
-  multibyte text over the DB byte budget), upsert by look key, the 30-per-user cap trimming only the
-  caller's oldest rows, and cross-user isolation of list and delete.
+  multibyte text over the DB byte budget), upsert by look key, the 30-per-user cap (refused, or one
+  named look replaced, a shared one only when the request ends its link), and cross-user isolation of
+  list, replace and delete. `tests/looks.e2e.test.cjs` (part of `npm run test:e2e`) checks the same
+  against a live host and Postgres with two people of its own, and two saves at once at the limit.
   `tests/look-share.unit.test.cjs` covers shareable looks: token derivation (bound to user, look and
   salt; a different subkey from the wishlist), the flag (404 `feature_disabled` on every route before
   auth and SQL), the owner lifecycle (idempotent share, 410 after revoke, a new token on re-share,
@@ -292,7 +294,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `PUT` | `/api/inventory/{inventoryItemId}/nail-photo` | `putNailPhoto` | `nail-photos.ts` | ✅ Working (owner only; upload/replace, EXIF stripped) |
 | `DELETE` | `/api/inventory/{inventoryItemId}/nail-photo` | `deleteNailPhoto` | `nail-photos.ts` | ✅ Working (owner only; 204, idempotent) |
 | `GET` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ All of the caller's saved looks (`user_look`), newest first (`SavedLookListResponse`; at most 30, more only after an account merge, #724; auth required) |
-| `POST` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ Save or re-save a look (`SavedLookInput`, validated by `validateSavedLookInput`; upsert on the look key; body ≤ 8 KB, else 413; a new look at the limit of 30 drops the oldest one, and never more than one, so an account a merge brought over 30 keeps its looks; 201 + `SavedLook`; telemetry `looks.saved`; auth required) |
+| `POST` | `/api/looks` | `handleLooks` | `looks.ts` | ✅ Save or re-save a look (`SavedLookInput`, validated by `validateSavedLookInput`; upsert on the look key; body ≤ 8 KB, else 413; a new look at the limit of 30 is refused with 409 `saved_looks_full` and `looks`, what could be replaced, oldest first (`SavedLooksFullResponse`), unless `?replace=<lookKey>` names one of the caller's looks to remove for it; if that one has a live share link the answer is 409 `saved_look_shared` until the request also has `endShare=1`; one out at most, so an account a merge brought over 30 keeps its looks (#992); 201 + `SavedLook`; telemetry `looks.saved`; auth required) |
 | `DELETE` | `/api/looks?key=<lookKey>` | `handleLooks` | `looks.ts` | ✅ Remove one of the caller's saved looks (204; 404 when the caller has no such look; auth required) |
 | `GET` | `/api/wishlist-share` | `getWishlistShare` | `wishlist-share.ts` | 🚩 Behind `SHAREABLE_WISHLIST_ENABLED` (auth required) |
 | `POST` | `/api/wishlist-share` | `enableWishlistShare` | `wishlist-share.ts` | 🚩 Behind `SHAREABLE_WISHLIST_ENABLED` (auth required) |

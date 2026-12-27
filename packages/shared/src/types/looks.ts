@@ -46,7 +46,7 @@ export interface LookVibe {
   skinTone?: SkinTone | null;
 }
 
-/** Most saved looks kept per user (oldest fall off). */
+/** Most saved looks kept per user. At the limit a new save needs the look to replace (`SavedLooksFullResponse`). */
 export const MAX_SAVED_LOOKS = 30;
 /** Most steps in a look (Base, Accent, Topper, plus one spare). */
 export const MAX_LOOK_STEPS = 4;
@@ -87,6 +87,31 @@ export interface SavedLook extends SavedLookInput {
 /** `GET /api/looks`: the caller's saved looks, newest first. */
 export interface SavedLookListResponse {
   looks: SavedLook[];
+}
+
+/** `code` of the 409 when the account is at `MAX_SAVED_LOOKS` and the save names no look to replace. */
+export const SAVED_LOOKS_FULL_CODE = "saved_looks_full";
+/** `code` of the 409 when the look to replace has a live share link and the save does not say to end it. */
+export const SAVED_LOOK_SHARED_CODE = "saved_look_shared";
+
+/** A saved look that could make room for a new one. */
+export interface SavedLookReplaceOption {
+  id: string;
+  name: string;
+  savedAt: string;
+  /** It has a live share link, which would stop working. */
+  shared: boolean;
+}
+
+/**
+ * 409 of `POST /api/looks`: nothing was saved or removed. Send the save again with
+ * `?replace=<id>`, plus `&endShare=1` for a look that is shared.
+ */
+export interface SavedLooksFullResponse {
+  error: string;
+  code: typeof SAVED_LOOKS_FULL_CODE | typeof SAVED_LOOK_SHARED_CODE;
+  /** Every saved look of the caller, oldest first. */
+  looks: SavedLookReplaceOption[];
 }
 
 /** `<templateId>:<shadeId or "-" per step>`, e.g. `office-neutral:12,-`. */

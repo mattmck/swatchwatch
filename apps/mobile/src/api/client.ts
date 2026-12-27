@@ -302,7 +302,7 @@ export async function listSavedLooks(): Promise<SavedLook[]> {
   return (await apiRequest<SavedLookListResponse>("/looks")).looks;
 }
 
-/** Save (or re-save) a look (`POST /api/looks`); the server keeps the newest 30. */
+/** Save (or re-save) a look (`POST /api/looks`); at 30 looks the server refuses a new one with 409. */
 export function saveLook(look: SavedLookInput): Promise<SavedLook> {
   return apiRequest<SavedLook>("/looks", {
     method: "POST",
