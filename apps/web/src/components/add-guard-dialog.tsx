@@ -127,7 +127,7 @@ function AddGuardDialogBody({
                 className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-brand-pink-light/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
-                  <PolishTip hex={targetHex} size="lg" />
+                  <PolishTip hex={targetHex} finishes={response.target.finishes} size="lg" />
                   <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} size="lg" className="ml-1" />
                 </span>
                 <span className="min-w-0 flex-1">

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { PolishTip } from "@/components/polish-tip";
+import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { Check, Copy, Heart, Search } from "lucide-react";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
 import { detailHref } from "@/lib/detail-href";
@@ -61,7 +61,7 @@ export function ShoppingListDialog({ look, returnTo, onOpenChange, wishlisted, i
             return (
               <li key={`${item.role}-${item.label}`} className="space-y-1.5 py-3">
                 <div className="flex items-center gap-3">
-                  <PolishTip hex={item.hex} />
+                  {item.polish ? <PolishSwatch polish={item.polish} /> : <PolishTip hex={item.hex} />}
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.label}</p>
                     {item.polish ? (

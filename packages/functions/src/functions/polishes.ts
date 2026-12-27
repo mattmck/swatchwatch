@@ -206,6 +206,7 @@ async function renameOwnShade(
   brandName: string,
   shadeName: string
 ): Promise<void> {
+  await lockPolishCreates(client, userId);
   await client.query(
     `INSERT INTO brand (name_canonical) VALUES ($1) ON CONFLICT (name_canonical) DO NOTHING`,
     [brandName]

@@ -14,7 +14,7 @@ import { confidenceForDistance } from "./thresholds";
  */
 
 /** True when the display hex is only a guess from the color name (no vendor or detected hex). */
-export function isEstimatedDisplayHex(polish: Pick<Polish, "vendorHex" | "detectedHex" | "nameHex">): boolean {
+export function isEstimatedDisplayHex(polish: { [K in "vendorHex" | "detectedHex" | "nameHex"]?: string | null }): boolean {
   return !polish.vendorHex && !polish.detectedHex && !!polish.nameHex;
 }
 

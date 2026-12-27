@@ -5,7 +5,7 @@ import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { CalendarHeart } from "lucide-react";
 import type { Manicure } from "swatchwatch-shared";
-import { WEAR_HISTORY_PREVIEW_COUNT, buildWearHistory, wearHistoryTitle } from "swatchwatch-shared";
+import { WEAR_HISTORY_PREVIEW_COUNT, buildWearHistory, isEstimatedDisplayHex, wearHistoryTitle } from "swatchwatch-shared";
 import { listManicures } from "@/lib/api";
 import { MANICURE_ROLE_LABELS, formatWornOn, manicurePolishHex, toLocalIsoDate } from "@/lib/mani-log";
 import { PrivateImage } from "@/components/private-image";
@@ -80,7 +80,7 @@ export function WearHistoryPanel({ shadeId, wearCount, logButton }: WearHistoryP
                       {entry.others.map((other) => (
                         <li key={`${other.shadeId}-${other.role}`}>
                           <span title={`${other.brand} ${other.name} · ${MANICURE_ROLE_LABELS[other.role]}`}>
-                            <PolishTip hex={manicurePolishHex(other)} size="xs" />
+                            <PolishTip hex={manicurePolishHex(other)} estimated={isEstimatedDisplayHex(other)} size="xs" />
                           </span>
                         </li>
                       ))}

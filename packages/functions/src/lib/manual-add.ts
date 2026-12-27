@@ -15,7 +15,7 @@ type Db = Pick<PoolClient, "query">;
 const POLISH_CREATE_LOCK_CLASS = 552_002;
 
 /**
- * One create at a time per user, until the transaction ends: no unique index stops two shades of the
+ * One create or rename at a time per user, until the transaction ends: no unique index stops two shades of the
  * same name (`product_line_id` is NULL), so the same polish added from two tabs became two copies.
  * Take it before looking for the polish, or the second add looks too early, and before writing any
  * inventory row, or two transactions can wait on each other.

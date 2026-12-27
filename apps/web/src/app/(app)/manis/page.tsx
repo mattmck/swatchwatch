@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
 import type { Manicure, Polish } from "swatchwatch-shared";
+import { isEstimatedDisplayHex } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { deleteManicure, listAllPolishes, listManicures } from "@/lib/api";
 import {
@@ -335,7 +336,7 @@ function ManicureCard({
             {manicure.polishes.map((polish) => (
               <li key={`${polish.shadeId}-${polish.role}`}>
                 <Badge variant="outline" className="gap-1.5 py-1">
-                  <PolishTip hex={manicurePolishHex(polish)} size="xs" />
+                  <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} size="xs" />
                   <Link
                     href={`/polishes/detail?id=${polish.shadeId}&returnTo=${encodeURIComponent("/manis")}`}
                     className="max-w-[14rem] truncate hover:underline"
