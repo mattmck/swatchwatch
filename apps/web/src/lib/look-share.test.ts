@@ -4,6 +4,7 @@ import { lookSharePath, type PublicLookResponse } from "swatchwatch-shared";
 import {
   buildLookShareUrl,
   LOOK_SHARE_PRIVACY_NOTE,
+  publicLookDescription,
   publicLookDetailSteps,
   publicLookErrorMessage,
   publicLookName,
@@ -134,5 +135,22 @@ describe("owner share link", () => {
     for (const phrase of ["display name", "email", "own", "notes", "prices", "color only", "index", "deleting the saved look"]) {
       assert.ok(LOOK_SHARE_PRIVACY_NOTE.includes(phrase), phrase);
     }
+  });
+});
+
+describe("a shared look from a computed trend set (#999)", () => {
+  const chip = (role: "base" | "accent", hex: string) => ({ role, brand: null, name: null, finishes: [], hex, imageUrl: null });
+  const look = {
+    displayName: null,
+    templateId: "arriving-now-0123abcd-gradient",
+    vibe: { occasion: "everyday", mood: "bold", finish: null },
+    steps: [chip("base", "#1E4D3A"), chip("accent", "#F4C2C2"), chip("accent", "#1F3A93")],
+  } as const;
+
+  it("keeps its name, description, labels and colors, though the set has other colors by now", () => {
+    assert.equal(publicLookName(look.templateId, look.steps), "Arriving now: Gradient");
+    assert.equal(publicLookDescription(look.templateId, look.steps), "Dark green melting into pale pink, with one dark blue accent nail.");
+    const steps = publicLookDetailSteps({ ...look, steps: [...look.steps] });
+    assert.deepEqual(steps.map((s) => [s.label, s.targetHex]), [["Base", "#1E4D3A"], ["Gradient", "#F4C2C2"], ["Accent nail", "#1F3A93"]]);
   });
 });

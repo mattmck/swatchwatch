@@ -1,5 +1,5 @@
 import type { PublicLookResponse, PublicLookStep } from "swatchwatch-shared";
-import { LOOK_TEMPLATES, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "./looks";
+import { templateOfLook, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "./looks";
 import type { DetailStep } from "./looks-detail";
 
 /**
@@ -8,8 +8,8 @@ import type { DetailStep } from "./looks-detail";
  * static export, so the token travels as a query parameter (read with `readShareToken`).
  *
  * The public payload carries no free text from the saved look: the page names the look and its
- * steps from the built-in template (`LOOK_TEMPLATES`), and the brand/shade names come from the
- * catalog.
+ * steps from its template (`templateOfLook`: built in, a trend set's, or told from the look's own style
+ * and colors), and the brand/shade names come from the catalog.
  */
 export { readShareToken } from "./wishlist-share";
 
@@ -20,14 +20,16 @@ export function buildLookShareUrl(origin: string, path: string): string {
   return new URL(path, origin).toString();
 }
 
-/** The look's name from its built-in template, or a generic one for an unknown template. */
-export function publicLookName(templateId: string): string {
-  return LOOK_TEMPLATES.find((t) => t.id === templateId)?.name ?? "A nail look";
+type ShownSteps = readonly Pick<PublicLookStep, "role" | "hex">[];
+
+/** The look's name from its template, or a generic one for an unknown template. */
+export function publicLookName(templateId: string, steps: ShownSteps = []): string {
+  return templateOfLook(templateId, steps)?.name ?? "A nail look";
 }
 
 /** The template's description for the look, or null. */
-export function publicLookDescription(templateId: string): string | null {
-  return LOOK_TEMPLATES.find((t) => t.id === templateId)?.description ?? null;
+export function publicLookDescription(templateId: string, steps: ShownSteps = []): string | null {
+  return templateOfLook(templateId, steps)?.description ?? null;
 }
 
 /** "Sam's look" / "A SwatchWatch look": the line above the look's name. */
@@ -47,18 +49,18 @@ export function publicLookVibeLine(vibe: PublicLookResponse["vibe"]): string {
  * A step's label: the template's label for the `nth` step of that role ("Accent nail", then "Tip"
  * for a look's second accent), else the role.
  */
-export function publicStepLabel(templateId: string, role: PublicLookStep["role"], nth = 0): string {
-  const template = LOOK_TEMPLATES.find((t) => t.id === templateId);
+export function publicStepLabel(templateId: string, role: PublicLookStep["role"], nth = 0, steps: ShownSteps = []): string {
+  const template = templateOfLook(templateId, steps);
   return template?.steps.filter((s) => s.role === role)[nth]?.label ?? ROLE_LABELS[role];
 }
 
 /** Each step's label, counting repeated roles in order (a look can have two accents). */
-export function publicStepLabels(templateId: string, steps: readonly Pick<PublicLookStep, "role">[]): string[] {
+export function publicStepLabels(templateId: string, steps: ShownSteps): string[] {
   const seen: Partial<Record<PublicLookStep["role"], number>> = {};
   return steps.map((step) => {
     const nth = seen[step.role] ?? 0;
     seen[step.role] = nth + 1;
-    return publicStepLabel(templateId, step.role, nth);
+    return publicStepLabel(templateId, step.role, nth, steps);
   });
 }
 

@@ -61,13 +61,18 @@ export function parseLooksState(params: ReadableParams): LooksState {
   };
 }
 
+export type LooksView = "vibe" | "trending" | "saved";
+
 /**
- * What is open on the page, beside the vibe: the swaps, the Saved tab (`view=saved`) and the saved
- * look opened in it (`look=<key>`). Kept in the URL so a trip to a polish page and back finds it.
+ * What is open on the page, beside the vibe: the swaps, the tab (`view=trending` / `view=saved`) and
+ * what is open in it, a trend set (`set=<id>`) or a saved look (`look=<key>`). Kept in the URL so a
+ * trip to a polish page and back finds it.
  */
 export interface LooksPlace {
   swaps: readonly LookSwap[];
-  saved: boolean;
+  view: LooksView;
+  /** Id of the open trend set; null opens the first. */
+  trendId: string | null;
   /** Key of the open saved look. */
   openLook: string | null;
 }
@@ -75,17 +80,24 @@ export interface LooksPlace {
 const LOOK_KEY = /^[a-z0-9-]{1,40}:[\d,-]{1,120}$/;
 
 export function parseLooksPlace(params: ReadableParams): LooksPlace {
-  const saved = params.get("view") === "saved";
+  const view = pick<LooksView>(["trending", "saved"], params.get("view")) ?? "vibe";
   const key = params.get("look");
-  return { swaps: parseLookSwaps(params), saved, openLook: saved && key && LOOK_KEY.test(key) ? key : null };
+  const trendId = params.get("set");
+  return {
+    swaps: parseLookSwaps(params),
+    view,
+    trendId: view === "trending" && trendId && /^[a-z0-9-]{1,30}$/.test(trendId) ? trendId : null,
+    openLook: view === "saved" && key && LOOK_KEY.test(key) ? key : null,
+  };
 }
 
 /** The page's own query: the vibe (`buildLooksQueryString`) and what is open. */
 export function buildLooksPageQuery(state: LooksState, place: LooksPlace): string {
   const params = new URLSearchParams(buildLooksQueryString(state));
   if (place.swaps.length > 0) params.set("swap", formatLookSwaps(place.swaps));
-  if (place.saved) params.set("view", "saved");
-  if (place.saved && place.openLook) params.set("look", place.openLook);
+  if (place.view !== "vibe") params.set("view", place.view);
+  if (place.view === "trending" && place.trendId) params.set("set", place.trendId);
+  if (place.view === "saved" && place.openLook) params.set("look", place.openLook);
   return params.toString();
 }
 
@@ -113,6 +125,11 @@ export function lookShareUrl(origin: string, pathname: string, state: LooksState
   // Skin tone is personal: it stays out of the copied link.
   const qs = buildLooksQueryString({ ...state, vibe: { ...state.vibe, skinTone: null } });
   return `${origin}${pathname}${qs ? `?${qs}` : ""}`;
+}
+
+/** The shareable link for a trend set: the recipient sees it built from their own collection. */
+export function trendShareUrl(origin: string, pathname: string, trendId: string): string {
+  return `${origin}${pathname}?${new URLSearchParams({ view: "trending", set: trendId })}`;
 }
 
 /**

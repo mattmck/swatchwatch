@@ -20,35 +20,54 @@ export interface LookFillQuery {
   filters: PolishFilters;
 }
 
+export interface LookFillOptions {
+  /** Ask for every step's color, also the owned ones, to offer substitutes. */
+  includeOwned?: boolean;
+  /**
+   * How far a base or accent may be from its target, for looks that promise their colors
+   * (`LookTemplate.maxDistance`). Each color is then asked for by itself, whatever family its nearest
+   * shades are in, and nothing further away comes back.
+   */
+  maxDistance?: number;
+}
+
 /**
  * One request per color family with a gap (`category=color`, so coats, treatments and toppers cannot
- * use up the rows) and one for toppers (`category=topper`). With `includeOwned`, one for every step's
- * color, to offer substitutes.
+ * use up the rows), or per color with `maxDistance`, and one for toppers (`category=topper`).
  */
-export function lookFillQueries(
-  looks: readonly Pick<Look, "steps">[],
-  options: { includeOwned?: boolean } = {}
-): LookFillQuery[] {
-  const { families, targetsByFamily } = catalogQueriesForLooks(looks, options);
-  const queries: LookFillQuery[] = families.slice(0, MAX_FAMILY_QUERIES).map((family) => {
+export function lookFillQueries(looks: readonly Pick<Look, "steps">[], options: LookFillOptions = {}): LookFillQuery[] {
+  const { includeOwned, maxDistance } = options;
+  const colorsOf = (toppers: boolean) => {
+    const steps = looks
+      .flatMap((look) => look.steps)
+      .filter((step) => (step.role === "topper") === toppers && (includeOwned || step.source !== "owned" || isEstimatedStep(step)));
+    return [...new Set(steps.map((step) => step.targetHex.toUpperCase()))].sort().slice(0, MAX_NEAR_HEX_TARGETS);
+  };
+
+  const queries: LookFillQuery[] =
+    maxDistance === undefined
+      ? familyQueries(looks, includeOwned)
+      : colorsOf(false).map((hex) => ({
+          key: `${hex}|${maxDistance}`,
+          filters: { categories: ["color"], nearHex: [hex], within: maxDistance, pageSize: LOOK_FILL_PAGE_SIZE },
+        }));
+  const toppers = colorsOf(true);
+  if (toppers.length > 0) {
+    queries.push({
+      key: `toppers|${toppers.join(",")}`,
+      filters: { categories: ["topper"], nearHex: toppers, pageSize: LOOK_FILL_PAGE_SIZE },
+    });
+  }
+  return queries;
+}
+
+function familyQueries(looks: readonly Pick<Look, "steps">[], includeOwned?: boolean): LookFillQuery[] {
+  const { families, targetsByFamily } = catalogQueriesForLooks(looks, { includeOwned });
+  return families.slice(0, MAX_FAMILY_QUERIES).map((family) => {
     const nearHex = (targetsByFamily[family] ?? []).slice(0, MAX_NEAR_HEX_TARGETS);
     return {
       key: `${family}|${nearHex.join(",")}`,
       filters: { families: [family], categories: ["color"], nearHex, pageSize: LOOK_FILL_PAGE_SIZE },
     };
   });
-  const toppers = new Set(
-    looks
-      .flatMap((look) => look.steps)
-      .filter((step) => step.role === "topper" && (options.includeOwned || step.source !== "owned" || isEstimatedStep(step)))
-      .map((step) => step.targetHex.toUpperCase())
-  );
-  if (toppers.size > 0) {
-    const nearHex = [...toppers].sort().slice(0, MAX_NEAR_HEX_TARGETS);
-    queries.push({
-      key: `toppers|${nearHex.join(",")}`,
-      filters: { categories: ["topper"], nearHex, pageSize: LOOK_FILL_PAGE_SIZE },
-    });
-  }
-  return queries;
 }

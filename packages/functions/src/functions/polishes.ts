@@ -82,7 +82,7 @@ import { parseProductCategoryFilter } from "../lib/product-category-filter";
 import { catalogBrandName, findCatalogShadeByName } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { GAP_SQUARE_SQL, parseGapSquareFilter } from "../lib/gap-square";
-import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
+import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter, parseWithinFilter } from "../lib/near-hex";
 import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
 import {
@@ -1094,6 +1094,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (!nearHexFilter.ok) {
       return { status: 400, jsonBody: { error: nearHexFilter.error } };
     }
+    const withinFilter = parseWithinFilter(url.searchParams, nearHexFilter.targets.length > 0);
+    if (!withinFilter.ok) {
+      return { status: 400, jsonBody: { error: withinFilter.error } };
+    }
     const listCacheKey = buildPolishListCacheKey(userId, requestOrigin, {
       search: normalizedSearch,
       brand: normalizedBrandFilter,
@@ -1110,6 +1114,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       ...(toneFilter.tone ? { tone: toneFilter.tone } : {}),
       ...(gapFilter.square ? { gap: gapFilter.square } : {}),
       ...(nearHexFilter.targets.length > 0 ? { nearHex: nearHexFilter.targets.join(",") } : {}),
+      ...(withinFilter.within !== null ? { within: withinFilter.within } : {}),
       sortBy,
       sortOrder,
       page,
@@ -1126,6 +1131,14 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const conditions: string[] = [POLISH_VISIBLE_SQL];
     const params: Array<number | string | string[]> = [userId];
     let paramIndex = 2;
+
+    if (withinFilter.within !== null) {
+      const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
+      paramIndex += distance.params.length;
+      conditions.push(`${distance.sql} <= $${paramIndex}::float8`);
+      params.push(...distance.params, withinFilter.within);
+      paramIndex++;
+    }
 
     const searchFilter = buildPolishSearchSql(normalizedSearch, paramIndex);
     if (searchFilter) {
