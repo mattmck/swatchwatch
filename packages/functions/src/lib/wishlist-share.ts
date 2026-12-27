@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { HttpRequest } from "@azure/functions";
 import { WISHLIST_SHARE_DISPLAY_NAME_MAX_LENGTH } from "swatchwatch-shared";
 import { deriveSigningSubkey } from "./image-proxy";
 import { isFeatureEnabled } from "./feature-flags";
@@ -79,6 +80,27 @@ export function recoverShareToken(userId: number, salt: string, storedHash: stri
   try {
     const token = deriveShareToken(userId, salt);
     return shareTokenMatchesHash(token, storedHash) ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Largest accepted public request body: one token in JSON. */
+const MAX_PUBLIC_BODY_BYTES = 1_000;
+/** Longest raw token string worth hashing for the per-token rate limit (valid tokens are 43). */
+const MAX_RAW_TOKEN_LENGTH = 128;
+
+/**
+ * The raw token of a public read, from the JSON body `{ token }` (`PublicShareRequest`), or null when
+ * there is none worth looking at. Never from the URL: the host logs request URLs, and a token opens the page.
+ */
+export async function readPublicShareToken(request: Pick<HttpRequest, "headers" | "text">): Promise<string | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_PUBLIC_BODY_BYTES) return null;
+  const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_PUBLIC_BODY_BYTES) return null;
+  try {
+    const token = (JSON.parse(text) as { token?: unknown } | null)?.token;
+    return typeof token === "string" && token.length <= MAX_RAW_TOKEN_LENGTH ? token : null;
   } catch {
     return null;
   }

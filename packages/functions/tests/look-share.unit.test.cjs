@@ -142,6 +142,7 @@ function lookShareQuery(text, params) {
     if (existing) {
       if (existing.userId !== Number(userId)) return { rows: [], rowCount: 0 };
       if (existing.revokedAt) {
+        if (/look_share\.revoked_at IS NOT NULL THEN EXCLUDED\.display_name/i.test(text)) existing.displayName = displayName;
         existing.tokenHash = tokenHash;
         existing.tokenSalt = tokenSalt;
         existing.createdAt = nowIso();
@@ -161,7 +162,10 @@ function lookShareQuery(text, params) {
       const look = looks.find((l) => l.userLookId === row.userLookId);
       return look && look.lookKey === params[1] && (userId === undefined || row.userId === userId) && (!onlyLive || !row.revokedAt);
     });
-    for (const row of targets) row.revokedAt = nowIso();
+    for (const row of targets) {
+      if (/SET\s+display_name/i.test(text)) row.displayName = params[2];
+      else row.revokedAt = nowIso();
+    }
     return { rows: targets.map(shareRowOut), rowCount: targets.length };
   }
   if (/token_hash\s*=\s*\$1/i.test(text)) {
@@ -204,8 +208,12 @@ function shadeQuery(text, params) {
   return { rows, rowCount: rows.length };
 }
 
+/** Makes the next statements fail, as a lost database would. */
+let dbDown = false;
+
 async function fakeQuery(sql, params = []) {
   const text = String(sql);
+  if (dbDown) throw new Error("connection terminated");
   sqlCalls.push({ sql: text, params });
 
   if (/look_share/i.test(text)) return lookShareQuery(text, params);
@@ -303,7 +311,10 @@ function fakeRequest({ method = "GET", url = "http://localhost:7071/api/test", h
     headers: { get: (name) => headerMap.get(name.toLowerCase()) ?? null },
     params,
     query: new URL(url).searchParams,
-    text: async () => (body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body)),
+    text: async () => {
+      if (body instanceof Error) throw body;
+      return body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+    },
   };
 }
 
@@ -342,6 +353,9 @@ const ATTACKER_KEY = "glazed-donut:701,-";
 function share(userId, lookKey, extra = {}) {
   return invoke("look-share", { method: "POST", userId, body: { lookKey, ...extra } });
 }
+function rename(userId, lookKey, displayName) {
+  return invoke("look-share", { method: "PATCH", userId, body: { lookKey, displayName } });
+}
 function list(userId) {
   return invoke("look-share", { method: "GET", userId });
 }
@@ -354,10 +368,9 @@ function revoke(userId, lookKey) {
 }
 function viewPublic(token, ip = freshIp()) {
   return invoke("look-public", {
-    method: "GET",
-    params: { token },
+    method: "POST",
     headers: { "x-forwarded-for": ip },
-    url: `http://localhost:7071/api/look/${token}`,
+    body: { token },
   });
 }
 
@@ -436,6 +449,7 @@ describe("SHAREABLE_LOOKS_ENABLED flag", () => {
       list(OWNER),
       share(OWNER, KEY_A),
       revoke(OWNER, KEY_A),
+      rename(OWNER, KEY_A, "Sam"),
       invoke("look-share", { method: "GET" }), // no auth: still 404, not 401
       viewPublic(token),
     ];
@@ -458,15 +472,16 @@ describe("SHAREABLE_LOOKS_ENABLED flag", () => {
 
 describe("owner share lifecycle", () => {
   it("registers the expected routes", () => {
-    assert.deepEqual([...registeredRoutes["look-share"].methods].sort(), ["DELETE", "GET", "OPTIONS", "POST"]);
+    assert.deepEqual([...registeredRoutes["look-share"].methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST"]);
     assert.equal(registeredRoutes["look-share"].route, "look-share");
-    assert.deepEqual([...registeredRoutes["look-public"].methods].sort(), ["GET", "OPTIONS"]);
-    assert.equal(registeredRoutes["look-public"].route, "look/{token}");
+    assert.deepEqual([...registeredRoutes["look-public"].methods].sort(), ["OPTIONS", "POST"]);
+    assert.equal(registeredRoutes["look-public"].route, "shared-look", "the host logs URLs, so no token in it");
   });
 
   it("requires auth on owner routes", async () => {
     assert.equal((await list(undefined)).status, 401);
     assert.equal((await share(undefined, KEY_A)).status, 401);
+    assert.equal((await rename(undefined, KEY_A, "Sam")).status, 401);
     assert.equal((await revoke(undefined, KEY_A)).status, 401);
   });
 
@@ -496,6 +511,21 @@ describe("owner share lifecycle", () => {
     assert.equal(listed.jsonBody.shares.length, 1);
     assert.equal(listed.jsonBody.shares[0].token, first.jsonBody.token, "list re-derives the same token");
     assert.equal(listed.jsonBody.shares[0].lookKey, KEY_A);
+  });
+
+  it("renames a live link and never makes a new one", async () => {
+    const { token } = (await share(OWNER, KEY_A, { displayName: "Sam" })).jsonBody;
+    const renamed = await rename(OWNER, KEY_A, "Alex");
+    assert.equal(renamed.status, 200);
+    assert.deepEqual([renamed.jsonBody.displayName, renamed.jsonBody.token], ["Alex", token]);
+    assert.equal((await rename(OWNER, KEY_A, "owner@test.dev")).status, 400);
+    assert.equal((await rename(OWNER, "", "Alex")).status, 400);
+
+    await revoke(OWNER, KEY_A);
+    const stale = await rename(OWNER, KEY_A, "Sam");
+    assert.equal(stale.status, 404);
+    assert.equal(stale.jsonBody.code, "share_off");
+    assert.ok(shares.get(11).revokedAt, "the link stays off");
   });
 
   it("rejects bad bodies and unsaved looks", async () => {
@@ -536,6 +566,15 @@ describe("owner share lifecycle", () => {
     assert.equal((await viewPublic(reshared.jsonBody.token)).status, 200);
   });
 
+  it("sharing without a name keeps a live link's name, and does not bring back an ended link's", async () => {
+    await share(OWNER, KEY_A, { displayName: "Sam" });
+    assert.equal((await share(OWNER, KEY_A)).jsonBody.displayName, "Sam");
+    await revoke(OWNER, KEY_A);
+    const again = (await share(OWNER, KEY_A)).jsonBody;
+    assert.equal(again.displayName, null);
+    assert.equal((await viewPublic(again.token)).jsonBody.displayName, null);
+  });
+
   it("deleting the saved look kills the link", async () => {
     const token = (await share(OWNER, KEY_A)).jsonBody.token;
     deleteLook(11);
@@ -560,6 +599,9 @@ describe("access control", () => {
     const peek = await list(ATTACKER);
     assert.deepEqual(peek.jsonBody.shares, []);
 
+    assert.equal((await rename(ATTACKER, KEY_A, "Mallory")).status, 404);
+    assert.equal(shares.get(11).displayName, "Sam");
+
     const kill = await revoke(ATTACKER, KEY_A);
     assert.equal(kill.status, 200);
     assert.equal(kill.jsonBody.enabled, false);
@@ -577,6 +619,7 @@ describe("access control", () => {
     await share(ATTACKER, ATTACKER_KEY);
     await share(ATTACKER, KEY_A);
     await list(ATTACKER);
+    await rename(ATTACKER, ATTACKER_KEY, "Mallory");
     await revoke(ATTACKER, ATTACKER_KEY);
     await revoke(ATTACKER, KEY_A);
     const scoped = sqlCalls.filter((c) => /look_share|user_look/i.test(c.sql));
@@ -695,14 +738,30 @@ describe("public look payload", () => {
     assert.equal((await viewPublic(token)).status, 404);
   });
 
-  it("sets noindex, no-referrer and short private caching", async () => {
+  it("is never cached, indexed or named in a Referer", async () => {
     const token = (await share(OWNER, KEY_A)).jsonBody.token;
     const response = await viewPublic(token);
-    const cacheControl = headerOf(response, "Cache-Control");
-    assert.ok(Number(/max-age=(\d+)/.exec(cacheControl)[1]) <= 60, cacheControl);
-    assert.match(cacheControl, /\bprivate\b/);
+    assert.equal(headerOf(response, "Cache-Control"), "no-store");
     assert.match(headerOf(response, "X-Robots-Tag"), /noindex/);
     assert.equal(headerOf(response, "Referrer-Policy"), "no-referrer");
+
+    dbDown = true;
+    const failed = await viewPublic(token).finally(() => (dbDown = false));
+    assert.equal(failed.status, 500);
+    assert.equal(headerOf(failed, "Cache-Control"), "no-store");
+    assert.match(headerOf(failed, "X-Robots-Tag"), /noindex/);
+  });
+
+  it("answers a body that cannot be read, or is too long in bytes, without anything to cache", async () => {
+    const token = (await share(OWNER, KEY_A)).jsonBody.token;
+    const send = (body) => invoke("look-public", { method: "POST", headers: { "x-forwarded-for": freshIp() }, body });
+    const unread = await send(new Error("connection reset"));
+    assert.equal(unread.status, 500);
+    assert.equal(headerOf(unread, "Cache-Control"), "no-store");
+    assert.match(headerOf(unread, "X-Robots-Tag"), /noindex/);
+
+    assert.equal((await send({ token, pad: "e".repeat(600) })).status, 200);
+    assert.equal((await send({ token, pad: "é".repeat(600) })).status, 404, "1200 bytes, sent without a content-length");
   });
 
   it("404s unknown and malformed tokens, and wishlist tokens, without a lookup for malformed ones", async () => {

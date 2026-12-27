@@ -67,4 +67,9 @@ describe("describeHexColor", () => {
     assert.equal(describeHexColor("#F5EDE4"), "off-white");
     assert.equal(describeHexColor("nope"), "similar");
   });
+
+  it("calls a deep, saturated red just past the pink line red, and leaves real pinks alone", () => {
+    for (const hex of ["#C4113C", "#C72C41", "#C8102E"]) assert.equal(describeHexColor(hex), "red", hex);
+    for (const hex of ["#C2185B", "#E0115F", "#D45D6D"]) assert.equal(describeHexColor(hex), "pink", hex);
+  });
 });

@@ -2,7 +2,7 @@
  * Shareable wishlist (issue #268) unit tests. No database: handler modules load from dist/ with
  * `@azure/functions`, `jose` and `../lib/db` swapped via require interception (same approach as
  * access-control.unit.test.cjs). The fake DB honours the SQL predicates the handlers send
- * (`user_id = $n`, `ui.status = 'wishlist'`, `s.status <> 'user_submitted'`), so a handler that
+ * (`user_id = $n`, `ui.status = 'wishlist'`, `s.status IN ('active', 'excluded')`), so a handler that
  * dropped one would visibly leak rows and fail here.
  *
  * Users: OWNER = 1, ATTACKER = 2 (dev-bypass tokens `Bearer dev:<id>`).
@@ -96,7 +96,7 @@ function shareRowOut(row) {
 function inventoryFor(sql, userId, { ignoreCatalogPredicate = false } = {}) {
   const text = String(sql);
   const wishlistOnly = /ui\.status\s*=\s*'wishlist'/i.test(text);
-  const catalogOnly = !ignoreCatalogPredicate && /s\.status\s*<>\s*'user_submitted'/i.test(text);
+  const catalogOnly = !ignoreCatalogPredicate && /s\.status IN \('active', 'excluded'\)/i.test(text);
   return INVENTORY.filter(
     (item) =>
       (userId === undefined || item.userId === userId) &&
@@ -105,8 +105,12 @@ function inventoryFor(sql, userId, { ignoreCatalogPredicate = false } = {}) {
   );
 }
 
+/** Makes the next statements fail, as a lost database would. */
+let dbDown = false;
+
 async function fakeQuery(sql, params = []) {
   const text = String(sql);
+  if (dbDown) throw new Error("connection terminated");
   sqlCalls.push({ sql: text, params });
 
   if (/FROM\s+app_user/i.test(text) && /WHERE\s+user_id\s*=\s*\$1/i.test(text)) {
@@ -131,6 +135,10 @@ async function fakeQuery(sql, params = []) {
       const userId = boundUserId(text, params);
       const targets = [...shares.values()].filter((row) => userId === undefined || row.userId === userId);
       for (const row of targets) {
+        if (!/token_salt\s*=/i.test(text)) {
+          row.displayName = params[1];
+          continue;
+        }
         row.tokenSalt = params[1];
         row.tokenHash = params[2];
         row.rotatedAt = nowIso();
@@ -155,7 +163,7 @@ async function fakeQuery(sql, params = []) {
     return { rows, rowCount: rows.length };
   }
 
-  if (/user_inventory_item/i.test(text) && /COUNT\(\*\)/i.test(text)) {
+  if (/user_inventory_item/i.test(text) && /COUNT\(\*\) FILTER/i.test(text)) {
     // The count query splits by catalog status with FILTER clauses instead of a WHERE predicate.
     const items = inventoryFor(text, boundUserId(text, params), { ignoreCatalogPredicate: true });
     const visible = items.filter((i) => SHADES[i.shadeId].status !== "user_submitted").length;
@@ -176,6 +184,7 @@ async function fakeQuery(sql, params = []) {
       purchaseCurrency: item.purchaseCurrency,
       rating: item.rating,
       status: item.status,
+      totalCount: String(items.length),
     }));
     return { rows, rowCount: rows.length };
   }
@@ -251,7 +260,10 @@ function fakeRequest({ method = "GET", url = "http://localhost:7071/api/test", h
     headers: { get: (name) => headerMap.get(name.toLowerCase()) ?? null },
     params,
     query: new URL(url).searchParams,
-    text: async () => (body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body)),
+    text: async () => {
+      if (body instanceof Error) throw body;
+      return body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+    },
   };
 }
 
@@ -289,14 +301,14 @@ const owner = {
   enable: (body = {}) => invoke("wishlist-share", { method: "POST", userId: OWNER, body }),
   rotate: () => invoke("wishlist-share-rotate", { method: "POST", userId: OWNER }),
   revoke: () => invoke("wishlist-share", { method: "DELETE", userId: OWNER }),
+  rename: (displayName) => invoke("wishlist-share", { method: "PATCH", userId: OWNER, body: { displayName } }),
 };
 
 function viewPublic(token, ip = freshIp()) {
   return invoke("wishlist-public", {
-    method: "GET",
-    params: { token },
+    method: "POST",
     headers: { "x-forwarded-for": ip },
-    url: `http://localhost:7071/api/wishlist/${token}`,
+    body: { token },
   });
 }
 
@@ -407,6 +419,7 @@ describe("SHAREABLE_WISHLIST_ENABLED flag", () => {
       invoke("wishlist-share", { method: "GET", userId: OWNER }),
       invoke("wishlist-share", { method: "POST", userId: OWNER, body: {} }),
       invoke("wishlist-share", { method: "DELETE", userId: OWNER }),
+      owner.rename("Sam"),
       invoke("wishlist-share", { method: "GET" }), // no auth: still 404, not 401
       invoke("wishlist-share-rotate", { method: "POST", userId: OWNER }),
       viewPublic(token),
@@ -429,15 +442,16 @@ describe("SHAREABLE_WISHLIST_ENABLED flag", () => {
 
 describe("owner share lifecycle", () => {
   it("registers the expected methods", () => {
-    assert.deepEqual(registeredRoutes["wishlist-share"].methods.sort(), ["DELETE", "GET", "OPTIONS", "POST"]);
+    assert.deepEqual(registeredRoutes["wishlist-share"].methods.sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST"]);
     assert.deepEqual(registeredRoutes["wishlist-share-rotate"].methods.sort(), ["OPTIONS", "POST"]);
-    assert.deepEqual(registeredRoutes["wishlist-public"].methods.sort(), ["GET", "OPTIONS"]);
-    assert.equal(registeredRoutes["wishlist-public"].route, "wishlist/{token}");
+    assert.deepEqual(registeredRoutes["wishlist-public"].methods.sort(), ["OPTIONS", "POST"]);
+    assert.equal(registeredRoutes["wishlist-public"].route, "shared-wishlist", "the host logs URLs, so no token in it");
   });
 
   it("requires auth on owner routes", async () => {
     assert.equal((await invoke("wishlist-share", { method: "GET" })).status, 401);
     assert.equal((await invoke("wishlist-share", { method: "POST", body: {} })).status, 401);
+    assert.equal((await invoke("wishlist-share", { method: "PATCH", body: {} })).status, 401);
     assert.equal((await invoke("wishlist-share", { method: "DELETE" })).status, 401);
     assert.equal((await invoke("wishlist-share-rotate", { method: "POST" })).status, 401);
   });
@@ -480,6 +494,21 @@ describe("owner share lifecycle", () => {
     const renamed = await owner.enable({ displayName: null });
     assert.equal(renamed.jsonBody.displayName, null);
     assert.equal(renamed.jsonBody.token, first.jsonBody.token);
+  });
+
+  it("renames a live link and never turns sharing back on", async () => {
+    const { token } = (await owner.enable({ displayName: "Sam" })).jsonBody;
+    const renamed = await owner.rename("Alex");
+    assert.equal(renamed.status, 200);
+    assert.deepEqual([renamed.jsonBody.displayName, renamed.jsonBody.token], ["Alex", token]);
+    assert.equal((await owner.rename("owner@test.dev")).status, 400);
+
+    await owner.revoke();
+    for (const stale of [await owner.rename("Sam"), await owner.rotate()]) {
+      assert.equal(stale.status, 404);
+      assert.equal(stale.jsonBody.code, "share_off");
+    }
+    assert.equal(shares.size, 0);
   });
 
   it("rejects bad enable bodies", async () => {
@@ -538,6 +567,7 @@ describe("access control", () => {
     assert.equal(peek.jsonBody.wishlistCount, 1, "attacker sees only their own count");
 
     assert.equal((await invoke("wishlist-share-rotate", { method: "POST", userId: ATTACKER })).status, 404);
+    assert.equal((await invoke("wishlist-share", { method: "PATCH", userId: ATTACKER, body: { displayName: "x" } })).status, 404);
     assert.equal((await invoke("wishlist-share", { method: "DELETE", userId: ATTACKER })).status, 200);
 
     assert.equal(shares.get(OWNER).displayName, "Sam");
@@ -554,6 +584,7 @@ describe("access control", () => {
   it("binds every owner statement on wishlist_share / inventory to the caller's user id", async () => {
     await invoke("wishlist-share", { method: "POST", userId: ATTACKER, body: {} });
     await invoke("wishlist-share", { method: "GET", userId: ATTACKER });
+    await invoke("wishlist-share", { method: "PATCH", userId: ATTACKER, body: {} });
     await invoke("wishlist-share-rotate", { method: "POST", userId: ATTACKER });
     await invoke("wishlist-share", { method: "DELETE", userId: ATTACKER });
     const scoped = sqlCalls.filter((c) => /wishlist_share|user_inventory_item/i.test(c.sql));
@@ -568,7 +599,7 @@ describe("access control", () => {
 // Public payload
 // ---------------------------------------------------------------------------
 
-const ALLOWED_TOP_LEVEL_KEYS = ["displayName", "items"];
+const ALLOWED_TOP_LEVEL_KEYS = ["displayName", "items", "totalCount"];
 const ALLOWED_ITEM_KEYS = ["brand", "finishes", "hex", "imageUrl", "name"];
 
 describe("public wishlist payload", () => {
@@ -646,14 +677,36 @@ describe("public wishlist payload", () => {
     assert.equal(detected.imageUrl, null, "private user media is never exposed");
   });
 
-  it("sets noindex and short private caching", async () => {
+  it("tells how many polishes there are, before the cut", async () => {
+    const token = (await owner.enable()).jsonBody.token;
+    assert.equal((await viewPublic(token)).jsonBody.totalCount, 2);
+    const itemsSql = sqlCalls.find((c) => /COUNT\(\*\) OVER/i.test(c.sql));
+    assert.match(itemsSql.sql, /LIMIT 500\s*$/);
+  });
+
+  it("is never cached or indexed", async () => {
     const token = (await owner.enable()).jsonBody.token;
     const response = await viewPublic(token);
-    const cacheControl = headerOf(response, "Cache-Control");
-    const maxAge = Number(/max-age=(\d+)/.exec(cacheControl)[1]);
-    assert.ok(maxAge <= 60, cacheControl);
-    assert.match(cacheControl, /\bprivate\b/);
+    assert.equal(headerOf(response, "Cache-Control"), "no-store");
     assert.match(headerOf(response, "X-Robots-Tag"), /noindex/);
+
+    dbDown = true;
+    const failed = await viewPublic(token).finally(() => (dbDown = false));
+    assert.equal(failed.status, 500);
+    assert.equal(headerOf(failed, "Cache-Control"), "no-store");
+    assert.match(headerOf(failed, "X-Robots-Tag"), /noindex/);
+  });
+
+  it("answers a body that cannot be read, or is too long in bytes, without anything to cache", async () => {
+    const token = (await owner.enable()).jsonBody.token;
+    const send = (body) => invoke("wishlist-public", { method: "POST", headers: { "x-forwarded-for": freshIp() }, body });
+    const unread = await send(new Error("connection reset"));
+    assert.equal(unread.status, 500);
+    assert.equal(headerOf(unread, "Cache-Control"), "no-store");
+    assert.match(headerOf(unread, "X-Robots-Tag"), /noindex/);
+
+    assert.equal((await send({ token, pad: "e".repeat(600) })).status, 200);
+    assert.equal((await send({ token, pad: "é".repeat(600) })).status, 404, "1200 bytes, sent without a content-length");
   });
 
   it("404s unknown and malformed tokens without touching the share table for malformed ones", async () => {
@@ -664,6 +717,9 @@ describe("public wishlist payload", () => {
     sqlCalls = [];
     for (const bad of ["", "abc", "x".repeat(43).replace(/x$/, "!"), "a".repeat(500)]) {
       assert.equal((await viewPublic(bad)).status, 404, bad);
+    }
+    for (const body of [undefined, "", "{not json", "null", "[]", { token: 42 }, { token: null }, "x".repeat(2000)]) {
+      assert.equal((await invoke("wishlist-public", { method: "POST", body })).status, 404, JSON.stringify(body));
     }
     assert.equal(sqlCalls.length, 0);
   });

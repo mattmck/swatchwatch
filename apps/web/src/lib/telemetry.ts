@@ -91,8 +91,9 @@ export function redactImageProxyIds(value: string): string {
   return value.replace(IMAGE_PROXY_ID, "$1[redacted]");
 }
 
-// Shareable-wishlist (#268) and shared-look tokens are read capabilities too: the API paths
-// `/api/wishlist/{token}` and `/api/look/{token}`, and the public pages' `?token=` query parameter.
+// Shareable-wishlist (#268) and shared-look tokens are read capabilities too: the public pages'
+// `?token=` query parameter. The API gets them in a request body (#1004); the paths
+// `/api/wishlist/{token}` and `/api/look/{token}` are the ones it had before.
 const WISHLIST_API_TOKEN = /(\/api\/(?:wishlist|look)\/)[^/?#\s"']+/g;
 const TOKEN_QUERY_PARAM = /([?&]token=)[^&#\s"']+/g;
 
@@ -105,23 +106,27 @@ export function redactCapabilities(value: string): string {
   return redactWishlistTokens(redactImageProxyIds(value));
 }
 
-function redactStrings(record: unknown): void {
-  if (!record || typeof record !== "object") return;
+/** At any depth: the stack frames of an exception carry the page's URL too. */
+function redactStrings(record: unknown, seen = new Set<unknown>()): void {
+  if (!record || typeof record !== "object" || seen.has(record)) return;
+  seen.add(record);
   const fields = record as Record<string, unknown>;
   for (const [key, value] of Object.entries(fields)) {
     if (typeof value === "string") {
-      fields[key] = redactCapabilities(value);
+      const redacted = redactCapabilities(value);
+      if (redacted !== value) fields[key] = redacted;
+    } else {
+      redactStrings(value, seen);
     }
   }
 }
 
 /**
  * Telemetry initializer: redacts image-proxy ids and wishlist share tokens in dependency, page
- * view and custom fields.
+ * view, exception and custom fields.
  */
 export function redactImageUrlsInitializer(item: ITelemetryItem): boolean {
   redactStrings(item.baseData);
-  redactStrings(item.baseData?.properties);
   redactStrings(item.data);
   redactStrings(item.tags);
   return true;
