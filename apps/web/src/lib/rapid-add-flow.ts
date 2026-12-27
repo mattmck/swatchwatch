@@ -434,7 +434,8 @@ export function pendingSurfaces(frames: readonly Pick<CaptureFrameEntry, "status
 
 /**
  * What the auto-shutter waits for before the next bottle photo (`AutoShutterArrival`):
- * - the first photo waits for the bottle to be brought into the outline (`empty`);
+ * - the first photo waits for the bottle to be brought into the outline (`empty`), or, when nobody
+ *   tapped to go on, for the last bottle to have left it (`next`);
  * - the same side again (the server asked for a retry), or a side asked for right after a live
  *   barcode read that was not also used as that side's photo: the bottle is already there (`none`);
  * - any other later photo waits until the outline looks different from the last photo, i.e. the
@@ -444,9 +445,11 @@ export function pendingSurfaces(frames: readonly Pick<CaptureFrameEntry, "status
 export function autoShutterArrival(input: {
   frames: readonly Pick<CaptureFrameEntry, "frameType" | "quality">[];
   surface: BottleSurface | null;
+  /** Inventory mode went on by itself, so the last bottle may still be in the hand (#533). */
+  nextBottle?: boolean;
 }): AutoShutterArrival {
   const last = input.frames[input.frames.length - 1];
-  if (!last) return "empty";
+  if (!last) return input.nextBottle ? "next" : "empty";
   const lastSurface = parseBottleSurface(last.quality.surface);
   if (!lastSurface) return last.frameType === "barcode" ? "none" : "changed";
   return input.surface !== null && lastSurface === input.surface ? "none" : "changed";
@@ -665,6 +668,15 @@ const SCAN_FULL_MESSAGE = "This scan can't take any more photos. Tap Start over 
 
 /** Shown for a 429 that is not the frame cap's own (a proxy's, say) or carries no sentence. */
 export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
+
+/** Seconds until the frame cap takes a photo again, when that is why this one was refused; else null. */
+export function frameLimitSeconds(error: unknown): number | null {
+  const failure = error as { status?: unknown; body?: { code?: unknown; retryAfterSeconds?: unknown } | null } | null;
+  if (failure?.status !== 429 || failure.body?.code !== CAPTURE_RATE_LIMITED_CODE) return null;
+  const seconds = failure.body.retryAfterSeconds;
+  // The window is an hour: without a number, that is the longest it can be.
+  return typeof seconds === "number" && seconds > 0 ? seconds : 3600;
+}
 
 /** The server refused the photo itself (unreadable, or too large): sending it again cannot work. */
 export function photoNeedsRetake(error: unknown): boolean {

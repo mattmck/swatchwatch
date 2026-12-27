@@ -38,6 +38,9 @@ import {
 import type { ScannedBarcode } from "@/lib/barcode-scan";
 import type { BottleScan } from "@/hooks/rapid-add/use-bottle-scan";
 
+/** The near-dupe lookup's limit in a run, where no card waits for it and an unanswered one holds the bottle. */
+const RUN_DUPE_TIMEOUT_MS = 8_000;
+
 /** Funnel extras for a near-dupe verdict (no PII: the catalog shade id only). */
 export function nearDupeDetails(verdict: NearDupeVerdict) {
   return addGuardTelemetry({
@@ -68,6 +71,7 @@ export function useBottleCheck(scan: BottleScan) {
     failAction,
     dupeCheckedRef,
     verdictFunnel,
+    runRef,
   } = scan;
 
   /** The scan whose bottle check is running (`runCheckOnce`). */
@@ -77,16 +81,31 @@ export function useBottleCheck(scan: BottleScan) {
    * Show a verdict from a read-only check (nothing is added yet). A shade the user doesn't own
    * first gets its near-dupe lookup (one call, 2 s cap, never blocking), and the answer is
    * remembered so the shelf doesn't ask again.
+   *
+   * `check`: the verdict answers this check of the scan's photos, so inventory mode may take it
+   * (#533). A shade the user picked on a card is shown on a card.
    */
-  const presentVerdict = useCallback(async (base: CaptureVerdict | null, barcode: ScannedBarcode | null) => {
+  const presentVerdict = useCallback(async (
+    base: CaptureVerdict | null,
+    barcode: ScannedBarcode | null,
+    check?: CaptureCheckResponse,
+  ) => {
     const scan = scanRef.current;
+    const inRun = () => (check ? runRef.current : null);
     let verdict = base;
     if (base) {
       const result = await resolveNearDupeVerdict(base, {
-        suppressed: readSuppressedGuardKeys(safeSessionStorage()),
+        // Nobody sees a warning in a run, so one silenced on a card still counts, and nobody waits for it.
+        suppressed: inRun() ? new Set() : readSuppressedGuardKeys(safeSessionStorage()),
+        timeoutMs: inRun() ? RUN_DUPE_TIMEOUT_MS : undefined,
         loadDupes: (shadeId) => getPolishDupes(shadeId, { limit: NEAR_DUPE_CARD_MAX }),
       });
       if (scanRef.current !== scan) return;
+      const run = inRun();
+      if (run && check) {
+        run.result(result.verdict, check, { dupesChecked: result.answered });
+        return;
+      }
       verdict = result.verdict;
       if (result.answered && base.kind === "checked" && base.shadeId) dupeCheckedRef.current.add(base.shadeId);
       if (result.failure) {
@@ -111,7 +130,7 @@ export function useBottleCheck(scan: BottleScan) {
     if (verdict) {
       verdictFunnel.shown(verdict, { barcodeEngine: barcode?.engine ?? null, frames: framesRef.current.length });
     }
-  }, [dispatch, dupeCheckedRef, framesRef, scanRef, sessionRef, verdictFunnel]);
+  }, [dispatch, dupeCheckedRef, framesRef, runRef, scanRef, sessionRef, verdictFunnel]);
 
   /** Check the bottle sequence's photos (read-only) and show the verdict: match, pick, create card or not found. */
   const runBottleCheck = useCallback(
@@ -125,19 +144,25 @@ export function useBottleCheck(scan: BottleScan) {
           const captureId = await ensureSession(sessionRef.current.barcode);
           if (!isCurrent()) return;
           apply({ type: "busy", busy: "checking" });
-          const check = await withTimeout(checkCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
-          if (!isCurrent()) return;
+          const check = await withTimeout(checkCapture(captureId), MATCH_REQUEST_TIMEOUT_MS).catch((error: unknown) => {
+            // In a run the bottle waits with its photos read, and can be looked up again (#533).
+            if (!isCurrent() || !runRef.current) throw error;
+            runRef.current.checkFailed();
+            return null;
+          });
+          if (!check || !isCurrent()) return;
           applyBottle({ type: "check_received", nextFrame: check.nextFrame, brandConflict: check.brandConflict });
           if (check.readSoFar) setReadSoFar(check.readSoFar);
           const barcode = sessionRef.current.barcode;
           await presentVerdict(
             verdictFromBottleCheck(check, { afterNoneOfThese: false, evidence: bottleEvidence(check, barcode?.gtin) }),
             barcode,
+            check,
           );
         },
         failure: (error) => `Couldn't check that bottle: ${failureReason(error)}. Tap Find match.`,
       }),
-    [dispatch, scanRef, sessionRef, ensureSession, applyBottle, setReadSoFar, presentVerdict],
+    [dispatch, runRef, scanRef, sessionRef, ensureSession, applyBottle, setReadSoFar, presentVerdict],
   );
 
   const checkBarcode = useCallback(

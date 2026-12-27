@@ -1,3 +1,5 @@
+import type { PolishStatus } from "./inventory";
+
 export type CaptureStatus =
   | "processing"
   | "matched"
@@ -238,6 +240,63 @@ export interface CaptureDismissResponse {
   captureId: string;
   /** The session's stored outcome: `dismissed`, or `wishlisted` / `added` when it was saved first. */
   outcome: CaptureSessionOutcome;
+}
+
+/** Body of `POST /api/capture/{captureId}/auto-add` (inventory mode, #533). */
+export interface CaptureAutoAddRequest {
+  /** The shade the check matched; any other is refused. */
+  shadeId: string;
+}
+
+/**
+ * Response of `POST /api/capture/{captureId}/auto-add`. It only ever adds a polish that is not on
+ * the caller's list at all, and a repeat for the same scan gets the first one's answer.
+ */
+export interface CaptureAutoAddResponse {
+  captureId: string;
+  /**
+   * - `added`: this scan put the polish in the collection (now, or on an earlier try);
+   * - `exists`: nothing was written, the caller already has a row for it (`status`, `quantity`);
+   * - `undone`: the add was taken back before, so a late repeat adds nothing.
+   */
+  result: "added" | "exists" | "undone";
+  status?: PolishStatus;
+  quantity?: number;
+}
+
+/**
+ * `code` of the 409 that refuses an automatic add: the session's last check did not match that shade
+ * with confidence, or the shade is no polish to add (excluded, an accessory, merged).
+ */
+export const CAPTURE_AUTO_ADD_REFUSED_CODES = ["no_confident_match", "shade_not_addable"] as const;
+export type CaptureAutoAddRefusedCode = (typeof CAPTURE_AUTO_ADD_REFUSED_CODES)[number];
+
+/**
+ * Response of `DELETE /api/capture/{captureId}/auto-add`, which takes that add back:
+ * - `removed`: the polish is off the list again;
+ * - `one_less`: a bottle was counted on top of it since, so only the automatic one is taken off;
+ * - `kept`: the polish on the list is not as that add left it (rated, worn, moved, photographed, or
+ *   removed and added again), so it is left alone;
+ * - `nothing`: this scan added nothing by itself; an add still on its way is refused.
+ */
+export interface CaptureAutoAddUndoResponse {
+  captureId: string;
+  result: "removed" | "one_less" | "kept" | "nothing";
+  /** Bottles owned after `one_less`. */
+  quantity?: number;
+}
+
+/**
+ * Response of `POST /api/capture/{captureId}/take-back` (body `{ saveId }`), for a save of the review
+ * pass whose answer was lost and that the user then answered differently:
+ * - `restored`: it had landed, and nothing of it is left: the polish is as it was before it, or off the list;
+ * - `kept`: it had landed and the polish is not as it left it (changed since, or its row was folded into
+ *   another by a merge), or what was there before is not known, so it is left alone;
+ * - `nothing`: it had not landed; if it still arrives it is refused.
+ */
+export interface CaptureTakeBackResponse {
+  captureId: string;
+  result: "restored" | "kept" | "nothing";
 }
 
 /**

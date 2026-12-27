@@ -649,6 +649,41 @@ describe("functions/capture — check reports the caller's relationship to the m
     assert.equal(state.sessions.get(CAPTURE_UUID).status, "processing");
   });
 
+  it("with inventory mode the check writes one thing: the shade it matched with confidence, or none (#533)", async () => {
+    const remembered = async () => {
+      sqlCalls.length = 0;
+      assert.equal((await check()).status, 200);
+      const [write, ...others] = handlerCalls().filter((c) => isMutation(c.sql));
+      assert.deepEqual(others.map(describeCall), []);
+      assert.match(write.sql, /^UPDATE capture_session\s+SET matched_shade_id = \$3::bigint\s+WHERE capture_uuid = \$1::uuid\s+AND user_id = \$2/);
+      assert.deepEqual(write.params.slice(0, 2), [CAPTURE_UUID, OWNER]);
+      return write.params[2];
+    };
+    process.env.FEATURE_INVENTORY_MODE_ENABLED = "true";
+    try {
+      assert.equal(await remembered(), String(SHADE_ID));
+      state.shadeCandidates = [
+        { shadeId: String(SHADE_ID), brand: "OPI", shadeName: "Big Apple Red", score: 0.81 },
+        { shadeId: "22", brand: "OPI", shadeName: "Big Apple Rouge", score: 0.78 },
+      ];
+      assert.equal(await remembered(), null, "a pick list is no match");
+      state.shadeCandidates = [];
+      assert.equal(await remembered(), null, "nor is nothing");
+    } finally {
+      delete process.env.FEATURE_INVENTORY_MODE_ENABLED;
+    }
+  });
+
+  it("only a single match with a shade and no brand that disagrees counts as confident (#533)", () => {
+    const { confidentMatchShade } = require("../dist/lib/capture-auto-add");
+    const match = { shadeId: "7" };
+    assert.equal(confidentMatchShade({ outcome: "matched", match }), "7");
+    assert.equal(confidentMatchShade({ outcome: "matched", match: { shadeId: null } }), null);
+    assert.equal(confidentMatchShade({ outcome: "matched", match, brandConflict: { hinted: {}, read: {} } }), null);
+    assert.equal(confidentMatchShade({ outcome: "needs_question", match }), null);
+    assert.equal(confidentMatchShade({ outcome: "unmatched" }), null);
+  });
+
   it("already-matched session: reports the accepted entity without re-resolving", async () => {
     Object.assign(state.sessions.get(CAPTURE_UUID), {
       status: "matched",

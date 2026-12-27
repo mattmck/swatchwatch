@@ -228,7 +228,9 @@ async function mergeUsers(
                WHEN target.purchase_price IS NULL AND source.purchase_price IS NOT NULL THEN source.purchase_currency
                ELSE target.purchase_currency
              END,
-             purchase_price = COALESCE(target.purchase_price, source.purchase_price)
+             purchase_price = COALESCE(target.purchase_price, source.purchase_price),
+             -- The row is no longer as one save left it, so an undo of that save leaves it alone (#533).
+             updated_at = now()
          FROM user_inventory_item source
          WHERE source.user_id = $1
            AND target.user_id = $2
