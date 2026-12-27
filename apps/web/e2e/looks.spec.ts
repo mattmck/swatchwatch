@@ -65,7 +65,11 @@ class MockApi {
   saving: "ok" | "fail" = "ok";
   /** Fails renaming only. */
   renaming: "ok" | "fail" = "ok";
-  renames = 0;
+  /** The names sent, in the order they arrived. */
+  renames: string[] = [];
+  /** Held back until it resolves, each when its request arrives. */
+  renameGate: Promise<void> = Promise.resolve();
+  listGate: Promise<void> = Promise.resolve();
   shades: "ok" | "fail" = "ok";
   /** The mani log feature, which "Wear this" writes to. */
   maniLog = true;
@@ -119,11 +123,15 @@ async function mockApi(page: Page): Promise<MockApi> {
     const request = route.request();
     const query = new URL(request.url()).searchParams;
     if (api.looks === "fail") return route.fulfill(failure);
-    if (request.method() === "GET") return route.fulfill({ json: { looks: api.saved } });
+    if (request.method() === "GET") {
+      await api.listGate;
+      return route.fulfill({ json: { looks: api.saved } });
+    }
     if (request.method() === "PATCH") {
-      api.renames++;
-      if (api.saving === "fail" || api.renaming === "fail") return route.abort();
       const { id, name } = request.postDataJSON() as SavedLook;
+      api.renames.push(name);
+      await api.renameGate;
+      if (api.saving === "fail" || api.renaming === "fail") return route.abort();
       api.saved = api.saved.map((l) => (l.id === id ? { ...l, name } : l));
       return route.fulfill({ json: api.saved.find((l) => l.id === id) });
     }
@@ -299,6 +307,7 @@ for (const { name, phone, use } of SIZES) {
       await page.keyboard.press("Enter");
       await expect(page.getByText("Couldn't rename this look")).toBeVisible();
       await expect(input).toHaveValue("  Court date ");
+      await expect(input).toBeFocused();
       api.saving = "ok";
       await item.getByRole("button", { name: "Save name" }).click();
       await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
@@ -387,6 +396,73 @@ for (const { name, phone, use } of SIZES) {
       expect(api.saved.map((l) => l.name)).toEqual(["Gala"]);
     });
 
+    test("a name given while an upload is under way survives its failure", async ({ page }) => {
+      const api = await mockApi(page);
+      await page.addInitScript((look) => {
+        if (!localStorage.getItem("swatchwatch.looks.saved.v1")) localStorage.setItem("swatchwatch.looks.saved.v1", look);
+      }, JSON.stringify([savedLook(1)]));
+      api.saving = "fail";
+      await page.goto("/polishes/looks/?view=saved");
+      await expect.poll(() => api.saves.length).toBe(1);
+      const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      await expect(item).toContainText("Only on this device");
+      let release = () => {};
+      api.saveGate = new Promise((resolve) => (release = resolve));
+      await item.getByRole("button", { name: "Save to account" }).click();
+      await expect.poll(() => api.saves.length).toBe(2);
+      await item.getByRole("button", { name: "Rename Old look 1" }).click();
+      await item.getByRole("textbox").fill("Court date");
+      await page.keyboard.press("Enter");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      release();
+      await expect(page.getByText("on this device", { exact: false }).last()).toBeVisible();
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      await page.reload();
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      await expect(item).toContainText("Only on this device");
+    });
+
+    test("an older name that was waiting never replaces a newer one", async ({ page }) => {
+      const api = await mockApi(page);
+      const look = savedLook(1);
+      const seed = [JSON.stringify([look]), JSON.stringify([{ ...look, name: "First try", renamed: true, nameOnly: true }])];
+      await page.addInitScript(([server, waiting]) => {
+        localStorage.setItem("swatchwatch.looks.cache.v1", server);
+        localStorage.setItem("swatchwatch.looks.saved.v1", waiting);
+      }, seed);
+      const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      const rename = async () => {
+        await item.getByRole("button", { name: "Rename First try" }).click();
+        await item.getByRole("textbox").fill("Court date");
+        await page.keyboard.press("Enter");
+      };
+      let release = () => {};
+
+      // Renamed again before the list has loaded: only the new name goes.
+      api.saved = [look];
+      api.listGate = new Promise((resolve) => (release = resolve));
+      await page.goto("/polishes/looks/?view=saved");
+      await rename();
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      release();
+      await expect(item).not.toContainText("New name not in your account yet");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      expect(api.renames).toEqual(["Court date"]);
+
+      // Renamed again while the older name is being sent: it goes after it.
+      api.saved = [look];
+      api.renames = [];
+      api.renameGate = new Promise((resolve) => (release = resolve));
+      await page.reload();
+      await expect.poll(() => api.renames).toEqual(["First try"]);
+      await rename();
+      release();
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      await expect(item).not.toContainText("New name not in your account yet");
+      expect(api.renames).toEqual(["First try", "Court date"]);
+      expect(api.saved.map((l) => l.name)).toEqual(["Court date"]);
+    });
+
     test("a new name the account did not take after an upload stays, says so, and is sent again", async ({ page }) => {
       const api = await mockApi(page);
       await page.addInitScript((look) => {
@@ -469,7 +545,7 @@ for (const { name, phone, use } of SIZES) {
       await switchAccount();
       release();
       await expect(item).toContainText("New name not in your account yet");
-      expect(api.renames).toBe(0);
+      expect(api.renames).toEqual([]);
       expect((await waiting()).map((l) => l.name)).toEqual(["Ada's secret"]);
 
       // Back as Ada, it goes up.
@@ -662,6 +738,14 @@ for (const { name, phone, use } of SIZES) {
       await card(page).getByRole("button", { name: "Wear this" }).click();
       const form = page.getByRole("dialog", { name: "Log a mani" });
       await expect(form).toContainText("Look: Berry Gradient");
+      // With none of its polishes the mani would not be that look, and says so by not naming it.
+      await form.getByRole("button", { name: "Remove Essie Berry Nights" }).click();
+      await expect(form).toContainText("Look: Berry Gradient");
+      await form.getByRole("button", { name: "Remove Essie Raspberry" }).click();
+      await expect(form).not.toContainText("Look:");
+      await form.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Discard" }).click();
+      await card(page).getByRole("button", { name: "Wear this" }).click();
       await form.getByRole("button", { name: /^(Save|Log)/ }).click();
       await expect(form).toBeHidden();
       expect(logged!.polishes).toEqual([

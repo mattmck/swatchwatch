@@ -11,7 +11,7 @@ import type {
   ManicurePolishRole,
   Polish,
 } from "swatchwatch-shared";
-import { MAX_MANICURE_NOTES_LENGTH, MAX_MANICURE_POLISHES } from "swatchwatch-shared";
+import { MAX_MANICURE_NOTES_LENGTH, MAX_MANICURE_POLISHES, hasPolishOfLook } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -235,7 +235,7 @@ function ManiLogFormBody({
   onDone: (saved: ManicureMutationResponse) => void;
 }) {
   const editing = Boolean(manicure);
-  const lookName = manicure ? manicure.look?.name : look?.name;
+  const wornLook = manicure ? manicure.look : look;
   const pickable = useMemo(() => pickablePolishes(collection), [collection]);
   /** The form as it was opened or last saved. */
   const [start, setStart] = useState<ManiDraft>(() =>
@@ -459,9 +459,10 @@ function ManiLogFormBody({
         </DialogDescription>
       </DialogHeader>
 
-      {lookName && (
+      {/* Only while the mani will keep it: with none of the look's polishes it is not that look. */}
+      {wornLook && hasPolishOfLook(wornLook.key, entries.map((entry) => entry.shadeId)) && (
         <p className="text-sm">
-          Look: <span className="font-medium">{lookName}</span>
+          Look: <span className="font-medium">{wornLook.name}</span>
         </p>
       )}
 

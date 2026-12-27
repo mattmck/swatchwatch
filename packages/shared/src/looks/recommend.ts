@@ -63,7 +63,9 @@
  *    measured shades first. Clients label a guess "Estimated color".
  * 11. **With one polish** (`include`, "Looks with this polish"): every look has that polish, in the step
  *    whose template color is nearest it and where the rules above allow it (its finish is not held
- *    against it). Templates with no place for it are left out, so there may be fewer looks or none.
+ *    against it). As an accent it decides which bases and other accents fit beside it. Templates with no
+ *    place for it are left out, so there may be fewer looks or none. The second pass (`fillLooks`)
+ *    keeps it in the step of the first.
  */
 import type { ColorFamily } from "../color/color-family";
 import { classifyHexColorFamily } from "../color/color-family";
@@ -545,6 +547,8 @@ export interface RecommendLooksInput {
   templateIds?: readonly string[];
   /** A polish every look must have, owned or not. With `vibe.ownedOnly` one the user does not own has no look. */
   include?: Polish | null;
+  /** With `include`, the label of the step it goes in per template id: a second pass keeps the first one's. */
+  includeSteps?: Readonly<Record<string, string>>;
 }
 
 // ── Internals ────────────────────────────────────────────────
@@ -767,6 +771,7 @@ interface BuildContext {
   skinTone: SkinTone | null;
   /** The polish every look must have. */
   include: Candidate | null;
+  includeSteps: Readonly<Record<string, string>>;
 }
 
 function emptyStep(step: LookTemplateStep, alternatives: Polish[]): LookStep {
@@ -816,9 +821,9 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   const { include } = ctx;
   if (!include) return buildLookWith(template, ctx, null);
   if (ctx.vibe.ownedOnly && !isOwnedPolish(include.polish)) return null;
-  // By the template's colors, not by what the other steps get, so both passes of a client agree.
+  const kept = ctx.includeSteps[template.id];
   const places = templateSteps(template, ctx.vibe, ctx.includeToppers)
-    .filter((step) => (step.role === "topper") === isTopOnly(include))
+    .filter((step) => (step.role === "topper") === isTopOnly(include) && (kept === undefined || step.label === kept))
     .sort((a, b) => dist(include.hex, a.hex) - dist(include.hex, b.hex));
   for (const place of places) {
     const look = buildLookWith(template, ctx, place);
@@ -845,13 +850,24 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
   const out: LookStep[] = [];
   const close = closeEnough(template);
   const baseColors = stepColors(template, baseStep);
+  /** What an accent of this look may be close to, on a base of `baseHex`. */
+  const accentTargets = (step: LookTemplateStep, baseHex: string) => {
+    const harmony = step.harmony ?? "fixed";
+    return [...stepColors(template, step), ...(harmony === "fixed" ? [] : generateHarmonyColors(baseHex, harmony))];
+  };
+  /** An accent that has to be in the look decides which bases it can have. */
+  const suitsInclude = (baseHex: string) => {
+    if (!include || place?.role !== "accent") return true;
+    const scored = scoreAccent(include, place, accentTargets(place, baseHex), baseHex);
+    return scored !== null && close(scored);
+  };
 
   // Base.
   const baseRanked = sortScored(
     ctx.owned
       .filter((c) => !isTopOnly(c) && !used.has(c.polish.id) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
       .map((c) => scoreBase(c, baseStep, baseColors, vibe))
-      .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s))
+      .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s) && suitsInclude(s.candidate.hex))
       .map((s) => withSkinTone(s, ctx.skinTone))
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
   );
@@ -868,7 +884,7 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
           ctx.catalog
             .filter((c) => !isTopOnly(c) && !used.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
             .map((c) => scoreBase(c, baseStep, baseColors, vibe))
-            .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s))
+            .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s) && suitsInclude(s.candidate.hex))
             .map((s) => withSkinTone(s, ctx.skinTone))
             .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
         );
@@ -911,9 +927,10 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
     let rank: (c: Candidate) => Scored | null;
     // Accents are never a polish an earlier look used (toppers may repeat: few people own many).
     if (step.role === "accent") {
-      const harmony = step.harmony ?? "fixed";
-      const targets = [...stepColors(template, step), ...(harmony === "fixed" ? [] : generateHarmonyColors(baseHex, harmony))];
+      const targets = accentTargets(step, baseHex);
       const otherAccents = out.filter((s) => s.role === "accent").map((s) => s.hex);
+      // The accent that has to be in the look comes first, also when its step is a later one.
+      if (include && place?.role === "accent" && step !== place) otherAccents.push(include.hex);
       rank = (c) => {
         const scored =
           isTopOnly(c) || ctx.usedIds.has(c.polish.id) ? null : scoreAccent(c, step, targets, baseHex, otherAccents);
@@ -1002,6 +1019,7 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     // A look with a topper has a step for it, whatever is said about toppers in general.
     includeToppers: (input.includeToppers ?? true) || Boolean(include && isTopOnly(include)),
     include,
+    includeSteps: input.includeSteps ?? {},
     skinTone: input.skinTone ?? input.vibe.skinTone ?? null,
   };
   const fixed = input.templateIds;
@@ -1051,9 +1069,15 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
  * ranking can differ, and a look must not turn into another one on screen. One that the new rows
  * leave no room for stays as it was.
  */
-export function fillLooks(first: LooksResult, input: Omit<RecommendLooksInput, "templateIds" | "count">): LooksResult {
+export function fillLooks(first: LooksResult, input: Omit<RecommendLooksInput, "templateIds" | "count" | "includeSteps">): LooksResult {
   if (!input.catalog?.length) return first;
-  const { looks } = recommendLooks({ ...input, count: first.looks.length, templateIds: first.looks.map((l) => l.templateId) });
+  const included = (look: Look) => look.steps.filter((s) => s.polish && s.polish.id === input.include?.id).map((s) => [look.templateId, s.label]);
+  const { looks } = recommendLooks({
+    ...input,
+    count: first.looks.length,
+    templateIds: first.looks.map((l) => l.templateId),
+    includeSteps: Object.fromEntries(first.looks.flatMap(included)),
+  });
   const filled = new Map(looks.map((l) => [l.templateId, l]));
   return { ...first, looks: first.looks.map((l) => filled.get(l.templateId) ?? l) };
 }

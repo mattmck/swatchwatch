@@ -525,7 +525,9 @@ describe("lib/manicure — parseManicureBody", () => {
     for (const bad of [{}, "French Modern", { key: "french-modern", name: "x" }, { key: `${key};--`, name: "x" }]) {
       rejects({ look: bad, polishes }, "create", /look\.key is invalid/);
     }
-    for (const name of [undefined, "", "  ", 5, "x".repeat(81)]) rejects({ look: { key, name }, polishes }, "create", /look\.name must be/);
+    // Postgres refuses a NUL.
+    assert.equal(parseManicureBody({ look: { key, name: "Date\u0000\n night" }, polishes }, "create", NOW).look.name, "Date night");
+    for (const name of [undefined, "", "  ", "\u0000", 5, "x".repeat(81)]) rejects({ look: { key, name }, polishes }, "create", /look\.name must be/);
     assert.equal(parseManicureBody({ look: { key, name: "x" }, notes: "x" }, "update", NOW).look, null);
   });
 

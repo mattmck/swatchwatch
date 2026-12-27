@@ -16,6 +16,7 @@ import type {
   ManicurePolishRole,
   ManicureWearStat,
 } from "swatchwatch-shared";
+import { hasPolishOfLook } from "swatchwatch-shared";
 import type { PoolClient } from "pg";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
@@ -32,7 +33,6 @@ import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import {
   ManicureRequestError,
   findManicureByRequestId,
-  hasPolishOfLook,
   lockInventoryRows,
   parseManicureBody,
   parseManicureListQuery,

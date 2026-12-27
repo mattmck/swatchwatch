@@ -20,6 +20,7 @@ import {
   canLogAsWorn,
   isManicurePolishRole,
   isSavedLookKey,
+  normalizeLookName,
   type ManicureLook,
   type ManicurePolishRole,
   type ManicureWearStat,
@@ -105,12 +106,6 @@ export function latestWornOn(now: Date = new Date()): string {
   return todayUtcIsoDate(new Date(now.getTime() + EARLIEST_TIMEZONE_MS));
 }
 
-/** Whether a mani with `shadeIds` still has a polish of the look; with none it is not that look. */
-export function hasPolishOfLook(lookKey: string, shadeIds: readonly number[]): boolean {
-  const inLook = new Set(lookKey.split(":")[1]?.split(","));
-  return shadeIds.some((id) => inLook.has(String(id)));
-}
-
 /** One validated polish reference (exactly one of `shadeId` / `inventoryItemId`). */
 export interface ManicurePolishRef {
   shadeId?: number;
@@ -142,11 +137,9 @@ function parseLook(value: unknown): ManicureLook | null {
   if (value === undefined || value === null) return null;
   const { key, name } = value as { key?: unknown; name?: unknown };
   if (!isSavedLookKey(key)) throw badRequest("look.key is invalid");
-  const trimmed = typeof name === "string" ? name.trim() : "";
-  if (trimmed.length === 0 || trimmed.length > MAX_MANICURE_LOOK_NAME_LENGTH) {
-    throw badRequest(`look.name must be 1–${MAX_MANICURE_LOOK_NAME_LENGTH} characters`);
-  }
-  return { key, name: trimmed };
+  const line = normalizeLookName(name, MAX_MANICURE_LOOK_NAME_LENGTH);
+  if (!line) throw badRequest(`look.name must be 1–${MAX_MANICURE_LOOK_NAME_LENGTH} characters`);
+  return { key, name: line };
 }
 
 function parseNotes(value: unknown): string | null | undefined {

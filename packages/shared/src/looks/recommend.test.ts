@@ -23,6 +23,7 @@ import {
   type Vibe,
 } from "./recommend";
 import { colorDistance } from "../color/oklab";
+import { createSeededRandom } from "./seeded-random";
 
 let nextId = 1;
 function polish(hex: string, extra: Partial<Polish> = {}): Polish {
@@ -776,16 +777,27 @@ describe("looks with one polish (include)", () => {
     for (const look of looks) assert.equal(look.steps.find((s) => s.polish?.id === topper.id)!.role, "topper");
   });
 
-  it("stay the same looks when catalog rows arrive", () => {
-    const catalog = ["#4A4A4A", "#9E9E9E", "#D4AF37", "#B08D57", "#F2DCD5", "#4A0E1C"].map((hex) => ({ ...polish(hex), status: undefined }) as Polish);
-    const input = { polishes: [black], vibe: vibe(), seed: 5, include: black };
-    const first = recommendLooks(input);
-    const second = fillLooks(first, { ...input, catalog });
-    assert.deepEqual(second.looks.map((l) => l.templateId), first.looks.map((l) => l.templateId));
-    for (const [i, look] of second.looks.entries()) {
-      const place = (l: Look) => l.steps.findIndex((s) => s.polish?.id === black.id);
-      assert.equal(place(look), place(first.looks[i]));
+  it("keep the polish in its step when catalog rows arrive", () => {
+    // Among many collections and polishes, also those where a catalog base leaves no room beside the polish.
+    const random = createSeededRandom(7);
+    const hex = () => `#${Array.from({ length: 3 }, () => Math.floor(random() * 256).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+    const catalog = [...Array.from({ length: 150 }, hex), ...LOOK_TEMPLATES.flatMap((t) => t.steps.map((s) => s.hex))].map(
+      (h) => ({ ...polish(h), status: undefined }) as Polish
+    );
+    let checked = 0;
+    for (let run = 0; run < 150; run++) {
+      const include = polish(hex());
+      const input = { polishes: [include, polish(hex()), polish(hex())], vibe: vibe({ occasion: run % 2 ? "party" : "everyday" }), seed: run, include };
+      const first = recommendLooks(input);
+      const second = fillLooks(first, { ...input, catalog });
+      assert.deepEqual(second.looks.map((l) => l.templateId), first.looks.map((l) => l.templateId));
+      for (const [i, look] of second.looks.entries()) {
+        const place = (l: Look) => l.steps.findIndex((s) => s.polish?.id === include.id);
+        assert.equal(place(look), place(first.looks[i]), `run ${run}, ${look.name}`);
+        checked++;
+      }
     }
+    assert.ok(checked > 300, "setup");
   });
 
   it("are none for a coat, which is in no look", () => {

@@ -12,14 +12,13 @@ import {
   looksToUpload,
   mergeSavedLooks,
   namesToSend,
-  noteNewName,
+  pendingAfter,
   pendingLooksKey,
   readLookList,
   removeSavedLook,
   renamePending,
   replaceSavedLook,
   saveFailure,
-  stillPending,
   writeLookList,
   type PendingLook,
   type SavedLook,
@@ -68,6 +67,31 @@ export function useSavedLooks() {
   const [answer, setAnswer] = useState<{ tick: number; ok: boolean } | null>(null);
   // Changes made while the list is loading win over what it brings back.
   const changes = useRef(0);
+  // One name at a time, so an older one never arrives after a newer one.
+  const nameQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const queueName = useCallback(<T,>(send: () => Promise<T>): Promise<T> => {
+    const sent = nameQueue.current.then(send);
+    nameQueue.current = sent.catch(() => undefined);
+    return sent;
+  }, []);
+
+  /**
+   * Sends the names waiting here for looks the account holds, each as it is by the time it goes. One that
+   * is not taken stays on this device, where the Saved tab says so, and goes again next time.
+   */
+  const sendNames = useCallback(
+    async (account: readonly SavedLook[]): Promise<SavedLook[]> => {
+      const taken: SavedLook[] = [];
+      for (const { id } of namesToSend(readLookList(pendingKey), account)) {
+        await queueName(async () => {
+          const latest = namesToSend(readLookList(pendingKey), account).find((l) => l.id === id);
+          if (latest && stillSameAccount()) taken.push(await renameSavedLook(id, latest.name));
+        }).catch(() => undefined);
+      }
+      return taken;
+    },
+    [pendingKey, queueName, stillSameAccount]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -75,35 +99,29 @@ export function useSavedLooks() {
       try {
         const startedAt = changes.current;
         const server = await listSavedLooks();
-        const uploads: { sent: SavedLook; stored: SavedLook }[] = [];
-        // A look can be renamed here while it goes up: the account has the name that was sent.
-        const noteNewNames = () =>
-          writeLookList(pendingKey, uploads.reduce((list, { sent, stored }) => noteNewName(list, sent, stored), readLookList(pendingKey)));
+        const uploaded: SavedLook[] = [];
         for (const look of looksToUpload(readLookList(pendingKey), server)) {
           // Signed out or switched meanwhile: the rest must not go up as someone else.
           if (!stillSameAccount()) return;
           try {
-            uploads.push({ sent: look, stored: await saveLookToServer(look) });
-            noteNewNames();
+            uploaded.push(await saveLookToServer(look));
           } catch (error) {
             // It stays on this device, where the Saved tab says so. A full account takes none of the rest either.
             if (saveFailure(error).kind === "full") break;
           }
         }
-        const uploaded = uploads.map(({ stored }) => stored);
-        noteNewNames();
-        let renamed = false;
-        for (const { id, name } of namesToSend(readLookList(pendingKey), [...server, ...uploaded])) {
-          if (!stillSameAccount()) return;
-          // Not taken: it stays on this device, where the Saved tab says so, and goes again next time.
-          await renameSavedLook(id, name).then(() => (renamed = true), () => undefined);
-        }
+        if (!stillSameAccount()) return;
+        const renamed = await sendNames([...server, ...uploaded]);
         if (!stillSameAccount()) return;
         // Something was saved, renamed or removed meanwhile: ask again rather than undo it on screen.
-        const current = changes.current === startedAt && !renamed ? server : await listSavedLooks();
+        let current = server;
+        for (let seen = renamed.length > 0 ? -1 : startedAt; seen !== changes.current; ) {
+          seen = changes.current;
+          current = await listSavedLooks();
+        }
+        if (!stillSameAccount()) return;
         const merged = mergeSavedLooks(current, uploaded);
-        noteNewNames();
-        const pending = stillPending(readLookList(pendingKey), merged);
+        const pending = pendingAfter(readLookList(pendingKey), merged);
         writeLookList(pendingKey, pending);
         writeLookList(SAVED_LOOKS_CACHE_KEY, merged);
         if (cancelled) return;
@@ -117,18 +135,16 @@ export function useSavedLooks() {
     return () => {
       cancelled = true;
     };
-  }, [pendingKey, stillSameAccount, tick]);
+  }, [pendingKey, sendNames, stillSameAccount, tick]);
 
   const save = useCallback(
     async (look: SavedLook, options?: SaveLookOptions): Promise<SaveResult> => {
       if (!stillSameAccount()) return { kind: "failed" };
       try {
         let stored = await saveLookToServer(look, options);
-        // Renamed here meanwhile (see the upload above).
-        writeLookList(pendingKey, noteNewName(readLookList(pendingKey), look, stored));
-        const [unsent] = namesToSend(readLookList(pendingKey), [stored]);
-        if (unsent && stillSameAccount()) stored = await renameSavedLook(unsent.id, unsent.name).catch(() => stored);
-        const pending = stillPending(readLookList(pendingKey), [stored]).filter((l) => l.id === stored.id);
+        // Renamed here while it went up.
+        stored = (await sendNames([stored])).at(-1) ?? stored;
+        const pending = pendingAfter(readLookList(pendingKey), [stored]).filter((l) => l.id === stored.id);
         const withoutSent = (list: readonly PendingLook[]) => [...pending, ...removeSavedLook(list, stored.id)];
         changes.current += 1;
         const removeReplaced = (list: readonly SavedLook[]) => (options?.replace ? removeSavedLook(list, options.replace) : list);
@@ -149,12 +165,14 @@ export function useSavedLooks() {
         // A look waiting on this device goes up without the choice of what to replace, which a full
         // account refuses every time: a replace works now or not at all.
         if (failure.kind === "rejected" || options?.replace) return { kind: "failed" };
-        if (!writeLookList(pendingKey, addSavedLook(readLookList(pendingKey), look))) return { kind: "failed" };
-        setLists((current) => ({ ...current, pending: addSavedLook(current.pending, look) }));
+        // One that waits here already stays as it is by now: it may have been renamed since `look` was sent.
+        const keep = (list: readonly PendingLook[]) => (list.some((l) => l.id === look.id) ? [...list] : addSavedLook(list, look));
+        if (!writeLookList(pendingKey, keep(readLookList(pendingKey)))) return { kind: "failed" };
+        setLists((current) => ({ ...current, pending: keep(current.pending) }));
         return { kind: "device" };
       }
     },
-    [pendingKey, retry, stillSameAccount]
+    [pendingKey, retry, sendNames, stillSameAccount]
   );
 
   /** Resolves false when the server could not be reached; the look is then still saved. */
@@ -187,10 +205,19 @@ export function useSavedLooks() {
         setLists((current) => ({ ...current, pending: renamePending(current.pending, look.id, name) }));
         return true;
       }
+      // The name waits here while it is sent, in place of an older one that would otherwise be sent after it.
+      const waiting = readLookList(pendingKey).find((l) => l.id === look.id);
+      const wait = (entry: PendingLook | undefined) =>
+        writeLookList(pendingKey, [...(entry ? [entry] : []), ...removeSavedLook(readLookList(pendingKey), look.id)]);
+      wait({ ...look, name, renamed: true, nameOnly: true });
       let renamed: SavedLook;
       try {
-        renamed = await renameSavedLook(look.id, name);
+        renamed = await queueName(async () => {
+          if (!stillSameAccount()) throw new Error("Another account is signed in");
+          return renameSavedLook(look.id, name);
+        });
       } catch {
+        wait(waiting);
         return false;
       }
       changes.current += 1;
@@ -200,7 +227,7 @@ export function useSavedLooks() {
       writeLookList(pendingKey, removeSavedLook(readLookList(pendingKey), look.id));
       return true;
     },
-    [lists.server, pendingKey, stillSameAccount]
+    [lists.server, pendingKey, queueName, stillSameAccount]
   );
 
   const looks = useMemo(() => looksToShow(lists.server, lists.pending), [lists]);
@@ -211,7 +238,7 @@ export function useSavedLooks() {
     return new Set(lists.pending.filter((l) => !onServer.has(l.id)).map((l) => l.id));
   }, [lists]);
   /** Looks of the account whose new name is only on this device. */
-  const unsentNameIds = useMemo(() => new Set(lists.pending.filter((l) => l.nameOnly).map((l) => l.id)), [lists]);
+  const unsentNameIds = useMemo(() => new Set(namesToSend(lists.pending, lists.server).map((l) => l.id)), [lists]);
   const status: "loading" | "ready" | "error" = answer?.tick !== tick ? "loading" : answer.ok ? "ready" : "error";
 
   return { looks, ids, pendingIds, unsentNameIds, status, retry, save, rename, remove };

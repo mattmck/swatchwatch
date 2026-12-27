@@ -15,18 +15,18 @@ import type { Look, Vibe } from "./looks";
  * - **pending** (`SAVED_LOOKS_PENDING_KEY`): saves the server has not accepted yet (offline, an API
  *   without the endpoint). Kept per account (`pendingLooksKey`), so they survive sign-out without
  *   reaching anyone else. Uploaded on the next successful load (`looksToUpload`) and then cleared. Also
- *   a new name the account has not taken (`nameOnly`), sent again on each load until it has.
+ *   a new name the account has not taken (`renamed`), sent again on each load until it has.
  * - **cache** (`SAVED_LOOKS_CACHE_KEY`): the last list the server returned, shown while loading or
  *   offline. It is never uploaded, so a look deleted on another device does not come back.
  *
  * Only what is needed to show the look again and re-wear it is stored: names, hexes, roles and
  * shade ids.
  */
-/**
- * An entry of the pending list: a look the account does not have or, with `nameOnly`, one it has whose
- * new name it has not taken yet.
- */
+/** An entry of the pending list: a look, or only a new name, the account has not taken yet. */
 export interface PendingLook extends SavedLook {
+  /** The user chose this name here, so it goes to the account also when the account has the look already. */
+  renamed?: true;
+  /** The account is known to have the look: only the name is missing there. */
   nameOnly?: true;
 }
 
@@ -85,9 +85,15 @@ export function removeSavedLook(list: readonly SavedLook[], id: string): SavedLo
 export function toValidSavedLook(value: unknown): PendingLook | null {
   const result = validateSavedLookInput(value);
   if (!result.ok) return null;
-  const { savedAt, worn, nameOnly } = value as { savedAt?: unknown; worn?: unknown; nameOnly?: unknown };
+  const { savedAt, worn, renamed, nameOnly } = value as { savedAt?: unknown; worn?: unknown; renamed?: unknown; nameOnly?: unknown };
   if (typeof savedAt !== "string" || !Number.isFinite(Date.parse(savedAt))) return null;
-  return { ...result.look, savedAt, ...(isLookWear(worn) ? { worn } : {}), ...(nameOnly === true ? { nameOnly } : {}) };
+  return {
+    ...result.look,
+    savedAt,
+    ...(isLookWear(worn) ? { worn } : {}),
+    ...(renamed === true ? { renamed } : {}),
+    ...(nameOnly === true ? { nameOnly } : {}),
+  };
 }
 
 function isLookWear(value: unknown): value is LookWear {
@@ -113,34 +119,30 @@ export function looksToUpload(local: readonly PendingLook[], server: readonly Sa
   return local.filter((l) => !l.nameOnly && !onServer.has(l.id)).reverse();
 }
 
-/** The unsent names the account still differs from. One for a look it no longer has is over. */
+/** The names chosen here that the account, holding `server`, does not have. */
 export function namesToSend(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
   const names = new Map(server.map((l) => [l.id, l.name]));
-  return local.filter((l) => l.nameOnly && names.has(l.id) && names.get(l.id) !== l.name);
-}
-
-/** What is left of the pending list, in its order, once the account holds `server`. */
-export function stillPending(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
-  const left = new Set([...looksToUpload(local, server), ...namesToSend(local, server)]);
-  return local.filter((l) => left.has(l));
-}
-
-/** The pending list with a new name on one of its looks; what is unsent about it stays as it was. */
-export function renamePending(local: readonly PendingLook[], id: string, name: string): PendingLook[] {
-  return local.map((l) => (l.id === id ? { ...l, name } : l));
+  return local.filter((l) => l.renamed && names.has(l.id) && names.get(l.id) !== l.name);
 }
 
 /**
- * The pending list after `sent` was taken by the account as `stored`: a name it was given on this device
- * since then is still to be sent.
+ * What is left of the pending list, in its order, once the account holds `server`: the looks it lacks,
+ * and the names. A name for a look the account had and no longer has is over.
  */
-export function noteNewName(local: readonly PendingLook[], sent: SavedLook, stored: SavedLook): PendingLook[] {
-  return local.map((l) => (l.id === sent.id && l.name !== sent.name ? { ...stored, name: l.name, nameOnly: true } : l));
+export function pendingAfter(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
+  const looks = new Set(looksToUpload(local, server));
+  const names = new Set(namesToSend(local, server));
+  return local.flatMap((l): PendingLook[] => (looks.has(l) ? [l] : names.has(l) ? [{ ...l, nameOnly: true }] : []));
+}
+
+/** The pending list with a new name, chosen here, on one of its looks. */
+export function renamePending(local: readonly PendingLook[], id: string, name: string): PendingLook[] {
+  return local.map((l) => (l.id === id ? { ...l, name, renamed: true } : l));
 }
 
 /** Everything to show, newest first: the account's looks under their latest names, and those only on this device. */
 export function looksToShow(server: readonly SavedLook[], pending: readonly PendingLook[]): SavedLook[] {
-  const names = new Map(pending.flatMap((l) => (l.nameOnly ? [[l.id, l.name] as const] : [])));
+  const names = new Map(namesToSend(pending, server).map((l) => [l.id, l.name]));
   return mergeSavedLooks(
     server.map((l) => ({ ...l, name: names.get(l.id) ?? l.name })),
     pending.filter((l) => !l.nameOnly)

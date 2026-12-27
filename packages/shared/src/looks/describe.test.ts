@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Polish } from "../types/polish";
 import type { LookStepRole } from "../types/looks";
+import { oklabToHex } from "../color/oklab";
 import { describeHexColor } from "./color-words";
 import { describeLook, stepColorWord } from "./describe";
 import { applyStepSwap, DEFAULT_VIBE, LOOK_TEMPLATES, recommendLooks } from "./recommend";
@@ -45,6 +46,28 @@ describe("describeLook", () => {
   it("tells two steps of the same word apart by which is lighter", () => {
     assert.equal(describeLook([step("Base", "#F4C2C2"), step("Tip", "#FBDDE0")]), "Pale pink nails with lighter pink tips.");
     assert.equal(describeLook([step("Base", "#A5385C"), step("Gradient", "#C2185B")]), "Pink melting into a lighter pink.");
+  });
+
+  it("never says one word for two colors, whichever steps they are", () => {
+    const same = (word: string, ...hexes: string[]) => assert.deepEqual(new Set(hexes.map(describeHexColor)), new Set([word]), "setup");
+    const [blue, deeperBlue] = [oklabToHex({ L: 0.55, a: -0.03, b: -0.18 }), oklabToHex({ L: 0.5, a: -0.03, b: -0.18 })];
+    same("blue", blue, deeperBlue);
+    assert.equal(
+      describeLook([step("Base", "#000000"), step("Tip", blue), step("Accent nail", deeperBlue)]),
+      "Black nails with blue tips and one deeper blue accent nail."
+    );
+    // As light as each other.
+    const [brown, other] = [oklabToHex({ L: 0.5, a: 0.05, b: 0.05 }), oklabToHex({ L: 0.5, a: 0.01, b: 0.08 })];
+    same("brown", brown, other);
+    assert.equal(describeLook([step("Base", brown), step("Tip", other)]), "Brown nails with tips in another brown.");
+    assert.equal(describeLook([step("Base", brown), step("Accent nail", other)]), "Brown nails with one accent nail in another brown.");
+    assert.equal(describeLook([step("Base", brown), step("Gradient", other)]), "Brown melting into another brown.");
+    const reds = [0.58, 0.53, 0.48].map((L) => oklabToHex({ L, a: 0.17, b: 0.08 }));
+    same("red", ...reds);
+    assert.equal(
+      describeLook([step("Base", reds[0]), step("Tip", reds[1]), step("Accent nail", reds[2])]),
+      "Red nails with deeper red tips and one even deeper red accent nail."
+    );
   });
 
   it("uses a set's own name only while the color still counts as that one", () => {

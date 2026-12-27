@@ -21,6 +21,13 @@ describe("a look's name and key", () => {
     for (const bad of ["", " \n ", "x".repeat(61), null, 5]) assert.equal(normalizeLookName(bad), null);
   });
 
+  it("leaves no control character in a saved look's own text, which the database would refuse", () => {
+    const result = validateSavedLookInput({ ...valid, name: "Office\u0000 Neutral", steps: [{ ...valid.steps[0], label: "Ba\u0000se" }, valid.steps[1]] });
+    assert.ok(result.ok);
+    assert.deepEqual([result.look.name, result.look.steps[0].label], ["Office Neutral", "Ba se"]);
+    assert.equal(validateSavedLookInput({ ...valid, name: "\u0000" }).ok, false);
+  });
+
   it("does not depend on the name: a renamed look keeps its key", () => {
     const renamed = validateSavedLookInput({ ...valid, name: "Court date" });
     assert.ok(renamed.ok && renamed.look.id === valid.id);

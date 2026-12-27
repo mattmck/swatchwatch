@@ -57,7 +57,8 @@ export function LookName({ look, onRename }: { look: SavedLook; onRename: (name:
         maxLength={MAX_LOOK_NAME_LENGTH}
         placeholder={title}
         aria-label={`Name for ${look.name}`}
-        disabled={busy}
+        // Not `disabled` while it saves: the focus would be lost, and a failed save keeps the form open.
+        readOnly={busy}
         className="pointer-coarse:min-h-11"
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -65,11 +66,11 @@ export function LookName({ look, onRename }: { look: SavedLook; onRename: (name:
         }}
       />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
+        <Button type="submit" size="sm" aria-disabled={busy}>
           {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
           Save name
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={close}>
+        <Button type="button" size="sm" variant="ghost" aria-disabled={busy} onClick={() => !busy && close()}>
           Cancel
         </Button>
       </div>
