@@ -4,12 +4,14 @@ import type { ExtractedColor, Polish, PolishMatch } from "swatchwatch-shared";
 import {
   activeColorGroups,
   activePaletteColors,
+  comparedText,
   DEFAULT_PALETTE_SELECTION,
   formatFraction,
   hiddenByDefaultCount,
   matchPercent,
   normalizePaletteHex,
   paletteChipState,
+  photoColorName,
   replaceMatchedPolish,
   togglePaletteColor,
 } from "./photo-match";
@@ -95,5 +97,18 @@ describe("formatting and updates", () => {
     assert.equal(next[0].matches[0].polish.status, "wishlist");
     assert.equal(next[0].matches[1].polish.status, null);
     assert.equal(next[1].matches[0].polish.status, "wishlist");
+  });
+});
+
+describe("words on the match screen", () => {
+  it("says what the photo was compared with, in the right number", () => {
+    assert.equal(comparedText(40, "owned"), "Compared with 40 polishes in your collection.");
+    assert.equal(comparedText(1, "wishlist"), "Compared with 1 polish on your wishlist.");
+    assert.equal(comparedText(6394, "catalog"), "Compared with 6,394 polishes in the catalog.");
+  });
+
+  it("names a photo color in words, never by its code", () => {
+    assert.equal(photoColorName("#1F2A6B"), "Dark blue");
+    assert.doesNotMatch(photoColorName("#C0392B"), /#/);
   });
 });

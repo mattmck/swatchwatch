@@ -23,6 +23,7 @@ import {
   resolveProductCategory,
 } from "swatchwatch-shared";
 import { CSV_UTF8_BOM, encodeCsvRecord } from "./csv";
+import { UNTRIED_SQL } from "./inventory";
 
 /** Rows per keyset page. */
 export const EXPORT_PAGE_SIZE = 500;
@@ -70,7 +71,7 @@ export const COLLECTION_EXPORT_SQL = `
     NULLIF(s.collection, '')                                          AS collection,
     ui.quantity,
     ui.status,
-    (ui.status = 'owned' AND ui.tried_at IS NULL)                     AS "isUntried",
+    COALESCE(${UNTRIED_SQL}, false)                                    AS "isUntried",
     to_char(ui.tried_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})         AS "triedAt",
     to_char(ui.last_worn_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})     AS "lastWornAt",
     ui.wear_count                                                     AS "wearCount",

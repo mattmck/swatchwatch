@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cacheStorageKey, createApiCache, isExpired, isInventoryCacheKey, MAX_AGE_MS, type KeyValueStore } from "./api-cache";
+import { cacheStorageKey, createApiCache, GAPS_CACHE_KEY, isExpired, isInventoryCacheKey, MAX_AGE_MS, type KeyValueStore } from "./api-cache";
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -45,6 +45,23 @@ describe("api cache", () => {
     assert.deepEqual([...store.data.keys()], ["swatchwatch.auth.v1"]);
   });
 
+  it("drops an answer to a request that began before a sign-out, and keeps the next user's", async () => {
+    const store = memoryStore();
+    const cache = createApiCache(store);
+    const before = cache.writer();
+    await before("1", "manis", ["first"]);
+    assert.equal(store.data.size, 1);
+
+    const cleared = cache.clear();
+    await before("1", "manis", ["private note"]);
+    await cleared;
+    await before("1", "manis", ["private note"]);
+    assert.equal(store.data.size, 0);
+
+    await cache.writer()("2", "manis", ["theirs"]);
+    assert.deepEqual([...store.data.keys()], [cacheStorageKey("2", "manis")]);
+  });
+
   it("treats a far-future timestamp as expired", () => {
     assert.equal(isExpired(10_000_000, 1_000), true);
     assert.equal(isExpired(1_000, 2_000), false);
@@ -52,26 +69,17 @@ describe("api cache", () => {
 });
 
 describe("inventory invalidation", () => {
-  it("drops one user's inventory-derived entries and nothing else", async () => {
+  it("drops the inventory-derived entries and nothing else", async () => {
     const store = memoryStore();
     const cache = createApiCache(store);
-    for (const key of ["polishes:{}", "home-summary", "collection-stats", "gaps-hexes", "manis", "shelf"]) {
-      await cache.write("1", key, 1);
+    for (const key of ["polishes:{}", "home-summary", "collection-stats", GAPS_CACHE_KEY, "manis", "shelf", "user-features"]) {
+      await cache.write("12", key, 1);
     }
-    await cache.write("2", "home-summary", 1);
-    await cache.invalidate("1", isInventoryCacheKey);
+    store.data.set("other:home-summary", "keep");
+    await cache.invalidate(isInventoryCacheKey);
     assert.deepEqual(
       [...store.data.keys()].sort(),
-      [cacheStorageKey("1", "manis"), cacheStorageKey("1", "shelf"), cacheStorageKey("2", "home-summary")].sort(),
+      [cacheStorageKey("12", "manis"), cacheStorageKey("12", "shelf"), cacheStorageKey("12", "user-features"), "other:home-summary"].sort(),
     );
-  });
-
-  it("does not match another user whose id shares a prefix", async () => {
-    const store = memoryStore();
-    const cache = createApiCache(store);
-    await cache.write("1", "home-summary", 1);
-    await cache.write("12", "home-summary", 1);
-    await cache.invalidate("1", isInventoryCacheKey);
-    assert.deepEqual([...store.data.keys()], [cacheStorageKey("12", "home-summary")]);
   });
 });

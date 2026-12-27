@@ -7,7 +7,7 @@ import { DEFAULT_LIGHTNESS_INDEX, HUE_STOPS, LIGHTNESS_STEPS, normalizeHexParam,
 import { toggleFinish, type FinishOption } from "@/lib/manual-add";
 import { useTheme } from "@/theme/theme";
 import { ColorDot } from "./swatch";
-import { AppText, Button, Chip } from "./ui";
+import { AppText, Button, Chip, MIN_TOUCH_TARGET } from "./ui";
 
 /** Shared by the manual add form and the detail screen's Edit details sheet. */
 
@@ -45,11 +45,11 @@ export function Field({
   );
 }
 
-export function FormInput({ invalid, style, ...props }: TextInputProps & { invalid?: boolean }) {
+/** `accessibilityLabel` is the field's own name: the label above it is not tied to it, and a placeholder is an example. */
+export function FormInput({ invalid, style, ...props }: TextInputProps & { invalid?: boolean; accessibilityLabel: string }) {
   const theme = useTheme();
   return (
     <TextInput
-      accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
       placeholderTextColor={theme.colors.mutedForeground}
       autoCorrect={false}
       {...props}
@@ -63,6 +63,7 @@ export function FormInput({ invalid, style, ...props }: TextInputProps & { inval
           color: theme.colors.foreground,
           backgroundColor: theme.colors.card,
           fontSize: theme.font.body,
+          minHeight: MIN_TOUCH_TARGET,
         },
         style,
       ]}
@@ -74,15 +75,15 @@ export function FormInput({ invalid, style, ...props }: TextInputProps & { inval
 export function StarRating({ value, onChange, emptyHint = "Tap a star to rate" }: { value: number; onChange: (star: number) => void; emptyHint?: string }) {
   const theme = useTheme();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(1) }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
       {[1, 2, 3, 4, 5].map((star) => (
         <Pressable
           key={star}
           accessibilityRole="button"
           accessibilityLabel={`${star} ${star === 1 ? "star" : "stars"}`}
           accessibilityState={{ selected: star <= value }}
-          hitSlop={4}
           onPress={() => onChange(star)}
+          style={{ width: MIN_TOUCH_TARGET, height: MIN_TOUCH_TARGET, alignItems: "center", justifyContent: "center" }}
         >
           <Ionicons
             name={star <= value ? "star" : "star-outline"}
@@ -287,10 +288,10 @@ function ColorButton({
       accessibilityState={{ selected }}
       onPress={onPress}
       style={{
-        width: wide ? undefined : 36,
+        width: wide ? undefined : MIN_TOUCH_TARGET,
         flex: wide ? 1 : undefined,
-        height: 36,
-        borderRadius: wide ? theme.radius.md : 18,
+        height: MIN_TOUCH_TARGET,
+        borderRadius: wide ? theme.radius.md : MIN_TOUCH_TARGET / 2,
         backgroundColor: hex,
         borderWidth: selected ? 3 : 1,
         borderColor: selected ? theme.colors.foreground : theme.colors.border,

@@ -1,13 +1,13 @@
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
-import { resolveProductCategory, type Polish } from "swatchwatch-shared";
+import { describeHexColor, resolveProductCategory, type Polish } from "swatchwatch-shared";
 import { listOwnedColorPolishes } from "@/api/client";
 import { polishHex } from "@/lib/color-search";
 import { goesWithTargets, hexRouteParam, type GoesWithTarget } from "@/lib/goes-with";
 import { useTheme } from "@/theme/theme";
 import { ColorDot, Swatch } from "./swatch";
-import { AppText, Card } from "./ui";
+import { AppText, Card, MIN_TOUCH_TARGET } from "./ui";
 
 /**
  * Polish detail "Goes with" (#384): complementary / analogous / triadic targets for a color
@@ -65,7 +65,7 @@ function TargetRow({ target }: { target: GoesWithTarget }) {
         accessibilityRole="button"
         accessibilityLabel={`${target.label}: ${match.polish.brand} ${match.polish.name}`}
         onPress={() => router.push({ pathname: "/polishes/[id]", params: { id: match.polish.id } })}
-        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: theme.spacing(3), opacity: pressed ? 0.7 : 1 })}
+        style={({ pressed }) => ({ minHeight: MIN_TOUCH_TARGET, flexDirection: "row", alignItems: "center", gap: theme.spacing(3), opacity: pressed ? 0.7 : 1 })}
       >
         <ColorDot hex={target.targetHex} size={14} />
         <Swatch polish={match.polish} size={40} />
@@ -86,12 +86,13 @@ function TargetRow({ target }: { target: GoesWithTarget }) {
       <Swatch hex={target.targetHex} size={40} />
       <View style={{ flex: 1 }}>
         <AppText variant="tiny" muted numberOfLines={1}>
-          {target.label} · {target.targetHex}
+          {target.label} · {describeHexColor(target.targetHex)}
         </AppText>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`Find ${target.label.toLowerCase()} ${target.targetHex} in the catalog`}
-          onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(target.targetHex) } })}
+          accessibilityLabel={`Find ${describeHexColor(target.targetHex)} shades in the catalog`}
+          onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(target.targetHex), at: String(Date.now()) } })}
+          style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
         >
           <AppText variant="small" style={{ color: theme.colors.primary, fontWeight: "600" }}>
             Find in catalog

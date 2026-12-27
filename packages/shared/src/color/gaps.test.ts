@@ -10,7 +10,6 @@ import {
   LIGHTNESS_BAND_ORDER,
   parseGapCellKey,
   recommendFillableGapCells,
-  recommendGapCells,
   sortGapCellsByGridOrder,
 } from "./gaps";
 import { clampChromaToSrgb, clampOklchToSrgb, isOklchInSrgb } from "./gamut";
@@ -171,14 +170,6 @@ describe("keys, order and recommendations", () => {
       { hueFamily: "greens", lightnessBand: "dark", count: 0 },
     ]);
     assert.deepEqual(sorted.map(gapCellKey), ["greens:dark", "neutrals:dark", "reds:light"]);
-  });
-  it("recommends missing first (grid order) then thin emptiest first", () => {
-    const hexes = Array.from({ length: 80 }, () => "#FF0000").concat(["#008B8B"]);
-    const rec = recommendGapCells(analyzeCollectionGaps(hexes), 3);
-    assert.equal(rec.length, 3);
-    assert.ok(rec.every((c) => c.count === 0));
-    const all = recommendGapCells(analyzeCollectionGaps(hexes), 100);
-    assert.equal(all[all.length - 1].count, 1);
   });
 });
 

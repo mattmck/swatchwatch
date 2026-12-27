@@ -1,4 +1,5 @@
 import type { ArchiveReason, Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import { countsForWear, isUntriedInventory } from "swatchwatch-shared";
 
 /** Display labels for inventory statuses (issue #261). */
 export const POLISH_STATUS_LABELS: Record<PolishStatus, string> = {
@@ -91,38 +92,40 @@ export function formatPurchasePrice(
   return `${price.toFixed(2)}${currency ? ` ${currency}` : ""}`;
 }
 
-/** Dashboard collection summary (issue #262). */
+/** What the `collection.summary` telemetry event reports (issue #262). */
 export interface CollectionSummary {
-  /** Owned polishes (`status === "owned"`). */
+  /** Owned polishes (`status === "owned"`), base coats and the like included. */
   owned: number;
-  /** Owned polishes never tried (`isUntried`). */
+  /** Owned color polishes and toppers never tried (`isUntriedInventory`). */
   untried: number;
-  /** Untried share of owned, 0–100 rounded to a whole percent; null when nothing is owned. */
+  /** Their share of the owned color polishes and toppers, a whole percent; null when there are none. */
   untriedPercent: number | null;
   /** Wishlist polishes (`status === "wishlist"`), from the API list `total`. */
   wishlist: number;
 }
 
 /**
- * Build the dashboard summary from the owned rows the dashboard already loads and the
- * wishlist `total` of a one-row `GET /api/polishes?status=wishlist&pageSize=1` request.
- * Rows that are not owned are ignored, so a stale or mixed list cannot skew the percentage.
+ * The summary of the owned rows the dashboard already loads and the wishlist's size. The numbers on
+ * screen come from the collection stats instead; both go by `isUntriedInventory`. Rows that are not
+ * owned are ignored, so a stale or mixed list cannot skew the percentage.
  */
 export function summarizeCollection(
-  ownedRows: ReadonlyArray<Pick<Polish, "status" | "isUntried" | "triedAt">>,
+  ownedRows: ReadonlyArray<Pick<Polish, "status" | "triedAt" | "productCategory">>,
   wishlistTotal: number
 ): CollectionSummary {
   let owned = 0;
+  let wearable = 0;
   let untried = 0;
   for (const row of ownedRows) {
     if (row.status !== "owned") continue;
     owned += 1;
-    if (row.isUntried ?? !row.triedAt) untried += 1;
+    if (countsForWear(row.productCategory)) wearable += 1;
+    if (isUntriedInventory(row)) untried += 1;
   }
   return {
     owned,
     untried,
-    untriedPercent: owned > 0 ? Math.round((untried / owned) * 100) : null,
+    untriedPercent: wearable > 0 ? Math.round((untried / wearable) * 100) : null,
     wishlist: Math.max(0, Math.floor(Number.isFinite(wishlistTotal) ? wishlistTotal : 0)),
   };
 }

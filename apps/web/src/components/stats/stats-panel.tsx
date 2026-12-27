@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 /**
  * Shared chrome for the dashboard's collection stats panels (#271): a card with the brand
  * accent stripe, a title and description, and either the panel body, a loading skeleton or an
- * empty state. Every chart in a panel is decorative (`aria-hidden`) and paired with a table
- * view (`StatsTable`), so nothing is conveyed by color or shape alone.
+ * empty state. The bars of a chart are decorative (`aria-hidden`): its names and amounts are list
+ * items a screen reader can read, so nothing is conveyed by color, shape or hovering alone.
  */
 export function StatsPanel({
   title,
@@ -56,32 +57,22 @@ export function StatsSkeleton({ rows = 5 }: { rows?: number }) {
   );
 }
 
-/** Compact empty state for one panel. */
-export function StatsEmpty({
-  message,
-  actionLabel,
-  actionHref,
-}: {
-  message: string;
-  actionLabel?: string;
-  actionHref?: string;
-}) {
+/** Compact empty state for one panel: what is missing and the next step. */
+export function StatsEmpty({ message, action }: { message: string; action?: { label: string; href: string } }) {
   return (
-    <div className="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center">
+    <div className="flex min-h-[140px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-4 py-6 text-center">
       <p className="text-sm text-muted-foreground">{message}</p>
-      {actionLabel && actionHref && (
-        <Link href={actionHref} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-          {actionLabel}
-        </Link>
+      {action && (
+        // A polish name can be long: the button wraps instead of leaving the card.
+        <Button asChild size="sm" variant="outline" className="h-auto min-h-8 max-w-full shrink whitespace-normal py-1">
+          <Link href={action.href}>{action.label}</Link>
+        </Button>
       )}
     </div>
   );
 }
 
-/**
- * Text alternative for a chart: a collapsible, fully labelled table (keyboard and
- * screen-reader reachable).
- */
+/** Every amount of a chart that has no room to print them all, as a table that opens on demand. */
 export function StatsTable({
   caption,
   columns,
@@ -93,7 +84,7 @@ export function StatsTable({
 }) {
   return (
     <details className="mt-3 text-sm">
-      <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground">
+      <summary className="cursor-pointer select-none text-muted-foreground hover:text-foreground pointer-coarse:py-3">
         View as table
       </summary>
       <div className="mt-2 overflow-x-auto">

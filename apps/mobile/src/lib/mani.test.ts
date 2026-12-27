@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Polish } from "swatchwatch-shared";
-import { addEntry, buildManiRequest, cycleRole, defaultRoleFor, entryFromPolish, formatWornOn, isValidWornOn, removeEntry, shiftDate, validateManiForm, type ManiEntry } from "./mani";
+import { addEntry, buildManiRequest, cycleRole, defaultRoleFor, entryFromPolish, formatWornOn, isValidWornOn, maniLoggedText, removeEntry, shiftDate, validateManiForm, type ManiEntry } from "./mani";
 
 const entry = (shadeId: string, role: ManiEntry["role"] = "color"): ManiEntry => ({ shadeId, role, brand: "B", name: `P${shadeId}` });
 
@@ -71,5 +71,14 @@ describe("request", () => {
       ],
     });
     assert.equal(buildManiRequest({ entries, wornOn: "2026-10-18", notes: " " }).notes, null);
+  });
+});
+
+describe("maniLoggedText", () => {
+  it("names the day, and says when the photo is not there", () => {
+    const today = "2026-10-18";
+    assert.equal(maniLoggedText("2026-10-18", { today }), "Logged today's mani.");
+    assert.equal(maniLoggedText("2026-10-17", { today, withoutPhoto: true }), "Logged yesterday's mani, without its photo.");
+    assert.equal(maniLoggedText("2026-10-10", { today }), "Logged the mani from Sat, Oct 10.");
   });
 });

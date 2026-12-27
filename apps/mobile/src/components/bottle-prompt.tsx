@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { batchHeaderLabel, isBatchMode, type BottleCameraView, type CaptureFrameType, type StickyHints } from "swatchwatch-shared";
 import { useTheme } from "@/theme/theme";
-import { AppText, Button, Card, Chip } from "./ui";
+import { AppText, Button, Card, Chip, MIN_TOUCH_TARGET } from "./ui";
 
 const FRAME_TYPES: { type: CaptureFrameType; label: string }[] = [
-  { type: "barcode", label: "Barcode" },
   { type: "label", label: "Label" },
   { type: "color", label: "Color" },
+  { type: "barcode", label: "Barcode" },
 ];
 
 /** What the bottle sequence asks for next, with a way to skip it and the manual photo types. */
@@ -48,14 +48,17 @@ export function BottlePrompt({
         </View>
         {view && <Button title="Can't see it" variant="outline" compact disabled={disabled} onPress={onSkip} />}
       </View>
-      <AppText
-        variant="small"
+      <Pressable
         accessibilityRole="button"
-        style={{ fontWeight: "600" }}
+        accessibilityLabel="More options"
+        accessibilityState={{ expanded: moreOpen }}
         onPress={() => setMoreOpen((open) => !open)}
+        style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
       >
-        {moreOpen ? "▾" : "▸"} More options
-      </AppText>
+        <AppText variant="small" style={{ fontWeight: "600" }}>
+          {moreOpen ? "▾" : "▸"} More options
+        </AppText>
+      </Pressable>
       {moreOpen && (
         <View style={{ gap: theme.spacing(2) }}>
           <AppText variant="tiny" muted>
@@ -125,6 +128,7 @@ export function BatchBrandBar({
         borderRadius: theme.radius.lg,
         paddingHorizontal: theme.spacing(3),
         paddingVertical: theme.spacing(2),
+        minHeight: MIN_TOUCH_TARGET,
         color: theme.colors.foreground,
       }}
     />

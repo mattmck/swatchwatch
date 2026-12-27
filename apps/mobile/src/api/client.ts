@@ -28,12 +28,14 @@ import {
   type ColorFamily,
   type FeatureFlagsResponse,
   type FinishTypeListResponse,
+  type GapSquaresResponse,
   type ManicureCreateRequest,
   type ManicureDeleteResponse,
   type ManicureFilters,
   type ManicureListResponse,
   type ManicureMutationResponse,
   type ManicurePhotoResponse,
+  type ManicureUpdateRequest,
   type NailPhotoResponse,
   type NailPhotoUploadRequest,
   type Polish,
@@ -52,6 +54,7 @@ import {
 import { API_BASE_URL } from "@/config/env";
 import { getAuthorizationHeader, notifySessionExpired } from "@/auth/auth-token";
 import { collectionExportPath } from "@/lib/collection-export";
+import { collectionWrite } from "@/lib/collection-writes";
 
 export { API_BASE_URL };
 
@@ -70,6 +73,9 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+/** No address in it: that means nothing to the people who read it. */
+const UNREACHABLE = "Can't reach SwatchWatch. Check your connection and try again.";
 
 /** Default timeout; capture frames get longer (uploads on cellular). */
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -112,7 +118,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const aborted = error instanceof Error && error.name === "AbortError";
     throw new ApiError(
       0,
-      aborted ? "The request timed out. Check your connection and try again." : `Can't reach SwatchWatch at ${API_BASE_URL}.`,
+      aborted ? "The request timed out. Check your connection and try again." : UNREACHABLE,
     );
   } finally {
     clearTimeout(timer);
@@ -194,12 +200,19 @@ export function listPolishes(filters: PolishFilters = {}): Promise<PolishListRes
       family: filters.families?.length ? filters.families.join(",") : undefined,
       category: filters.categories?.length ? filters.categories.join(",") : undefined,
       nearHex: filters.nearHex?.length ? filters.nearHex.map((hex) => hex.replace(/^#/, "").toUpperCase()).join(",") : undefined,
+      gap: filters.gap,
+      availability: filters.availability && filters.availability !== "all" ? filters.availability : undefined,
       sortBy: filters.sortBy,
       sortOrder: filters.sortOrder,
       page: filters.page,
       pageSize: filters.pageSize,
     })}`,
   );
+}
+
+/** How many polishes the user could add per square of the gap map (`GET /api/catalog/gap-squares`). */
+export function getGapSquares(): Promise<GapSquaresResponse> {
+  return apiRequest<GapSquaresResponse>("/catalog/gap-squares");
 }
 
 const LIST_ALL_PAGE_SIZE = 250;
@@ -227,12 +240,22 @@ export function getPolish(id: string | number): Promise<Polish> {
  * the caller's inventory row; a `barcode` is remembered for the caller only (#21).
  */
 export function createPolish(data: PolishCreateRequest): Promise<Polish> {
-  return apiRequest<Polish>("/polishes", { method: "POST", body: data });
+  return collectionWrite(apiRequest<Polish>("/polishes", { method: "POST", body: data }), { polish: (p) => p });
 }
 
 /** Server feature flags (`GET /api/config/flags`, anonymous: no auth header). */
 export function getFeatureFlags(): Promise<FeatureFlagsResponse> {
   return apiRequest<FeatureFlagsResponse>("/config/flags", { auth: false });
+}
+
+/**
+ * The user-facing features as the signed-in person sees them (#969, #991). Read them with
+ * `useUserFeatures`. Without a token the server would answer for a stranger, and that would be kept.
+ */
+export async function getUserFeatures(): Promise<Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">> {
+  const authorization = await getAuthorizationHeader();
+  if (!authorization) throw new ApiError(0, "Not signed in.");
+  return apiRequest<FeatureFlagsResponse>("/config/flags", { authorization });
 }
 
 /** Public finish reference rows (`GET /api/reference/finishes`, no auth). */
@@ -245,12 +268,14 @@ export function listReferenceFinishTypes(): Promise<FinishTypeListResponse> {
  * for, this creates one (how Search's "Add" / "Wishlist" work, like the web).
  */
 export function updatePolish(id: string | number, data: PolishUpdateRequest): Promise<Polish> {
-  return apiRequest<Polish>(`/polishes/${encodeURIComponent(String(id))}`, { method: "PUT", body: data });
+  return collectionWrite(apiRequest<Polish>(`/polishes/${encodeURIComponent(String(id))}`, { method: "PUT", body: data }), {
+    polish: (p) => p,
+  });
 }
 
 /** Remove the caller's inventory row (used to take a polish off the wishlist). */
 export function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
-  return apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE" });
+  return collectionWrite(apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE" }));
 }
 
 /** Owned near-dupes of a shade (#265). */
@@ -287,12 +312,32 @@ export function listManicures(filters: ManicureFilters = {}): Promise<ManicureLi
   );
 }
 
+/** Log a mani. Screens go through `lib/log-mani.ts`, which keeps the `clientRequestId` across retries. */
 export function createManicure(data: ManicureCreateRequest): Promise<ManicureMutationResponse> {
-  return apiRequest<ManicureMutationResponse>("/manicures", { method: "POST", body: data });
+  return collectionWrite(apiRequest<ManicureMutationResponse>("/manicures", { method: "POST", body: data }), { manis: true });
+}
+
+/** Change a mani (`PATCH /api/manicures/{id}`). */
+export function updateManicure(id: string | number, data: ManicureUpdateRequest): Promise<ManicureMutationResponse> {
+  return collectionWrite(apiRequest<ManicureMutationResponse>(`/manicures/${encodeURIComponent(String(id))}`, { method: "PATCH", body: data }), {
+    manis: true,
+  });
+}
+
+/** Delete a mani; one that is already gone (an earlier try whose answer was lost) resolves to null. */
+export async function undoManicure(id: string | number): Promise<ManicureDeleteResponse | null> {
+  try {
+    return await deleteManicure(id);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export function deleteManicure(id: string | number): Promise<ManicureDeleteResponse> {
-  return apiRequest<ManicureDeleteResponse>(`/manicures/${encodeURIComponent(String(id))}`, { method: "DELETE" });
+  return collectionWrite(apiRequest<ManicureDeleteResponse>(`/manicures/${encodeURIComponent(String(id))}`, { method: "DELETE" }), {
+    manis: true,
+  });
 }
 
 // ── Saved looks ─────────────────────────────────────────────────────────────
@@ -367,10 +412,13 @@ export function checkCapture(captureId: string): Promise<CaptureCheckResponse> {
 
 /** Finalize: resolves and, when matched, adds the polish to the collection. */
 export function finalizeCapture(captureId: string): Promise<CaptureFinalizeResponse> {
-  return apiRequest<CaptureFinalizeResponse>(`/capture/${encodeURIComponent(captureId)}/finalize`, {
-    method: "POST",
-    timeoutMs: UPLOAD_TIMEOUT_MS,
-  });
+  return collectionWrite(
+    apiRequest<CaptureFinalizeResponse>(`/capture/${encodeURIComponent(captureId)}/finalize`, {
+      method: "POST",
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    }),
+    { wrote: (res) => res.status === "matched" },
+  );
 }
 
 /** The user moved on from this scan; an add or wishlist the server already recorded is kept. */
@@ -424,11 +472,14 @@ export function deleteNailPhoto(inventoryItemId: string | number): Promise<void>
 
 /** Attach a photo to a saved manicure (`PUT /api/manicures/{id}/photo`; the manicure must exist first). */
 export function uploadManicurePhoto(manicureId: string | number, image: string): Promise<ManicurePhotoResponse> {
-  return apiRequest<ManicurePhotoResponse>(`/manicures/${encodeURIComponent(String(manicureId))}/photo`, {
-    method: "PUT",
-    body: { image } satisfies NailPhotoUploadRequest,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
-  });
+  return collectionWrite(
+    apiRequest<ManicurePhotoResponse>(`/manicures/${encodeURIComponent(String(manicureId))}/photo`, {
+      method: "PUT",
+      body: { image } satisfies NailPhotoUploadRequest,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    }),
+    { manis: true },
+  );
 }
 
 // ── Color search (#384) ─────────────────────────────────────────────────────
@@ -507,7 +558,7 @@ export async function downloadCollectionExport(
     const aborted = error instanceof Error && error.name === "AbortError";
     throw new ApiError(
       0,
-      aborted ? "The export timed out. Check your connection and try again." : `Can't reach SwatchWatch at ${API_BASE_URL}.`,
+      aborted ? "The export timed out. Check your connection and try again." : UNREACHABLE,
     );
   }
   try {
@@ -541,11 +592,13 @@ export function savePolishImportDecisions(id: string, decisions: PolishImportDec
 }
 
 export function commitPolishImport(id: string, decisions: PolishImportDecision[]): Promise<PolishImportCommitResponse> {
-  return apiRequest<PolishImportCommitResponse>(`/polish-imports/${encodeURIComponent(id)}/commit`, {
-    method: "POST",
-    body: { decisions },
-    timeoutMs: IMPORT_TIMEOUT_MS,
-  });
+  return collectionWrite(
+    apiRequest<PolishImportCommitResponse>(`/polish-imports/${encodeURIComponent(id)}/commit`, {
+      method: "POST",
+      body: { decisions },
+      timeoutMs: IMPORT_TIMEOUT_MS,
+    }),
+  );
 }
 
 export function deletePolishImport(id: string): Promise<void> {

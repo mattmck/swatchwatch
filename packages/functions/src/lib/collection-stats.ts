@@ -16,9 +16,11 @@
  *   `estimatedDateCount`.
  * - Untried / worn-vs-waiting / cost per wear look at `owned` rows only; most-worn looks at
  *   every row with `wear_count > 0`, whatever its status.
- * - Product categories (#349, D-C): spend counts every category except accessories (coats and
- *   treatments are bought too); counts, untried, worn vs waiting, most-worn and cost per wear
- *   look at color polishes and toppers only. A row without a shade counts as `color`.
+ * - Product categories (#349, D-C): the totals by status count every row. Spend, and how many
+ *   bought rows have a price, counts every category except accessories (coats and treatments are
+ *   bought too). Untried, worn vs waiting, most-worn and cost per wear look at color polishes and
+ *   toppers only, by the same rule as the polish list (`UNTRIED_SQL`, `WEAR_CATEGORY_SQL`); a row
+ *   without a shade is not on that list and cannot be logged, so it counts toward spend only.
  * - The wishlist value counts every wishlist row the polishes list shows (shade not merged away)
  *   and sums the brands' list prices of the selected buy link per currency (`sumListPrices`),
  *   so clients never page through the whole wishlist to show it.
@@ -45,6 +47,7 @@ import {
   type ListPriceFields,
 } from "swatchwatch-shared";
 import { buyLinkFields, loadBuyLinksForShades } from "./buy-link";
+import { UNTRIED_SQL, WEAR_CATEGORY_SQL, WEAR_ROW_SQL } from "./inventory";
 
 /** Redis TTL of a user's cached stats. Writes invalidate earlier (`lib/polish-cache.ts`). */
 export const COLLECTION_STATS_CACHE_TTL_SECONDS = 60;
@@ -52,8 +55,20 @@ export const COLLECTION_STATS_CACHE_TTL_SECONDS = 60;
 /** Prefix of every user's stats cache key (global invalidation deletes by this prefix). */
 export const COLLECTION_STATS_CACHE_PREFIX = "stats:collection:u:";
 
-export function collectionStatsCacheKey(userId: number): string {
-  return `${COLLECTION_STATS_CACHE_PREFIX}${userId}`;
+/**
+ * Where a user's stats version is kept. A write stores a new one, and the version is part of the stats
+ * key, so a request that read the database before the write caches its answer where nobody looks (#1003).
+ */
+export function collectionStatsVersionKey(userId: number): string {
+  return `stats:version:u:${userId}`;
+}
+
+/** Outlives every answer cached under an older version, and any request still working on one. */
+export const COLLECTION_STATS_VERSION_TTL_SECONDS = 60 * 60;
+
+/** `version` as read before the database; null when the user wrote nothing lately. */
+export function collectionStatsCacheKey(userId: number, version: string | null): string {
+  return `${COLLECTION_STATS_CACHE_PREFIX}${userId}:v:${version ?? "0"}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,9 +87,6 @@ const CATALOG_JOINS = `
 /** Rows that count toward spend: everything but accessories (#349, D-C). */
 const SPEND_CATEGORY_SQL = `COALESCE(s.product_category, 'color') <> 'accessory'`;
 
-/** Rows that count toward counts, untried, wear and cost per wear: color polishes and toppers. */
-const WEAR_CATEGORY_SQL = `COALESCE(s.product_category, 'color') IN ('color', 'topper')`;
-
 const SHADE_COLUMNS = `
   ui.inventory_item_id::text                          AS "inventoryItemId",
   COALESCE(ui.shade_id, k.shade_id)::text             AS "shadeId",
@@ -84,20 +96,24 @@ const SHADE_COLUMNS = `
   s.detected_hex                                      AS "detectedHex",
   s.name_hex                                          AS "nameHex"`;
 
-/** `$1` user. Row counts per status × currency (counts only, never money). */
+/**
+ * `$1` user. Row counts per status × currency (counts only, never money): every row (`items`), what
+ * spend looks at (`spendable`, `priced`) and what the wear numbers look at (the rest).
+ */
 export const STATS_COUNTS_SQL = `
 SELECT ui.status,
        ui.purchase_currency                                                         AS currency,
        COUNT(*)::int                                                                AS items,
-       COUNT(*) FILTER (WHERE ui.tried_at IS NULL)::int                             AS untried,
-       COUNT(*) FILTER (WHERE ui.wear_count > 0)::int                               AS worn,
-       COUNT(*) FILTER (WHERE ui.purchase_price IS NOT NULL)::int                   AS priced,
-       COUNT(*) FILTER (WHERE ui.purchase_price IS NOT NULL AND ui.wear_count > 0)::int AS "pricedWorn",
-       COUNT(*) FILTER (WHERE ui.purchase_price IS NOT NULL AND ui.wear_count = 0)::int AS "pricedUnworn"
+       COUNT(*) FILTER (WHERE ${SPEND_CATEGORY_SQL})::int                           AS spendable,
+       COUNT(*) FILTER (WHERE ${SPEND_CATEGORY_SQL} AND ui.purchase_price IS NOT NULL)::int AS priced,
+       COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL})::int                                 AS wearable,
+       COUNT(*) FILTER (WHERE ${UNTRIED_SQL})::int                                  AS untried,
+       COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ui.wear_count > 0)::int           AS worn,
+       COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ui.purchase_price IS NOT NULL AND ui.wear_count > 0)::int AS "pricedWorn",
+       COUNT(*) FILTER (WHERE ${WEAR_ROW_SQL} AND ui.purchase_price IS NOT NULL AND ui.wear_count = 0)::int AS "pricedUnworn"
 FROM user_inventory_item ui
 ${CATALOG_JOINS}
 WHERE ui.user_id = $1
-  AND ${WEAR_CATEGORY_SQL}
 GROUP BY ui.status, ui.purchase_currency`;
 
 /**
@@ -228,9 +244,11 @@ export interface StatsCountsRow {
   status: string;
   currency: string | null;
   items: number | string;
+  spendable: number | string;
+  priced: number | string;
+  wearable: number | string;
   untried: number | string;
   worn: number | string;
-  priced: number | string;
   pricedWorn: number | string;
   pricedUnworn: number | string;
 }
@@ -383,6 +401,7 @@ export function buildCollectionStats(rows: CollectionStatsRows, now: Date): Coll
     number
   >;
   let total = 0;
+  let owned = 0;
   let ownedUntried = 0;
   let ownedWorn = 0;
   let pricedCount = 0;
@@ -395,9 +414,10 @@ export function buildCollectionStats(rows: CollectionStatsRows, now: Date): Coll
     if (isPolishStatus(row.status)) byStatus[row.status] += items;
     if (spendStatuses.has(row.status)) {
       pricedCount += toInt(row.priced);
-      unpricedCount += items - toInt(row.priced);
+      unpricedCount += toInt(row.spendable) - toInt(row.priced);
     }
     if (row.status === "owned") {
+      owned += toInt(row.wearable);
       ownedUntried += toInt(row.untried);
       ownedWorn += toInt(row.worn);
       const pricedWorn = toInt(row.pricedWorn);
@@ -411,7 +431,6 @@ export function buildCollectionStats(rows: CollectionStatsRows, now: Date): Coll
       }
     }
   }
-  const owned = byStatus.owned;
 
   // --- Spend --------------------------------------------------------------
   const spendGroups = new Map<

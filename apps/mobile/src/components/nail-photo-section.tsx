@@ -5,6 +5,7 @@ import { ApiError, deleteNailPhoto, errorMessage, getNailPhoto, uploadNailPhoto 
 import { confirmDestructive, pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
 import { isOwnedPolish } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
+import { PhotoErrorBanner } from "./photo-error";
 import { PrivateImage } from "./private-image";
 import { AppText, Button, Card, ErrorBanner } from "./ui";
 
@@ -27,6 +28,8 @@ function NailPhotoCard({ inventoryItemId, name }: { inventoryItemId: string; nam
   const [photo, setPhoto] = useState<NailPhoto | null>(null);
   const [busy, setBusy] = useState<"upload" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Taking, choosing or saving a photo failed. */
+  const [photoError, setPhotoError] = useState<unknown>(null);
 
   const settle = useCallback((request: Promise<{ photo: NailPhoto | null }>) => {
     request
@@ -59,7 +62,15 @@ function NailPhotoCard({ inventoryItemId, name }: { inventoryItemId: string; nam
     settle(getNailPhoto(inventoryItemId));
   }
 
+  /** The photo's link lives for hours only: a failed photo gets a new one, with the old photo's place kept. */
+  function retryImage() {
+    getNailPhoto(inventoryItemId)
+      .then((res) => setPhoto(res.photo))
+      .catch(() => undefined);
+  }
+
   async function add(from: PhotoSource) {
+    setPhotoError(null);
     setError(null);
     try {
       const prepared = await pickPreparedPhoto(from, { maxEdge: NAIL_PHOTO_MAX_EDGE, compress: 0.85 });
@@ -69,7 +80,7 @@ function NailPhotoCard({ inventoryItemId, name }: { inventoryItemId: string; nam
       setPhoto(res.photo);
       setState("ready");
     } catch (err) {
-      setError(errorMessage(err, "Couldn't save the photo."));
+      setPhotoError(err);
     } finally {
       setBusy(null);
     }
@@ -102,7 +113,7 @@ function NailPhotoCard({ inventoryItemId, name }: { inventoryItemId: string; nam
       {state === "ready" && (
         <>
           {photo?.imageUrl ? (
-            <PrivateImage url={photo.imageUrl} style={{ width: "100%", aspectRatio: 4 / 3 }} accessibilityLabel={`Your nail photo of ${name}`} />
+            <PrivateImage url={photo.imageUrl} style={{ width: "100%", aspectRatio: 4 / 3 }} accessibilityLabel={`Your nail photo of ${name}`} onRetry={retryImage} />
           ) : photo ? (
             <AppText variant="small" muted>
               Your photo is saved but can&apos;t be shown right now.
@@ -112,6 +123,7 @@ function NailPhotoCard({ inventoryItemId, name }: { inventoryItemId: string; nam
               Add a photo of this polish on your nails. Only you can see it.
             </AppText>
           )}
+          {photoError ? <PhotoErrorBanner error={photoError} fallback="Couldn't save the photo." /> : null}
           {error && <ErrorBanner message={error} />}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
             <Button

@@ -2,18 +2,20 @@ import { Pressable, View } from "react-native";
 import { PRODUCT_CATEGORY_LABELS, resolvePolishFinishes, resolveProductCategory, type Polish } from "swatchwatch-shared";
 import { finishLabel } from "@/lib/finishes";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
 import { AppText, Chip } from "./ui";
 
-/** One collection row: swatch, brand + shade, finishes, status chip and the untried badge. */
-export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => void }) {
+/** One collection row: swatch, brand + shade, finishes, status chip and (with the mani log on) the untried badge. */
+export function PolishRow({ polish, onPress, note }: { polish: Polish; onPress: () => void; /** A line under the name. */ note?: string }) {
   const theme = useTheme();
+  const show = useEntryPoints();
   const finishes = resolvePolishFinishes(polish);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${polish.brand} ${polish.name}`}
+      accessibilityLabel={`${polish.brand} ${polish.name}${note ? `, ${note.toLowerCase()}` : ""}`}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
@@ -37,13 +39,18 @@ export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => 
             {finishes.map(finishLabel).join(" · ")}
           </AppText>
         )}
+        {note ? (
+          <AppText variant="tiny" muted>
+            {note}
+          </AppText>
+        ) : null}
       </View>
       <View style={{ alignItems: "flex-end", gap: 4 }}>
         {polish.status && polish.status !== "owned" && <Chip label={POLISH_STATUS_LABELS[polish.status]} />}
         {resolveProductCategory(polish.productCategory) !== "color" && (
           <Chip label={PRODUCT_CATEGORY_LABELS[resolveProductCategory(polish.productCategory)]} />
         )}
-        {polish.isUntried && <Chip label="Untried" tone="brand" />}
+        {show.triedState && polish.isUntried && <Chip label="Untried" tone="brand" />}
         {polish.status === "owned" && (polish.quantity ?? 1) > 1 && <Chip label={`×${polish.quantity}`} />}
       </View>
     </Pressable>

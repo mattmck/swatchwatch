@@ -2,9 +2,18 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import type { Polish } from "swatchwatch-shared";
+import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import { resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
-import { getCollectionStats, getCurrentUserId, listAllPolishes, listPolishes } from "@/lib/api";
+import {
+  forgetCollectionStatsInFlight,
+  getCollectionStats,
+  getCurrentUserId,
+  listAllPolishes,
+  listPolishes,
+} from "@/lib/api";
+import { COLLECTION_HREF } from "@/lib/app-nav";
+import { untriedSummary } from "@/lib/collection-stats";
+import { onManisChanged } from "@/lib/mani-changes";
 import { wishlistValueViewFromTotals, type WishlistValueView } from "@/lib/wishlist-value";
 import { averageRating, isOwnedPolish, summarizeCollection } from "@/lib/inventory-status";
 import { resolveFinishLabel } from "@/lib/finish-options";
@@ -20,6 +29,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { FinishBadges } from "@/components/finish-badges";
 import { useReferenceData } from "@/hooks/use-reference-data";
+import { useRefreshable, type Refreshable } from "@/hooks/use-refreshable";
 import { ColorDot } from "@/components/color-dot";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
@@ -44,11 +54,7 @@ type StatCard = {
   href?: string;
   /** Accessible name for the link (defaults to the label). */
   linkLabel?: string;
-  /** `false`: belongs to a feature that is off (#969). */
-  shown?: boolean;
 };
-
-const COLLECTION_HREF = "/polishes?status=owned";
 
 interface Wishlist {
   count: number;
@@ -69,6 +75,27 @@ async function loadWishlist(): Promise<Wishlist> {
     return { count, value: wishlistValueViewFromTotals(count, listPrices) };
   }
   return { count: (await listPolishes({ status: ["wishlist"], page: 1, pageSize: 1 })).total, value: null };
+}
+
+/**
+ * The number of the "Worn vs waiting" panel and of the list it links to (#1003): color polishes and
+ * toppers only, from the stats, so all three agree.
+ */
+function untriedCard({ data, error }: Refreshable<CollectionStatsResponse>): StatCard {
+  const card = { key: "untried", label: "Untried", icon: FlaskConical, href: "/polishes?status=owned&untried=1" };
+  if (!data) {
+    const state = error ? "Could not be loaded" : "Loading…";
+    const spoken = error ? "could not be loaded" : "loading";
+    return { ...card, value: "—", subText: state, linkLabel: `Untried: ${spoken}. View untried polishes` };
+  }
+  const untried = untriedSummary(data);
+  if (!untried) return { ...card, value: "—", subText: "No color polishes yet", linkLabel: "Untried polishes" };
+  return {
+    ...card,
+    value: untried.percent,
+    subText: untried.detail,
+    linkLabel: `Untried: ${untried.percent}, ${untried.detail}. View untried polishes`,
+  };
 }
 
 function wishlistCard(wishlist: Wishlist | "loading" | "failed"): StatCard {
@@ -97,6 +124,18 @@ export default function DashboardPage() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const stats = useRefreshable(getCollectionStats, "Please try again.");
+  const { refresh: refreshStats } = stats;
+
+  // A mani logged or undone here (or undone from a toast of another page) changes the wear numbers.
+  useEffect(
+    () =>
+      onManisChanged(() => {
+        forgetCollectionStatsInFlight();
+        refreshStats();
+      }),
+    [refreshStats]
+  );
 
   useEffect(() => {
     async function fetchData() {
@@ -161,7 +200,6 @@ export default function DashboardPage() {
   const totalPolishes = polishes.length;
   // A brand-new user gets the getting-started checklist instead of a wall of zeros and empty cards.
   const hasNothing = totalPolishes === 0 && typeof wishlist !== "string" && wishlist.count === 0;
-  const summary = summarizeCollection(polishes, 0);
   const uniqueBrands = new Set(polishes.map((p) => p.brand)).size;
   const rating = averageRating(polishes);
   // Multi-finish shades count once toward each of their finishes.
@@ -207,23 +245,8 @@ export default function DashboardPage() {
       icon: Sparkles,
     },
     wishlistCard(wishlist),
-    {
-      key: "untried",
-      // Polishes are marked as tried through the mani log.
-      shown: features.stats && features.maniLog,
-      label: "Untried",
-      value: summary.untriedPercent === null ? "—" : `${summary.untriedPercent}%`,
-      subText:
-        summary.untriedPercent === null
-          ? "Own a polish to track what you've tried"
-          : `${summary.untried.toLocaleString()} of ${summary.owned.toLocaleString()} owned never tried`,
-      icon: FlaskConical,
-      href: "/polishes?status=owned&untried=1",
-      linkLabel:
-        summary.untriedPercent === null
-          ? "Untried polishes"
-          : `Untried: ${summary.untriedPercent}% of owned (${summary.untried} polishes). View untried polishes`,
-    },
+    // Polishes are marked as tried through the mani log.
+    ...(features.stats && features.maniLog ? [untriedCard(stats)] : []),
   ];
 
   return (
@@ -239,12 +262,11 @@ export default function DashboardPage() {
       {userId !== undefined && <GettingStarted ownedPolishes={polishes} userId={userId} />}
 
       {!hasNothing && (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {statCards
-            .filter((card) => card.shown !== false)
-            .map((card) => (
-              <StatTile key={card.key} card={card} />
-            ))}
+        // Four or five tiles; a fifth takes the whole row on a phone, so the grid has no hole.
+        <div className="grid grid-cols-2 gap-3 *:last:odd:col-span-2 sm:gap-4 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none lg:*:last:odd:col-span-1">
+          {statCards.map((card) => (
+            <StatTile key={card.key} card={card} />
+          ))}
         </div>
       )}
 
@@ -306,8 +328,8 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Spend, wear and cost-per-wear panels (#271); loads its own data. */}
-      {features.stats && <CollectionStatsSection />}
+      {/* Spend, wear and cost-per-wear panels (#271). */}
+      {features.stats && <CollectionStatsSection stats={stats} owned={polishes} />}
     </div>
   );
 }
