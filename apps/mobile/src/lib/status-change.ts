@@ -47,7 +47,7 @@ export function outdatedMessage(polish: Pick<Polish, "name" | "status">): string
   return `${polish.name} ${placeNow(polish.status)}, so nothing was changed.`;
 }
 
-/** The answer to a write leaves out the store link and the photos: keep what was shown. */
+/** The answer to a write leaves out the store link, the photos and the distance of a color search: keep what was shown. */
 export function keepShownExtras(updated: Polish, shown: Polish): Polish {
   return {
     ...updated,
@@ -57,6 +57,7 @@ export function keepShownExtras(updated: Polish, shown: Polish): Polish {
     buyPrice: updated.buyPrice ?? shown.buyPrice,
     buyCurrency: updated.buyCurrency ?? shown.buyCurrency,
     buyPriceSeenAt: updated.buyPriceSeenAt ?? shown.buyPriceSeenAt,
+    colorDistance: updated.colorDistance ?? shown.colorDistance,
   };
 }
 

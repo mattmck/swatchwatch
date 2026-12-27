@@ -5,7 +5,6 @@ import {
   canBeInLook,
   canLogAsWorn,
   countsForWear,
-  describeHexColor,
   resolveDisplayHex,
   resolvePolishFinishes,
   resolveShownFinishes,
@@ -30,6 +29,7 @@ import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
+import { colorTitle } from "@/lib/color-words";
 import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
 import { maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
@@ -414,9 +414,9 @@ export default function PolishDetailScreen() {
           <AppText variant="label" muted>
             Color
           </AppText>
-          <HexRow label="Vendor" hex={polish.vendorHex} />
-          <HexRow label="AI detected" hex={polish.detectedHex} />
-          <HexRow label="From name" hex={polish.nameHex} />
+          <HexRow source={polish.ownSubmitted ? "picked by you" : "from the brand"} hex={polish.vendorHex} />
+          <HexRow source="read from a picture" hex={polish.detectedHex} />
+          <HexRow source="guessed from the name" hex={polish.nameHex} />
         </Card>
 
         {Boolean(polish.buyUrl) && (
@@ -448,14 +448,15 @@ function statusNotice(status: PolishStatus): string {
   }
 }
 
-function HexRow({ label, hex }: { label: string; hex?: string }) {
+/** "Dark blue, from the brand": the color in words and where it comes from, as on the web. */
+function HexRow({ source, hex }: { source: string; hex?: string }) {
   const theme = useTheme();
   if (!hex) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {label}: {describeHexColor(hex)}
+        {colorTitle(hex)}, {source}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}

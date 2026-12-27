@@ -78,11 +78,15 @@ export interface ColorMatch {
 }
 
 /**
- * Color polishes with a usable hex: measured hexes before estimated name-only ones, nearest to
- * `targetHex` first within each (ties by brand, then name), like the server's `?nearHex=` order.
- * Other product categories (toppers, coats, …) never appear (D23).
+ * What the API ranked for `targetHex` (`?nearHex=`), graded, in the API's order. A page of the catalog is
+ * never sorted again here: only the API has seen the polishes that are not on it.
  */
-export function rankByColor(polishes: readonly Polish[], targetHex: string, limit = COLOR_RESULT_LIMIT): ColorMatch[] {
+export function matchesInOrder(polishes: readonly Polish[], targetHex: string, limit = COLOR_RESULT_LIMIT): ColorMatch[] {
+  return colorMatches(polishes, targetHex).slice(0, limit);
+}
+
+/** Color polishes with a usable hex, each once, in the order given. Other product categories never appear (D23). */
+function colorMatches(polishes: readonly Polish[], targetHex: string): ColorMatch[] {
   const seen = new Set<string>();
   const matches: ColorMatch[] = [];
   for (const polish of polishes) {
@@ -90,17 +94,26 @@ export function rankByColor(polishes: readonly Polish[], targetHex: string, limi
     const hex = polishHex(polish);
     if (!hex) continue;
     seen.add(polish.id);
-    const distance = colorDistance(hex, targetHex);
+    const distance = polish.colorDistance ?? colorDistance(hex, targetHex);
     const estimated = isEstimatedDisplayHex(polish);
     matches.push({ polish, hex, distance, estimated, grade: colorSearchConfidence(distance, estimated) });
   }
-  matches.sort(
-    (a, b) =>
-      compareColorSearchRank(a, b) ||
-      a.polish.brand.localeCompare(b.polish.brand) ||
-      a.polish.name.localeCompare(b.polish.name),
-  );
-  return matches.slice(0, limit);
+  return matches;
+}
+
+/**
+ * The whole owned collection by color: measured hexes before estimated name-only ones, nearest to
+ * `targetHex` first within each (ties by brand, then name). Only for a list that is loaded in full.
+ */
+export function rankByColor(polishes: readonly Polish[], targetHex: string, limit = COLOR_RESULT_LIMIT): ColorMatch[] {
+  return colorMatches(polishes, targetHex)
+    .sort(
+      (a, b) =>
+        compareColorSearchRank(a, b) ||
+        a.polish.brand.localeCompare(b.polish.brand) ||
+        a.polish.name.localeCompare(b.polish.name),
+    )
+    .slice(0, limit);
 }
 
 /**

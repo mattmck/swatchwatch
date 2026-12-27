@@ -219,11 +219,18 @@ export function withWearStat(polish: Polish, stats: readonly ManicureWearStat[])
   return { ...next, isUntried: isUntriedInventory(next) };
 }
 
+/** A day inside a sentence: "today", "Fri, Oct 2", and with its year when that is another one. */
+function dayInWords(value: string, today: string): string {
+  const day = formatWornOn(value, today);
+  if (day === "Today" || day === "Yesterday") return day.toLowerCase();
+  return value.slice(0, 4) === today.slice(0, 4) ? day : `${day}, ${value.slice(0, 4)}`;
+}
+
 /** The polish screen's wear line. Only a polish that can be untried (not a coat or treatment) says so. */
 export function wearLine(polish: Pick<Polish, "status" | "wearCount" | "lastWornAt" | "triedAt" | "productCategory">, today: string = localIsoDate()): string {
   return [
     polish.wearCount ? `Worn ${polish.wearCount}×` : "Not worn yet",
-    ...(polish.lastWornAt ? [`last worn ${formatWornOn(polish.lastWornAt.slice(0, 10), today)}`] : []),
-    ...(polish.triedAt ? [`tried ${polish.triedAt.slice(0, 10)}`] : isUntriedInventory(polish) ? ["untried"] : []),
+    ...(polish.lastWornAt ? [`last worn ${dayInWords(polish.lastWornAt.slice(0, 10), today)}`] : []),
+    ...(polish.triedAt ? [`tried ${dayInWords(polish.triedAt.slice(0, 10), today)}`] : isUntriedInventory(polish) ? ["untried"] : []),
   ].join(" · ");
 }
