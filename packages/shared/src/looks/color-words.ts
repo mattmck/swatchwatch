@@ -46,7 +46,7 @@ function lightnessWord(family: string, L: number): string {
   return L < 0.45 ? "dark " : "";
 }
 
-/** What to look for when no polish is known, e.g. "pale pink shade" or "pale purple topper". */
-export function wantedShade(step: { role: string; targetHex: string }): string {
-  return `${describeHexColor(step.targetHex)} ${step.role === "topper" ? "topper" : "shade"}`;
+/** What to look for when no polish is known, e.g. "pale pink shade", "midnight black shade" or "pale purple topper". */
+export function wantedShade(step: { role: string; targetHex: string; targetName?: string }): string {
+  return `${step.targetName ?? describeHexColor(step.targetHex)} ${step.role === "topper" ? "topper" : "shade"}`;
 }

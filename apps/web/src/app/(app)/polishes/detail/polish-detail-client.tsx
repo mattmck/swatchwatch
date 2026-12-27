@@ -4,8 +4,8 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
-import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
-import { ChevronLeft, Heart } from "lucide-react";
+import { COLOR_FAMILY_LABELS, canBeInLook, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { ChevronLeft, Heart, WandSparkles } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, deletePolish, listPolishes, updatePolish } from "@/lib/api";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
@@ -48,6 +48,7 @@ import { NailPhotoPanel } from "@/components/nail-photo-panel";
 import { LogManiButton } from "@/components/log-mani-button";
 import { WearHistoryPanel } from "@/components/wear-history-panel";
 import { useUserFeatures } from "@/lib/use-user-features";
+import { looksWithPolishHref } from "@/lib/looks-url";
 import { AdminHexSipSection, AdminVendorHexSourceHint } from "@/components/admin-hex-sip-panel";
 import { AdminCatalogSection } from "@/components/admin-catalog-panel";
 import { canLogPolish, formatWornOn, toLocalIsoDate } from "@/lib/mani-log";
@@ -466,6 +467,14 @@ export default function PolishDetailClient({
             />
             {features.maniLog && (
               <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
+            )}
+            {features.looks && canBeInLook(polish) && (
+              <Button asChild variant="outline" size="sm">
+                <Link href={looksWithPolishHref(polish.id)}>
+                  <WandSparkles aria-hidden="true" />
+                  Looks with this polish
+                </Link>
+              </Button>
             )}
             {canRebuy(polish) && (
               <Button variant="outline" size="sm" onClick={handleRebuy} disabled={rebuying || offline}>

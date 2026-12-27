@@ -4,12 +4,15 @@ import {
   applicationOrder,
   finishNotes,
   formatShoppingSubtotals,
+  lookReadiness,
   lookShareText,
   shoppingItemsForLook,
   shoppingListText,
   shoppingSubtotals,
 } from "./detail";
-import { DEFAULT_VIBE } from "./recommend";
+import { DEFAULT_VIBE, LOOK_TEMPLATES } from "./recommend";
+import { HOLIDAY_TREND_SETS } from "./trends/holidays";
+import { trendLookTemplates } from "./trends/templates";
 import type { Look, LookStep } from "./recommend";
 import type { Polish } from "../types/polish";
 
@@ -61,6 +64,35 @@ describe("shoppingItemsForLook", () => {
 
   it("is empty for a fully owned look", () => {
     assert.deepEqual(shoppingItemsForLook(look([step("base", "Base", owned, "owned")])), []);
+  });
+});
+
+describe("lookReadiness", () => {
+  const of = (...sources: [string, LookStep["source"]][]) =>
+    lookReadiness(look(sources.map(([label, source]) => step(label === "Base" ? "base" : label === "Topper" ? "topper" : "accent", label, null, source))));
+
+  it("is ready to wear with every color, also without the topper", () => {
+    assert.deepEqual(of(["Base", "owned"], ["Tip", "owned"]), { wear: "ready", missing: null });
+    assert.deepEqual(of(["Base", "owned"], ["Tip", "owned"], ["Topper", "catalog"]), {
+      wear: "ready",
+      missing: "You own every color. Only the topper is missing.",
+    });
+  });
+
+  it("is a start with the base, and says what is still to add", () => {
+    assert.deepEqual(of(["Base", "owned"], ["Tip", "catalog"], ["Accent nail", "template"], ["Topper", "owned"]), {
+      wear: "partly",
+      missing: "You own 2 of 4. Still to add: tip and accent nail.",
+    });
+  });
+
+  it("is nothing to wear with only a topper or an accent (New Year's Eve: French tips in the second audit)", () => {
+    assert.deepEqual(of(["Base", "template"], ["Tip", "template"], ["Accent nail", "template"], ["Topper", "owned"]), {
+      wear: "no",
+      missing: "You own 1 of 4. Still to add: base, tip and accent nail.",
+    });
+    assert.equal(of(["Base", "catalog"], ["Tip", "owned"]).wear, "no");
+    assert.deepEqual(of(["Base", "catalog"], ["Tip", "catalog"]), { wear: "no", missing: "You'd need every polish for this one." });
   });
 });
 
@@ -142,6 +174,63 @@ describe("applicationOrder", () => {
     assert.match(steps[3].text, /any pale purple topper/);
   });
 
+  /** The color steps of a look with these labels, as `title: text`; each polish is named after its step. */
+  const orderOf = (...labels: string[]) => {
+    const steps = labels.map((label, i) => {
+      const role = i === 0 ? "base" : label === "Topper" ? "topper" : "accent";
+      return step(role, label, polish(String(30 + i), `My ${label}`), "owned");
+    });
+    return applicationOrder(look(steps)).slice(1, -1).map((s) => `${s.title}: ${s.text}`);
+  };
+  const BASE_BUT_RING = "Base: Two thin coats of My Base — Brand on every nail but the ring fingers; let each dry before the next.";
+  const RING = "Accent nail: Two thin coats of My Accent nail — Brand on the ring finger of each hand.";
+
+  it("french: tips over the dry base, and not on the accent nail", () => {
+    assert.deepEqual(orderOf("Base", "Tip", "Accent nail"), [
+      BASE_BUT_RING,
+      RING,
+      "Tip: Once the base is fully dry, paint My Tip — Brand across the tips of the nails in the base color. A guide sticker or a small brush keeps the edge even.",
+    ]);
+    assert.match(orderOf("Base", "Tip")[0], /on every nail; let/);
+    assert.match(orderOf("Base", "Tip")[1], /across the tips of every nail\./);
+  });
+
+  it("gradient: the two colors are sponged into each other", () => {
+    assert.deepEqual(orderOf("Base", "Gradient", "Accent nail"), [
+      BASE_BUT_RING,
+      RING,
+      "Gradient: Once the base is fully dry, paint a stripe of the base color and a stripe of My Gradient — Brand side by side on a makeup sponge, and dab it on the nails in the base color until the two blend. Two or three light layers.",
+    ]);
+    const galaxy = orderOf("Base", "Fade", "Nebula", "Topper");
+    assert.match(galaxy[1], /^Fade: .*makeup sponge, and dab it on every nail until/);
+    assert.match(galaxy[2], /^Nebula: With a clean bit of the sponge, dab a little My Nebula/);
+    assert.match(galaxy[3], /^Topper: /);
+  });
+
+  it("mixed nails: each color has nails of its own", () => {
+    assert.deepEqual(orderOf("Base", "Accent nail", "Second accent"), [
+      "Base: Two thin coats of My Base — Brand on every nail but the ring and middle fingers; let each dry before the next.",
+      RING,
+      "Second accent: Two thin coats of My Second accent — Brand on the middle finger of each hand.",
+    ]);
+  });
+
+  it("accent nail and topper: the topper goes on last, over everything", () => {
+    assert.deepEqual(orderOf("Base", "Accent nail", "Topper"), [
+      BASE_BUT_RING,
+      RING,
+      "Topper: Once every color is dry, dab one thin layer of My Topper — Brand over all the nails, or only where you want it to show.",
+    ]);
+  });
+
+  it("has a place for every step of every look", () => {
+    for (const { id, steps } of [...LOOK_TEMPLATES, ...HOLIDAY_TREND_SETS.flatMap(trendLookTemplates)]) {
+      const order = applicationOrder({ steps: steps.map((s) => ({ ...s, targetHex: s.hex, polish: null })) });
+      assert.equal(order.length, steps.length + 2, id);
+      for (const { text } of order) assert.doesNotMatch(text, /nail or tip|undefined/, id);
+    }
+  });
+
   it("uses a matte top coat when any polish is matte, and a glossy one otherwise", () => {
     const matteLook = look([step("base", "Base", polish("3", "Velvet", { finishes: ["matte"] }), "owned")]);
     assert.match(applicationOrder(matteLook).at(-1)!.text, /matte/i);
@@ -160,5 +249,7 @@ describe("finishNotes", () => {
     const notes = finishNotes(l);
     assert.deepEqual(notes.map((n) => n.finish), ["holographic", "flake"]);
     assert.ok(notes.every((n) => n.note.length > 10));
+    const odd = look([step("base", "Base", polish("8", "Odd", { finishes: ["constructor", "__proto__"] }), "owned")]);
+    assert.deepEqual(finishNotes(odd), []);
   });
 });

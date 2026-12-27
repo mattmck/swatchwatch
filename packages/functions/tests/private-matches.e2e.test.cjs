@@ -241,6 +241,16 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       const share = await api("/look-share", { method: "POST", user: owner, body: { lookKey: looks[0] } });
       if (process.env.E2E_REQUIRE_HOST === "true") assert.ok(share.json?.token, `share the look → ${share.text.slice(0, 200)}`);
       const othersLook = await look(other, "e2e-solo", [mine]);
+      // Manis logged from a saved look, and from one that was never saved.
+      const wear = async (user, key, wornOn) => {
+        const res = await api("/manicures", { method: "POST", user, body: { wornOn, polishes: [{ shadeId: mine }], look: { key, name: "Date night" } } });
+        expectStatus(res, 201, `wear ${key}`);
+        assert.equal(res.json.look.key, key);
+        return res.json.id;
+      };
+      const wornSolo = await wear(owner, looks[0], "2026-10-04");
+      const wornUnsaved = await wear(owner, `e2e-unsaved:-,${mine}`, "2026-10-05");
+      const othersWear = await wear(other, othersLook, "2026-10-06");
 
       const accepted = await answer(mine, owner, { answer: "accept", catalogShadeId: String(listed) });
       expectStatus(accepted, 200, "accept");
@@ -249,7 +259,7 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       const moved = await itemOf(owner, listed);
       assert.equal(moved.inventory_item_id, item.inventory_item_id, "the same row");
       assert.deepEqual([moved.notes, moved.rating, moved.quantity, moved.status], ["three coats", 4, 2, "owned"]);
-      assert.equal(moved.wear_count, 2);
+      assert.equal(moved.wear_count, 4);
       assert.equal(await itemOf(owner, mine), undefined);
       const after = await looksOf(owner);
       assert.deepEqual(new Set(after.map((l) => l.id)), new Set([`e2e-solo:${listed}`, `e2e-pair:${listed}`]), "one look per combination");
@@ -257,6 +267,14 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       const solo = after.find((l) => l.templateId === "e2e-solo");
       assert.deepEqual([solo.steps[0].shadeId, solo.steps[0].name], [String(listed), name("LATER RED!")]);
       assert.deepEqual((await looksOf(other)).map((l) => l.id), [othersLook], "another user's look is not touched");
+      // The manis follow, so the look still knows its wears and an edit does not take the look off the mani.
+      assert.deepEqual(solo.worn, { count: 1, lastOn: "2026-10-04" });
+      assert.deepEqual((await looksOf(other))[0].worn, { count: 1, lastOn: "2026-10-06" });
+      assert.equal((await api(`/manicures/${othersWear}`, { user: other })).json.look.key, othersLook);
+      for (const [id, key] of [[wornSolo, `e2e-solo:${listed}`], [wornUnsaved, `e2e-unsaved:-,${listed}`]]) {
+        const edited = await api(`/manicures/${id}`, { method: "PATCH", user: owner, body: { notes: "went well", polishes: [{ shadeId: String(listed) }] } });
+        assert.deepEqual([edited.status, edited.json.look], [200, { key, name: "Date night" }]);
+      }
       if (share.json?.token) {
         const opened = await api("/shared-look", { method: "POST", body: { token: share.json.token } });
         expectStatus(opened, 200, "the share link still works");
@@ -389,8 +407,18 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       expectStatus(await merge(exact, { targetShadeId: listedToo }), 200, "exact match");
       assert.equal((await itemOf(owner, listedToo)).quantity, 2, "the wishlist row adds no bottle");
       const typo = await addPrivate(owner, name("Askd Elsewhere"));
+      // A merge takes the looks along too, saved and worn.
+      const mergedLook = await look(owner, "e2e-merged", [typo]);
+      const mergedMani = await api("/manicures", {
+        method: "POST", user: owner, body: { wornOn: "2026-10-07", polishes: [{ shadeId: typo }], look: { key: mergedLook, name: "Gala" } },
+      });
+      expectStatus(mergedMani, 201, "wear the look");
       const aliased = await merge(typo, { targetShadeId: elsewhere });
       assert.equal(aliased.json.copiedAliasRows, 1, "another spelling is kept as an alias");
+      const followed = (await looksOf(owner)).find((l) => l.templateId === "e2e-merged");
+      assert.deepEqual([followed.id, followed.steps[0].name, followed.worn], [`e2e-merged:${elsewhere}`, name("Asked Elsewhere"), { count: 1, lastOn: "2026-10-07" }]);
+      const kept = await api(`/manicures/${mergedMani.json.id}`, { method: "PATCH", user: owner, body: { polishes: [{ shadeId: String(elsewhere) }] } });
+      assert.deepEqual(kept.json.look, { key: followed.id, name: "Gala" });
     });
 
     await t.test("two catalog polishes of one name are no match", async () => {

@@ -16,6 +16,7 @@ import type {
   ManicurePolishRole,
   ManicureWearStat,
 } from "swatchwatch-shared";
+import { hasPolishOfLook } from "swatchwatch-shared";
 import type { PoolClient } from "pg";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
@@ -50,6 +51,8 @@ interface ManicureRow {
   notes: string | null;
   photoImageId: string | null;
   photoStorageUrl: string | null;
+  lookKey: string | null;
+  lookName: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
   totalCount?: string | number;
@@ -82,6 +85,8 @@ const MANICURE_SELECT = `
          m.notes,
          m.photo_image_id::text             AS "photoImageId",
          ia.storage_url                     AS "photoStorageUrl",
+         m.look_key                         AS "lookKey",
+         m.look_name                        AS "lookName",
          m.created_at                       AS "createdAt",
          m.updated_at                       AS "updatedAt"`;
 
@@ -164,6 +169,7 @@ async function toManicures(rows: ManicureRow[], userId: number, requestUrl: stri
     photoImageId: row.photoImageId,
     photoUrl: photoUrlFor(row.photoStorageUrl, requestUrl, userId),
     polishes: polishes.get(row.id) ?? [],
+    look: row.lookKey && row.lookName ? { key: row.lookKey, name: row.lookName } : null,
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
   }));
@@ -227,6 +233,15 @@ async function currentPhotoImageId(client: PoolClient, userId: number, manicureI
     [manicureId, userId]
   );
   return result.rows[0]?.photoImageId ?? null;
+}
+
+/** `look_key` of a manicure already locked by `lockOwnManicure`. */
+async function currentLookKey(client: PoolClient, userId: number, manicureId: number): Promise<string | null> {
+  const result = await client.query<{ lookKey: string | null }>(
+    `SELECT look_key AS "lookKey" FROM manicure WHERE manicure_id = $1 AND user_id = $2`,
+    [manicureId, userId]
+  );
+  return result.rows[0]?.lookKey ?? null;
 }
 
 /** Lock the caller's manicure and return its current shade ids; 404 when it is not theirs. */
@@ -363,13 +378,22 @@ async function createManicure(request: HttpRequest, context: InvocationContext, 
       }
       const shadeIds = Array.from(new Set(resolved.map((p) => p.shadeId)));
       await lockInventoryRows(client, userId, shadeIds);
+      const look = body.look && hasPolishOfLook(body.look.key, shadeIds) ? body.look : null;
 
       const inserted = await client.query<{ manicureId: string }>(
-        `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id, client_request_id)
-         VALUES ($1, $2::date, $3, $4, $5::uuid)
+        `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id, client_request_id, look_key, look_name)
+         VALUES ($1, $2::date, $3, $4, $5::uuid, $6, $7)
          ON CONFLICT (user_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
          RETURNING manicure_id::text AS "manicureId"`,
-        [userId, body.wornOn, body.notes ?? null, body.photoImageId ?? null, clientRequestId]
+        [
+          userId,
+          body.wornOn,
+          body.notes ?? null,
+          body.photoImageId ?? null,
+          clientRequestId,
+          look?.key ?? null,
+          look?.name ?? null,
+        ]
       );
       if (inserted.rows.length === 0) {
         // The same request, a moment earlier, won the race and has committed.
@@ -426,6 +450,9 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
       );
       await lockInventoryRows(client, userId, affected);
 
+      const lookKey = resolved ? await currentLookKey(client, userId, manicureId) : null;
+      const lookGone = Boolean(resolved && lookKey && !hasPolishOfLook(lookKey, resolved.map((p) => p.shadeId)));
+
       const provided: string[] = [];
       if (body.notes !== undefined) provided.push("notes");
       if (body.photoImageId !== undefined) provided.push("photoImageId");
@@ -434,9 +461,19 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
          SET worn_on        = COALESCE($3::date, worn_on),
              notes          = CASE WHEN 'notes' = ANY($6::text[]) THEN $4 ELSE notes END,
              photo_image_id = CASE WHEN 'photoImageId' = ANY($6::text[]) THEN $5::bigint ELSE photo_image_id END,
+             look_key       = CASE WHEN $7::boolean THEN NULL ELSE look_key END,
+             look_name      = CASE WHEN $7::boolean THEN NULL ELSE look_name END,
              updated_at     = now()
          WHERE manicure_id = $1 AND user_id = $2`,
-        [manicureId, userId, body.wornOn ?? null, body.notes ?? null, body.photoImageId ?? null, provided]
+        [
+          manicureId,
+          userId,
+          body.wornOn ?? null,
+          body.notes ?? null,
+          body.photoImageId ?? null,
+          provided,
+          lookGone,
+        ]
       );
       if (resolved) {
         await replaceManicurePolishes(client, manicureId, resolved, { deleteExisting: true });

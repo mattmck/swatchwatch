@@ -108,6 +108,8 @@ function manicureRow(id, m) {
     id: String(id),
     wornOn: m.wornOn,
     notes: m.notes,
+    lookKey: m.lookKey ?? null,
+    lookName: m.lookName ?? null,
     photoImageId: m.photo ? String(m.photo) : null,
     photoStorageUrl: photo && (photo.ownerId === m.userId || !USERS[photo.ownerId]) ? photo.url : null,
     createdAt: new Date("2026-10-17T00:00:00Z"),
@@ -199,7 +201,7 @@ function handle(via, rawSql, params = []) {
     const allowed = image && (image.ownerId === userId || (!USERS[image.ownerId] && linked));
     return { rows: allowed ? [{ storageUrl: image.url, ownerId: String(image.ownerId) }] : [] };
   }
-  if (/^INSERT INTO manicure \(user_id, worn_on, notes, photo_image_id, client_request_id\).* ON CONFLICT \(user_id, client_request_id\) WHERE client_request_id IS NOT NULL DO NOTHING/.test(sql)) {
+  if (/^INSERT INTO manicure \(user_id, worn_on, notes, photo_image_id, client_request_id, look_key, look_name\).* ON CONFLICT \(user_id, client_request_id\) WHERE client_request_id IS NOT NULL DO NOTHING/.test(sql)) {
     const conflict = [...state.manicures.values()].some(
       (m) => params[4] !== null && m.userId === Number(params[0]) && m.clientRequestId === params[4]
     );
@@ -211,6 +213,8 @@ function handle(via, rawSql, params = []) {
       notes: params[2],
       photo: params[3] === null ? null : Number(params[3]),
       clientRequestId: params[4],
+      lookKey: params[5],
+      lookName: params[6],
       polishes: [],
     });
     return { rows: [{ manicureId: String(id) }] };
@@ -228,6 +232,10 @@ function handle(via, rawSql, params = []) {
     const m = state.manicures.get(Number(params[0]));
     return { rows: m && m.userId === Number(params[1]) ? [{ manicure_id: params[0] }] : [] };
   }
+  if (/^SELECT look_key AS "lookKey" FROM manicure WHERE manicure_id = \$1 AND user_id = \$2$/.test(sql)) {
+    const m = state.manicures.get(Number(params[0]));
+    return { rows: m && m.userId === Number(params[1]) ? [{ lookKey: m.lookKey }] : [] };
+  }
   if (/^SELECT DISTINCT shade_id::text AS "shadeId" FROM manicure_polish WHERE manicure_id = \$1$/.test(sql)) {
     const m = state.manicures.get(Number(params[0]));
     return { rows: [...new Set(m.polishes.map((p) => p.shadeId))].map((s) => ({ shadeId: String(s) })) };
@@ -237,6 +245,7 @@ function handle(via, rawSql, params = []) {
     if (m && m.userId === Number(params[1])) {
       if (params[2]) m.wornOn = params[2];
       if (params[5].includes("notes")) m.notes = params[3];
+      if (params[6]) m.lookKey = m.lookName = null;
       if (params[5].includes("photoImageId")) m.photo = params[4] === null ? null : Number(params[4]);
     }
     return { rows: [] };
@@ -476,6 +485,7 @@ describe("lib/manicure — parseManicureBody", () => {
         { inventoryItemId: 102, role: "topper" },
       ],
       clientRequestId: null,
+      look: null,
     });
   });
 
@@ -507,6 +517,20 @@ describe("lib/manicure — parseManicureBody", () => {
     assert.equal(parseManicureBody({ clientRequestId: id, notes: "x" }, "update", NOW).clientRequestId, null);
   });
 
+  it("create takes the look being worn and refuses a malformed one; update ignores it", () => {
+    const polishes = [{ shadeId: 1 }];
+    const key = "french-modern:12,3,-";
+    assert.deepEqual(parseManicureBody({ look: { key, name: " French Modern " }, polishes }, "create", NOW).look, { key, name: "French Modern" });
+    assert.equal(parseManicureBody({ look: null, polishes }, "create", NOW).look, null);
+    for (const bad of [{}, "French Modern", { key: "french-modern", name: "x" }, { key: `${key};--`, name: "x" }]) {
+      rejects({ look: bad, polishes }, "create", /look\.key is invalid/);
+    }
+    // Postgres refuses a NUL.
+    assert.equal(parseManicureBody({ look: { key, name: "Date\u0000\n night" }, polishes }, "create", NOW).look.name, "Date night");
+    for (const name of [undefined, "", "  ", "\u0000", 5, "x".repeat(81)]) rejects({ look: { key, name }, polishes }, "create", /look\.name must be/);
+    assert.equal(parseManicureBody({ look: { key, name: "x" }, notes: "x" }, "update", NOW).look, null);
+  });
+
   it("rejects missing, empty, oversized and malformed polish lists", () => {
     rejects({}, "create", /polishes is required/);
     rejects({ polishes: [] }, "create", /at least one/);
@@ -535,6 +559,7 @@ describe("lib/manicure — parseManicureBody", () => {
       photoImageId: null,
       polishes: undefined,
       clientRequestId: null,
+      look: null,
     });
     rejects({}, "update", /Nothing to update/);
     rejects([], "update", /JSON object/);
@@ -773,6 +798,26 @@ describe("manicures — wear stats", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // Read paths
 // ═══════════════════════════════════════════════════════════════════════════
+
+describe("manicures — the look a mani was logged from (#1015)", () => {
+  const look = { key: "french-modern:10,11,-", name: "French Modern" };
+
+  it("is kept with the mani, listed, and gone once none of its polishes is left", async () => {
+    const logged = await create({ wornOn: "2026-10-14", polishes: [{ shadeId: 10 }, { shadeId: 11 }], look });
+    assert.equal(logged.status, 201);
+    assert.deepEqual(logged.jsonBody.look, look);
+    const { id } = logged.jsonBody;
+    assert.deepEqual((await update(id, { notes: "chipped" })).jsonBody.look, look);
+    assert.deepEqual((await update(id, { polishes: [{ shadeId: 11 }, { shadeId: 12 }] })).jsonBody.look, look);
+    assert.equal((await update(id, { polishes: [{ shadeId: 12 }] })).jsonBody.look, null);
+    const plain = await create({ wornOn: "2026-10-15", polishes: [{ shadeId: 10 }] });
+    assert.equal(plain.jsonBody.look, null);
+    // Every polish of the look was exchanged in the form before it was logged.
+    const other = await create({ wornOn: "2026-10-16", polishes: [{ shadeId: 12 }], look });
+    assert.equal(other.status, 201);
+    assert.equal(other.jsonBody.look, null);
+  });
+});
 
 describe("manicures — sending a create request twice (#990)", () => {
   const REQUEST_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";

@@ -762,8 +762,17 @@ CREATE TABLE manicure (
   -- One id per mani the client wants to log, sent with every attempt, so a repeated create request
   -- answers with the first mani (migration 20261227052801523_manicure-client-request-id, #990).
   client_request_id UUID,
+  -- The look it was logged from with "Wear this": its key (as user_look.look_key; no foreign key, a look
+  -- can be worn unsaved) and its name then (migration 20261227111026000_manicure-look, #1015).
+  look_key TEXT,
+  look_name TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT chk_manicure_look CHECK (
+    (look_key IS NULL) = (look_name IS NULL)
+    AND char_length(look_key) BETWEEN 3 AND 160
+    AND char_length(look_name) BETWEEN 1 AND 80
+  )
 );
 
 CREATE INDEX idx_manicure_user_worn_on

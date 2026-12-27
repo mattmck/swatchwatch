@@ -13,7 +13,8 @@
  * 1. **Templates.** `LOOK_TEMPLATES` holds 18 named looks (Glazed Donut, Office Neutral, …). Each
  *    has target hexes per step (Base, two accents such as Accent nail + Tip so every look has three
  *    colors, optional Topper), the occasions/moods/finishes
- *    it suits, and a difficulty/time. `rankTemplatesForVibe` scores them: +3 occasion match, +3
+ *    it suits, and a difficulty/time. No text about its colors: an accent may be any harmony of the
+ *    base, so the description is written from the polishes chosen (`describeLook`). `rankTemplatesForVibe` scores them: +3 occasion match, +3
  *    mood match, +2 finish match, plus a seeded jitter (`TEMPLATE_JITTER`) so Shuffle varies.
  * 2. **Base.** Owned polishes ranked by OKLAB distance to the template's base hex plus a finish
  *    penalty (`finishPenalty`: 0 when the polish has a preferred finish, then by the shared
@@ -60,6 +61,11 @@
  *    or, unless owned only, from the catalog; the owned guesses are then offered as swaps. So an
  *    owned guess still leads to a catalog query (`catalogQueriesForLooks`), and every list puts
  *    measured shades first. Clients label a guess "Estimated color".
+ * 11. **With one polish** (`include`, "Looks with this polish"): every look has that polish, in the step
+ *    whose template color is nearest it and where the rules above allow it (its finish is not held
+ *    against it). As an accent it decides which bases and other accents fit beside it. Templates with no
+ *    place for it are left out, so there may be fewer looks or none. The second pass (`fillLooks`)
+ *    keeps it in the step of the first.
  */
 import type { ColorFamily } from "../color/color-family";
 import { classifyHexColorFamily } from "../color/color-family";
@@ -73,6 +79,8 @@ import { resolveDisplayHex, resolvePolishFinishes, type Polish } from "../types/
 import { resolveProductCategory } from "../constants/product-categories";
 import type { LookFinish, LookMood, LookOccasion, LookStepRole, LookStepSource, LookVibe } from "../types/looks";
 import type { SkinTone } from "../types/looks";
+import { colorsCountedAs } from "./counts-as";
+import { describeLook } from "./describe";
 import { SKIN_TIE_BAND, skinToneAdjustment } from "./skin-tone";
 import { createSeededRandom, type RandomSource } from "./seeded-random";
 
@@ -134,6 +142,8 @@ export interface LookTemplateStep {
   label: string;
   /** Target color (`#RRGGBB`, uppercase). */
   hex: string;
+  /** What a trend set calls this color, e.g. "midnight black". */
+  colorName?: string;
   /** Preferred polish finishes (lowercase); empty/omitted = any. */
   finishes?: readonly string[];
   /** Accent steps only (default `fixed`). */
@@ -145,7 +155,8 @@ export interface LookTemplateStep {
 export interface LookTemplate {
   id: string;
   name: string;
-  description: string;
+  /** Title of the trend set it belongs to. */
+  setTitle?: string;
   occasions: readonly LookOccasion[];
   moods: readonly LookMood[];
   finishes: readonly LookFinish[];
@@ -171,7 +182,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "glazed-donut",
     name: "Glazed Donut",
-    description: "Milky sheer base, a rosy pearl accent nail and a lilac tip, under a pearly chrome glaze.",
     occasions: ["everyday", "date", "formal"],
     moods: ["soft"],
     finishes: ["sheer", "chrome"],
@@ -187,7 +197,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "office-neutral",
     name: "Office Neutral",
-    description: "Polished nude with a tonal accent nail and a soft cream tip.",
     occasions: ["work", "everyday"],
     moods: ["soft"],
     finishes: ["gloss", "matte"],
@@ -202,7 +211,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "soft-chrome",
     name: "Soft Chrome",
-    description: "Blush base, a dusty rose accent nail and a silver tip, buffed with chrome.",
     occasions: ["date", "party", "formal"],
     moods: ["soft", "edgy"],
     finishes: ["chrome"],
@@ -218,7 +226,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "galaxy-fade",
     name: "Galaxy Fade",
-    description: "Midnight navy fading into violet and magenta, scattered with sparkle.",
     occasions: ["party"],
     moods: ["bold", "playful"],
     finishes: ["holo", "flake"],
@@ -234,7 +241,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "cyber-violet",
     name: "Cyber Violet",
-    description: "Electric violet with a neon cyan accent and a hot pink tip.",
     occasions: ["party"],
     moods: ["edgy", "bold"],
     finishes: ["chrome", "holo"],
@@ -249,7 +255,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "berry-gradient",
     name: "Berry Gradient",
-    description: "Deep berry melting into a brighter raspberry, with a pink accent nail.",
     occasions: ["date", "formal", "everyday"],
     moods: ["bold"],
     finishes: ["gloss", "sheer"],
@@ -264,7 +269,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "french-modern",
     name: "French Modern",
-    description: "Sheer pink base with a crisp white tip and a rose accent nail.",
     occasions: ["work", "formal", "date", "everyday"],
     moods: ["soft"],
     finishes: ["gloss", "sheer"],
@@ -279,7 +283,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "monochrome-slick",
     name: "Monochrome Slick",
-    description: "Glossy black with a charcoal accent nail and a dove-grey tip.",
     occasions: ["formal", "party", "work"],
     moods: ["edgy"],
     finishes: ["gloss", "matte"],
@@ -294,7 +297,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "classic-red",
     name: "Classic Red",
-    description: "True red with a gold accent nail and a deep wine tip.",
     occasions: ["date", "formal"],
     moods: ["bold"],
     finishes: ["gloss"],
@@ -309,7 +311,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "milk-bath",
     name: "Milk Bath",
-    description: "Milky white with a blush accent nail, a sage tip and floating pink flakes.",
     occasions: ["everyday", "work"],
     moods: ["soft", "playful"],
     finishes: ["sheer", "flake"],
@@ -325,7 +326,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "coral-pop",
     name: "Coral Pop",
-    description: "Juicy coral with a tropical teal accent and a sunny yellow tip.",
     occasions: ["everyday", "party"],
     moods: ["playful", "bold"],
     finishes: ["gloss"],
@@ -340,7 +340,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "matte-mauve",
     name: "Matte Mauve",
-    description: "Velvety mauve with a soft rose accent nail and a deep plum tip.",
     occasions: ["work", "everyday"],
     moods: ["soft"],
     finishes: ["matte"],
@@ -355,7 +354,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "golden-hour",
     name: "Golden Hour",
-    description: "Warm bronze with a gold-leaf accent nail and a deep copper tip.",
     occasions: ["date", "party"],
     moods: ["soft", "bold"],
     finishes: ["chrome"],
@@ -370,7 +368,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "holo-dream",
     name: "Holo Dream",
-    description: "Silvery holo with a lilac accent nail and a baby blue tip.",
     occasions: ["party", "date"],
     moods: ["playful"],
     finishes: ["holo"],
@@ -385,7 +382,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "forest-velvet",
     name: "Forest Velvet",
-    description: "Deep forest green with a gold accent nail and a sage tip.",
     occasions: ["formal", "date"],
     moods: ["edgy", "bold"],
     finishes: ["gloss", "matte"],
@@ -400,7 +396,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "ocean-jelly",
     name: "Ocean Jelly",
-    description: "See-through teal jelly with a deep blue accent nail and a seafoam tip.",
     occasions: ["everyday", "party"],
     moods: ["playful"],
     finishes: ["sheer", "gloss"],
@@ -415,7 +410,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "pink-sparkle",
     name: "Pink Sparkle",
-    description: "Sweet pink with a deeper pink accent nail and a lilac tip, under a sparkly glitter topper.",
     occasions: ["party", "date", "everyday"],
     moods: ["playful", "soft"],
     finishes: ["flake"],
@@ -431,7 +425,6 @@ export const LOOK_TEMPLATES: readonly LookTemplate[] = [
   {
     id: "oxblood-matte",
     name: "Oxblood Matte",
-    description: "Matte oxblood with a glossy black accent nail and an antique gold tip.",
     occasions: ["formal", "party", "date"],
     moods: ["edgy"],
     finishes: ["matte"],
@@ -492,6 +485,8 @@ export interface LookStep {
   label: string;
   /** The template's target color for this step. */
   targetHex: string;
+  /** What the look calls that color, e.g. "midnight black"; without it the words come from the hex. */
+  targetName?: string;
   /** The color to show: the polish's display hex, or the target when there is no polish. */
   hex: string;
   /** null when no polish matched (a template swatch to "Add"). */
@@ -509,6 +504,7 @@ export interface LookStep {
 export interface Look {
   templateId: string;
   name: string;
+  /** Its colors in words, from the polishes in it now (`describeLook`). */
   description: string;
   difficulty: LookDifficulty;
   minutes: number;
@@ -549,6 +545,10 @@ export interface RecommendLooksInput {
    * of the looks already on screen and never replaces them. One that cannot be built is left out.
    */
   templateIds?: readonly string[];
+  /** A polish every look must have, owned or not. With `vibe.ownedOnly` one the user does not own has no look. */
+  include?: Polish | null;
+  /** With `include`, the label of the step it goes in per template id: a second pass keeps the first one's. */
+  includeSteps?: Readonly<Record<string, string>>;
 }
 
 // ── Internals ────────────────────────────────────────────────
@@ -605,6 +605,11 @@ function toCandidate(polish: Polish): Candidate | null {
     topperProduct: category === "topper",
     estimated: isEstimatedDisplayHex(polish),
   };
+}
+
+/** Whether a polish can be in a look at all: a color or topper whose color is known. */
+export function canBeInLook(polish: Polish): boolean {
+  return toCandidate(polish) !== null;
 }
 
 /** 0 when the polish has a preferred finish; otherwise by the shared finish-compatibility rule. */
@@ -673,8 +678,15 @@ function templateSteps(template: LookTemplate, vibe: Vibe, includeToppers = true
   return template.steps;
 }
 
-function scoreBase(c: Candidate, step: LookTemplateStep, vibe: Vibe): Scored {
-  const distance = dist(c.hex, step.hex);
+/** The colors that count as a step's own: more than one only for a black that must be met (`colorsCountedAs`). */
+function stepColors(template: Pick<LookTemplate, "maxDistance">, step: LookTemplateStep): string[] {
+  return template.maxDistance === undefined ? [step.hex] : colorsCountedAs(step.hex);
+}
+
+const nearest = (hex: string, colors: readonly string[]): number => Math.min(...colors.map((color) => dist(hex, color)));
+
+function scoreBase(c: Candidate, step: LookTemplateStep, colors: readonly string[], vibe: Vibe): Scored {
+  const distance = nearest(c.hex, colors);
   return { candidate: c, distance, score: distance + finishPenalty(c.finishes, stepFinishes(step, vibe)) };
 }
 
@@ -691,7 +703,7 @@ function scoreAccent(
   baseHex: string,
   otherHexes: readonly string[] = []
 ): Scored | null {
-  const distance = Math.min(...targets.map((t) => dist(c.hex, t)));
+  const distance = nearest(c.hex, targets);
   if (distance > ACCENT_MAX_DISTANCE) return null;
   const contrast = dist(c.hex, baseHex);
   if (contrast < ACCENT_MIN_CONTRAST) return null;
@@ -757,6 +769,9 @@ interface BuildContext {
   seed: number;
   includeToppers: boolean;
   skinTone: SkinTone | null;
+  /** The polish every look must have. */
+  include: Candidate | null;
+  includeSteps: Readonly<Record<string, string>>;
 }
 
 function emptyStep(step: LookTemplateStep, alternatives: Polish[]): LookStep {
@@ -764,6 +779,7 @@ function emptyStep(step: LookTemplateStep, alternatives: Polish[]): LookStep {
     role: step.role,
     label: step.label,
     targetHex: step.hex,
+    ...(step.colorName ? { targetName: step.colorName } : {}),
     hex: step.hex,
     polish: null,
     source: "template",
@@ -777,6 +793,7 @@ function filledStep(step: LookTemplateStep, scored: Scored, source: LookStepSour
     role: step.role,
     label: step.label,
     targetHex: step.hex,
+    ...(step.colorName ? { targetName: step.colorName } : {}),
     hex: scored.candidate.hex,
     polish: scored.candidate.polish,
     source,
@@ -799,44 +816,86 @@ const asSwaps = (list: readonly Scored[]): Polish[] =>
 /** Whether a base or accent is close enough for this template; toppers are picked by finish. */
 const closeEnough = (template: LookTemplate) => (scored: Scored) => scored.distance <= (template.maxDistance ?? Infinity);
 
-/** Build one look from a template, or null when it can't be built (owned-only, or no diverse base). */
+/** One look from a template, or null: with `ctx.include`, in the first step that has a place for it. */
 function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
+  const { include } = ctx;
+  if (!include) return buildLookWith(template, ctx, null);
+  if (ctx.vibe.ownedOnly && !isOwnedPolish(include.polish)) return null;
+  const kept = ctx.includeSteps[template.id];
+  const places = templateSteps(template, ctx.vibe, ctx.includeToppers)
+    .filter((step) => (step.role === "topper") === isTopOnly(include) && (kept === undefined || step.label === kept))
+    .sort((a, b) => dist(include.hex, a.hex) - dist(include.hex, b.hex));
+  for (const place of places) {
+    const look = buildLookWith(template, ctx, place);
+    if (look) return look;
+  }
+  return null;
+}
+
+/**
+ * Build one look from a template, or null when it can't be built (owned-only, or no diverse base). `place`
+ * is the step that gets `ctx.include`; null when it does not, or there is none.
+ */
+function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTemplateStep | null): Look | null {
   const { vibe } = ctx;
+  const include = place && ctx.include;
   const steps = templateSteps(template, vibe, ctx.includeToppers);
   const baseStep = steps.find((s) => s.role === "base");
   if (!baseStep) return null;
   // No glitter-on-glitter: a look with a topper step never gets a glitter base.
   const hasTopper = steps.some((s) => s.role === "topper");
-  const used = new Set<string>();
+  // The included polish is spoken for: no other step takes it or offers it as a swap.
+  const used = new Set<string>(include ? [include.polish.id] : []);
+  const includeSource = include && isOwnedPolish(include.polish) ? "owned" : "catalog";
   const out: LookStep[] = [];
   const close = closeEnough(template);
+  const baseColors = stepColors(template, baseStep);
+  /** What an accent of this look may be close to, on a base of `baseHex`. */
+  const accentTargets = (step: LookTemplateStep, baseHex: string) => {
+    const harmony = step.harmony ?? "fixed";
+    return [...stepColors(template, step), ...(harmony === "fixed" ? [] : generateHarmonyColors(baseHex, harmony))];
+  };
+  /** An accent that has to be in the look decides which bases it can have. */
+  const suitsInclude = (baseHex: string) => {
+    if (!include || place?.role !== "accent") return true;
+    const scored = scoreAccent(include, place, accentTargets(place, baseHex), baseHex);
+    return scored !== null && close(scored);
+  };
 
   // Base.
   const baseRanked = sortScored(
     ctx.owned
-      .filter((c) => !isTopOnly(c) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
-      .map((c) => scoreBase(c, baseStep, vibe))
-      .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s))
+      .filter((c) => !isTopOnly(c) && !used.has(c.polish.id) && !ctx.usedIds.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
+      .map((c) => scoreBase(c, baseStep, baseColors, vibe))
+      .filter((s) => s.score <= BASE_MAX_DISTANCE && close(s) && suitsInclude(s.candidate.hex))
       .map((s) => withSkinTone(s, ctx.skinTone))
       .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
   );
-  if (baseRanked.length === 0 && vibe.ownedOnly) return null;
+  const includedBase = include && place === baseStep ? scoreBase(include, baseStep, baseColors, vibe) : null;
+  // As far as any owned base, or any to buy, may be.
+  const includeMax = includeSource === "owned" ? BASE_MAX_DISTANCE : CATALOG_MAX_DISTANCE;
+  if (includedBase && (includedBase.distance > includeMax || !close(includedBase) || (hasTopper && include!.family === "glitter"))) return null;
+  if (!includedBase && baseRanked.length === 0 && vibe.ownedOnly) return null;
   // Looked at only when the collection has no measured base.
   const baseCatalog =
-    vibe.ownedOnly || (baseRanked[0] && !baseRanked[0].candidate.estimated)
+    includedBase || vibe.ownedOnly || (baseRanked[0] && !baseRanked[0].candidate.estimated)
       ? []
       : sortScored(
           ctx.catalog
-            .filter((c) => !isTopOnly(c) && !(hasTopper && c.family === "glitter"))
-            .map((c) => scoreBase(c, baseStep, vibe))
-            .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s))
+            .filter((c) => !isTopOnly(c) && !used.has(c.polish.id) && !(hasTopper && c.family === "glitter"))
+            .map((c) => scoreBase(c, baseStep, baseColors, vibe))
+            .filter((s) => s.score <= CATALOG_MAX_DISTANCE && close(s) && suitsInclude(s.candidate.hex))
             .map((s) => withSkinTone(s, ctx.skinTone))
             .filter((s) => diverseFrom(s.candidate.hex, s.candidate.family, s.candidate.polish.id, ctx.chosenBases))
         );
   const baseSource = pickSource(baseRanked, baseCatalog);
   let baseHex: string;
   let baseFamily: string | undefined;
-  if (baseSource === "owned") {
+  if (includedBase) {
+    out.push(filledStep(baseStep, includedBase, includeSource, asSwaps(baseRanked)));
+    baseHex = includedBase.candidate.hex;
+    baseFamily = includedBase.candidate.family;
+  } else if (baseSource === "owned") {
     // With a skin tone the near-ties narrow to the best adjusted scores, so the preference decides
     // among equally good bases and the seed only breaks what is still tied.
     const tieBand = ctx.skinTone ? SKIN_TIE_BAND : BASE_TIE_BAND;
@@ -868,9 +927,10 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
     let rank: (c: Candidate) => Scored | null;
     // Accents are never a polish an earlier look used (toppers may repeat: few people own many).
     if (step.role === "accent") {
-      const harmony = step.harmony ?? "fixed";
-      const targets = harmony === "fixed" ? [step.hex] : [step.hex, ...generateHarmonyColors(baseHex, harmony)];
+      const targets = accentTargets(step, baseHex);
       const otherAccents = out.filter((s) => s.role === "accent").map((s) => s.hex);
+      // The accent that has to be in the look comes first, also when its step is a later one.
+      if (include && place?.role === "accent" && step !== place) otherAccents.push(include.hex);
       rank = (c) => {
         const scored =
           isTopOnly(c) || ctx.usedIds.has(c.polish.id) ? null : scoreAccent(c, step, targets, baseHex, otherAccents);
@@ -880,9 +940,15 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
       rank = (c) => scoreTopper(c, step);
     }
 
+    const included = include && step === place ? rank(include) : null;
+    if (include && step === place && !included) return null;
     const ownedRanked = sortScored(
       ctx.owned.filter((c) => !used.has(c.polish.id)).flatMap((c) => rank(c) ?? [])
     );
+    if (included) {
+      out.push(filledStep(step, included, includeSource, asSwaps(ownedRanked)));
+      continue;
+    }
     if (ownedRanked.length === 0 && vibe.ownedOnly) {
       if (step.optional || step.role === "topper") continue;
       return null;
@@ -917,7 +983,7 @@ function buildLook(template: LookTemplate, ctx: BuildContext): Look | null {
   return {
     templateId: template.id,
     name: template.name,
-    description: template.description,
+    description: describeLook(finalSteps),
     difficulty: template.difficulty,
     minutes: template.minutes,
     steps: finalSteps,
@@ -941,6 +1007,8 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
   const random = seededRandom(input.seed, "templates");
   const jitter = new Map(templates.map((t) => [t.id, random() * TEMPLATE_JITTER]));
 
+  const include = input.include ? toCandidate(input.include) : null;
+  if (input.include && !include) return { looks: [], shortfall: true, ownedCount: owned.length };
   const ctx: BuildContext = {
     vibe: input.vibe,
     owned,
@@ -948,7 +1016,10 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     chosenBases: [],
     usedIds: new Set(),
     seed: input.seed,
-    includeToppers: input.includeToppers ?? true,
+    // A look with a topper has a step for it, whatever is said about toppers in general.
+    includeToppers: (input.includeToppers ?? true) || Boolean(include && isTopOnly(include)),
+    include,
+    includeSteps: input.includeSteps ?? {},
     skinTone: input.skinTone ?? input.vibe.skinTone ?? null,
   };
   const fixed = input.templateIds;
@@ -978,8 +1049,9 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     looks.push(best.look);
     remaining.splice(remaining.indexOf(best.template), 1);
     if (input.templates) continue;
-    for (const step of best.look.steps) if (step.polish) ctx.usedIds.add(step.polish.id);
+    for (const step of best.look.steps) if (step.polish && step.polish.id !== include?.polish.id) ctx.usedIds.add(step.polish.id);
     const base = best.look.steps.find((s) => s.role === "base")!;
+    if (include && base.polish?.id === include.polish.id) continue;
     const baseFinishes = base.polish ? resolvePolishFinishes(base.polish).map((f) => f.toLowerCase()) : [];
     ctx.chosenBases.push({
       id: base.polish?.id ?? null,
@@ -997,9 +1069,15 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
  * ranking can differ, and a look must not turn into another one on screen. One that the new rows
  * leave no room for stays as it was.
  */
-export function fillLooks(first: LooksResult, input: Omit<RecommendLooksInput, "templateIds" | "count">): LooksResult {
+export function fillLooks(first: LooksResult, input: Omit<RecommendLooksInput, "templateIds" | "count" | "includeSteps">): LooksResult {
   if (!input.catalog?.length) return first;
-  const { looks } = recommendLooks({ ...input, count: first.looks.length, templateIds: first.looks.map((l) => l.templateId) });
+  const included = (look: Look) => look.steps.filter((s) => s.polish && s.polish.id === input.include?.id).map((s) => [look.templateId, s.label]);
+  const { looks } = recommendLooks({
+    ...input,
+    count: first.looks.length,
+    templateIds: first.looks.map((l) => l.templateId),
+    includeSteps: Object.fromEntries(first.looks.flatMap(included)),
+  });
   const filled = new Map(looks.map((l) => [l.templateId, l]));
   return { ...first, looks: first.looks.map((l) => filled.get(l.templateId) ?? l) };
 }
@@ -1082,7 +1160,7 @@ export function applyStepSwap(look: Look, index: number, polish: Polish): Look {
   };
   const steps = look.steps.map((s, i) => (i === index ? nextStep : s));
   const ownedSteps = steps.filter((s) => s.source === "owned").length;
-  return { ...look, steps, ownedSteps, missingSteps: steps.length - ownedSteps };
+  return { ...look, description: describeLook(steps), steps, ownedSteps, missingSteps: steps.length - ownedSteps };
 }
 
 /**
@@ -1109,6 +1187,7 @@ export function shopCandidatesForStep(
     : undefined;
   if (!templateStep) return [];
   const used = new Set([...look.steps.flatMap((s) => (s.polish ? [s.polish.id] : [])), ...current.alternatives.map((a) => a.id)]);
+  const colors = stepColors(template!, templateStep);
   const baseHex = look.steps.find((s) => s.role === "base")?.hex ?? templateStep.hex;
   const hasTopper = look.steps.some((s) => s.role === "topper");
 
@@ -1125,11 +1204,11 @@ export function shopCandidatesForStep(
     else if (isTopOnly(c)) s = null;
     else if (role === "base") {
       // No glitter-on-glitter: a look with a topper step never gets a glitter base.
-      s = hasTopper && c.family === "glitter" ? null : scoreBase(c, templateStep, vibe);
+      s = hasTopper && c.family === "glitter" ? null : scoreBase(c, templateStep, colors, vibe);
       within = (scored) => scored.score <= CATALOG_MAX_DISTANCE;
     } else {
       const otherAccents = look.steps.filter((st, i) => i !== index && st.role === "accent").map((st) => st.hex);
-      s = scoreAccent(c, templateStep, [templateStep.hex], baseHex, otherAccents);
+      s = scoreAccent(c, templateStep, colors, baseHex, otherAccents);
     }
     if (s && within(s) && (role === "topper" || closeEnough(template!)(s))) scored.push(s);
   }

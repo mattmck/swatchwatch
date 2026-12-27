@@ -3,6 +3,7 @@ import { formatListAmount, listPriceOf, sumListPrices, type ListPriceSubtotal } 
 import { resolvePolishFinishes } from "../types/polish";
 import type { LookStepRole } from "../types/looks";
 import { wantedShade } from "./color-words";
+import { stepsByPlacement } from "./describe";
 import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, type Look, type LookStep, type Vibe } from "./recommend";
 
 /**
@@ -11,6 +12,37 @@ import { LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, type Look, type LookStep, type 
  * no storage; the page wires them to the UI.
  */
 
+// ── What is possible now ─────────────────────────────────────
+
+export interface LookReadiness {
+  /**
+   * `ready`: the user owns every color (a topper is an extra), so wearing it is the next step. `partly`:
+   * only the base color and maybe more, enough to start from. `no`: without the base there is no look yet.
+   */
+  wear: "ready" | "partly" | "no";
+  /** One line on what is missing; null when the user owns everything. */
+  missing: string | null;
+}
+
+/** What the user can do with a look today, from the polishes they own. */
+export function lookReadiness(look: { steps: readonly Pick<LookStep, "role" | "label" | "source">[] }): LookReadiness {
+  const toAdd = look.steps.filter((step) => step.source !== "owned");
+  const colors = look.steps.filter((step) => step.role !== "topper");
+  const wear = colors.every((step) => step.source === "owned")
+    ? colors.length > 0
+      ? "ready"
+      : "no"
+    : colors.some((step) => step.role === "base" && step.source === "owned")
+      ? "partly"
+      : "no";
+  if (toAdd.length === 0) return { wear, missing: null };
+  if (toAdd.length === look.steps.length) return { wear, missing: "You'd need every polish for this one." };
+  const names = toAdd.map((step) => step.label.toLowerCase());
+  if (wear === "ready") return { wear, missing: `You own every color. Only the ${names.join(" and ")} is missing.` };
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return { wear, missing: `You own ${look.steps.length - toAdd.length} of ${look.steps.length}. Still to add: ${list}.` };
+}
+
 // ── Shopping list ────────────────────────────────────────────
 
 export interface ShoppingItem {
@@ -18,6 +50,8 @@ export interface ShoppingItem {
   label: string;
   /** The template color for this step (what to look for when there is no specific polish). */
   targetHex: string;
+  /** What the look calls that color (`LookStep.targetName`). */
+  targetName?: string;
   /** The color to show: the polish's display hex, or the target color. */
   hex: string;
   /** The catalog polish to buy, or null when only the target color is known. */
@@ -41,6 +75,7 @@ export function shoppingItemsForLook(look: Pick<Look, "steps">): ShoppingItem[] 
       role: step.role,
       label: step.label,
       targetHex: step.targetHex,
+      ...(step.targetName ? { targetName: step.targetName } : {}),
       hex: step.hex,
       polish: step.polish,
       shadeId: step.polish?.id ?? null,
@@ -121,7 +156,7 @@ export type ApplicationKind = "base-coat" | "base" | "accent" | "topper" | "top-
  * What the drawer helpers read from a step: a recommended look's `LookStep`, or a step rebuilt from
  * a shared look's public payload (`/l/`, `lib/look-share.ts`).
  */
-export type DetailStep = Pick<LookStep, "role" | "label" | "targetHex"> & {
+export type DetailStep = Pick<LookStep, "role" | "label" | "targetHex" | "targetName"> & {
   polish: { brand: string; name: string; finish?: string | null; finishes?: readonly string[] | null } | null;
 };
 
@@ -139,18 +174,50 @@ function nameOf(step: DetailStep): string {
   return polishLabel(step) ?? `any ${wantedShade(step)}`;
 }
 
-/** Order to apply a look: base coat, base color, accent/tip, topper, top coat. */
+/** Which finger takes a look's accent nails, in order. */
+const ACCENT_FINGERS = ["ring", "middle", "index"];
+
+/**
+ * How to apply a look, in the order to do it: base coat, base color, accent nails, then what goes over the
+ * dry base (a blend, tips), topper, top coat. Each step names its polish and the nails it goes on. Where a
+ * step goes comes from its label (`stepPlacement`), so a saved look and a shared one read the same.
+ */
 export function applicationOrder(look: { steps: readonly DetailStep[] }): ApplicationStep[] {
-  const out: ApplicationStep[] = [{ kind: "base-coat", title: "Base coat", text: "One thin coat of clear base coat; let it dry." }];
-  const byRole = (role: LookStepRole) => look.steps.filter((s) => s.role === role);
-  for (const step of byRole("base")) {
-    out.push({ kind: "base", title: step.label, text: `Two thin coats of ${nameOf(step)}; let each dry before the next.` });
+  const { base, nail, tips, fade, cloud, topper } = stepsByPlacement(look.steps);
+  const out: ApplicationStep[] = [{ kind: "base-coat", title: "Base coat", text: "One thin coat of clear base coat on every nail; let it dry." }];
+  const fingers = nail.map((_, index) => ACCENT_FINGERS[Math.min(index, ACCENT_FINGERS.length - 1)]);
+  const others = fingers.length === 0 ? "every nail" : `every nail but the ${fingers.join(" and ")} fingers`;
+  for (const step of base) {
+    out.push({ kind: "base", title: step.label, text: `Two thin coats of ${nameOf(step)} on ${others}; let each dry before the next.` });
   }
-  for (const step of byRole("accent")) {
-    out.push({ kind: "accent", title: step.label, text: `${nameOf(step)} on the accent nail or tip, after the base is fully dry.` });
+  for (const [index, step] of nail.entries()) {
+    out.push({ kind: "accent", title: step.label, text: `Two thin coats of ${nameOf(step)} on the ${fingers[index]} finger of each hand.` });
   }
-  for (const step of byRole("topper")) {
-    out.push({ kind: "topper", title: step.label, text: `Dab or sponge ${nameOf(step)} over the dry color, where you want the sparkle.` });
+  // The rest goes over the base color, so not on the accent nails.
+  const over = fingers.length === 0 ? "every nail" : "the nails in the base color";
+  for (const step of fade) {
+    out.push({
+      kind: "accent",
+      title: step.label,
+      text: `Once the base is fully dry, paint a stripe of the base color and a stripe of ${nameOf(step)} side by side on a makeup sponge, and dab it on ${over} until the two blend. Two or three light layers.`,
+    });
+  }
+  for (const step of cloud) {
+    out.push({ kind: "accent", title: step.label, text: `With a clean bit of the sponge, dab a little ${nameOf(step)} over the blend, here and there.` });
+  }
+  for (const step of tips) {
+    out.push({
+      kind: "accent",
+      title: step.label,
+      text: `Once the base is fully dry, paint ${nameOf(step)} across the tips of ${over}. A guide sticker or a small brush keeps the edge even.`,
+    });
+  }
+  for (const step of topper) {
+    out.push({
+      kind: "topper",
+      title: step.label,
+      text: `Once every color is dry, dab one thin layer of ${nameOf(step)} over all the nails, or only where you want it to show.`,
+    });
   }
   const matte = look.steps.some((s) => finishesOf(s).includes("matte"));
   out.push({
@@ -191,7 +258,7 @@ export function finishNotes(look: { steps: readonly DetailStep[] }): FinishNote[
   const notes: FinishNote[] = [];
   for (const step of look.steps) {
     for (const finish of finishesOf(step)) {
-      const note = FINISH_NOTES[finish];
+      const note = Object.hasOwn(FINISH_NOTES, finish) ? FINISH_NOTES[finish] : null;
       if (!note || seen.has(finish)) continue;
       seen.add(finish);
       notes.push({ finish, note });

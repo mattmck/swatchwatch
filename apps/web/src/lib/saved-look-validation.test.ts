@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_SAVED_LOOKS, savedLookKey, validateSavedLookInput } from "swatchwatch-shared";
+import { MAX_LOOK_NAME_LENGTH, MAX_SAVED_LOOKS, isSavedLookKey, normalizeLookName, savedLookKey, validateSavedLookInput } from "swatchwatch-shared";
 
 const valid = {
   id: "office-neutral:12,-",
@@ -12,6 +12,29 @@ const valid = {
     { role: "accent", label: "Accent nail", hex: "#a8846a", source: "template" },
   ],
 };
+
+describe("a look's name and key", () => {
+  it("keeps a name to one tidy line of at most 60 characters", () => {
+    assert.equal(normalizeLookName("  Mum\u2019s \n 60th\t"), "Mum\u2019s 60th");
+    assert.equal(normalizeLookName("a\u0000b"), "a b");
+    assert.equal(normalizeLookName("x".repeat(MAX_LOOK_NAME_LENGTH))?.length, 60);
+    for (const bad of ["", " \n ", "x".repeat(61), null, 5]) assert.equal(normalizeLookName(bad), null);
+  });
+
+  it("leaves no control character in a saved look's own text, which the database would refuse", () => {
+    const result = validateSavedLookInput({ ...valid, name: "Office\u0000 Neutral", steps: [{ ...valid.steps[0], label: "Ba\u0000se" }, valid.steps[1]] });
+    assert.ok(result.ok);
+    assert.deepEqual([result.look.name, result.look.steps[0].label], ["Office Neutral", "Ba se"]);
+    assert.equal(validateSavedLookInput({ ...valid, name: "\u0000" }).ok, false);
+  });
+
+  it("does not depend on the name: a renamed look keeps its key", () => {
+    const renamed = validateSavedLookInput({ ...valid, name: "Court date" });
+    assert.ok(renamed.ok && renamed.look.id === valid.id);
+    assert.ok(isSavedLookKey(valid.id));
+    for (const bad of ["office-neutral", "Office:1", "a:1;2", "", null]) assert.equal(isSavedLookKey(bad), false);
+  });
+});
 
 describe("validateSavedLookInput", () => {
   it("accepts a well-formed look and normalizes it", () => {

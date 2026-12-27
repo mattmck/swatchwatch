@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, WandSparkles } from "lucide-react";
-import type { LookShareStatus, ManicurePolishRole, Polish } from "swatchwatch-shared";
+import type { LookShareStatus, ManicureLook, ManicurePolishRole, Polish } from "swatchwatch-shared";
 import { TREND_MAX_DISTANCE, lookFillQueries, trendLookTemplates } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { BrandSpinner } from "@/components/brand-spinner";
@@ -34,6 +34,7 @@ import {
   type Vibe,
 } from "@/lib/looks";
 import { toSavedLook, type SavedLook } from "@/lib/looks-saved";
+import { lookShareTitle } from "@/lib/look-share";
 import { applyLookSwaps, wearEntries, withLookSwap } from "@/lib/looks-swaps";
 import {
   buildLooksPageQuery,
@@ -66,6 +67,7 @@ import { SavedLooks } from "./saved-looks";
 import { ShoppingListDialog } from "./shopping-list-dialog";
 import { useLookFill } from "./use-look-fill";
 import { TrendingSets } from "./trending-sets";
+import { useIncludedPolish } from "./use-included-polish";
 import { useSavedLooks, type SaveLookOptions } from "./use-saved-looks";
 import { useTrendSets } from "./use-trend-sets";
 import { VibeSelector } from "./vibe-selector";
@@ -78,8 +80,13 @@ export default function LooksPage() {
   );
 }
 
-/** Mani-log entries to start with. */
-type WearEntries = { shadeId: string; role: ManicurePolishRole }[];
+/** A look being worn: the mani form's entries to start with, and what the mani keeps of the look. */
+interface Wear {
+  entries: { shadeId: string; role: ManicurePolishRole }[];
+  look: ManicureLook;
+}
+
+const shareTargetOf = (look: SavedLook): LookShareTarget => ({ lookKey: look.id, name: look.name, shareTitle: lookShareTitle(look) });
 
 /** What a full account was asked to take: the look, and whether its share dialog comes next. */
 interface FullAccount extends ReplaceRequest {
@@ -95,6 +102,8 @@ interface LooksAsk {
   toppers: boolean;
   /** The set's own looks; the built-in ones when omitted. */
   templates?: readonly LookTemplate[];
+  /** The polish every look must have. */
+  include?: Polish;
 }
 
 /** The user's owned polishes. A failed request is `error`, never an empty collection. */
@@ -140,6 +149,8 @@ function LooksPageContent() {
 
   const { owned, status: ownedStatus, retry: retryOwned } = useOwnedPolishes();
   const ownedById = useMemo(() => (owned ? new Map(owned.map((p) => [p.id, p])) : null), [owned]);
+  const included = useIncludedPolish(state.withPolish, ownedById);
+  const { polish: include } = included;
   const saved = useSavedLooks();
   // Live share links by saved-look key; null until they are loaded or when SHAREABLE_LOOKS_ENABLED is off.
   const [shares, setShares] = useState<ReadonlyMap<string, LookShareStatus> | null>(null);
@@ -171,7 +182,7 @@ function LooksPageContent() {
   const [wishlisted, setWishlisted] = useState<ReadonlySet<string>>(() => new Set());
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking: isGuardChecking } = useAddGuard();
   const [wishlistBusy, setWishlistBusy] = useState<ReadonlySet<string>>(() => new Set());
-  const [wear, setWear] = useState<WearEntries | null>(null);
+  const [wear, setWear] = useState<Wear | null>(null);
   const [todayIso] = useState(() => toLocalIsoDate(new Date()));
   /** The last swap, said once to a screen reader; tied to the looks it was made in. */
   const [swapSaid, setSwapSaid] = useState<{ key: string; text: string } | null>(null);
@@ -255,7 +266,11 @@ function LooksPageContent() {
   );
 
   const ask = useMemo((): LooksAsk | null => {
-    if (view !== "trending") return { key: stateKey, ...state };
+    if (view !== "trending") {
+      // Without the polish the looks would be other ones: wait for it, or say that it is not there.
+      if (included.status === "loading" || included.status === "error") return null;
+      return { key: stateKey, vibe: state.vibe, seed: state.seed, toppers: state.toppers, ...(include ? { include } : {}) };
+    }
     if (!openTrend) return null;
     // Owned only, Include toppers and the skin tone are about the user, so they hold for a set too.
     const { ownedOnly, skinTone } = state.vibe;
@@ -266,13 +281,13 @@ function LooksPageContent() {
       toppers: state.toppers,
       templates: trendLookTemplates(openTrend),
     };
-  }, [view, openTrend, state, stateKey]);
+  }, [view, openTrend, state, stateKey, included.status, include]);
 
   // Pass 1: owned polishes only. Its gaps decide which catalog rows to fetch.
   const ownedResult = useMemo(
     () =>
       owned && ask
-        ? recommendLooks({ polishes: owned, vibe: ask.vibe, seed: ask.seed, includeToppers: ask.toppers, templates: ask.templates })
+        ? recommendLooks({ polishes: owned, vibe: ask.vibe, seed: ask.seed, includeToppers: ask.toppers, templates: ask.templates, include: ask.include })
         : null,
     [owned, ask]
   );
@@ -299,8 +314,8 @@ function LooksPageContent() {
   // Pass 2: the same looks, with catalog rows for the gaps.
   const result = useMemo(() => {
     if (!owned || !ownedResult || !ask) return null;
-    const { vibe, seed, toppers, templates } = ask;
-    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers, templates });
+    const { vibe, seed, toppers, templates, include } = ask;
+    return fillLooks(ownedResult, { polishes: owned, catalog: gaps.rows, vibe, seed, includeToppers: toppers, templates, include });
   }, [owned, ownedResult, gaps.rows, ask]);
 
   const looks = useMemo(
@@ -325,15 +340,15 @@ function LooksPageContent() {
     });
   }, [result, gaps.settled, ask]);
 
-  const { vibe, seed, toppers } = state;
+  const { vibe, seed, toppers, withPolish } = state;
 
   function changeVibe(next: Vibe) {
     if (next.skinTone !== vibe.skinTone) writeStoredSkinTone(userIdRef.current, next.skinTone ?? null);
-    setState({ vibe: next, seed, toppers }, "vibe");
+    setState({ ...state, vibe: next }, "vibe");
   }
 
   function changeToppers(next: boolean) {
-    setState({ vibe, seed, toppers: next }, "vibe");
+    setState({ ...state, toppers: next }, "vibe");
   }
 
   function colorSearchOpened(look: Pick<Look, "templateId" | "ownedSteps" | "missingSteps">, surface: LooksSurface, position: number) {
@@ -343,7 +358,7 @@ function LooksPageContent() {
   function shuffle() {
     // A fresh seed per click; 1 is the default (omitted from the URL), so stay above it.
     const next = 2 + Math.floor(Math.random() * 1_000_000);
-    setState({ vibe, seed: next === seed ? next + 1 : next, toppers }, "shuffle");
+    setState({ ...state, seed: next === seed ? next + 1 : next }, "shuffle");
   }
 
   function swap(look: Look, stepIndex: number, polish: Polish) {
@@ -411,7 +426,8 @@ function LooksPageContent() {
   function wearLook(look: Look, position: number) {
     const swapped = place.swaps.some((s) => s.templateId === look.templateId);
     trackLooksWearClicked({ look, position, swapped });
-    setWear(wearEntries(look));
+    const entry = savedCopy(look);
+    setWear({ entries: wearEntries(look), look: { key: entry.id, name: entry.name } });
   }
 
   /** Save to the account and say what happened. A full account asks which look makes room. */
@@ -433,7 +449,7 @@ function LooksPageContent() {
     if (outcome.kind === "saved") {
       // The API may not have needed the replacement, and then its link still works: ask, don't assume.
       if (options?.replace) setSharesAsked((n) => n + 1);
-      if (thenShare) setShareTarget({ lookKey: outcome.look.id, name: outcome.look.name });
+      if (thenShare) setShareTarget(shareTargetOf(outcome.look));
       else toast.success(`Saved ${entry.name}`);
     } else if (outcome.kind === "device" && !thenShare) {
       toast.success(`Saved ${entry.name} on this device`, { description: "It will sync to your account next time." });
@@ -444,7 +460,23 @@ function LooksPageContent() {
     }
   }
 
-  const savedCopy = (look: Look) => toSavedLook(look, ask?.vibe ?? vibe, new Date());
+  /** The look as it is saved, with the name it has there, or as it would be. */
+  function savedCopy(look: Look): SavedLook {
+    const entry = toSavedLook(look, ask?.vibe ?? vibe, new Date());
+    return saved.looks.find((l) => l.id === entry.id) ?? entry;
+  }
+
+  async function renameLook(look: SavedLook, name: string): Promise<boolean> {
+    const renamed = await saved.rename(look, name);
+    if (renamed) toast.success(`Now called ${name}`);
+    else toast.error("Couldn't rename this look", { description: "Check your connection and try again." });
+    return renamed;
+  }
+
+  /** The mani is in the log, or may be: a saved look says when it was worn. */
+  function worn() {
+    if (wear && saved.ids.has(wear.look.key)) saved.retry();
+  }
 
   async function removeLook(look: SavedLook): Promise<boolean> {
     // Removing the look ends its link, so ask, also while nobody knows whether it has one.
@@ -478,7 +510,7 @@ function LooksPageContent() {
   /** Open the Share link dialog. The link needs the account's copy, so a look not there yet is saved first. */
   function shareLook(entry: SavedLook) {
     const inAccount = saved.ids.has(entry.id) && !saved.pendingIds.has(entry.id);
-    if (inAccount) setShareTarget({ lookKey: entry.id, name: entry.name });
+    if (inAccount) setShareTarget(shareTargetOf(entry));
     else void saveLook(entry, true);
   }
 
@@ -515,11 +547,12 @@ function LooksPageContent() {
       swapped: false,
       surface: "saved",
     });
-    setWear(
-      wearEntries({
+    setWear({
+      look: { key: look.id, name: look.name },
+      entries: wearEntries({
         steps: steps.map((s) => ({ role: s.role, label: s.label, hex: s.hex, targetHex: s.hex, polish: ownedById.get(s.shadeId!)!, source: "owned", distance: null, alternatives: [] })),
-      })
-    );
+      }),
+    });
   }
 
   const ownedCount = result?.ownedCount ?? 0;
@@ -552,7 +585,37 @@ function LooksPageContent() {
 
   // Fewer looks than there could be: a vibe always has three, a set as many as were composed for it.
   const possible = ask?.templates?.length ?? LOOK_COUNT;
-  const shortfallNotice = result && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
+  const anyPolishButton = (
+    <Button type="button" size="sm" variant="outline" onClick={() => setState({ ...state, withPolish: null }, "vibe")}>
+      Show looks with any polish
+    </Button>
+  );
+  /** What "Looks with this polish" is showing, or why it cannot. */
+  const includeNotice =
+    view !== "vibe" || !withPolish ? null : included.status === "gone" ? (
+      <Notice actions={anyPolishButton}>The polish in your link isn&apos;t here, so these are looks with any polish.</Notice>
+    ) : included.status === "error" ? (
+      <Notice
+        alert
+        actions={
+          <>
+            <TryAgainButton onClick={() => tryAgain(included.retry)} />
+            {anyPolishButton}
+          </>
+        }
+      >
+        Couldn&apos;t load the polish these looks are for.
+      </Notice>
+    ) : include ? (
+      <Notice actions={anyPolishButton}>
+        {!result || looks.length > 0
+          ? `Looks with ${include.name} by ${include.brand}.`
+          : ownedOnly && !isOwnedPolish(include)
+            ? `You don't own ${include.name} by ${include.brand}, and Owned only is on.`
+            : `None of our looks has a place for ${include.name} by ${include.brand}${ownedOnly ? " with only polishes you own" : ""}.`}
+      </Notice>
+    ) : null;
+  const shortfallNotice = result && !ask?.include && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
     <Notice
       actions={
         ownedOnly && (
@@ -701,11 +764,13 @@ function LooksPageContent() {
           <SavedLooks
             looks={saved.looks}
             pendingIds={saved.pendingIds}
+            unsentNameIds={saved.unsentNameIds}
             status={saved.status}
             onRetry={() => tryAgain(saved.retry)}
             shares={shares}
             onOpen={(look) => setPlace({ openLook: look.id })}
             onWear={maniLog ? wearSaved : undefined}
+            onRename={renameLook}
             onUpload={(look) => void saveLook(look)}
             onRemove={removeLook}
           />
@@ -741,7 +806,7 @@ function LooksPageContent() {
           </TrendingSets>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+            <aside aria-label="Choose a vibe" className="min-w-0 lg:sticky lg:top-6 lg:self-start">
               <VibeSelector vibe={vibe} onChange={changeVibe} toppers={toppers} onToppersChange={changeToppers} />
             </aside>
 
@@ -751,8 +816,9 @@ function LooksPageContent() {
               className="@container min-w-0 space-y-4"
             >
               {result && ownedCount === 0 && emptyCollectionNotice}
+              {includeNotice}
               {shortfallNotice}
-              {looksArea}
+              {included.status !== "error" && looksArea}
             </section>
           </div>
         )}
@@ -842,8 +908,13 @@ function LooksPageContent() {
           todayIso={todayIso}
           collection={owned ?? []}
           collectionLoading={ownedStatus === "loading"}
-          initialEntries={wear ?? undefined}
-          onSaved={() => setWear(null)}
+          initialEntries={wear?.entries}
+          look={wear?.look}
+          onSaved={() => {
+            worn();
+            setWear(null);
+          }}
+          onUnconfirmed={worn}
         />
       )}
     </div>

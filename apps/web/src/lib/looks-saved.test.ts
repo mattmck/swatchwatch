@@ -6,10 +6,15 @@ import { DEFAULT_VIBE } from "./looks";
 import {
   MAX_SAVED_LOOKS,
   addSavedLook,
+  looksToShow,
   looksToUpload,
   mergeSavedLooks,
+  namesToSend,
+  pendingAfter,
   parseSavedLooks,
   removeSavedLook,
+  renamePending,
+  replaceSavedLook,
   saveFailure,
   suggestedReplacement,
   toSavedLook,
@@ -65,6 +70,17 @@ describe("saved look list", () => {
     assert.equal(parseSavedLooks(JSON.stringify(stored)).length, stored.length, "the copy on this device too");
   });
 
+  it("renames a look in its place, and keeps when it was worn in the copy on this device", () => {
+    const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
+    const list = replaceSavedLook([{ ...saved, id: "x" }, saved], { ...saved, name: "Court date" });
+    assert.deepEqual(list.map((l) => l.name), ["Office Neutral", "Court date"]);
+    const worn = { count: 2, lastOn: "2026-12-24" };
+    assert.deepEqual(parseSavedLooks(JSON.stringify([{ ...saved, worn }]))[0].worn, worn);
+    for (const bad of [null, { count: 0, lastOn: "2026-12-24" }, { count: 1, lastOn: "today" }, 3]) {
+      assert.deepEqual(parseSavedLooks(JSON.stringify([{ ...saved, worn: bad }])), [saved]);
+    }
+  });
+
   it("parses stored JSON defensively", () => {
     const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));
     assert.deepEqual(parseSavedLooks(JSON.stringify([saved])), [saved]);
@@ -78,6 +94,31 @@ describe("saved look list", () => {
 describe("server sync helpers", () => {
   const a = { ...toSavedLook(look, DEFAULT_VIBE, new Date("2026-10-01T00:00:00Z")) };
   const b = { ...a, id: "french-modern:-,-", templateId: "french-modern", savedAt: "2026-10-02T00:00:00.000Z" };
+
+  it("keeps a name given here until the account has it, whichever way the account got the look", () => {
+    // Renamed while it goes up, or after an upload whose answer was lost, or saved from another device.
+    const local = renamePending([b, a], a.id, "Court date");
+    assert.deepEqual(looksToUpload(local, []).map((l) => l.name), ["Court date", b.name], "still a look to upload while the account lacks it");
+    assert.deepEqual(namesToSend(local, [a]).map((l) => l.name), ["Court date"]);
+    const waiting = pendingAfter(local, [a]);
+    assert.deepEqual(waiting, [b, { ...a, name: "Court date", renamed: true, nameOnly: true }]);
+    assert.deepEqual(parseSavedLooks(JSON.stringify(waiting.slice(1))), waiting.slice(1), "also after a reload");
+    assert.deepEqual(looksToShow([a], local).map((l) => [l.id, l.name]), [[b.id, b.name], [a.id, "Court date"]]);
+
+    // Over once the account has the name, or had the look and no longer does.
+    const [, name] = waiting;
+    assert.deepEqual(looksToUpload([name], []), []);
+    assert.deepEqual(pendingAfter([name], [{ ...a, name: "Court date" }]), []);
+    assert.deepEqual(pendingAfter([name], []), []);
+    assert.deepEqual(looksToShow([], [name]), []);
+  });
+
+  it("does not put its first name back on a look that was renamed elsewhere", () => {
+    const elsewhere = { ...a, name: "Court date" };
+    assert.deepEqual(namesToSend([a], [elsewhere]), []);
+    assert.deepEqual(pendingAfter([a], [elsewhere]), []);
+    assert.equal(looksToShow([elsewhere], [a])[0].name, "Court date");
+  });
 
   it("uploads only local looks the server lacks, oldest first", () => {
     const c = { ...a, id: "milk-bath:-", templateId: "milk-bath", savedAt: "2026-10-03T00:00:00.000Z" };
