@@ -20,7 +20,7 @@ export function lookSharePath(token: string): string {
   return `/l/?token=${encodeURIComponent(token)}`;
 }
 
-/** Owner view of one saved look's share link (`GET/POST/DELETE /api/look-share`). */
+/** Owner view of one saved look's share link (`GET/POST/PATCH/DELETE /api/look-share`). */
 export interface LookShareStatus {
   /** The saved look's key (`SavedLook.id`). */
   lookKey: string;
@@ -48,7 +48,8 @@ export interface LookShareListResponse {
 
 /**
  * Body of `POST /api/look-share`: share a saved look (idempotent while the link works; a revoked
- * link gets a new token) and/or set its public display name.
+ * link gets a new token) and/or set its public display name. Also the body of `PATCH`, which only renames
+ * a live link and answers 404 `share_off` when there is none.
  */
 export interface LookShareCreateRequest {
   /** The saved look's key (`SavedLook.id`). The look must already be saved to the account. */
@@ -82,7 +83,7 @@ export interface PublicLookVibe {
   finish: LookFinish | null;
 }
 
-/** Response of the anonymous `GET /api/look/{token}`. */
+/** Response of the anonymous `POST /api/shared-look` (body `PublicShareRequest`). */
 export interface PublicLookResponse {
   /** Owner-chosen display name, or null. Never an email, handle or user id. */
   displayName: string | null;

@@ -3,6 +3,7 @@ import {
   lookSharePath,
   LOOK_SHARE_FEATURE_DISABLED_CODE,
   LOOK_SHARE_REVOKED_CODE,
+  SHARE_OFF_CODE,
   type LookShareListResponse,
   type LookShareStatus,
 } from "swatchwatch-shared";
@@ -22,7 +23,7 @@ import {
 } from "../lib/look-share";
 import { clientIpFromHeaders, TokenBucketLimiter } from "../lib/rate-limit";
 import { trackEvent } from "../lib/telemetry";
-import { generateShareTokenSalt, normalizeShareDisplayName, parseShareToken } from "../lib/wishlist-share";
+import { generateShareTokenSalt, normalizeShareDisplayName, parseShareToken, readPublicShareToken } from "../lib/wishlist-share";
 
 /**
  * Shareable looks: one public, read-only link per saved look, behind `SHAREABLE_LOOKS_ENABLED`
@@ -32,25 +33,24 @@ import { generateShareTokenSalt, normalizeShareDisplayName, parseShareToken } fr
  *   GET    /api/look-share              the caller's live links (re-derives each token)
  *   POST   /api/look-share              share a saved look `{ lookKey, displayName? }`: idempotent
  *                                       while live, a new token after a revoke
+ *   PATCH  /api/look-share              rename a live link, same body; never turns sharing on
  *   DELETE /api/look-share?key=...      revoke (the link answers 410 immediately)
  *
  * Public route (anonymous, rate-limited):
- *   GET    /api/look/{token}            display name, template, vibe and steps (explicit allowlist,
- *                                       `toPublicLook` in lib/look-share.ts)
+ *   POST   /api/shared-look             body `{ token }`: display name, template, vibe and steps (explicit
+ *                                       allowlist, `toPublicLook` in lib/look-share.ts). A POST because the
+ *                                       host logs request URLs.
  *
  * While the flag is off every route answers 404 `{ code: "feature_disabled" }`, before auth.
  */
 
-/** Browser-only caching; shared caches must not keep a page that may be revoked at any time. */
-const PUBLIC_CACHE_CONTROL = "private, max-age=60";
 const PUBLIC_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
   "Referrer-Policy": "no-referrer",
 };
+/** Every public answer: a copy kept for even a minute would outlive the link its owner just turned off. */
 const NO_STORE_HEADERS = { "Cache-Control": "no-store", ...PUBLIC_HEADERS };
 
-/** Longest raw token string we bother to hash for the per-token bucket (valid tokens are 43). */
-const MAX_TOKEN_PARAM_LENGTH = 128;
 /** Longest look key accepted (the `user_look.look_key` CHECK allows 160). */
 const MAX_LOOK_KEY_LENGTH = 160;
 const MAX_BODY_BYTES = 2_000;
@@ -228,6 +228,41 @@ export async function createLookShare(
   }
 }
 
+/** Rename a live link. Updates only: a tab that does not know the link was turned off cannot make a new one. */
+export async function renameLookShare(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number
+): Promise<HttpResponseInit> {
+  const body = await readJsonBody(request);
+  if (!body) return { status: 400, jsonBody: { error: "Request body must be a JSON object" } };
+  const lookKey = readLookKey(body.lookKey);
+  if (!lookKey) return { status: 400, jsonBody: { error: "lookKey is required" } };
+  const displayName = normalizeShareDisplayName(body.displayName);
+  if (!displayName.ok) return { status: 400, jsonBody: { error: displayName.error } };
+
+  try {
+    const result = await query<ShareRow>(
+      `UPDATE look_share ls
+       SET display_name = $3,
+           updated_at = now()
+       FROM user_look ul
+       WHERE ul.user_look_id = ls.user_look_id
+         AND ul.user_id = $1
+         AND ls.user_id = $1
+         AND ul.look_key = $2
+         AND ls.revoked_at IS NULL
+       RETURNING ${SHARE_COLUMNS}`,
+      [userId, lookKey, displayName.value]
+    );
+    const row = result.rows[0];
+    if (!row) return { status: 404, jsonBody: { error: "This look isn't shared right now", code: SHARE_OFF_CODE } };
+    return { status: 200, headers: { "Cache-Control": "no-store" }, jsonBody: toStatus(userId, row) };
+  } catch (error) {
+    return internalServerError(context, error, "Failed to rename look share", "look-share.rename");
+  }
+}
+
 export async function revokeLookShare(
   request: HttpRequest,
   context: InvocationContext,
@@ -334,8 +369,8 @@ export async function getPublicLook(request: HttpRequest, context: InvocationCon
     return tooManyRequests(ipDecision.retryAfterSeconds);
   }
 
-  const rawToken = request.params.token ?? "";
-  if (rawToken.length > MAX_TOKEN_PARAM_LENGTH) return notFound();
+  const rawToken = await readPublicShareToken(request);
+  if (rawToken === null) return notFound();
   const tokenDecision = publicLookTokenLimiter.take(`token:${hashLookShareToken(rawToken)}`);
   if (!tokenDecision.allowed) {
     trackEvent("look_share.rate_limited", { scope: "token" });
@@ -376,7 +411,7 @@ export async function getPublicLook(request: HttpRequest, context: InvocationCon
     trackEvent("look_share.viewed", { stepCount: body.steps.length });
     return {
       status: 200,
-      headers: { "Cache-Control": PUBLIC_CACHE_CONTROL, ...PUBLIC_HEADERS },
+      headers: NO_STORE_HEADERS,
       jsonBody: body,
     };
   } catch (error) {
@@ -398,6 +433,8 @@ async function ownerRoute(
       return listLookShares(request, context, userId);
     case "POST":
       return createLookShare(request, context, userId);
+    case "PATCH":
+      return renameLookShare(request, context, userId);
     case "DELETE":
       return revokeLookShare(request, context, userId);
     default:
@@ -406,15 +443,15 @@ async function ownerRoute(
 }
 
 app.http("look-share", {
-  methods: ["GET", "POST", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "look-share",
   handler: withCors(requireShareableLooks(withAuth(ownerRoute))),
 });
 
 app.http("look-public", {
-  methods: ["GET", "OPTIONS"],
+  methods: ["POST", "OPTIONS"],
   authLevel: "anonymous",
-  route: "look/{token}",
+  route: "shared-look",
   handler: withCors(requireShareableLooks(getPublicLook)),
 });

@@ -161,7 +161,10 @@ function lookShareQuery(text, params) {
       const look = looks.find((l) => l.userLookId === row.userLookId);
       return look && look.lookKey === params[1] && (userId === undefined || row.userId === userId) && (!onlyLive || !row.revokedAt);
     });
-    for (const row of targets) row.revokedAt = nowIso();
+    for (const row of targets) {
+      if (/SET\s+display_name/i.test(text)) row.displayName = params[2];
+      else row.revokedAt = nowIso();
+    }
     return { rows: targets.map(shareRowOut), rowCount: targets.length };
   }
   if (/token_hash\s*=\s*\$1/i.test(text)) {
@@ -342,6 +345,9 @@ const ATTACKER_KEY = "glazed-donut:701,-";
 function share(userId, lookKey, extra = {}) {
   return invoke("look-share", { method: "POST", userId, body: { lookKey, ...extra } });
 }
+function rename(userId, lookKey, displayName) {
+  return invoke("look-share", { method: "PATCH", userId, body: { lookKey, displayName } });
+}
 function list(userId) {
   return invoke("look-share", { method: "GET", userId });
 }
@@ -354,10 +360,9 @@ function revoke(userId, lookKey) {
 }
 function viewPublic(token, ip = freshIp()) {
   return invoke("look-public", {
-    method: "GET",
-    params: { token },
+    method: "POST",
     headers: { "x-forwarded-for": ip },
-    url: `http://localhost:7071/api/look/${token}`,
+    body: { token },
   });
 }
 
@@ -436,6 +441,7 @@ describe("SHAREABLE_LOOKS_ENABLED flag", () => {
       list(OWNER),
       share(OWNER, KEY_A),
       revoke(OWNER, KEY_A),
+      rename(OWNER, KEY_A, "Sam"),
       invoke("look-share", { method: "GET" }), // no auth: still 404, not 401
       viewPublic(token),
     ];
@@ -458,15 +464,16 @@ describe("SHAREABLE_LOOKS_ENABLED flag", () => {
 
 describe("owner share lifecycle", () => {
   it("registers the expected routes", () => {
-    assert.deepEqual([...registeredRoutes["look-share"].methods].sort(), ["DELETE", "GET", "OPTIONS", "POST"]);
+    assert.deepEqual([...registeredRoutes["look-share"].methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST"]);
     assert.equal(registeredRoutes["look-share"].route, "look-share");
-    assert.deepEqual([...registeredRoutes["look-public"].methods].sort(), ["GET", "OPTIONS"]);
-    assert.equal(registeredRoutes["look-public"].route, "look/{token}");
+    assert.deepEqual([...registeredRoutes["look-public"].methods].sort(), ["OPTIONS", "POST"]);
+    assert.equal(registeredRoutes["look-public"].route, "shared-look", "the host logs URLs, so no token in it");
   });
 
   it("requires auth on owner routes", async () => {
     assert.equal((await list(undefined)).status, 401);
     assert.equal((await share(undefined, KEY_A)).status, 401);
+    assert.equal((await rename(undefined, KEY_A, "Sam")).status, 401);
     assert.equal((await revoke(undefined, KEY_A)).status, 401);
   });
 
@@ -496,6 +503,21 @@ describe("owner share lifecycle", () => {
     assert.equal(listed.jsonBody.shares.length, 1);
     assert.equal(listed.jsonBody.shares[0].token, first.jsonBody.token, "list re-derives the same token");
     assert.equal(listed.jsonBody.shares[0].lookKey, KEY_A);
+  });
+
+  it("renames a live link and never makes a new one", async () => {
+    const { token } = (await share(OWNER, KEY_A, { displayName: "Sam" })).jsonBody;
+    const renamed = await rename(OWNER, KEY_A, "Alex");
+    assert.equal(renamed.status, 200);
+    assert.deepEqual([renamed.jsonBody.displayName, renamed.jsonBody.token], ["Alex", token]);
+    assert.equal((await rename(OWNER, KEY_A, "owner@test.dev")).status, 400);
+    assert.equal((await rename(OWNER, "", "Alex")).status, 400);
+
+    await revoke(OWNER, KEY_A);
+    const stale = await rename(OWNER, KEY_A, "Sam");
+    assert.equal(stale.status, 404);
+    assert.equal(stale.jsonBody.code, "share_off");
+    assert.ok(shares.get(11).revokedAt, "the link stays off");
   });
 
   it("rejects bad bodies and unsaved looks", async () => {
@@ -560,6 +582,9 @@ describe("access control", () => {
     const peek = await list(ATTACKER);
     assert.deepEqual(peek.jsonBody.shares, []);
 
+    assert.equal((await rename(ATTACKER, KEY_A, "Mallory")).status, 404);
+    assert.equal(shares.get(11).displayName, "Sam");
+
     const kill = await revoke(ATTACKER, KEY_A);
     assert.equal(kill.status, 200);
     assert.equal(kill.jsonBody.enabled, false);
@@ -577,6 +602,7 @@ describe("access control", () => {
     await share(ATTACKER, ATTACKER_KEY);
     await share(ATTACKER, KEY_A);
     await list(ATTACKER);
+    await rename(ATTACKER, ATTACKER_KEY, "Mallory");
     await revoke(ATTACKER, ATTACKER_KEY);
     await revoke(ATTACKER, KEY_A);
     const scoped = sqlCalls.filter((c) => /look_share|user_look/i.test(c.sql));
@@ -695,12 +721,10 @@ describe("public look payload", () => {
     assert.equal((await viewPublic(token)).status, 404);
   });
 
-  it("sets noindex, no-referrer and short private caching", async () => {
+  it("is never cached, indexed or named in a Referer", async () => {
     const token = (await share(OWNER, KEY_A)).jsonBody.token;
     const response = await viewPublic(token);
-    const cacheControl = headerOf(response, "Cache-Control");
-    assert.ok(Number(/max-age=(\d+)/.exec(cacheControl)[1]) <= 60, cacheControl);
-    assert.match(cacheControl, /\bprivate\b/);
+    assert.equal(headerOf(response, "Cache-Control"), "no-store");
     assert.match(headerOf(response, "X-Robots-Tag"), /noindex/);
     assert.equal(headerOf(response, "Referrer-Policy"), "no-referrer");
   });

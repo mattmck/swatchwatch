@@ -1,6 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   resolveDisplayHex,
+  SHARE_OFF_CODE,
   wishlistSharePath,
   WISHLIST_SHARE_FEATURE_DISABLED_CODE,
   type PublicWishlistItem,
@@ -21,6 +22,7 @@ import {
   isShareableWishlistEnabled,
   normalizeShareDisplayName,
   parseShareToken,
+  readPublicShareToken,
   recoverShareToken,
 } from "../lib/wishlist-share";
 
@@ -30,30 +32,28 @@ import {
  * Owner routes (withAuth, every statement keyed by the caller's user_id):
  *   GET    /api/wishlist-share          current link status (re-derives the token)
  *   POST   /api/wishlist-share          enable (idempotent) / set the public display name
+ *   PATCH  /api/wishlist-share          rename a live link; never turns sharing on
  *   POST   /api/wishlist-share/rotate   new token; the old link stops working immediately
  *   DELETE /api/wishlist-share          revoke (deletes the row; the link 404s immediately)
  *
  * Public route (anonymous, rate-limited):
- *   GET    /api/wishlist/{token}        owner display name + wishlist items (explicit allowlist)
+ *   POST   /api/shared-wishlist         body `{ token }`: owner display name + wishlist items (explicit
+ *                                       allowlist). A POST because the host logs request URLs.
  *
  * While the flag is off every route answers 404 `{ code: "feature_disabled" }`, before auth.
  */
 
 /** Hard cap on items returned by the public page. */
 export const PUBLIC_WISHLIST_MAX_ITEMS = 500;
-/** Browser-only caching; shared caches must not keep a page that may be revoked at any time. */
-const PUBLIC_CACHE_CONTROL = "private, max-age=60";
 const PUBLIC_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
   "Referrer-Policy": "no-referrer",
 };
+/** Every public answer: a copy kept for even a minute would outlive the link its owner just turned off. */
 const NO_STORE_HEADERS = { "Cache-Control": "no-store", ...PUBLIC_HEADERS };
 
 /** Largest accepted owner request body: one display name. */
 const MAX_BODY_BYTES = 8_000;
-
-/** Longest raw token string we bother to hash for the per-token bucket (valid tokens are 43). */
-const MAX_TOKEN_PARAM_LENGTH = 128;
 
 /**
  * Best-effort per-instance limits (see src/lib/rate-limit.ts): each client IP gets a burst of 30
@@ -103,11 +103,17 @@ function toIso(value: string | Date | null | undefined): string | null {
   return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
 }
 
+/**
+ * The shades a public page may name: the shared catalog's. An allowlist, so a status added later stays
+ * private. `excluded` is in it: a catalog accessory (a cuticle oil) is not listed, but it is no secret.
+ */
+const PUBLIC_SHADE_SQL = `s.status IN ('active', 'excluded')`;
+
 /** Wishlist counts for the owner: items the public page shows vs. private submissions it hides. */
 async function wishlistCounts(userId: number): Promise<{ visible: number; hidden: number }> {
   const result = await query<{ visible: number | string; hidden: number | string }>(
-    `SELECT COUNT(*) FILTER (WHERE s.status <> 'user_submitted')::int AS visible,
-            COUNT(*) FILTER (WHERE s.status = 'user_submitted')::int  AS hidden
+    `SELECT COUNT(*) FILTER (WHERE ${PUBLIC_SHADE_SQL})::int     AS visible,
+            COUNT(*) FILTER (WHERE NOT ${PUBLIC_SHADE_SQL})::int AS hidden
      FROM user_inventory_item ui
      JOIN shade s ON s.shade_id = ui.shade_id
      WHERE ui.user_id = $1
@@ -220,6 +226,41 @@ export async function enableWishlistShare(
   }
 }
 
+function shareOff(): HttpResponseInit {
+  return { status: 404, jsonBody: { error: "Your wishlist isn't shared right now", code: SHARE_OFF_CODE } };
+}
+
+/** Rename a live link. Updates only: a tab that does not know sharing was turned off cannot turn it on. */
+export async function renameWishlistShare(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number
+): Promise<HttpResponseInit> {
+  const body = await readJsonBody(request);
+  if (!body) return { status: 400, jsonBody: { error: "Request body must be a JSON object" } };
+  const displayName = normalizeShareDisplayName(body.displayName);
+  if (!displayName.ok) return { status: 400, jsonBody: { error: displayName.error } };
+
+  try {
+    const result = await query<ShareRow>(
+      `UPDATE wishlist_share
+       SET display_name = $2,
+           updated_at = now()
+       WHERE user_id = $1
+       RETURNING ${SHARE_RETURNING}`,
+      [userId, displayName.value]
+    );
+    if (result.rows.length === 0) return shareOff();
+    return {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+      jsonBody: await buildStatus(userId, result.rows[0]),
+    };
+  } catch (error) {
+    return internalServerError(context, error, "Failed to rename wishlist share", "wishlist-share.rename");
+  }
+}
+
 export async function rotateWishlistShare(
   _request: HttpRequest,
   context: InvocationContext,
@@ -238,9 +279,7 @@ export async function rotateWishlistShare(
        RETURNING ${SHARE_RETURNING}`,
       [userId, salt, tokenHash]
     );
-    if (result.rows.length === 0) {
-      return { status: 404, jsonBody: { error: "No wishlist share link to rotate" } };
-    }
+    if (result.rows.length === 0) return shareOff();
     trackEvent("wishlist_share.rotated");
     return {
       status: 200,
@@ -283,6 +322,8 @@ interface PublicItemRow {
   detectedHex: string | null;
   nameHex: string | null;
   imageUrl: string | null;
+  /** Rows before the LIMIT. */
+  totalCount?: number | string;
 }
 
 /**
@@ -299,7 +340,8 @@ const PUBLIC_ITEMS_SQL = `
     s.vendor_hex                          AS "vendorHex",
     s.detected_hex                        AS "detectedHex",
     s.name_hex                            AS "nameHex",
-    swatch_img.storage_url                AS "imageUrl"
+    swatch_img.storage_url                AS "imageUrl",
+    COUNT(*) OVER ()::int                 AS "totalCount"
   FROM user_inventory_item ui
   JOIN shade s ON s.shade_id = ui.shade_id
   JOIN brand b ON b.brand_id = s.brand_id
@@ -313,7 +355,7 @@ const PUBLIC_ITEMS_SQL = `
   ) AS swatch_img ON true
   WHERE ui.user_id = $1
     AND ui.status = 'wishlist'
-    AND s.status <> 'user_submitted'
+    AND ${PUBLIC_SHADE_SQL}
   ORDER BY lower(b.name_canonical), lower(s.shade_name_canonical), s.shade_id
   LIMIT ${PUBLIC_WISHLIST_MAX_ITEMS}`;
 
@@ -359,8 +401,8 @@ export async function getPublicWishlist(
     return tooManyRequests(ipDecision.retryAfterSeconds);
   }
 
-  const rawToken = request.params.token ?? "";
-  if (rawToken.length > MAX_TOKEN_PARAM_LENGTH) return notFound();
+  const rawToken = await readPublicShareToken(request);
+  if (rawToken === null) return notFound();
   const tokenDecision = publicWishlistTokenLimiter.take(`token:${hashShareToken(rawToken)}`);
   if (!tokenDecision.allowed) {
     trackEvent("wishlist_share.rate_limited", { scope: "token" });
@@ -390,11 +432,12 @@ export async function getPublicWishlist(
     const body: PublicWishlistResponse = {
       displayName: share.displayName ?? null,
       items: itemsResult.rows.map((row) => toPublicWishlistItem(row, request.url)),
+      totalCount: Number(itemsResult.rows[0]?.totalCount ?? 0),
     };
     trackEvent("wishlist_share.viewed", { itemCount: body.items.length });
     return {
       status: 200,
-      headers: { "Cache-Control": PUBLIC_CACHE_CONTROL, ...PUBLIC_HEADERS },
+      headers: NO_STORE_HEADERS,
       jsonBody: body,
     };
   } catch (error) {
@@ -416,6 +459,8 @@ async function ownerRoute(
       return getWishlistShare(request, context, userId);
     case "POST":
       return enableWishlistShare(request, context, userId);
+    case "PATCH":
+      return renameWishlistShare(request, context, userId);
     case "DELETE":
       return revokeWishlistShare(request, context, userId);
     default:
@@ -424,7 +469,7 @@ async function ownerRoute(
 }
 
 app.http("wishlist-share", {
-  methods: ["GET", "POST", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "wishlist-share",
   handler: withCors(requireShareableWishlist(withAuth(ownerRoute))),
@@ -438,8 +483,8 @@ app.http("wishlist-share-rotate", {
 });
 
 app.http("wishlist-public", {
-  methods: ["GET", "OPTIONS"],
+  methods: ["POST", "OPTIONS"],
   authLevel: "anonymous",
-  route: "wishlist/{token}",
+  route: "shared-wishlist",
   handler: withCors(requireShareableWishlist(getPublicWishlist)),
 });
