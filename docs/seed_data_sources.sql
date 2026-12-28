@@ -692,6 +692,15 @@ VALUES
     '{"displayName": "PI Colors", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "PI Colors Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 330 products; 307 are single polishes, coats or nail treatments (connectors/store-filters/pi-colors.ts). robots.txt does not disallow products.json. The terms page only refers to the shipping, return and privacy policies: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 330, "accepted": 307, "termsScrapingClause": false}}'::jsonb
   ),
   (
+    'LuridLacquerShopify',
+    'api',
+    'https://luridlacquer.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Lurid Lacquer", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Lurid Lacquer Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 297 products; 283 are single polishes, coats or nail treatments (connectors/store-filters/lurid-lacquer.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 297, "accepted": 283, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
     'RevlonShopify',
     'api',
     'https://revlon.com',
