@@ -424,7 +424,10 @@ Nothing is geo-redundant (intentional). Redis (cache), App Insights (logs), and 
      WHERE updated_at >= '2026-10-18T13:00:00Z' AND NOT (welcome_opt_in AND newsletter_opt_in);
      ```
      If it cannot be read, those opt-outs are lost: people who opted out after the restore point count as yes again.
-  4. Point the app at the restored database, then set `EMAIL_ENABLED=true` and run Deploy Infra again.
+  4. Point the app at the restored database. Then run step 3 once more: opt-outs still work while email is off, so some can have reached the old server meanwhile.
+  5. Switch email on again only when Terraform knows the restored server. Terraform sets `PGHOST` to the server in its state, so a Deploy Infra run after a hand-made change puts the app back on the old database. First make Terraform use the restored server (import it, or change `PGHOST` in `main.tf`) and check that the plan leaves `PGHOST` as it is. Then set `EMAIL_ENABLED=true` and run Deploy Infra.
+
+  A backup from before migration `20261228230000000_site-email` has no email tables. Run the migrations on the restored database before step 2. They give accounts from before 2026-12-29 a yes and a new unsubscribe token, so in step 3 match on the account instead: replace `unsubscribe_token = %L` with `user_id = %L`, and the last argument with `user_id`. A later account's choice is not restored; the person is asked again.
 - **A deleted or overwritten blob** (nail photo, swatch): Portal → container → *Show deleted blobs* → Undelete, or the blob → *Versions* → make a previous version current. CLI: `az storage blob undelete --account-name <acct> -c nail-photos -n <blob> --auth-mode login`.
 - **A deleted container**: `az storage container restore --account-name <acct> --name nail-photos --deleted-version <version>` (find it with `az storage container list --include-deleted`).
 - **Nail photos from the vault** (account gone or past 30 days; only exists when `nail_photo_vault_backup_enabled` is on): Portal → Backup vault → Backup instances → nail photos → Restore, to the same or another storage account.
