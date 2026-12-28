@@ -71,7 +71,8 @@ test.beforeAll(async () => {
   await db.query(`INSERT INTO user_external_identities (user_id, external_id) VALUES ($1, $2)`, [userId, handle]);
 
   api = await request.newContext({ extraHTTPHeaders: { Authorization: `Bearer dev:${userId}` } });
-  const catalog: Polish[] = (await (await api.get(`${API}/polishes?category=color&pageSize=100`)).json()).polishes;
+  // Only with a color: another run may have left a shade without one.
+  const catalog = ((await (await api.get(`${API}/polishes?category=color&pageSize=100`)).json()).polishes as Polish[]).filter((p) => p.vendorHex);
   const take = async (polish: Polish, status: string): Promise<Polish> => {
     const response = await api.put(`${API}/polishes/${polish.id}`, { data: { status, quantity: 1 } });
     expect(response.status(), await response.text()).toBe(200);

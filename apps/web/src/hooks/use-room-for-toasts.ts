@@ -45,8 +45,12 @@ export function useRoomForToasts(ref: RefObject<HTMLElement | null>): void {
     changes.observe(notifications, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-mounted", "data-visible", "style"] });
     // The dialog itself may grow until a toast lies over it.
     const sizes = new ResizeObserver(measure);
-    if (ref.current) sizes.observe(ref.current);
+    const content = ref.current;
+    if (content) sizes.observe(content);
+    // It zooms in, and is a little smaller until then.
+    content?.addEventListener("animationend", measure);
     return () => {
+      content?.removeEventListener("animationend", measure);
       changes.disconnect();
       sizes.disconnect();
     };
