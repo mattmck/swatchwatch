@@ -260,6 +260,8 @@ scenario("a private polish's second color stays with its owner, and dupes go by 
   assert.equal((await api(`/polishes/${mine}`, { as: "owner" })).json.extraColors.length, 1);
   assert.equal((await api(`/polishes/${mine}`, { as: "other" })).status, 404);
   assert.ok(!(await search(PINK, "&pageSize=250", "other")).polishes.some(({ id }) => id === mine));
+  const nearest = await api(`/catalog/nearest-colors?brand=${encodeURIComponent(BRAND)}&hex=${PINK.slice(1)}`, { as: "other" });
+  assert.notEqual(nearest.json.colors[0].nearest?.shadeId, mine);
 
   const pink = await shade("Dupe pink", { hex: PINK, finishes: ["thermal"] });
   const plum = await shade("Dupe plum", { hex: PLUM, finishes: ["thermal"] });
