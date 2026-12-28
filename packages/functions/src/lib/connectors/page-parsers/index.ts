@@ -1,6 +1,7 @@
 import { parseRevlonPage } from "./revlon.js";
 import { parseSallyHansenPage } from "./sally-hansen.js";
 import { parseZoyaPage } from "./zoya.js";
+import { parseEssiePage } from "./essie.js";
 import type { PageParser } from "./types.js";
 
 export type { PageParser, PageShade } from "./types.js";
@@ -13,6 +14,7 @@ const PAGE_PARSERS: Readonly<Record<string, PageParser>> = {
   RevlonSitemap: parseRevlonPage,
   SallyHansenSitemap: parseSallyHansenPage,
   ZoyaSitemap: parseZoyaPage,
+  EssieSitemap: parseEssiePage,
 };
 
 export function pageParserFor(source: string): PageParser | null {

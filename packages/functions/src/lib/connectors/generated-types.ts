@@ -32,6 +32,7 @@ export type SupportedConnectorSource =
   | "DrunkFairyPolishShopify"
   | "EllaMilaShopify"
   | "EmilyDeMollyShopify"
+  | "EssieSitemap"
   | "EtherealLacquerShopify"
   | "FunLacquerShopify"
   | "GS1Lookup"
@@ -136,6 +137,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   DrunkFairyPolishShopify: "Shopify",
   EllaMilaShopify: "Shopify",
   EmilyDeMollyShopify: "Shopify",
+  EssieSitemap: "SitemapJsonLd",
   EtherealLacquerShopify: "Shopify",
   FunLacquerShopify: "Shopify",
   GS1Lookup: "GS1",
@@ -241,6 +243,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "DrunkFairyPolishShopify",
   "EllaMilaShopify",
   "EmilyDeMollyShopify",
+  "EssieSitemap",
   "EtherealLacquerShopify",
   "FunLacquerShopify",
   "GS1Lookup",
