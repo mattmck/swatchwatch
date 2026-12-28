@@ -61,9 +61,7 @@ import { hexToOklab, type OKLab } from "./oklab";
 
 /**
  * The loosest grade that interrupts an add with "You already own a close dupe" (#1041), for whatever
- * decides with `isStoppingDupe`: today the web app. `"medium"` would also ask about similar colors.
- * The Expo app does not read it yet and asks about any match: `confirmDupes` in
- * `apps/mobile/src/lib/add-guard.ts` and `withDupes` in `apps/mobile/src/lib/rapid-add.ts`.
+ * decides with `isStoppingDupe`: the web and the Expo app. `"medium"` would also ask about similar colors.
  */
 export const DUPE_STOP_GRADE: DupeGrade = "high";
 

@@ -37,6 +37,7 @@ import { clearExportFiles } from "@/lib/share-export";
 import { clearPrivateImages } from "@/lib/private-image-loader";
 import { clearTempPhotos } from "@/lib/temp-photos";
 import { clearQuickLogs } from "@/lib/quick-log";
+import { clearPolishWrites } from "@/lib/use-polish-status";
 import { clearUserFeatures } from "@/lib/use-user-features";
 import { claimString, decodeJwtPayload, nameClaim } from "./jwt";
 
@@ -172,6 +173,7 @@ function DevBypassAuthProvider({ children }: { children: ReactNode }) {
     clearPrivateImages();
     clearUserFeatures();
     clearQuickLogs();
+    clearPolishWrites();
     clearTempPhotos();
     clearExportFiles();
     await clearApiCache();
@@ -340,6 +342,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     clearPrivateImages();
     clearUserFeatures();
     clearQuickLogs();
+    clearPolishWrites();
     clearTempPhotos();
     clearExportFiles();
     await clearApiCache();
@@ -363,6 +366,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
       clearPrivateImages();
       clearUserFeatures();
       clearQuickLogs();
+      clearPolishWrites();
       clearTempPhotos();
       clearExportFiles();
       setError("Your session expired. Sign in again.");

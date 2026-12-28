@@ -7,23 +7,28 @@ import { buildFinishOptions } from "@/lib/manual-add";
 import { finishLabel } from "@/lib/finishes";
 import {
   buildEditPatch,
+  changedMeanwhileMessage,
   clampQuantity,
   currencyOptions,
+  draftFor,
   hasEditErrors,
   MAX_QUANTITY,
   nextEditRating,
+  placeOf,
+  startsWithOneBottle,
   validateEditForm,
   type PolishEditErrors,
   type PolishEditForm,
 } from "@/lib/polish-edit";
-import { isOwnedPolish, localIsoDate } from "@/lib/status";
+import { holdsBottles, localIsoDate, POLISH_STATUS_LABELS, statusChoicesFor } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "./polish-form-fields";
 import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
 
 /**
  * "Edit details" sheet on the polish detail screen (web: the edit mode of `/polishes/new`):
- * rating, notes, bottles (owned only), purchase price + currency + date. Brand, shade name,
+ * status and bottles (a polish that comes back from the wishlist or the archive starts at one, and the
+ * sheet says so), rating, notes, purchase price + currency + date. Brand, shade name,
  * finishes and color belong to the shared catalog row, so they are shown read-only, except for
  * the caller's own private shade (`polish.ownSubmitted`), which its creator may keep correcting
  * (catalog write rule, #224). A saved rating or purchase date can be cleared.
@@ -52,9 +57,17 @@ export function EditDetailsSheet(props: {
 function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
   const theme = useTheme();
   const [form, setForm] = useState<PolishEditForm>(initialForm);
+  /** The polish the form was made from. When it is changed elsewhere the draft goes on from what it is now. */
+  const [base, setBase] = useState(polish);
+  const [changed, setChanged] = useState<string | null>(null);
+  const problem = changed ?? failure;
+  if (polish !== base) {
+    setBase(polish);
+    if (placeOf(polish) !== placeOf(base)) setChanged(changedMeanwhileMessage(polish));
+    setForm(draftFor(form, base, polish));
+  }
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
   const finishes = resolvePolishFinishes(polish);
-  const owned = isOwnedPolish(polish);
   const ownShade = Boolean(polish.ownSubmitted);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
@@ -110,7 +123,7 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
           <Button title="Save" variant="brand" compact onPress={save} testID="edit-details-save" />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
-          {failure && <ErrorBanner message={failure} testID="edit-failure" />}
+          {problem && <ErrorBanner message={problem} testID="edit-failure" />}
           {ownShade ? (
             <>
               <AppText variant="small" muted>
@@ -160,8 +173,26 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
             </View>
           </Field>
 
-          {owned && (
-            <Field label="Bottles" error={errors.quantity} hint="Out of this polish? Use “Archive (used up)” on the detail screen.">
+          {polish.status && (
+            <Field label="Status">
+              <View accessibilityRole="radiogroup" accessibilityLabel="Status" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
+                {statusChoicesFor(polish.status).map((status) => (
+                  <Chip key={status} label={POLISH_STATUS_LABELS[status]} role="radio" selected={form.status === status} onPress={() => update("status", status)} />
+                ))}
+              </View>
+            </Field>
+          )}
+
+          {holdsBottles(form.status) && (
+            <Field
+              label="Bottles"
+              error={errors.quantity}
+              hint={
+                startsWithOneBottle(polish, form)
+                  ? "This polish held no bottles. Starting at 1; change it if you have more."
+                  : "Out of this polish? Set its status to Archived."
+              }
+            >
               <QuantityStepper value={form.quantity} max={MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
             </Field>
           )}

@@ -388,6 +388,15 @@ describe("a polish that changed while its row was behind another screen", () => 
       assert.equal(offers(screen, wishlist), false);
     });
 
+    it(`${name}: bought elsewhere right before the ♡ arrived, it is not moved and the row says owned`, async () => {
+      const screen = await start();
+      answerWith({ "PUT /polishes/50": refusal(409, { error: "changed", code: "polish_changed", polish: OWNED_NOW }) });
+      await screen.press(wishlist);
+      assert.deepEqual(screen.bodies("PUT /polishes/50"), [{ status: "wishlist", expected: { status: null } }], "sent once, with its condition");
+      assert.match(screen.text(), /Shade 50 is already in your collection, so nothing was changed\./);
+      assert.equal(offers(screen, wishlist), false);
+    });
+
     it(`${name}: taken off the wishlist elsewhere, the rows are asked for again`, async () => {
       const screen = await start({ ...NONE, status: "wishlist" });
       assert.equal(offers(screen, wishlist), false);
@@ -533,7 +542,25 @@ describe("Rapid Add", () => {
     await screen.press("Add to collection");
     become({ quantity: 4 });
     await screen.press("I bought another");
-    assert.deepEqual(sent, [{ status: "owned", quantity: 5, captureId: "cap-1" }]);
+    assert.deepEqual(sent, [{ status: "owned", quantity: 5, captureId: "cap-1", expected: { status: "owned", quantity: 4 } }]);
+    assert.match(screen.text(), /You now have 5 bottles/);
+  });
+
+  it("another bottle, when one was added elsewhere right before it arrived, is one more than that", async () => {
+    const { screen, become, now } = await scan();
+    become({ status: "owned", quantity: 1 });
+    await screen.press("Add to collection");
+    let refused = false;
+    answerWith({
+      "PUT /polishes/50": () => {
+        if (refused) return now();
+        refused = true;
+        become({ quantity: 4 });
+        return refusal(409, { error: "changed", code: "polish_changed", polish: now() })();
+      },
+    });
+    await screen.press("I bought another");
+    assert.deepEqual(screen.bodies("PUT /polishes/50").map((body) => body.quantity), [2, 5]);
     assert.match(screen.text(), /You now have 5 bottles/);
   });
 
@@ -565,7 +592,7 @@ describe("Rapid Add", () => {
   it("a plain Add still says which scan it came from", async () => {
     const { screen, sent } = await scan();
     await screen.press("Add to collection");
-    assert.deepEqual(sent, [{ status: "owned", quantity: 1, captureId: "cap-1" }]);
+    assert.deepEqual(sent, [{ status: "owned", quantity: 1, captureId: "cap-1", expected: { status: null } }]);
     assert.match(screen.text(), /Added to your collection/);
   });
 
