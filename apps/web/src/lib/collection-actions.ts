@@ -110,7 +110,8 @@ export function optimisticPolish(polish: Polish, action: CollectionAction): Poli
     case "set-status":
       return applyInventoryPatch(polish, statusChangePatch(polish, action.status));
     case "remove-from-wishlist":
-      // Back to a catalog-only row: no inventory status, no bottles.
+      // Back to a catalog-only row: no inventory status, no bottles. The API's answer replaces it when the
+      // polish was somewhere before the wishlist.
       return { ...polish, status: null, quantity: 0, triedAt: null, isUntried: false, inventoryItemId: undefined };
     case "set-tried":
       return applyInventoryPatch(polish, { triedAt: triedAtTimestamp(action.date) });

@@ -74,9 +74,9 @@ VALUES
     'api',
     'https://clionadhcosmetics.com',
     'Storefront terms apply (verify metadata/image usage obligations)',
-    NULL,
+    'https://clionadhcosmetics.com/policies/terms-of-service',
     false,
-    '{"displayName":"Clionadh Cosmetics","priority":"high","mvp":"yes","notes":"Clionadh Cosmetics Shopify store. Storefront is password-locked (/products.json returns 401 as of 2026-10-14); disabled."}'::jsonb
+    '{"displayName": "Clionadh Cosmetics", "currency": "CAD", "priority": "high", "mvp": "yes", "pendingApproval": true, "notes": "Clionadh Cosmetics Shopify store. Storefront is password-locked (/products.json returns 401 as of 2026-10-14); disabled. Update 2026-12-28: the shop is open again, so the password-locked wording above no longer applies. /products.json returns 200 with 399 products (CAD); 133 are single polishes, the rest eyeshadow, sets and tools. robots.txt does not disallow products.json. The terms cover orders, returns and shipping: no automated-access clause. Still disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 399, "accepted": 133, "termsScrapingClause": false}}'::jsonb
   ),
   (
     'OrlyShopify',
@@ -683,13 +683,76 @@ VALUES
     '{"displayName":"Pacifica","currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Pacifica Shopify store (US, USD). Verified 2026-11-08: /products.json returns 200 with Shopify products (250 on page 1; mostly cosmetics: Skin Care 60, Perfume 46, Makeup 33, Haircare 32; polish is a small share). robots.txt does not disallow products.json. Terms: own clause (no \"software robots, spiders, crawlers, or similar data gathering\") — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 250, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
+    'PiColorsShopify',
+    'api',
+    'https://picolors.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    'https://picolors.com/policies/terms-of-service',
+    false,
+    '{"displayName": "PI Colors", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "PI Colors Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 330 products; 307 are single polishes, coats or nail treatments (connectors/store-filters/pi-colors.ts). robots.txt does not disallow products.json. The terms page only refers to the shipping, return and privacy policies: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 330, "accepted": 307, "termsScrapingClause": false}}'::jsonb
+  ),
+  (
+    'LuridLacquerShopify',
+    'api',
+    'https://luridlacquer.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Lurid Lacquer", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Lurid Lacquer Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 297 products; 283 are single polishes, coats or nail treatments (connectors/store-filters/lurid-lacquer.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 297, "accepted": 283, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'JenAndBerriesShopify',
+    'api',
+    'https://jandberries.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Jen & Berries", "currency": "USD", "vendorAliases": {"Archive": "Jen & Berries", "vendor-unknown": "Jen & Berries"}, "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Jen & Berries Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 329 products; 289 are single polishes, coats or nail treatments (connectors/store-filters/jen-and-berries.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 329, "accepted": 289, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'JessicaWooCommerce',
+    'api',
+    'https://jessicacosmetics.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Jessica", "brand": "Jessica", "currency": "GBP", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Jessica WooCommerce store (GBP). Verified 2026-12-28: The WooCommerce Store API returns 200 with 311 products; 253 are single polishes, coats or nail treatments (connectors/store-filters/jessica.ts). No terms page was found on the site (only a privacy policy). robots.txt does not disallow /wp-json/. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "storeApi": true, "robotsTxt": "store-api-not-disallowed", "products": 311, "accepted": 253, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'BcbLacquersShopify',
+    'api',
+    'https://bcblacquers.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "BCB Lacquers", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "BCB Lacquers Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 209 products; 170 are single polishes, coats or nail treatments (connectors/store-filters/bcb-lacquers.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 209, "accepted": 170, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'ArcanaLacquerShopify',
+    'api',
+    'https://arcanalacquer.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    'https://arcanalacquer.com/policies/terms-of-service',
+    false,
+    '{"displayName": "Arcana Lacquer", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Arcana Lacquer Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 134 products; 131 are single polishes, coats or nail treatments (connectors/store-filters/arcana-lacquer.ts). robots.txt does not disallow products.json. The terms page has no terms text: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 134, "accepted": 131, "termsScrapingClause": false}}'::jsonb
+  ),
+  (
+    'LumenShopify',
+    'api',
+    'https://lumennails.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Lumen", "currency": "USD", "vendorAliases": {"Lūmen": "Lumen", "Lumennails": "Lumen"}, "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Lumen Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 112 products; 93 are single polishes, coats or nail treatments (connectors/store-filters/lumen.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 112, "accepted": 93, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
     'RevlonShopify',
     'api',
     'https://revlon.com',
     'Storefront terms apply (verify metadata/image usage obligations)',
-    'https://revlon.com/policies/terms-of-service',
+    'https://www.revlon.com/en/us/pages/terms-of-use',
     false,
-    '{"displayName":"Revlon","currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Revlon Shopify store (US, USD). Verified 2026-11-08: /products.json returns 200 with Shopify products (147 on page 1; a makeup store, polish not on page 1: Tweezers 11, Eyeliner 8, Eye Shadow 7, Foundation 7). robots.txt does not disallow products.json. Terms: own clause (no \"deep link\", \"page-scrape\", \"robot\", \"spider\" or other automatic device) — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 147, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
+    '{"displayName":"Revlon","currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "blocked": "terms", "notes": "Revlon Shopify store (US, USD). Verified 2026-11-08: /products.json returns 200 with Shopify products (147 on page 1; a makeup store, polish not on page 1: Tweezers 11, Eyeliner 8, Eye Shadow 7, Foundation 7). robots.txt does not disallow products.json. Terms: own clause (no \"deep link\", \"page-scrape\", \"robot\", \"spider\" or other automatic device) — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''. Update 2026-12-28: KNOWN BLOCKED. revlon.com is no longer a Shopify store: /products.json answers 404. The new site (Adobe AEM) lists its nail colour as two product pages, and its terms of use (https://www.revlon.com/en/us/pages/terms-of-use, section 5, effective 2022-02-03) forbid any robot, spider, page-scrape or other automatic device, or an equivalent manual process, to access or copy the site, so no connector was built (docs/source-survey-2026-12.md). Lift metadata.blocked only with Revlon''s written OK or a product feed it supplies; the site would then need its own connector.", "verification": {"checkedAt": "2026-12-28", "productsJson": false, "firstPageProducts": 147, "robotsTxt": "site-allowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
     'ModelonesShopify',
@@ -717,6 +780,69 @@ VALUES
     'https://ethereallacquer.com/policies/terms-of-service',
     false,
     '{"displayName":"Ethereal Lacquer","currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Ethereal Lacquer Shopify store (US, USD). Verified 2026-11-08: /products.json returns 200 with Shopify products (9 on page 1; types empty on all 9). robots.txt does not disallow products.json. Terms: own clause (no \"any robot, spider, scraping, data gathering and extraction\" tool) — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 9, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'RevlonSitemap',
+    'api',
+    'https://www.revlon.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://www.revlon.com/en/us/pages/terms-of-use',
+    false,
+    '{"displayName": "Revlon", "brand": "Revlon", "sitemapUrl": "https://www.revlon.com/sitemap.xml", "productUrlPrefixes": ["https://www.revlon.com/en/us/products/revlon-super-lustrous-nail-enamel-", "https://www.revlon.com/en/us/products/ultra-hd-snap-nail-polish-"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Revlon brand store (USD), checked 2026-12-28. Two product pages, each listing its line as JSON-LD variants with shade number, barcode, price and picture. Replaces RevlonShopify, which stays blocked: the site left Shopify. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use, section 5 \"Prohibited Activities\" (effective 2022-02-03): no robot, spider, page-scrape or other automatic device, nor an equivalent manual process. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'SallyHansenSitemap',
+    'api',
+    'https://www.sallyhansen.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://www.sallyhansen.com/en-us/terms-of-use',
+    false,
+    '{"displayName": "Sally Hansen", "brand": "Sally Hansen", "sitemapUrl": "https://www.sallyhansen.com/en-us/sitemap.xml", "productUrlPrefixes": ["https://www.sallyhansen.com/en-us/nail-color/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Sally Hansen brand store (USD), checked 2026-12-28. One page per line, with every shade in the data the page streams to the browser: barcode, the shop''s own color, finish and pictures, but no price. The lamp-cured Salon Gel line and press-on nails are left out. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use: any extraction or other use of the content is prohibited, text and data mining included. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'NailsIncShopify',
+    'api',
+    'https://nailsinc.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://nailsinc.com/pages/terms-conditions',
+    false,
+    '{"displayName": "Nails.INC", "brand": "Nails.INC", "currency": "GBP", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Nails.INC brand store (GBP), checked 2026-12-28. Shopify product list. Titles carry the line (\"Heidi – 1-Step Gel It''s Topless Nail Polish\"), which the name parser cuts. Only the UK listings are read: the US ones have dollar prices in a shop that reports pounds, so about 25 polishes sold only in the US are missing. THE STORE''S TERMS DO NOT ALLOW THIS. Terms and conditions: the site''s content may not be copied, reproduced or republished without written permission. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'ZoyaSitemap',
+    'api',
+    'https://zoya.artofbeauty.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://zoya.artofbeauty.com/content/category/Legal_Statement.html',
+    false,
+    '{"displayName": "Zoya", "brand": "Zoya", "sitemapUrl": "https://zoya.artofbeauty.com/sitemap_zoya.xml", "productUrlPrefixes": ["https://zoya.artofbeauty.com/content/item/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Zoya brand store (USD), checked 2026-12-28. One page per item without structured data; a page is a shade when it has the color family block. Petite bottles, sets and care items are left out. The item number (ZP587) is the vendor code. THE STORE''S TERMS DO NOT ALLOW THIS. Legal Statement: the site may be used only to place an order or as a shopping resource; any other use needs Art of Beauty''s written permission. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'EssieSitemap',
+    'api',
+    'https://www.essie.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://www.essie.com/terms-of-use',
+    false,
+    '{"displayName": "Essie", "brand": "Essie", "sitemapUrl": "https://www.essie.com/sitemap.xml", "productUrlPrefixes": ["https://www.essie.com/nail-polish/enamel/", "https://www.essie.com/nail-polish/quick-dry/", "https://www.essie.com/nail-polish/longwear/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Essie brand store (USD), checked 2026-12-28. One JSON-LD product per shade page; its SKU is the barcode and the address names the line. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use, prohibited conduct (u): no harvesting or scraping of content, and no software or other process to crawl or spider the site. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'MorganTaylorSitemap',
+    'api',
+    'https://gelish.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://gelish.com/terms',
+    false,
+    '{"displayName": "Morgan Taylor", "brand": "Morgan Taylor", "sitemapUrl": "https://gelish.com/sitemap.xml", "productUrlPrefixes": ["https://www.gelish.com/colors/morgan-taylor", "https://gelish.com/colors/morgan-taylor"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Morgan Taylor brand store (USD), checked 2026-12-28. The lacquer line of gelish.com; Gelish itself is gel polish and is left out. The brand''s color pages carry all its products in one script; the SKU is the vendor code. THE STORE''S TERMS DO NOT ALLOW THIS. Terms: no use of data mining, robots or similar data gathering and extraction tools. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'SinfulColorsSitemap',
+    'api',
+    'https://www.sinfulcolors.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://www.sinfulcolors.com/terms-of-use',
+    false,
+    '{"displayName": "Sinful Colors", "brand": "Sinful Colors", "sitemapUrl": "https://www.sinfulcolors.com/sitemap.xml", "productUrlPrefixes": ["https://www.sinfulcolors.com/product/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Sinful Colors brand store (USD), checked 2026-12-28. Plain product pages; the SKU is the barcode. Names come in capitals and are title-cased. The shop shows no prices. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use, \"Prohibited Activities\": no robot, spider, page-scrape or other automatic device, nor an equivalent manual process. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
     'OpiSitemap',
@@ -752,7 +878,7 @@ VALUES
     'Storefront terms apply (verify metadata/image usage obligations)',
     NULL,
     false,
-    '{"displayName":"KBShimmer","brand": "KBShimmer", "currency": "USD", "priority": "high", "mvp": "no", "pendingApproval": true, "blocked": "cloudflare", "notes": "KBShimmer brand store (US, USD) on WordPress. KNOWN BLOCKED: every path answers a Cloudflare challenge (403) to automated requests (November 2026 probe), so the Store API cannot be read. Registered disabled so the admin console lists it as a known-blocked source; KBShimmer is reached through resellers instead (Harlow & Co, Beyond Polish; docs/brand-sources-evaluation-2026-11.md). Enable only with KBShimmer''s written OK recorded here as ''Acceptable use confirmed by <name, role> at KBShimmer on <date> via <channel>: <summary>'' and access that does not hit the challenge.", "verification": {"checkedAt": "2026-11-08", "storeApi": false, "cloudflareChallenge": true, "termsScrapingClause": null}}'::jsonb
+    '{"displayName":"KBShimmer","brand": "KBShimmer", "currency": "USD", "priority": "high", "mvp": "no", "pendingApproval": true, "notes": "KBShimmer brand store (US, USD) on WordPress. KNOWN BLOCKED: every path answers a Cloudflare challenge (403) to automated requests (November 2026 probe), so the Store API cannot be read. Registered disabled so the admin console lists it as a known-blocked source; KBShimmer is reached through resellers instead (Harlow & Co, Beyond Polish; docs/brand-sources-evaluation-2026-11.md). Enable only with KBShimmer''s written OK recorded here as ''Acceptable use confirmed by <name, role> at KBShimmer on <date> via <channel>: <summary>'' and access that does not hit the challenge. Update 2026-12-28: the known-blocked state was lifted on the owner''s instruction so the source can be run from the admin console; the KNOWN BLOCKED wording above no longer applies. The Store API still answered a Cloudflare challenge (403) that day, and the connector does not work around it, so a run fails until KBShimmer allows the reader. No store OK is recorded by this change.", "verification": {"checkedAt": "2026-12-28", "storeApi": false, "cloudflareChallenge": true, "termsScrapingClause": null}}'::jsonb
   ),
   (
     'PaintedPolishBigCartel',

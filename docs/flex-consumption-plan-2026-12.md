@@ -112,6 +112,7 @@ If a pool of 3 is too slow, the alternative is a bigger database (B2s, about $56
 | CORS | The app relies on the platform CORS block (2026-10-23 outage) | Keep the same `cors` block; check a preflight and a real call |
 | App settings | Flex rejects or ignores `FUNCTIONS_WORKER_RUNTIME`, `FUNCTIONS_EXTENSION_VERSION`, `WEBSITE_RUN_FROM_PACKAGE` | Leave them out |
 | Key Vault | The new app has a new identity | Add its access policy before the first deploy |
+| Host storage | The new app can reach its storage account with its identity; the old one cannot fully | Move it to managed identity as part of the switch: see "Host storage with managed identity" below |
 | Batch AI jobs | Jobs under way hold image links to the old address | Keep the old app up until they finish |
 | Rollback of a bad deploy | Flex has no deployment slots | Redeploy the previous commit |
 
@@ -174,6 +175,44 @@ new app and the second with two.
   errors, but 10 instances with a pool of 3 can hold 30 on their own, and 19 can hold 57. **The connection check in Terraform does not cover a rolling deploy.** Solve this before the
   switch and before prod.
 
+## Host storage with managed identity (to do at the switch)
+
+Decided 2026-12-28: the storage account key stays in the host's settings until the switch, and the Flex app moves to
+its managed identity as part of it. Nothing is changed before then. `AZURE_STORAGE_CONNECTION` is a separate setting
+and is already a Key Vault reference (see "Storage connection strings" in `infrastructure/README.md`).
+
+Why not earlier, and not on the old app:
+
+- **The old app is not worth converting.** `Azure/functions-action` (v1.5.7) can deploy to a Linux Consumption app
+  whose host storage uses an identity: with `AzureWebJobsStorage__accountName` set it uploads the package as the
+  deploy identity and points `WEBSITE_RUN_FROM_PACKAGE` at a plain blob URL, which the app reads with its own
+  identity. That path has never run here. It needs blob roles for both identities and the code change below, on the
+  app that serves users, and the app is removed in step 6.
+- **A Key Vault reference in `AzureWebJobsStorage` is not a stopgap.** The same action passes the setting's raw value
+  to the blob client (`websiteRunFromPackageDeploy.ts`), so with a reference there the first deploy fails. Today's
+  deploys also leave a SAS URL in `WEBSITE_RUN_FROM_PACKAGE`, signed with the account key.
+- **There is no Flex app to test on** while `FUNCTION_APP_FLEX_ENABLED` is off.
+
+What the change needs, all checked on dev's Flex app before it carries traffic:
+
+1. **Deployment storage:** `storage_authentication_type = "SystemAssignedIdentity"` on
+   `azurerm_function_app_flex_consumption.main`, without `storage_access_key`.
+2. **Host storage:** `AzureWebJobsStorage__accountName` (and `AzureWebJobsStorage__credential = "managedidentity"`)
+   in place of the `AzureWebJobsStorage` connection string. Provider 4.61 gets in the way: with identity
+   authentication it still writes `AzureWebJobsStorage` as a connection string with an empty key
+   (`ExpandSiteConfigFunctionFlexConsumptionApp`), and the host reads that string first. Check what the provider
+   version in use writes, and if it is still the string, remove it after each apply or manage the setting another way.
+3. **Roles for the app's identity on the storage account:** Storage Blob Data Owner (host locks and timers, the
+   release container), Storage Queue Data Contributor (the ingestion queue) and Storage Table Data Contributor (host
+   diagnostics). The deploy identity can create role assignments on dev but not on prod, where the apply that adds
+   them has to be run by the owner.
+4. **Code:** `src/lib/queue-management.ts` and `src/lib/ingestion-continuation.ts` build their queue client from the
+   `AzureWebJobsStorage` connection string. They need a path that uses the account name and the app's identity
+   (`@azure/identity`), keeping the connection string for local runs against Azurite. The queue trigger's
+   `connection: "Storage"` resolves through the host and needs no code change.
+5. **Checks to add to the table above:** each timer runs once, an ingestion job is queued from the API and picked up,
+   and a deploy succeeds, all with no storage key in the app's settings.
+
 ## Going back
 
 - **Before the switch:** nothing to undo; set `function_app_flex_enabled` to off.
@@ -194,6 +233,8 @@ that points at it is gone. The delete locks cover the database, storage and back
 2. Prod waits until the beta is open.
 3. Check AI batches every 5 minutes, as long as nothing a user waits for is held up. It is not, so the new app does.
 4. Turn the new app off on dev after the test, and keep the code.
+5. (2026-12-28) Host storage moves to managed identity at the switch, on the Flex app only; until then the key stays
+   in the host's settings.
 
 ## Sources
 

@@ -88,7 +88,7 @@ describe("polish-pickup-roster — the real seed", () => {
   });
 
   it("maps the Polish Pickup vendors spelled differently from their source", () => {
-    const vendors = ["Sweet & Sour Lacquer", "Kathleen & Co", "Bee's Knees", "Zombie Claw", "Dam Nail Polish", "Sassy Sauce Polish", "Lumen"];
+    const vendors = ["Sweet & Sour Lacquer", "Kathleen & Co", "Bee's Knees", "Zombie Claw", "Dam Nail Polish", "Sassy Sauce Polish", "Lumen", "Haunted Polish"];
     assert.deepEqual(diffRoster(vendors, sources).map((row) => row.source), [
       "SweetAndSourLacquerShopify",
       "KathleenAndCoShopify",
@@ -96,6 +96,7 @@ describe("polish-pickup-roster — the real seed", () => {
       "ZombieClawPolishShopify",
       "DamNailPolishShopify",
       "SassysaucePolishShopify",
+      "LumenShopify",
       null,
     ]);
   });

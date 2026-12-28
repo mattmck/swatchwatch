@@ -25,7 +25,7 @@ The package is automatically linked via npm workspaces — no publishing require
 | `resolveShownFinishes(polish)` | What to show: `{ finishes, guessed }`, the polish's own finishes, else `detectedFinishes` (read from the photo by the AI) with `guessed: true`. Forms keep using `resolvePolishFinishes`, so a guess is never saved |
 | `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolveShownFinishes` |
 | `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
-| `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param) plus `expected` (`PolishExpectation`: write only while the polish is so) `undoAdd` and `quantityTyped`; `rating` / `purchaseDate` `null` clears the value |
+| `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param) plus `expected` (`PolishExpectation`: write only while the polish is as it was read), `undoAdd` and `quantityTyped`; `rating` / `purchaseDate` `null` clears the value |
 | `PolishDeleteRequest` / `PolishDeleteResponse` / `PolishChangedResponse` / `PolishHasDetailsResponse` | The optional body of `DELETE` (`offWishlist`, `confirmed`, `expected`) and its answer, with the polish as it is now for `offWishlist`; 409 `polish_changed` with the polish as it is (`expected` no longer held); 409 `polish_has_details` of a `DELETE` without `confirmed`, with `details` (`PolishDetailKind`, `POLISH_DETAIL_KINDS`) (#1039) |
 | `PolishSaved` / `PolishCreateResponse` | What `POST /api/polishes` did: `as` (`"catalog" \| "private"`), `alreadyHeld`, `anotherBottle` (its count went up) and `movedFrom` (the list it was on, when the save moved it); the response is the `Polish` plus `saved` |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
@@ -357,10 +357,12 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | Type | Description |
 |------|-------------|
 | `ACCOUNT_DELETE_CONFIRMATION` | `"DELETE"`: the value the request body must carry and the web page asks the user to type |
-| `AccountProfile` | `GET` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored) |
+| `AccountCreateRequest` | `POST /api/account` body: `{ displayName }` |
+| `AccountProfile` | `GET` / `POST` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored) |
 | `AccountProfileUpdateRequest` | `PATCH /api/account` body: `{ displayName }` |
 | `normalizeDisplayName`, `DISPLAY_NAME_MAX_LENGTH` | The tidied name, or null when it is not one (empty, over 60 characters, no letter or digit, control or direction-override characters, an email address, or "unknown"). The API and the web use the same rule |
-| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account." |
+| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. If you sign in again, you can start a new, empty account." |
+| `NO_ACCOUNT_CODE`, `isNoAccountError(error)` | `"no_account"`: the 401 of a good sign-in without an account (never started, or deleted), and the check for it on an API error |
 | `DeleteAccountRequest` | `DELETE /api/account` body: `{ confirm: "DELETE" }` |
 | `DeleteAccountResponse` | 200 body: `deleted: true`, `message` (the identity note), `mediaPending` (private photo blobs known to be still in storage, each counted once, left to the orphan-media sweep; normally 0) |
 | `DeleteAccountErrorCode` | `"confirmation_required"` (400) \| `"admin_account"` (403) \| `"owns_admin_data"` (409) \| `"delete_failed"` (500: the transaction rolled back, nothing was deleted) |
@@ -447,6 +449,15 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /ap
 | `savedLookKey(templateId, steps)` | `<templateId>:<shadeId or "-" per step>` — saving the same combo twice is one look |
 | `validateSavedLookInput(input)` | Returns a `SavedLookValidation`. The one validation rule (API body and web localStorage): enums, `#RRGGBB` hexes, trimmed/capped text, 1–4 steps, ≤ `MAX_LOOK_STEPS_BYTES` of JSON, `id` = look key; drops unknown fields |
 | `MAX_SAVED_LOOKS` / `MAX_LOOK_STEPS` / `MAX_LOOK_STEPS_BYTES` | `30` / `4` / `3500` |
+
+### `types/runtime-settings.ts` (admin Settings tab)
+
+| Type | Description |
+|---|---|
+| `RuntimeSetting` | One app setting an admin can override: `key` (the environment variable), `label`, `description`, `group`, `type` (`flag` \| `integer`), `min` / `max`, `defaultValue`, `deployedValue`, `overrideValue`, `effectiveValue`, `quotedByPrivacyPolicy`, `updatedAt`, `updatedBy` |
+| `RuntimeSettingType`, `RuntimeSettingGroup`, `RUNTIME_SETTING_GROUPS` | `flag` or `integer`; the groups the tab shows (`features`, `capture`, `hex-detection`, `ingestion`) |
+| `RuntimeSettingsResponse` | `{ settings: RuntimeSetting[]; refreshSeconds: number }` — `GET /api/settings-admin` and the answer of both writes |
+| `RuntimeSettingUpdateRequest` | `{ value: string }` — body of `PUT /api/settings-admin/{key}` |
 
 ### `types/feature-flags.ts`
 

@@ -174,6 +174,8 @@ describe("GET /api/polishes?nearHex=", () => {
     const calls = [];
     queryMock = async (text, params) => {
       if (text.includes("FROM app_user")) return { rows: [authUserRow] };
+      // With a database configured, the first request also reads the settings overrides.
+      if (text.includes("FROM app_settings")) return { rows: [] };
       if (text.includes("shade_source_product")) return { rows: [] };
       calls.push({ text, params });
       if (text.includes("COUNT(*) AS total")) return { rows: [{ total: "4" }] };

@@ -12,7 +12,7 @@ import { ApiError, deletePolish, getNailPhoto, getPolish, updatePolish } from ".
 import { optimisticPolish, type CollectionActionRequest } from "./collection-actions";
 
 /**
- * Changing a polish from a page that may be out of date (#1016, #1039). A list stays open while the polish
+ * Changing a polish from a page that may be out of date (#1016, #1039, #1071). A list stays open while the polish
  * is added in another tab or on another device. Its old ♡ would then move an owned polish to the
  * wishlist, its Add would set the bottle count back to one, and its + would count from the old number.
  *
@@ -28,6 +28,21 @@ export class PolishChangedError extends Error {
     this.name = "PolishChangedError";
   }
 }
+
+/**
+ * An earlier change of the polish failed, and the row was drawn as if it had worked: a + tapped right after
+ * an Add that then failed. Nothing was written, and nobody else changed the polish.
+ */
+export class EarlierChangeFailedError extends PolishChangedError {
+  constructor(current: Polish) {
+    super(current);
+    this.message = "The change before this one did not go through.";
+    this.name = "EarlierChangeFailedError";
+  }
+}
+
+/** The status each polish really had when a change of it failed. Rows drawn ahead of that change may show another. */
+const failedFrom = new Map<string, PolishStatus | null>();
 
 /** The last change of each polish that is still on its way. */
 const lastChange = new Map<string, Promise<unknown>>();
@@ -66,21 +81,45 @@ const MAX_TRIES = 3;
  * A ♡ switched off on a polish with something of the user's own, which was on no list before, asks first
  * (`ask`); "no" leaves it on the wishlist and gives it back as it is.
  *
- * `untouched` is for Undo, which deletes what is there: it stops when anything about the polish was
- * changed since `shown` (notes, rating, bottles, a wear), or a nail photo was added to it.
+ * `untouched` is for the Undo of an add, which deletes what is there: it stops when anything about the polish
+ * was changed since `shown` (notes, rating, bottles, a wear), or it has a nail photo.
+ *
+ * `untouchedSince` is for a removal the user said yes to: the polish as it was when they were asked. When
+ * anything about it was changed since (a note, a bottle, its nail photo) it stops, because the yes was not about that.
  */
 export function changeFreshPolish(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
-  { untouched = false, api = API, ask = askBeforeRemoval }: { untouched?: boolean; api?: typeof API; ask?: RemovalQuestion } = {}
+  {
+    untouched = false,
+    untouchedSince,
+    api = API,
+    ask = askBeforeRemoval,
+  }: { untouched?: boolean; untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
 ): Promise<Polish> {
-  return inTurn(shown.id, () => readAndChange(shown, request, untouched, api, ask));
+  const { id } = shown;
+  return inTurn(id, async () => {
+    try {
+      const now = await readAndChange(shown, request, untouched, untouched ? shown : untouchedSince, api, ask);
+      failedFrom.delete(id);
+      return now;
+    } catch (error) {
+      if (!(error instanceof PolishChangedError)) {
+        // The first one counts: what is tapped after it was drawn on top of it.
+        if (!failedFrom.has(id)) failedFrom.set(id, shown.status ?? null);
+      } else if (!(error instanceof EarlierChangeFailedError)) {
+        failedFrom.delete(id);
+      }
+      throw error;
+    }
+  });
 }
 
 async function readAndChange(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
   untouched: boolean,
+  untouchedSince: Polish | undefined,
   api: typeof API,
   ask: RemovalQuestion
 ): Promise<Polish> {
@@ -94,13 +133,15 @@ async function readAndChange(
       unsettled.delete(shown.id);
       return current;
     }
-    if (
-      (current.status ?? null) !== (shown.status ?? null) ||
-      (untouched && ((current.quantity ?? 0) !== (shown.quantity ?? 0) || current.updatedAt !== shown.updatedAt))
-    ) {
+    const status = current.status ?? null;
+    if (status !== (shown.status ?? null)) {
+      const isAsBeforeFailure = failedFrom.has(shown.id) && failedFrom.get(shown.id) === status;
+      throw isAsBeforeFailure ? new EarlierChangeFailedError(current) : new PolishChangedError(current);
+    }
+    if (untouchedSince && !(isUnchanged(untouchedSince, current) && isSameShown(untouchedSince, current))) {
       throw new PolishChangedError(current);
     }
-    // A photo is stored apart from the polish, so neither the check above nor the API's sees it.
+    // One whose photo was there already is not the bare polish that the add made.
     if (untouched && current.inventoryItemId && (await api.getNailPhoto(current.inventoryItemId)).photo) {
       throw new PolishChangedError(current);
     }
@@ -219,6 +260,18 @@ export function changedElsewhereMessage(current: Pick<Polish, "brand" | "name" |
     title: `${current.brand} ${current.name} ${statusNow(current.status)}`,
     description: "It was changed somewhere else, so nothing was changed here.",
   };
+}
+
+/** What to tell the user when `changeFreshPolish` wrote nothing. */
+export function notWrittenMessage(error: PolishChangedError): { title: string; description: string } {
+  if (!(error instanceof EarlierChangeFailedError)) return changedElsewhereMessage(error.current);
+  const label = `${error.current.brand} ${error.current.name}`;
+  return error.current.status
+    ? {
+        title: `${label} wasn’t changed`,
+        description: "The change before this one did not go through, so this one was not made. Try that one again.",
+      }
+    : { title: `${label} wasn’t added`, description: "The add did not go through, so there is nothing to change yet. Try adding it again." };
 }
 
 const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {

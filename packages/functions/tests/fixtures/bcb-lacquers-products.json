@@ -1,0 +1,429 @@
+{
+ "_note": "bcblacquers.com product list fetched 2026-12-28 (209 products), trimmed to the 19 that exercise the filter and the name parser; descriptions are plain text cut to 700 characters",
+ "products": [
+  {
+   "id": 15498133799097,
+   "title": "Hero Of Time",
+   "handle": "hero-of-time",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Hero of Time: A hunter green crelly with a strong red/orange/gold/green shifting shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG_6666.jpg?v=1794021985"
+    }
+   ]
+  },
+  {
+   "id": 8068738089145,
+   "title": "Blooming Orchid",
+   "handle": "blooming-orchid",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Blooming Orchid : A bright malbec crell y .",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/D0A0AE28-3798-45AD-930B-3D62AB169018.jpg?v=1755191427"
+    }
+   ]
+  },
+  {
+   "id": 8493198803129,
+   "title": "Mini Golf",
+   "handle": "mini-golf",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Mini Golf: A neon turquoise crelly(leaning jelly) with a strong blue shifting shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/E7B79B71-501F-4914-BBB4-462DA76E728E.jpg?v=1777754798"
+    }
+   ]
+  },
+  {
+   "id": 15691571429561,
+   "title": "Midnight Snowglobe- *MAGNETIC*: December Swatcher Showcase",
+   "handle": "midnight-snowglobe-magnetic-december-swatcher-showcase",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Chaos Goblin - *MAGNETIC*: November Showcase • Midnight Snowglobe - *MAGNETIC*: A rich blue jelly with a silver magnetic pull, blue/purple flakes, blue glass flakes and holo hex glitters. Continuing our Swatcher Showcase Series we have collaborated with Tonya! You can find her work on Instagram at @tonyaispolished! Please make sure to check out all her beautiful work on her page! Together we created this stunning polish inspired by her love of Christmas and snow globes! With the combo of flakes and magnetics it was the perfect pairing! We hope you love it as much as we do!",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG_7758.jpg?v=1796500544"
+    }
+   ]
+  },
+  {
+   "id": 15691550621881,
+   "title": "Easy Freezy - Situationship *SINGLE* - December",
+   "handle": "situationship-single-december",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Situationship – December(final polish in the series) To round out the series I decided to have a *single* polish for the situationship. • Easy Freezy: A light gray crelly.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/E928EC14-1894-46AA-ABBB-D68EA062EDA7.jpg?v=1796503979"
+    }
+   ]
+  },
+  {
+   "id": 15500247433401,
+   "title": "Sex On A Throne - *REFLECTIVE GLITTER* - THROWBACK",
+   "handle": "sex-on-a-throne-reflective-glitter-throwback",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Sex On A Throne - *REFLECTIVE GLITTER*: A deep blue/green multichrome with blue reflective glitter.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG-6755.jpg?v=1699138023"
+    }
+   ]
+  },
+  {
+   "id": 8203836686521,
+   "title": "Temptation - *TOPPER* - GLOW IN THE DARK",
+   "handle": "temptation-topper-glow-in-the-dark",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Temptation –*TOPPER* - GLOW IN THE DARK : A topper with purple glow in the dark properties and black flakes. **Topper will show the glow properties best when charged with a UV/Blacklight**",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG-8707.jpg?v=1757198729"
+    }
+   ]
+  },
+  {
+   "id": 8682983293113,
+   "title": "Day 7 - *SOLAR*: Spirits Come Out To Play",
+   "handle": "day-7-solar-spirits-come-out-to-play",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Day 7 - *SOLAR* - Spirits Come Out To Play: A green(indoor) to purple(outdoor/UV Blacklight) solar crelly with red/orange flakes and black flakes.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/AD72E009-208E-4DF0-8B9B-EAC2C5EF15D6.jpg?v=1788618937"
+    }
+   ]
+  },
+  {
+   "id": 8682980278457,
+   "title": "Day 1- In The Company Of Monsters",
+   "handle": "in-the-company-of-monsters-day-1",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Day 1 - In The Company Of Monsters: A slime green crelly(leaning jelly) with gold/orange flakes and green/blue/purple flakes.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/5E75F9A8-B918-4F07-B471-C92DAB24268E.jpg?v=1788618910"
+    }
+   ]
+  },
+  {
+   "id": 8052689600697,
+   "title": "Smut of the Month - March: A Happy Ending",
+   "handle": "a-happy-ending",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "A Happy Ending: A tan crelly with a strong red/orange/gold/green shifting shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "10.00",
+     "sku": null,
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/55A440CB-6F3E-4B52-A8F7-0E010C949D99.jpg?v=1740852017"
+    }
+   ]
+  },
+  {
+   "id": 8683138056377,
+   "title": "Ooooh! Shiny Rock - SHIMMAHS FB Group Custom",
+   "handle": "ooooh-shiny-rock-shimmahs-fb-group-custom",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Name: Ooooh! Shiny Rock! . Inspired by labradorite. A deep emerald green jelly with a strong blue shifting shimmer. Shimmahs Facebook Group Custom for September https://www.facebook.com/share/g/1CPVfnR4nE/?mibextid=wwXIfr - link to the Shimmahs Facebook Group if you would like to join. You do not need to join the Facebook group or have a special code in order to buy the polish.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/AA2D36EA-AA20-4AE5-BEB7-FBB342255300.jpg?v=1788640515"
+    }
+   ]
+  },
+  {
+   "id": 8043609489593,
+   "title": "Reverse Cowgirl – *Topper*",
+   "handle": "smut-of-the-month-duo-february-copy-1",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Reverse Cowgirl – *Topper*: A topper packed with a red/orange/gold/green shifting shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.75",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG_3755.jpg?v=1738454423"
+    }
+   ]
+  },
+  {
+   "id": 7310411563193,
+   "title": "Diamond Skin - Glossy Top Coat",
+   "handle": "glossy-top-coat",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "*Top Coat* has a beautiful glossy finish that dries in just a few short moments! Apply to any manicure to give it that extra shine and protection! ✨ Shown in photos are a variety of polish finishes. Polishes include: Flakie heavy, glitter heavy, creme, jelly with flakies and bare nail. Ingredients: Ethyl Acetate, Isopropyl Alcohol, Butyl Acetate, Cellulose Acetate Butyrate, Acrylates Copolymer, Trimethyl Pentanyl Diisobutyrate, Acetyl Tributyl Citrate, Benzophenone-1, Etocrylene, Dimethicone, Violet 2. MADE IN USA This product does not contain the following: Toluene, Formaldehyde, DBP- Dibutyl Phthalate, Formaldehyde Resin, Camphor, Xylene, Ethyl Tosylamide, Paraben, Fragrance, or Animal Pro",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "8.00",
+     "sku": "",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/products/image_ad19338b-f4fa-4298-85ec-40547c7dd719.jpg?v=1684122513"
+    }
+   ]
+  },
+  {
+   "id": 7089731043513,
+   "title": "Base Runner - Base Coat",
+   "handle": "base-coat",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "· Base Coat: This base coat strengthens and can smooth imperfections on the surface of the nail and helps protect against cracking or splitting of natural nails. Ingredients: Butyl Acetate, Ethyl Acetate, Nitrocellulose, Acetyl Tributyl Citrate, Adipic Acid/ Neopentyl Gycol/Trimellitic Anhydride Copolymer 28407-73-0, Isopropyl Alcohol, Acrylates Copolymer, Stearalkonium Bentonite, Styrene/ Acrylates Copolymer, Polyvinyl Butyral, Benzophenone-1, Benzophenone-3, Trimethylpentanediyl Dibenzoate, Titanium Dioxide, Silicia Swatches by @aloominous & @skys.nails",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "6.00",
+     "sku": "",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/products/PhotoNov20_75006AM.jpg?v=1734108893"
+    }
+   ]
+  },
+  {
+   "id": 15691464114361,
+   "title": "Tinsel Topper Quad - *TOPPERS*",
+   "handle": "tinsel-topper-quad",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Tinsel Topper Quad • Feeling Pine: A metallic green flakie topper. • Spruce Things Up: A metallic green magnetic topper. • Frosted Flakes: A metallic silver flakie topper. • Meltdown: A metallic silver magnetic topper.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "50.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG_7941.jpg?v=1796505127"
+    }
+   ]
+  },
+  {
+   "id": 8461490454713,
+   "title": "Situationship Duo - April: Elphaba & Glinda (Wicked)",
+   "handle": "situationship-duo-april-elphaba-glinda-wicked",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Situationship – April Duo: Elphaba & Glinda ( Wicked) • Everyone Deserves The Chance To Fly: A pastel lawn green crelly with a strong blue shifting shimmer and a touch of gold shimmer. • Toss, Toss! : A pastel flamingo pink crelly with a strong blue shimmer and a touch of purple/pink shifting shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "25.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/F3279283-6B5D-4938-8186-6F0648C542C1.jpg?v=1775341316"
+    }
+   ]
+  },
+  {
+   "id": 15498062561465,
+   "title": "Wanna See My Rock Collection?",
+   "handle": "wanna-see-my-rock-collection",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Wanna See My Rock Collection? • A collection inspired by rocks, stones and minerals! • Moonstone - *MAGNETIC*: A light tan crelly with a silver magnetic pull and a strong blue shifting shimmer. • White Opal: A white crelly(leaning jelly) with red/orange/gold/green flakes, green/gold flakes and blue/purple flakes. • Rhodonite: A dark brown(almost black)crelly with a strong pink/orange shifting shimmer and holo flakes. • Rainbow Jasper - *MAGNETIC*: A light brown crelly with a red magnetic pull and an orange/gold shifting shimmer. • Unakite - *MAGNETIC*: An olive green crelly(leaning jelly) with a pink/orange/gold/green multichrome magnetic pull, green flakes and black flakes. • Brochantite: A",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "130.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG_3175.jpg?v=1794165825"
+    }
+   ]
+  },
+  {
+   "id": 8274350997689,
+   "title": "PPU Mystery Grab Bag",
+   "handle": "ppu-mystery-grab-bag",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "PPU grab bags with TWO past PPU polishes. Please note that the bundles are already packaged up and requests for specific polishes will not be available for the grab bags.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/IMG-2179.png?v=1762579721"
+    }
+   ]
+  },
+  {
+   "id": 7908629414073,
+   "title": "4oz Whipped Sugar Scrub",
+   "handle": "blushing-punch-4oz-whipped-sugar-scrub",
+   "vendor": "BCB Lacquers",
+   "product_type": "",
+   "tags": [],
+   "body_html": "4oz Whipped Sugar Scrub - Ingredients: Glycerin, Water, Sorbitol, Sodium Cocoyl/Lauroyl Isethionate, Disodium Lauryl Sulfosuccinate, Sodium Chloride, Phenoxyethanol, Tetrasodium EDT, Caprylyl Glycol, Methylparaben, Ethylparaben, Butylparaben, Propylparaben, Mannitol, Cellulose, Hydroxypropyl Methylcellulose, Mica, Iron Oxide, Titanium Dioxide, Tin Oxide, Silica, Simmondsia Chinensis Seed Oil, Mango Butter, Jojoba Oil Granulated White Sugar, Brown Sugar, Avocado Oil, Vitamin E, Sweet Almond Oil, Skin Safe Fragrance. - Directions: Twist top of jar off and pick some of the scrub with your finger/or spoon/scooper then apply desired amount directly onto the skin. Use a small amount of water to la",
+   "variants": [
+    {
+     "title": "Venus Rose",
+     "price": "11.00",
+     "sku": "",
+     "available": false
+    },
+    {
+     "title": "Winter Candy Apple",
+     "price": "11.00",
+     "sku": "",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0602/0602/2841/files/BCBSpringThings_Day7_Scrub3.jpg?v=1722392110"
+    }
+   ]
+  }
+ ]
+}

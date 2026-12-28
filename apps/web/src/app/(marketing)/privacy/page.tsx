@@ -203,8 +203,8 @@ export default function PrivacyPage() {
         <ul>
           <li>
             <strong>Your sign-in.</strong> Deleting your account does not delete your sign-in,
-            which is held by Microsoft Entra External ID. Using SwatchWatch again with the same
-            sign-in starts a new, empty account.{" "}
+            which is held by Microsoft Entra External ID. Nothing is created again unless you choose
+            to start a new account.{" "}
             <ContactSentence purpose="have the sign-in itself removed" />
           </li>
           <li>

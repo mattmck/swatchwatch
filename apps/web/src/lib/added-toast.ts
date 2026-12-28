@@ -1,7 +1,7 @@
 import type { Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { statusChangeEvent } from "./collection-actions";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "./fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "./fresh-row";
 import { isApiUnreachable, loadErrorMessage } from "./offline";
 import { notifyPolishChanged } from "./polish-changes";
 import { trackEvent } from "./telemetry";
@@ -38,7 +38,7 @@ export function showAddedToast(before: Polish, added: Polish): void {
           const { title, description } =
             err.current.status === "owned"
               ? { title: `${label} stays in your collection`, description: "It was changed after you added it, so Undo left it alone." }
-              : changedElsewhereMessage(err.current);
+              : notWrittenMessage(err);
           toast(title, { description });
           return;
         }

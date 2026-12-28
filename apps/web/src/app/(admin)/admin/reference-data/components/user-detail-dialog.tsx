@@ -90,6 +90,8 @@ const ACTION_LABELS: Record<AdminAuditEvent["action"], string> = {
   "barcode.retire": "Retired a barcode",
   "barcode.promote": "Shared a barcode that users learned",
   "barcode.dismiss": "Dismissed a barcode that users learned",
+  "setting.override": "Changed a setting",
+  "setting.reset": "Reset a setting to its deployed value",
 };
 
 function formatValue(value: unknown): string {

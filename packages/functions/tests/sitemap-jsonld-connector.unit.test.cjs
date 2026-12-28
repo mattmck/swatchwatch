@@ -780,6 +780,36 @@ describe("SitemapJsonLdConnector: politeness and trust", () => {
   });
 });
 
+describe("sitemap + JSON-LD names written with HTML codes", () => {
+  const named = (name, brand = "OPI") => {
+    const outcome = gateCrawledPage(
+      { url: `${PREFIXES[0]}x`, lastmod: null, product: { "@type": "Product", name, brand: { name: brand } } },
+      SETTINGS,
+      PREFIXES
+    );
+    assert.equal(outcome.accept, true, name);
+    return buildCrawledRecord(outcome.gated, SETTINGS).record.normalized;
+  };
+
+  it("decodes the names opi.com escapes (62 of its polishes on 2026-12-28)", () => {
+    for (const [name, clean] of [
+      ["Keep Calm &amp; Carry On", "Keep Calm & Carry On"],
+      ["You&apos;ve Got Nata On Me", "You've Got Nata On Me"],
+      ["&quot;Achoo&quot; Bless You", '"Achoo" Bless You'],
+      ["Caf&#233; Society", "Café Society"],
+      ["Fun & Games", "Fun & Games"],
+    ]) {
+      const record = named(name);
+      assert.equal(record.name, clean);
+      assert.equal(record.rawTitle, clean);
+    }
+  });
+
+  it("decodes the brand too", () => {
+    assert.equal(named("Atomic", "Olive &amp; June").brand, "Olive & June");
+  });
+});
+
 describe("sitemap + JSON-LD vendor codes", () => {
   const page = (name) => ({
     url: "https://shop.example/products/nail-lacquer-big-apple-red",

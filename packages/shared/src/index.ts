@@ -77,6 +77,7 @@ export * from "./color/pair-it";
 export * from "./looks";
 export * from "./matching";
 export * from "./types/feature-flags";
+export * from "./types/runtime-settings";
 export * from "./user-features";
 export * from "./color/gaps";
 export * from "./onboarding";

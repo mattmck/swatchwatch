@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, type ArchiveReason, type Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { archiveReasonUpdate, bottlesText, undoArchiveUpdate } from "@/lib/inventory-status";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 import { notifyPolishChanged } from "@/lib/polish-changes";
@@ -20,6 +20,13 @@ interface ArchivedToastOptions {
    * page on screen as well, which may be another one by then.
    */
   onUpdated?: (polish: Polish) => void;
+}
+
+/** The polish was changed somewhere else, so nothing was written: say so and show it as it is. */
+function tellChanged(err: PolishChangedError, onUpdated: ArchivedToastOptions["onUpdated"]) {
+  onUpdated?.(err.current);
+  const { title, description } = notWrittenMessage(err);
+  toast(title, { description });
 }
 
 /**
@@ -44,9 +51,7 @@ export function showArchivedToast({ polish, onUpdated }: ArchivedToastOptions) {
       })
       .catch((err: unknown) => {
         if (err instanceof PolishChangedError) {
-          told(err.current);
-          const { title, description } = changedElsewhereMessage(err.current);
-          toast(title, { description });
+          tellChanged(err, told);
           return;
         }
         toast.error(`${label} is still archived`, {
@@ -77,9 +82,7 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
     } catch (err: unknown) {
       setReason(previous);
       if (err instanceof PolishChangedError) {
-        onUpdated?.(err.current);
-        const { title, description } = changedElsewhereMessage(err.current);
-        toast(title, { description });
+        tellChanged(err, onUpdated);
         return;
       }
       toast.error("Couldn't save the reason", {

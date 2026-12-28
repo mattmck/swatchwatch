@@ -1,0 +1,1412 @@
+{
+ "_note": "jessicacosmetics.com product list fetched 2026-12-28 (311 products), trimmed to the 14 that exercise the filter and the name parser; descriptions are plain text cut to 700 characters",
+ "products": [
+  {
+   "id": 117508,
+   "name": "Hollywood Custom Colour Nail Polish",
+   "permalink": "https://jessicacosmetics.com/product/hollywood-custom-colour-nail-polish/",
+   "sku": "",
+   "categories": [
+    {
+     "name": "Berry"
+    },
+    {
+     "name": "Best Sellers"
+    },
+    {
+     "name": "Christmas"
+    },
+    {
+     "name": "Custom Colour"
+    },
+    {
+     "name": "Dark"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Nail Polish"
+    },
+    {
+     "name": "New"
+    },
+    {
+     "name": "Purple"
+    },
+    {
+     "name": "The Autumn Edit"
+    }
+   ],
+   "tags": [],
+   "attributes": [
+    {
+     "name": "Colour",
+     "taxonomy": "pa_colour",
+     "terms": [
+      {
+       "name": "Purple"
+      }
+     ]
+    },
+    {
+     "name": "Finish",
+     "taxonomy": "pa_finish",
+     "terms": [
+      {
+       "name": "Crème"
+      }
+     ]
+    },
+    {
+     "name": "Size",
+     "taxonomy": "pa_size",
+     "terms": [
+      {
+       "name": "14.8ml"
+      },
+      {
+       "name": "7.4ml"
+      }
+     ]
+    }
+   ],
+   "has_options": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "650",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p data-end=\"59\" data-start=\"0\">A deep midnight purple crème nail polish with a smooth, high-shine finish.</p>\n<p>&nbsp;</p>\n<p>Meet Custom Colour Nail Polish, where rich pigment meets long-lasting wear. Each shade glides on effortlessly, offering smooth coverage, brilliant shine, and salon-quality results from the comfort of your home.</p>\n<p>&nbsp;</p>\n<p>Pair with Jessica’s signature treatment <a href=\"https://www.jessicacosmetics.com/product-category/base-coats/\">base coats</a> and <a href=\"https://www.jessicacosmetics.com/product-category/top-coats/\">top coats</a> to extend wear, enhance shine, and support the health of your natural nails, promoting strength and resilience from base to ",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2026/09/600x600__U1326-Hollywood.jpg"
+    }
+   ]
+  },
+  {
+   "id": 87665,
+   "name": "Too Hot To Handle Phēnom Nail Polish",
+   "permalink": "https://jessicacosmetics.com/product/too-hot-to-handle-phenom-nail-polish/",
+   "sku": "PH132",
+   "categories": [
+    {
+     "name": "Nail Polish"
+    },
+    {
+     "name": "Phenom Gel Effect"
+    },
+    {
+     "name": "Red"
+    },
+    {
+     "name": "The Autumn Edit"
+    },
+    {
+     "name": "The Spring Edit"
+    }
+   ],
+   "tags": [
+    {
+     "id": 1244,
+     "name": "gel effect",
+     "slug": "gel-effect",
+     "link": "https://jessicacosmetics.com/product-tag/gel-effect/"
+    },
+    {
+     "id": 559,
+     "name": "gel-like",
+     "slug": "gel-like",
+     "link": "https://jessicacosmetics.com/product-tag/gel-like/"
+    },
+    {
+     "id": 651,
+     "name": "nail varnish",
+     "slug": "nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/nail-varnish/"
+    },
+    {
+     "id": 635,
+     "name": "nails",
+     "slug": "nails",
+     "link": "https://jessicacosmetics.com/product-tag/nails/"
+    },
+    {
+     "id": 190,
+     "name": "Phenom",
+     "slug": "phenom",
+     "link": "https://jessicacosmetics.com/product-tag/phenom/"
+    },
+    {
+     "id": 1121,
+     "name": "phenom nail",
+     "slug": "phenom-nail",
+     "link": "https://jessicacosmetics.com/product-tag/phenom-nail/"
+    },
+    {
+     "id": 1118,
+     "name": "phenom nail polish",
+     "slug": "phenom-nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/phenom-nail-polish/"
+    },
+    {
+     "id": 1119,
+     "name": "phenom nail varnish",
+     "slug": "phenom-nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/phenom-nail-varnish/"
+    },
+    {
+     "id": 1120,
+     "name": "phenom nails",
+     "slug": "phenom-nails",
+     "link": "https://jessicacosmetics.com/product-tag/phenom-nails/"
+    },
+    {
+     "id": 1109,
+     "name": "polish",
+     "slug": "polish",
+     "link": "https://jessicacosmetics.com/product-tag/polish/"
+    },
+    {
+     "id": 1110,
+     "name": "varnish",
+     "slug": "varnish",
+     "link": "https://jessicacosmetics.com/product-tag/varnish/"
+    }
+   ],
+   "attributes": [
+    {
+     "name": "Finish",
+     "taxonomy": "pa_finish",
+     "terms": [
+      {
+       "name": "Crème"
+      }
+     ]
+    }
+   ],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "1450",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>A fiery cherry red crème nail polish with a blue undertone.</p>\n<p>&nbsp;</p>\n<p>Create a gel-effect, high shine and flawless manicure at home with Phēnom Vivid Colour Nail Polish. The long-lasting, glossy, highly pigmented formula delivers exceptional coverage with a salon style, gel-like finish without the need for UV lamps or soak off techniques.</p>\n<p>&nbsp;</p>\n<p>Phēnom’s formulation uses revolutionary flexible polymer technology that resists chipping delivering true staying power for a glossy, salon-style and chip-free mani that lasts for up to 10 days.</p>\n<p>&nbsp;</p>\n<p>Phēnom is cruelty free and vegan friendly.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2025/06/Toohottohandle600x600.jpg"
+    }
+   ]
+  },
+  {
+   "id": 1376,
+   "name": "Decadent Phēnom nail polish",
+   "permalink": "https://jessicacosmetics.com/product/decadent/",
+   "sku": "PH035",
+   "categories": [
+    {
+     "name": "Blue &amp; Green"
+    },
+    {
+     "name": "Nail Polish"
+    },
+    {
+     "name": "Phenom Gel Effect"
+    }
+   ],
+   "tags": [
+    {
+     "id": 196,
+     "name": "Blue",
+     "slug": "blue",
+     "link": "https://jessicacosmetics.com/product-tag/blue/"
+    },
+    {
+     "id": 644,
+     "name": "blue nail polish",
+     "slug": "blue-nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/blue-nail-polish/"
+    },
+    {
+     "id": 645,
+     "name": "blue nail varnish",
+     "slug": "blue-nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/blue-nail-varnish/"
+    },
+    {
+     "id": 758,
+     "name": "blue nails",
+     "slug": "blue-nails",
+     "link": "https://jessicacosmetics.com/product-tag/blue-nails/"
+    },
+    {
+     "id": 654,
+     "name": "blue polish",
+     "slug": "blue-polish",
+     "link": "https://jessicacosmetics.com/product-tag/blue-polish/"
+    },
+    {
+     "id": 341,
+     "name": "Decadent",
+     "slug": "decadent",
+     "link": "https://jessicacosmetics.com/product-tag/decadent/"
+    },
+    {
+     "id": 189,
+     "name": "Jessica Phenom",
+     "slug": "jessica-phenom",
+     "link": "https://jessicacosmetics.com/product-tag/jessica-phenom/"
+    },
+    {
+     "id": 190,
+     "name": "Phenom",
+     "slug": "phenom",
+     "link": "https://jessicacosmetics.com/product-tag/phenom/"
+    }
+   ],
+   "attributes": [
+    {
+     "name": "Colour",
+     "taxonomy": "pa_colour",
+     "terms": [
+      {
+       "name": "Blue"
+      }
+     ]
+    },
+    {
+     "name": "Finish",
+     "taxonomy": "pa_finish",
+     "terms": [
+      {
+       "name": "Crème"
+      }
+     ]
+    }
+   ],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "1450",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>A vivid admiral blue fast-drying nail polish with a crème finish.</p>\n<p>&nbsp;</p>\n<p>Create a gel-effect, high shine and flawless manicure at home with Phēnom Vivid Colour Nail Polish. The long-lasting, glossy, highly pigmented formula delivers exceptional coverage with a salon style, gel-like finish without the need for UV lamps or soak off techniques.</p>\n<p>&nbsp;</p>\n<p>Phēnom’s formulation uses revolutionary flexible polymer technology that resists chipping delivering true staying power for a glossy, salon-style and chip-free mani that lasts for up to 10 days.</p>\n<p>&nbsp;</p>\n<p>Phēnom is cruelty free and vegan friendly.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/05/PH035-Decadent.jpg"
+    }
+   ]
+  },
+  {
+   "id": 85367,
+   "name": "Let&#8217;s Dew This Custom Colour Nail Polish",
+   "permalink": "https://jessicacosmetics.com/product/lets-dew-this-custom-colour-nail-polish/",
+   "sku": "",
+   "categories": [
+    {
+     "name": "Custom Colour"
+    },
+    {
+     "name": "Gifts"
+    },
+    {
+     "name": "Grey"
+    },
+    {
+     "name": "Nail Polish"
+    },
+    {
+     "name": "The Spring Edit"
+    }
+   ],
+   "tags": [
+    {
+     "id": 325,
+     "name": "creme",
+     "slug": "creme",
+     "link": "https://jessicacosmetics.com/product-tag/creme/"
+    },
+    {
+     "id": 183,
+     "name": "Custom Colour",
+     "slug": "custom-colour",
+     "link": "https://jessicacosmetics.com/product-tag/custom-colour/"
+    },
+    {
+     "id": 981,
+     "name": "gray",
+     "slug": "gray",
+     "link": "https://jessicacosmetics.com/product-tag/gray/"
+    },
+    {
+     "id": 1174,
+     "name": "gray nail polish",
+     "slug": "gray-nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/gray-nail-polish/"
+    },
+    {
+     "id": 1175,
+     "name": "gray nail varnish",
+     "slug": "gray-nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/gray-nail-varnish/"
+    },
+    {
+     "id": 1095,
+     "name": "gray polish",
+     "slug": "gray-polish",
+     "link": "https://jessicacosmetics.com/product-tag/gray-polish/"
+    },
+    {
+     "id": 1176,
+     "name": "gray varnish",
+     "slug": "gray-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/gray-varnish/"
+    },
+    {
+     "id": 284,
+     "name": "Grey",
+     "slug": "grey",
+     "link": "https://jessicacosmetics.com/product-tag/grey/"
+    },
+    {
+     "id": 1093,
+     "name": "grey nail",
+     "slug": "grey-nail",
+     "link": "https://jessicacosmetics.com/product-tag/grey-nail/"
+    },
+    {
+     "id": 689,
+     "name": "grey nail polish",
+     "slug": "grey-nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/grey-nail-polish/"
+    },
+    {
+     "id": 690,
+     "name": "grey nail varnish",
+     "slug": "grey-nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/grey-nail-varnish/"
+    },
+    {
+     "id": 696,
+     "name": "grey nails",
+     "slug": "grey-nails",
+     "link": "https://jessicacosmetics.com/product-tag/grey-nails/"
+    },
+    {
+     "id": 836,
+     "name": "grey polish",
+     "slug": "grey-polish",
+     "link": "https://jessicacosmetics.com/product-tag/grey-polish/"
+    },
+    {
+     "id": 982,
+     "name": "grey varnish",
+     "slug": "grey-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/grey-varnish/"
+    },
+    {
+     "id": 184,
+     "name": "Jessica Colour",
+     "slug": "jessica-colour",
+     "link": "https://jessicacosmetics.com/product-tag/jessica-colour/"
+    },
+    {
+     "id": 1242,
+     "name": "nail laqure",
+     "slug": "nail-laqure",
+     "link": "https://jessicacosmetics.com/product-tag/nail-laqure/"
+    },
+    {
+     "id": 629,
+     "name": "nail polish",
+     "slug": "nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/nail-polish/"
+    },
+    {
+     "id": 651,
+     "name": "nail varnish",
+     "slug": "nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/nail-varnish/"
+    },
+    {
+     "id": 635,
+     "name": "nails",
+     "slug": "nails",
+     "link": "https://jessicacosmetics.com/product-tag/nails/"
+    },
+    {
+     "id": 1109,
+     "name": "polish",
+     "slug": "polish",
+     "link": "https://jessicacosmetics.com/product-tag/polish/"
+    },
+    {
+     "id": 1110,
+     "name": "varnish",
+     "slug": "varnish",
+     "link": "https://jessicacosmetics.com/product-tag/varnish/"
+    }
+   ],
+   "attributes": [
+    {
+     "name": "Colour",
+     "taxonomy": "pa_colour",
+     "terms": [
+      {
+       "name": "Blue"
+      }
+     ]
+    },
+    {
+     "name": "Finish",
+     "taxonomy": "pa_finish",
+     "terms": [
+      {
+       "name": "Shimmer"
+      }
+     ]
+    },
+    {
+     "name": "Size",
+     "taxonomy": "pa_size",
+     "terms": [
+      {
+       "name": "14.8ml"
+      },
+      {
+       "name": "7.4ml"
+      }
+     ]
+    }
+   ],
+   "has_options": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "850",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>A misty, muted grey crème nail polish.</p>\n<p>Meet Custom Colour Nail Polish – where rich pigment meets long-lasting wear. Each shade glides on effortlessly, offering smooth coverage, brilliant shine, and salon-quality results from the comfort of home.</p>\n<p>Pair with Jessica’s signature treatment <a href=\"https://www.jessicacosmetics.com/product-category/base-coats/\">base coats</a> and <a href=\"https://www.jessicacosmetics.com/product-category/top-coats/\">top coats</a> to extend wear, enhance shine, and support the health of your natural nails — promoting strength and resilience from base to tip.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2025/05/Letsdewthis_600x600.jpg"
+    }
+   ]
+  },
+  {
+   "id": 11575,
+   "name": "Phēnom Base Coat",
+   "permalink": "https://jessicacosmetics.com/product/phenom-base-coat/",
+   "sku": "PH750",
+   "categories": [
+    {
+     "name": "Base Coats"
+    },
+    {
+     "name": "Best Sellers"
+    },
+    {
+     "name": "Christmas"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "Phenom Gel Effect"
+    },
+    {
+     "name": "The Autumn Edit"
+    },
+    {
+     "name": "The Spring Edit"
+    },
+    {
+     "name": "The Summer Edit"
+    },
+    {
+     "name": "Treatments &amp; Cuticle Care"
+    }
+   ],
+   "tags": [
+    {
+     "id": 553,
+     "name": "base coat",
+     "slug": "base-coat",
+     "link": "https://jessicacosmetics.com/product-tag/base-coat/"
+    },
+    {
+     "id": 771,
+     "name": "basecoat",
+     "slug": "basecoat",
+     "link": "https://jessicacosmetics.com/product-tag/basecoat/"
+    },
+    {
+     "id": 772,
+     "name": "clear",
+     "slug": "clear",
+     "link": "https://jessicacosmetics.com/product-tag/clear/"
+    },
+    {
+     "id": 776,
+     "name": "clear nail polish",
+     "slug": "clear-nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-nail-polish/"
+    },
+    {
+     "id": 773,
+     "name": "clear nail varnish",
+     "slug": "clear-nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-nail-varnish/"
+    },
+    {
+     "id": 849,
+     "name": "clear polish",
+     "slug": "clear-polish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-polish/"
+    },
+    {
+     "id": 987,
+     "name": "clear varnish",
+     "slug": "clear-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-varnish/"
+    },
+    {
+     "id": 774,
+     "name": "phenomen",
+     "slug": "phenomen",
+     "link": "https://jessicacosmetics.com/product-tag/phenomen/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "1450",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>Achieve a long-lasting, gel-effect manicure at home with the Phēnom system. This advanced base coat is specially formulated for use with Phēnom Vivid Colour nail polish to create the perfect foundation for enhanced colour adhesion, durability and wear.</p>\n<p>Its fast-drying formula helps deliver a smooth, professional-looking finish, while the complete Phēnom three-step system provides exceptional gel-like shine without the need for a UV or LED lamp. Use with Phēnom Vivid Colour and Phēnom Finale Shine Top Coat for a mirror-like, gel-effect manicure that lasts up to 10 days.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2019/03/PH750_2500x2500.jpg"
+    }
+   ]
+  },
+  {
+   "id": 648,
+   "name": "No Shine Matte Finish Top Coat",
+   "permalink": "https://jessicacosmetics.com/product/jessica-no-shine-finish/",
+   "sku": "NSF",
+   "categories": [
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "Top Coats &amp; Finishing"
+    }
+   ],
+   "tags": [
+    {
+     "id": 772,
+     "name": "clear",
+     "slug": "clear",
+     "link": "https://jessicacosmetics.com/product-tag/clear/"
+    },
+    {
+     "id": 776,
+     "name": "clear nail polish",
+     "slug": "clear-nail-polish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-nail-polish/"
+    },
+    {
+     "id": 773,
+     "name": "clear nail varnish",
+     "slug": "clear-nail-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-nail-varnish/"
+    },
+    {
+     "id": 849,
+     "name": "clear polish",
+     "slug": "clear-polish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-polish/"
+    },
+    {
+     "id": 987,
+     "name": "clear varnish",
+     "slug": "clear-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/clear-varnish/"
+    },
+    {
+     "id": 298,
+     "name": "Finish",
+     "slug": "finish",
+     "link": "https://jessicacosmetics.com/product-tag/finish/"
+    },
+    {
+     "id": 299,
+     "name": "Finishing",
+     "slug": "finishing",
+     "link": "https://jessicacosmetics.com/product-tag/finishing/"
+    },
+    {
+     "id": 1019,
+     "name": "matte",
+     "slug": "matte",
+     "link": "https://jessicacosmetics.com/product-tag/matte/"
+    },
+    {
+     "id": 1018,
+     "name": "matte finish",
+     "slug": "matte-finish",
+     "link": "https://jessicacosmetics.com/product-tag/matte-finish/"
+    },
+    {
+     "id": 1016,
+     "name": "matte polish",
+     "slug": "matte-polish",
+     "link": "https://jessicacosmetics.com/product-tag/matte-polish/"
+    },
+    {
+     "id": 1017,
+     "name": "matte varnish",
+     "slug": "matte-varnish",
+     "link": "https://jessicacosmetics.com/product-tag/matte-varnish/"
+    },
+    {
+     "id": 297,
+     "name": "No Shine",
+     "slug": "no-shine",
+     "link": "https://jessicacosmetics.com/product-tag/no-shine/"
+    },
+    {
+     "id": 295,
+     "name": "Top Coat",
+     "slug": "top-coat",
+     "link": "https://jessicacosmetics.com/product-tag/top-coat/"
+    },
+    {
+     "id": 896,
+     "name": "topcoat",
+     "slug": "topcoat",
+     "link": "https://jessicacosmetics.com/product-tag/topcoat/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "1300",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>Looking for a matte finish? Follow the Jessica 3-step-application and finish with No Shine Matte Finish.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/03/NSF_2500x2500.jpg"
+    }
+   ]
+  },
+  {
+   "id": 236,
+   "name": "Phenomen Cuticle Oil",
+   "permalink": "https://jessicacosmetics.com/product/phenomen-oil/",
+   "sku": "",
+   "categories": [
+    {
+     "name": "At Home Mani &amp; Pedi"
+    },
+    {
+     "name": "Best Sellers"
+    },
+    {
+     "name": "Christmas"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Gifts"
+    },
+    {
+     "name": "Hand Care"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "Nail Resolutions"
+    },
+    {
+     "name": "Pedicure"
+    },
+    {
+     "name": "Treatments &amp; Cuticle Care"
+    }
+   ],
+   "tags": [
+    {
+     "id": 319,
+     "name": "Cuticle",
+     "slug": "cuticle",
+     "link": "https://jessicacosmetics.com/product-tag/cuticle/"
+    },
+    {
+     "id": 682,
+     "name": "cuticle oil",
+     "slug": "cuticle-oil",
+     "link": "https://jessicacosmetics.com/product-tag/cuticle-oil/"
+    },
+    {
+     "id": 683,
+     "name": "hand oil",
+     "slug": "hand-oil",
+     "link": "https://jessicacosmetics.com/product-tag/hand-oil/"
+    },
+    {
+     "id": 867,
+     "name": "hydrating",
+     "slug": "hydrating",
+     "link": "https://jessicacosmetics.com/product-tag/hydrating/"
+    },
+    {
+     "id": 983,
+     "name": "nail oil",
+     "slug": "nail-oil",
+     "link": "https://jessicacosmetics.com/product-tag/nail-oil/"
+    },
+    {
+     "id": 318,
+     "name": "oil",
+     "slug": "oil",
+     "link": "https://jessicacosmetics.com/product-tag/oil/"
+    },
+    {
+     "id": 317,
+     "name": "Phenomen oil",
+     "slug": "phenomen-oil",
+     "link": "https://jessicacosmetics.com/product-tag/phenomen-oil/"
+    }
+   ],
+   "attributes": [
+    {
+     "name": "Size",
+     "taxonomy": "pa_size",
+     "terms": [
+      {
+       "name": "14.8ml"
+      },
+      {
+       "name": "7.4ml"
+      }
+     ]
+    }
+   ],
+   "has_options": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "1050",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>A lightweight, vitamin-rich nail and cuticle oil designed to deeply nourish, soften and protect dry cuticles and nails. Enriched with a blend of sunflower, sweet almond, jojoba and rice bran oils, the fast-absorbing formula helps restore moisture while conditioning nails for a healthier-looking finish.</p>\n<p>&nbsp;</p>\n<p>Rich in antioxidants, it helps defend against dryness and everyday environmental stress while supporting strong, healthy-looking nail growth with continued daily use. Ideal as part of an everyday nail care routine to keep cuticles smooth, hydrated and beautifully maintained.</p>\n<p>&nbsp;</p>\n<p>Not suitable for those with nut allergies.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/02/PHE-1.jpg"
+    }
+   ]
+  },
+  {
+   "id": 80920,
+   "name": "Berry Christmas Custom Colour Nail Polish Gift Set",
+   "permalink": "https://jessicacosmetics.com/product/berry-christmas-custom-colour-collection-nail-polish-gift-set/",
+   "sku": "JBC",
+   "categories": [
+    {
+     "name": "Berry"
+    },
+    {
+     "name": "Christmas"
+    },
+    {
+     "name": "Custom Colour"
+    },
+    {
+     "name": "Gifts"
+    },
+    {
+     "name": "Nail Polish"
+    },
+    {
+     "name": "Nail Sets"
+    },
+    {
+     "name": "Purple"
+    }
+   ],
+   "tags": [
+    {
+     "id": 202,
+     "name": "Gift",
+     "slug": "gift",
+     "link": "https://jessicacosmetics.com/product-tag/gift/"
+    },
+    {
+     "id": 201,
+     "name": "Gift Set",
+     "slug": "gift-set",
+     "link": "https://jessicacosmetics.com/product-tag/gift-set/"
+    },
+    {
+     "id": 1228,
+     "name": "gifting",
+     "slug": "gifting",
+     "link": "https://jessicacosmetics.com/product-tag/gifting/"
+    },
+    {
+     "id": 861,
+     "name": "gifts",
+     "slug": "gifts",
+     "link": "https://jessicacosmetics.com/product-tag/gifts/"
+    },
+    {
+     "id": 630,
+     "name": "manicure",
+     "slug": "manicure",
+     "link": "https://jessicacosmetics.com/product-tag/manicure/"
+    },
+    {
+     "id": 1229,
+     "name": "nail gift",
+     "slug": "nail-gift",
+     "link": "https://jessicacosmetics.com/product-tag/nail-gift/"
+    },
+    {
+     "id": 1230,
+     "name": "nail gift set",
+     "slug": "nail-gift-set",
+     "link": "https://jessicacosmetics.com/product-tag/nail-gift-set/"
+    },
+    {
+     "id": 729,
+     "name": "nail polish set",
+     "slug": "nail-polish-set",
+     "link": "https://jessicacosmetics.com/product-tag/nail-polish-set/"
+    },
+    {
+     "id": 871,
+     "name": "nail set",
+     "slug": "nail-set",
+     "link": "https://jessicacosmetics.com/product-tag/nail-set/"
+    },
+    {
+     "id": 730,
+     "name": "nail varnish set",
+     "slug": "nail-varnish-set",
+     "link": "https://jessicacosmetics.com/product-tag/nail-varnish-set/"
+    },
+    {
+     "id": 281,
+     "name": "Pink",
+     "slug": "pink",
+     "link": "https://jessicacosmetics.com/product-tag/pink/"
+    },
+    {
+     "id": 870,
+     "name": "set",
+     "slug": "set",
+     "link": "https://jessicacosmetics.com/product-tag/set/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "2100",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>The Berry Christmas collection includes:</p>\n<ul>\n<li>1 x <a href=\"https://jessicacosmetics.com/product/plum-pizzazz-custom-colour-nail-polish/\">Plum Pizzazz</a>, 7.4ml (a light plum with a créme finish)</li>\n<li>1 x  <a href=\"https://jessicacosmetics.com/product/winter-berries/\">Winter Berries</a>, 7.4ml (a classic burgundy with a créme finish)</li>\n<li>1 x <a href=\"https://jessicacosmetics.com/product/phenomen-oil/\">Phenomen Cuticle Oil</a>, 7.4ml</li>\n</ul>\n<p>&nbsp;</p>\n<p>Meet Custom Colour Nail Polish, where rich pigment meets long-lasting wear. Each shade glides on effortlessly, offering smooth coverage, brilliant shine, and salon-quality results from the comfort of your home.</p>\n",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2024/09/JBC-Berry-Christmas_1.jpg"
+    }
+   ]
+  },
+  {
+   "id": 225,
+   "name": "Quick Dry Nail Polish Drops",
+   "permalink": "https://jessicacosmetics.com/product/quick-dry/",
+   "sku": "JQUI",
+   "categories": [
+    {
+     "name": "At Home Mani &amp; Pedi"
+    },
+    {
+     "name": "Best Sellers"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "The Autumn Edit"
+    },
+    {
+     "name": "The Spring Edit"
+    },
+    {
+     "name": "The Summer Edit"
+    },
+    {
+     "name": "Treatments &amp; Cuticle Care"
+    }
+   ],
+   "tags": [
+    {
+     "id": 299,
+     "name": "Finishing",
+     "slug": "finishing",
+     "link": "https://jessicacosmetics.com/product-tag/finishing/"
+    },
+    {
+     "id": 302,
+     "name": "Quick Dry",
+     "slug": "quick-dry",
+     "link": "https://jessicacosmetics.com/product-tag/quick-dry/"
+    }
+   ],
+   "attributes": [
+    {
+     "name": "Size",
+     "taxonomy": "pa_size",
+     "terms": [
+      {
+       "name": "14.8ml"
+      },
+      {
+       "name": "7.4ml"
+      }
+     ]
+    }
+   ],
+   "has_options": true,
+   "is_in_stock": true,
+   "prices": {
+    "price": "975",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>Never smudge your fresh manicure again! One drop per nail is all you need for touch dry nails in just 60 seconds. Quick Dry creates a protective film over the polish surface to protect your freshly painted manicure.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/02/QUI-1.jpg"
+    }
+   ]
+  },
+  {
+   "id": 227,
+   "name": "Speed Dry Spray Nail Polish Dryer",
+   "permalink": "https://jessicacosmetics.com/product/speed-dry-spray/",
+   "sku": "SDS4",
+   "categories": [
+    {
+     "name": "At Home Mani &amp; Pedi"
+    },
+    {
+     "name": "Best Sellers"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "Top Coats &amp; Finishing"
+    },
+    {
+     "name": "Treatments &amp; Cuticle Care"
+    }
+   ],
+   "tags": [
+    {
+     "id": 314,
+     "name": "dry",
+     "slug": "dry",
+     "link": "https://jessicacosmetics.com/product-tag/dry/"
+    },
+    {
+     "id": 299,
+     "name": "Finishing",
+     "slug": "finishing",
+     "link": "https://jessicacosmetics.com/product-tag/finishing/"
+    },
+    {
+     "id": 302,
+     "name": "Quick Dry",
+     "slug": "quick-dry",
+     "link": "https://jessicacosmetics.com/product-tag/quick-dry/"
+    },
+    {
+     "id": 560,
+     "name": "quick drying",
+     "slug": "quick-drying",
+     "link": "https://jessicacosmetics.com/product-tag/quick-drying/"
+    },
+    {
+     "id": 313,
+     "name": "speed",
+     "slug": "speed",
+     "link": "https://jessicacosmetics.com/product-tag/speed/"
+    },
+    {
+     "id": 312,
+     "name": "Speed dry",
+     "slug": "speed-dry",
+     "link": "https://jessicacosmetics.com/product-tag/speed-dry/"
+    },
+    {
+     "id": 316,
+     "name": "speed dry spray",
+     "slug": "speed-dry-spray",
+     "link": "https://jessicacosmetics.com/product-tag/speed-dry-spray/"
+    },
+    {
+     "id": 315,
+     "name": "spray",
+     "slug": "spray",
+     "link": "https://jessicacosmetics.com/product-tag/spray/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": false,
+   "prices": {
+    "price": "1895",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>Speed up the drying time of your manicures and pedicures! Absorbs solvents in the polish to ensure that nails are touch dry in just 2 minutes and completely dry in 10-15 minutes.</p>\n<p>&nbsp;</p>\n<p>&nbsp;</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/02/SDS4-1.jpg"
+    }
+   ]
+  },
+  {
+   "id": 219,
+   "name": "Nail Polish Remover",
+   "permalink": "https://jessicacosmetics.com/product/nail-polish-remover/",
+   "sku": "",
+   "categories": [
+    {
+     "name": "At Home Mani &amp; Pedi"
+    },
+    {
+     "name": "Best Sellers"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "The Autumn Edit"
+    },
+    {
+     "name": "Tools &amp; Accessories"
+    }
+   ],
+   "tags": [
+    {
+     "id": 249,
+     "name": "Nail polish remover",
+     "slug": "nail-polish-remover",
+     "link": "https://jessicacosmetics.com/product-tag/nail-polish-remover/"
+    },
+    {
+     "id": 873,
+     "name": "nail varnish remover",
+     "slug": "nail-varnish-remover",
+     "link": "https://jessicacosmetics.com/product-tag/nail-varnish-remover/"
+    },
+    {
+     "id": 250,
+     "name": "remover",
+     "slug": "remover",
+     "link": "https://jessicacosmetics.com/product-tag/remover/"
+    }
+   ],
+   "attributes": [
+    {
+     "name": "Size",
+     "taxonomy": "pa_size",
+     "terms": [
+      {
+       "name": "16 fl. oz"
+      },
+      {
+       "name": "4 fl. oz"
+      }
+     ]
+    }
+   ],
+   "has_options": true,
+   "is_in_stock": false,
+   "prices": {
+    "price": "950",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>This gentle, non-oily formula effortlessly removes the darkest polish, leaving a light fragrance.</p>\n<p>&nbsp;</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/02/UNVR16_600x600.jpg"
+    }
+   ]
+  },
+  {
+   "id": 651,
+   "name": "Enlighten Hand Brightening Crème",
+   "permalink": "https://jessicacosmetics.com/product/enlighten-hand-brightening-creme/",
+   "sku": "ENL",
+   "categories": [
+    {
+     "name": "Christmas"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Gifts"
+    },
+    {
+     "name": "Hand Care"
+    },
+    {
+     "name": "Hand, Foot &amp; Body Care"
+    },
+    {
+     "name": "Nail Care"
+    },
+    {
+     "name": "Nail Resolutions"
+    },
+    {
+     "name": "Spring Sale"
+    },
+    {
+     "name": "The Autumn Edit"
+    },
+    {
+     "name": "The Spring Edit"
+    },
+    {
+     "name": "The Summer Edit"
+    },
+    {
+     "name": "Treatments &amp; Cuticle Care"
+    }
+   ],
+   "tags": [
+    {
+     "id": 326,
+     "name": "brightening",
+     "slug": "brightening",
+     "link": "https://jessicacosmetics.com/product-tag/brightening/"
+    },
+    {
+     "id": 325,
+     "name": "creme",
+     "slug": "creme",
+     "link": "https://jessicacosmetics.com/product-tag/creme/"
+    },
+    {
+     "id": 327,
+     "name": "enlighten",
+     "slug": "enlighten",
+     "link": "https://jessicacosmetics.com/product-tag/enlighten/"
+    },
+    {
+     "id": 324,
+     "name": "Enlighten Hand Brightening Crème",
+     "slug": "enlighten-hand-brightening-creme",
+     "link": "https://jessicacosmetics.com/product-tag/enlighten-hand-brightening-creme/"
+    },
+    {
+     "id": 272,
+     "name": "hand",
+     "slug": "hand",
+     "link": "https://jessicacosmetics.com/product-tag/hand/"
+    },
+    {
+     "id": 567,
+     "name": "hand cream",
+     "slug": "hand-cream",
+     "link": "https://jessicacosmetics.com/product-tag/hand-cream/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "2800",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>Reveal brighter, more even-looking hands with Enlighten Brightening Hand Crème. This nourishing formula helps enhance radiance, smooth skin texture, and improve the appearance of uneven tone while reducing the visible signs of ageing and sun exposure. Infused with natural plant extracts known for their brightening properties.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/03/Jessica-Cosmetics-Enlighten-Hand-Creme-1.jpg"
+    }
+   ]
+  },
+  {
+   "id": 1450,
+   "name": "Hand &amp; Body Bath",
+   "permalink": "https://jessicacosmetics.com/product/hand-body-bath/",
+   "sku": "HBB8",
+   "categories": [
+    {
+     "name": "Body Care"
+    },
+    {
+     "name": "Hand Care"
+    },
+    {
+     "name": "Hand, Foot &amp; Body Care"
+    },
+    {
+     "name": "Treatments &amp; Cuticle Care"
+    }
+   ],
+   "tags": [
+    {
+     "id": 222,
+     "name": "Bath",
+     "slug": "bath",
+     "link": "https://jessicacosmetics.com/product-tag/bath/"
+    },
+    {
+     "id": 263,
+     "name": "hand &amp; body bath",
+     "slug": "hand-body-bath",
+     "link": "https://jessicacosmetics.com/product-tag/hand-body-bath/"
+    },
+    {
+     "id": 262,
+     "name": "hand and body bath",
+     "slug": "hand-and-body-bath",
+     "link": "https://jessicacosmetics.com/product-tag/hand-and-body-bath/"
+    },
+    {
+     "id": 782,
+     "name": "hand soap",
+     "slug": "hand-soap",
+     "link": "https://jessicacosmetics.com/product-tag/hand-soap/"
+    },
+    {
+     "id": 783,
+     "name": "soap",
+     "slug": "soap",
+     "link": "https://jessicacosmetics.com/product-tag/soap/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "1795",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<p>This soap-free formula leaves hands silky smooth and nails perfectly clean to help base coats and polish to last longer.</p>",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2017/05/Jessica-Hand-and-Body-Bath.jpg"
+    }
+   ]
+  },
+  {
+   "id": 116430,
+   "name": "Pink Cosmetic Bag",
+   "permalink": "https://jessicacosmetics.com/product/jessica-pink-comestic-bag/",
+   "sku": "PJB",
+   "categories": [
+    {
+     "name": "Christmas"
+    },
+    {
+     "name": "Discover"
+    },
+    {
+     "name": "Gifts"
+    },
+    {
+     "name": "New"
+    },
+    {
+     "name": "Tools &amp; Accessories"
+    }
+   ],
+   "tags": [
+    {
+     "id": 858,
+     "name": "bag",
+     "slug": "bag",
+     "link": "https://jessicacosmetics.com/product-tag/bag/"
+    },
+    {
+     "id": 857,
+     "name": "cosmetics bag",
+     "slug": "cosmetics-bag",
+     "link": "https://jessicacosmetics.com/product-tag/cosmetics-bag/"
+    },
+    {
+     "id": 1268,
+     "name": "jessica bag",
+     "slug": "jessica-bag",
+     "link": "https://jessicacosmetics.com/product-tag/jessica-bag/"
+    },
+    {
+     "id": 856,
+     "name": "makeup bag",
+     "slug": "makeup-bag",
+     "link": "https://jessicacosmetics.com/product-tag/makeup-bag/"
+    },
+    {
+     "id": 1267,
+     "name": "pink bag",
+     "slug": "pink-bag",
+     "link": "https://jessicacosmetics.com/product-tag/pink-bag/"
+    }
+   ],
+   "attributes": [],
+   "has_options": false,
+   "is_in_stock": true,
+   "prices": {
+    "price": "500",
+    "currency_code": "GBP",
+    "currency_minor_unit": 2
+   },
+   "short_description": "<div class=\"flex max-w-full flex-col gap-4 grow\">\n<div class=\"min-h-8 text-message relative flex w-full flex-col items-end gap-2 text-start break-words whitespace-normal outline-none keyboard-focused:focus-ring [.text-message+&amp;]:mt-1\" data-message-author-role=\"assistant\" data-message-id=\"a95034ee-f09a-4e9f-85e2-a4121d697799\" data-message-model-slug=\"gpt-5-5\" data-turn-start-message=\"true\" dir=\"auto\" tabindex=\"0\">\n<div class=\"flex w-full flex-col gap-1 empty:hidden\">\n<div class=\"markdown prose dark:prose-invert wrap-break-word w-full light markdown-new-styling\">\n<p class=\"PDq2pG_selectionAnchorContainer\" data-end=\"560\" data-is-last-node=\"\" data-is-only-node=\"\" data-start=\"107\">Store all y",
+   "images": [
+    {
+     "src": "https://jessicacosmetics.com/wp-content/uploads/2026/07/Jessicabag-1.jpg"
+    }
+   ]
+  }
+ ]
+}

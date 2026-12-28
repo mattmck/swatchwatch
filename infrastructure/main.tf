@@ -330,6 +330,21 @@ resource "azurerm_key_vault_secret" "image_proxy_signing_key" {
   ]
 }
 
+# Connection string of the app's storage account (user media, source images, connector payloads),
+# exposed to Functions as AZURE_STORAGE_CONNECTION through a Key Vault reference so the account key
+# is not a plaintext app setting. The host's own storage settings (AzureWebJobsStorage and the
+# Consumption app's content share) stay as the platform sets them: a Key Vault reference there can
+# stop the app from starting (see infrastructure/README.md, "Storage connection strings").
+resource "azurerm_key_vault_secret" "storage_connection_string" {
+  name         = "storage-connection-string"
+  value        = azurerm_storage_account.main.primary_connection_string
+  key_vault_id = azurerm_key_vault.main.id
+  depends_on = [
+    azurerm_key_vault_access_policy.deployer,
+    azurerm_key_vault_access_policy.github_actions,
+  ]
+}
+
 # ── Azure Database for PostgreSQL Flexible Server ───────────────
 
 resource "azurerm_postgresql_flexible_server" "main" {
@@ -1183,8 +1198,8 @@ locals {
     PGUSER     = var.pg_admin_username
     # Reference Key Vault secret instead of plaintext password
     PGPASSWORD = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.pg_password.versionless_id})"
-    # Placeholder for future secrets
-    AZURE_STORAGE_CONNECTION             = azurerm_storage_account.main.primary_connection_string
+    # Key Vault reference, not the account key in plain text
+    AZURE_STORAGE_CONNECTION             = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.storage_connection_string.versionless_id})"
     INGESTION_JOB_QUEUE_NAME             = var.ingestion_job_queue_name
     CONNECTOR_RAW_CONTAINER              = azurerm_storage_container.connector_raw.name
     USER_MEDIA_CONTAINER                 = azurerm_storage_container.nail_photos.name
@@ -1921,7 +1936,7 @@ import {
 }
 
 # The API stores a user's email only when the access token carries it with
-# proof that it is verified (getOrCreateUser, packages/functions/src/lib/auth.ts).
+# proof that it is verified (findOrLinkUser, packages/functions/src/lib/auth.ts).
 # Without these claims app_user.email stays empty and the handle falls back
 # to the Entra object id.
 resource "azuread_application_optional_claims" "ciam_web" {

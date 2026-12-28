@@ -77,8 +77,8 @@ Azurite and Functions host: `rapid-add-inventory.spec.ts` alone (23 tests that t
 files in four Playwright shards. The last shard, the lightest, also runs the functions `test:e2e` suites. "API E2E" is a
 small job after them that passes only when all five succeeded; when one failed it merges their results into one
 `playwright-report` artifact (open `index.html` with `npx playwright show-report <folder>`; traces and screenshots are in
-it) and prints the failures. Each failed runner also uploads its `func-host-log-<runner>`. If a check should be
-required, require "API E2E", not the "E2E (…)" jobs: their names change with the split.
+it) and prints the failures. Each failed runner also uploads its `func-host-log-<runner>`. "API E2E" is a
+required check on `dev` and `main`: keep that name, and never require an "E2E (…)" job, whose name changes with the split.
 
 - A new spec file lands in a shard by itself. Shards are cut by number of tests and in file order, so a new test can move
   a whole file to another shard: a spec must not depend on what another spec file left in the database.

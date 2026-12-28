@@ -49,7 +49,7 @@ import {
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
-import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   buildPolishesListQueryString,
@@ -523,7 +523,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         settleWrite(original.status, now.status);
         setPolishes((prev) => commitOptimistic(prev, original.id, optimistic, now));
         notifyPolishChanged(now, sourceRef.current);
-        const { title, description } = changedElsewhereMessage(now);
+        const { title, description } = notWrittenMessage(err);
         toast(title, { description });
         return true;
       }

@@ -2,13 +2,15 @@
  * What a signed-in account has to pass before the app is shown (#701): the account exists and is
  * usable, and it has a name. Pure; `components/account-gate.tsx` renders the answer.
  */
-import { normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
+import { isNoAccountError, normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
 import { API_CACHE_PREFIX, API_CACHE_VERSION } from "./api-cache";
 
 export type AccountGate =
   /** `profile` is null when it could not be read and the app is opened anyway. */
   | { state: "ready"; profile: AccountProfile | null }
   | { state: "needs-name" }
+  /** Nothing is created until the person asks. `deleted`: this browser had used the account. */
+  | { state: "no-account"; deleted: boolean }
   | { state: "suspended" }
   | { state: "rejected" }
   | { state: "unreachable" };
@@ -23,6 +25,7 @@ export interface AccountCheck {
 }
 
 function gateForFailure(error: unknown, readyBefore: boolean): AccountGate {
+  if (isNoAccountError(error)) return { state: "no-account", deleted: readyBefore };
   const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown } };
   if (status === 403 && body?.code === "account_suspended") return { state: "suspended" };
   if (status === 401 || status === 403) return { state: "rejected" };
@@ -78,4 +81,18 @@ export function markAccountReady(storage: MarkerStore | null | undefined, accoun
   } catch {
     // Without storage the check just shows its spinner each time.
   }
+}
+
+const noAccountListeners = new Set<() => void>();
+
+/** Called for every failed API answer: one that says "no account" sends an open page back to the check. */
+export function noticeNoAccount(error: unknown): void {
+  if (isNoAccountError(error)) for (const listener of [...noAccountListeners]) listener();
+}
+
+export function onNoAccount(listener: () => void): () => void {
+  noAccountListeners.add(listener);
+  return () => {
+    noAccountListeners.delete(listener);
+  };
 }

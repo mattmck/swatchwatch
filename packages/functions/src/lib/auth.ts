@@ -4,6 +4,7 @@ import { query, transaction } from "./db";
 import { trackEvent, trackException } from "./telemetry";
 import { isDevBypassEnabled, reportDevBypassRefusedIfNeeded } from "./runtime-env";
 import { isEmailVerifiedClaim } from "./email-claims";
+import { NO_ACCOUNT_CODE } from "swatchwatch-shared";
 
 export interface AuthResult {
   userId: number;
@@ -24,7 +25,10 @@ type EntraRole = "admin" | "user";
  *   (see `isHostedInAzure`) the flag is refused (logged once + `auth.dev_bypass_refused`) and the
  *   token goes through normal JWT validation, so `dev:*` tokens fail with 401.
  * - **Production** (Entra/B2C configured): validates JWT against tenant JWKS,
- *   extracts `oid` claim, and upserts the user by external_id.
+ *   extracts `oid` claim, and finds the account it belongs to. It never creates one: a sign-in
+ *   without an account throws `NoAccountError` (401 `no_account`), so a tab or phone that was
+ *   still signed in when its account was deleted cannot bring back an empty one. Only
+ *   `createAccount` (`POST /api/account`) creates accounts.
  *
  * A suspended account (`app_user.suspended_at`, issue #45) throws `AccountSuspendedError`, which
  * `withAuth` / `withAdmin` turn into 403 `account_suspended`.
@@ -49,10 +53,7 @@ function rejectSuspended<T extends { userId: number; suspended?: boolean }>(auth
   return auth;
 }
 
-async function resolveAuthenticatedUser(
-  request: HttpRequest,
-  context: InvocationContext
-): Promise<AuthResult> {
+function bearerToken(request: HttpRequest): string {
   const authHeader = request.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     trackEvent("auth.failure", { reason: "missing_or_malformed_authorization_header" });
@@ -64,6 +65,14 @@ async function resolveAuthenticatedUser(
     trackEvent("auth.failure", { reason: "empty_token" });
     throw new AuthError("Empty token");
   }
+  return token;
+}
+
+async function resolveAuthenticatedUser(
+  request: HttpRequest,
+  context: InvocationContext
+): Promise<AuthResult> {
+  const token = bearerToken(request);
 
   // Dev bypass mode
   if (isDevBypassEnabled()) {
@@ -73,6 +82,22 @@ async function resolveAuthenticatedUser(
 
   // Production B2C JWT validation
   return handleB2CToken(token, context);
+}
+
+/**
+ * Create the account of a sign-in that has none, because the person asked for it. The only place
+ * an `app_user` row is created. Safe to repeat and to run in parallel: a sign-in that already has
+ * an account gets that one, with its stored name unchanged. Dev bypass only looks its user up.
+ */
+export async function createAccount(
+  request: HttpRequest,
+  context: InvocationContext,
+  displayName: string
+): Promise<AuthResult> {
+  const token = bearerToken(request);
+  if (isDevBypassEnabled()) return rejectSuspended(await handleDevBypass(token, context));
+  reportDevBypassRefusedIfNeeded();
+  return rejectSuspended(await handleB2CToken(token, context, displayName));
 }
 
 async function handleDevBypass(
@@ -285,13 +310,14 @@ async function verifyB2CToken(token: string, context: InvocationContext): Promis
 
 async function handleB2CToken(
   token: string,
-  context: InvocationContext
+  context: InvocationContext,
+  newAccountName?: string
 ): Promise<AuthResult> {
   const { externalId, email, role, emailVerified } = await verifyB2CToken(token, context);
 
   context.log(`Auth B2C: oid=${externalId} role=${role}`);
 
-  const user = await getOrCreateUser(externalId, email, role, emailVerified);
+  const user = await findOrLinkUser(externalId, email, role, emailVerified, newAccountName);
   trackEvent("auth.success", { mode: "jwt", role, userId: user.userId });
 
   return { userId: user.userId, externalId, email, role: user.role, suspended: user.suspended };
@@ -300,11 +326,11 @@ async function handleB2CToken(
 /**
  * Resolve the caller's user id WITHOUT provisioning or updating anything: the token is verified
  * exactly like `authenticateRequest`, but the user is only looked up (linked identity first, then
- * the legacy `app_user.external_id`), never created, linked or touched. A token whose identity has
- * no user yet is an `AuthError` (401).
+ * the legacy `app_user.external_id`), never linked or touched. A token whose identity has no
+ * account is a `NoAccountError` (401).
  *
  * For hot read paths that only need "who is this" (the private image proxy, #270 follow-up from
- * #283 review): `authenticateRequest` runs `getOrCreateUser`, which writes at least once an hour, so
+ * #283 review): `authenticateRequest` runs `findOrLinkUser`, which writes at least once an hour, so
  * a page of N private photos could otherwise run N write transactions. Dev bypass is already
  * a single read and is unchanged.
  */
@@ -312,17 +338,7 @@ export async function authenticateRequestReadOnly(
   request: HttpRequest,
   context: InvocationContext
 ): Promise<Pick<AuthResult, "userId">> {
-  const authHeader = request.headers.get("authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    trackEvent("auth.failure", { reason: "missing_or_malformed_authorization_header" });
-    throw new AuthError("Missing or malformed Authorization header");
-  }
-
-  const token = authHeader.substring(7);
-  if (!token) {
-    trackEvent("auth.failure", { reason: "empty_token" });
-    throw new AuthError("Empty token");
-  }
+  const token = bearerToken(request);
 
   if (isDevBypassEnabled()) {
     const { userId } = rejectSuspended(await handleDevBypass(token, context));
@@ -333,13 +349,13 @@ export async function authenticateRequestReadOnly(
   const { externalId } = await verifyB2CToken(token, context);
   const found = await findUserIdByExternalId(externalId);
   if (found === null) {
-    trackEvent("auth.failure", { reason: "user_not_provisioned", mode: "jwt_read_only" });
-    throw new AuthError("User not found");
+    trackEvent("auth.failure", { reason: "no_account", mode: "jwt_read_only" });
+    throw new NoAccountError();
   }
   return { userId: rejectSuspended(found).userId };
 }
 
-/** Read-only counterpart of the lookups at the start of `getOrCreateUserWithLinkedIdentities`. */
+/** Read-only counterpart of the lookups at the start of `resolveUserWithLinkedIdentities`. */
 async function findUserIdByExternalId(
   externalId: string
 ): Promise<{ userId: number; suspended: boolean } | null> {
@@ -368,7 +384,7 @@ async function findUserIdByExternalId(
       [externalId]
     );
   } catch (error: any) {
-    // Same backward-compatible fallback as getOrCreateUser when the identities table is missing.
+    // Same backward-compatible fallback as findOrLinkUser when the identities table is missing.
     if (error?.code !== "42P01") throw error;
     result = await legacyLookup();
   }
@@ -429,14 +445,18 @@ async function findUnchangedUser(
 }
 
 /**
- * Upsert a user by external_id. Returns the local user_id. Writes only when something changed or
- * the account was last seen over an hour ago (`findUnchangedUser`).
+ * The account of a verified sign-in: the one its external id is linked to, or the one with the same
+ * proven email, which it is then linked to. Without either it throws `NoAccountError`, unless
+ * `newAccountName` is given: then the account is created with that name. Only `createAccount` passes
+ * it. Writes only when something changed or the account was last seen over an hour ago
+ * (`findUnchangedUser`).
  */
-export async function getOrCreateUser(
+export async function findOrLinkUser(
   externalId: string,
   email?: string,
   role: EntraRole = "user",
-  emailVerified = false
+  emailVerified = false,
+  newAccountName?: string
 ): Promise<ResolvedUser> {
   // An unverified email is attacker-controllable (anyone can claim any address at some
   // identity providers), so it is never trusted: it cannot link accounts, and it is not
@@ -451,11 +471,11 @@ export async function getOrCreateUser(
   const user = await (async () => {
     try {
       const unchanged = await findUnchangedUser(externalId, normalizedEmail, role);
-      return unchanged ?? (await getOrCreateUserWithLinkedIdentities(externalId, normalizedEmail, role));
+      return unchanged ?? (await resolveUserWithLinkedIdentities(externalId, normalizedEmail, role, newAccountName));
     } catch (error: any) {
       // Backward-compatible fallback when the new table has not been migrated yet.
       if (error?.code === "42P01") {
-        return getOrCreateUserLegacy(externalId, normalizedEmail, role);
+        return resolveUserLegacy(externalId, normalizedEmail, role, newAccountName);
       }
       throw error;
     }
@@ -483,10 +503,11 @@ function normalizeEmail(email?: string): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
-async function getOrCreateUserWithLinkedIdentities(
+async function resolveUserWithLinkedIdentities(
   externalId: string,
   email: string | null,
-  role: EntraRole
+  role: EntraRole,
+  newAccountName?: string
 ): Promise<ResolvedUser> {
   return transaction(async (client) => {
     const linkedIdentity = await client.query<{ userId: number }>(
@@ -535,11 +556,12 @@ async function getOrCreateUserWithLinkedIdentities(
       }
     }
 
+    if (newAccountName === undefined) throw noAccount();
+
     let created = await insertNewUser(email || externalId);
     if (!created) {
-      // Lost the race to create this external id (#525): a brand-new user's first page fires
-      // several API calls at once and each one runs this transaction. The winner's row is
-      // committed by now (ON CONFLICT waits for it), so read it and continue as a returning user.
+      // Lost the race to create this external id (#525): a double tap, or two tabs. The winner's row
+      // is committed by now (ON CONFLICT waits for it), so read it and continue as a returning user.
       const raced = await client.query<{ userId: number }>(
         `SELECT user_id AS "userId"
          FROM app_user
@@ -565,6 +587,7 @@ async function getOrCreateUserWithLinkedIdentities(
     }
 
     await upsertExternalIdentity(created.userId, externalId, email);
+    trackEvent("account.created");
 
     return {
       userId: created.userId,
@@ -584,11 +607,11 @@ async function getOrCreateUserWithLinkedIdentities(
         const inserted = await (async () => {
           try {
             return await client.query<{ userId: number; role: string | null }>(
-              `INSERT INTO app_user (external_id, email, handle, role)
-               VALUES ($1, $2, $3, $4)
+              `INSERT INTO app_user (external_id, email, handle, role, display_name)
+               VALUES ($1, $2, $3, $4, $5)
                ON CONFLICT (external_id) DO NOTHING
                RETURNING user_id AS "userId", role`,
-              [externalId, email, handle, role]
+              [externalId, email, handle, role, newAccountName]
             );
           } catch (error: any) {
             if (error?.code === "42703") {
@@ -646,6 +669,9 @@ async function getOrCreateUserWithLinkedIdentities(
         }
       })();
 
+      // The account was deleted after the lookup above (the update waited for that commit).
+      if (updated.rows.length === 0) throw noAccount();
+
       await upsertExternalIdentity(userId, nextExternalId, nextEmail);
 
       return {
@@ -674,11 +700,16 @@ async function getOrCreateUserWithLinkedIdentities(
   });
 }
 
-async function getOrCreateUserLegacy(
+async function resolveUserLegacy(
   externalId: string,
   email: string | null,
-  role: EntraRole
+  role: EntraRole,
+  newAccountName?: string
 ): Promise<ResolvedUser> {
+  if (newAccountName === undefined) {
+    const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
+    if (known.rows.length === 0) throw noAccount();
+  }
   const result = await (async () => {
     try {
       return await query<{ user_id: number; role: string | null; suspended?: boolean }>(
@@ -719,6 +750,21 @@ export class AuthError extends Error {
   }
 }
 
+/** A good sign-in that has no account: never started one, or it was deleted. */
+export class NoAccountError extends AuthError {
+  readonly code = NO_ACCOUNT_CODE;
+
+  constructor() {
+    super("There is no SwatchWatch account for this sign-in.");
+    this.name = "NoAccountError";
+  }
+}
+
+function noAccount(): NoAccountError {
+  trackEvent("auth.failure", { reason: "no_account", mode: "jwt" });
+  return new NoAccountError();
+}
+
 /** The account was suspended by an admin (issue #45). The wrappers answer 403, not 401. */
 export class AccountSuspendedError extends AuthError {
   readonly code = "account_suspended";
@@ -751,14 +797,18 @@ export function authUnavailableResponse(): HttpResponseInit {
   };
 }
 
-/** The response for anything thrown while authenticating: 403 suspended, 401 bad sign-in, 503 our fault. */
-function authFailureResponse(
+/** The response for anything thrown while authenticating: 403 suspended, 401 bad sign-in or no account, 503 our fault. */
+export function authFailureResponse(
   error: unknown,
   context: InvocationContext,
-  wrapper: "withAuth" | "withAdmin"
+  wrapper: "withAuth" | "withAdmin" | "createAccount"
 ): HttpResponseInit {
   if (error instanceof AccountSuspendedError) {
     return accountSuspendedResponse();
+  }
+  if (error instanceof NoAccountError) {
+    // 401, not 403: a client that does not know the code then ends its session.
+    return { status: 401, jsonBody: { error: error.message, code: error.code } };
   }
   if (error instanceof AuthError) {
     trackEvent("auth.failure", { wrapper, reason: error.message });

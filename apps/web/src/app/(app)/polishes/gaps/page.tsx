@@ -37,7 +37,7 @@ import {
 } from "@/lib/collection-actions";
 import { DEFAULT_RETURN_TO } from "@/lib/detail-href";
 import { readDeviceAccount } from "@/lib/device-account";
-import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import { readNotForMe, writeNotForMe } from "@/lib/gap-families";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
@@ -331,7 +331,7 @@ function GapMapView({
       } catch (err: unknown) {
         if (err instanceof PolishChangedError) {
           applyRow({ ...polish, ...err.current });
-          const { title, description } = changedElsewhereMessage(err.current);
+          const { title, description } = notWrittenMessage(err);
           toast(title, { description });
           return;
         }

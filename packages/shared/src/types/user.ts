@@ -103,7 +103,8 @@ export interface AdminUserIdentity {
  * `data_source.*` and `brand.*` actions (admin Sources tab) also have no target user; the
  * source or brand id is in `changes`. Neither has `feature_flag.update` (#969): the feature's name
  * is in `changes`. The `barcode.*` actions (#1023) have none either: the code and the shades are in
- * `changes`, never who learned the code.
+ * `changes`, never who learned the code. The `setting.*` actions (admin Settings tab) carry the setting
+ * name and its value before and after in `changes`.
  */
 export const ADMIN_AUDIT_ACTIONS = [
   "user.update",
@@ -126,6 +127,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "barcode.retire",
   "barcode.promote",
   "barcode.dismiss",
+  "setting.override",
+  "setting.reset",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];

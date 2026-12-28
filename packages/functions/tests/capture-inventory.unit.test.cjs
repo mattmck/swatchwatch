@@ -306,6 +306,11 @@ const dbMock = {
 };
 registerMock(path.resolve(__dirname, "../dist/lib/db.js"), dbMock);
 registerMock("../lib/db", dbMock);
+/** The polishes whose cached page each save dropped. */
+let droppedShades = [];
+registerMock("../lib/polish-cache", {
+  invalidatePolishCachesForUser: async (userId, shadeIds = []) => void droppedShades.push([userId, shadeIds]),
+});
 registerMock("../lib/ocr", { extractTextFromImage: async () => null });
 registerMock("../lib/ocr-parser", { parseLabelText: async () => null });
 registerMock("../lib/ai-color-detection", { detectHexWithAzureOpenAI: async () => null });
@@ -455,6 +460,29 @@ describe("capture finalize — barcode (SKU) match inventory write", () => {
     });
     assertMatched(await finalize());
     assert.deepEqual(rowsOf(CALLER), [{ userId: CALLER, skuId: SKU_ID, shadeId: SHADE_ID, quantity: 2 }]);
+  });
+});
+
+describe("capture finalize — cached polish pages", () => {
+  beforeEach(() => {
+    process.env.AUTH_DEV_BYPASS = "true";
+    droppedShades = [];
+  });
+  afterEach(() => {
+    delete process.env.AUTH_DEV_BYPASS;
+  });
+
+  it("drops the saved polish's own page, also when a barcode's SKU named it", async () => {
+    for (const [metadata, shadeIds] of [
+      [{ gtin: GTIN }, [SHADE_ID]],
+      [{ brand: "Brand", shadeName: "Shade" }, [SHADE_ID]],
+      [{ gtin: SHADELESS_GTIN }, []],
+    ]) {
+      droppedShades = [];
+      resetState({ metadata });
+      assertMatched(await finalize());
+      assert.deepEqual(droppedShades, [[CALLER, shadeIds]], JSON.stringify(metadata));
+    }
   });
 });
 

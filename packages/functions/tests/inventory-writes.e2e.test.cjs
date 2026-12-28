@@ -1,5 +1,5 @@
 /**
- * Changes of a polish that must not lose a bottle, a status or the user's own details (#1039), on a real
+ * Changes of a polish that must not lose a bottle, a status or the user's own details (#1039, #1071), on a real
  * Postgres through the compiled handlers, like `capture-undo.e2e.test.cjs`. Uses users and shades of its own.
  *
  * Skipped when the database cannot be reached; with E2E_REQUIRE_HOST=true (CI) it fails instead.
@@ -528,10 +528,69 @@ dbTest("a delete takes the user's details only when it says that they were asked
   const refused = await remove(shadeId);
   assert.deepEqual([refused.status, refused.body.code], [409, "polish_has_details"]);
   assert.deepEqual(await row(shadeId), { status: "wishlist", quantity: 0, ...OWN });
+  // The caller's own details only: to another user the polish is just not on their list.
+  assert.equal((await remove(shadeId, undefined, "other")).status, 404);
+  assert.equal((await remove(shadeId, { offWishlist: true }, "other")).status, 404);
   assert.equal((await remove(shadeId, { confirmed: true })).status, 200);
   assert.equal(await row(shadeId), null);
   // One with nothing on it goes without a question, as before.
   await put(shadeId, { status: "owned", quantity: 2 });
   assert.equal((await remove(shadeId)).status, 200);
   assert.equal(await row(shadeId), null);
+});
+
+dbTest("a delete without a body takes no wishlist polish that was somewhere before", async () => {
+  // How a page or app from before #1071 switches the ♡ off.
+  for (const [status, quantity] of [["archived", 0], ["owned", 3], ["destash", 1]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status, quantity, ...(status === "archived" ? { archiveReason: "used_up" } : {}) });
+    await put(shadeId, { status: "wishlist" });
+    const refused = await remove(shadeId);
+    assert.deepEqual([refused.status, refused.body.code, refused.body.details], [409, "polish_has_details", []], status);
+    assert.equal(await place(shadeId), `wishlist, ${quantity}`);
+    assert.equal((await remove(shadeId, { offWishlist: true })).status, 200);
+    assert.equal(await place(shadeId), `${status}, ${quantity}`);
+  }
+});
+
+dbTest("an emptied text is no detail: nothing is asked about, and the polish goes", async () => {
+  // How the Expo app clears a note.
+  for (const emptied of [{ notes: "" }, { notes: " \n\t " }, { size: "" }, { purchaseCurrency: "USD" }]) {
+    for (const body of [undefined, { offWishlist: true }]) {
+      const shadeId = await catalogShade();
+      await put(shadeId, { status: "wishlist", notes: "for spring", size: "15 ml" });
+      await put(shadeId, { notes: null, size: null });
+      await put(shadeId, emptied);
+      const off = await remove(shadeId, body);
+      assert.equal(off.status, 200, `${JSON.stringify(emptied)} ${JSON.stringify(off.body)}`);
+      assert.equal(await row(shadeId), null);
+    }
+  }
+  for (const tags of [[], [""], ["  "]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "wishlist" });
+    await db.query(`UPDATE user_inventory_item SET tags = $3 WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId, tags]);
+    assert.equal((await remove(shadeId, { offWishlist: true })).status, 200, JSON.stringify(tags));
+  }
+  // One text among empty ones still counts.
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist", notes: "", tags: ["", "fave"] });
+  assert.deepEqual((await remove(shadeId, { offWishlist: true })).body.details, ["tags"]);
+});
+
+dbTest("the refusal of a plain delete is true, and says what to do", async () => {
+  const OWN_DETAILS = "This polish has your own notes, rating or other details on it, so it was not removed.";
+  const noted = await catalogShade();
+  await put(noted, { status: "wishlist", notes: "for spring" });
+  assert.equal((await remove(noted)).body.error, OWN_DETAILS);
+  const bare = await catalogShade();
+  await put(bare, { status: "owned", quantity: 1 });
+  await put(bare, { status: "wishlist" });
+  const refused = await remove(bare);
+  assert.deepEqual([refused.status, refused.body.details], [409, []]);
+  assert.match(refused.body.error, /^This polish was in your collection, Destash or archive before it went on the wishlist, so it was not deleted\./);
+  assert.match(refused.body.error, /take it off the wishlist to put it back where it was\.$/);
+  // With something on it as well, that is the reason.
+  await put(bare, { rating: 4 });
+  assert.equal((await remove(bare)).body.error, OWN_DETAILS);
 });

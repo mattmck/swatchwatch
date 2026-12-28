@@ -8,7 +8,9 @@ import type { ConnectorProtocol } from "swatchwatch-shared";
 export type SupportedConnectorSource =
   | "AlchemyLacquersShopify"
   | "AnchorAndHeartShopify"
+  | "ArcanaLacquerShopify"
   | "BarryMShopify"
+  | "BcbLacquersShopify"
   | "BeesKneesLacquerShopify"
   | "BeyondPolishShopify"
   | "ButterLondonShopify"
@@ -30,6 +32,7 @@ export type SupportedConnectorSource =
   | "DrunkFairyPolishShopify"
   | "EllaMilaShopify"
   | "EmilyDeMollyShopify"
+  | "EssieSitemap"
   | "EtherealLacquerShopify"
   | "FunLacquerShopify"
   | "GS1Lookup"
@@ -42,6 +45,8 @@ export type SupportedConnectorSource =
   | "HypnoticPolishShopify"
   | "IlnpWooCommerce"
   | "ImpactAffiliateNetwork"
+  | "JenAndBerriesShopify"
+  | "JessicaWooCommerce"
   | "JinsoonShopify"
   | "KathleenAndCoShopify"
   | "KbshimmerWooCommerce"
@@ -51,14 +56,18 @@ export type SupportedConnectorSource =
   | "LightsLacquerShopify"
   | "LondontownShopify"
   | "LoudBabbsShopify"
+  | "LumenShopify"
+  | "LuridLacquerShopify"
   | "MakeupAPI"
   | "ManucuristShopify"
   | "MavalaShopify"
   | "ModelonesShopify"
   | "MoonShineManiShopify"
   | "MooncatShopify"
+  | "MorganTaylorSitemap"
   | "NailHootShopify"
   | "NailberryShopify"
+  | "NailsIncShopify"
   | "NightOwlLacquerShopify"
   | "NoodlesNailPolishShopify"
   | "OliveAndJuneShopify"
@@ -71,6 +80,7 @@ export type SupportedConnectorSource =
   | "PaintItPrettyPolishShopify"
   | "PaintedPolishBigCartel"
   | "PenelopeLuzShopify"
+  | "PiColorsShopify"
   | "PicturePolishWooCommerce"
   | "PiggyPaintShopify"
   | "PoetryCowgirlBigCartel"
@@ -81,9 +91,12 @@ export type SupportedConnectorSource =
   | "RakutenAdvertising"
   | "RedEyedLacquerShopify"
   | "RevlonShopify"
+  | "RevlonSitemap"
   | "RogueLacquerShopify"
   | "RoylaleeShopify"
+  | "SallyHansenSitemap"
   | "SassysaucePolishShopify"
+  | "SinfulColorsSitemap"
   | "StarrilyShopify"
   | "StaticNailsShopify"
   | "StellaChromaShopify"
@@ -95,13 +108,16 @@ export type SupportedConnectorSource =
   | "UserCapture"
   | "WetNWildShopify"
   | "ZombieClawPolishShopify"
+  | "ZoyaSitemap"
   | "openFDA_CosmeticEvents";
 
 /** Maps each connector source to its protocol group for UI grouping and bulk selection. */
 export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProtocol> = {
   AlchemyLacquersShopify: "Shopify",
   AnchorAndHeartShopify: "Shopify",
+  ArcanaLacquerShopify: "Shopify",
   BarryMShopify: "Shopify",
+  BcbLacquersShopify: "Shopify",
   BeesKneesLacquerShopify: "Shopify",
   BeyondPolishShopify: "Shopify",
   ButterLondonShopify: "Shopify",
@@ -123,6 +139,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   DrunkFairyPolishShopify: "Shopify",
   EllaMilaShopify: "Shopify",
   EmilyDeMollyShopify: "Shopify",
+  EssieSitemap: "SitemapJsonLd",
   EtherealLacquerShopify: "Shopify",
   FunLacquerShopify: "Shopify",
   GS1Lookup: "GS1",
@@ -135,6 +152,8 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   HypnoticPolishShopify: "Shopify",
   IlnpWooCommerce: "WooCommerce",
   ImpactAffiliateNetwork: "Custom",
+  JenAndBerriesShopify: "Shopify",
+  JessicaWooCommerce: "WooCommerce",
   JinsoonShopify: "Shopify",
   KathleenAndCoShopify: "Shopify",
   KbshimmerWooCommerce: "WooCommerce",
@@ -144,14 +163,18 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   LightsLacquerShopify: "Shopify",
   LondontownShopify: "Shopify",
   LoudBabbsShopify: "Shopify",
+  LumenShopify: "Shopify",
+  LuridLacquerShopify: "Shopify",
   MakeupAPI: "MakeupAPI",
   ManucuristShopify: "Shopify",
   MavalaShopify: "Shopify",
   ModelonesShopify: "Shopify",
   MoonShineManiShopify: "Shopify",
   MooncatShopify: "Shopify",
+  MorganTaylorSitemap: "SitemapJsonLd",
   NailHootShopify: "Shopify",
   NailberryShopify: "Shopify",
+  NailsIncShopify: "Shopify",
   NightOwlLacquerShopify: "Shopify",
   NoodlesNailPolishShopify: "Shopify",
   OliveAndJuneShopify: "Shopify",
@@ -164,6 +187,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   PaintItPrettyPolishShopify: "Shopify",
   PaintedPolishBigCartel: "BigCartel",
   PenelopeLuzShopify: "Shopify",
+  PiColorsShopify: "Shopify",
   PicturePolishWooCommerce: "WooCommerce",
   PiggyPaintShopify: "Shopify",
   PoetryCowgirlBigCartel: "BigCartel",
@@ -174,9 +198,12 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   RakutenAdvertising: "Custom",
   RedEyedLacquerShopify: "Shopify",
   RevlonShopify: "Shopify",
+  RevlonSitemap: "SitemapJsonLd",
   RogueLacquerShopify: "Shopify",
   RoylaleeShopify: "Shopify",
+  SallyHansenSitemap: "SitemapJsonLd",
   SassysaucePolishShopify: "Shopify",
+  SinfulColorsSitemap: "SitemapJsonLd",
   StarrilyShopify: "Shopify",
   StaticNailsShopify: "Shopify",
   StellaChromaShopify: "Shopify",
@@ -188,6 +215,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   UserCapture: "Custom",
   WetNWildShopify: "Shopify",
   ZombieClawPolishShopify: "Shopify",
+  ZoyaSitemap: "SitemapJsonLd",
   openFDA_CosmeticEvents: "Custom",
 };
 
@@ -195,7 +223,9 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
 export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "AlchemyLacquersShopify",
   "AnchorAndHeartShopify",
+  "ArcanaLacquerShopify",
   "BarryMShopify",
+  "BcbLacquersShopify",
   "BeesKneesLacquerShopify",
   "BeyondPolishShopify",
   "ButterLondonShopify",
@@ -217,6 +247,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "DrunkFairyPolishShopify",
   "EllaMilaShopify",
   "EmilyDeMollyShopify",
+  "EssieSitemap",
   "EtherealLacquerShopify",
   "FunLacquerShopify",
   "GS1Lookup",
@@ -229,6 +260,8 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "HypnoticPolishShopify",
   "IlnpWooCommerce",
   "ImpactAffiliateNetwork",
+  "JenAndBerriesShopify",
+  "JessicaWooCommerce",
   "JinsoonShopify",
   "KathleenAndCoShopify",
   "KbshimmerWooCommerce",
@@ -238,14 +271,18 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "LightsLacquerShopify",
   "LondontownShopify",
   "LoudBabbsShopify",
+  "LumenShopify",
+  "LuridLacquerShopify",
   "MakeupAPI",
   "ManucuristShopify",
   "MavalaShopify",
   "ModelonesShopify",
   "MoonShineManiShopify",
   "MooncatShopify",
+  "MorganTaylorSitemap",
   "NailHootShopify",
   "NailberryShopify",
+  "NailsIncShopify",
   "NightOwlLacquerShopify",
   "NoodlesNailPolishShopify",
   "OliveAndJuneShopify",
@@ -258,6 +295,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "PaintItPrettyPolishShopify",
   "PaintedPolishBigCartel",
   "PenelopeLuzShopify",
+  "PiColorsShopify",
   "PicturePolishWooCommerce",
   "PiggyPaintShopify",
   "PoetryCowgirlBigCartel",
@@ -268,9 +306,12 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "RakutenAdvertising",
   "RedEyedLacquerShopify",
   "RevlonShopify",
+  "RevlonSitemap",
   "RogueLacquerShopify",
   "RoylaleeShopify",
+  "SallyHansenSitemap",
   "SassysaucePolishShopify",
+  "SinfulColorsSitemap",
   "StarrilyShopify",
   "StaticNailsShopify",
   "StellaChromaShopify",
@@ -282,5 +323,6 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "UserCapture",
   "WetNWildShopify",
   "ZombieClawPolishShopify",
+  "ZoyaSitemap",
   "openFDA_CosmeticEvents",
 ];

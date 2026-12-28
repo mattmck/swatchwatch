@@ -232,6 +232,8 @@ describe("GET /api/config/flags features", () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     db.hang = true;
     const pending = getFlags();
+    // `withCors` waits for the runtime settings first, so the lookup's own timer is not set yet.
+    await new Promise(setImmediate);
     t.mock.timers.tick(lib.FEATURE_LOOKUP_TIMEOUT_MS);
     const res = await pending;
     assert.equal(res.status, 200);

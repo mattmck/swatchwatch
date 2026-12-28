@@ -13,6 +13,10 @@ const MIGRATION = fs.readFileSync(
   "utf8",
 );
 const UP = MIGRATION.split("-- Down Migration")[0];
+const MIGRATIONS = path.join(__dirname, "../migrations");
+const upOf = (file) => fs.readFileSync(path.join(MIGRATIONS, file), "utf8").split("-- Down Migration")[0];
+// `dev` and `dev-future` each rewrote the audit CHECK; this one puts their lists together (#1100).
+const AUDIT_UNION = "20261228231500000_audit-actions-union.sql";
 const SCHEMA = fs.readFileSync(path.join(__dirname, "../../../docs/schema.sql"), "utf8");
 
 /** Quoted strings inside `CHECK (<column> IN (...))` of the named constraint or column. */
@@ -28,10 +32,28 @@ function quotedList(sql, anchorRegex) {
 }
 
 describe("sources admin migration", () => {
-  it("the audit CHECK allows every action known at the time; schema.sql is checked in user-features", () => {
-    const actions = quotedList(UP, /admin_audit_event_action_check\s+CHECK/);
-    assert.equal(actions.length, 15);
-    for (const action of actions) assert.ok(ADMIN_AUDIT_ACTIONS.includes(action), action);
+  it("audit CHECK: the last migration that sets it, schema.sql and ADMIN_AUDIT_ACTIONS list the same actions", () => {
+    const expected = [...ADMIN_AUDIT_ACTIONS].sort();
+    assert.equal(expected.length, 22);
+    const anchor = /admin_audit_event_action_check\s+CHECK/;
+    const last = fs.readdirSync(MIGRATIONS).sort().filter((file) => anchor.test(upOf(file))).at(-1);
+    assert.deepEqual(quotedList(upOf(last), anchor).sort(), expected);
+    assert.deepEqual(quotedList(SCHEMA, anchor).sort(), expected);
+  });
+
+  it("each line's list was the 15 actions of this migration and its own, and none is lost in the union", () => {
+    const anchor = /admin_audit_event_action_check\s+CHECK/;
+    const first = quotedList(UP, anchor);
+    assert.equal(first.length, 15);
+    const added = {
+      "20261227140504028_barcode-corrections.sql": ["feature_flag.update", "barcode.move", "barcode.retire", "barcode.promote", "barcode.dismiss"],
+      "20261228220000000_runtime-setting-overrides.sql": ["setting.override", "setting.reset"],
+    };
+    for (const [file, own] of Object.entries(added)) assert.deepEqual(quotedList(upOf(file), anchor), [...first, ...own]);
+    assert.deepEqual(quotedList(upOf(AUDIT_UNION), anchor), [...first, ...Object.values(added).flat()]);
+    // Its Down is the list as it was just before.
+    const down = fs.readFileSync(path.join(MIGRATIONS, AUDIT_UNION), "utf8").split("-- Down Migration")[1];
+    assert.deepEqual(quotedList(down, anchor), [...first, "setting.override", "setting.reset"]);
   });
 
   it("platform CHECK matches the seven platforms", () => {
