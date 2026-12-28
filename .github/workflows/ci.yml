@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 # Docs-only PRs (only *.md files or docs/**) have nothing to lint, build or test, but
-# "Unit Tests" is a required check on dev, so the workflow must still run and report
-# it. A workflow-level paths-ignore would never report the check and block the merge;
+# "Unit Tests" and "API E2E" are required checks on dev and main, so the workflow must still run and
+# report them. A workflow-level paths-ignore would never report the checks and block the merge;
 # instead `changes` classifies the PR (or the pushed commits) and the jobs below are skipped by `if:`, which
 # GitHub counts as passing for required checks.
 #
@@ -286,7 +286,11 @@ jobs:
             azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose \
             > "$RUNNER_TEMP/azurite.log" 2>&1 &
           azurite=$!
-          npm i -g azure-functions-core-tools@4 --unsafe-perm true > "$RUNNER_TEMP/core-tools.log" 2>&1 &
+          # Its installer downloads a zip and gives up at the first network error, about 1 install in 60 (#1097).
+          (for try in 1 2 3; do
+            npm i -g azure-functions-core-tools@4 --unsafe-perm true && exit 0
+            echo "Try $try of 3 failed"; sleep 5
+          done; exit 1) > "$RUNNER_TEMP/core-tools.log" 2>&1 &
           core_tools=$!
           (cd apps/web && npx playwright install --with-deps --no-shell chromium) > "$RUNNER_TEMP/chromium.log" 2>&1 &
           chromium=$!
@@ -379,7 +383,7 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # The verdict of the five E2E runners, under the name a branch rule can require. `always()`, not
+  # The verdict of the five E2E runners, under the name the branch rules of dev and main require. `always()`, not
   # `!cancelled()`: a skipped check counts as passing, so this job is skipped for docs-only changes and
   # nothing else, and passes only when every runner succeeded.
   api-e2e:

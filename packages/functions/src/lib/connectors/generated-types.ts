@@ -8,6 +8,7 @@ import type { ConnectorProtocol } from "swatchwatch-shared";
 export type SupportedConnectorSource =
   | "AlchemyLacquersShopify"
   | "AnchorAndHeartShopify"
+  | "ArcanaLacquerShopify"
   | "BarryMShopify"
   | "BcbLacquersShopify"
   | "BeesKneesLacquerShopify"
@@ -54,6 +55,7 @@ export type SupportedConnectorSource =
   | "LightsLacquerShopify"
   | "LondontownShopify"
   | "LoudBabbsShopify"
+  | "LumenShopify"
   | "LuridLacquerShopify"
   | "MakeupAPI"
   | "ManucuristShopify"
@@ -106,6 +108,7 @@ export type SupportedConnectorSource =
 export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProtocol> = {
   AlchemyLacquersShopify: "Shopify",
   AnchorAndHeartShopify: "Shopify",
+  ArcanaLacquerShopify: "Shopify",
   BarryMShopify: "Shopify",
   BcbLacquersShopify: "Shopify",
   BeesKneesLacquerShopify: "Shopify",
@@ -152,6 +155,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   LightsLacquerShopify: "Shopify",
   LondontownShopify: "Shopify",
   LoudBabbsShopify: "Shopify",
+  LumenShopify: "Shopify",
   LuridLacquerShopify: "Shopify",
   MakeupAPI: "MakeupAPI",
   ManucuristShopify: "Shopify",
@@ -205,6 +209,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
 export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "AlchemyLacquersShopify",
   "AnchorAndHeartShopify",
+  "ArcanaLacquerShopify",
   "BarryMShopify",
   "BcbLacquersShopify",
   "BeesKneesLacquerShopify",
@@ -251,6 +256,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "LightsLacquerShopify",
   "LondontownShopify",
   "LoudBabbsShopify",
+  "LumenShopify",
   "LuridLacquerShopify",
   "MakeupAPI",
   "ManucuristShopify",
