@@ -332,6 +332,12 @@ dbTest("a yes to deleting a photo is no yes to the one that replaced it, was add
     assert.equal(await photoOf(shadeId), after, "the photo is as the other request left it");
     assert.equal(await place(shadeId), "wishlist, 0");
   }
+  // A row written at the very moment the photo's transaction began, or after it: the photo still makes it later.
+  await db.query(`UPDATE user_inventory_item SET updated_at = now() + interval '1 minute' WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+  const ahead = asRead(await read(shadeId));
+  await photo("PUT", shadeId);
+  assert.equal(Date.parse(asRead(await read(shadeId)).updatedAt) - Date.parse(ahead.updatedAt), 1);
+  assert.deepEqual(await confirm(ahead), [409, "polish_changed"]);
   // Asked again, about what is there now.
   assert.deepEqual(await confirm(asRead(await read(shadeId))), [200, undefined]);
   assert.equal(await row(shadeId), null);

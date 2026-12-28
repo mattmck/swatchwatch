@@ -106,7 +106,7 @@ async function fakeQuery(sql, params = []) {
     return { rows: item && item.userId === Number(params[1]) ? [{}] : [] };
   }
 
-  if (/^\s*UPDATE user_inventory_item SET updated_at = now\(\) WHERE inventory_item_id = \$1 AND user_id = \$2/.test(text)) {
+  if (/^\s*UPDATE user_inventory_item SET updated_at = GREATEST\(.*\)\s+WHERE inventory_item_id = \$1 AND user_id = \$2/.test(text)) {
     const item = db.items.get(Number(params[0]));
     if (item && item.userId === Number(params[1])) item.touched = (item.touched ?? 0) + 1;
     return { rows: [] };

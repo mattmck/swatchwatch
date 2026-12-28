@@ -171,13 +171,15 @@ async function lockItemWithPhoto(
 /**
  * A changed photo changes the polish (#1051). The photo is stored apart from the row, so without this a client's
  * `expected` would still hold, and a delete confirmed before the photo was added or replaced would take a
- * photo the user was never asked about. In the transaction of the change, on the row it has locked.
+ * photo the user was never asked about. In the transaction of the change, on the row it has locked. Always
+ * later than it was, by the millisecond that `expected` is compared in: `now()` is when the transaction began.
  */
 async function touchItem(client: PoolClient, inventoryItemId: number, userId: number): Promise<void> {
-  await client.query(`UPDATE user_inventory_item SET updated_at = now() WHERE inventory_item_id = $1 AND user_id = $2`, [
-    inventoryItemId,
-    userId,
-  ]);
+  await client.query(
+    `UPDATE user_inventory_item SET updated_at = GREATEST(now(), updated_at + interval '1 millisecond')
+     WHERE inventory_item_id = $1 AND user_id = $2`,
+    [inventoryItemId, userId]
+  );
 }
 
 /** The cached polish holds the old `updatedAt`. */
