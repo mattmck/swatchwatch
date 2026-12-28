@@ -4,10 +4,13 @@ import { Linking, ScrollView, View } from "react-native";
 import {
   canBeInLook,
   canLogAsWorn,
+  COLOR_SOURCE_TEXT,
   countsForWear,
+  knownColors,
   resolveDisplayHex,
   resolvePolishFinishes,
   resolveShownFinishes,
+  type ColorSource,
   type Manicure,
   type Polish,
   type PolishUpdateRequest,
@@ -451,9 +454,14 @@ export default function PolishDetailScreen() {
           <AppText variant="label" muted>
             Color
           </AppText>
-          <HexRow source={polish.ownSubmitted ? "picked by you" : "from the brand"} hex={polish.vendorHex} />
-          <HexRow source="read from a picture" hex={polish.detectedHex} />
-          <HexRow source="guessed from the name" hex={polish.nameHex} />
+          {knownColors(polish).map(({ hex, source }) => (
+            <HexRow key={source} hex={hex} source={source} />
+          ))}
+          {knownColors(polish).length === 0 && (
+            <AppText variant="small" muted>
+              No color recorded.
+            </AppText>
+          )}
         </Card>
 
         {Boolean(polish.buyUrl) && (
@@ -491,14 +499,13 @@ function statusNotice(polish: Polish): string {
 }
 
 /** "Dark blue, from the brand": the color in words and where it comes from, as on the web. */
-function HexRow({ source, hex }: { source: string; hex?: string }) {
+function HexRow({ source, hex }: { source: ColorSource; hex: string }) {
   const theme = useTheme();
-  if (!hex) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {colorTitle(hex)}, {source}
+        {colorTitle(hex)}, {COLOR_SOURCE_TEXT[source]}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}
