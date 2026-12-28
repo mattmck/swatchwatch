@@ -75,9 +75,16 @@ const ACCOUNT_SQL = `
   WHERE m.email_message_id = $1 AND m.status = 'pending'`;
 
 // Before the call, so that a send whose outcome is never recorded still stops being retried in time.
+// The choice is checked once more here (`$3`, the kind's group; null for `important`), so someone who
+// unsubscribes after the account was read is not written to; the next run cancels the row.
 const START_SQL = `
   UPDATE email_message SET first_unclear_at = COALESCE(first_unclear_at, $2)
-  WHERE email_message_id = $1 AND status = 'pending'`;
+  WHERE email_message_id = $1 AND status = 'pending'
+    AND ($3::text IS NULL OR EXISTS (
+      SELECT 1 FROM user_email_preference p
+      WHERE p.user_id = email_message.user_id
+        AND CASE $3::text WHEN 'welcome' THEN p.welcome_opt_in ELSE p.newsletter_opt_in END
+    ))`;
 
 const RECORD_SQL = `
   UPDATE email_message
@@ -181,7 +188,7 @@ export async function runEmailSender(deps: {
         }
       : {};
 
-    const started = await deps.query(START_SQL, [row.id, startedAt]);
+    const started = await deps.query(START_SQL, [row.id, startedAt, kind.group === "important" ? null : kind.group]);
     if (!started.rowCount) {
       report.waiting -= 1;
       return;

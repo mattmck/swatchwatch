@@ -359,6 +359,35 @@ test("sender: two runs at once send each row once", (t) =>
     assert.ok(row.finished_at);
   }));
 
+test("sender: an unsubscribe after the account was read still stops the email, except an important one", (t) =>
+  ownTables(t, async (pool) => {
+    const { runEmailSender } = require("../dist/lib/email/sender");
+    const { EMAIL_KINDS } = require("../dist/lib/email/kinds");
+    const id = await queueWelcome(pool, "ann");
+    let unsubscribe = true;
+    const query = async (text, params) => {
+      const result = await pool.query(text, params);
+      if (unsubscribe && /^\s*SELECT u\.email/.test(text)) {
+        unsubscribe = false;
+        await pool.query("UPDATE user_email_preference SET welcome_opt_in = false, newsletter_opt_in = false");
+      }
+      return result;
+    };
+    const first = await runEmailSender(senderDeps(query, () => assert.fail("sent after an unsubscribe")));
+    assert.deepEqual(first.problems, []);
+    const due = () => pool.query("UPDATE email_message SET next_attempt_at = now() WHERE email_message_id = $1", [id]);
+    const waiting = await messageRow(pool, id);
+    assert.deepEqual([waiting.status, waiting.first_unclear_at], ["pending", null]);
+    await due();
+    assert.equal((await runEmailSender(senderDeps(query, () => assert.fail("sent after an unsubscribe")))).cancelled, 1);
+
+    await pool.query("UPDATE email_message SET status = 'pending', kind = 'notice' WHERE email_message_id = $1", [id]);
+    await due();
+    const kinds = { notice: { ...EMAIL_KINDS.welcome, group: "important" } };
+    const send = async () => ({ outcome: "sent", providerId: "re_1" });
+    assert.equal((await runEmailSender({ ...senderDeps(query, send), kinds })).sent, 1);
+  }));
+
 test("sender: when recording a send fails, the next run uses the same key and still knows when it began", (t) =>
   ownTables(t, async (pool) => {
     const { runEmailSender } = require("../dist/lib/email/sender");

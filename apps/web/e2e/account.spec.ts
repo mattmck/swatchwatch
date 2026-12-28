@@ -64,12 +64,9 @@ test.describe("the Emails card (#1081)", () => {
     ]);
   });
 
-  test("is off for half a yes or no choice yet, and can be turned on", async ({ page }) => {
-    const api = await mockAccount(page, account({ emailPreferences: { welcome: true, newsletter: false } }));
+  test("is off with no choice yet, and can be turned on", async ({ page }) => {
+    const api = await mockAccount(page, account({ emailPreferences: null }));
     await page.goto("/account/");
-    await expect(tipsSwitch(page)).not.toBeChecked();
-    api.stored = account({ emailPreferences: null });
-    await page.reload();
     await expect(tipsSwitch(page)).not.toBeChecked();
     await page.getByText("Tips and news", { exact: true }).click();
     await expect(tipsSwitch(page)).toBeChecked();
@@ -111,6 +108,15 @@ test.describe("the Emails card (#1081)", () => {
     await expect(tipsSwitch(page)).toBeEnabled();
     await expect(tipsSwitch(page)).not.toBeChecked();
     await expect(alerts(page)).toHaveCount(0);
+  });
+
+  test("is on while either kind is, and turns both off", async ({ page }) => {
+    const api = await mockAccount(page, account({ emailPreferences: { welcome: true, newsletter: false } }));
+    await page.goto("/account/");
+    await expect(tipsSwitch(page)).toBeChecked();
+    await tipsSwitch(page).click();
+    await expect.poll(() => api.writes.map(({ body }) => body.emailPreferences)).toEqual([BOTH_OFF]);
+    await expect(tipsSwitch(page)).not.toBeChecked();
   });
 
   test("an answer with another choice than the one made is not saved", async ({ page }) => {

@@ -16,7 +16,7 @@ function wasStored(asked: EmailPreferences, answered: EmailPreferences | null | 
   return answered?.welcome === asked.welcome && answered.newsletter === asked.newsletter;
 }
 
-/** "Emails" on `/account` (#1081): one switch for both optional kinds, on only when both are. */
+/** "Emails" on `/account` (#1081): one switch for both optional kinds, on while either is, so it can always turn both off. */
 export function EmailPreferencesCard({
   address,
   preferences,
@@ -28,7 +28,7 @@ export function EmailPreferencesCard({
   onSaved: (profile: AccountProfile) => void;
 }) {
   const id = useId();
-  const [on, setOn] = useState(Boolean(preferences?.welcome && preferences.newsletter));
+  const [on, setOn] = useState(Boolean(preferences?.welcome || preferences?.newsletter));
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
 

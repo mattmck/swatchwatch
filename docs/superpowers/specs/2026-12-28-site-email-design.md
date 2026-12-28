@@ -139,7 +139,9 @@ call)**: a queue message can be lost between saving the choice and queueing it.
 - The migration gives accounts created before 2026-12-29 (UTC) a preference row, both choices yes,
   `owner_set`. The fixed date is **(my call)**: the owner's "yes" was given on 2026-12-28 for the owner
   and Angela, and the migration runs by itself on deploy. Later accounts get no row and are asked. It
-  adds no `email_message` rows, so nobody existing gets a welcome. Before the production release, list
+  adds no `email_message` rows, so nobody existing gets a welcome.
+  Someone who starts an account after the migration has run but before that date is new: they are asked
+  and can get a welcome, like anyone after it. Before the production release, list
   the accounts created before that date; if anyone else is there, leave them out so they are asked.
 - Both tables go in `USER_OWNED_DELETES` and in the admin account merge. On a merge the surviving
   account keeps its own choice; if it has none it takes the other's. It never gets a second welcome.
@@ -166,7 +168,9 @@ call)**: a queue message can be lost between saving the choice and queueing it.
 - A timer, `email-sender`, registered with `registerTimer`, runs every 5 minutes, handles up to 20 rows
   a run, and does not run two copies on one row (`FOR UPDATE SKIP LOCKED`, or a claim).
 - Just before each send it reads the account again. It cancels the row if the account is suspended, has
-  no email, or has since turned that kind off.
+  no email, or has since turned that kind off. The statement that marks the send as started checks the
+  choice once more. An unsubscribe in the moment between that and the call to Resend can still be
+  followed by that one email; closing this would mean holding a lock during the call **(my call)**.
 - It calls Resend's `POST /emails` with `fetch` **(my call: no new package for one call)**, a 10 s
   limit, and `Idempotency-Key: <environment>/<kind>/<email_message id>/<created_at in ms>`. The key is
   the same for every try of one row, and differs for another row that gets the same id after a database
