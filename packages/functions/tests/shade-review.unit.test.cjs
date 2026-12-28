@@ -318,6 +318,8 @@ async function fakeQuery(sql, params = []) {
     state.sourceProducts = state.sourceProducts.filter((l) => l.shadeId !== Number(params[0]));
     return { rows: [], rowCount: before - state.sourceProducts.length };
   }
+  // The second color of a thermal (#1070): what it does is tested against Postgres, multi-color.e2e.test.cjs.
+  if (/^INSERT INTO shade_extra_color/i.test(text)) return { rows: [], rowCount: 0 };
   if (/^UPDATE user_shade_barcode SET shade_id = \$2 WHERE shade_id = \$1$/i.test(text)) {
     const [sourceId, targetId] = params.map(Number);
     const moved = state.userBarcodes.filter((b) => b.shadeId === sourceId);

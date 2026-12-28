@@ -22,6 +22,7 @@ import type {
   CaptureOwnershipRelationship,
   CaptureStatus,
   CreateCardModel,
+  ExtraColor,
   Polish,
   PolishDupesResponse,
 } from "swatchwatch-shared";
@@ -39,6 +40,7 @@ export interface OwnedPolishEntry {
   name: string;
   quantity: number;
   hex?: string;
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Owned inventory rows keyed by inventory item id. `null` means "couldn't load". */
@@ -58,6 +60,7 @@ export function buildOwnershipSnapshot(polishes: readonly Polish[]): OwnershipSn
       name: polish.name,
       quantity,
       hex: resolveDisplayHex(polish),
+      ...(polish.extraColors ? { extraColors: polish.extraColors } : {}),
     });
   }
   return snapshot;
@@ -102,6 +105,7 @@ export interface OwnedVerdict {
   quantity: number;
   hex?: string;
   finishes?: string[];
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Matched and new to the collection (or ownership unknown); finalize added it. */
@@ -140,6 +144,8 @@ export interface CheckedVerdict {
   quantity?: number;
   hex?: string;
   finishes?: string[];
+  /** A labeled thermal's other color: the card draws both (#1070). */
+  extraColors?: ExtraColor[] | null;
   gtin: string;
   /** Set right after Rapid Add put it on the wishlist. */
   wishlistedNow?: boolean;
@@ -168,6 +174,7 @@ export interface NearDupeVerdict {
   shadeId: string;
   hex?: string;
   finishes?: string[];
+  extraColors?: ExtraColor[] | null;
   gtin: string;
   /** The full `GET /api/polishes/{id}/dupes` response (dupes best first). */
   dupes: PolishDupesResponse;
@@ -300,6 +307,7 @@ export function deriveCaptureVerdict(
       previousQuantity: owned.quantity,
       quantity: owned.quantity + 1,
       hex: owned.hex,
+      ...(owned.extraColors ? { extraColors: owned.extraColors } : {}),
     };
   }
 
@@ -357,6 +365,7 @@ export function ownedEntryAfterVerdict(verdict: CaptureVerdict): OwnedPolishEntr
       name: verdict.display,
       quantity: verdict.quantity,
       hex: verdict.hex,
+      ...(verdict.extraColors ? { extraColors: verdict.extraColors } : {}),
     };
   }
   if (verdict.kind === "added" && verdict.inventoryItemId) {
@@ -394,6 +403,7 @@ export function verdictFromCheck(
     }
     if (match.hex) verdict.hex = match.hex;
     if (match.finishes) verdict.finishes = match.finishes;
+    if (match.extraColors) verdict.extraColors = match.extraColors;
     return verdict;
   }
   if (!barcode) return null;
@@ -503,6 +513,7 @@ export function withNearDupes(
   };
   if (verdict.hex) near.hex = verdict.hex;
   if (verdict.finishes) near.finishes = verdict.finishes;
+  if (verdict.extraColors) near.extraColors = verdict.extraColors;
   return near;
 }
 
@@ -517,6 +528,7 @@ export function checkedFromNearDupe(verdict: NearDupeVerdict): CheckedVerdict {
   };
   if (verdict.hex) checked.hex = verdict.hex;
   if (verdict.finishes) checked.finishes = verdict.finishes;
+  if (verdict.extraColors) checked.extraColors = verdict.extraColors;
   return checked;
 }
 

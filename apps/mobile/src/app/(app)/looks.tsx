@@ -828,7 +828,7 @@ function LookCard({
           const shade = polish?.name ?? step.name;
           return (
             <View key={`${step.role}:${i}`} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-              <Swatch hex={step.hex} size={28} rounded="full" />
+              <Swatch hex={step.hex} extraColors={polish?.extraColors} size={28} rounded="full" />
               <View style={{ flex: 1 }}>
                 <AppText variant="tiny" muted numberOfLines={1}>
                   {step.label}

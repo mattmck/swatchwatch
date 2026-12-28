@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch } from "@/components/polish-tip";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
@@ -165,6 +166,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
             className="heading-section block truncate hover:underline pointer-coarse:-my-2 pointer-coarse:py-2"
           >
             {polish.name}
+            <ThermalMark polish={polish} />
           </Link>
           <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
           <FinishBadges polish={polish} finishTypes={finishTypes} max={3} className="mt-1" />
@@ -198,6 +200,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
                       className="block truncate text-sm font-medium hover:underline"
                     >
                       {pairing.polish.name}
+                      <ThermalMark polish={pairing.polish} />
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">{pairing.polish.brand}</p>
                   </div>

@@ -16,6 +16,7 @@ import { trackEvent } from "@/lib/telemetry";
 import { Button } from "@/components/ui/button";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { useRefreshable, type Refreshable } from "@/hooks/use-refreshable";
+import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import { CollectionRack, CollectionRackSkeleton } from "@/components/collection-rack";
 import { ErrorState } from "@/components/error-state";
@@ -335,7 +336,10 @@ function PolishShelf({ title, polishes, phoneLimit }: { title: string; polishes:
             >
               <PolishSwatch polish={polish} size="xl" decorative className="sm:w-20" />
               <span className="min-w-0">
-                <span className="line-clamp-3 break-words font-semibold leading-snug">{polish.name}</span>
+                <span className="line-clamp-3 break-words font-semibold leading-snug">
+                  {polish.name}
+                  <ThermalMark polish={polish} />
+                </span>
                 <span className="block truncate text-sm text-muted-foreground">{polish.brand}</span>
                 <SwatchWords polish={polish} />
               </span>

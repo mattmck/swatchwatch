@@ -12,7 +12,7 @@ export function DupeList({ dupes }: { dupes: readonly PolishDupe[] }) {
     <View style={{ gap: theme.spacing(1.5) }}>
       {dupes.map((dupe) => (
         <View key={dupe.shadeId} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-          <ColorDot hex={dupe.displayHex} size={18} />
+          <ColorDot hex={dupe.displayHex} extraColors={dupe.extraColors} size={18} />
           <AppText variant="small" style={{ flex: 1 }} numberOfLines={1}>
             {dupe.brand} — {dupe.name}
           </AppText>

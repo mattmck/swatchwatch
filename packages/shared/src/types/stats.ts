@@ -5,6 +5,7 @@
  * Money is never summed across currencies: every amount lives inside a per-currency group
  * (`currency` is the ISO 4217 code, or `null` for prices saved without a currency).
  */
+import type { ExtraColor } from "../color/extra-colors";
 import type { ColorFamily } from "../color/color-family";
 import type { PolishStatus } from "./inventory";
 import type { ListPriceTotals } from "../money/price-totals";
@@ -79,6 +80,8 @@ export interface CollectionStatsShade {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  /** The other color of a labeled thermal (`Polish.extraColors`), to draw it as everywhere else. */
+  extraColors?: ExtraColor[] | null;
 }
 
 export interface MostWornEntry extends CollectionStatsShade {

@@ -38,7 +38,8 @@ The web app uses Next.js route groups to separate public marketing pages from th
 | `maniLog` | `/manis` | "Log today's mani" everywhere, the wear history card and "Worn" field on `/polishes/detail`, "Untried" badges, filter and "Mark tried" on `/polishes`, the wear reasons of "Pick for me", and the wear panels of the stats |
 | `stats` | (none) | the collection stats on `/dashboard`; the "Untried" tile needs `maniLog` too |
 | `manualAdd` | `/polishes/new` | The offer "This polish is in the catalog now. Use it?" on the page of a private polish (#1008), "Add manually" in the "+ Add Polish" menu and "Manual Add" on `/rapid-add`. Editing a polish (`?id=`) and finishing a scan by hand (`?capture=`, `barcode=`, `brand=`, `name=`) are always open |
-| `inventoryMode` | (none) | the "Inventory mode" switch on `/rapid-add`. The only one that starts off, because it adds polishes without a tap; bottles that wait can be reviewed and automatic adds undone with it off |
+| `multiColor` | (none) | the second color of thermals and their mark, wherever a polish is drawn or named, and "Matches when cold" on `/polishes/search` (#1070). Starts off. Hex Labeling → Thermals and the search itself work with it off |
+| `inventoryMode` | (none) | the "Inventory mode" switch on `/rapid-add`. Starts off, because it adds polishes without a tap; bottles that wait can be reviewed and automatic adds undone with it off |
 
 With every feature off the app is close to the invited beta (#587), but not the same: "Add manually" leaves the "+ Add Polish" menu, "Manual Add" leaves `/rapid-add`, and the five pages above say "This isn't available yet" instead of opening by their address. With `manualAdd` on, those two entries and `/polishes/new` are back, and so is the "Add Polish" link the beta does not have.
 

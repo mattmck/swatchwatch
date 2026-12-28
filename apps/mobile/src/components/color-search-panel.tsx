@@ -18,6 +18,7 @@ import {
 import { colorTitle, colorWords } from "@/lib/color-words";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras, replaceRow } from "@/lib/status-change";
+import { useThermalWords } from "@/lib/thermal";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
@@ -53,6 +54,7 @@ interface Section {
  */
 export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) {
   const theme = useTheme();
+  const thermal = useThermalWords();
   const [hue, setHue] = useState<HueChoice>(0);
   const [lightness, setLightness] = useState(DEFAULT_LIGHTNESS_INDEX);
   /** An exact hex from a deep link; cleared as soon as the user touches the picker. */
@@ -311,7 +313,16 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
             setActionError(null);
             void setStatus(item.polish, s);
           }}
-          badge={<GradeChip match={item} />}
+          badge={
+            <>
+              {thermal.matched(item.polish, item.role) && (
+                <AppText variant="tiny" muted>
+                  {thermal.matched(item.polish, item.role)}
+                </AppText>
+              )}
+              <GradeChip match={item} />
+            </>
+          }
         />
       )}
       ItemSeparatorComponent={() => <View style={{ height: 1, marginLeft: 84, backgroundColor: theme.colors.border }} />}

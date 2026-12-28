@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { isEstimatedDisplayHex, type CollectionStatsResponse, type CostPerWearEntry, type Polish } from "swatchwatch-shared";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import { COLLECTION_HREF } from "@/lib/app-nav";
 import {
@@ -23,6 +24,7 @@ function CostList({
   entries: CostPerWearEntry[];
   currency: string | null;
 }) {
+  const colorsOf = useTwoColors();
   return (
     <section aria-label={title} className="min-w-0 flex-1">
       <h3 className="mb-1 text-sm text-muted-foreground">{title}</h3>
@@ -30,7 +32,7 @@ function CostList({
         {entries.map((entry) => {
           const body = (
             <>
-              <PolishTip hex={statsDisplayHex(entry)} estimated={isEstimatedDisplayHex(entry)} size="sm" />
+              <PolishTip hex={statsDisplayHex(entry)} estimated={isEstimatedDisplayHex(entry)} size="sm" colors={colorsOf({ vendorHex: statsDisplayHex(entry), extraColors: entry.extraColors })} />
               <span className="min-w-0 flex-1">
                 <span className="block break-words font-semibold leading-snug">{entry.name}</span>
                 <span className="block break-words text-sm text-muted-foreground">

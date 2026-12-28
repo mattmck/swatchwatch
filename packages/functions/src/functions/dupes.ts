@@ -106,6 +106,7 @@ export async function getPolishDupes(
         displayHex: target.displayHex,
         displayHexSource: target.displayHexSource,
         finishes: target.finishes,
+        ...(target.extraColors ? { extraColors: target.extraColors } : {}),
       },
       dupes: dupes.slice(0, limit),
       dupeCount: summary.dupeCount,

@@ -18,11 +18,13 @@ import {
   type CollectionExport,
   type CollectionExportFormat,
   type CollectionExportItem,
+  type ExtraColor,
   type PolishCsvColumnKey,
   type PolishStatus,
   resolveProductCategory,
 } from "swatchwatch-shared";
 import { CSV_UTF8_BOM, encodeCsvRecord } from "./csv";
+import { EXTRA_COLORS_JSON_SQL } from "./extra-color";
 import { UNTRIED_SQL } from "./inventory";
 
 /** Rows per keyset page. */
@@ -87,6 +89,7 @@ export const COLLECTION_EXPORT_SQL = `
     s.detected_hex                                                    AS "detectedHex",
     s.name_hex                                                        AS "nameHex",
     s.product_category                                                AS "productCategory",
+    ${EXTRA_COLORS_JSON_SQL} AS "extraColors",
     to_char(ui.created_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})       AS "createdAt",
     to_char(ui.updated_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})       AS "updatedAt"
   FROM user_inventory_item ui
@@ -131,6 +134,7 @@ export interface CollectionExportDbRow {
   detectedHex: string | null;
   nameHex: string | null;
   productCategory: string | null;
+  extraColors: ExtraColor[] | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -168,6 +172,7 @@ export function toCollectionExportItem(row: CollectionExportDbRow): CollectionEx
     detectedHex: row.detectedHex ?? undefined,
     nameHex: row.nameHex ?? undefined,
     productCategory: resolveProductCategory(row.productCategory),
+    extraColors: row.extraColors ?? [],
     displayHex:
       resolveDisplayHex({
         vendorHex: row.vendorHex ?? undefined,
@@ -216,6 +221,7 @@ const CSV_CELL: Readonly<Record<PolishCsvColumnKey, (item: CollectionExportItem)
   createdAt: (item) => item.createdAt,
   updatedAt: (item) => item.updatedAt,
   productCategory: (item) => item.productCategory,
+  extraColors: (item) => item.extraColors.map(({ hex, role }) => `${hex} (${role})`).join(POLISH_CSV_LIST_SEPARATOR),
 };
 
 /** The item's cells in `POLISH_CSV_COLUMNS` order (unescaped). */

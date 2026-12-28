@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { normalizeHexColor, type PolishStatus, type ShadeReviewApproveRequest } from "swatchwatch-shared";
+import { carryExtraColor } from "./extra-color";
 import { canonicalizeFinish, type FinishCatalog } from "./finishes";
 import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
 import { moveEveryonesLooksToShade } from "./look-shades";
@@ -382,7 +383,8 @@ export function assertMergeableCatalogShade(shade: LockedShade | undefined): Loc
  *    (`shade_source_product`, so one shade keeps every vendor that sells it) and users' learned
  *    barcodes (`user_shade_barcode`) move. User-owned swatch images stay on the retired row so
  *    private media never surfaces on a shared shade.
- *    Target catalog data (name, finishes, hexes) is never modified here. The name-duplicates job
+ *    Target catalog data (name, finishes, hexes) is never modified here, but a second color the target
+ *    lacks comes along (`carryExtraColor`, #1070). The name-duplicates job
  *    alone fills finishes and a color the target lacks, after this step (`copyFinishes`, `copyColor`,
  *    lib/name-duplicates.ts).
  * 5. The source is retired: `review_status = 'merged'`, `merged_into_shade_id`, audit columns;
@@ -560,6 +562,8 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
 
   // Barcodes users taught the source (one row per user + GTIN) now resolve to the target.
   await client.query(`UPDATE user_shade_barcode SET shade_id = $2 WHERE shade_id = $1`, [sourceShadeId, targetShadeId]);
+
+  await carryExtraColor(client, sourceShadeId, targetShadeId);
 
   // 5. Retire the source: a user_submitted one stays private everywhere, a catalog one is excluded.
   const retired = await client.query<{ reviewedAt: string | Date }>(

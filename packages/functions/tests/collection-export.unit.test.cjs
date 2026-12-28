@@ -183,6 +183,7 @@ describe("CSV columns (round-trip contract with the import, #263)", () => {
       "Created at",
       "Updated at",
       "Product category",
+      "Other colors",
     ]);
   });
 
@@ -258,7 +259,14 @@ describe("CSV columns (round-trip contract with the import, #263)", () => {
       "Created at": "2026-01-02T03:04:05.000Z",
       "Updated at": "2026-02-03T04:05:06.000Z",
       "Product category": "color",
+      "Other colors": "",
     });
+  });
+
+  it("names the second color of a thermal, last, with its state (#1070)", () => {
+    const item = toCollectionExportItem(dbRow({ extraColors: [{ hex: "#F4C2C2", role: "warm" }] }));
+    assert.equal(collectionCsvCells(item).at(-1), "#F4C2C2 (warm)");
+    assert.deepEqual(item.extraColors, [{ hex: "#F4C2C2", role: "warm" }]);
   });
 
   it("joins multiple finishes and falls back to the legacy finish", () => {

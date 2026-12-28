@@ -1,3 +1,5 @@
+import type { ThermalState } from "../color/extra-colors";
+
 export type HarmonyType =
   | "similar"
   | "complementary"
@@ -73,8 +75,13 @@ export interface NearestColorMatch {
   shadeId: string;
   brand: string;
   name: string;
-  /** Its display hex, `#RRGGBB`. Always a measured one, never a guess from the name. */
+  /**
+   * The color that matched, `#RRGGBB`: its display hex, or the extra color of a thermal (`role`).
+   * Always a measured one, never a guess from the name.
+   */
   hex: string;
+  /** Present when the extra color matched: the state in which the polish shows it. */
+  role?: ThermalState;
   /** OKLAB distance to the color asked for, equal to `colorDistance(match.hex, hex)`. */
   distance: number;
 }

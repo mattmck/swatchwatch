@@ -350,13 +350,13 @@ describe("shared registry, migration and schema.sql", () => {
     }
   });
 
-  it("seeds every feature on, but inventory mode, which adds without a tap (#533)", () => {
+  it("seeds every feature on, but inventory mode (#533) and the two colors of thermals (#1070)", () => {
     // One migration made the table; each feature added since has its own.
     const dir = path.join(__dirname, "../migrations");
     const ups = fs.readdirSync(dir).map((file) => fs.readFileSync(path.join(dir, file), "utf8").split("-- Down Migration")[0]);
     const inserts = ups.filter((sql) => sql.includes("INSERT INTO feature_flag"));
     const seeded = inserts.flatMap((sql) => [...sql.matchAll(/\('(\w+)', (true|false)\)/g)].map((match) => [match[1], match[2]]));
-    assert.deepEqual(seeded.sort(), USER_FEATURE_NAMES.map((name) => [name, String(name !== "inventoryMode")]).sort());
+    assert.deepEqual(seeded.sort(), USER_FEATURE_NAMES.map((name) => [name, String(!["inventoryMode", "multiColor"].includes(name))]).sort());
     assert.deepEqual(Object.keys(USER_FEATURES), [...USER_FEATURE_NAMES]);
   });
 

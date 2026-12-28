@@ -8,6 +8,7 @@ import {
   HIGH_CONFIDENCE_MAX_DISTANCE,
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
   parseBottleSurface,
+  type ExtraColor,
   resolvePolishFinishes,
   type BottleCameraView,
   type BottleSurface,
@@ -92,6 +93,7 @@ export interface PickRowView {
   hex?: string;
   finishes?: string[];
   /** Said when its color agrees with the photo of the glass; null otherwise, and without both colors. */
+  extraColors?: ExtraColor[];
   colorLabel: string | null;
   ownershipLabel: string | null;
   /** Brand name, only while the typed and read brands disagree. */
@@ -122,6 +124,7 @@ export function pickRowView(candidate: CaptureCheckCandidate, conflict: CaptureB
     display: candidate.display,
     ...(candidate.hex ? { hex: candidate.hex } : {}),
     ...(candidate.finishes ? { finishes: candidate.finishes } : {}),
+    ...(candidate.extraColors ? { extraColors: candidate.extraColors } : {}),
     colorLabel: typeof candidate.colorDistance === "number" ? colorInWords(candidate.colorDistance) : null,
     ownershipLabel:
       relationship === "owned"

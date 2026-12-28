@@ -1,5 +1,6 @@
 import type { CANONICAL_FINISHES } from "../constants/finishes";
 import type { ColorFamily } from "../color/color-family";
+import type { ExtraColor, ThermalState } from "../color/extra-colors";
 import type { ProductCategory } from "../constants/product-categories";
 import type { ArchiveReason, PolishExpectation, PolishStatus } from "./inventory";
 
@@ -46,11 +47,22 @@ export interface Polish {
   colorFamily?: ColorFamily | null;
   /**
    * OKLAB distance from the display hex to the nearest `nearHex` target (`GET /api/polishes?nearHex=`),
-   * equal to `colorDistance(resolveDisplayHex(polish), target)`; grade it with the shared dupe
-   * thresholds. Null when the shade has no usable display hex; absent when the request had no
-   * `nearHex`.
+   * or from an extra color when that is nearer: equal to the shared `nearestDistance(polish, target)`;
+   * grade it with the shared dupe thresholds. Null when the shade has no usable display hex; absent when
+   * the request had no `nearHex`.
    */
   colorDistance?: number | null;
+  /**
+   * The state of a thermal whose color gave `colorDistance`, when that is the extra color ("Matches when
+   * warm"). Null when the display color matched; absent when the request had no `nearHex`.
+   */
+  colorDistanceRole?: ThermalState | null;
+  /**
+   * The other color of a polish that has two, today a labeled thermal (`shade_extra_color`, #1070). The
+   * first color is the display hex, and its state the opposite of `role`; read both with `twoColors`. Null
+   * or absent for every other polish. Read-only: only an admin sets it.
+   */
+  extraColors?: ExtraColor[] | null;
   /**
    * What kind of product the shade is (`shade.product_category`, #349): `color`, `topper`,
    * `top_coat`, `base_coat`, `treatment` or `accessory`. Missing from older responses; treat

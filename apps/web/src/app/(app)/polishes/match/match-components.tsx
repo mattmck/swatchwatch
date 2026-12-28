@@ -11,6 +11,7 @@ import {
   type Ref,
 } from "react";
 import { ColorDot } from "@/components/color-dot";
+import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Image from "next/image";
 import Link from "next/link";
@@ -661,6 +662,7 @@ export function MatchResultsList({
                     {polish.name}
                     <SwatchWords polish={polish} />
                   </span>
+                  <ThermalMark polish={polish} className="ml-0" />
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {polish.brand}

@@ -7,8 +7,8 @@
  * fetched page: a page ranked for many colors is filled by the colors that have many polishes, and
  * says nothing about the others (#1040).
  */
-import type { NearestColorMatch } from "swatchwatch-shared";
-import { describeHexColor } from "swatchwatch-shared";
+import type { ExtraColor, NearestColorMatch, ThermalState } from "swatchwatch-shared";
+import { describeHexColor, nearestDistance } from "swatchwatch-shared";
 import { colorDistance } from "@/lib/color-utils";
 import { uniqueHexes } from "@/lib/color-search-nearby";
 
@@ -35,19 +35,39 @@ export interface ColoredPolish {
   brand: string;
   name: string;
   colorHex: string;
+  /** The other color of a thermal: a polish is as near as the nearer of its two (#1070). */
+  extraColors?: readonly ExtraColor[] | null;
+}
+
+type Colors = Pick<ColoredPolish, "colorHex" | "extraColors">;
+type Measured = { distance: number; role: ThermalState | null };
+
+/** By the rule of the API (`nearestDistance`), or "My Collection" would be in another order than "All". */
+function distanceTo({ colorHex, extraColors }: Colors, target: string): Measured {
+  return nearestDistance({ vendorHex: colorHex, extraColors: extraColors && [...extraColors] }, target) ?? { distance: Infinity, role: null };
 }
 
 /** The polish nearest a color, over a complete set only (the owned collection). */
 export function findClosestPolish<T extends ColoredPolish>(
   targetHex: string,
   polishes: readonly T[],
-): { polish: T; distance: number } | null {
-  let closest: { polish: T; distance: number } | null = null;
+): ({ polish: T } & Measured) | null {
+  let closest: ({ polish: T } & Measured) | null = null;
   for (const polish of polishes) {
-    const distance = colorDistance(targetHex, polish.colorHex);
-    if (!closest || distance < closest.distance) closest = { polish, distance };
+    const measured = distanceTo(polish, targetHex);
+    if (!closest || measured.distance < closest.distance) closest = { polish, ...measured };
   }
   return closest;
+}
+
+/** Which of the colors a polish is nearest to, how near, and the state of a thermal whose color that is. */
+export function nearestTargetOf(polish: Colors, targets: readonly string[]): { hex: string; index: number } & Measured {
+  let nearest: { hex: string; index: number } & Measured = { hex: targets[0], index: 0, distance: Infinity, role: null };
+  targets.forEach((hex, index) => {
+    const measured = distanceTo(polish, hex);
+    if (measured.distance < nearest.distance) nearest = { hex, index, ...measured };
+  });
+  return nearest;
 }
 
 /** Which of the colors a polish is nearest to, and how near. */
@@ -60,10 +80,12 @@ export function nearestTarget(colorHex: string, targets: readonly string[]): { h
   return nearest;
 }
 
-function toMatch(found: { polish: ColoredPolish; distance: number } | null): NearestColorMatch | null {
+/** `hex` is the color that matched, as in the API's answer: a color moved to a polish must stay near it. */
+function toMatch(found: ({ polish: ColoredPolish } & Measured) | null): NearestColorMatch | null {
   if (!found) return null;
-  const { id, brand, name, colorHex } = found.polish;
-  return { shadeId: id, brand, name, hex: colorHex.toUpperCase(), distance: found.distance };
+  const { polish, distance, role } = found;
+  const matched = (role && polish.extraColors?.find((extra) => extra.role === role)?.hex) || polish.colorHex;
+  return { shadeId: polish.id, brand: polish.brand, name: polish.name, hex: matched.toUpperCase(), ...(role ? { role } : {}), distance };
 }
 
 function nearer(a: NearestColorMatch | null, b: NearestColorMatch | null): NearestColorMatch | null {

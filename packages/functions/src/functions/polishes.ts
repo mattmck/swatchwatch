@@ -113,7 +113,14 @@ import {
 } from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
 import { GAP_SQUARE_SQL, parseGapSquareFilter } from "../lib/gap-square";
-import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter, parseWithinFilter } from "../lib/near-hex";
+import {
+  EXTRA_COLOR_JOIN_SQL,
+  NEAR_HEX_TIER_SQL,
+  buildNearHexDistanceSql,
+  parseNearHexFilter,
+  parseWithinFilter,
+} from "../lib/near-hex";
+import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
 import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
 import {
@@ -431,6 +438,7 @@ const POLISH_COLUMNS = `
     s.detected_hex_at                            AS "detectedHexAt",
     s.hex_agreement::float8                      AS "hexAgreement",
     s.color_family                               AS "colorFamily",
+    ${EXTRA_COLORS_JSON_SQL} AS "extraColors",
     -- Product category (migration 20261022190729000_shade-product-category, #349).
     s.product_category                           AS "productCategory",
     -- Legacy single finish; falls back to the primary multi-finish value when unset.
@@ -485,17 +493,25 @@ ${POLISH_COLUMNS}
  * total come from one scan) and sorts on the shade, brand and inventory columns alone; the swatch
  * photo is looked up only for the shades of the page, not for every shade that matches.
  * `limitSql` holds the LIMIT / OFFSET placeholders. The outer query sorts the page again: a join
- * does not keep the order of its input.
+ * does not keep the order of its input. `distance` (`nearHex`) needs `EXTRA_COLOR_JOIN_SQL` in `joins`.
  */
-function buildPolishPageSql(parts: { where: string; orderBy: string; limitSql: string; distanceSql?: string }): string {
-  const distance = parts.distanceSql ? `, ${parts.distanceSql} AS "colorDistance"` : "";
+function buildPolishPageSql(parts: {
+  where: string;
+  orderBy: string;
+  limitSql: string;
+  joins: string;
+  distance?: { sql: string; roleSql: string };
+}): string {
+  const distance = parts.distance
+    ? `, ${parts.distance.sql} AS "colorDistance", ${parts.distance.roleSql} AS "colorDistanceRole"`
+    : "";
   return `
   SELECT
 ${POLISH_COLUMNS},
-    page."totalCount"${parts.distanceSql ? ',\n    page."colorDistance"' : ""}
+    page."totalCount"${parts.distance ? ',\n    page."colorDistance",\n    page."colorDistanceRole"' : ""}
   FROM (
     SELECT s.shade_id, COUNT(*) OVER() AS "totalCount"${distance}
-    FROM shade s${POLISH_JOINS}
+    FROM shade s${POLISH_JOINS}${parts.joins}
     WHERE ${parts.where}
     ORDER BY ${parts.orderBy}
     ${parts.limitSql}
@@ -1236,8 +1252,10 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const params: Array<number | string | string[]> = [userId];
     let paramIndex = 2;
 
+    // A search by color finds a thermal by either of its colors, once (#1070).
+    const extraColorJoin = nearHexFilter.targets.length > 0 ? EXTRA_COLOR_JOIN_SQL : "";
     if (withinFilter.within !== null) {
-      const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
+      const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex, { extraColors: true });
       paramIndex += distance.params.length;
       conditions.push(`${distance.sql} <= $${paramIndex}::float8`);
       params.push(...distance.params, withinFilter.within);
@@ -1343,15 +1361,14 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
 
     // `nearHex` replaces sortBy/sortOrder: shades with a measured hex (vendor/detected) first,
     // then estimated name-only hexes, then shades without a usable hex (NEAR_HEX_TIER_SQL); within
-    // a tier nearest display hex first (OKLAB), shade id as the stable tiebreak, distance
-    // returned as colorDistance.
-    let distanceSql: string | undefined;
+    // a tier nearest color first (OKLAB, by the nearer of a thermal's two), shade id as the stable
+    // tiebreak, distance returned as colorDistance and an extra color that matched as colorDistanceRole.
+    let distance: ReturnType<typeof buildNearHexDistanceSql> | undefined;
     // The id settles ties, so a row is never on two pages or on none.
     let orderBy = `${sortColumn} ${sortOrder} NULLS LAST, s.shade_id ${sortOrder}`;
     const distanceParams: number[] = [];
     if (nearHexFilter.targets.length > 0) {
-      const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
-      distanceSql = distance.sql;
+      distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex, { extraColors: true });
       orderBy = `${NEAR_HEX_TIER_SQL} ASC, "colorDistance" ASC NULLS LAST, s.shade_id ASC`;
       distanceParams.push(...distance.params);
       paramIndex += distance.params.length;
@@ -1362,7 +1379,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
         where: whereClause,
         orderBy,
         limitSql: `LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        distanceSql,
+        joins: extraColorJoin,
+        distance,
       }),
       [...params, ...distanceParams, pageSize, offset]
     );
@@ -1380,7 +1398,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
          JOIN brand b ON s.brand_id = b.brand_id
          LEFT JOIN user_inventory_item ui
            ON ui.shade_id = s.shade_id
-          AND ui.user_id = $1
+          AND ui.user_id = $1${extraColorJoin}
          WHERE ${whereClause}`,
         params
       );

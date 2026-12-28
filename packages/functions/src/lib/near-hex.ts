@@ -82,6 +82,16 @@ export const NEAR_HEX_TIER_SQL = `CASE
       ELSE 0
     END`;
 
+/**
+ * Joins the extra color of shade `s` (a thermal's other state, #1070) as `xc`. Not for a shade without a
+ * display color: it has no color at all, whatever else is stored (`nearestDistance` in packages/shared).
+ */
+export const EXTRA_COLOR_JOIN_SQL = `
+  LEFT JOIN shade_extra_color xc
+    ON xc.shade_id = s.shade_id
+   AND xc.position = 1
+   AND s.oklab_l IS NOT NULL`;
+
 /** SQL for the OKLAB distance from the stored color of `shade` (an alias with `oklab_*`) to a color. */
 export function oklabDistanceSql(shade: string, color: { L: string; a: string; b: string }): string {
   return `sqrt(power(${shade}.oklab_l - ${color.L}, 2) + power(${shade}.oklab_a - ${color.a}, 2) + power(${shade}.oklab_b - ${color.b}, 2))`;
@@ -93,22 +103,39 @@ export function oklabDistanceSql(shade: string, color: { L: string; a: string; b
  * NULL when the shade has no usable display hex. Target coordinates come from the shared
  * `hexToOklab`, so the value equals `colorDistance(resolveDisplayHex(polish), target)`.
  * Placeholders start at `$firstParamIndex`, three per target.
+ *
+ * With `extraColors` (the caller joins `EXTRA_COLOR_JOIN_SQL`) a shade is as near as the nearer of its
+ * colors, and `roleSql` is the state of the extra color where that one is nearer, else NULL (the first
+ * color wins a tie): the shared `nearestDistance` in SQL. Without it only the display color counts, as
+ * for the bottle resolver.
  */
 export function buildNearHexDistanceSql(
   targets: string[],
-  firstParamIndex: number
-): { sql: string; params: number[] } {
+  firstParamIndex: number,
+  options: { extraColors?: boolean } = {}
+): { sql: string; roleSql: string; params: number[] } {
   if (targets.length === 0) {
     throw new Error("buildNearHexDistanceSql needs at least one target");
   }
-  const params: number[] = [];
-  const terms = targets.map((hex, i) => {
+  const params = targets.flatMap((hex) => {
     const { L, a, b } = hexToOklab(hex);
-    params.push(L, a, b);
-    const p = firstParamIndex + i * 3;
-    return oklabDistanceSql("s", { L: `$${p}::float8`, a: `$${p + 1}::float8`, b: `$${p + 2}::float8` });
+    return [L, a, b];
   });
-  return { sql: terms.length === 1 ? terms[0] : `LEAST(${terms.join(", ")})`, params };
+  const termsFor = (shade: string) =>
+    targets.map((_, i) => {
+      const p = firstParamIndex + i * 3;
+      return oklabDistanceSql(shade, { L: `$${p}::float8`, a: `$${p + 1}::float8`, b: `$${p + 2}::float8` });
+    });
+  const least = (terms: string[]) => (terms.length === 1 ? terms[0] : `LEAST(${terms.join(", ")})`);
+  const first = termsFor("s");
+  if (!options.extraColors) return { sql: least(first), roleSql: "NULL::text", params };
+  const extra = termsFor("xc");
+  return {
+    // LEAST ignores the NULLs of a shade without an extra color.
+    sql: least([...first, ...extra]),
+    roleSql: `CASE WHEN ${least(extra)} < ${least(first)} THEN xc.role END`,
+    params,
+  };
 }
 
 /**
