@@ -283,7 +283,7 @@ export function PickForMeCard({ onOutdated }: { onOutdated?: () => void }) {
       {ideas.length > 0 && (
         <nav aria-label="More ideas" className="mx-5 grid auto-cols-fr grid-flow-col gap-2 border-t pt-4 sm:auto-cols-max">
           {ideas.map((item) => (
-            <Button key={item.id} asChild size="sm" variant="outline" className="max-sm:h-auto max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2">
+            <Button key={item.id} asChild size="sm" variant="outline" className="max-sm:h-auto max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2 max-[359px]:text-xs">
               <Link href={item.href}>
                 <NavIcon id={item.id} />
                 {item.label}

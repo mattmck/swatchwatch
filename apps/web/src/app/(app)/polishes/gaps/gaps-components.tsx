@@ -74,7 +74,7 @@ export function SquareGrid({
     <div
       role="group"
       aria-label="Your colors, by color family and from dark to light"
-      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
+      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 max-[359px]:grid-cols-[3.75rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
     >
       <span aria-hidden />
       {LIGHTNESS_BAND_ORDER.map((band) => (

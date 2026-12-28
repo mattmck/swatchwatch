@@ -122,10 +122,10 @@ export function ManiCalendar({
                   </span>
                   <span className="flex h-4 items-end gap-0.5 sm:h-5" aria-hidden="true">
                     {day.hexes.slice(0, 3).map((hex) => (
-                      <PolishTip key={hex} hex={hex} size="xs" className="w-[11px] sm:w-[13px]" />
+                      <PolishTip key={hex} hex={hex} size="xs" className="w-[11px] max-[359px]:w-[9px] sm:w-[13px]" />
                     ))}
                     {/* Worn, but nobody knows its color. */}
-                    {worn && day.hexes.length === 0 && <PolishTip size="xs" className="w-[11px] sm:w-[13px]" />}
+                    {worn && day.hexes.length === 0 && <PolishTip size="xs" className="w-[11px] max-[359px]:w-[9px] sm:w-[13px]" />}
                   </span>
                 </button>
               );

@@ -37,11 +37,13 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
     defer: (task) => void deferred.push(task),
     later: (task) => void later.push(task),
   }));
-  function goBack() {
+  /** `drawn`: what React does with the page it returns to, before anybody else hears of it. */
+  function goBack(drawn = () => {}) {
     at -= 1;
-    listener();
-    // The router hears of it next, and writes the entry's address again.
+    // The router writes the entry's own address again before anybody else hears of it.
     addressChanged(entries[at].path);
+    drawn();
+    listener();
   }
   return {
     steps,
@@ -178,6 +180,26 @@ describe("backSteps", () => {
     assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2], "one Back returns to the page itself");
   });
 
+  it("a dialog that the address opens again on the way back stays open, and the next Back closes it", () => {
+    const browser = fakeBrowser("/looks?look=1");
+    const closed = browser.steps.open(() => true);
+    browser.goTo("/polishes/detail");
+    closed();
+    browser.settle();
+    let open = false;
+    let close = () => {};
+    browser.goBack(() => {
+      open = true;
+      close = browser.steps.open(() => !(open = false));
+    });
+    browser.settle();
+    assert.deepEqual([open, browser.depth()], [true, 3]);
+    browser.goBack();
+    close();
+    browser.settle();
+    assert.deepEqual([open, browser.path(), browser.depth()], [false, "/looks?look=1", 2]);
+  });
+
   it("a reload with something open leaves no Back that does nothing", () => {
     const browser = fakeBrowser("/manis", true);
     browser.steps.pageShown();
@@ -215,10 +237,13 @@ describe("backSteps", () => {
     browser.settle();
     assert.equal(browser.depth(), 3, "nothing goes back while the page is on its way");
     browser.goTo("/polishes");
-    browser.wait();
     browser.goBack();
     browser.settle();
     assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2]);
+    // The link is history now, also for somebody quick: what is opened next takes its step with it.
+    browser.steps.open(() => true)();
+    browser.settle();
+    assert.equal(browser.depth(), 2);
   });
 
   it("an answer to a question over a form is given with the form still open", () => {

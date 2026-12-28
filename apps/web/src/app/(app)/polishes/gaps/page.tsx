@@ -424,7 +424,7 @@ function GapMapView({
       </dl>
 
       {/* Beside each other from `xl`: the map stays, and the chosen color is above what to add next. */}
-      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
         <Card ref={mapRef} className="gap-4 py-4 sm:py-6 xl:sticky xl:top-6">
           <CardHeader className="px-3 sm:px-6">
             <CardTitle>Your colors</CardTitle>

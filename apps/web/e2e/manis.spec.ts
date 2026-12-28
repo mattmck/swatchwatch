@@ -119,7 +119,10 @@ async function pick(page: Page, polish: Polish) {
 }
 
 async function submit(page: Page, name = "Log mani") {
-  await form(page).getByRole("button", { name, exact: true }).click();
+  const button = form(page).getByRole("button", { name, exact: true });
+  // As on a phone: a mouse would stay where the toast appears, which keeps the toast there for good.
+  if (page.viewportSize()!.width < 768) await button.tap();
+  else await button.click();
 }
 
 async function expectTouchable(control: Locator) {
@@ -335,9 +338,10 @@ for (const [size, use] of Object.entries({
       await expect(cards(page)).toHaveCount(2);
       const card = (notes: string) => cards(page).filter({ hasText: notes });
 
+      // By touch, as on this phone: a mouse left on the button would keep the toast that lands there.
       // Deleted there, deleted again here: gone once, and no Undo that would bring it back.
       await api.delete(`${API}/manicures/${first.id}`);
-      await card("First").getByRole("button", { name: /^Delete the mani/ }).click();
+      await card("First").getByRole("button", { name: /^Delete the mani/ }).tap();
       await expect(page.getByText("That mani was already deleted")).toBeVisible();
       await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
       await expect(cards(page)).toHaveCount(1);
@@ -345,7 +349,7 @@ for (const [size, use] of Object.entries({
 
       // Edited there: not deleted, and shown as it is now.
       await api.patch(`${API}/manicures/${second.id}`, { data: { notes: "Edited there" } });
-      await card("Second").getByRole("button", { name: /^Delete the mani/ }).click();
+      await card("Second").getByRole("button", { name: /^Delete the mani/ }).tap();
       await expect(page.getByText(/It was changed somewhere else\. Look at how it is now/)).toBeVisible();
       await expect(card("Edited there")).toHaveCount(1);
       expect(await listManis()).toHaveLength(1);

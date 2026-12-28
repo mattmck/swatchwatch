@@ -187,7 +187,7 @@ for (const [size, use] of Object.entries({
 
       await page.getByRole("button", { name: "Pick a polish" }).click();
       await page.getByRole("button", { name: /^Log today's mani with/ }).click();
-      await expect(untriedTile(page)).toHaveAccessibleName(/80%, 4 of 5 color polishes never tried/);
+      await expect(untriedTile(page)).toHaveAccessibleName(/80% 4 of 5 color polishes never tried/);
       await expect(panel(page, "Worn vs waiting").getByRole("img", { name: /^1 of 5 color polishes worn/ })).toBeVisible();
       await expect(panel(page, "Most worn").getByRole("listitem")).toHaveText(/1 wear$/);
       expect(requests).toBe(1);

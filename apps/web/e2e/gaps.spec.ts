@@ -359,9 +359,18 @@ test("a polish had before is offered as that, and nothing stands where no color 
   await page.goto("/polishes/gaps/");
   await expect(page.getByRole("heading", { name: "What to add next" })).toBeVisible();
   await expect(page.getByText("No color chosen")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Blues\/Teals, light/ }).click();
+  await page.getByRole("button", { name: /^Light blues\/teals/ }).click();
   const row = page.getByRole("listitem").filter({ hasText: "Cloud Nine" });
   await expect(row).toContainText("Had before");
   // On a phone the details are below the map: the tap brings them into view.
   await expect(page.getByRole("heading", { name: /Light blues/ })).toBeInViewport();
+});
+
+test("fits a screen of 320 px, with the map, a chosen color and the suggestions", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await mockApi(page);
+  await page.goto("/polishes/gaps/?cell=blues-teals:light");
+  await expect(page.getByRole("heading", { name: "You could add (370)" })).toBeVisible();
+  // Not against `innerWidth`: a phone widens its layout to what does not fit.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

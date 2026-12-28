@@ -33,7 +33,7 @@ export function ViewSwitch<T extends string>({ options, value, onChange, label, 
           size="sm"
           variant={value === option.value ? "default" : "ghost"}
           aria-pressed={value === option.value}
-          className={cn("pointer-coarse:min-w-11 max-sm:px-2", fill && "min-w-0 flex-1")}
+          className={cn("pointer-coarse:min-w-11 max-sm:px-2 max-[359px]:px-1.5 max-[359px]:text-xs", fill && "min-w-0 flex-1")}
           onClick={() => onChange(option.value)}
         >
           {option.label}

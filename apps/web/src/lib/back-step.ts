@@ -58,6 +58,7 @@ export function createBackSteps(browser: () => Browser) {
     });
     onAddressChange((before) => {
       const now = browser().address();
+      // After Back the router writes to the page's own entry before `arrived` runs; that one is older.
       if ((step === null && !leaving) || before !== address || now === address) return;
       address = now;
       // The router's write took the mark away, which a reload needs.
@@ -78,6 +79,10 @@ export function createBackSteps(browser: () => Browser) {
   }
 
   function arrived() {
+    // Not away from the step but back onto it, from a page that a link in the dialog had led to: the router
+    // heard of it first, and the address has opened the dialog again. The step is there for it already.
+    if (step !== null && !leaving && isStep()) return;
+    following = false;
     const wasOurs = leaving;
     const wasOpen = step !== null;
     leaving = false;
@@ -119,6 +124,7 @@ export function createBackSteps(browser: () => Browser) {
 
   /** The step is not the current entry any more, so what waited for its end must not run. */
   function forgetStep() {
+    following = false;
     step = null;
     address = "";
     queue = [];
@@ -180,9 +186,7 @@ export const backSteps = createBackSteps(() => ({
   history: window.history,
   page: () => window.location.pathname,
   address: addressNow,
-  // Before the router hears of it: React draws the page it returns to at once, and a dialog that the address
-  // opens there would be taken for the one that Back is to close.
-  onBack: (listener) => window.addEventListener("popstate", listener, { capture: true }),
+  onBack: (listener) => window.addEventListener("popstate", listener),
   // There is no event for it, so `replaceState` is wrapped, as the router does itself: it writes through it too.
   onAddressChange: (listener) => {
     const { history } = window;

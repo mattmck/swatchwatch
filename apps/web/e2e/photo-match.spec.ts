@@ -730,3 +730,17 @@ test("Undo puts back the bottles there were just before the add, not the ones sh
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => [polish.status, polish.quantity]).toEqual(["destash", 3]);
 });
+
+test("fits a screen of 320 px, with the matches and the filters open", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await mockApi(page);
+  await page.goto("/polishes/match/");
+  await choose(page);
+  await expect(result(page, /Hot Pink/)).toBeVisible();
+  await page.getByRole("button", { name: "Filters" }).click();
+  const scopes = page.getByRole("group", { name: "Match against" });
+  const [outer, last] = [(await scopes.boundingBox())!, (await scopes.getByRole("button").last().boundingBox())!];
+  expect(last.x + last.width).toBeLessThanOrEqual(outer.x + outer.width);
+  expect(outer.x + outer.width).toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

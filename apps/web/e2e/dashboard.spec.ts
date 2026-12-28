@@ -73,17 +73,17 @@ test("the page shows as soon as the collection is in, whatever the stats and the
 
   await page.goto("/dashboard/");
   await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Wishlist: Loading. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist Loading… View wishlist" })).toBeVisible();
 
   answerStats();
-  await expect(page.getByRole("link", { name: "Wishlist: 3, Polishes you want next. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist 3 Polishes you want next View wishlist" })).toBeVisible();
 });
 
 test("a wishlist that cannot be counted leaves the rest of the page up (#878)", async ({ page }) => {
   await mockCollection(page, [1, 2, 3, 4, 5].map((id) => polish(id)));
   await page.route("**/api/polishes?*status=wishlist*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.goto("/dashboard/");
-  await expect(page.getByRole("link", { name: "Wishlist: Could not be loaded. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist Could not be loaded View wishlist" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
 });
 
