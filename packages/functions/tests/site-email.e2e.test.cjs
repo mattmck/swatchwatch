@@ -1,8 +1,8 @@
 /**
  * Site email tables (#1081) against a real, migrated Postgres: one welcome per account, the owner's
- * "yes" for the accounts that existed before 2026-12-29, and what an admin account merge does with
- * the two tables. Needs no Functions host. Every case runs in a transaction that is rolled back; it
- * skips without a database unless E2E_REQUIRE_HOST=true.
+ * "yes" for the accounts that existed before 2026-12-29, saving a choice, sending, and what an admin
+ * account merge does with the two tables. Needs no Functions host. Every case runs in a transaction
+ * that is rolled back or on tables of its own; it skips without a database unless E2E_REQUIRE_HOST=true.
  *
  * Run: node --test tests/site-email.e2e.test.cjs (also part of npm run test:e2e).
  */
@@ -421,4 +421,134 @@ test("sender: an outcome never overwrites a row that changed during the send", (
       )
     );
     assert.equal((await messageRow(pool, id)).status, "cancelled");
+  }));
+
+const choice = (optIn, source = "first_sign_in", wordingVersion = "v1") => ({
+  preferences: { welcome: optIn, newsletter: optIn },
+  source,
+  wordingVersion,
+});
+
+/** An account that qualifies for a welcome, unless `overrides` says otherwise. */
+async function newAccount(client, { email = "ann@example.test", age = "0 days", suspended = false } = {}) {
+  const { rows } = await client.query(
+    `INSERT INTO app_user (email, created_at, suspended_at)
+     VALUES ($1, now() - $2::interval, CASE WHEN $3 THEN now() END) RETURNING user_id::int AS id`,
+    [email && `${process.pid}-${Date.now()}-${Math.random()}-${email}`, age, suspended]
+  );
+  return rows[0].id;
+}
+
+test("choice: a first yes at first sign-in queues one welcome and records what was asked", (t) =>
+  rolledBack(t, async (client) => {
+    const { saveEmailChoice } = require("../dist/lib/email/preferences");
+    const userId = await newAccount(client, { age: "6 days 23 hours" });
+    const saved = await saveEmailChoice(client, userId, {
+      ...choice(true),
+      preferences: { welcome: true, newsletter: false },
+    });
+    assert.deepEqual(saved, { welcomeQueued: true });
+    assert.deepEqual(await messagesOf(client, userId), ["welcome:pending"]);
+    const { rows } = await client.query(
+      `SELECT welcome_opt_in, newsletter_opt_in, source, wording_version FROM user_email_preference WHERE user_id = $1`,
+      [userId]
+    );
+    assert.deepEqual(rows, [
+      { welcome_opt_in: true, newsletter_opt_in: false, source: "first_sign_in", wording_version: "v1" },
+    ]);
+  }));
+
+test("choice: no welcome for a no, the account page, an old, suspended or addressless account", (t) =>
+  rolledBack(t, async (client) => {
+    const { saveEmailChoice } = require("../dist/lib/email/preferences");
+    const cases = {
+      "a no": [{}, choice(false)],
+      "only the newsletter": [{}, { ...choice(true), preferences: { welcome: false, newsletter: true } }],
+      "the account page": [{}, choice(true, "account_page")],
+      "8 days old": [{ age: "8 days" }, choice(true)],
+      "no stored email": [{ email: null }, choice(true)],
+      suspended: [{ suspended: true }, choice(true)],
+    };
+    for (const [name, [account, made]] of Object.entries(cases)) {
+      const userId = await newAccount(client, account);
+      assert.deepEqual(await saveEmailChoice(client, userId, made), { welcomeQueued: false }, name);
+      assert.deepEqual(await messagesOf(client, userId), [], name);
+      assert.ok(await preferenceOf(client, userId), `${name}: the choice itself is kept`);
+    }
+  }));
+
+test("choice: a later yes changes the record and never queues a welcome", (t) =>
+  rolledBack(t, async (client) => {
+    const { saveEmailChoice } = require("../dist/lib/email/preferences");
+    const rowOf = async (userId) =>
+      (await client.query(`SELECT * FROM user_email_preference WHERE user_id = $1`, [userId])).rows[0];
+    const other = await newAccount(client);
+    await addPreference(client, other, false);
+    const otherBefore = await rowOf(other);
+
+    const userId = await newAccount(client);
+    await saveEmailChoice(client, userId, choice(false));
+    await client.query(
+      `UPDATE user_email_preference SET decided_at = '2026-12-01', updated_at = '2026-12-01' WHERE user_id = $1`,
+      [userId]
+    );
+    const before = await rowOf(userId);
+    for (const source of ["account_page", "first_sign_in"]) {
+      assert.deepEqual(await saveEmailChoice(client, userId, choice(true, source, "v2")), { welcomeQueued: false });
+      const after = await rowOf(userId);
+      assert.ok(after.updated_at > before.updated_at);
+      assert.deepEqual(after, {
+        ...before,
+        welcome_opt_in: true,
+        newsletter_opt_in: true,
+        source,
+        wording_version: "v2",
+        updated_at: after.updated_at,
+      });
+    }
+    assert.deepEqual(await messagesOf(client, userId), []);
+    assert.deepEqual(await rowOf(other), otherBefore);
+  }));
+
+test("choice: an account the owner opted in gets no welcome", (t) =>
+  rolledBack(t, async (client) => {
+    const { saveEmailChoice } = require("../dist/lib/email/preferences");
+    const userId = await newAccount(client);
+    await client.query(
+      `INSERT INTO user_email_preference (user_id, welcome_opt_in, newsletter_opt_in, source) VALUES ($1, true, true, 'owner_set')`,
+      [userId]
+    );
+    assert.deepEqual(await saveEmailChoice(client, userId, choice(true)), { welcomeQueued: false });
+    assert.deepEqual(await messagesOf(client, userId), []);
+  }));
+
+test("choice: two at once leave one record and one welcome", (t) =>
+  ownTables(t, async (pool) => {
+    const { saveEmailChoice } = require("../dist/lib/email/preferences");
+    for (let round = 0; round < 5; round += 1) {
+      const userId = await newAccount(pool);
+      const save = async () => {
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const saved = await saveEmailChoice(client, userId, choice(true));
+          await client.query("COMMIT");
+          return saved.welcomeQueued;
+        } finally {
+          client.release();
+        }
+      };
+      assert.deepEqual((await Promise.all([save(), save()])).sort(), [false, true]);
+      assert.deepEqual(await messagesOf(pool, userId), ["welcome:pending"]);
+      assert.ok(await preferenceOf(pool, userId));
+    }
+  }));
+
+test("choice: without the tables nothing is saved and the transaction still works", (t) =>
+  rolledBack(t, async (client) => {
+    const { saveEmailChoice } = require("../dist/lib/email/preferences");
+    const userId = await newAccount(client);
+    await client.query("DROP TABLE email_message, user_email_preference");
+    assert.deepEqual(await saveEmailChoice(client, userId, choice(true)), { welcomeQueued: false });
+    assert.equal((await client.query("SELECT 1 AS one")).rows[0].one, 1);
   }));

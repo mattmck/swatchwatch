@@ -14,7 +14,7 @@ Covers authentication (Entra External ID, web token renewal, admin user manageme
 
 **Sign-in methods / password reset (#45, `docs/admin-password-reset.md`):** each environment has one External ID tenant (email + password only since 2026-12-25); one email address is one Entra user with exactly one sign-in method (Entra sends a second sign-up with the same address to the existing method), and SwatchWatch stores no passwords. Reset is never done by the app: people use "Forgot password?" on the Microsoft sign-in page, and admins get copyable instructions plus an Entra admin center link per identity in `UserDetailDialog` (`apps/web/src/lib/entra-admin-links.ts`; Entra logs admin resets in its own audit log). Suspend is the lockout tool.
 
-**Accounts are created only on request (2026-12-28):** `POST /api/account` with `{ displayName }` (`createAccount` in `lib/auth.ts`) is the only place an `app_user` row is created. Every other route looks the sign-in up (`findOrLinkUser`: its external id, else a proven email that matches an account, which it is then linked to) and answers a good token without an account with **401 `no_account`**. 401 and not 403, so a client that does not know the code ends its session.
+**Accounts are created only on request (2026-12-28):** `POST /api/account` with a `displayName` (`createAccount` in `lib/auth.ts`) is the only place an `app_user` row is created. Every other route looks the sign-in up (`findOrLinkUser`: its external id, else a proven email that matches an account, which it is then linked to) and answers a good token without an account with **401 `no_account`**. 401 and not 403, so a client that does not know the code ends its session.
 
 - *Why:* any valid token used to create an account, so a tab or phone still signed in brought a deleted account back empty. No token claim tells such a device from a new sign-in: `iat` changes with every silent renewal, `sid` names one browser session, and `auth_time` is optional, not requested by our app registrations, and not documented for external tenants. A record of deleted accounts was the other option; this way nothing has to be kept.
 - *Races:* a sign-in check that overlaps the deletion waits for its row lock, updates no row and is refused. Several `POST`s at once make one account and all return it; repeating it never changes the stored name.
@@ -200,6 +200,14 @@ Sources (Microsoft Learn, read 2026-12-24): [Custom URL domains in external tena
 ## Site email (#1081)
 
 Email the site itself sends, through Resend; Entra still sends the sign-in codes. Off everywhere (`EMAIL_ENABLED`; settings in `docs/agents/environment-variables.md` → Functions: site email). The design is `docs/superpowers/specs/2026-12-28-site-email-design.md`.
+
+**Choices in the account API** (`lib/email/preferences.ts`, `functions/account.ts`; the web screens that ask are not built yet, so nothing sends a choice today):
+
+- *Reading:* `emailPreferences` on `GET` / `POST` / `PATCH /api/account` is left out while email is off, null until a choice is made, else `{ welcome, newsletter }`. Not being able to read it (a database without the tables included) never fails the profile: the field is left out.
+- *Saving:* `POST` stores a choice in the transaction that finds or creates the account, always as `first_sign_in`; if that fails, no account is left. `PATCH` stores a name, choices or both. Everything goes through `saveEmailChoice`, also for an account that already existed. While email is off, choices are ignored.
+- *The welcome* is queued only by the first choice an account makes, and only when it says yes to `welcome`, comes from `first_sign_in`, and the account has a stored email, is not suspended and is at most 7 days old by the database clock. **Never queue it because an account is opted in and has no welcome row:** the accounts from before 2026-12-29 are opted in (`owner_set`) and must not be welcomed.
+- *Before there is an account* the client has no profile, so the 401 `no_account` body carries `emailChoiceFor` while email is on: the address the caller's own verified token proves, by the rule that decides whether an address is stored (`isEmailVerifiedClaim`), never one from the database. Without it, do not ask. `NoAccountError` keeps the address in a private field so that it cannot reach a log; read it nowhere but in `authFailureResponse`. `/api/auth/validate` and the image proxy do not send it.
+- The phone app sends no choices: its accounts have no preference row and get no optional email until they are asked on the web.
 
 **The privacy page has not been changed, on purpose:** while nothing is sent, its current text is the true one. It gets its own PR, merged and released just before production is switched on. It must then:
 

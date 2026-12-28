@@ -6,8 +6,9 @@
  * with 401 `no_account`, so nothing that was still signed in when an account was deleted can bring
  * back an empty one. Repeating it returns the account that is already there.
  *
- * The profile is the stored display name and email. `PATCH` changes the name only: the email is
- * what the sign-in proved (`findOrLinkUser`), so a client cannot set it.
+ * The profile is the stored display name and email, and the choices about optional email while site
+ * email is on (#1081). `POST` and `PATCH` can store those choices; while it is off they are ignored.
+ * The address itself is what the sign-in proved (`findOrLinkUser`), so a client cannot set it.
  *
  * Deletion deletes everything that belongs to the signed-in user and nothing else: the database rows in one
  * transaction, then the private photos (see `lib/account-deletion.ts` for the tables, the order
@@ -38,6 +39,7 @@ import {
   type AccountProfile,
   type DeleteAccountErrorCode,
   type DeleteAccountResponse,
+  type EmailPreferences,
 } from "swatchwatch-shared";
 import {
   deleteAccountRows,
@@ -49,13 +51,15 @@ import { authFailureResponse, createAccount, withAuth } from "../lib/auth";
 import { deleteBlobFromStorageUrl, userMediaContainer, withoutStorageResponseBody } from "../lib/blob-storage";
 import { cacheDeleteByPrefix } from "../lib/cache";
 import { query, transaction } from "../lib/db";
+import { parseEmailChoice, readEmailPreferences, saveEmailChoice, type EmailChoice } from "../lib/email/preferences";
 import { internalServerError } from "../lib/errors";
+import { isFeatureEnabled } from "../lib/feature-flags";
 import { withCors } from "../lib/http";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { readJsonObject } from "../lib/request-body";
 
-/** A name or a confirmation word; anything longer is refused before it is parsed. */
+/** A name, choices about email or a confirmation word; anything longer is refused before it is parsed. */
 const MAX_ACCOUNT_BODY_BYTES = 8 * 1024;
 
 function refusal(status: number, code: DeleteAccountErrorCode, error: string): HttpResponseInit {
@@ -213,21 +217,28 @@ interface ProfileRow {
   display_name: string | null;
 }
 
-function profileResponse(row: ProfileRow | undefined): HttpResponseInit {
+function profileResponse(
+  row: ProfileRow | undefined,
+  emailPreferences: EmailPreferences | null | undefined
+): HttpResponseInit {
   // Deleted between the sign-in check and this query.
   if (!row) return { status: 404, jsonBody: { error: "Account not found" } };
   const profile: AccountProfile = {
     userId: Number(row.user_id),
     email: row.email,
     displayName: normalizeDisplayName(row.display_name),
+    ...(emailPreferences === undefined ? {} : { emailPreferences }),
   };
   return { status: 200, jsonBody: profile, headers: { "Cache-Control": "no-store" } };
 }
 
 async function getProfile(context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
-    const result = await query<ProfileRow>(`SELECT ${PROFILE_COLUMNS} FROM app_user WHERE user_id = $1`, [userId]);
-    return profileResponse(result.rows[0]);
+    const [result, emailPreferences] = await Promise.all([
+      query<ProfileRow>(`SELECT ${PROFILE_COLUMNS} FROM app_user WHERE user_id = $1`, [userId]),
+      readEmailPreferences(context, userId),
+    ]);
+    return profileResponse(result.rows[0], emailPreferences);
   } catch (error) {
     return internalServerError(context, error, "Failed to load your account", "account.profile");
   }
@@ -240,14 +251,28 @@ function invalidName(): HttpResponseInit {
   };
 }
 
+function invalidEmailPreferences(): HttpResponseInit {
+  return {
+    status: 400,
+    jsonBody: { error: "Those email choices can't be saved. Reload the page and try again.", code: "invalid_email_preferences" },
+  };
+}
+
+/** The choice to store; null when none was sent or email is off. */
+function emailChoiceIn(body: Record<string, unknown> | null): EmailChoice | null | "invalid" {
+  return body && isFeatureEnabled("email") ? parseEmailChoice(body) : null;
+}
+
 /** Not behind `withAuth`, which refuses a sign-in without an account. */
 async function startAccount(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   const body = await readJsonObject(request, MAX_ACCOUNT_BODY_BYTES).catch(() => null);
   const displayName = normalizeDisplayName(body?.displayName);
   if (!displayName) return invalidName();
+  const emailChoice = emailChoiceIn(body && { ...body, emailChoiceSource: "first_sign_in" });
+  if (emailChoice === "invalid") return invalidEmailPreferences();
   let userId: number;
   try {
-    ({ userId } = await createAccount(request, context, displayName));
+    ({ userId } = await createAccount(request, context, { displayName, emailChoice }));
   } catch (error) {
     return authFailureResponse(error, context, "createAccount");
   }
@@ -261,15 +286,27 @@ async function updateProfile(
 ): Promise<HttpResponseInit> {
   const body = await readJsonObject(request, MAX_ACCOUNT_BODY_BYTES).catch(() => null);
   const displayName = normalizeDisplayName(body?.displayName);
-  if (!displayName) return invalidName();
+  // The name may be left out only when choices were sent, stored or not.
+  if (!displayName && (body?.displayName !== undefined || body?.emailPreferences === undefined)) return invalidName();
+  const emailChoice = emailChoiceIn(body);
+  if (emailChoice === "invalid") return invalidEmailPreferences();
+
+  // Either way the row is locked against a deletion until the choice is stored.
+  const sql = displayName
+    ? `UPDATE app_user SET display_name = $2 WHERE user_id = $1 RETURNING ${PROFILE_COLUMNS}`
+    : `SELECT ${PROFILE_COLUMNS} FROM app_user WHERE user_id = $1 FOR KEY SHARE`;
+  const params = displayName ? [userId, displayName] : [userId];
   try {
-    const result = await query<ProfileRow>(
-      `UPDATE app_user SET display_name = $2 WHERE user_id = $1 RETURNING ${PROFILE_COLUMNS}`,
-      [userId, displayName]
-    );
-    return profileResponse(result.rows[0]);
+    const { rows } = emailChoice
+      ? await transaction(async (client) => {
+          const found = await client.query<ProfileRow>(sql, params);
+          if (found.rows.length > 0) await saveEmailChoice(client, userId, emailChoice);
+          return found;
+        })
+      : await query<ProfileRow>(sql, params);
+    return profileResponse(rows[0], await readEmailPreferences(context, userId));
   } catch (error) {
-    return internalServerError(context, error, "Failed to save your name", "account.profile");
+    return internalServerError(context, error, "Failed to save your changes", "account.profile");
   }
 }
 
