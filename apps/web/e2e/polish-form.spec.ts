@@ -703,9 +703,10 @@ test("an add sent again after no answer says so, one the API refused does not", 
   });
   await page.goto("/polishes/new/");
   await fillRequired(page);
-  for (const answer of [1, 2, 3]) {
+  // The API's words for what it refused; the page's own for a failure of the server (#1042).
+  for (const said of ["Answer 1", "The polish could not be saved. Try again.", "Answer 3"]) {
     await page.getByRole("button", { name: "Save Polish" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: `Answer ${answer}` })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: said })).toBeVisible();
   }
   expect(bodies.map((body) => body.retry)).toEqual([undefined, undefined, true]);
 });

@@ -21,6 +21,7 @@
 - **M4:** a polish on the destash list is not offered as one to add, on the Gap Map, in its counts and among Color Search's colors to buy (`NOT_OWNED_SQL`); an archived one says "Had before".
 - **M6, M10, M13, M14, M15, M17, M18, M19, M20:** the folded privacy text; a heading and a way back for somebody who is no admin; a page's own words instead of "Internal server error" (`loadErrorMessage()`, everywhere); empty places in the phone's bar until the features are known; no catalog requests from the Saved tab and one `/sources-admin` request per admin tab that needs it; dashboard tiles named by what they show; the mani form's order; the calendar's tips; "Delete today's mani?".
 - **"Copy list"** goes under the look's own title, never the owner's name for a saved look. Looks for a polish without a color say so and link to adding one.
+- **After #1047:** a ♡ switched off in Photo Match says where the polish is now, as the Gap Map and `/polishes` do. A shelf row in Rapid Add and a barcode scan say "Similar to 2 you own". A polish without a color says so on `/polishes` and on its page, without a grey dot in its place. `mani-changes.ts` is a `createChangeSignal`.
 - **M8, the rest:** the admin tabs and source filters, "Terms" and "Download a template" are 44 px by touch.
 
 ## Left as it is

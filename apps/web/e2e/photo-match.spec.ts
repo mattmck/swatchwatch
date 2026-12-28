@@ -754,8 +754,8 @@ test("a heart switched off says where the polish is now (#1042)", async ({ page 
   // It was owned, three bottles, before the heart: the server puts it back there.
   await page.route("**/api/polishes/21", (route) => {
     const { polish } = mock.byScope.wishlist[0];
-    if (route.request().method() === "DELETE") Object.assign(polish, { status: "owned", quantity: 3 });
-    return route.fulfill({ json: polish });
+    if (route.request().method() !== "DELETE") return route.fulfill({ json: polish });
+    return route.fulfill({ json: { message: "", id: "21", polish: Object.assign(polish, { status: "owned", quantity: 3 }) } });
   });
   await page.getByRole("button", { name: /^Remove OPI Far Away from wishlist/ }).click();
   await expect(page.getByText("Back in your collection, 3 bottles")).toBeVisible();

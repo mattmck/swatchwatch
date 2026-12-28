@@ -535,6 +535,8 @@ function PolishImageMatchContent() {
           } else if (action.kind === "set-status" && action.status === "owned") {
             showAddedToast(before, updated);
           } else if (action.kind === "remove-from-wishlist") {
+            // Kept after all: the question before notes and photos go was answered "no".
+            if (updated.status === "wishlist") return;
             const { title, description } = offWishlistMessage(updated) ?? {
               title: "Removed from wishlist",
               description: `${original.brand} ${original.name}`,
