@@ -12,8 +12,10 @@ import { NameForm } from "@/components/name-form";
 import { useAuth, useDevAuth } from "@/hooks/use-auth";
 import { getAccountProfile } from "@/lib/account-api";
 import { clearLocalAccountData } from "@/lib/account-deletion";
+import { emailChoiceIsDue, markEmailChoiceDue } from "@/lib/account-gate";
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { deleteAccount } from "@/lib/api";
+import { readDeviceAccount } from "@/lib/device-account";
 import { signingOut } from "@/lib/signing-out";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 
@@ -87,7 +89,12 @@ function AccountView({
         <EmailPreferencesCard
           address={profile.email}
           preferences={profile.emailPreferences}
-          onSaved={accountProfileStore.set}
+          onSaved={(saved) => {
+            accountProfileStore.set(saved);
+            // Answered here, so the next visit has nothing to wait for (`AccountGate`).
+            const account = readDeviceAccount(safeLocalStorage());
+            if (account) markEmailChoiceDue(safeLocalStorage(), account, emailChoiceIsDue(saved));
+          }}
         />
       )}
 

@@ -1,11 +1,11 @@
 /**
  * A sign-in host that lives in the browser (`page.route`), for the screens between signing in and
- * the app. The dev-bypass build skips those, so `playwright.config.ts` also runs the app with these
- * made-up settings on `SIGN_IN_URL`; the sign-in library runs as it does for a real person.
+ * the app. The dev-bypass build skips those, so project `gate` in `playwright.config.ts` runs the app
+ * with these made-up settings on `SIGN_IN_URL`; the sign-in library runs as it does for a real person.
  */
 import { expect, type Page } from "@playwright/test";
 
-export const SIGN_IN_URL = "http://localhost:3001";
+export const SIGN_IN_URL = "http://localhost:47311";
 
 const TENANT_ID = "22222222-2222-4222-8222-222222222222";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -13,6 +13,8 @@ const API_SCOPE = `api://${CLIENT_ID}/access_as_user`;
 const HOST = "https://swatchwatch-e2e.ciamlogin.com";
 
 export const SIGN_IN_ENV = {
+  // Its own build folder (`next.config.ts`), so it runs beside a `npm run dev` in the same checkout.
+  SWATCHWATCH_GATE_SERVER: "true",
   NEXT_PUBLIC_AUTH_DEV_BYPASS: "false",
   NEXT_PUBLIC_B2C_TENANT: "swatchwatch-e2e",
   NEXT_PUBLIC_B2C_TENANT_ID: TENANT_ID,

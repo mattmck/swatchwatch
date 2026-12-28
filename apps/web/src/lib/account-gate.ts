@@ -9,7 +9,7 @@ import { API_CACHE_PREFIX, API_CACHE_VERSION } from "./api-cache";
 export type AccountGate =
   /** `profile` is null when it could not be read and the app is opened anyway. */
   | { state: "ready"; profile: AccountProfile | null }
-  /** `name` fills the field in. `email`: where emails go; null asks only for the name. */
+  /** `name`, stored or from the sign-in, fills the field in; "" when there is none. `email`: where emails go; null asks only for the name. */
   | { state: "needs-setup"; name: string; email: string | null; profile: AccountProfile }
   /**
    * Nothing is created until the person asks. `deleted`: this browser had used the account.
@@ -37,11 +37,8 @@ export function emailChoiceIsDue(profile: AccountProfile): boolean {
 }
 
 function gateForFailure(error: unknown, readyBefore: boolean): AccountGate {
-  const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown; emailChoiceFor?: unknown } };
-  if (isNoAccountError(error)) {
-    const address = body?.emailChoiceFor;
-    return { state: "no-account", deleted: readyBefore, emailChoiceFor: typeof address === "string" && address ? address : null };
-  }
+  if (isNoAccountError(error)) return { state: "no-account", deleted: readyBefore, emailChoiceFor: null };
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown } };
   if (status === 403 && body?.code === "account_suspended") return { state: "suspended" };
   if (status === 401 || status === 403) return { state: "rejected" };
   // 404 / 405: an API from before the profile route.
@@ -60,7 +57,10 @@ export async function checkAccount({
   try {
     profile = await load();
   } catch (error) {
-    return gateForFailure(error, readyBefore);
+    const gate = gateForFailure(error, readyBefore);
+    if (gate.state !== "no-account") return gate;
+    const address = (error as { body?: { emailChoiceFor?: unknown } }).body?.emailChoiceFor;
+    return { ...gate, emailChoiceFor: typeof address === "string" && address ? address : null };
   }
   const claimed = normalizeDisplayName(tokenName);
   const name = profile.displayName ?? claimed ?? "";
@@ -109,7 +109,11 @@ export function markAccountReady(storage: MarkerStore | null | undefined, accoun
   }
 }
 
-/** Set for a person who was using the app when the question about email came up: ask on the next visit. */
+/**
+ * Set for a person who was using the app when the question about email came up: ask on the next visit.
+ * Taken away when that visit starts to wait, and set again by an answer, so that an API that does not
+ * answer delays one visit and not each of them.
+ */
 export const EMAIL_CHOICE_DUE_KEY = "swatchwatch:email-choice-due";
 
 export function readEmailChoiceDue(storage: MarkerStore | null | undefined, accountId: string): boolean {

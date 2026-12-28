@@ -4,6 +4,7 @@ import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { SIGN_IN_ENV, SIGN_IN_URL } from "./e2e/mock-sign-in";
 
+const GATE_TESTS = "account-gate.spec.ts";
 const WEB_URL = "http://localhost:3000";
 const API_URL = process.env.E2E_API_BASE ?? "http://localhost:7071/api";
 
@@ -20,8 +21,9 @@ copyFileSync(path.join(__dirname, "e2e/fixtures/bottle-bottom-barcode.jpg"), cam
  * and serve it. The build uses the same dev-bypass sign-in as local development: the web sends
  * `Bearer dev:1`, which the API accepts only with `AUTH_DEV_BYPASS=true` and never when hosted.
  *
- * That sign-in skips the screens in front of the app. The tests of those use a second server, on port
- * 3001: `next dev`, which needs no second build, with made-up sign-in settings (`e2e/mock-sign-in.ts`).
+ * That sign-in skips the screens in front of the app. Project `gate` tests those on a server of its
+ * own: `next dev`, which needs no second build, with made-up sign-in settings (`e2e/mock-sign-in.ts`).
+ * It is not a default project, as Playwright starts a project's server whichever file is asked for.
  */
 export default defineConfig({
   testDir: "./e2e",
@@ -47,24 +49,34 @@ export default defineConfig({
       args: ["--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${cameraVideo}`],
     },
   },
-  webServer: [
+  projects: [
     {
-      command: "npm run build && node e2e/serve-out.mjs",
-      url: `${WEB_URL}/rapid-add/`,
-      timeout: 300_000,
-      stdout: "pipe",
-      reuseExistingServer: !process.env.CI,
-      env: {
-        NEXT_PUBLIC_AUTH_DEV_BYPASS: "true",
-        NEXT_PUBLIC_API_URL: API_URL,
+      name: "app",
+      testIgnore: GATE_TESTS,
+      webServer: {
+        command: "npm run build && node e2e/serve-out.mjs",
+        url: `${WEB_URL}/rapid-add/`,
+        timeout: 300_000,
+        stdout: "pipe",
+        reuseExistingServer: !process.env.CI,
+        env: {
+          NEXT_PUBLIC_AUTH_DEV_BYPASS: "true",
+          NEXT_PUBLIC_API_URL: API_URL,
+        },
       },
     },
     {
-      command: `npm run dev -- --port ${new URL(SIGN_IN_URL).port}`,
-      url: `${SIGN_IN_URL}/account/`,
-      timeout: 120_000,
-      reuseExistingServer: !process.env.CI,
-      env: { ...SIGN_IN_ENV, NEXT_PUBLIC_API_URL: API_URL },
+      name: "gate",
+      default: false,
+      testMatch: GATE_TESTS,
+      use: { baseURL: SIGN_IN_URL },
+      webServer: {
+        command: `npm run dev -- --port ${new URL(SIGN_IN_URL).port}`,
+        url: `${SIGN_IN_URL}/account/`,
+        timeout: 120_000,
+        reuseExistingServer: !process.env.CI,
+        env: { ...SIGN_IN_ENV, NEXT_PUBLIC_API_URL: API_URL },
+      },
     },
   ],
 });

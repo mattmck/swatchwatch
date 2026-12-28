@@ -23,7 +23,13 @@ import {
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { isAuthOffline } from "@/lib/auth-token";
 import { configuredContactEmail } from "@/lib/legal";
-import { clearNameDraft, readNameDraft, writeNameDraft } from "@/lib/name-draft";
+import {
+  clearNameDraft,
+  readNameDraft,
+  readWantsEmailDraft,
+  writeNameDraft,
+  writeWantsEmailDraft,
+} from "@/lib/name-draft";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 
 /**
@@ -55,7 +61,8 @@ export function AccountGate({
   // The app has been on screen since this page was loaded.
   const appShown = useRef(opensAtOnce);
   // Kept here, so that a changed tick outlives a failed save and a second check.
-  const [wantsEmail, setWantsEmail] = useState(true);
+  const [wantsEmail, setWantsEmail] = useState(() => readWantsEmailDraft(safeSessionStorage(), accountId));
+  const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const { logout } = useAuth();
 
@@ -70,14 +77,16 @@ export function AccountGate({
       if (next.state === "no-account" && next.deleted) clearLocalAccountData(safeLocalStorage());
       if (next.state === "ready" && next.profile) {
         accountProfileStore.set(next.profile);
-        markEmailChoiceDue(safeLocalStorage(), accountId, emailChoiceIsDue(next.profile));
         if (next.profile.displayName) markAccountReady(safeLocalStorage(), accountId, true);
       }
-      // An account with only the question about email open is as usable as before.
+      if ((next.state === "ready" || next.state === "needs-setup") && next.profile) {
+        markEmailChoiceDue(safeLocalStorage(), accountId, emailChoiceIsDue(next.profile));
+      }
+      // An account that has a name to show, stored or from the sign-in, is as usable as before.
       const stillUsable =
         next.state === "ready" ||
         next.state === "unreachable" ||
-        (next.state === "needs-setup" && next.profile.displayName !== null);
+        (next.state === "needs-setup" && next.name !== "");
       if (!stillUsable) {
         markAccountReady(safeLocalStorage(), accountId, false);
       }
@@ -87,6 +96,8 @@ export function AccountGate({
 
   useEffect(() => {
     let cancelled = false;
+    // Only this visit waits. The answer sets it again while the question is still open.
+    if (!opensAtOnce) markEmailChoiceDue(safeLocalStorage(), accountId, false);
     // Startup has just waited for the sign-in host in vain: say so now, not after the same wait again.
     const load =
       attempt === 0 && !opensAtOnce && isAuthOffline()
@@ -104,7 +115,7 @@ export function AccountGate({
     return () => {
       cancelled = true;
     };
-  }, [apply, attempt, opensAtOnce, tokenName]);
+  }, [accountId, apply, attempt, opensAtOnce, tokenName]);
 
   const open = gate?.state === "ready" || gate?.state === "needs-setup";
   useEffect(() => {
@@ -126,7 +137,25 @@ export function AccountGate({
   );
   const contact = configuredContactEmail();
   const emailChoice = (address: string | null) =>
-    address && <EmailChoice address={address} checked={wantsEmail} onCheckedChange={setWantsEmail} />;
+    address && (
+      <EmailChoice
+        address={address}
+        checked={wantsEmail}
+        saving={saving}
+        onCheckedChange={(wants) => {
+          setWantsEmail(wants);
+          writeWantsEmailDraft(safeSessionStorage(), accountId, wants);
+        }}
+      />
+    );
+  const whileSaving = async (request: Promise<AccountProfile>) => {
+    setSaving(true);
+    try {
+      return await request;
+    } finally {
+      setSaving(false);
+    }
+  };
   /** What goes with the name: nothing when email was not asked about. */
   const chosen = (address: string | null) =>
     address ? { emailPreferences: bothChoices(wantsEmail), emailWordingVersion: EMAIL_WORDING_VERSION } : {};
@@ -153,7 +182,7 @@ export function AccountGate({
           submitLabel={deleted ? "Start a new account" : "Start my account"}
           savingLabel="Starting…"
           failedMessage="We couldn't start your account. Your connection may be down. Wait a moment, then try again."
-          save={(displayName) => startAccount({ displayName, ...chosen(emailChoiceFor) })}
+          save={(displayName) => whileSaving(startAccount({ displayName, ...chosen(emailChoiceFor) }))}
           onChange={(name) => writeNameDraft(safeSessionStorage(), accountId, name)}
           onSaved={onStarted}
         >
@@ -169,11 +198,13 @@ export function AccountGate({
     const { name, email, profile } = gate;
     const save = async (displayName: string) => {
       try {
-        return await saveAccount({
-          displayName,
-          ...chosen(email),
-          ...(email ? { emailChoiceSource: "first_sign_in" as const } : {}),
-        });
+        return await whileSaving(
+          saveAccount({
+            displayName,
+            ...chosen(email),
+            ...(email ? { emailChoiceSource: "first_sign_in" as const } : {}),
+          }),
+        );
       } catch (error) {
         setSaveFailed(true);
         throw error;
@@ -203,7 +234,7 @@ export function AccountGate({
         >
           {emailChoice(email)}
         </NameForm>
-        {saveFailed && profile.displayName && (
+        {saveFailed && name && (
           <Button variant="outline" onClick={() => apply({ state: "ready", profile })}>
             Not now
           </Button>

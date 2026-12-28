@@ -28,10 +28,13 @@ export function ImportantEmails({ address }: { address: string }) {
 export function EmailChoice({
   address,
   checked,
+  saving,
   onCheckedChange,
 }: {
   address: string;
   checked: boolean;
+  /** What was sent is on its way: the tick stays as it is. */
+  saving: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
   const id = useId();
@@ -42,7 +45,11 @@ export function EmailChoice({
         <Checkbox
           id={id}
           checked={checked}
-          onCheckedChange={(next) => onCheckedChange(next === true)}
+          onCheckedChange={(next) => {
+            if (!saving) onCheckedChange(next === true);
+          }}
+          aria-disabled={saving}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           aria-describedby={`${id}-about`}
         />
         Send me tips and news

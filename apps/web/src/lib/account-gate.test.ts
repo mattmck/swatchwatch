@@ -187,6 +187,17 @@ describe("the question about email (#1081)", () => {
     }
   });
 
+  it("does not take the address from a refused save, only from the refused read", async () => {
+    const save = async () => {
+      throw Object.assign(new Error("x"), { status: 401, body: { code: "no_account", emailChoiceFor: "ada@example.com" } });
+    };
+    assert.deepEqual(await checkAccount(sources({ tokenName: "Ada", save }).args), {
+      state: "no-account",
+      deleted: true,
+      emailChoiceFor: null,
+    });
+  });
+
   it("is remembered for the next visit per account, without the address", () => {
     const { storage, values } = memoryStorage();
     markEmailChoiceDue(storage, "a", true);
