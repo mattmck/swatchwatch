@@ -60,6 +60,14 @@ describe("collectionWrite", () => {
     assert.deepEqual(steps, []);
   });
 
+  it("nor does one that arrived just before it: the sign-out came while the copies were dropped", async () => {
+    let signedIn = true;
+    const told: CollectionChange[] = [];
+    const write = createCollectionWrite({ session: () => () => signedIn, invalidate: async () => void (signedIn = false), notify: (change) => void told.push(change) });
+    await write(Promise.resolve({ id: "7" } as Polish), { polish: (p) => p });
+    assert.deepEqual(told, []);
+  });
+
   it("after a failure that may have been carried out the screens ask again, the saved copies stay, and it still fails", async () => {
     for (const status of [undefined, 0, 500, 503]) {
       const { steps, write } = setup();

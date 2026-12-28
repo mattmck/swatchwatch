@@ -92,7 +92,7 @@ export function createOffWishlist(api: { changePolish: ChangePolish; session: ()
           ? { kind: "off", polish, message: offWishlistMessage(polish) }
           : { kind: "outdated", polish, message: outdatedMessage(polish) };
       } catch (error) {
-        if (outcomeUnknown(error) && sent.polish) unanswered.set(id, sameSession);
+        if (outcomeUnknown(error) && sent.polish && sameSession()) unanswered.set(id, sameSession);
         const details = conflictBody<PolishHasDetailsResponse>(error, "polish_has_details")?.details;
         if (!details || !sent.polish) throw error;
         const named = agreed;

@@ -48,7 +48,7 @@ export function createCollectionWrite(steps: {
       if (!sameSession()) return;
       // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
       await steps.invalidate(change).catch(() => undefined);
-      steps.notify(change);
+      if (sameSession()) steps.notify(change);
     };
     let result: T;
     try {
