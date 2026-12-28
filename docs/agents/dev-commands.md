@@ -27,7 +27,7 @@ npm run lint --workspace=apps/mobile                 # Mobile ESLint (eslint-con
 npm run test --workspace=apps/mobile                 # Mobile tests (node:test via tsx: the logic, and screens rendered on happy-dom)
 npm run test --workspace=swatchwatch-functions      # Functions unit tests (no DB; includes access-control isolation tests)
 npm run test --workspace=swatchwatch-shared         # Shared unit tests (color harmonies, Pair it; node:test via tsx)
-npm run test:e2e --workspace=swatchwatch-functions  # E2E API + cross-user access-control + account-deletion + mani log and photos + collection stats + private shades the catalog has now + Rapid Add capture tests against a running local host, plus two database-only checks (shade name key SQL/TypeScript parity, the #552 repair jobs in a rolled-back transaction; PGDATABASE or DATABASE_URL must name the database) (each skips if unreachable; E2E_REQUIRE_HOST=true fails instead); CI's "API E2E" job runs them on every PR
+npm run test:e2e --workspace=swatchwatch-functions  # E2E API + cross-user access-control + account-deletion + mani log and photos + collection stats + private shades the catalog has now + Rapid Add capture tests against a running local host, plus two database-only checks (shade name key SQL/TypeScript parity, the #552 repair jobs in a rolled-back transaction; PGDATABASE or DATABASE_URL must name the database) (each skips if unreachable; E2E_REQUIRE_HOST=true fails instead); CI runs them on every PR, once, on the last E2E runner
 npm run eval:hex --workspace=swatchwatch-functions -- --strategy pixel            # Hex-detection ground-truth eval (strategies: azure-current, azure-blind, pixel, region-crop, palette-pick, image-select, image-select-ai, blind-snap, image-select-ai-snap, ensemble; `--list-strategies` for all; Azure ones skip without config; region-crop knobs: HEX_EVAL_REGION_CROP_MODE/CELLS/DETAIL)
 npm run eval:bottle --workspace=swatchwatch-functions -- --verbose            # Bottle recognition eval: replays bottle eval samples through the capture API (start → frames → read-only check; never finalize) and scores them (matched/asked/unmatched/rejected; Slice A baseline); API_BASE_URL, ADMIN_BEARER_TOKEN, PG*, AZURE_STORAGE_CONNECTION; report in eval/bottle/results; prints the host's AI_REPLAY_MODE (run the host with AI_REPLAY_MODE=replay to score on recorded AI responses, no Azure spend); text labels that now match exactly one catalog shade are scored as that shade; --label-deployment <name> reads the labels of this run's sessions with another deployment (must be in the host's AZURE_OPENAI_EVAL_LABEL_DEPLOYMENTS; no app-setting change), and the summary prints "Labels read by" for every run; on a Mac, start a long run with `caffeinate -is` in front, because sleep cuts requests off and they are recorded as timeouts (#640)
 npm run eval:bottle:replay --workspace=swatchwatch-functions            # Score a resolver change without model noise (#543): eval:bottle on recorded AI answers, a frozen catalog copy (local database swatchwatch_replay) and the local 1600 px photos; starts and stops its own Functions host (port 7171), keeps the Mac awake, no Azure, about a minute; prints which bottles differ from the recording's baseline and exits 1 when a call has no recorded answer. Needs the dev:infra Postgres, func and psql
@@ -72,6 +72,27 @@ catalog on purpose; it skips `__TEST__…` brands and the images of `__TEST__…
 **E2E suites and the shared database (#1014):** `test:e2e` (functions and web) refuses to run until `PGDATABASE` or
 `DATABASE_URL` names the database of the host under test. See `packages/functions/README.md`, Testing.
 
+**The E2E runners in CI (#1056):** `ci.yml` runs the browser suite on five runners at once, each with its own Postgres,
+Azurite and Functions host: `rapid-add-inventory.spec.ts` alone (23 tests that take almost 5 minutes), and the other spec
+files in four Playwright shards. The last shard, the lightest, also runs the functions `test:e2e` suites. "API E2E" is a
+small job after them that passes only when all five succeeded; when one failed it merges their results into one
+`playwright-report` artifact (open `index.html` with `npx playwright show-report <folder>`; traces and screenshots are in
+it) and prints the failures. Each failed runner also uploads its `func-host-log-<runner>`. If a check should be
+required, require "API E2E", not the "E2E (…)" jobs: their names change with the split.
+
+- A new spec file lands in a shard by itself. Shards are cut by number of tests and in file order, so a new test can move
+  a whole file to another shard: a spec must not depend on what another spec file left in the database.
+- When one shard is much slower than the rest, a slow file is the usual cause: give it a runner of its own in the `e2e`
+  job's matrix and take it out of the other `files` patterns, or raise the number of shards.
+- To run one shard on your machine, against your own host and database (`apps/web/README.md`, Browser smoke test):
+  ```bash
+  PGDATABASE=swatchwatch_mine E2E_API_BASE=http://localhost:7112/api \
+    npm run test:e2e --workspace=apps/web -- --shard=2/4 '^(?!.*rapid-add-inventory)'   # shard 2 of 4
+  PGDATABASE=swatchwatch_mine E2E_API_BASE=http://localhost:7112/api \
+    npm run test:e2e --workspace=apps/web -- rapid-add-inventory                        # the slow file
+  ```
+  Add `--list` to see which tests a shard has; that needs no host.
+
 **Tests that run git (#656):** use `createScratchRepo(t)`, `git(cwd, …)` and `gitEnv()` from
 `packages/devtools/tests/helpers/git.cjs`, never `git` through `child_process`. The pre-commit hook runs the tests, and in
 a linked worktree git gives hooks a `GIT_DIR`: a child git that inherits it ignores its working directory and rewrites the
@@ -100,7 +121,7 @@ Scripts that exist in a `package.json` but are not in the list above, mostly bec
 ```bash
 npm test                                             # Root: every workspace's test script (the husky pre-commit hook runs the suites)
 npm run test --workspace=apps/web                    # Web unit tests (node:test via tsx)
-npm run test:e2e --workspace=apps/web                # Browser tests: Rapid Add, mani log and other pages (Playwright, #534, #990; needs a local Functions host, see apps/web/README.md → Browser smoke test); CI's "API E2E" job runs it on every PR
+npm run test:e2e --workspace=apps/web                # Browser tests: Rapid Add, mani log and other pages (Playwright, #534, #990; needs a local Functions host, see apps/web/README.md → Browser smoke test); CI splits it over five runners on every PR (The E2E runners in CI, above)
 npm run test --workspace=swatchwatch-devtools        # Repo checks, incl. the documentation tests (CLAUDE.md size, docs/agents paths)
 npm run typecheck --workspace=swatchwatch-shared     # Per-workspace typecheck (also mobile); the root typecheck runs them all
 npm run start --workspace=apps/web                   # next start (the app deploys as a static export, so rarely needed)
