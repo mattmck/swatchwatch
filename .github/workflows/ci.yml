@@ -24,9 +24,9 @@ concurrency:
 # instead `changes` classifies the PR (or the pushed commits) and the jobs below are skipped by `if:`, which
 # GitHub counts as passing for required checks.
 #
-# Lint, Build, Test, Mobile and the four E2E runners start in parallel after `changes`; each restores the
+# Lint, Build, Test, Mobile and the five E2E runners start in parallel after `changes`; each restores the
 # same cached node_modules (see .github/actions/setup-deps; Mobile restores its own cache that also
-# holds apps/mobile), so none waits on the others. "API E2E" waits for the four and is their verdict.
+# holds apps/mobile), so none waits on the others. "API E2E" waits for the five and is their verdict.
 jobs:
   changes:
     name: Detect changes
@@ -193,13 +193,13 @@ jobs:
   # (AZURE_STORAGE_CONNECTION, #326), dev-bypass auth, the bottle flow on, and every AI call answered
   # from the committed eval/ai-replay fixtures (placeholder Azure settings on the never-resolving
   # ai-replay.invalid, so nothing leaves the runner). E2E_REQUIRE_HOST makes the suites fail instead of
-  # skipping when the host or one of its settings is missing. They run once, on the first runner.
+  # skipping when the host or one of its settings is missing. They run once, on the last runner.
   #
-  # Then the browser suite, split over four runners (#1056). Its tests write to the database, so every
+  # Then the browser suite, split over five runners (#1056). Its tests write to the database, so every
   # runner has its own Postgres, Azurite and host, and builds the site itself: that takes less time than
   # waiting for a build job and its artifact. Playwright shards by number of tests, not by time, so
-  # the one slow file has a runner of its own, with the short API suites, and the other files are
-  # sharded over three. Measured times: docs/agents/completed/1056-ci-split-browser-suite.md.
+  # the one slow file has a runner of its own and the other files are sharded over four; the last shard is
+  # the lightest and takes the short API suites too. Measured times: docs/agents/completed/1056-ci-split-browser-suite.md.
   e2e:
     name: E2E (${{ matrix.part }})
     needs: changes
@@ -212,22 +212,26 @@ jobs:
       matrix:
         # `files` is a regular expression on the spec's path. A new spec file lands in a browser shard by itself.
         include:
-          - part: API and inventory mode
-            id: api
-            api-suites: true
+          - part: inventory mode
+            id: inventory
             files: rapid-add-inventory
-          - part: browser 1 of 3
+          - part: browser 1 of 4
             id: browser-1
-            shard: 1/3
+            shard: 1/4
             files: ^(?!.*rapid-add-inventory)
-          - part: browser 2 of 3
+          - part: browser 2 of 4
             id: browser-2
-            shard: 2/3
+            shard: 2/4
             files: ^(?!.*rapid-add-inventory)
-          - part: browser 3 of 3
+          - part: browser 3 of 4
             id: browser-3
-            shard: 3/3
+            shard: 3/4
             files: ^(?!.*rapid-add-inventory)
+          - part: API and browser 4 of 4
+            id: browser-4
+            shard: 4/4
+            files: ^(?!.*rapid-add-inventory)
+            api-suites: true
 
     services:
       postgres:
@@ -272,8 +276,8 @@ jobs:
         with:
           node-version: '22'
 
-      # Three downloads that do not need each other, at the same time: one after the other they took 35 to
-      # 60 s of every runner. `wait <pid>` fails the step when that one failed.
+      # Three downloads that do not need each other, at the same time: one after the other they took about
+      # 45 s of every runner. `wait <pid>` fails the step when that one failed.
       - name: Start Azurite, install Core Tools and Chromium
         run: |
           # Azurite needs command-line flags, so it is started here, not as a service container.
@@ -354,7 +358,7 @@ jobs:
           FILES: ${{ matrix.files }}
         run: npm run test:e2e --workspace=apps/web -- ${SHARD:+--shard=$SHARD} "$FILES"
 
-      # Results, traces and screenshots of this runner; "API E2E" merges the four into one report.
+      # Results, traces and screenshots of this runner; "API E2E" merges the five into one report.
       - name: Upload the blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -375,7 +379,7 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # The verdict of the four E2E runners, under the name a branch rule can require. `always()`, not
+  # The verdict of the five E2E runners, under the name a branch rule can require. `always()`, not
   # `!cancelled()`: a skipped check counts as passing, so this job is skipped for docs-only changes and
   # nothing else, and passes only when every runner succeeded.
   api-e2e:
