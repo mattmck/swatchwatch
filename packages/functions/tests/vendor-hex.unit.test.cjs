@@ -193,10 +193,22 @@ describe("materializeHoloTacoRecords vendor_hex guard (#321)", () => {
 
 const { promoteManualLabel, demoteManualLabel, demoteShadeVendorHex } = require("../dist/lib/vendor-hex");
 
-function fakeDb({ label, shade }) {
-  const state = { label, shade: { ...shade }, audits: [], updates: 0 };
+function fakeDb({ label, shade, extra = null }) {
+  const state = { label, shade: { ...shade }, extra, audits: [], updates: 0 };
   state.client = {
     async query(sql, params) {
+      if (sql.startsWith("DELETE FROM shade_extra_color")) {
+        state.extra = null;
+        return { rows: [] };
+      }
+      if (sql.startsWith("INSERT INTO shade_extra_color")) {
+        state.extra = { hex: params[1], role: params[2], labelId: params[3], checkedAt: null };
+        return { rows: [] };
+      }
+      if (sql.includes("FROM shade_extra_color")) {
+        const { labelId = null, ...color } = state.extra ?? {};
+        return { rows: [{ color: state.extra && color, labelId }] };
+      }
       if (sql.includes("FROM color_training_sample")) {
         assert.ok(sql.includes("source_type = 'manual'"), "only manual labels");
         assert.ok(sql.includes("FOR UPDATE"));
@@ -215,7 +227,11 @@ function fakeDb({ label, shade }) {
       }
       if (sql.includes("FROM admin_audit_event")) {
         const from = state.audits.filter(({ changes }) => changes.vendorHexSource.from !== "manual_label").at(-1)?.changes;
-        return { rows: from ? [{ hex: from.vendorHex.from, source: from.vendorHexSource.from }] : [] };
+        return {
+          rows: from
+            ? [{ hex: from.vendorHex.from, source: from.vendorHexSource.from, extraColor: from.extraColor?.from ?? null }]
+            : [],
+        };
       }
       if (sql.includes("INSERT INTO admin_audit_event")) {
         state.audits.push({ actor: params[0], target: params[1], action: params[2], changes: JSON.parse(params[3]) });
@@ -248,7 +264,7 @@ describe("promoteManualLabel", () => {
     const result = await promoteManualLabel(db.client, 9, 3);
     assert.equal(result.ok, true);
     assert.deepEqual(result.body, {
-      shadeId: "5", vendorHex: "#ABCDEF", vendorHexSource: "manual_label", promotedLabelId: "9", vendorHexPrevious: "#111111", changed: true,
+      shadeId: "5", vendorHex: "#ABCDEF", vendorHexSource: "manual_label", promotedLabelId: "9", vendorHexPrevious: "#111111", extraColor: null, changed: true,
     });
     assert.deepEqual(db.audits, [{
       actor: 3, target: null, action: "shade.vendor_hex_promote",
@@ -284,13 +300,72 @@ describe("promoteManualLabel", () => {
   });
 });
 
+describe("the two colors of a thermal (#1070)", () => {
+  const warm = { hex: "#F4C2C2", role: "warm" };
+  const both = { ...approved, extraColor: { ...warm, imageId: "3", method: "canvas", samplePoint: null } };
+  const thermal = { ...baseShade, finishes: ["thermal"] };
+  const colors = (db) => [db.shade.vendorHex, db.extra && { hex: db.extra.hex, role: db.extra.role }];
+
+  it("Promote writes both with one audit row, and one Undo takes both back", async () => {
+    const db = fakeDb({ label: both, shade: thermal });
+    const promoted = await promoteManualLabel(db.client, 9, 3);
+    assert.deepEqual(colors(db), ["#ABCDEF", warm]);
+    assert.equal(promoted.body.extraColor.hex, warm.hex);
+    assert.equal(db.audits.length, 1);
+    assert.deepEqual(db.audits[0].changes.extraColor, { from: null, to: warm });
+    assert.equal((await promoteManualLabel(db.client, 9, 3)).body.changed, false, "a repeat changes nothing");
+
+    await demoteShadeVendorHex(db.client, 5, 3);
+    assert.deepEqual(colors(db), ["#111111", null]);
+    assert.equal(db.audits.length, 2);
+    assert.deepEqual(db.audits[1].changes.extraColor, { from: warm, to: null });
+  });
+
+  it("swapping cold and warm is a change of its own, and Undo still goes back to before the first promotion", async () => {
+    const db = fakeDb({ label: both, shade: thermal });
+    await promoteManualLabel(db.client, 9, 3);
+    db.extra.checkedAt = "now";
+    db.label = { ...both, extraColor: { ...both.extraColor, role: "cold" } };
+    assert.equal((await promoteManualLabel(db.client, 9, 3)).body.changed, true);
+    assert.deepEqual(colors(db), ["#ABCDEF", { ...warm, role: "cold" }]);
+    assert.equal(db.extra.checkedAt, null, "no longer checked");
+    await demoteShadeVendorHex(db.client, 5, 3);
+    assert.deepEqual(colors(db), ["#111111", null]);
+  });
+
+  it("a label that lost its second color takes it off the shade", async () => {
+    const db = fakeDb({ label: both, shade: thermal });
+    await promoteManualLabel(db.client, 9, 3);
+    db.label = approved;
+    await promoteManualLabel(db.client, 9, 3);
+    assert.deepEqual(colors(db), ["#ABCDEF", null]);
+  });
+
+  it("a second color that a merge brought stays through Promote and Undo of another label", async () => {
+    const db = fakeDb({ label: approved, shade: thermal, extra: { ...warm, labelId: "77" } });
+    await promoteManualLabel(db.client, 9, 3);
+    assert.deepEqual([colors(db), db.extra.labelId], [["#ABCDEF", warm], "77"]);
+    await demoteShadeVendorHex(db.client, 5, 3);
+    assert.deepEqual(colors(db), ["#111111", warm]);
+    await demoteShadeVendorHex(db.client, 5, 3);
+    assert.deepEqual(colors(db), ["#111111", null], "and can be removed on a shade that is not promoted");
+    assert.equal(db.audits.length, 3);
+  });
+
+  it("refuses a second color on a polish that is no thermal", async () => {
+    const db = fakeDb({ label: both, shade: { ...baseShade, finishes: ["creme"] } });
+    assert.equal((await promoteManualLabel(db.client, 9, 3)).status, 409);
+    assert.equal(db.updates, 0);
+  });
+});
+
 describe("demote", () => {
   it("restores the previous vendor hex and audits; a second undo is a no-op", async () => {
     const db = fakeDb({ label: approved, shade: baseShade });
     await promoteManualLabel(db.client, 9, 3);
     const undo = await demoteManualLabel(db.client, 9, 3);
     assert.deepEqual(undo.body, {
-      shadeId: "5", vendorHex: "#111111", vendorHexSource: "vendor", promotedLabelId: null, vendorHexPrevious: null, changed: true,
+      shadeId: "5", vendorHex: "#111111", vendorHexSource: "vendor", promotedLabelId: null, vendorHexPrevious: null, extraColor: null, changed: true,
     });
     assert.equal(db.audits[1].action, "shade.vendor_hex_demote");
     const again = await demoteShadeVendorHex(db.client, "5", 3);

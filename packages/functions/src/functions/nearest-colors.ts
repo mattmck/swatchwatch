@@ -1,12 +1,12 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
-import { NEAREST_COLORS_MAX, hexToOklab, type NearestColorsResponse } from "swatchwatch-shared";
+import { NEAREST_COLORS_MAX, hexToOklab, type NearestColorsResponse, type ThermalState } from "swatchwatch-shared";
 import { withAuth } from "../lib/auth";
 import { query } from "../lib/db";
 import { finishFilterSql } from "../lib/detected-finishes";
 import { internalServerError } from "../lib/errors";
 import { canonicalizeFinishes, loadFinishCatalog } from "../lib/finishes";
 import { withCors } from "../lib/http";
-import { NEAR_HEX_TIER_SQL, oklabDistanceSql, parseHexListParam } from "../lib/near-hex";
+import { EXTRA_COLOR_JOIN_SQL, NEAR_HEX_TIER_SQL, oklabDistanceSql, parseHexListParam } from "../lib/near-hex";
 import { NOT_OWNED_SQL, POLISH_VISIBLE_SQL } from "./polishes";
 
 interface NearestRow {
@@ -15,12 +15,14 @@ interface NearestRow {
   brand: string;
   name: string;
   hex: string;
+  role: ThermalState | null;
   distance: number;
 }
 
 /**
  * GET /api/catalog/nearest-colors?hex=RRGGBB,…[&brand=][&finish=]: for each color on its own, the
- * nearest measured color polish the caller does not own. `GET /api/polishes?nearHex=` with several
+ * nearest measured color polish the caller does not own, by either color of a thermal (#1070: the answer
+ * holds the color that matched, and its `role` when it is the extra one). `GET /api/polishes?nearHex=` with several
  * colors ranks by the nearest of them and fills its page with the colors that have many polishes, so
  * it cannot say that a color has none (#1040). The visible shades are read once and each color picks
  * its nearest among them: 128 colors over 7,500 shades take the database about 40 ms.
@@ -66,36 +68,50 @@ export async function getNearestColors(
     }
 
     const { rows } = await query<NearestRow>(
-      `WITH candidate AS MATERIALIZED (
+      `WITH visible AS MATERIALIZED (
          SELECT s.shade_id, b.name_canonical AS brand, s.shade_name_canonical AS name,
                 COALESCE(NULLIF(s.vendor_hex, ''), s.detected_hex) AS hex,
-                s.oklab_l, s.oklab_a, s.oklab_b
+                s.oklab_l, s.oklab_a, s.oklab_b,
+                xc.hex AS extra_hex, xc.role AS extra_role,
+                xc.oklab_l AS extra_l, xc.oklab_a AS extra_a, xc.oklab_b AS extra_b
          FROM shade s
          JOIN brand b ON b.brand_id = s.brand_id
          LEFT JOIN user_inventory_item ui
            ON ui.shade_id = s.shade_id
-          AND ui.user_id = $1
+          AND ui.user_id = $1${EXTRA_COLOR_JOIN_SQL}
          WHERE ${conditions.join(" AND ")}
+       ),
+       candidate AS MATERIALIZED (
+         SELECT shade_id, brand, name, hex, NULL::text AS role, oklab_l, oklab_a, oklab_b FROM visible
+         UNION ALL
+         SELECT shade_id, brand, name, extra_hex, extra_role, extra_l, extra_a, extra_b FROM visible WHERE extra_hex IS NOT NULL
        )
-       SELECT t.hex AS target, n.shade_id::text AS "shadeId", n.brand, n.name, n.hex, n.distance
+       SELECT t.hex AS target, n.shade_id::text AS "shadeId", n.brand, n.name, n.hex, n.role, n.distance
        FROM unnest($2::text[], $3::float8[], $4::float8[], $5::float8[]) AS t(hex, l, a, b)
        LEFT JOIN LATERAL (
-         SELECT c.shade_id, c.brand, c.name, c.hex,
+         SELECT c.shade_id, c.brand, c.name, c.hex, c.role,
                 ${oklabDistanceSql("c", { L: "t.l", a: "t.a", b: "t.b" })} AS distance
          FROM candidate c
-         ORDER BY distance, c.shade_id
+         ORDER BY distance, c.shade_id, c.role NULLS FIRST
          LIMIT 1
        ) n ON TRUE`,
       params
     );
 
     const body: NearestColorsResponse = {
-      colors: rows.map(({ target, shadeId, brand: brandName, name, hex, distance }) => ({
+      colors: rows.map(({ target, shadeId, brand: brandName, name, hex, role, distance }) => ({
         hex: target,
         nearest:
           shadeId === null
             ? null
-            : { shadeId, brand: brandName, name, hex: `#${hex.trim().replace(/^#/, "").toUpperCase()}`, distance },
+            : {
+                shadeId,
+                brand: brandName,
+                name,
+                hex: `#${hex.trim().replace(/^#/, "").toUpperCase()}`,
+                ...(role ? { role } : {}),
+                distance,
+              },
       })),
     };
     return { status: 200, jsonBody: body };

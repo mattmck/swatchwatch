@@ -198,6 +198,9 @@ describe("hex-labels — admin-only access", () => {
     ["admin-hex-labels-shade", { method: "GET", params: { shadeId: "10" } }],
     ["admin-hex-labels-save", { method: "POST", body: { shadeId: "10", hex: "#112233" } }],
     ["admin-hex-labels-item", { method: "DELETE", params: { id: "1" } }],
+    ["admin-hex-labels-thermals", { method: "GET" }],
+    ["admin-hex-labels-shade-checked", { method: "POST", params: { shadeId: "10" }, body: {} }],
+    ["admin-hex-labels-shade-no-picture", { method: "POST", params: { shadeId: "10" } }],
   ];
   for (const [name, options] of cases) {
     it(`${name}: 403 for a regular user, no handler SQL`, async () => {
@@ -243,7 +246,26 @@ describe("hex-labels — parseHexLabelRequest", () => {
       note: "bottle shot",
       method: "canvas",
       samplePoint: { x: 0.5, y: 0.25, size: 5, imageWidth: 1024, imageHeight: 768 },
+      extraColor: undefined,
     });
+  });
+
+  it("takes the second color of a thermal with its state and its own picture (#1070)", () => {
+    const samplePoint = { x: 0.1, y: 0.9, size: 15, imageWidth: 800, imageHeight: 800 };
+    const base = { shadeId: 10, hex: "#4B1F47" };
+    assert.deepEqual(ok({ ...base, extraColor: { hex: "#f4c2c2", role: "warm", imageId: 501, method: "canvas", samplePoint } }).extraColor, {
+      hex: "#F4C2C2", role: "warm", imageId: "501", method: "canvas", samplePoint,
+    });
+    assert.deepEqual(ok({ ...base, extraColor: { hex: "#F4C2C2", role: "cold" } }).extraColor, {
+      hex: "#F4C2C2", role: "cold", imageId: null, method: null, samplePoint: null,
+    });
+    assert.equal(ok({ ...base, extraColor: null }).extraColor, null);
+    assert.equal(ok({ shadeId: 10, unreliable: true, extraColor: { hex: "#F4C2C2", role: "warm" } }).extraColor, null);
+    err({ ...base, extraColor: { hex: "#4E224A", role: "warm" } }, /almost the same/);
+    err({ ...base, extraColor: { hex: "#F4C2C2", role: "hot" } }, /cold or warm/);
+    err({ ...base, extraColor: { hex: "pink", role: "warm" } }, /extraColor.hex/);
+    err({ ...base, extraColor: "#F4C2C2" }, /must be an object/);
+    err({ ...base, extraColor: { hex: "#F4C2C2", role: "warm", samplePoint } }, /extraColor.samplePoint requires imageId/);
   });
 
   it("allows a missing hex only when the images are flagged unreliable", () => {
@@ -452,6 +474,7 @@ describe("hex-labels — GET queue", () => {
       note: null,
       method: "canvas",
       samplePoint: { x: 0.1, y: 0.2, size: 5, imageWidth: 100, imageHeight: 50 },
+      extraColor: null,
       labeledByUserId: String(ADMIN),
       labeledAt: "2026-10-17T00:00:00.000Z",
     });

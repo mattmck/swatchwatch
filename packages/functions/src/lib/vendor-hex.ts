@@ -1,6 +1,13 @@
 import type { PoolClient } from "pg";
-import { VENDOR_HEX_SOURCES, type HexLabelPromoteResponse, type VendorHexSource } from "swatchwatch-shared";
+import {
+  VENDOR_HEX_SOURCES,
+  isThermal,
+  type ExtraColor,
+  type HexLabelPromoteResponse,
+  type VendorHexSource,
+} from "swatchwatch-shared";
 import { recordAdminAuditEvent } from "./admin-users";
+import { readExtraColor, sameExtraColor, writeExtraColor } from "./extra-color";
 
 /**
  * `shade.vendor_hex` provenance (#321, decision D12; migration
@@ -11,6 +18,9 @@ import { recordAdminAuditEvent } from "./admin-users";
  * `vendor_hex_source = 'manual_label'` and **ingestion never overwrites it**: re-ingesting the
  * product only records the vendor's latest hex in `vendor_hex_previous`, which Undo restores.
  * Deleting the promoted label keeps the hex (the FK is ON DELETE SET NULL).
+ *
+ * A thermal's label has two colors (#1070): promoting writes the first to `vendor_hex` and the second to
+ * `shade_extra_color`, in one transaction with one audit row, and Undo takes both back.
  */
 
 export const VENDOR_HEX_SOURCE_VENDOR: VendorHexSource = "vendor";
@@ -98,6 +108,7 @@ interface LockedLabelRow {
   shadeId: string;
   hex: string | null;
   trainingStatus: string | null;
+  extraColor: ExtraColor | null;
 }
 
 interface LockedShadeRow {
@@ -107,7 +118,11 @@ interface LockedShadeRow {
   vendorHexSource: string | null;
   vendorHexLabelId: string | null;
   vendorHexPrevious: string | null;
+  finish: string | null;
+  finishes: string[] | null;
 }
+
+type PromotionRow = Omit<LockedShadeRow, "status" | "finish" | "finishes">;
 
 export type PromotionResult =
   | { ok: true; body: HexLabelPromoteResponse }
@@ -118,7 +133,9 @@ const LOCK_SHADE_SQL = `SELECT shade_id::text AS "shadeId",
          vendor_hex AS "vendorHex",
          vendor_hex_source AS "vendorHexSource",
          vendor_hex_label_id::text AS "vendorHexLabelId",
-         vendor_hex_previous AS "vendorHexPrevious"
+         vendor_hex_previous AS "vendorHexPrevious",
+         finish,
+         finishes
        FROM shade
        WHERE shade_id = $1
        FOR UPDATE`;
@@ -129,7 +146,11 @@ const PROMOTION_RETURNING = `shade_id::text AS "shadeId",
          vendor_hex_label_id::text AS "vendorHexLabelId",
          vendor_hex_previous AS "vendorHexPrevious"`;
 
-function toResponse(row: Omit<LockedShadeRow, "status">, changed: boolean): HexLabelPromoteResponse {
+async function toResponse(
+  client: Pick<PoolClient, "query">,
+  row: PromotionRow,
+  changed: boolean
+): Promise<HexLabelPromoteResponse> {
   const source = asSource(row.vendorHexSource);
   const promoted = source === VENDOR_HEX_SOURCE_MANUAL_LABEL;
   return {
@@ -138,6 +159,7 @@ function toResponse(row: Omit<LockedShadeRow, "status">, changed: boolean): HexL
     vendorHexSource: source,
     promotedLabelId: promoted ? row.vendorHexLabelId : null,
     vendorHexPrevious: promoted ? row.vendorHexPrevious : null,
+    extraColor: (await readExtraColor(client, row.shadeId)).color,
     changed,
   };
 }
@@ -147,7 +169,8 @@ async function lockManualLabel(client: Pick<PoolClient, "query">, labelId: numbe
     `SELECT training_sample_id::text AS "labelId",
             shade_id::text AS "shadeId",
             hex,
-            training_status AS "trainingStatus"
+            training_status AS "trainingStatus",
+            label_meta->'extraColor' AS "extraColor"
      FROM color_training_sample
      WHERE training_sample_id = $1
        AND source_type = 'manual'
@@ -161,7 +184,8 @@ async function lockManualLabel(client: Pick<PoolClient, "query">, labelId: numbe
 /**
  * Promote a manual label's hex to its shade's `vendor_hex`, inside the caller's transaction.
  * 404: not a manual label. 409: the label is flagged unreliable (`rejected`), has no hex, or the
- * shade is a private `user_submitted` one. Idempotent: promoting the already-promoted label with
+ * shade is a private `user_submitted` one, or the label has a second color and the shade is no thermal.
+ * A label without a second color leaves one alone that did not come from it. Idempotent: promoting the already-promoted label with
  * an unchanged hex changes nothing and writes no audit row. Promoting again after the label was
  * re-saved with a new hex updates `vendor_hex` and keeps the original `vendor_hex_previous`.
  */
@@ -185,14 +209,23 @@ export async function promoteManualLabel(
     return { ok: false, status: 409, error: "Private user-submitted shades cannot be promoted" };
   }
 
+  // The label also holds where each color was picked; the shade takes the color and its state.
+  const labeledExtra = label.extraColor ? { hex: label.extraColor.hex, role: label.extraColor.role } : null;
+  if (labeledExtra && !isThermal(shade)) {
+    return { ok: false, status: 409, error: "Only a thermal has a second color. Set the finish to thermal first" };
+  }
+  const stored = await readExtraColor(client, shade.shadeId);
+  const extraColor = labeledExtra ?? (stored.labelId === label.labelId ? null : stored.color);
+  const extraChanged = !sameExtraColor(stored.color, extraColor);
+
   const alreadyPromoted = shade.vendorHexSource === VENDOR_HEX_SOURCE_MANUAL_LABEL;
-  if (alreadyPromoted && shade.vendorHexLabelId === label.labelId && shade.vendorHex === label.hex) {
-    return { ok: true, body: toResponse(shade, false) };
+  if (alreadyPromoted && shade.vendorHexLabelId === label.labelId && shade.vendorHex === label.hex && !extraChanged) {
+    return { ok: true, body: await toResponse(client, shade, false) };
   }
   // A repeat promotion keeps the vendor hex the first one replaced.
   const previous = alreadyPromoted ? shade.vendorHexPrevious : shade.vendorHex;
 
-  const updated = await client.query<Omit<LockedShadeRow, "status">>(
+  const updated = await client.query<PromotionRow>(
     `UPDATE shade
      SET vendor_hex = $2,
          vendor_hex_source = 'manual_label',
@@ -205,6 +238,11 @@ export async function promoteManualLabel(
      RETURNING ${PROMOTION_RETURNING}`,
     [shade.shadeId, label.hex, label.labelId, adminUserId, previous]
   );
+  // Also when only the first color changed: "checked" was said of both.
+  if (extraColor || extraChanged) {
+    const labelId = labeledExtra ? label.labelId : stored.labelId;
+    await writeExtraColor(client, shade.shadeId, extraColor, { labelId, adminUserId });
+  }
 
   await recordAdminAuditEvent(client, {
     actorUserId: adminUserId,
@@ -215,22 +253,30 @@ export async function promoteManualLabel(
       labelId: label.labelId,
       vendorHex: { from: shade.vendorHex, to: label.hex },
       vendorHexSource: { from: shade.vendorHexSource, to: VENDOR_HEX_SOURCE_MANUAL_LABEL },
+      ...extraColorChange(stored.color, extraColor),
     },
   });
 
-  return { ok: true, body: toResponse(updated.rows[0], true) };
+  return { ok: true, body: await toResponse(client, updated.rows[0], true) };
+}
+
+/** The second color's part of an audit record; nothing for a shade that has none before and after. */
+function extraColorChange(from: ExtraColor | null, to: ExtraColor | null) {
+  const plain = (color: ExtraColor | null) => color && { hex: color.hex, role: color.role };
+  return from || to ? { extraColor: { from: plain(from), to: plain(to) } } : {};
 }
 
 /**
- * Whose the hex was that a promotion replaced: a user's pick, by the audit record of the promotion, unless a
+ * What a promotion replaced, by its audit record. `source` is whose the hex was: a user's pick, unless a
  * vendor's color has taken its place in `vendor_hex_previous` since; else a vendor's.
  */
-async function sourceBeforePromotion(
+async function beforePromotion(
   client: Pick<PoolClient, "query">,
   shade: Pick<LockedShadeRow, "shadeId" | "vendorHexPrevious">
-): Promise<VendorHexSource> {
-  const { rows } = await client.query<{ hex: string | null; source: string | null }>(
-    `SELECT changes->'vendorHex'->>'from' AS hex, changes->'vendorHexSource'->>'from' AS source
+): Promise<{ source: VendorHexSource; extraColor: ExtraColor | null }> {
+  const { rows } = await client.query<{ hex: string | null; source: string | null; extraColor: ExtraColor | null }>(
+    `SELECT changes->'vendorHex'->>'from' AS hex, changes->'vendorHexSource'->>'from' AS source,
+            NULLIF(changes->'extraColor'->'from', 'null'::jsonb) AS "extraColor"
      FROM admin_audit_event
      WHERE action = 'shade.vendor_hex_promote'
        AND changes->>'shadeId' = $1::text
@@ -241,13 +287,15 @@ async function sourceBeforePromotion(
   );
   const [before] = rows;
   const isUsers = before?.source === VENDOR_HEX_SOURCE_USER && before.hex === shade.vendorHexPrevious;
-  return isUsers ? VENDOR_HEX_SOURCE_USER : VENDOR_HEX_SOURCE_VENDOR;
+  return { source: isUsers ? VENDOR_HEX_SOURCE_USER : VENDOR_HEX_SOURCE_VENDOR, extraColor: before?.extraColor ?? null };
 }
 
 /**
  * Undo a promotion on a shade, inside the caller's transaction: restore `vendor_hex_previous`
  * (`vendor_hex_source` back to what it was, or NULL when there was no vendor hex) and clear the
- * provenance. A no-op (changed: false, no audit row) when the shade is not promoted.
+ * provenance; the second color goes back to what it was before the promotion too, but for one that did not
+ * come from this label (a merge brought it). On a shade that is not promoted it removes a second color; without
+ * one it is a no-op (changed: false, no audit row).
  */
 export async function demoteShadeVendorHex(
   client: Pick<PoolClient, "query">,
@@ -256,12 +304,27 @@ export async function demoteShadeVendorHex(
 ): Promise<PromotionResult> {
   const shade = (await client.query<LockedShadeRow>(LOCK_SHADE_SQL, [shadeId])).rows[0];
   if (!shade) return { ok: false, status: 404, error: "Shade not found" };
+  const stored = await readExtraColor(client, shade.shadeId);
   if (shade.vendorHexSource !== VENDOR_HEX_SOURCE_MANUAL_LABEL) {
-    return { ok: true, body: toResponse(shade, false) };
+    if (stored.color) {
+      await writeExtraColor(client, shade.shadeId, null, { labelId: null, adminUserId });
+      await recordAdminAuditEvent(client, {
+        actorUserId: adminUserId,
+        targetUserId: null,
+        action: "shade.vendor_hex_demote",
+        changes: { shadeId: shade.shadeId, labelId: stored.labelId, ...extraColorChange(stored.color, null) },
+      });
+    }
+    return { ok: true, body: await toResponse(client, shade, stored.color !== null) };
   }
 
-  const restoredSource = shade.vendorHexPrevious ? await sourceBeforePromotion(client, shade) : null;
-  const updated = await client.query<Omit<LockedShadeRow, "status">>(
+  const before = await beforePromotion(client, shade);
+  const restoredSource = shade.vendorHexPrevious ? before.source : null;
+  const restoredExtra = stored.labelId === shade.vendorHexLabelId ? before.extraColor : stored.color;
+  if (!sameExtraColor(stored.color, restoredExtra)) {
+    await writeExtraColor(client, shade.shadeId, restoredExtra, { labelId: null, adminUserId });
+  }
+  const updated = await client.query<PromotionRow>(
     `UPDATE shade
      SET vendor_hex = $2,
          vendor_hex_source = $3,
@@ -284,10 +347,11 @@ export async function demoteShadeVendorHex(
       labelId: shade.vendorHexLabelId,
       vendorHex: { from: shade.vendorHex, to: shade.vendorHexPrevious },
       vendorHexSource: { from: shade.vendorHexSource, to: restoredSource },
+      ...extraColorChange(stored.color, restoredExtra),
     },
   });
 
-  return { ok: true, body: toResponse(updated.rows[0], true) };
+  return { ok: true, body: await toResponse(client, updated.rows[0], true) };
 }
 
 /** Undo the promotion of a manual label (404 when it is not a manual label). */
