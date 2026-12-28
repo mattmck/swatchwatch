@@ -34,13 +34,13 @@ The rules are in `docs/agents/inventory-and-wear.md` ("Writes that lose nothing"
 
 `change-signal.ts` is the listener that `polish-changes.ts` and `mani-changes.ts` each wrote; `polish-changes.ts` uses it. `fresh-row.ts` now looks again after a lost answer, as `fresh-mani.ts` does.
 
-Left for later, in files of other lanes: `mani-changes.ts` on `createChangeSignal`; `fresh-mani.ts` could send a condition, which the mani routes do not have yet; the Expo app's `status-change.ts` could send `expected`.
+Left for later, in files of other lanes: `mani-changes.ts` on `createChangeSignal`; `fresh-mani.ts` could send a condition, which the mani routes do not have yet; the Expo app's `polish-write.ts` could send `expected`.
 
 ## What still writes without the condition
 
 - **The edit form** (`polishes/new`): it sends only what the user changed, but a count or status typed over an old one still replaces it. It should send `expected: { status, quantity }` of the polish it loaded whenever it sends either.
 - **A CSV import** sets the count its row names, on purpose.
-- **The Expo app** reads first and sends no condition. Its "Remove from wishlist" is refused (409, with the reason) for a polish with details until it sends `offWishlist: true`.
+- **The Expo app** reads first (`polish-write.ts`) and sends no `expected` yet. Its `DELETE` sends `offWishlist` and `confirmed`, the fields the API reads. It decides by itself when to ask; with `confirmed` alone the API removes the row, so after a question about a ♡ it should send both.
 
 ## For the beta
 
