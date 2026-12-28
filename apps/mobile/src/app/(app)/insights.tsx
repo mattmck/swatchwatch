@@ -563,7 +563,7 @@ function ShadeRow({
           {rank}
         </AppText>
       ) : null}
-      <Swatch hex={statsDisplayHex(shade)} size={36} />
+      <Swatch hex={statsDisplayHex(shade)} extraColors={shade.extraColors} size={36} />
       <View style={{ flex: 1, gap: 1 }}>
         <AppText variant="small" style={{ fontWeight: "600" }} numberOfLines={1}>
           {shade.name}

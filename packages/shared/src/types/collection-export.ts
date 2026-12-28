@@ -6,6 +6,7 @@
  * for that field, so an exported sheet re-imports without a manual column mapping. Export-only
  * columns (`importField: null`) use headers the importer does not map, and are ignored on import.
  */
+import type { ExtraColor } from "../color/extra-colors";
 import type { FinishName, Polish } from "./polish";
 import type { PolishStatus } from "./inventory";
 import type { ProductCategory } from "../constants/product-categories";
@@ -63,6 +64,8 @@ export interface CollectionExportItem
   rating: number | null;
   notes: string | null;
   tags: string[];
+  /** The other color of a labeled thermal, with the state it shows in; empty for every other polish. */
+  extraColors: ExtraColor[];
   /** Best hex for display (vendor > detected > name, see `resolveDisplayHex`). */
   displayHex: string | null;
 }
@@ -138,6 +141,8 @@ export const POLISH_CSV_COLUMNS = [
   { key: "updatedAt", header: "Updated at", importField: null },
   // Appended (#349) so existing column positions stay the same.
   { key: "productCategory", header: "Product category", importField: null },
+  // The second color of a thermal, e.g. "#F4C2C2 (warm)" (#1070).
+  { key: "extraColors", header: "Other colors", importField: null },
 ] as const satisfies readonly PolishCsvColumn[];
 
 export type PolishCsvColumnKey = (typeof POLISH_CSV_COLUMNS)[number]["key"];

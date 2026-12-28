@@ -1,13 +1,13 @@
 /**
  * Search tab "By color" (#384): pure helpers behind the hue strip, lightness steps and the
  * ranked results. Mirrors the web `/polishes/search` behaviour (OKLAB distance with the shared
- * `colorDistance`, color polishes only, D23) without its canvas color wheel.
+ * `nearestDistance`, by either color of a thermal, color polishes only, D23) without its canvas color wheel.
  */
 import {
-  colorDistance,
   colorSearchConfidence,
   compareColorSearchRank,
   isEstimatedDisplayHex,
+  nearestDistance,
   oklabToHex,
   resolveDisplayHex,
   resolveProductCategory,
@@ -15,6 +15,7 @@ import {
   type MatchConfidence,
   type Polish,
   type PolishFilters,
+  type ThermalState,
 } from "swatchwatch-shared";
 
 /** 12 hue stops around the OKLCH wheel (degrees). */
@@ -71,6 +72,8 @@ export interface ColorMatch {
   polish: Polish;
   hex: string;
   distance: number;
+  /** The state of a thermal whose second color matched; null when the first one did (#1070). */
+  role: ThermalState | null;
   /** The hex is only a guess from the color name (`isEstimatedDisplayHex`). */
   estimated: boolean;
   /** The dupe rule's color grade: high ≤ 0.05, medium ≤ 0.10, else low; always low when estimated. */
@@ -94,9 +97,11 @@ function colorMatches(polishes: readonly Polish[], targetHex: string): ColorMatc
     const hex = polishHex(polish);
     if (!hex) continue;
     seen.add(polish.id);
-    const distance = polish.colorDistance ?? colorDistance(hex, targetHex);
+    const own = nearestDistance(polish, targetHex) ?? { distance: Infinity, role: null };
+    const distance = polish.colorDistance ?? own.distance;
+    const role = polish.colorDistance == null ? own.role : (polish.colorDistanceRole ?? null);
     const estimated = isEstimatedDisplayHex(polish);
-    matches.push({ polish, hex, distance, estimated, grade: colorSearchConfidence(distance, estimated) });
+    matches.push({ polish, hex, distance, role, estimated, grade: colorSearchConfidence(distance, estimated) });
   }
   return matches;
 }

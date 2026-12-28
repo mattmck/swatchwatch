@@ -47,8 +47,10 @@ import {
   type SpendByBrandEntry,
   type SpendByMonthEntry,
   type ListPriceFields,
+  type ExtraColor,
 } from "swatchwatch-shared";
 import { buyLinkFields, loadBuyLinksForShades } from "./buy-link";
+import { EXTRA_COLORS_JSON_SQL } from "./extra-color";
 import { UNTRIED_SQL, WEAR_CATEGORY_SQL, WEAR_ROW_SQL } from "./inventory";
 
 /** Redis TTL of a user's cached stats. Writes invalidate earlier (`lib/polish-cache.ts`). */
@@ -96,7 +98,8 @@ const SHADE_COLUMNS = `
   COALESCE(s.shade_name_canonical, k.product_name, 'Unknown shade') AS name,
   s.vendor_hex                                        AS "vendorHex",
   s.detected_hex                                      AS "detectedHex",
-  s.name_hex                                          AS "nameHex"`;
+  s.name_hex                                          AS "nameHex",
+  ${EXTRA_COLORS_JSON_SQL}                            AS "extraColors"`;
 
 /**
  * `$1` user. Row counts per status × currency (counts only, never money): every row (`items`), what
@@ -193,7 +196,7 @@ LIMIT $2`;
  */
 export const STATS_COST_PER_WEAR_SQL = `
 SELECT ranked."inventoryItemId", ranked."shadeId", ranked.brand, ranked.name,
-       ranked."vendorHex", ranked."detectedHex", ranked."nameHex",
+       ranked."vendorHex", ranked."detectedHex", ranked."nameHex", ranked."extraColors",
        ranked.currency,
        ranked.price::text                 AS price,
        ranked."wearCount",
@@ -298,6 +301,7 @@ interface ShadeRow {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  extraColors?: ExtraColor[] | null;
 }
 
 export interface MostWornRow extends ShadeRow {
@@ -393,6 +397,7 @@ function shadeOf(row: ShadeRow) {
     vendorHex: row.vendorHex ?? null,
     detectedHex: row.detectedHex ?? null,
     nameHex: row.nameHex ?? null,
+    extraColors: row.extraColors ?? null,
   };
 }
 

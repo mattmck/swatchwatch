@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { ArrowUpToLine, BadgeCheck, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import type { HexLabelPromoteResponse, HexLabelQueueItem } from "swatchwatch-shared";
+import { describeHexColor, type HexLabelPromoteResponse, type HexLabelQueueItem } from "swatchwatch-shared";
 import { promoteHexLabel, undoVendorHexPromotion } from "@/lib/api";
-import { vendorHexPromotionState } from "@/lib/vendor-hex-promotion";
+import { promotedSecondColor, vendorHexPromotionState } from "@/lib/vendor-hex-promotion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -81,6 +81,7 @@ export function VendorHexPromotion({
     }
   }
 
+  const second = promotedSecondColor(item);
   const promotable = state.kind === "available" || state.kind === "stale" ? state : null;
   const previous = state.kind === "available" ? item.vendorHex : state.previous;
 
@@ -129,6 +130,12 @@ export function VendorHexPromotion({
               <DialogTitle>Promote to vendor hex?</DialogTitle>
               <DialogDescription>
                 {item.brand} {item.name}: the vendor hex changes from <Hex hex={item.vendorHex} /> to <Hex hex={promotable.hex} />.
+                {second ? (
+                  <>
+                    Its second color from Thermals is published with it: {describeHexColor(second.hex)} <Hex hex={second.hex} /> when{" "}
+                    {second.role}.{" "}
+                  </>
+                ) : null}
                 Every user sees it as this shade&apos;s color, and future ingests will not overwrite it. You can undo
                 this later; the change is recorded in the admin audit log.
               </DialogDescription>

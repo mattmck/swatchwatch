@@ -16,12 +16,13 @@ import type {
   ManicurePolishRole,
   ManicureWearStat,
 } from "swatchwatch-shared";
-import { hasPolishOfLook } from "swatchwatch-shared";
+import { hasPolishOfLook, type ExtraColor } from "swatchwatch-shared";
 import type { PoolClient } from "pg";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
 import { toImageProxyUrl } from "../lib/image-proxy";
 import { isCatalogStorageUrl, isUserMediaStorageUrl } from "../lib/blob-storage";
 import { CAPTURE_FRAME_INLINE_PREFIX, isCaptureFrameStorageUrl } from "../lib/capture-frame-store";
@@ -69,6 +70,7 @@ interface ManicurePolishRow {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  extraColors: ExtraColor[] | null;
 }
 
 /**
@@ -129,7 +131,8 @@ async function loadPolishes(userId: number, manicureIds: string[]): Promise<Map<
             s.shade_name_canonical      AS name,
             s.vendor_hex                AS "vendorHex",
             s.detected_hex              AS "detectedHex",
-            s.name_hex                  AS "nameHex"
+            s.name_hex                  AS "nameHex",
+            ${EXTRA_COLORS_JSON_SQL}    AS "extraColors"
      FROM manicure_polish mp
      JOIN manicure m ON m.manicure_id = mp.manicure_id AND m.user_id = $1
      JOIN shade s ON s.shade_id = mp.shade_id
@@ -151,6 +154,7 @@ async function loadPolishes(userId: number, manicureIds: string[]): Promise<Map<
       vendorHex: row.vendorHex,
       detectedHex: row.detectedHex,
       nameHex: row.nameHex,
+      extraColors: row.extraColors ?? null,
     });
     byManicure.set(row.manicureId, list);
   }

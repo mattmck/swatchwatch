@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { CalendarHeart } from "lucide-react";
@@ -25,6 +26,7 @@ const LINK_CLASS =
 
 /** "Worn N times" on the polish detail page: the newest manis this shade appears in (read only). */
 export function WearHistoryPanel({ shadeId, wearCount, canLog = false }: WearHistoryPanelProps) {
+  const colorsOf = useTwoColors();
   const load = useCallback(() => listManicures({ shadeId, pageSize: WEAR_HISTORY_PREVIEW_COUNT }), [shadeId]);
   const { data, error, busy, refresh } = useRefreshable(load, "Please try again.", wearCount);
 
@@ -76,7 +78,7 @@ export function WearHistoryPanel({ shadeId, wearCount, canLog = false }: WearHis
                     <ul className="space-y-1" aria-label="Other polishes in this mani">
                       {entry.others.map((other) => (
                         <li key={`${other.shadeId}-${other.role}`} className="flex items-start gap-1.5">
-                          <PolishTip hex={manicurePolishHex(other)} estimated={isEstimatedDisplayHex(other)} size="xs" className="mt-0.5" />
+                          <PolishTip hex={manicurePolishHex(other)} estimated={isEstimatedDisplayHex(other)} size="xs" className="mt-0.5" colors={colorsOf(other)} />
                           <span className="min-w-0 break-words">
                             {other.brand} {other.name}
                             <span className="text-muted-foreground"> · {MANICURE_ROLE_LABELS[other.role]}</span>

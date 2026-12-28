@@ -16,7 +16,7 @@
 
 **2. The Settings tab** stands after Configuration; Barcodes, Features and Trends stay.
 
-- **Audit actions:** migration `20261228224500000_audit-actions-union.sql`, see below.
+- **Audit actions:** migration `20261228231500000_audit-actions-union.sql`, see below.
 - **The `FEATURE_*_ENABLED` force flags are not on the Settings tab** (test `settings-admin.unit.test.cjs`). A feature has one switch, on the Features tab, with an audience. A second one would beat it and could not switch the feature off.
 - **Queries:** `withCors` reads the setting overrides at most every 30 s per instance, and only in the running app; the feature rows are read by the flags route alone, at most every 10 s. No request reads both twice.
 
@@ -38,7 +38,7 @@ Deploys still start from `dev` and `main` only.
 
 ## Migrations
 
-`20261228224500000_audit-actions-union.sql` sets `admin_audit_event_action_check` to all 22 actions. Each line had rewritten the same list without the other's: after the merged chain without it, a switch on the Features tab or a barcode correction could not be recorded. It is stamped after everything on both lines and before #1083 (23:00), and has to stay after the three that rewrite the list. Its Down goes back to the 17 of `dev` and deletes the rows of `dev-future`'s actions, as that line's own Down sections do. Going down further, past `dev`'s, leaves the 15 from before both lines: there the Features tab and barcode corrections cannot be recorded until the chain has run up again.
+`20261228231500000_audit-actions-union.sql` sets `admin_audit_event_action_check` to all 22 actions. Each line had rewritten the same list without the other's: after the merged chain without it, a switch on the Features tab or a barcode correction could not be recorded. It is stamped after everything on both lines and before #1083 (23:00), and has to stay after the three that rewrite the list. Its Down goes back to the 17 of `dev` and deletes the rows of `dev-future`'s actions, as that line's own Down sections do. Going down further, past `dev`'s, leaves the 15 from before both lines: there the Features tab and barcode corrections cannot be recorded until the chain has run up again.
 
 | Database | What happens |
 |---|---|

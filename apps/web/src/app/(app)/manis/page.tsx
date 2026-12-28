@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -692,6 +693,7 @@ function ManicureRow({
   onDelete: () => void;
   onPhotoExpired: () => void;
 }) {
+  const colorsOf = useTwoColors();
   const date = formatDateInWords(manicure.wornOn);
   // "Today" and "Yesterday" do not say which day that is.
   const isRecent = manicure.wornOn >= addDays(todayIso, -1);
@@ -720,7 +722,7 @@ function ManicureRow({
                 href={detailHref(polish.shadeId, returnTo)}
                 className="group flex min-h-12 min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} />
+                <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} colors={colorsOf(polish)} />
                 <span className="min-w-0 pr-2">
                   <span className="block break-words text-sm leading-tight text-muted-foreground">
                     {polish.brand}

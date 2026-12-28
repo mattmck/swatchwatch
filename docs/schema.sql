@@ -682,7 +682,8 @@ CREATE TABLE app_settings (
 
 -- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
 -- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migrations seed every
--- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227104919633), which starts off. user_ids counts only for the 'users' audience, and has no foreign key.
+-- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227104919633) and multiColor
+-- (20261228230000000), which start off. user_ids counts only for the 'users' audience, and has no foreign key.
 CREATE TABLE feature_flag (
   name TEXT PRIMARY KEY,
   enabled BOOLEAN NOT NULL DEFAULT false,
@@ -1357,6 +1358,7 @@ CREATE TABLE color_training_sample (
   image_id BIGINT REFERENCES image_asset(image_id) ON DELETE SET NULL,      -- image the hex was sampled from
   labeled_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who saved the label
   label_meta JSONB,                           -- {"method": canvas|eyedropper|manual, "samplePoint": {x, y, size, imageWidth, imageHeight}}
+                                              -- and for a thermal "extraColor": {hex, role, imageId, method, samplePoint}
 
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1385,6 +1387,34 @@ CREATE UNIQUE INDEX idx_color_training_manual_shade
 ALTER TABLE shade ADD CONSTRAINT shade_vendor_hex_label_id_fkey
   FOREIGN KEY (vendor_hex_label_id) REFERENCES color_training_sample(training_sample_id) ON DELETE SET NULL;
 CREATE INDEX idx_shade_vendor_hex_label ON shade (vendor_hex_label_id) WHERE vendor_hex_label_id IS NOT NULL;
+
+-- The other color of a shade that has two: today a thermal polish (#1070, migration 20261228230100000_shade-extra-color).
+-- Only the extra color; the first stays the shade's display color. role = the state the extra color is, so the
+-- display color is the other state. Position 1 only so far. Written by an admin's Promote and carried by a shade
+-- merge, never by ingestion or a user. checked_* = an admin called both colors right; it stops counting when either color changes.
+CREATE TABLE shade_extra_color (
+  shade_id BIGINT NOT NULL REFERENCES shade(shade_id) ON DELETE CASCADE,
+  position SMALLINT NOT NULL CONSTRAINT shade_extra_color_position_check CHECK (position BETWEEN 1 AND 3),
+  hex TEXT NOT NULL CONSTRAINT shade_extra_color_hex_check CHECK (hex ~ '^#[0-9A-F]{6}$'),
+  role TEXT NOT NULL CONSTRAINT shade_extra_color_role_check CHECK (role IN ('cold', 'warm')),
+  label_id BIGINT REFERENCES color_training_sample(training_sample_id) ON DELETE SET NULL,
+  set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  set_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  checked_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  checked_at TIMESTAMPTZ,
+  checked_first_hex TEXT,  -- the first color that was looked at (migration 20261228230200000): the check holds only while the shade shows it
+  oklab_l DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[1]) STORED,
+  oklab_a DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[2]) STORED,
+  oklab_b DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[3]) STORED,
+  PRIMARY KEY (shade_id, position)
+);
+
+-- Thermals an admin found no picture of with both states: not offered for labeling (#1070).
+CREATE TABLE shade_extra_color_missing (
+  shade_id BIGINT PRIMARY KEY REFERENCES shade(shade_id) ON DELETE CASCADE,
+  set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  set_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Admin bottle-eval samples (spec docs/superpowers/specs/2026-10-23-bottle-recognition-design.md §8): private frames in USER_MEDIA_CONTAINER under `{userId}/bottle-eval/`; never read by the live resolver.
 -- (migration 20261023160917683_bottle-eval-samples). The FK on bottle_eval_frame.image_id keeps the orphan-media sweep

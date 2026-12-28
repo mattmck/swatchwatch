@@ -7,7 +7,7 @@ import { listManicures } from "@/api/client";
 import { PrivateImage } from "@/components/private-image";
 import { ColorDot } from "@/components/swatch";
 import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
-import { entryFromManicurePolish, formatWornOn, ROLE_LABELS } from "@/lib/mani";
+import { dotOf, entryFromManicurePolish, formatWornOn, ROLE_LABELS } from "@/lib/mani";
 import { useTheme } from "@/theme/theme";
 
 /**
@@ -56,7 +56,7 @@ export function WearHistory({ shadeId, wearCount }: { shadeId: string; wearCount
             <AppText variant="small">{formatWornOn(entry.wornOn)}</AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing(1) }}>
               {entry.others.map((other) => (
-                <ColorDot key={`${other.shadeId}:${other.role}`} hex={entryFromManicurePolish(other).hex} size={16} />
+                <ColorDot key={`${other.shadeId}:${other.role}`} {...dotOf(entryFromManicurePolish(other))} size={16} />
               ))}
             </View>
           </View>

@@ -1,3 +1,4 @@
+import type { ExtraColor } from "../color/extra-colors";
 import type { PolishStatus } from "./inventory";
 
 export type CaptureStatus =
@@ -358,6 +359,8 @@ export interface CaptureCheckCandidate {
   hex?: string;
   /** The shade's finishes, so its swatch can be painted with them; absent when none is recorded. */
   finishes?: string[];
+  /** The other color of a labeled thermal, to draw it; the match never goes by it (#1070). */
+  extraColors?: ExtraColor[];
   /** Catalog brand of the shade. */
   brandId?: string;
   /** OKLAB distance between the glass photo's hex and this candidate's display hex, when a glass hex was picked (absent for a guessed one). */

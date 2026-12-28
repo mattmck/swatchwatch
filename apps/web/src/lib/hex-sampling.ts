@@ -257,6 +257,7 @@ export function labelToRequest(label: HexLabel): HexLabelRequest {
     note: label.note,
     method: label.method,
     samplePoint: label.samplePoint,
+    extraColor: label.extraColor,
   };
 }
 

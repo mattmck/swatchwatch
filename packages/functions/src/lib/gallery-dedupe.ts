@@ -12,12 +12,22 @@ import { isBrandSourceSql } from "./source-settings";
  */
 
 /**
+ * True for an image a hex label was picked on (`color_training_sample`, admin Hex Labeling / detail-page
+ * sip), as a SQL predicate over an `image_id` expression: the picture of the first color, or of a thermal's
+ * second one, which is often another (`label_meta.extraColor.imageId`, #1070).
+ */
+export function labeledImageSql(imageId: string): string {
+  return `(EXISTS (SELECT 1 FROM color_training_sample cts WHERE cts.image_id = ${imageId})
+        OR EXISTS (SELECT 1 FROM color_training_sample cts
+                   WHERE cts.source_type = 'manual' AND cts.label_meta->'extraColor'->>'imageId' = ${imageId}::text))`;
+}
+
+/**
  * Swatches that must never be removed by gallery cleanup, as a SQL predicate over `alias`
- * (a `swatch` row): its image is a hex ground-truth label (`color_training_sample.image_id`,
- * admin Hex Labeling / detail-page sip) or it has derived `color_features`.
+ * (a `swatch` row): a label was picked on its image, or it has derived `color_features`.
  */
 export function protectedSwatchSql(alias: string): string {
-  return `(EXISTS (SELECT 1 FROM color_training_sample cts WHERE cts.image_id = ${alias}.image_id_original)
+  return `(${labeledImageSql(`${alias}.image_id_original`)}
         OR EXISTS (SELECT 1 FROM color_features cf WHERE cf.swatch_id = ${alias}.swatch_id))`;
 }
 

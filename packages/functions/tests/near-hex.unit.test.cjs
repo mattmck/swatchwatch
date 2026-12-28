@@ -144,10 +144,23 @@ describe("buildNearHexDistanceSql", () => {
   });
 });
 
+describe("buildNearHexDistanceSql with extra colors (#1070)", () => {
+  it("is the nearer of both colors, from the same bound values, and names the extra one only when it is nearer", () => {
+    const first = buildNearHexDistanceSql(["#E0457B"], 4);
+    const both = buildNearHexDistanceSql(["#E0457B"], 4, { extraColors: true });
+    const extra = first.sql.replaceAll("s.oklab", "xc.oklab");
+    assert.equal(first.roleSql, "NULL::text");
+    assert.deepEqual(both.params, first.params);
+    assert.equal(both.sql, `LEAST(${first.sql}, ${extra})`);
+    assert.equal(both.roleSql, `CASE WHEN ${extra} < ${first.sql} THEN xc.role END`);
+  });
+});
+
 describe("buildMeasuredHexDistanceSql", () => {
   it("is NULL for a shade whose display hex is only the name guess, the plain distance otherwise", () => {
     const plain = buildNearHexDistanceSql(["#E0457B"], 4);
     const measured = buildMeasuredHexDistanceSql(["#E0457B"], 4);
+    assert.doesNotMatch(measured.sql, /xc\./, "the bottle matcher goes by the first color only (#1070)");
     assert.deepEqual(measured.params, plain.params);
     assert.equal(
       measured.sql,
@@ -238,7 +251,7 @@ describe("GET /api/polishes?nearHex=", () => {
     assert.equal(res.jsonBody.total, 4);
     const count = calls.find((c) => c.text.includes("COUNT(*) AS total"));
     assert.ok(count);
-    assert.doesNotMatch(count.text, /oklab/);
+    assert.doesNotMatch(count.text, /sqrt/);
     const highest = Math.max(...[...count.text.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
     assert.equal(count.params.length, highest, "every bound parameter is referenced");
   });
@@ -249,7 +262,7 @@ describe("GET /api/polishes?nearHex=", () => {
     const get = (qs) => registeredRoutes["polishes-list"].handler(fakeRequest(`http://localhost:7071/api/polishes?${qs}`, AUTH), fakeContext());
     assert.equal((await get("nearHex=E0457B&within=0.055&search=pink&brand=OPI")).status, 200);
     const { text, params } = calls[0];
-    const limit = /power\(s\.oklab_b - \$(\d+)::float8, 2\)\) <= \$(\d+)::float8/.exec(text);
+    const limit = /power\(xc\.oklab_b - \$(\d+)::float8, 2\)\)\) <= \$(\d+)::float8/.exec(text);
     assert.ok(limit, text);
     assert.equal(params[Number(limit[1]) - 1], hexToOklab("#E0457B").b);
     assert.equal(params[Number(limit[2]) - 1], 0.055);

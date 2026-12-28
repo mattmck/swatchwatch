@@ -1,10 +1,19 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
+import type { PoolClient } from "pg";
 import {
+  EXTRA_COLOR_MIN_DISTANCE,
   HEX_LABEL_SAMPLE_SIZES,
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
+  THERMAL_FINISH,
+  areTwoColors,
+  isThermal,
+  isThermalState,
+  normalizeHexColor,
   resolveProductCategory,
+  THERMAL_LABEL_STATES,
   type HexLabel,
   type HexLabelDeleteResponse,
+  type HexLabelExtraColor,
   type HexLabelImage,
   type HexLabelPromoteResponse,
   type HexLabelQueueItem,
@@ -13,17 +22,27 @@ import {
   type HexLabelSamplePoint,
   type HexLabelSaveResponse,
   type HexLabelVendorText,
+  type ShadeExtraColor,
+  type ThermalCheckRequest,
+  type ThermalColorsResponse,
+  type ThermalLabelItem,
+  type ThermalLabelListResponse,
+  type ThermalLabelState,
   type VendorHexSource,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { readExtraColor, shadeExtraColorSql } from "../lib/extra-color";
+import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import { isCatalogStorageUrl } from "../lib/blob-storage";
 import { toImageProxyUrl } from "../lib/image-proxy";
 import { readProductText } from "../lib/product-text";
 import { sourceKindRankSql } from "../lib/source-settings";
 import { trackEvent } from "../lib/telemetry";
+import { oklabDistanceSql } from "../lib/near-hex";
+import { removeThermalColor, saveThermalColors, undoThermalColors, type ThermalStep } from "../lib/thermal-colors";
 import {
   demoteManualLabel,
   demoteShadeVendorHex,
@@ -56,6 +75,7 @@ const SAMPLE_METHODS: ReadonlySet<HexLabelSampleMethod> = new Set(["canvas", "ey
 const SAMPLE_SIZES: ReadonlySet<number> = new Set(HEX_LABEL_SAMPLE_SIZES);
 /** Upper bound for a recorded natural image dimension (sanity check, not a resize limit). */
 const MAX_IMAGE_DIMENSION = 20000;
+const TOO_CLOSE = "The two colors are almost the same. Pick the polish in its other state, cold or warm.";
 
 // ── Validation (pure) ───────────────────────────────────────────────────────
 
@@ -82,6 +102,8 @@ export interface ParsedHexLabelRequest {
   note: string | null;
   method: HexLabelSampleMethod | null;
   samplePoint: HexLabelSamplePoint | null;
+  /** Null takes the second color away; undefined keeps the one the label has. */
+  extraColor: HexLabelExtraColor | null | undefined;
 }
 
 export type HexLabelRequestParseResult = { ok: true; value: ParsedHexLabelRequest } | { ok: false; error: string };
@@ -94,44 +116,14 @@ function isDimension(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= MAX_IMAGE_DIMENSION;
 }
 
-/** Validate a `POST /api/hex-labels-admin/labels` body. Pure. */
-export function parseHexLabelRequest(body: unknown): HexLabelRequestParseResult {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return { ok: false, error: "Request body must be a JSON object" };
-  }
-  const raw = body as Record<string, unknown>;
+type ParsedPick = Pick<ParsedHexLabelRequest, "imageId" | "method" | "samplePoint">;
 
-  const shadeId = parseId(raw.shadeId);
-  if (shadeId === null) return { ok: false, error: "shadeId must be a positive integer id" };
-
-  if (raw.unreliable !== undefined && typeof raw.unreliable !== "boolean") {
-    return { ok: false, error: "unreliable must be a boolean" };
-  }
-  const unreliable = raw.unreliable === true;
-
-  let hex: string | null = null;
-  if (raw.hex !== undefined && raw.hex !== null && raw.hex !== "") {
-    hex = parseLabelHex(raw.hex);
-    if (!hex) return { ok: false, error: "hex must be a #RRGGBB colour" };
-  }
-  if (!hex && !unreliable) {
-    return { ok: false, error: "hex is required unless the images are flagged unreliable" };
-  }
-
+/** Where a color was picked: the same three optional fields for either color of a label. Pure. */
+function parsePick(raw: Record<string, unknown>): ({ ok: true } & ParsedPick) | { ok: false; error: string } {
   let imageId: number | null = null;
   if (raw.imageId !== undefined && raw.imageId !== null && raw.imageId !== "") {
     imageId = parseId(raw.imageId);
     if (imageId === null) return { ok: false, error: "imageId must be a positive integer id" };
-  }
-
-  let note: string | null = null;
-  if (raw.note !== undefined && raw.note !== null) {
-    if (typeof raw.note !== "string") return { ok: false, error: "note must be a string" };
-    const trimmed = raw.note.trim();
-    if (trimmed.length > HEX_LABEL_MAX_NOTE_LENGTH) {
-      return { ok: false, error: `note must be at most ${HEX_LABEL_MAX_NOTE_LENGTH} characters` };
-    }
-    note = trimmed || null;
   }
 
   let method: HexLabelSampleMethod | null = null;
@@ -170,7 +162,85 @@ export function parseHexLabelRequest(body: unknown): HexLabelRequestParseResult 
     };
   }
 
-  return { ok: true, value: { shadeId, hex, imageId, unreliable, note, method, samplePoint } };
+  return { ok: true, imageId, method, samplePoint };
+}
+
+/** The second color of a thermal; refused when it is too close to the first to be a second color. Pure. */
+function parseExtraColor(
+  value: unknown,
+  first: string | null
+): { ok: true; value: HexLabelExtraColor } | { ok: false; error: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { ok: false, error: "extraColor must be an object or null" };
+  }
+  const raw = value as Record<string, unknown>;
+  const hex = parseLabelHex(raw.hex);
+  if (!hex) return { ok: false, error: "extraColor.hex must be a #RRGGBB colour" };
+  if (!isThermalState(raw.role)) return { ok: false, error: "extraColor.role must be cold or warm" };
+  if (!first) return { ok: false, error: "extraColor needs hex, the first colour" };
+  if (!areTwoColors(first, hex)) return { ok: false, error: TOO_CLOSE };
+  const pick = parsePick(raw);
+  if (!pick.ok) return { ok: false, error: `extraColor.${pick.error}` };
+  return {
+    ok: true,
+    value: {
+      hex,
+      role: raw.role,
+      imageId: pick.imageId === null ? null : String(pick.imageId),
+      method: pick.method,
+      samplePoint: pick.samplePoint,
+    },
+  };
+}
+
+/** Validate a `POST /api/hex-labels-admin/labels` body. Pure. */
+export function parseHexLabelRequest(body: unknown): HexLabelRequestParseResult {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, error: "Request body must be a JSON object" };
+  }
+  const raw = body as Record<string, unknown>;
+
+  const shadeId = parseId(raw.shadeId);
+  if (shadeId === null) return { ok: false, error: "shadeId must be a positive integer id" };
+
+  if (raw.unreliable !== undefined && typeof raw.unreliable !== "boolean") {
+    return { ok: false, error: "unreliable must be a boolean" };
+  }
+  const unreliable = raw.unreliable === true;
+
+  let hex: string | null = null;
+  if (raw.hex !== undefined && raw.hex !== null && raw.hex !== "") {
+    hex = parseLabelHex(raw.hex);
+    if (!hex) return { ok: false, error: "hex must be a #RRGGBB colour" };
+  }
+  if (!hex && !unreliable) {
+    return { ok: false, error: "hex is required unless the images are flagged unreliable" };
+  }
+
+  let note: string | null = null;
+  if (raw.note !== undefined && raw.note !== null) {
+    if (typeof raw.note !== "string") return { ok: false, error: "note must be a string" };
+    const trimmed = raw.note.trim();
+    if (trimmed.length > HEX_LABEL_MAX_NOTE_LENGTH) {
+      return { ok: false, error: `note must be at most ${HEX_LABEL_MAX_NOTE_LENGTH} characters` };
+    }
+    note = trimmed || null;
+  }
+
+  const pick = parsePick(raw);
+  if (!pick.ok) return pick;
+  const { imageId, method, samplePoint } = pick;
+
+  let extraColor: HexLabelExtraColor | null | undefined;
+  if (raw.extraColor === null || unreliable) {
+    extraColor = null;
+  } else if (raw.extraColor !== undefined) {
+    const parsed = parseExtraColor(raw.extraColor, hex);
+    if (!parsed.ok) return parsed;
+    extraColor = parsed.value;
+  }
+
+  return { ok: true, value: { shadeId, hex, imageId, unreliable, note, method, samplePoint, extraColor } };
 }
 
 // ── Queue cursor (pure) ─────────────────────────────────────────────────────
@@ -260,6 +330,7 @@ const QUEUE_COLUMNS = `
       s.vendor_hex_source                           AS "vendorHexSource",
       s.vendor_hex_label_id::text                   AS "vendorHexLabelId",
       s.vendor_hex_previous                         AS "vendorHexPrevious",
+      ${shadeExtraColorSql("s.shade_id")}           AS "extraColor",
       lbl.training_sample_id::text                  AS "labelId",
       lbl.hex                                       AS "labelHex",
       lbl.training_status                           AS "labelStatus",
@@ -482,9 +553,21 @@ interface LabelColumns {
   labelAt: Date | string | null;
 }
 
-function parseLabelMeta(meta: unknown): { method: HexLabelSampleMethod | null; samplePoint: HexLabelSamplePoint | null } {
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return { method: null, samplePoint: null };
+type LabelPick = { method: HexLabelSampleMethod | null; samplePoint: HexLabelSamplePoint | null };
+
+function parseLabelMeta(meta: unknown): LabelPick & { extraColor: HexLabelExtraColor | null } {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return { method: null, samplePoint: null, extraColor: null };
   const record = meta as Record<string, unknown>;
+  const extra = record.extraColor as Record<string, unknown> | null | undefined;
+  const hex = parseLabelHex(extra?.hex);
+  const extraColor =
+    extra && hex && isThermalState(extra.role)
+      ? { hex, role: extra.role, imageId: typeof extra.imageId === "string" ? extra.imageId : null, ...parsePickMeta(extra) }
+      : null;
+  return { ...parsePickMeta(record), extraColor };
+}
+
+function parsePickMeta(record: Record<string, unknown>): LabelPick {
   const method =
     typeof record.method === "string" && SAMPLE_METHODS.has(record.method as HexLabelSampleMethod)
       ? (record.method as HexLabelSampleMethod)
@@ -510,7 +593,7 @@ function toIso(value: Date | string | null): string {
 
 export function toHexLabel(shadeId: string, row: LabelColumns): HexLabel | null {
   if (!row.labelId) return null;
-  const { method, samplePoint } = parseLabelMeta(row.labelMeta);
+  const { method, samplePoint, extraColor } = parseLabelMeta(row.labelMeta);
   return {
     trainingSampleId: row.labelId,
     shadeId,
@@ -520,6 +603,7 @@ export function toHexLabel(shadeId: string, row: LabelColumns): HexLabel | null 
     note: row.labelNote,
     method,
     samplePoint,
+    extraColor,
     labeledByUserId: row.labelUserId,
     labeledAt: toIso(row.labelAt),
   };
@@ -555,6 +639,7 @@ interface QueueRow extends LabelColumns {
   vendorHexSource: VendorHexSource | null;
   vendorHexLabelId: string | null;
   vendorHexPrevious: string | null;
+  extraColor: ShadeExtraColor | null;
   labeledRank: number;
   imageRank: number;
   agreementRank: string;
@@ -588,6 +673,7 @@ function toQueueItem(
     vendorHexSource: row.vendorHexSource,
     promotedLabelId: promoted ? row.vendorHexLabelId : null,
     vendorHexPrevious: promoted ? row.vendorHexPrevious : null,
+    extraColor: row.extraColor ?? null,
   };
 }
 
@@ -761,6 +847,108 @@ export function buildManualLabelImageUrls(images: ShadeImageRow[], pickedImageId
   }));
 }
 
+type LabelWrite =
+  | { ok: false; error: string }
+  | { ok: true; label: HexLabel; previous: HexLabel | null };
+
+type PreparedLabel =
+  | { ok: false; status: 400 | 404; error: string }
+  | { ok: true; hasPublicImageUrl: boolean; method: HexLabelSampleMethod | null; write: (client: Pick<PoolClient, "query">) => Promise<LabelWrite> };
+
+/** Checks a label against its shade and the shade's pictures; `write` saves it inside the caller's transaction. */
+async function prepareLabel(input: ParsedHexLabelRequest, adminUserId: number): Promise<PreparedLabel> {
+  // The queue's scope: a private `user_submitted` shade answers 404.
+  const shadeResult = await query<{
+    shadeId: string;
+    brand: string;
+    name: string;
+    finish: string | null;
+    finishes: string[] | null;
+  }>(
+    `SELECT s.shade_id::text AS "shadeId",
+            s.finish,
+            s.finishes,
+            COALESCE(b.name_canonical, '') AS brand,
+            COALESCE(s.shade_name_canonical, '') AS name
+     FROM shade s
+     JOIN brand b ON b.brand_id = s.brand_id
+     WHERE s.shade_id = $1
+       AND s.status <> 'user_submitted'`,
+    [input.shadeId]
+  );
+  const shade = shadeResult.rows[0];
+  if (!shade) return { ok: false, status: 404, error: "Shade not found" };
+  const thermal = isThermal(shade);
+  if (input.extraColor && !thermal) {
+    return { ok: false, status: 400, error: "Only a thermal has a second color. Set the finish to thermal first." };
+  }
+
+  const images = (await query<ShadeImageRow>(SHADE_IMAGES_SQL, [[String(input.shadeId)]])).rows;
+  const uniqueImages = groupImages(images).get(String(input.shadeId)) ?? [];
+  const pickedImages = [input.imageId, input.extraColor?.imageId ?? null].filter((id) => id !== null).map(Number);
+  if (pickedImages.some((id) => !uniqueImages.some((img) => Number(img.imageId) === id))) {
+    return { ok: false, status: 400, error: "imageId is not one of this shade's catalog images" };
+  }
+
+  const imageUrls = buildManualLabelImageUrls(uniqueImages, input.imageId);
+  const primary = imageUrls.find((entry) => entry.is_primary);
+  const primaryRow = uniqueImages.find((img) => img.imageId === primary?.image_id);
+  const dataSourceId = primaryRow?.dataSourceId ? parseId(primaryRow.dataSourceId) : null;
+  const method: HexLabelSampleMethod | null = input.method ?? (input.samplePoint ? "canvas" : input.hex ? "manual" : null);
+
+  const write = async (client: Pick<PoolClient, "query">): Promise<LabelWrite> => {
+    const previousRow = (
+      await client.query<LabelColumns>(
+        `SELECT ${LABEL_RETURNING}
+         FROM color_training_sample
+         WHERE shade_id = $1
+           AND source_type = 'manual'
+         FOR UPDATE`,
+        [input.shadeId]
+      )
+    ).rows[0];
+    // The plain labeler does not speak of the second color: a thermal's label keeps it, any other drops it.
+    const kept = input.extraColor === undefined && thermal ? parseLabelMeta(previousRow?.labelMeta).extraColor : null;
+    const extraColor = input.extraColor ?? kept;
+    if (kept && input.hex && !areTwoColors(input.hex, kept.hex)) {
+      return {
+        ok: false,
+        error: `This is almost the polish's ${kept.role} color, ${kept.hex}, picked under Thermals. Change or remove that one there first.`,
+      };
+    }
+    const labelMeta = { method, samplePoint: input.samplePoint, ...(extraColor ? { extraColor } : {}) };
+    const saved = await client.query<LabelColumns>(UPSERT_MANUAL_LABEL_SQL, [
+      input.shadeId,
+      dataSourceId,
+      input.imageId,
+      JSON.stringify(imageUrls),
+      input.hex,
+      shade.name,
+      shade.brand,
+      input.unreliable ? "rejected" : "approved",
+      input.note,
+      adminUserId,
+      JSON.stringify(labelMeta),
+    ]);
+    const label = toHexLabel(shade.shadeId, saved.rows[0]);
+    if (!label) throw new Error("Upsert returned no row");
+    return { ok: true, label, previous: previousRow ? toHexLabel(shade.shadeId, previousRow) : null };
+  };
+  return { ok: true, hasPublicImageUrl: Boolean(primary?.url), method, write };
+}
+
+function trackLabelSaved(prepared: PreparedLabel & { ok: true }, label: HexLabel, replaced: boolean, adminUserId: number): void {
+  trackEvent("hex_label.saved", {
+    shadeId: label.shadeId,
+    adminUserId,
+    method: prepared.method ?? "none",
+    unreliable: label.unreliable,
+    replaced,
+    hasPublicImageUrl: prepared.hasPublicImageUrl,
+    twoColors: label.extraColor !== null,
+  });
+}
+
 export async function saveHexLabel(
   request: HttpRequest,
   context: InvocationContext,
@@ -774,74 +962,14 @@ export async function saveHexLabel(
   }
   const parsed = parseHexLabelRequest(body);
   if (!parsed.ok) return { status: 400, jsonBody: { error: parsed.error } };
-  const input = parsed.value;
 
   try {
-    // The queue's scope: a private `user_submitted` shade answers 404.
-    const shadeResult = await query<{ shadeId: string; brand: string; name: string }>(
-      `SELECT s.shade_id::text AS "shadeId",
-              COALESCE(b.name_canonical, '') AS brand,
-              COALESCE(s.shade_name_canonical, '') AS name
-       FROM shade s
-       JOIN brand b ON b.brand_id = s.brand_id
-       WHERE s.shade_id = $1
-         AND s.status <> 'user_submitted'`,
-      [input.shadeId]
-    );
-    const shade = shadeResult.rows[0];
-    if (!shade) return { status: 404, jsonBody: { error: "Shade not found" } };
-
-    const images = (await query<ShadeImageRow>(SHADE_IMAGES_SQL, [[String(input.shadeId)]])).rows;
-    const uniqueImages = groupImages(images).get(String(input.shadeId)) ?? [];
-    if (input.imageId !== null && !uniqueImages.some((img) => Number(img.imageId) === input.imageId)) {
-      return { status: 400, jsonBody: { error: "imageId is not one of this shade's catalog images" } };
-    }
-
-    const imageUrls = buildManualLabelImageUrls(uniqueImages, input.imageId);
-    const primary = imageUrls.find((entry) => entry.is_primary);
-    const primaryRow = uniqueImages.find((img) => img.imageId === primary?.image_id);
-    const dataSourceId = primaryRow?.dataSourceId ? parseId(primaryRow.dataSourceId) : null;
-    const method: HexLabelSampleMethod | null = input.method ?? (input.samplePoint ? "canvas" : input.hex ? "manual" : null);
-    const labelMeta = { method, samplePoint: input.samplePoint };
-
-    const result = await transaction(async (client) => {
-      const previousResult = await client.query<LabelColumns>(
-        `SELECT ${LABEL_RETURNING}
-         FROM color_training_sample
-         WHERE shade_id = $1
-           AND source_type = 'manual'
-         FOR UPDATE`,
-        [input.shadeId]
-      );
-      const saved = await client.query<LabelColumns>(UPSERT_MANUAL_LABEL_SQL, [
-        input.shadeId,
-        dataSourceId,
-        input.imageId,
-        JSON.stringify(imageUrls),
-        input.hex,
-        shade.name,
-        shade.brand,
-        input.unreliable ? "rejected" : "approved",
-        input.note,
-        adminUserId,
-        JSON.stringify(labelMeta),
-      ]);
-      return { previous: previousResult.rows[0] ?? null, saved: saved.rows[0] };
-    });
-
-    const label = toHexLabel(shade.shadeId, result.saved);
-    if (!label) throw new Error("Upsert returned no row");
-    const previous = result.previous ? toHexLabel(shade.shadeId, result.previous) : null;
-
-    trackEvent("hex_label.saved", {
-      shadeId: shade.shadeId,
-      adminUserId,
-      method: method ?? "none",
-      unreliable: input.unreliable,
-      replaced: previous !== null,
-      hasPublicImageUrl: Boolean(primary?.url),
-    });
-
+    const prepared = await prepareLabel(parsed.value, adminUserId);
+    if (!prepared.ok) return { status: prepared.status, jsonBody: { error: prepared.error } };
+    const result = await transaction((client) => prepared.write(client));
+    if (!result.ok) return { status: 400, jsonBody: { error: result.error } };
+    const { label, previous } = result;
+    trackLabelSaved(prepared, label, previous !== null, adminUserId);
     const responseBody: HexLabelSaveResponse = { label, previous };
     return { status: previous ? 200 : 201, jsonBody: responseBody };
   } catch (error) {
@@ -947,6 +1075,314 @@ export async function demoteHexLabelShade(
     return internalServerError(context, error, "Failed to undo hex label promotion", "hex-labels.demote");
   }
 }
+
+// ── Thermals: the two colors of one polish (#1070) ──────────────────────────
+
+const THERMAL_SQL = `(
+    '${THERMAL_FINISH}' = ANY(s.finishes)
+    OR (cardinality(COALESCE(s.finishes, ARRAY[]::text[])) = 0 AND lower(s.finish) = '${THERMAL_FINISH}')
+  )`;
+
+/**
+ * The first color moved to where the second one is (a detection run read the other state): users see one
+ * color, so the polish is to be labeled again.
+ */
+const NEARLY_SAME_SQL = `(x.shade_id IS NOT NULL AND COALESCE(${oklabDistanceSql("s", {
+  L: "x.oklab_l",
+  a: "x.oklab_a",
+  b: "x.oklab_b",
+})} <= ${EXTRA_COLOR_MIN_DISTANCE}, false))`;
+
+/** Which of the three lists a thermal is on; NULL = none (no thermal any more and never labeled). */
+const THERMAL_STATE_SQL = `CASE
+    WHEN ${NEARLY_SAME_SQL} THEN 'todo'
+    WHEN x.shade_id IS NOT NULL THEN 'labeled'
+    WHEN NOT ${THERMAL_SQL} THEN NULL
+    WHEN missing.shade_id IS NOT NULL OR img.image_count = 0 THEN 'no-picture'
+    ELSE 'todo'
+  END`;
+
+const THERMAL_LIST_SQL = `
+  SELECT s.shade_id::text                          AS "shadeId",
+         COALESCE(b.name_canonical, '')            AS brand,
+         COALESCE(s.shade_name_canonical, '')      AS name,
+         COALESCE(NULLIF(s.vendor_hex, ''), NULLIF(s.detected_hex, ''), NULLIF(s.name_hex, '')) AS "displayHex",
+         ${shadeExtraColorSql("s.shade_id")}       AS "extraColor",
+         owned.owners,
+         img.image_count                           AS "imageCount",
+         picture.storage_url                       AS "storageUrl",
+         missing.shade_id IS NOT NULL              AS "markedNoPicture",
+         ${NEARLY_SAME_SQL}                        AS "nearlySame",
+         ${THERMAL_STATE_SQL}                      AS state
+  FROM shade s
+  JOIN brand b ON b.brand_id = s.brand_id
+  LEFT JOIN shade_extra_color x ON x.shade_id = s.shade_id AND x.position = 1
+  LEFT JOIN shade_extra_color_missing missing ON missing.shade_id = s.shade_id
+  LEFT JOIN color_training_sample lbl ON lbl.shade_id = s.shade_id AND lbl.source_type = 'manual'
+  LEFT JOIN LATERAL (
+    SELECT count(DISTINCT ia.image_id)::int AS image_count
+    FROM swatch sw
+    JOIN image_asset ia ON ia.image_id = sw.image_id_original
+    WHERE sw.shade_id = s.shade_id
+      AND ia.owner_type = 'source'
+  ) img ON true
+  LEFT JOIN LATERAL (
+    SELECT ia.storage_url
+    FROM swatch sw
+    JOIN image_asset ia ON ia.image_id = sw.image_id_original
+    WHERE sw.shade_id = s.shade_id
+      AND ia.owner_type = 'source'
+    ORDER BY COALESCE(ia.image_id = lbl.image_id, false) DESC,
+             COALESCE(sw.swatch_type = 'source_product', false) DESC,
+             sw.swatch_id
+    LIMIT 1
+  ) picture ON true
+  LEFT JOIN LATERAL (
+    SELECT count(*)::int AS owners
+    FROM user_inventory_item ui
+    WHERE ui.shade_id = s.shade_id
+      AND ui.status = 'owned'
+  ) owned ON true
+  WHERE s.status = 'active'
+    AND s.product_category = 'color'
+    AND (x.shade_id IS NOT NULL OR ${THERMAL_SQL})
+  ORDER BY owned.owners DESC, brand, name, s.shade_id`;
+
+type ThermalRow = Omit<ThermalLabelItem, "imageUrl"> & { storageUrl: string | null; state: ThermalLabelState };
+
+const isThermalLabelState = (value: string): value is ThermalLabelState =>
+  (THERMAL_LABEL_STATES as readonly string[]).includes(value);
+
+/**
+ * GET /api/hex-labels-admin/thermals?state=todo|no-picture|labeled&search= (admin-only)
+ *
+ * The thermals of one list, most owned first (a count, never who), with the counts of all three. Catalog
+ * shades only; there are few enough (65 of 7,500) that every request reads them all.
+ */
+export async function getThermalLabels(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
+  const { searchParams } = new URL(request.url);
+  const state = searchParams.get("state") || "todo";
+  if (!isThermalLabelState(state)) {
+    return { status: 400, jsonBody: { error: `state must be one of ${THERMAL_LABEL_STATES.join(", ")}` } };
+  }
+  const words = (searchParams.get("search") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  try {
+    const { rows } = await query<ThermalRow>(THERMAL_LIST_SQL);
+    const count = (wanted: ThermalLabelState) => rows.filter((row) => row.state === wanted).length;
+    const items = rows
+      .filter((row) => {
+        const text = `${row.brand} ${row.name}`.toLowerCase();
+        return row.state === state && words.every((word) => text.includes(word));
+      })
+      .map(({ state: _state, storageUrl, ...row }) => ({
+        ...row,
+        displayHex: normalizeHexColor(row.displayHex),
+        imageUrl: storageUrl ? readableCatalogImageUrl(storageUrl, request.url) : null,
+      }));
+    const body: ThermalLabelListResponse = {
+      items,
+      counts: {
+        todo: count("todo"),
+        noPicture: count("no-picture"),
+        labeled: count("labeled"),
+        checked: rows.filter((row) => row.state === "labeled" && row.extraColor?.checkedAt).length,
+      },
+    };
+    return { status: 200, jsonBody: body };
+  } catch (error) {
+    return internalServerError(context, error, "Failed to load the thermals", "hex-labels.thermals");
+  }
+}
+
+/**
+ * POST /api/hex-labels-admin/shades/{shadeId}/checked (admin-only), body `ThermalCheckRequest`: both colors
+ * were looked at and are right. The request names the colors that were seen; when they changed since, 409.
+ */
+export async function checkThermalLabel(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const shadeId = parseId(request.params.shadeId);
+  if (shadeId === null) return { status: 400, jsonBody: { error: "Invalid shade id" } };
+  try {
+    const seen = (await readJsonObject(request)) as Partial<Record<keyof ThermalCheckRequest, unknown>>;
+    const displayHex = parseLabelHex(seen.displayHex);
+    const extraHex = parseLabelHex(seen.extraHex);
+    if (!displayHex || !extraHex || !isThermalState(seen.role)) {
+      return { status: 400, jsonBody: { error: "displayHex, extraHex and role are required" } };
+    }
+    const checked = await transaction(async (client) => {
+      const { rows } = await client.query<{ hex: string | null }>(
+        `SELECT COALESCE(NULLIF(vendor_hex, ''), NULLIF(detected_hex, ''), NULLIF(name_hex, '')) AS hex
+         FROM shade
+         WHERE shade_id = $1
+           AND status <> 'user_submitted'
+         FOR UPDATE`,
+        [shadeId]
+      );
+      if (rows.length === 0 || normalizeHexColor(rows[0].hex) !== displayHex) return null;
+      const updated = await client.query(
+        `UPDATE shade_extra_color
+         SET checked_at = now(),
+             checked_by_user_id = $4,
+             checked_first_hex = $5
+         WHERE shade_id = $1
+           AND position = 1
+           AND hex = $2
+           AND role = $3`,
+        [shadeId, extraHex, seen.role, adminUserId, displayHex]
+      );
+      return updated.rowCount ? (await readExtraColor(client, shadeId)).color : null;
+    });
+    if (!checked) {
+      return { status: 409, jsonBody: { error: "The colors have changed since. Look at them again." } };
+    }
+    trackEvent("hex_label.thermal_checked", { shadeId, adminUserId });
+    return { status: 200, jsonBody: { shadeId: String(shadeId), extraColor: checked } };
+  } catch (error) {
+    if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
+    return internalServerError(context, error, "Failed to mark the colors as checked", "hex-labels.check");
+  }
+}
+
+/**
+ * POST | DELETE /api/hex-labels-admin/shades/{shadeId}/no-picture (admin-only): no picture of this thermal
+ * shows both states, so it leaves the list to label; DELETE puts it back.
+ */
+export async function setThermalNoPicture(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const shadeId = parseId(request.params.shadeId);
+  if (shadeId === null) return { status: 400, jsonBody: { error: "Invalid shade id" } };
+  const marked = request.method !== "DELETE";
+  try {
+    const shade = await query(`SELECT 1 FROM shade WHERE shade_id = $1 AND status <> 'user_submitted'`, [shadeId]);
+    if (shade.rows.length === 0) return { status: 404, jsonBody: { error: "Shade not found" } };
+    if (marked) {
+      await query(
+        `INSERT INTO shade_extra_color_missing (shade_id, set_by_user_id) VALUES ($1, $2) ON CONFLICT (shade_id) DO NOTHING`,
+        [shadeId, adminUserId]
+      );
+    } else {
+      await query(`DELETE FROM shade_extra_color_missing WHERE shade_id = $1`, [shadeId]);
+    }
+    return { status: 200, jsonBody: { shadeId: String(shadeId), markedNoPicture: marked } };
+  } catch (error) {
+    return internalServerError(context, error, "Failed to save the mark", "hex-labels.no-picture");
+  }
+}
+
+async function thermalStepAnswer(
+  shadeId: number,
+  step: ThermalStep,
+  event: string,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  if (!step.ok) return { status: step.status, jsonBody: { error: step.error } };
+  trackEvent(event, { shadeId, adminUserId });
+  const { color } = await readExtraColor({ query } as unknown as Pick<PoolClient, "query">, shadeId);
+  const body: ThermalColorsResponse = { shadeId: String(shadeId), extraColor: color, undoId: step.undoId };
+  return { status: 200, jsonBody: body };
+}
+
+/**
+ * PUT | DELETE /api/hex-labels-admin/shades/{shadeId}/two-colors (admin-only)
+ *
+ * PUT: body `HexLabelRequest` with `extraColor`: saves the label and shows both colors, in one transaction.
+ * DELETE: takes the second color off the shade and off its label; the first color is not touched. Either
+ * answers the `undoId` its Undo needs (null when nothing was there to remove).
+ */
+export async function changeThermalColors(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const shadeId = parseId(request.params.shadeId);
+  if (shadeId === null) return { status: 400, jsonBody: { error: "Invalid shade id" } };
+  try {
+    if (request.method === "DELETE") {
+      const step = await transaction((client) => removeThermalColor(client, shadeId, adminUserId));
+      return thermalStepAnswer(shadeId, step, "hex_label.thermal_removed", adminUserId);
+    }
+    const parsed = parseHexLabelRequest({ ...(await readJsonObject(request)), shadeId });
+    if (!parsed.ok) return { status: 400, jsonBody: { error: parsed.error } };
+    if (!parsed.value.extraColor) return { status: 400, jsonBody: { error: "hex and extraColor are required" } };
+    const prepared = await prepareLabel(parsed.value, adminUserId);
+    if (!prepared.ok) return { status: prepared.status, jsonBody: { error: prepared.error } };
+    let saved: (LabelWrite & { ok: true }) | null = null;
+    const step = await transaction((client) =>
+      saveThermalColors(client, shadeId, adminUserId, async () => {
+        const result = await prepared.write(client);
+        if (!result.ok) throw new Error(result.error);
+        saved = result;
+        return Number(result.label.trainingSampleId);
+      })
+    );
+    const written = saved as (LabelWrite & { ok: true }) | null;
+    if (written) trackLabelSaved(prepared, written.label, written.previous !== null, adminUserId);
+    return thermalStepAnswer(shadeId, step, "hex_label.thermal_saved", adminUserId);
+  } catch (error) {
+    if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
+    return internalServerError(context, error, "Failed to change the two colors", "hex-labels.two-colors");
+  }
+}
+
+/** POST /api/hex-labels-admin/shades/{shadeId}/two-colors/undo (admin-only), body `{ undoId }`: 409 when changed since. */
+export async function undoThermalColorsChange(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const shadeId = parseId(request.params.shadeId);
+  if (shadeId === null) return { status: 400, jsonBody: { error: "Invalid shade id" } };
+  try {
+    const undoId = parseId((await readJsonObject(request)).undoId);
+    if (undoId === null) return { status: 400, jsonBody: { error: "undoId is required" } };
+    const step = await transaction((client) => undoThermalColors(client, shadeId, undoId, adminUserId));
+    return thermalStepAnswer(shadeId, step, "hex_label.thermal_undone", adminUserId);
+  } catch (error) {
+    if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
+    return internalServerError(context, error, "Failed to undo", "hex-labels.two-colors-undo");
+  }
+}
+
+app.http("admin-hex-labels-shade-two-colors", {
+  methods: ["PUT", "DELETE", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "hex-labels-admin/shades/{shadeId}/two-colors",
+  handler: withCors(withAdmin(changeThermalColors)),
+});
+
+app.http("admin-hex-labels-shade-two-colors-undo", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "hex-labels-admin/shades/{shadeId}/two-colors/undo",
+  handler: withCors(withAdmin(undoThermalColorsChange)),
+});
+
+app.http("admin-hex-labels-thermals", {
+  methods: ["GET", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "hex-labels-admin/thermals",
+  handler: withCors(withAdmin(async (request, context) => getThermalLabels(request, context))),
+});
+
+app.http("admin-hex-labels-shade-checked", {
+  methods: ["POST", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "hex-labels-admin/shades/{shadeId}/checked",
+  handler: withCors(withAdmin(checkThermalLabel)),
+});
+
+app.http("admin-hex-labels-shade-no-picture", {
+  methods: ["POST", "DELETE", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "hex-labels-admin/shades/{shadeId}/no-picture",
+  handler: withCors(withAdmin(setThermalNoPicture)),
+});
 
 app.http("admin-hex-labels-queue", {
   methods: ["GET", "OPTIONS"],

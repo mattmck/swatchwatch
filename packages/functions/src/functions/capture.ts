@@ -28,6 +28,7 @@ import {
   resolveDisplayHex,
   type BottleSurface,
   type CaptureSessionOutcome,
+  type ExtraColor,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
@@ -89,6 +90,7 @@ import {
 } from "../lib/sticker-read";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
 import { evaluateFeatures, loadFeatureRows } from "../lib/user-features";
 import { rememberConfidentMatch } from "../lib/capture-auto-add";
 import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
@@ -2686,10 +2688,12 @@ function sameEntity(a: CaptureMatchCandidate, b: CaptureMatchCandidate): boolean
   return a.entityType === b.entityType && a.entityId === b.entityId;
 }
 
+type SwatchLook = { hex?: string; finishes: string[]; extraColors?: ExtraColor[] };
+
 /** What a swatch of each shade shows: its display hex (vendor > detected > name), and the finishes it is painted with. */
-async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<string, { hex?: string; finishes: string[] }>> {
+async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<string, SwatchLook>> {
   const ids = Array.from(new Set(shadeIds.filter((id): id is number => id !== null)));
-  const looks = new Map<string, { hex?: string; finishes: string[] }>();
+  const looks = new Map<string, SwatchLook>();
   if (ids.length === 0) return looks;
   const result = await query<{
     shadeId: string;
@@ -2697,11 +2701,13 @@ async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<stri
     detectedHex: string | null;
     nameHex: string | null;
     finishes: string[] | null;
+    extraColors?: ExtraColor[] | null;
   }>(
     `SELECT shade_id::text AS "shadeId", vendor_hex AS "vendorHex", detected_hex AS "detectedHex", name_hex AS "nameHex",
             CASE WHEN cardinality(finishes) > 0 THEN finishes
-                 WHEN NULLIF(btrim(finish), '') IS NOT NULL THEN ARRAY[finish]::text[] END AS finishes
-     FROM shade
+                 WHEN NULLIF(btrim(finish), '') IS NOT NULL THEN ARRAY[finish]::text[] END AS finishes,
+            ${EXTRA_COLORS_JSON_SQL} AS "extraColors"
+     FROM shade s
      WHERE shade_id = ANY($1::bigint[])`,
     [ids]
   );
@@ -2711,7 +2717,11 @@ async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<stri
       detectedHex: row.detectedHex ?? undefined,
       nameHex: row.nameHex ?? undefined,
     });
-    looks.set(row.shadeId, { ...(hex ? { hex } : {}), finishes: row.finishes ?? [] });
+    looks.set(row.shadeId, {
+      ...(hex ? { hex } : {}),
+      finishes: row.finishes ?? [],
+      ...(row.extraColors ? { extraColors: row.extraColors } : {}),
+    });
   }
   return looks;
 }
@@ -2786,6 +2796,7 @@ async function computeCaptureCheckWithResolution(
       ownership: ownerships[i],
       ...(look?.hex ? { hex: look.hex } : {}),
       ...(look?.finishes.length ? { finishes: look.finishes } : {}),
+      ...(look?.extraColors ? { extraColors: look.extraColors } : {}),
       ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
       // Measured against a color the model did not pick, it would say something about the wrong thing.
       ...(typeof c.colorDistance === "number" && !resolution?.evidence.glassHexGuessed ? { colorDistance: c.colorDistance } : {}),

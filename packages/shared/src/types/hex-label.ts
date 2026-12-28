@@ -10,8 +10,15 @@
  * `POST|DELETE /api/hex-labels-admin/labels/{trainingSampleId}/promote` and
  * `DELETE /api/hex-labels-admin/shades/{shadeId}/promotion` (promote a label to `shade.vendor_hex`
  * and undo it, #321 / decision D12).
+ *
+ * A thermal has a second color (#1070). Its label carries both (`extraColor`), Promote writes both and
+ * Undo takes both back. `GET /api/hex-labels-admin/thermals?state=` lists the thermals to label, those no
+ * picture shows in both states, and the labeled ones; `POST /api/hex-labels-admin/shades/{shadeId}/checked`
+ * records that an admin looked at both colors and called them right, and
+ * `POST|DELETE /api/hex-labels-admin/shades/{shadeId}/no-picture` that no picture shows both states.
  */
 
+import type { ExtraColor } from "../color/extra-colors";
 import type { ProductCategory, ProductCategorySource } from "../constants/product-categories";
 
 /**
@@ -70,6 +77,22 @@ export interface HexLabelImage {
   isPrimary: boolean;
 }
 
+/** The second color of a thermal as it was picked: often from another image than the first. */
+export interface HexLabelExtraColor extends ExtraColor {
+  imageId: string | null;
+  method: HexLabelSampleMethod | null;
+  samplePoint: HexLabelSamplePoint | null;
+}
+
+/** The second color users see on a shade (`shade_extra_color`). Admin-only fields beside it. */
+export interface ShadeExtraColor extends ExtraColor {
+  setAt: string;
+  /** When an admin looked at both colors and called them right; null until then, and once either color is another. */
+  checkedAt: string | null;
+  /** Who did, as the admin pages name a user. */
+  checkedBy: string | null;
+}
+
 /** A saved manual label (`color_training_sample` row, `source_type = 'manual'`). */
 export interface HexLabel {
   trainingSampleId: string;
@@ -83,6 +106,8 @@ export interface HexLabel {
   note: string | null;
   method: HexLabelSampleMethod | null;
   samplePoint: HexLabelSamplePoint | null;
+  /** The second color of a thermal; null when none was picked. */
+  extraColor: HexLabelExtraColor | null;
   labeledByUserId: string | null;
   labeledAt: string;
 }
@@ -131,6 +156,8 @@ export interface HexLabelQueueItem {
   promotedLabelId: string | null;
   /** Vendor hex a promotion replaced (restored by Undo); null when not promoted or there was none. */
   vendorHexPrevious: string | null;
+  /** The second color users see now; null when the shade has one color. */
+  extraColor: ShadeExtraColor | null;
 }
 
 export interface HexLabelQueueFilters {
@@ -174,6 +201,12 @@ export interface HexLabelRequest {
   note?: string | null;
   method?: HexLabelSampleMethod | null;
   samplePoint?: HexLabelSamplePoint | null;
+  /**
+   * The second color of a thermal, with the state it shows in (`hex` is the other state). Refused with a
+   * 400 when it is too close to `hex` to be a second color, and for a shade that is no thermal. Null takes
+   * it away; left out, the label keeps the one it has.
+   */
+  extraColor?: (ExtraColor & Partial<Omit<HexLabelExtraColor, keyof ExtraColor>>) | null;
 }
 
 export interface HexLabelSaveResponse {
@@ -196,8 +229,59 @@ export interface HexLabelPromoteResponse {
   vendorHexSource: VendorHexSource | null;
   promotedLabelId: string | null;
   vendorHexPrevious: string | null;
+  /** The second color users see now. */
+  extraColor: ShadeExtraColor | null;
   /** False when the request changed nothing (repeat promote, or undo with nothing promoted). */
   changed: boolean;
+}
+
+/**
+ * The three lists of thermals: `todo` has no second color yet and a picture that may show both states,
+ * `no-picture` has no picture at all or an admin found none that shows both, `labeled` has its second color.
+ * One whose two colors have become almost the same is `todo` again (`nearlySame`).
+ */
+export const THERMAL_LABEL_STATES = ["todo", "no-picture", "labeled"] as const;
+export type ThermalLabelState = (typeof THERMAL_LABEL_STATES)[number];
+
+export interface ThermalLabelItem {
+  shadeId: string;
+  brand: string;
+  name: string;
+  /** The first color, as users see it; null when the shade has none yet. */
+  displayHex: string | null;
+  extraColor: ShadeExtraColor | null;
+  /** How many people own it: a count, never who. */
+  owners: number;
+  imageCount: number;
+  /** The picture the colors were picked from, else the shade's main one. */
+  imageUrl: string | null;
+  /** An admin said that no picture shows both states. */
+  markedNoPicture: boolean;
+  /** It has a second color, but the first one is now almost the same: listed under `todo` again. */
+  nearlySame: boolean;
+}
+
+/** `GET /api/hex-labels-admin/thermals?state=todo|no-picture|labeled&search=`, most owned first. */
+export interface ThermalLabelListResponse {
+  items: ThermalLabelItem[];
+  /** Of all thermals, whatever `search` says. */
+  counts: { todo: number; noPicture: number; labeled: number; checked: number };
+}
+
+/** Answer of `PUT|DELETE …/shades/{shadeId}/two-colors` and of `POST …/two-colors/undo` (body `{ undoId }`). */
+export interface ThermalColorsResponse {
+  shadeId: string;
+  /** The second color users see now. */
+  extraColor: ShadeExtraColor | null;
+  /** What Undo of this change needs; null when there is nothing to undo. */
+  undoId: string | null;
+}
+
+/** Body of `POST …/shades/{shadeId}/checked`: the colors the admin looked at. 409 when they changed since. */
+export interface ThermalCheckRequest {
+  displayHex: string;
+  extraHex: string;
+  role: ExtraColor["role"];
 }
 
 /**

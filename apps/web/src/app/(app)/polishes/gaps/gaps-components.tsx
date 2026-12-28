@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   GAP_HUE_META,
   gapCellKey,
+  describeTwoColors,
   gapCellToSeedHex,
   HUE_FAMILY_ORDER,
   LIGHTNESS_BAND_ORDER,
@@ -14,6 +15,8 @@ import {
 } from "swatchwatch-shared";
 import { Undo2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { ThermalMark } from "@/components/thermal-mark";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import { StatusChip } from "@/components/status-chip";
 import { Badge } from "@/components/ui/badge";
@@ -161,18 +164,21 @@ export function PolishRow({
   returnTo: string;
   actions?: ReactNode;
 }) {
+  const colors = useTwoColors()(polish);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 @sm:flex-nowrap">
       <Link
         href={detailHref(polish.id, returnTo)}
         className="group flex min-h-11 min-w-0 flex-1 basis-full items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring @sm:basis-auto"
       >
-        <PolishTip hex={hex} finishes={resolvePolishFinishes(polish)} estimated={estimated} />
+        <PolishTip hex={hex} finishes={resolvePolishFinishes(polish)} estimated={estimated} colors={colors} />
         <span className="min-w-0">
           <span className="block font-semibold leading-snug underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
             {polish.name}
+            <ThermalMark polish={polish} />
           </span>
           <span className="block text-sm text-muted-foreground">{polish.brand}</span>
+          {colors && <span className="block text-xs text-muted-foreground">{describeTwoColors(colors)}</span>}
           {estimated && (
             <span
               className="block text-xs italic text-muted-foreground"

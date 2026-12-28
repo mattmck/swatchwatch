@@ -1,5 +1,6 @@
 import { DUPE_LIMITS, type DupeShade } from "swatchwatch-shared";
 import { query } from "./db";
+import { EXTRA_COLORS_JSON_SQL } from "./extra-color";
 
 /**
  * Data access + request parsing for the dupe finder (issue #265). The grading rule itself is
@@ -24,7 +25,8 @@ const DUPE_SHADE_COLUMNS = `
     s.hex_agreement::float8                      AS "hexAgreement",
     COALESCE(NULLIF(s.finish, ''), s.finishes[1], '') AS finish,
     COALESCE(s.finishes, ARRAY[]::text[])        AS finishes,
-    s.product_category                           AS "productCategory"`;
+    s.product_category                           AS "productCategory",
+    ${EXTRA_COLORS_JSON_SQL}                     AS "extraColors"`;
 
 export type DupeShadeRow = DupeShade & { shadeId: string };
 

@@ -1,3 +1,4 @@
+import { labeledImageSql } from "./gallery-dedupe";
 import { IMAGE_VARIANT_SIZES, imageVariantStorageUrl } from "./image-variants";
 
 // ── Remove a source's catalog images (POST /api/images-admin/source-images/remove) ──
@@ -89,7 +90,7 @@ interface ImageFlags {
 const IMAGE_FLAGS_SQL = `
        ia.image_id::bigint AS "imageId",
        ia.storage_url      AS "storageUrl",
-       EXISTS (SELECT 1 FROM color_training_sample cts WHERE cts.image_id = ia.image_id) AS "labeled",
+       ${labeledImageSql("ia.image_id")} AS "labeled",
        EXISTS (
          SELECT 1 FROM swatch sw JOIN color_features cf ON cf.swatch_id = sw.swatch_id
          WHERE sw.image_id_original = ia.image_id OR sw.image_id_normalized = ia.image_id
