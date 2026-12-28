@@ -636,7 +636,11 @@ CREATE TABLE admin_audit_event (
       -- admin Sources tab (migration 20261111120000000): data source permission / on-off / images
       -- and brand create / profile edits; target_user_id NULL, ids in changes
       'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
-      'brand.create', 'brand.profile_update'
+      'brand.create', 'brand.profile_update',
+      -- admin Settings tab (migration 20261228220000000, lib/runtime-settings.ts): a runtime
+      -- setting override saved or removed; target_user_id NULL, the setting name and the value
+      -- before and after in changes
+      'setting.override', 'setting.reset'
     ))
 );
 
@@ -655,6 +659,9 @@ CREATE TABLE user_external_identities (
 CREATE INDEX idx_user_external_identities_user_id
   ON user_external_identities(user_id);
 
+-- System-wide settings. `ingestion` holds the global ingestion switches. Keys `runtime:<ENV_NAME>`
+-- are runtime setting overrides (lib/runtime-settings.ts, admin Settings tab): the value is a JSON
+-- string that replaces that Function App setting on every running instance.
 CREATE TABLE app_settings (
   setting_key TEXT PRIMARY KEY,
   setting_value JSONB NOT NULL,

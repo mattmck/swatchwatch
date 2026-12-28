@@ -32,6 +32,7 @@ import type {
   AdminUserMergeRequest,
   AdminUserMergeResponse,
   AdminSourceListResponse,
+  RuntimeSettingsResponse,
   AdminSourceDetailResponse,
   AdminSourcePermissionRequest,
   AdminSourceEnabledRequest,
@@ -1250,6 +1251,33 @@ export async function setAdminSourceEnabled(
     body: JSON.stringify(data),
   });
   return handleResponse<AdminSourceDetailResponse>(response);
+}
+
+/** Admin Settings tab: every runtime setting with its deployed value and override (`GET /api/settings-admin`). */
+export async function listRuntimeSettings(): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
+/** Override a runtime setting without a deploy (`PUT /api/settings-admin/{key}`); audited server-side. */
+export async function saveRuntimeSetting(key: string, value: string): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin/${encodeURIComponent(key)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify({ value }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
+/** Remove an override, so the deployed value applies again (`DELETE /api/settings-admin/{key}`). */
+export async function resetRuntimeSetting(key: string): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin/${encodeURIComponent(key)}`, {
+    method: "DELETE",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
 }
 
 /** Admin Sources tab: brands with shade counts, stores and ingest profile (`GET /api/brands-admin`). */
