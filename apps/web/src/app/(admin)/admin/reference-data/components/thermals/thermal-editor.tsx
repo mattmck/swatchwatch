@@ -5,6 +5,7 @@ import { ArrowLeftRight, ImageOff, Pipette } from "lucide-react";
 import { toast } from "sonner";
 import {
   HEX_LABEL_SAMPLE_SIZES,
+  describeHexColor,
   describeTwoColors,
   otherThermalState,
   twoColors,
@@ -29,7 +30,7 @@ import {
   type ThermalUndo,
 } from "@/lib/thermal-label";
 import { cn } from "@/lib/utils";
-import { AsUsersSeeIt, STATE_LABELS, StateColor, pinsOn } from "./thermal-colors";
+import { AsUsersSeeIt, STATE_LABELS, StateColor, capitalize, pinsOn } from "./thermal-colors";
 
 export const THERMAL_API = { saveHexLabel, deleteHexLabel, promoteHexLabel, undoVendorHexPromotion };
 
@@ -37,8 +38,8 @@ const STATES = ["cold", "warm"] as const;
 
 /**
  * Picks the two colors of one thermal: tap the polish where it is cold, then where it is warm, on the same
- * picture or on two. Both points stay marked, and the two colors, their names and the swatch users will see
- * are beside the picture (under it on a phone). Saving shows them to users at once. Key it by shade.
+ * picture or on two. Both points stay marked with the two colors named over the picture; the larger swatches and
+ * the one users will see are beside it (under it on a phone). Saving shows them to users at once. Key it by shade.
  */
 export function ThermalEditor({
   item,
@@ -130,12 +131,21 @@ export function ThermalEditor({
                 type="button"
                 variant={active === state ? "default" : "outline"}
                 aria-pressed={active === state}
+                aria-label={`Pick ${state}`}
+                className="h-auto justify-start gap-3 p-2 text-left whitespace-normal"
                 onClick={() => setActive(state)}
               >
-                {draft[state] ? (
-                  <span aria-hidden className="size-4 rounded-full border border-white/70" style={{ backgroundColor: draft[state].hex }} />
-                ) : null}
-                Pick {state}
+                <span
+                  aria-hidden
+                  className={cn("size-12 shrink-0 rounded-md border border-white/70", !draft[state] && "border-dashed border-current")}
+                  style={draft[state] ? { backgroundColor: draft[state].hex } : undefined}
+                />
+                <span className="min-w-0">
+                  <span className="block">{STATE_LABELS[state]}</span>
+                  <span className="block text-xs font-normal">
+                    {draft[state] ? capitalize(describeHexColor(draft[state].hex)) : "Tap the picture"}
+                  </span>
+                </span>
               </Button>
             ))}
           </div>

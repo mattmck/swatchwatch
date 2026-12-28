@@ -1,3 +1,4 @@
+import type { ExtraColor } from "../color/extra-colors";
 import type { DisplayHexSource } from "../color/hex-reconciliation";
 import type { MatchConfidence } from "./color-match";
 
@@ -39,6 +40,8 @@ export interface PolishDupe {
   displayHex: string;
   /** Which hex column `displayHex` came from (vendor > detected > name). */
   displayHexSource: DisplayHexSource;
+  /** The other color of a labeled thermal (`Polish.extraColors`), to draw it: dupes are compared by the first color only. */
+  extraColors?: ExtraColor[] | null;
   /** `dupeDistance` between the two display hexes (OKLAB scale, #1041), rounded to 4 decimals. */
   distance: number;
   /** Grade from color distance alone (`dupeColorGrade`). */

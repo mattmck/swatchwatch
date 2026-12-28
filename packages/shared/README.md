@@ -51,19 +51,20 @@ Admin Hex Labeling tool (admin console tab, routes `/api/hex-labels-admin/*`): h
 | `HEX_LABEL_SAMPLE_SIZES` / `HexLabelSampleSize` | Averaging window sizes the canvas eyedropper offers: `1`, `3`, `5`, `9` px per side |
 | `HexLabelSamplePoint` | Where a canvas sample was taken: `x`/`y` normalized 0..1 to the natural image size, `size`, `imageWidth`, `imageHeight` |
 | `HexLabelImage` | A catalog product image of a shade: `imageId`, signed proxy `url`, `swatchType`, vendor `sourceUrl` (from `source_image_url`, null when unknown), `isPrimary` |
-| `HexLabel` | A saved manual label: `trainingSampleId`, `shadeId`, `hex` (null only when `unreliable`), `unreliable`, `imageId`, `note`, `method`, `samplePoint`, `labeledByUserId`, `labeledAt` |
+| `HexLabel` | A saved manual label: `trainingSampleId`, `shadeId`, `hex` (null only when `unreliable`), `unreliable`, `imageId`, `note`, `method`, `samplePoint`, `extraColor` (second color of a thermal, `HexLabelExtraColor`), `labeledByUserId`, `labeledAt` |
 | `HexLabelVendorText` | What a store says about a shade: `sourceName`, `descriptionText` (plain text, nullable), `descriptors` (product type, options, tags) |
-| `HexLabelQueueItem` | One queued shade: brand/name/finishes, `finishesSource`, `productCategory` / `productCategorySource`, `vendorHex`/`detectedHex`/`nameHex`, `hexAgreement`, detection confidence/method, `flagged` (agreement > MEDIUM), `images`, `vendorText` (nullable), current `label`, vendor hex provenance `vendorHexSource` / `promotedLabelId` / `vendorHexPrevious` (#321) |
+| `HexLabelQueueItem` | One queued shade: brand/name/finishes, `finishesSource`, `productCategory` / `productCategorySource`, `vendorHex`/`detectedHex`/`nameHex`, `hexAgreement`, detection confidence/method, `flagged` (agreement > MEDIUM), `images`, `vendorText` (nullable), current `label`, vendor hex provenance `vendorHexSource` / `promotedLabelId` / `vendorHexPrevious` (#321), and `extraColor` (`ShadeExtraColor`: the second color users see, when it was set and checked, and by whom) |
 | `HexLabelQueueFilters` | `GET /api/hex-labels-admin/queue` query: `brand`, `disagreeOnly`, `showLabeled`, `includeWithoutImages`, `cursor`, `pageSize` |
 | `HexLabelQueueResponse` | `{ items, nextCursor, total, labeled, pageSize, disagreementThreshold }` (`total`/`labeled` drive the progress bar) |
-| `HexLabelRequest` | `POST /api/hex-labels-admin/labels` body: `shadeId`, `hex` (`#RRGGBB`, required unless `unreliable`), `imageId`, `unreliable`, `note`, `method`, `samplePoint` |
+| `HexLabelRequest` | `POST /api/hex-labels-admin/labels` body: `shadeId`, `hex` (`#RRGGBB`, required unless `unreliable`), `imageId`, `unreliable`, `note`, `method`, `samplePoint`, `extraColor` (left out = keep the saved one, `null` = none) |
 | `HexLabelSaveResponse` | `{ label, previous }`; `previous` is the label the save replaced (the client restores it to undo) |
 | `HexLabelDeleteResponse` | `{ deleted }` from `DELETE /api/hex-labels-admin/labels/{id}` |
 | `VENDOR_HEX_SOURCES` / `VendorHexSource` | `shade.vendor_hex_source` (#321): `vendor` (vendor/catalog data) or `manual_label` (an admin promoted the shade's manual label; ingestion never overwrites it). Admin-only |
 | `FINISHES_SOURCES` / `FinishesSource` | `shade.finishes_source`: `rule` (ingestion / backfills) or `admin` (set in the Hex Labeling tool; ingestion never changes it). Admin-only |
 | `SHADE_FINISHES_MAX` | Most finishes an admin can set on one shade (8) |
 | `ShadeFinishesUpdateRequest` / `ShadeFinishesUpdateResponse` | `PUT /api/shades-admin/{shadeId}/finishes`: `{ finishes }` in; `{ shadeId, finishes, finishesSource, changed }` out |
-| `HexLabelPromoteResponse` | `{ shadeId, vendorHex, vendorHexSource, promotedLabelId, vendorHexPrevious, changed }` from `POST`/`DELETE /api/hex-labels-admin/labels/{id}/promote` and `DELETE /api/hex-labels-admin/shades/{shadeId}/promotion` |
+| `HexLabelPromoteResponse` | `{ shadeId, vendorHex, vendorHexSource, promotedLabelId, vendorHexPrevious, extraColor, changed }` from `POST`/`DELETE /api/hex-labels-admin/labels/{id}/promote` and `DELETE /api/hex-labels-admin/shades/{shadeId}/promotion` |
+| `THERMAL_LABEL_STATES` / `ThermalLabelState`, `ThermalLabelItem`, `ThermalLabelListResponse`, `ThermalCheckRequest` | The admin's lists of thermals (#1070): `todo`, `no-picture`, `labeled`, with counts; and the pair of colors called right |
 
 ### `types/inventory.ts`
 
@@ -313,6 +314,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `DUPE_CLOSE_MAX_DISTANCE` (0.045), `DUPE_SIMILAR_MAX_DISTANCE` (0.07), `dupeColorGrade(distance)` | Limits of `high` and `medium` on `dupeDistance`, judged by eye |
 | `dupeFinishes(a, b, families?)` | `{ compatibility, sameEffects }` of two finish lists for the dupe rule, as sets: effects are families without `solid`, `shimmer` only on its own, magnetic and color-shifting finishes by themselves. `finishCompatibility` goes by the first finish and is what Looks uses |
 | `displayColorSource(polish)`, `knownColors(polish)`, `COLOR_SOURCE_TEXT` | Who says that a polish has its color (`color/color-source.ts`, #1039): `brand`, `you` (picked for the user's own private polish), `user` (a user's pick in the catalog, `Polish.vendorHexPicked`), `photo` or `name`, with the words both apps use |
+| `ExtraColor`, `ThermalState`, `nearestDistance(polish, target)`, `twoColors(polish)`, `describeTwoColors(colors)`, `isThermal(polish)`, `THERMAL_WORDS`, `matchesWhen(role)`, `areTwoColors(a, b)`, `EXTRA_COLOR_MIN_DISTANCE` (0.05) | Polishes with two colors, today labeled thermals (#1070, `color/extra-colors.ts`): the distance to the nearer color and the state that matched, both colors as they are drawn (null when it is one), and the words for them |
 | `isEstimatedDisplayHex(polish)`, `colorSearchConfidence(distance, estimated)`, `compareColorSearchRank(a, b)` | Color search on estimated hexes (`color/estimated-hex.ts`): true when the display hex is only `nameHex` (no vendor or detected hex); grade capped at low when estimated; comparator ranking measured rows before estimated ones, nearest first (the server's `?nearHex=` tiers) |
 | `resolveDisplayHexDetailed(polish, { vendorHexSuspicious?, disagreementThreshold? })` | Pure reconciliation → `{ hex, source, agreement, flagged, reason }`. Keeps vendor > detected > name by default; flags `disagreement` when vendor and detected differ by more than MEDIUM; when the caller marks the vendor hex suspicious, prefers detected (and flags `vendor-suspicious` if the vendor hex still had to be used). Uses a stored `hexAgreement` when present |
 | `COLOR_FAMILIES`, `ColorFamily`, `HexColorFamily`, `isColorFamily(value)` | The 15 color families (#103): `red`, `pink`, `coral`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `nude`, `brown`, `grey`, `black`, `white`, `multichrome` (`color/color-family.ts`) |
@@ -452,7 +454,7 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /ap
 |---|---|
 | `FEATURE_FLAG_NAMES` | `["shareableWishlist", "shareableLooks", "bottleCapture"]` — the flags `GET /api/config/flags` reports (internal flags never appear) |
 | `PublicFeatureFlagName` | Union of `FEATURE_FLAG_NAMES` |
-| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `trendingLooks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, `inventoryMode` (starts off), with the label and description the admin reads |
+| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `trendingLooks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, `inventoryMode` and `multiColor` (both start off), with the label and description the admin reads |
 | `FEATURE_AUDIENCES` / `FeatureAudience` / `FEATURE_MAX_USERS` | Who sees a feature that is on: `everyone`, `admins` or `users` (at most 200 listed people) |
 | `UserFeatures` | `Record<UserFeatureName, boolean>`; `allUserFeatures(on)`, `parseUserFeatures(raw)` (known names, on only for `true`) and `isUserFeatureName(value)` go with it |
 | `AdminFeatureFlag` / `AdminFeatureFlagListResponse` / `AdminFeatureFlagUpdateRequest` | `/api/feature-flags-admin` payloads |

@@ -14,6 +14,7 @@ import type {
 import { resolvePolishFinishes } from "../types/polish";
 import { normalizeHexColor, resolveDisplayHexDetailed, type DisplayHexSource } from "./hex-reconciliation";
 import { dupeDistance } from "./dupe-distance";
+import type { ExtraColor } from "./extra-colors";
 import { hexToOklab, type OKLab } from "./oklab";
 
 /**
@@ -347,6 +348,8 @@ export interface DupeShade {
   finishes?: readonly string[] | null;
   /** `shade.product_category`; missing = `color`. */
   productCategory?: string | null;
+  /** A thermal's other color: passed on to be drawn, never compared (#1070). */
+  extraColors?: ExtraColor[] | null;
 }
 
 /** A shade with its display hex resolved and converted to OKLAB once. */
@@ -359,6 +362,7 @@ export interface PreparedDupeShade {
   displayHex: string;
   displayHexSource: DisplayHexSource;
   lab: OKLab;
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Resolve a shade's display hex/source and finishes; null when it has no usable hex. */
@@ -380,6 +384,7 @@ export function prepareDupeShade(shade: DupeShade): PreparedDupeShade | null {
     displayHex,
     displayHexSource: resolution.source,
     lab: hexToOklab(displayHex),
+    ...(shade.extraColors ? { extraColors: shade.extraColors } : {}),
   };
 }
 
@@ -437,6 +442,7 @@ export function findDupes(
       finishes: candidate.finishes,
       displayHex: candidate.displayHex,
       displayHexSource: candidate.displayHexSource,
+      ...(candidate.extraColors ? { extraColors: candidate.extraColors } : {}),
       distance: Math.round(distance * 10_000) / 10_000,
       colorGrade,
       grade,

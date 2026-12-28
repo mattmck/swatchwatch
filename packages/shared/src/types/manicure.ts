@@ -6,6 +6,7 @@
  * `packages/functions/README.md` ("Mani log").
  */
 
+import type { ExtraColor } from "../color/extra-colors";
 import type { ProductCategory } from "../constants/product-categories";
 import { isOwnedStatus, type PolishStatus } from "./inventory";
 
@@ -57,6 +58,8 @@ export interface ManicurePolish {
   vendorHex?: string | null;
   detectedHex?: string | null;
   nameHex?: string | null;
+  /** The other color of a labeled thermal (`Polish.extraColors`), to draw it as everywhere else. */
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Longest look name a mani keeps. */
