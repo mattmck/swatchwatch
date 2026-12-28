@@ -10,17 +10,16 @@ export type NearHexFilterResult =
   | { ok: false; error: string; invalid: string[] };
 
 /**
- * Parse the `nearHex` query parameter of `GET /api/polishes`: one or more 6-digit hexes, with
- * or without `#` (send `%23` or leave it out), comma-separated and/or repeated. Returns the
- * deduplicated targets as uppercase `#RRGGBB`, sorted (the distance is the minimum over all of
- * them, so order does not matter and the cache key stays stable), an empty list when the
- * parameter is absent/blank, or an error naming the bad values (callers answer 400).
+ * Parse a query parameter of 6-digit hexes, with or without `#` (send `%23` or leave it out),
+ * comma-separated and/or repeated. Returns the deduplicated colors as uppercase `#RRGGBB`, sorted
+ * (their order never matters and a cache key stays stable), an empty list when the parameter is
+ * absent/blank, or an error naming the bad values (callers answer 400).
  */
-export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilterResult {
+export function parseHexListParam(searchParams: URLSearchParams, name: string, max: number): NearHexFilterResult {
   const targets = new Set<string>();
   const invalid: string[] = [];
 
-  for (const raw of searchParams.getAll("nearHex")) {
+  for (const raw of searchParams.getAll(name)) {
     for (const part of raw.split(",")) {
       const value = part.trim();
       if (!value) continue;
@@ -37,18 +36,19 @@ export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilter
     return {
       ok: false,
       invalid,
-      error: `Invalid nearHex: ${invalid.join(", ")}. Expected 6-digit hex colors such as E0457B or #E0457B`,
+      error: `Invalid ${name}: ${invalid.join(", ")}. Expected 6-digit hex colors such as E0457B or #E0457B`,
     };
   }
-  if (targets.size > NEAR_HEX_MAX_TARGETS) {
-    return {
-      ok: false,
-      invalid: [],
-      error: `nearHex accepts at most ${NEAR_HEX_MAX_TARGETS} colors (got ${targets.size})`,
-    };
+  if (targets.size > max) {
+    return { ok: false, invalid: [], error: `${name} accepts at most ${max} colors (got ${targets.size})` };
   }
 
   return { ok: true, targets: [...targets].sort() };
+}
+
+/** The `nearHex` parameter of `GET /api/polishes`: the distance is the minimum over all its colors. */
+export function parseNearHexFilter(searchParams: URLSearchParams): NearHexFilterResult {
+  return parseHexListParam(searchParams, "nearHex", NEAR_HEX_MAX_TARGETS);
 }
 
 /**
@@ -82,6 +82,11 @@ export const NEAR_HEX_TIER_SQL = `CASE
       ELSE 0
     END`;
 
+/** SQL for the OKLAB distance from the stored color of `shade` (an alias with `oklab_*`) to a color. */
+export function oklabDistanceSql(shade: string, color: { L: string; a: string; b: string }): string {
+  return `sqrt(power(${shade}.oklab_l - ${color.L}, 2) + power(${shade}.oklab_a - ${color.a}, 2) + power(${shade}.oklab_b - ${color.b}, 2))`;
+}
+
 /**
  * SQL expression for the OKLAB distance from shade `s` (its stored display-hex OKLAB,
  * `shade.oklab_l/a/b`, migration 20261023001520034_shade-display-oklab) to the nearest target.
@@ -101,7 +106,7 @@ export function buildNearHexDistanceSql(
     const { L, a, b } = hexToOklab(hex);
     params.push(L, a, b);
     const p = firstParamIndex + i * 3;
-    return `sqrt(power(s.oklab_l - $${p}::float8, 2) + power(s.oklab_a - $${p + 1}::float8, 2) + power(s.oklab_b - $${p + 2}::float8, 2))`;
+    return oklabDistanceSql("s", { L: `$${p}::float8`, a: `$${p + 1}::float8`, b: `$${p + 2}::float8` });
   });
   return { sql: terms.length === 1 ? terms[0] : `LEAST(${terms.join(", ")})`, params };
 }

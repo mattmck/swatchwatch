@@ -388,6 +388,39 @@ test("access control e2e: users cannot access or modify each other's data", asyn
     assert.ok((await list(OWNER)).includes(created.body.id), "positive control: the owner's list does");
   });
 
+  await t.test("a color search never lists or names another user's private polish (#1040)", async () => {
+    // A green of its own: the shades of earlier runs stay with their owner.
+    const hex = `5${crypto.randomInt(16).toString(16)}7F${crypto.randomInt(0x40).toString(16).padStart(2, "0")}`.toUpperCase();
+    const created = await api("/polishes", {
+      method: "POST",
+      headers: OWNER,
+      body: { brand: TEST_BRAND, name: `ACL Nearest ${RUN_ID}`, vendorHex: `#${hex}`, status: "wishlist" },
+    });
+    assert.equal(created.status, 201, created.text);
+    // The exact color, alone and among others: nothing can be nearer than the private polish.
+    const seen = async (headers) => {
+      const list = await api(`/polishes?nearHex=${hex},C4113C&category=color&pageSize=250`, { headers });
+      const nearest = await api(`/catalog/nearest-colors?hex=${hex},C4113C`, { headers });
+      assert.equal(list.status, 200, list.text);
+      assert.equal(nearest.status, 200, nearest.text);
+      assert.deepEqual(nearest.body.colors.map((color) => color.hex), [`#${hex}`, "#C4113C"]);
+      return {
+        listed: list.body.polishes.some((p) => p.id === created.body.id),
+        named: nearest.text.includes(RUN_ID),
+        shadeId: nearest.body.colors[0].nearest?.shadeId,
+      };
+    };
+    const attacker = await seen(ATTACKER);
+    assert.deepEqual([attacker.listed, attacker.named], [false, false], "not for the attacker, an admin");
+    assert.notEqual(attacker.shadeId, created.body.id);
+    assert.deepEqual(await seen(OWNER), { listed: true, named: true, shadeId: created.body.id }, "positive control: the owner's");
+
+    // Owned, it is no longer one to buy, for the owner either.
+    const owned = await api(`/polishes/${created.body.id}`, { method: "PUT", headers: OWNER, body: { status: "owned", quantity: 1 } });
+    assert.equal(owned.status, 200, owned.text);
+    assert.notEqual((await seen(OWNER)).shadeId, created.body.id);
+  });
+
   // ── Collection export (#264) ───────────────────────────────────────────
   await t.test("owner export contains the owner's row; attacker export never does", async () => {
     const ownerCsv = await api("/polishes/export?format=csv", { headers: OWNER });
