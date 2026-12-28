@@ -19,7 +19,7 @@ import {
 } from "expo-auth-session";
 import { AUTH_MODE, DEV_USER_ID, ENTRA_SETTINGS, isEntraConfigured, type AuthMode, type EntraSettings } from "@/config/env";
 import { NO_ACCOUNT_CODE, normalizeDisplayName } from "swatchwatch-shared";
-import { errorMessage, startAccount, validateAuth, type AuthValidateResponse } from "@/api/client";
+import { ApiError, errorMessage, startAccount, validateAuth, type AuthValidateResponse } from "@/api/client";
 import {
   bearerFor,
   devBearer,
@@ -360,6 +360,8 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
         await startAccount(bearerFor(pending.tokens.accessToken), displayName);
         await adopt(pending.tokens);
       } catch (err) {
+        // The held sign-in expired while the name screen was open: offer the sign-in button again.
+        if (err instanceof ApiError && err.status === 401) setPending(null);
         setError(errorMessage(err, "We couldn't start your account."));
       } finally {
         setBusy(false);

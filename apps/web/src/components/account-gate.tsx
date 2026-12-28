@@ -70,7 +70,7 @@ export function AccountGate({
     };
   }, [apply, attempt, readyBefore, tokenName]);
 
-  const open = gate?.state === "ready";
+  const open = gate?.state === "ready" || gate?.state === "needs-name";
   useEffect(() => {
     // Checked again, not believed: a late answer can be from before the account was started.
     if (open) return onNoAccount(() => setAttempt((n) => n + 1));

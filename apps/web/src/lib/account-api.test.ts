@@ -49,6 +49,18 @@ describe("a sign-in whose account is gone", () => {
     assert.equal(heard, 1);
   });
 
+  it("is noticed when saving a name, but not by the account check itself", async () => {
+    setAccessToken("token");
+    globalThis.fetch = async () => gone();
+    let heard = 0;
+    const stop = onNoAccount(() => (heard += 1));
+    await assert.rejects(getAccountProfile());
+    assert.equal(heard, 0);
+    await assert.rejects(saveDisplayName("Ada"));
+    stop();
+    assert.equal(heard, 1);
+  });
+
   it("counts a repeated delete as deleted, but no other refusal", async () => {
     setAccessToken("token");
     globalThis.fetch = async () => gone();

@@ -202,7 +202,12 @@ export async function accountRequest(init: { method?: "POST" | "PATCH"; body?: s
     signal,
   });
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
+  if (!response.ok) {
+    const failure = new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
+    // Not for the read: it is the account check itself, which would then restart for ever.
+    if (init.method === "PATCH") noticeNoAccount(failure);
+    throw failure;
+  }
   if (typeof body?.userId !== "number") throw new ApiError(502, "Unexpected answer from the server");
   return body as AccountProfile;
 }
