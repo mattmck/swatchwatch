@@ -55,6 +55,8 @@ apps/mobile/dist/
 coverage/
 apps/web/test-results/
 apps/web/playwright-report/
+apps/web/blob-report/
+apps/web/all-blob-reports/
 
 # Misc
 *.tsbuildinfo
