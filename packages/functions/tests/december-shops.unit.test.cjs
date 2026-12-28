@@ -112,7 +112,7 @@ const SHOPS = {
   BcbLacquersShopify: {
     brand: "BCB Lacquers",
     fixture: "bcb-lacquers-products.json",
-    migration: "20261228211400000_add-bcb-lacquers-source.sql",
+    migration: "20261228220100000_add-bcb-lacquers-source.sql",
     products: {
       "Hero Of Time": "Hero Of Time | color",
       "Blooming Orchid": "Blooming Orchid | color",
