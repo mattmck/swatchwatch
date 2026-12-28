@@ -27,6 +27,7 @@ import {
   shouldCheckBarcodeFrame,
   stillFrameTarget,
 } from "swatchwatch-shared";
+import { splitDupes } from "./dupes";
 
 /** Matches the capture API's `guidanceConfig.maxFrames`. */
 export const MAX_CAPTURE_FRAMES = 6;
@@ -310,7 +311,7 @@ export interface WishlistedVerdict {
   candidate: CaptureCheckCandidate;
 }
 
-/** New to you, but you own something very close (#265). */
+/** New to you, but you own a close dupe (`isStoppingDupe`, #265, #1041). */
 export interface NearDupeVerdict {
   kind: "near-dupe";
   candidate: CaptureCheckCandidate;
@@ -321,6 +322,8 @@ export interface NearDupeVerdict {
 export interface AddVerdict {
   kind: "add";
   candidate: CaptureCheckCandidate;
+  /** Owned polishes of a similar color, none close enough to ask about: said, never a question. */
+  similarCount?: number;
 }
 
 /** Several candidates and no confident match: let the shopper pick. */
@@ -441,10 +444,12 @@ export function createdCandidate(
   return candidate;
 }
 
-/** Upgrade an `add` verdict to `near-dupe` when the shopper owns a dupe. */
+/** Upgrade an `add` verdict to `near-dupe` when the shopper owns a close dupe; similar colors are only counted. */
 export function withDupes(verdict: RapidAddVerdict, dupes: PolishDupesResponse | null): RapidAddVerdict {
-  if (verdict.kind !== "add" || !dupes || dupes.dupeCount === 0) return verdict;
-  return { kind: "near-dupe", candidate: verdict.candidate, dupes };
+  if (verdict.kind !== "add" || !dupes) return verdict;
+  const { stopping, similarCount } = splitDupes(dupes);
+  if (stopping.length > 0) return { kind: "near-dupe", candidate: verdict.candidate, dupes };
+  return similarCount > 0 ? { ...verdict, similarCount } : verdict;
 }
 
 /** Confidence as a short label (resolver confidence is 0–1). */

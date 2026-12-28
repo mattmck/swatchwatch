@@ -20,6 +20,7 @@ import {
   updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
+import { DupeList } from "@/components/dupe-list";
 import { EditDetailsSheet } from "@/components/edit-details-sheet";
 import { GoesWith } from "@/components/goes-with";
 import { NailPhotoSection } from "@/components/nail-photo-section";
@@ -30,6 +31,7 @@ import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
 import { outcomeUnknown } from "@/lib/collection-writes";
 import { colorTitle } from "@/lib/color-words";
+import { dupesTitle, splitDupes } from "@/lib/dupes";
 import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
 import { MANI_ALREADY_REMOVED, maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
@@ -128,7 +130,7 @@ export default function PolishDetailScreen() {
     manis: true,
   });
 
-  // "You own N close dupes" (#265) — only interesting when this one isn't the owned bottle.
+  // "You own a close dupe", or "Similar to 3 you own" (#265): only interesting when this one isn't owned.
   useEffect(() => {
     if (!polish || isOwnedPolish(polish)) return;
     let cancelled = false;
@@ -414,19 +416,9 @@ export default function PolishDetailScreen() {
         )}
 
         {dupes && dupes.dupeCount > 0 && !isOwnedPolish(polish) && (
-          <Card style={{ borderColor: theme.colors.warning }}>
-            <AppText style={{ fontWeight: "600" }}>
-              You own {dupes.dupeCount} close {dupes.dupeCount === 1 ? "dupe" : "dupes"}
-            </AppText>
-            {dupes.dupes.map((dupe) => (
-              <View key={dupe.shadeId} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-                <ColorDot hex={dupe.displayHex} size={18} />
-                <AppText variant="small" style={{ flex: 1 }} numberOfLines={1}>
-                  {dupe.brand} — {dupe.name}
-                </AppText>
-                <Chip label={dupe.grade === "high" ? "Near-identical" : "Close"} tone="warning" />
-              </View>
-            ))}
+          <Card testID="polish-dupes" style={splitDupes(dupes).stopping.length > 0 ? { borderColor: theme.colors.warning } : undefined}>
+            <AppText style={{ fontWeight: "600" }}>{dupesTitle(dupes)}</AppText>
+            <DupeList dupes={dupes.dupes} />
           </Card>
         )}
 

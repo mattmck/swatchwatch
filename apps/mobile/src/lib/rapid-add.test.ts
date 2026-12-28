@@ -201,12 +201,14 @@ describe("verdicts", () => {
     assert.equal(deriveVerdict(check({ outcome: "matched", match: candidate("owned") })).kind, "owned");
   });
 
-  it("upgrades a new shade to near-dupe only when an owned dupe exists", () => {
+  it("upgrades a new shade to near-dupe only for a close dupe, and counts similar colors", () => {
     const add = verdictForCandidate(candidate("notOwned"));
-    const none = { dupeCount: 0, dupes: [] } as unknown as PolishDupesResponse;
-    const some = { dupeCount: 1, highCount: 1, dupes: [] } as unknown as PolishDupesResponse;
+    const none = { dupeCount: 0, highCount: 0, dupes: [] } as unknown as PolishDupesResponse;
+    const similar = { dupeCount: 2, highCount: 0, dupes: [] } as unknown as PolishDupesResponse;
+    const some = { dupeCount: 1, highCount: 1, dupes: [{ grade: "high" }] } as unknown as PolishDupesResponse;
     assert.equal(withDupes(add, null).kind, "add");
     assert.equal(withDupes(add, none).kind, "add");
+    assert.deepEqual(withDupes(add, similar), { ...add, similarCount: 2 });
     assert.equal(withDupes(add, some).kind, "near-dupe");
     assert.equal(withDupes(verdictForCandidate(candidate("owned")), some).kind, "owned");
   });
