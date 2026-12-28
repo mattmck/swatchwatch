@@ -90,3 +90,27 @@ describe("Revlon", () => {
     assert.deepEqual(parse("RevlonSitemap", url, "<html></html>"), []);
   });
 });
+
+describe("Sally Hansen", () => {
+  const url = "https://www.sallyhansen.com/en-us/nail-color/miracle-gel";
+
+  it("reads every shade of a line with its barcode, own color, finish and pictures", () => {
+    const shades = parse("SallyHansenSitemap", url, page("sally-hansen.html"));
+    assert.deepEqual(shades.map((shade) => [shade.id, shade.name, shade.hex, shade.descriptors]), [
+      ["3616305706782", "Moonlight Mist", "#D1D0CE", ["Pearl"]],
+      ["3616306164109", "Road Less Traveled", "#AD7671", ["Crème"]],
+    ]);
+    const { gtin, normalized } = recordOf("Sally Hansen", url, shades[1]);
+    assert.equal(gtin, "3616306164109");
+    assert.equal(normalized.productLine, "Miracle Gel");
+    assert.equal(normalized.vendorHex, "#AD7671");
+    assert.equal(normalized.productUrl, `${url}?shade=road-less-traveled`);
+    assert.match(normalized.primaryImageUrl, /road-less-traveled.*-1\.jpg$/);
+  });
+
+  it("leaves out lamp-cured gel, press-on nails and kits", () => {
+    for (const path of ["salon-gel-polish-gel-nail-color", "new-miracle-gel-short-ease-press-ons", "salon-gel-polish-starter-kit"]) {
+      assert.deepEqual(parse("SallyHansenSitemap", `https://www.sallyhansen.com/en-us/nail-color/${path}`, page("sally-hansen.html")), []);
+    }
+  });
+});
