@@ -398,6 +398,15 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/DELETE /api/look
 | `validateSavedLookInput(input)` | Returns a `SavedLookValidation`. The one validation rule (API body and web localStorage): enums, `#RRGGBB` hexes, trimmed/capped text, 1–4 steps, ≤ `MAX_LOOK_STEPS_BYTES` of JSON, `id` = look key; drops unknown fields |
 | `MAX_SAVED_LOOKS` / `MAX_LOOK_STEPS` / `MAX_LOOK_STEPS_BYTES` | `30` / `4` / `3500` |
 
+### `types/runtime-settings.ts` (admin Settings tab)
+
+| Type | Description |
+|---|---|
+| `RuntimeSetting` | One app setting an admin can override: `key` (the environment variable), `label`, `description`, `group`, `type` (`flag` \| `integer`), `min` / `max`, `defaultValue`, `deployedValue`, `overrideValue`, `effectiveValue`, `quotedByPrivacyPolicy`, `updatedAt`, `updatedBy` |
+| `RuntimeSettingType`, `RuntimeSettingGroup`, `RUNTIME_SETTING_GROUPS` | `flag` or `integer`; the groups the tab shows (`features`, `capture`, `hex-detection`, `ingestion`) |
+| `RuntimeSettingsResponse` | `{ settings: RuntimeSetting[]; refreshSeconds: number }` — `GET /api/settings-admin` and the answer of both writes |
+| `RuntimeSettingUpdateRequest` | `{ value: string }` — body of `PUT /api/settings-admin/{key}` |
+
 ### `types/feature-flags.ts`
 
 | Type | Description |
