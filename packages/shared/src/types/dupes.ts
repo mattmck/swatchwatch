@@ -4,27 +4,30 @@ import type { MatchConfidence } from "./color-match";
 /**
  * Dupe finder (issue #265): "you own N close dupes of this shade".
  *
- * The grading rule (OKLAB distance → HIGH/MEDIUM with the match-image thresholds, then a
- * finish-compatibility adjustment) lives in `color/dupes.ts` and is documented there.
+ * The grading rule (`dupeDistance` → HIGH/MEDIUM, then a finish adjustment) lives in `color/dupes.ts` and is documented there.
  */
 
 /**
- * How the finishes of two shades relate:
- * - `same`: same primary finish (creme vs creme).
- * - `compatible`: same finish family (creme vs jelly, shimmer vs metallic) or the two shades
- *   share any finish (jelly+glitter vs glitter).
- * - `different`: both finishes are known and in different families (holographic vs creme).
- *   The dupe grade is downgraded one step.
+ * How the finishes of two shades relate. In the dupe rule (`dupeFinishes`) lists are sets, their
+ * order never matters; Looks uses `finishCompatibility`, which starts from the primary finish.
+ * - `same`: the same finishes (creme vs creme).
+ * - `compatible`: the same effect (creme vs jelly, shimmer vs metallic), or some finish or effect in
+ *   common (jelly+glitter vs glitter, holographic+shimmer vs shimmer).
+ * - `different`: both finishes are known and nothing is in common (holographic vs creme).
+ *   The dupe grade drops one step.
  * - `unknown`: one side has no finish data (or only `other` / a finish type with no family),
  *   so finish cannot confirm or rule out a dupe. Admin-created finish types grade
  *   `compatible`/`different` once an admin gives them a `family` (#320).
  */
 export type FinishCompatibility = "same" | "compatible" | "different" | "unknown";
 
-/** Grades that count as a dupe. `low` (> MEDIUM) matches are never returned. */
+/**
+ * `high` is a dupe and may stop an add (`isStoppingDupe`); `medium` is a similar color, only said on
+ * the page. `low` matches are never returned.
+ */
 export type DupeGrade = Exclude<MatchConfidence, "low">;
 
-/** One owned shade that is a likely dupe of the target shade. */
+/** One owned shade that is a dupe of the target shade, or similar to it. */
 export interface PolishDupe {
   /** Shade id of the owned dupe (use it for `/polishes/detail?id=`). */
   shadeId: string;
@@ -36,11 +39,11 @@ export interface PolishDupe {
   displayHex: string;
   /** Which hex column `displayHex` came from (vendor > detected > name). */
   displayHexSource: DisplayHexSource;
-  /** OKLAB Euclidean distance between the two display hexes, rounded to 4 decimals. */
+  /** `dupeDistance` between the two display hexes (OKLAB scale, #1041), rounded to 4 decimals. */
   distance: number;
-  /** Grade from color distance alone (`confidenceForDistance`). */
+  /** Grade from color distance alone (`dupeColorGrade`). */
   colorGrade: MatchConfidence;
-  /** Final grade after the finish rule (`different` finishes drop one step). */
+  /** Final grade after the finish rule (another finish or effect is never `high`). */
   grade: DupeGrade;
   finishCompatibility: FinishCompatibility;
 }

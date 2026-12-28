@@ -27,10 +27,18 @@ const PALE_TINT_WEIGHT = 2;
 
 const share = (value: number) => Math.min(1, Math.max(0, value));
 
+/**
+ * How pale and colorless a pair is, from 0 to 1, given the lightness to judge it by. The dupe rule
+ * (`dupeDistance`) uses it too, so both weigh the tint of pale colors by the same limits.
+ */
+export function paleNeutralShare(lightness: number, a: OKLab, b: OKLab): number {
+  const chroma = Math.max(Math.hypot(a.a, a.b), Math.hypot(b.a, b.b));
+  const pale = share((lightness - PALE_FROM_LIGHTNESS) / (PALE_FULL_LIGHTNESS - PALE_FROM_LIGHTNESS));
+  return pale * share(1 - chroma / PALE_MAX_CHROMA);
+}
+
 export function photoMatchDistance(photo: OKLab, polish: OKLab): number {
   const tint = Math.hypot(photo.a - polish.a, photo.b - polish.b);
-  const chroma = Math.max(Math.hypot(photo.a, photo.b), Math.hypot(polish.a, polish.b));
-  const pale = share((photo.L - PALE_FROM_LIGHTNESS) / (PALE_FULL_LIGHTNESS - PALE_FROM_LIGHTNESS));
-  const weight = 1 + PALE_TINT_WEIGHT * pale * share(1 - chroma / PALE_MAX_CHROMA);
+  const weight = 1 + PALE_TINT_WEIGHT * paleNeutralShare(photo.L, photo, polish);
   return Math.hypot(photo.L - polish.L, tint * weight);
 }

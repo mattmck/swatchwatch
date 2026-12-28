@@ -51,7 +51,13 @@ export const nameOf = (shade: string) => `Shade ${shade}`;
 
 export async function mockInventoryApi(
   page: Page,
-  options: { bottles: Bottle[]; rows?: Record<string, MockRow>; feature?: boolean },
+  options: {
+    bottles: Bottle[];
+    rows?: Record<string, MockRow>;
+    feature?: boolean;
+    /** Shades that are only similar to this many owned polishes. */
+    similar?: Record<string, number>;
+  },
 ) {
   const inventory = new Map(Object.entries(options.rows ?? {}));
   const scans: { id: string; bottle: Bottle; added?: { shade: string; rev: number }; undone?: boolean; failedOnce?: boolean; lost: number; frames: number; review?: { id: string; shade: string; rev: number; before?: MockRow }; refused?: string }[] = [];
@@ -249,8 +255,7 @@ export async function mockInventoryApi(
       }
     }
     if (path === "/polishes/dupes" || /^\/polishes\/\d+\/dupes$/.test(path)) {
-      const id = path.split("/")[2];
-      const close = options.bottles.some((b) => "dupe" in b && b.dupe && b.shade === id);
+      const isClose = (id: string) => options.bottles.some((b) => "dupe" in b && b.dupe && b.shade === id);
       const dupe = {
         shadeId: "900",
         brand: "OPI",
@@ -263,8 +268,18 @@ export async function mockInventoryApi(
         grade: "high",
         finishCompatibility: "same",
       };
-      const dupes = close ? [dupe] : [];
-      return ok({ target: { shadeId: id, finishes: [] }, dupes, dupeCount: dupes.length, highCount: dupes.length, candidateCount: 1, results: {} });
+      const answerFor = (id: string) => {
+        const similar = options.similar?.[id] ?? 0;
+        const best = isClose(id) ? dupe : similar ? { ...dupe, distance: 0.06, colorGrade: "medium", grade: "medium" } : null;
+        return { best, dupeCount: similar + (isClose(id) ? 1 : 0), highCount: isClose(id) ? 1 : 0 };
+      };
+      if (path === "/polishes/dupes") {
+        const ids = (body?.shadeIds ?? []) as string[];
+        return ok({ results: Object.fromEntries(ids.map((id) => [id, { shadeId: id, ...answerFor(String(id)) }])), candidateCount: 1 });
+      }
+      const id = path.split("/")[2];
+      const { best, dupeCount, highCount } = answerFor(id);
+      return ok({ target: { shadeId: id, finishes: [] }, dupes: best ? [best] : [], dupeCount, highCount, candidateCount: 1 });
     }
     const one = /^\/polishes\/(\d+)$/.exec(path)?.[1];
     if (one) {

@@ -38,6 +38,11 @@ export interface PolishImportCandidate {
   confidence: number;
   /** The caller already has an inventory row for this shade (commit will update it). */
   inCollection: boolean;
+  /**
+   * That row's list and count, so the review can say what the sheet's quantity replaces ("3 bottles → 1").
+   * Null when there is none; absent when it is not known (a polish found by search in the review).
+   */
+  held?: { status: PolishStatus; quantity: number } | null;
   /** The caller's own private submission (not yet in the shared catalog). */
   userSubmitted: boolean;
   /** Brand and shade name equal the row's (ignoring case/punctuation, or via an alias). */
@@ -77,6 +82,11 @@ export interface PolishImportRow {
   action: PolishImportAction;
   /** Shade the row is matched to when `action === "match"`. */
   shadeId: string | null;
+  /**
+   * The polish `action === "create"` would end on because the user can see one of this brand, name and
+   * finish already, the catalog's too, with what they have of it. Null: a new private shade would be made.
+   */
+  createTarget?: { shadeId: string; held: PolishImportCandidate["held"] } | null;
   /**
    * Status picked in review for a row that needs one (`importRowNeedsStatus`: quantity 0 and
    * no status cell). Collector sheets use 0 both for "want it" and "used it up", so those rows

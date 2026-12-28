@@ -300,6 +300,12 @@ describe("near-dupe verdict (#265)", () => {
     assert.equal(result.answered, true);
   });
 
+  it("does not stop for similar colors only: the verdict stays, and says how many (#1041)", async () => {
+    const similar = response([dupe("medium"), dupe("medium", "8")]);
+    const result = await resolveNearDupeVerdict(checked(), { suppressed: new Set(), loadDupes: async () => similar });
+    assert.deepEqual(result, { verdict: { ...checked(), similarCount: 2 }, answered: true });
+  });
+
   it("resolveNearDupeVerdict marks a no-dupe answer as answered", async () => {
     const result = await resolveNearDupeVerdict(checked(), { suppressed: new Set(), loadDupes: async () => response([]) });
     assert.equal(result.verdict.kind, "checked");

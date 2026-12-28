@@ -109,26 +109,54 @@ describe("savedMessage", () => {
     assert.doesNotMatch(catalog.text, /private|you typed/);
   });
 
-  it("says so when typed details gave way to the catalog's, and when nothing was added", () => {
+  it("says so when typed details gave way to the catalog's", () => {
     assert.match(savedMessage(polish, { as: "catalog", alreadyHeld: false }, { typedByHand: true }).text, /not the ones you typed/);
-    const held = savedMessage(polish, { as: "catalog", alreadyHeld: true }, { typedByHand: false });
-    assert.equal(held.title, "You had this polish already");
-    assert.match(held.text, /nothing was added twice/);
-    const three = savedMessage({ ...polish, quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true });
-    assert.match(three.text, /You have 3 bottles of it\./);
-    const more = savedMessage({ ...polish, quantity: 4 }, { as: "catalog", alreadyHeld: true, anotherBottle: true }, { typedByHand: true, asked: "owned" });
-    assert.match(more.text, /You now have 4 bottles of it\./);
+  });
+
+  it("says when nothing was added, on every list", () => {
+    const three = savedMessage({ ...polish, quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true, asked: "owned" });
+    assert.deepEqual(three, {
+      title: "You had this polish already",
+      text: "OPI Big Apple Red is in your collection. No bottle was added: you have 3 bottles of it. If one is missing, open the polish to add it.",
+    });
+    const picked = savedMessage(polish, { as: "catalog", alreadyHeld: true }, { typedByHand: false });
+    assert.match(picked.text, /No bottle was added\. Your details were saved to it\./);
+    const wished = savedMessage({ ...polish, status: "wishlist", quantity: 1 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true, asked: "wishlist" });
+    assert.equal(wished.title, "Already on your wishlist");
+    assert.match(wished.text, /nothing was added twice/);
+    assert.doesNotMatch(wished.text, /bottle/, "a wishlist row holds none");
+  });
+
+  it("says how many bottles there are now, by name and by the suggestion's own button", () => {
+    const byName = savedMessage({ ...polish, quantity: 4 }, { as: "catalog", alreadyHeld: true, anotherBottle: true }, { typedByHand: true, asked: "owned" });
+    assert.equal(byName.title, "You now have 4 bottles");
+    assert.match(byName.text, /What you had written on it was kept/);
+    const byButton = savedMessage({ ...polish, quantity: 4 }, { as: "catalog", alreadyHeld: true }, { typedByHand: false, asked: "owned", addedBottle: true });
+    assert.equal(byButton.title, "You now have 4 bottles");
+  });
+
+  it("says from where a polish moved, instead of that nothing was added (#1041)", () => {
+    const moved = (movedFrom: "wishlist" | "archived" | "destash", quantity: number) =>
+      savedMessage({ ...polish, quantity }, { as: "catalog", alreadyHeld: true, movedFrom }, { typedByHand: true, asked: "owned" });
+    assert.deepEqual(moved("wishlist", 1), {
+      title: "Moved from your wishlist",
+      text: "OPI Big Apple Red is in your collection. You have 1 bottle of it.",
+    });
+    assert.equal(moved("archived", 1).title, "Moved from your archive");
+    assert.equal(moved("destash", 2).text, "OPI Big Apple Red is in your collection. You have 2 bottles of it.");
+    const away = savedMessage({ ...polish, status: "wishlist", quantity: 3 }, { as: "catalog", alreadyHeld: true, movedFrom: "archived" }, { typedByHand: true });
+    assert.deepEqual(away, { title: "Moved from your archive", text: "OPI Big Apple Red is on your wishlist." });
   });
 
   it("says that an owned polish stayed where it is when another list was asked", () => {
-    for (const [asked, list] of [["wishlist", "wishlist"], ["destash", "destash list"]] as const) {
+    for (const [asked, list] of [["wishlist", "wishlist"], ["destash", "destash list"], ["archived", "archive"]] as const) {
       const stayed = savedMessage({ ...polish, quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: true, asked });
       assert.equal(stayed.title, "Already in your collection");
       assert.match(stayed.text, new RegExp(`with 3 bottles: it was not moved to your ${list}, and no bottle was added`));
       assert.doesNotMatch(stayed.text, /now have/);
     }
     // Picked from the suggestions it does move.
-    const moved = savedMessage({ ...polish, status: "destash", quantity: 3 }, { as: "catalog", alreadyHeld: true }, { typedByHand: false, asked: "destash" });
-    assert.match(moved.text, /is on your destash list/);
+    const moved = savedMessage({ ...polish, status: "destash", quantity: 3 }, { as: "catalog", alreadyHeld: true, movedFrom: "owned" }, { typedByHand: false, asked: "destash" });
+    assert.deepEqual(moved, { title: "Moved from your collection", text: "OPI Big Apple Red is on your destash list. You have 3 bottles of it." });
   });
 });

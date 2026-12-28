@@ -3,7 +3,7 @@
  * type it: any capitals or punctuation, a known other spelling of the brand, with or without a finish.
  * Without this the add became the user's private copy, with no picture, buy link or duplicate check.
  */
-import type { PolishCreateRequest } from "swatchwatch-shared";
+import type { PolishCreateRequest, PolishStatus } from "swatchwatch-shared";
 import type { PoolClient } from "pg";
 import { visibleBrandSql } from "./brand-resolve";
 import type { InventoryFieldsUpdate } from "./inventory";
@@ -118,6 +118,15 @@ export function settleRetry(body: PolishCreateRequest, options: { knownUnsaved: 
     return first;
   }
   return body.addBottle ? { ...body, addBottle: false, quantity: 1 } : body;
+}
+
+/** Where the polish is on the caller's list before the add, or null: the answer says from where it moved. */
+export async function readHeldStatus(client: Db, userId: number, shadeId: number): Promise<PolishStatus | null> {
+  const result = await client.query<{ status: PolishStatus }>(
+    `SELECT status AS "status" FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
+    [userId, shadeId]
+  );
+  return result.rows[0]?.status ?? null;
 }
 
 export interface NamedAdd {

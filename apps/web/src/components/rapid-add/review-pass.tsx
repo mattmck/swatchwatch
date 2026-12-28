@@ -12,6 +12,7 @@ import { ShelfError } from "@/components/rapid-add/scan-messages";
 import { Button } from "@/components/ui/button";
 import type { InventoryRun } from "@/hooks/rapid-add/use-inventory-run";
 import type { ShelfReview } from "@/hooks/rapid-add/use-shelf-review";
+import { similarText } from "@/lib/dupes";
 import { focusNext } from "@/lib/focus-next";
 import { manualAddHref } from "@/lib/capture-verdict";
 import type { HoldReason } from "@/lib/inventory-mode";
@@ -90,7 +91,7 @@ const YES_NO: Record<YesNoReason, YesNoCopy> = {
     yes: "Add it",
     no: "Don't add",
   },
-  confirm: { title: "You don't own this yet", ask: () => "Add it to your collection?", yes: "Add it", no: "Don't add", wishlist: true },
+  confirm: { title: "You don't own this yet", ask: (entry) => `${entry.similarCount ? `${similarText(entry.similarCount)}. ` : ""}Add it to your collection?`, yes: "Add it", no: "Don't add", wishlist: true },
 };
 
 /** What the photos gave, in words: the photos themselves are gone after about a day. */

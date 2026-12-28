@@ -67,6 +67,7 @@ export * from "./color/hex-reconciliation";
 export * from "./color/estimated-hex";
 export * from "./color/photo-match-distance";
 export * from "./color/color-family";
+export * from "./color/dupe-distance";
 export * from "./color/dupes";
 export * from "./color/palette-quality";
 export * from "./color/harmonies";
