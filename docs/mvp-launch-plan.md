@@ -1118,3 +1118,31 @@ Add's pick rows say "Same color as your photo" in words) and #988 (this record).
   (#985 handles either case): the release to `main` after reading the Terraform plan, the
   13-step hand check on a phone, the GitHub environment and secret-scanning settings, and
   production's catalog fill.
+
+#### Release #1035 (2026-12-27, 20:00 to 20:40 UTC, on the owner's word)
+
+- The owner asked for the release. A plan-only Terraform run against production from `dev`
+  (`b47bf8c5`) showed 3 to add (the photo-reading, sign-in and timer alerts), 4 to change (the 5xx
+  alert, a missing `FUNCTIONS_EXTENSION_VERSION` setting, and two provider differences on the
+  label deployment and the Static Web App) and 0 to destroy. #1035 was merged into `main` with a
+  merge commit (`eb38abfb`); Deploy Prod succeeded, the Terraform apply included. The landing
+  page, privacy page, Rapid Add and `GET /api/catalog/stats` answer 200 on www. Nobody has signed
+  in or scanned on production since. #985's fold of "cream" into "creme" has run there and cannot
+  be undone.
+- #1034 (a finish read from the photo is shown, marked as a guess, where a shop states none) was
+  merged into `dev` after the release and is not in it. Its mobile screens were typechecked, not
+  opened on a phone.
+- On dev, by the owner's answers in the catalog session: the 34 product category changes were
+  applied, the 392 old batch files deleted, #1033 posted (imports started right after a deploy
+  stall for about ten minutes); LOUD Limited and Loud Lacquer are different brands, O&J is
+  Olive & June.
+- Production's catalog fill began the same evening in the catalog session, on the owner's yes
+  there: 18 stores turned off and 10 marked "no permission needed" so that production's store
+  settings match dev's, none turned on, then one trial store (Lemming Lacquer) before the other
+  60 sources. Its progress is in the catalog ledger, not here. Nothing is merged into `main`
+  while it runs.
+- Still the owner's: the 13-step hand check on a phone with a throwaway account before any
+  invite, a scan of two or three bottles, the GitHub settings (the `prod` environment restricted
+  to `main`, secret scanning and push protection), and the governing-law and liability wording
+  of the terms. Proposed, not built: a daily cap of 1,000 photo readings per account beside the
+  300 an hour.
