@@ -161,3 +161,18 @@ describe("Essie", () => {
     assert.deepEqual(parse("EssieSitemap", "https://www.essie.com/nail-polish/enamel/pinks", page("essie.html")), []);
   });
 });
+
+describe("Morgan Taylor", () => {
+  const url = "https://gelish.com/colors/morgan-taylor";
+
+  it("reads the lacquers and leaves out gel and other products", () => {
+    const shades = parse("MorganTaylorSitemap", url, page("morgan-taylor.html"));
+    assert.deepEqual(shades.map((shade) => [shade.id, shade.name]), [["3110969", "A-lister"], ["3110827", "Sea Foam"]]);
+    const { normalized } = recordOf("Morgan Taylor", url, shades[1]);
+    assert.equal(normalized.vendorCode, "3110827");
+    assert.equal(normalized.price, "4.95");
+    assert.equal(normalized.available, true);
+    assert.match(normalized.productUrl, /^https:\/\/gelish\.com\/products\/morgan-taylor-sea-foam-.*\/3110827$/);
+    assert.match(normalized.primaryImageUrl, /^https:\/\/cdn\.gelish\.com\/.*3110827.*-840px@2x\.webp$/, "a sized copy; the plain address is a 404");
+  });
+});

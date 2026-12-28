@@ -64,6 +64,7 @@ export type SupportedConnectorSource =
   | "ModelonesShopify"
   | "MoonShineManiShopify"
   | "MooncatShopify"
+  | "MorganTaylorSitemap"
   | "NailHootShopify"
   | "NailberryShopify"
   | "NailsIncShopify"
@@ -169,6 +170,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   ModelonesShopify: "Shopify",
   MoonShineManiShopify: "Shopify",
   MooncatShopify: "Shopify",
+  MorganTaylorSitemap: "SitemapJsonLd",
   NailHootShopify: "Shopify",
   NailberryShopify: "Shopify",
   NailsIncShopify: "Shopify",
@@ -275,6 +277,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "ModelonesShopify",
   "MoonShineManiShopify",
   "MooncatShopify",
+  "MorganTaylorSitemap",
   "NailHootShopify",
   "NailberryShopify",
   "NailsIncShopify",
