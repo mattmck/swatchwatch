@@ -33,6 +33,13 @@ const HTML_ESCAPES: Record<string, string> = {
   "'": "&#39;",
 };
 
+/** The web address as links are built from it, whether or not the setting ends in a slash. */
+export function withoutTrailingSlash(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end -= 1;
+  return url.slice(0, end);
+}
+
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
 }
@@ -93,7 +100,7 @@ function renderHtml(paragraphs: Paragraph[]): string {
 }
 
 function buildWelcome(context: EmailContext): EmailContent {
-  const webUrl = context.webUrl.replace(/\/+$/, "");
+  const webUrl = withoutTrailingSlash(context.webUrl);
   const paragraphs: Paragraph[] = [
     { body: greeting(context.displayName) },
     {

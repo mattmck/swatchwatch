@@ -5,7 +5,7 @@
  */
 import type { query } from "../db";
 import { trackEvent } from "../telemetry";
-import { EMAIL_KINDS, type EmailGroup, type EmailKind } from "./kinds";
+import { EMAIL_KINDS, type EmailGroup, type EmailKind, withoutTrailingSlash } from "./kinds";
 import type { OutgoingEmail, SendResult } from "./resend";
 
 const MINUTE_MS = 60_000;
@@ -167,7 +167,7 @@ export async function runEmailSender(deps: {
     }
 
     const token = kind.group === "important" ? null : encodeURIComponent(account.unsubscribeToken ?? "");
-    const webUrl = config.webUrl.replace(/\/+$/, "");
+    const webUrl = withoutTrailingSlash(config.webUrl);
     const content = kind.build({
       displayName: account.displayName,
       webUrl,

@@ -30,9 +30,17 @@ const COPY = [
 const visibleText = (html) =>
   html
     .slice(html.indexOf("<body"))
-    .replace(/<\/(p|div)>/g, " ")
-    .replace(/<[^>]+>/g, "")
+    .split(/<[^>]*>/)
+    .join(" ")
     .replace(/\s+/g, " ");
+
+/** Every link in the HTML, as [label, address]. */
+const htmlLinks = (html) =>
+  [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([, href, label]) => [label, href]);
+
+/** Every "label: address" line in the text version, as [label, address]. */
+const textLinks = (text) =>
+  [...text.matchAll(/^([^:\n]+): (https:\/\/\S+)$/gm)].map(([, label, href]) => [label, href]);
 
 describe("welcome email", () => {
   it("belongs to the welcome group", () => {
@@ -86,17 +94,17 @@ describe("welcome email", () => {
       ["Import your collection", "https://web.test/polishes/import/"],
       ["Unsubscribe", UNSUBSCRIBE],
     ];
-    for (const [label, url] of links) {
-      assert.match(html, new RegExp(`<a href="${url.replace(/[?]/g, "\\?")}"[^>]*>${label}</a>`));
-      assert.ok(text.split("\n").includes(`${label}: ${url}`), `${label} line`);
-    }
+    assert.deepEqual(htmlLinks(html), links);
+    assert.deepEqual(textLinks(text), links);
   });
 
   it("does not double the slash when the web address ends in one", () => {
     const { html, text } = build({ webUrl: "https://web.test/" });
-    for (const body of [html, text]) {
-      assert.ok(body.includes("https://web.test/rapid-add/"));
-      assert.ok(body.includes("https://web.test/polishes/import/"));
+    for (const links of [htmlLinks(html), textLinks(text)]) {
+      assert.deepEqual(links.slice(0, 2).map(([, href]) => href), [
+        "https://web.test/rapid-add/",
+        "https://web.test/polishes/import/",
+      ]);
     }
   });
 
