@@ -8,6 +8,7 @@ import type { ConnectorProtocol } from "swatchwatch-shared";
 export type SupportedConnectorSource =
   | "AlchemyLacquersShopify"
   | "AnchorAndHeartShopify"
+  | "ArcanaLacquerShopify"
   | "BarryMShopify"
   | "BcbLacquersShopify"
   | "BeesKneesLacquerShopify"
@@ -106,6 +107,7 @@ export type SupportedConnectorSource =
 export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProtocol> = {
   AlchemyLacquersShopify: "Shopify",
   AnchorAndHeartShopify: "Shopify",
+  ArcanaLacquerShopify: "Shopify",
   BarryMShopify: "Shopify",
   BcbLacquersShopify: "Shopify",
   BeesKneesLacquerShopify: "Shopify",
@@ -205,6 +207,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
 export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "AlchemyLacquersShopify",
   "AnchorAndHeartShopify",
+  "ArcanaLacquerShopify",
   "BarryMShopify",
   "BcbLacquersShopify",
   "BeesKneesLacquerShopify",

@@ -156,6 +156,23 @@ const SHOPS = {
       "Clionadh Nail File": null,
     },
   },
+  ArcanaLacquerShopify: {
+    brand: "Arcana Lacquer",
+    fixture: "arcana-lacquer-products.json",
+    migration: "20261228220300000_add-arcana-lacquer-source.sql",
+    products: {
+      "Sparkling Skyscapes": "Sparkling Skyscapes | color",
+      "Horn of Healing": "Horn of Healing | color",
+      "Are you ready to commit a cardinal sin?": "Are you ready to commit a cardinal sin? | color",
+      "Lucky Catch!": "Lucky Catch! | color",
+      "Mass Wisteria (RL Discord Anniversary)": "Mass Wisteria (RL Discord Anniversary) | color",
+      "Polished Elixir - Long Rest": "Polished Elixir - Long Rest Top Coat | top_coat",
+      "Cuticle Oil - Long Rest": "Cuticle Oil - Long Rest | treatment",
+      "Palettes of a Utopia (Full Collection)": null,
+      "Mystery Collab Overpour": null,
+      "Arcana Lacquer Gift Card": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {
